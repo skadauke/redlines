@@ -1540,7 +1540,9 @@ windows. The first three are the **Welcome mode of the Preferences window**: the
 for it (through the page's storage, as it asks Preferences for a pane) and opens Preferences, which
 shows a sheet over its panes, in the alert's look (§3.1), with the step's place above the title
 ("1 of 4"), **Continue** as the default button and **Skip** beside it. The sheet fits the window:
-where a screen's words are taller than it, they scroll, and the buttons stay in view (#1323). Preferences is where it runs
+where a screen's words are taller than it, they scroll, and the buttons stay in view (#1323). Its
+text keeps the interface's sizes at every text size, as Preferences does, and Esc on a screen is
+its Skip: only Skip Setup ends the Welcome mode. Preferences is where it runs
 because it holds the app's install commands, which the window that draws documents is never granted.
 The fourth is the **tour**, which the document window runs when Preferences says the first three
 are done.
