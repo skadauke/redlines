@@ -1,11 +1,11 @@
 // An Ask is a turn in the document's chat (#1194): its answer shows in the bubble, with Open in
-// Chat; the bubble goes by itself once the answer has had its time; the turn is in the chat,
-// with the passage it was about.
+// Chat; the bubble stays until it is closed (#1378), and the first close says once that every ask
+// is kept in Chat; the turn is in the chat, with the passage it was about.
 
 import { expect, test } from '../src/journey.ts';
 
 test.describe('Ask and the chat', () => {
-  test('an Ask lands in the chat, Open in Chat shows it, and the bubble goes by itself', async ({
+  test('an Ask lands in the chat, Open in Chat shows it, and the bubble stays until it is closed', async ({
     start,
   }) => {
     const j = await start({
@@ -24,12 +24,22 @@ test.describe('Ask and the chat', () => {
     await expect(bubble.getByRole('button', { name: 'Open in Chat' })).toBeVisible();
     await j.shot('ask-bubble-with-chat');
 
-    // The bubble leaves by itself, after a time that follows the answer's length.
-    await j.page.mouse.move(700, 600);
-    await expect(bubble).toBeHidden({ timeout: 30_000 });
+    // The bubble stays for a click in the text, and goes by its close button, which says once,
+    // the first time, where the ask is kept.
+    await j.page.getByText('The tests run in CI.').click();
+    await j.page.waitForTimeout(500);
+    await expect(bubble).toBeVisible();
+    await bubble.getByRole('button', { name: 'Close' }).click();
+    await expect(bubble).toBeHidden();
+    const hint = j.page.locator('.rl-notification[data-key="ask-chat-hint"]');
+    await expect(hint).toContainText('Every ask is kept in Chat.');
+    await j.shot('ask-chat-hint');
+    await hint.getByRole('button', { name: 'Show Chat' }).click();
+    await expect(j.page.locator('.rl-chat')).toBeVisible();
+    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(1);
+    await j.press('Control+Meta+c');
 
     // The chat was not open: Open in Chat is the way to it, from a second Ask.
-    await expect(j.page.locator('.rl-sidebar')).toBeHidden();
     await j.page.getByText('The tests run in CI.').click({ clickCount: 3 });
     await j.press('Alt+Meta+a');
     await j.press('Enter');

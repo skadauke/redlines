@@ -103,6 +103,7 @@ import {
   type Settings,
 } from './settings.ts';
 import { followScrollbar } from './scrollbar.ts';
+import { bubbleSizeIn, chatHint } from './ask-keeping.ts';
 import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
@@ -1280,6 +1281,25 @@ const ask = createAsk(editor, {
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
   openInChat: () => openChat(),
+  // The bubble's size, and the hint, once, that every ask is kept in Chat (#1378).
+  bubbleSize: bubbleSizeIn(localStorage),
+  closed: chatHint({
+    store: localStorage,
+    show: (text, open) =>
+      notifications.show({
+        key: 'ask-chat-hint',
+        text,
+        timeout: 8000,
+        action: {
+          label: 'Show Chat',
+          run: (card) => {
+            open();
+            card.close();
+          },
+        },
+      }),
+    openChat: () => openChat(),
+  }),
   notice: (message) => notice.flash(message),
   // Only agents: an @ of a person means nothing in a question to an agent.
   attachToField: (field) => attachAgentPicker(field, true),

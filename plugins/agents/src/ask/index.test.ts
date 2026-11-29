@@ -8,7 +8,6 @@ import { fakeProvider, fakeRelay, type FakeScript } from '../fake-provider.ts';
 import { createMacAgents } from '../mac-agents.ts';
 import { type Ask, createAsk, type AskOptions } from './index.ts';
 import type { AskTurn } from './session.ts';
-import { BASE_MS, MOST_MS, shownFor } from './timing.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const DOC =
@@ -55,6 +54,8 @@ interface Options {
   pinToRail?: AskOptions['pinToRail'];
   /** The document's chat is in the window: turns go into it, and Open in Chat is offered (#1194). */
   chat?: boolean;
+  closed?: AskOptions['closed'];
+  bubbleSize?: AskOptions['bubbleSize'];
 }
 
 function mount(options: Options = {}) {
@@ -121,6 +122,8 @@ function mount(options: Options = {}) {
       return () => {};
     },
     ...(options.pinToRail ? { pinToRail: options.pinToRail } : {}),
+    ...(options.closed ? { closed: options.closed } : {}),
+    ...(options.bubbleSize ? { bubbleSize: options.bubbleSize } : {}),
     ...(options.chat === true
       ? {
           onTurn: (turn: AskTurn) => {
@@ -576,43 +579,79 @@ describe('putting it away', () => {
     expect(focus).toHaveBeenCalled();
   });
 
-  it('goes on a press elsewhere, and leaves the keyboard where the press put it', () => {
+  it('stays for a press and a click elsewhere, and for one inside it (#1378)', async () => {
     const { editor, focus } = mount();
     select(editor, 'first lien');
     editor.commands.run('ask.start');
+    ask('Q');
+    await answered();
     focus.mockClear();
-    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    expect(bubble()).toBeNull();
+    for (const target of [document.body, editor.view.contentDOM, field()!]) {
+      target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }
+    expect(bubble()).not.toBeNull();
+    expect(editor.view.dom.querySelector('.rl-qa-target')?.textContent).toBe('first lien');
     expect(focus).not.toHaveBeenCalled();
   });
 
-  it('stays for a press inside it', () => {
-    const { editor } = mount();
+  it('goes on its close button, and the keyboard goes back to the text, with no Cancel beside it', () => {
+    const { editor, focus } = mount();
     select(editor, 'first lien');
     editor.commands.run('ask.start');
-    field()?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    expect(bubble()).not.toBeNull();
-  });
-
-  it('stays for a press on a notification, which can answer it (Allow Once, #529)', () => {
-    const { editor } = mount();
-    select(editor, 'first lien');
-    editor.commands.run('ask.start');
-    const card = document.body.appendChild(document.createElement('section'));
-    card.className = 'rl-notification';
-    card.dataset['key'] = 'web-access 1';
-    const button = card.appendChild(document.createElement('button'));
-    button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    expect(bubble()).not.toBeNull();
-    card.remove();
-  });
-
-  it('goes on Cancel', () => {
-    const { editor } = mount();
-    select(editor, 'first lien');
-    editor.commands.run('ask.start');
-    button('Cancel')?.click();
+    expect(button('Cancel')).toBeUndefined();
+    const close = label('Close')!;
+    expect(close.querySelector('.rl-hint')?.textContent).toBe('Close (Esc)');
+    focus.mockClear();
+    close.click();
     expect(bubble()).toBeNull();
+    expect(editor.view.dom.querySelector('.rl-qa-target')).toBeNull();
+    expect(focus).toHaveBeenCalled();
+  });
+
+  it('has its close button while the agent works, when the field is away', async () => {
+    let finish: () => void = () => {};
+    const { editor } = mount({
+      script: async function* ({ tools }) {
+        await tools.initialize();
+        await new Promise<void>((resolve) => (finish = resolve));
+        yield { type: 'done', finalText: 'Done.' };
+      },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Q');
+    await vi.waitFor(() => expect(document.querySelector('.rl-live-line')).not.toBeNull());
+    expect(document.querySelector<HTMLElement>('.rl-qa-composer')?.hidden).toBe(true);
+    label('Close')!.click();
+    expect(bubble()).toBeNull();
+    finish();
+  });
+
+  it('tells the host it was closed, and whether it had an answer, for the chat’s hint', async () => {
+    const closed: { kept: boolean }[] = [];
+    const { editor } = mount({ closed: (info) => closed.push(info) });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    key('Escape');
+    expect(closed).toEqual([{ kept: false }]);
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Q');
+    await answered();
+    label('Close')!.click();
+    expect(closed).toEqual([{ kept: false }, { kept: true }]);
+    // Put away by an action, or by another question, it was not closed by the person.
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Q');
+    await answered();
+    label('Make Comment')!.click();
+    select(editor, 'Borrower');
+    editor.commands.run('ask.start');
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    expect(closed).toHaveLength(2);
   });
 
   it('stays when something nearer took the Esc, and goes on one that nobody took', () => {
@@ -1396,22 +1435,14 @@ describe('in the comment rail', () => {
       expect(heardOf(rail.pins[0]!.held).release).toBe(1);
     });
 
-    it('on a press elsewhere', () => {
-      const rail = fakeRail();
-      const { editor } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-      expect(bubble()).toBeNull();
-      expect(heardOf(rail.pins[0]!.held).release).toBe(1);
-    });
-
-    it('on Cancel, and not on a press in the bubble', () => {
+    it('on its close button, and not on a press in the bubble or elsewhere', () => {
       const rail = fakeRail();
       const { editor } = mount({ pinToRail: rail.pinToRail });
       start(editor);
       field()?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
       expect(heardOf(rail.pins[0]!.held).release).toBe(0);
-      button('Cancel')?.click();
+      label('Close')?.click();
       expect(bubble()).toBeNull();
       expect(heardOf(rail.pins[0]!.held).release).toBe(1);
     });
@@ -1443,182 +1474,22 @@ describe('in the comment rail', () => {
     });
   });
 
-  describe('a press in one of the rail’s notes', () => {
-    /** A note as the rail draws it, beside the bubble in the editor's scroller, with a Reply. */
-    function noteInRail(editor: Editor) {
-      const rail = document.createElement('div');
-      rail.className = 'rl-rail';
-      const note = document.createElement('div');
-      note.className = 'rl-note';
-      const reply = document.createElement('button');
-      reply.setAttribute('aria-label', 'Reply');
-      note.append(reply);
-      rail.append(note);
-      editor.view.scrollDOM.append(rail);
-      return { note, reply };
-    }
-    const pressOn = (target: Element) =>
-      target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    const clickOn = (target: Element) =>
-      target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-
-    it('leaves the bubble open and held at the press, and closes it once the click is delivered', () => {
-      const rail = fakeRail();
-      const { editor } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      vi.useFakeTimers();
-      const { reply } = noteInRail(editor);
-      const held = rail.pins[0]!.held;
-      // What the note's own handler finds when the click reaches it.
-      const found: { open: boolean; released: number }[] = [];
-      reply.addEventListener('click', () =>
-        found.push({ open: bubble() !== null, released: heardOf(held).release }),
-      );
-      pressOn(reply);
-      // The notes stay where the bubble made them move to until the click is over.
-      expect(bubble()).not.toBeNull();
-      expect(heardOf(held).release).toBe(0);
-      vi.advanceTimersByTime(100);
-      expect(bubble()).not.toBeNull();
-      clickOn(reply);
-      // The note heard its click with the bubble still open and held: it goes a task after.
-      expect(found).toEqual([{ open: true, released: 0 }]);
-      expect(bubble()).not.toBeNull();
-      vi.advanceTimersByTime(0);
-      expect(bubble()).toBeNull();
-      expect(heardOf(held).release).toBe(1);
-      expect(editor.view.dom.querySelector('.rl-qa-target')).toBeNull();
-    });
-
-    it('hears the click before the note does, so that a note that stops it does not keep the bubble', () => {
-      const rail = fakeRail();
-      const { editor } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      vi.useFakeTimers();
-      const { reply } = noteInRail(editor);
-      reply.addEventListener('click', (event) => event.stopPropagation());
-      pressOn(reply);
-      clickOn(reply);
-      vi.advanceTimersByTime(0);
-      expect(bubble()).toBeNull();
-      expect(heardOf(rail.pins[0]!.held).release).toBe(1);
-    });
-
-    it('closes it after a moment when the press makes no click: a drag, or a scroll', () => {
-      const rail = fakeRail();
-      const { editor } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      vi.useFakeTimers();
-      const { reply } = noteInRail(editor);
-      pressOn(reply);
-      vi.advanceTimersByTime(1499);
-      expect(bubble()).not.toBeNull();
-      expect(heardOf(rail.pins[0]!.held).release).toBe(0);
-      vi.advanceTimersByTime(1);
-      expect(bubble()).toBeNull();
-      expect(heardOf(rail.pins[0]!.held).release).toBe(1);
-      // What waited is gone: a click now, or a long time, finds nothing to do.
-      clickOn(document.body);
-      vi.advanceTimersByTime(5000);
-      expect(heardOf(rail.pins[0]!.held).release).toBe(1);
-    });
-
-    it('closes at once for a press anywhere else, which ends the wait', () => {
-      const rail = fakeRail();
-      const { editor } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      vi.useFakeTimers();
-      const { reply } = noteInRail(editor);
-      pressOn(reply);
-      expect(bubble()).not.toBeNull();
-      pressOn(document.body);
-      expect(bubble()).toBeNull();
-      expect(heardOf(rail.pins[0]!.held).release).toBe(1);
-      // The click that follows the press, and the timer, find nothing waiting.
-      clickOn(document.body);
-      vi.advanceTimersByTime(5000);
-      expect(heardOf(rail.pins[0]!.held).release).toBe(1);
-      expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it('does not close the next bubble, when the one that waited was closed some other way', () => {
-      const rail = fakeRail();
-      const { editor } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      vi.useFakeTimers();
-      const { reply } = noteInRail(editor);
-      pressOn(reply);
-      key('Escape');
-      expect(bubble()).toBeNull();
-      // Another question opens, and the click of the old press comes, and its time runs out.
-      start(editor, 'Borrower');
-      expect(rail.pins).toHaveLength(2);
-      clickOn(reply);
-      vi.advanceTimersByTime(5000);
-      expect(bubble()).not.toBeNull();
-      expect(heardOf(rail.pins[1]!.held).release).toBe(0);
-    });
-
-    it('leaves it open for a press in the bubble that follows, and a click that follows that', () => {
-      const rail = fakeRail();
-      const { editor } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      vi.useFakeTimers();
-      const { reply } = noteInRail(editor);
-      pressOn(reply);
-      // The person went back to the bubble before the first press ever clicked.
-      pressOn(field()!);
-      clickOn(field()!);
-      vi.advanceTimersByTime(5000);
-      expect(bubble()).not.toBeNull();
-      expect(heardOf(rail.pins[0]!.held).release).toBe(0);
-    });
-
-    it('leaves nothing waiting when Ask is taken out', () => {
-      const rail = fakeRail();
-      const { editor, ask: asking } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      vi.useFakeTimers();
-      const before = vi.getTimerCount();
-      const { reply } = noteInRail(editor);
-      pressOn(reply);
-      expect(vi.getTimerCount()).toBe(before + 1);
-      asking.destroy();
-      expect(vi.getTimerCount()).toBe(before);
-      expect(heardOf(rail.pins[0]!.held).release).toBe(1);
-      clickOn(reply);
-      vi.advanceTimersByTime(5000);
-      expect(heardOf(rail.pins[0]!.held).release).toBe(1);
-    });
-
-    it('waits again from a second press in a note, and leaves one wait', () => {
-      const rail = fakeRail();
-      const { editor } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      vi.useFakeTimers();
-      const before = vi.getTimerCount();
-      const { reply } = noteInRail(editor);
-      pressOn(reply);
-      vi.advanceTimersByTime(1000);
-      pressOn(reply);
-      expect(vi.getTimerCount()).toBe(before + 1);
-      // The time runs from the second press.
-      vi.advanceTimersByTime(1000);
-      expect(bubble()).not.toBeNull();
-      vi.advanceTimersByTime(500);
-      expect(bubble()).toBeNull();
-      expect(heardOf(rail.pins[0]!.held).release).toBe(1);
-    });
-
-    it('is as before for a bubble the rail does not hold: it moves no note, and goes at once', () => {
-      const rail = fakeRail();
-      rail.state.holds = false;
-      const { editor } = mount({ pinToRail: rail.pinToRail });
-      start(editor);
-      const { reply } = noteInRail(editor);
-      pressOn(reply);
-      expect(bubble()).toBeNull();
-    });
+  it('stays open and held for a press and a click in one of the rail’s notes (#1378)', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    start(editor);
+    vi.useFakeTimers();
+    const notes = document.createElement('div');
+    notes.className = 'rl-rail';
+    const note = notes.appendChild(document.createElement('div'));
+    note.className = 'rl-note';
+    const reply = note.appendChild(document.createElement('button'));
+    editor.view.scrollDOM.append(notes);
+    reply.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    reply.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    vi.advanceTimersByTime(5000);
+    expect(bubble()).not.toBeNull();
+    expect(heardOf(rail.pins[0]!.held).release).toBe(0);
   });
 
   describe('when the rail lets go of it', () => {
@@ -1751,80 +1622,140 @@ describe('Ask and the document’s chat (#1194)', () => {
   });
 });
 
-describe('how long the bubble stays (#1194)', () => {
-  it('follows the answer’s length: a base, and its words at 200 a minute', () => {
-    expect(shownFor('')).toBe(BASE_MS);
-    expect(shownFor('one two three four')).toBe(BASE_MS + 1200);
-    expect(shownFor(Array(200).fill('word').join(' '))).toBe(BASE_MS + 60_000);
-    expect(shownFor(Array(5000).fill('word').join(' '))).toBe(MOST_MS);
-    // A long answer stays longer than a short one.
-    expect(shownFor('a '.repeat(100))).toBeGreaterThan(shownFor('a '.repeat(10)));
-  });
-
-  it('goes by itself once the time for the answer has passed, and not before', async () => {
+describe('how long the bubble stays (#1378)', () => {
+  it('stays after an answer, however long it is left, until it is closed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const text = 'one two three four';
-    const made = mount({ script: answers(text) });
+    const made = mount({ script: answers('one two three four') });
     start(made.editor);
     ask('Q');
     await vi.waitFor(() => expect(answerOf()).not.toBeNull(), { timeout: 2000 });
-    vi.advanceTimersByTime(shownFor(text) - 100);
+    bubble()!.dispatchEvent(new Event('pointerleave'));
+    vi.advanceTimersByTime(10 * 60_000);
     expect(bubble()).not.toBeNull();
-    vi.advanceTimersByTime(200);
-    expect(bubble()).toBeNull();
+  });
+});
+
+describe('the bubble’s size (#1378)', () => {
+  /** Drags `edge` of the bubble by `dx`, `dy`. */
+  function dragEdge(edge: 'right' | 'bottom' | 'corner', dx: number, dy: number): void {
+    const grip = document.querySelector<HTMLElement>(`.rl-qa-edge-${edge}`)!;
+    const at = (type: string, x: number, y: number) =>
+      grip.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+      );
+    at('pointerdown', 100, 100);
+    at('pointermove', 100 + dx / 2, 100 + dy / 2);
+    at('pointermove', 100 + dx, 100 + dy);
+    at('pointerup', 100 + dx, 100 + dy);
+  }
+  /** happy-dom lays nothing out: the bubble is as wide and high as it is said to be. */
+  function sized(width: number, height: number) {
+    vi.spyOn(bubble()!, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: width,
+      bottom: height,
+      width,
+      height,
+    } as DOMRect);
+  }
+
+  it('grows to about half the window, and its exchange scrolls past that', () => {
+    const { editor } = mount();
+    start(editor);
+    const style = document.getElementById('rl-qa-style')?.textContent ?? '';
+    expect(style).toMatch(/\.rl-qa \{[^}]*max-height: 50vh;/);
+    expect(style).toMatch(/\.rl-qa > \.rl-qa-exchange \{[^}]*overflow-y: auto;/);
+    // A scroll bar that is drawn, and never one across.
+    expect(style).toMatch(/\.rl-qa-exchange::-webkit-scrollbar \{ width: 8px; \}/);
+    expect(style).toMatch(/\.rl-qa > \.rl-qa-exchange \{[^}]*overflow-x: hidden;/);
+    expect(bubble()!.style.maxHeight).toBe('');
   });
 
-  it('stays while the pointer is on it, and goes a moment after the pointer leaves', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const text = 'one two';
-    const made = mount({ script: answers(text) });
-    start(made.editor);
-    ask('Q');
-    await vi.waitFor(() => expect(answerOf()).not.toBeNull(), { timeout: 2000 });
-    const el = bubble()!;
-    const hover = vi.spyOn(el, 'matches').mockReturnValue(true);
-    vi.advanceTimersByTime(shownFor(text) + 100);
-    expect(bubble()).not.toBeNull();
-    hover.mockReturnValue(false);
-    el.dispatchEvent(new Event('pointerleave'));
-    vi.advanceTimersByTime(BASE_MS - 100);
-    expect(bubble()).not.toBeNull();
-    vi.advanceTimersByTime(200);
-    expect(bubble()).toBeNull();
-  });
-
-  it('stays while it holds a follow-up, and goes once the follow-up is cleared', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const text = 'one two';
-    const made = mount({ script: answers(text) });
-    start(made.editor);
-    ask('Q');
-    await vi.waitFor(() => expect(answerOf()).not.toBeNull(), { timeout: 2000 });
-    const box = field()!;
-    box.value = 'And the Borrower?';
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-    vi.advanceTimersByTime(shownFor(text) + BASE_MS * 3);
-    expect(bubble()).not.toBeNull();
-    box.value = '';
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-    vi.advanceTimersByTime(BASE_MS + 100);
-    expect(bubble()).toBeNull();
-  });
-
-  it('does not go while a failure is on its line', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const made = mount({
-      script: async function* () {
-        await Promise.resolve();
-        yield { type: 'error', message: 'Claude stopped.' } as const;
-      },
+  it('is resized by its right edge, its bottom edge and their corner, and keeps the size', () => {
+    const kept: unknown[] = [];
+    const { editor } = mount({
+      bubbleSize: { load: () => null, save: (size) => kept.push(size) },
     });
-    start(made.editor);
-    ask('Q');
-    await vi.waitFor(() => expect(document.querySelector('.rl-live-line')).not.toBeNull(), {
-      timeout: 2000,
+    start(editor);
+    sized(248, 200);
+    dragEdge('right', 100, 40);
+    expect(bubble()!.style.width).toBe('calc(348px * var(--rl-note-scale, 1))');
+    expect(bubble()!.style.maxHeight).toBe('');
+    dragEdge('bottom', 30, 100);
+    expect(bubble()!.style.width).toBe('calc(348px * var(--rl-note-scale, 1))');
+    expect(bubble()!.style.maxHeight).toBe('min(300px, calc(100vh - 32px))');
+    sized(348, 300);
+    dragEdge('corner', -48, -50);
+    expect(kept.at(-1)).toEqual({ width: 300, height: 250 });
+    expect(kept).toHaveLength(3);
+  });
+
+  it('is never narrower, wider or lower than its bounds, or wider than the window', () => {
+    const kept: { width: number; height: number | null }[] = [];
+    const { editor } = mount({
+      bubbleSize: { load: () => null, save: (size) => kept.push(size) },
     });
-    vi.advanceTimersByTime(MOST_MS);
-    expect(bubble()).not.toBeNull();
+    start(editor);
+    sized(248, 200);
+    dragEdge('corner', -500, -500);
+    expect(kept.at(-1)).toEqual({ width: 200, height: 120 });
+    dragEdge('right', 5000, 0);
+    expect(kept.at(-1)?.width).toBe(Math.min(720, window.innerWidth - 16));
+  });
+
+  it('opens at the size kept, at the text size, and at its own when none is', () => {
+    const { editor } = mount({
+      bubbleSize: { load: () => ({ width: 320, height: 400 }), save: () => {} },
+    });
+    start(editor);
+    expect(bubble()!.style.width).toBe('calc(320px * var(--rl-note-scale, 1))');
+    expect(bubble()!.style.maxHeight).toBe('min(400px, calc(100vh - 32px))');
+    key('Escape');
+    const plain = mount();
+    start(plain.editor);
+    expect(bubble()!.style.width).toBe('');
+  });
+
+  it('keeps the size for the next bubble without a host to keep it', () => {
+    const { editor } = mount();
+    start(editor);
+    sized(248, 200);
+    dragEdge('right', 52, 0);
+    key('Escape');
+    start(editor, 'Borrower');
+    expect(bubble()!.style.width).toBe('calc(300px * var(--rl-note-scale, 1))');
+  });
+
+  it('asks the editor’s scroller for room past a short document’s end, and gives it back', () => {
+    const { editor } = mount();
+    const scroller = editor.view.scrollDOM;
+    // As high as the document, and the room added under it.
+    vi.spyOn(scroller, 'clientHeight', 'get').mockImplementation(
+      () => 400 + (parseFloat(scroller.style.paddingBottom) || 0),
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(380);
+    start(editor);
+    // 300 + 380 + 16 is 296 more than the scroller's 400.
+    expect(scroller.style.paddingBottom).toBe('296px');
+    // The least height is the rail's, and the bubble leaves it alone.
+    expect(scroller.style.minHeight).toBe('');
+    key('Escape');
+    expect(scroller.style.paddingBottom).toBe('');
+    // Room the document has already is left as it is.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+    start(editor);
+    expect(scroller.style.paddingBottom).toBe('');
+  });
+
+  it('places itself again while it is resized, for the rail to make room', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    start(editor);
+    sized(248, 200);
+    const before = heardOf(rail.pins[0]!.held).resized;
+    dragEdge('bottom', 0, 80);
+    expect(heardOf(rail.pins[0]!.held).resized).toBeGreaterThan(before);
   });
 });

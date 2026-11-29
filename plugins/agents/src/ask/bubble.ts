@@ -9,12 +9,24 @@
 // taken away and put back, which a screen reader would say again.
 
 import type { AgentScope } from '@redlines/plugin-api';
+import { icon } from '@redlines/review';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
 import { renderAnswer } from './render.ts';
 import { EXPLAIN, type AskChoice, type AskTurn } from './session.ts';
-import { addStyle } from './styles.ts';
+import { noteScale } from './place.ts';
+import { addStyle, BUBBLE_MAX_WIDTH, BUBBLE_MIN_HEIGHT, BUBBLE_MIN_WIDTH } from './styles.ts';
+
+/**
+ * The size the person gave the bubble by its edges (#1378): its width at the theme's own size, so
+ * that it follows the text size as the notes do, and the most it grows to, in pixels of the window,
+ * or null for about half the window.
+ */
+export interface BubbleSize {
+  width: number;
+  height: number | null;
+}
 
 /** What the bubble shows. */
 export interface BubbleView {
@@ -36,7 +48,7 @@ export interface BubbleView {
 interface BubbleHandlers {
   /** The field was submitted: a question, or a follow-up, possibly empty. */
   submit(text: string): void;
-  /** Cancel, or Esc in the field. */
+  /** The close button. */
   close(): void;
   stop(): void;
   /** A model was picked in the list; undefined is the agent's default. */
@@ -59,6 +71,8 @@ interface BubbleHandlers {
   show(quote: string): void;
   /** The bubble changed size: the host places it again. */
   resized(): void;
+  /** The person let go of an edge they resized the bubble by: the size to keep. */
+  sized?: (size: BubbleSize) => void;
   /** Gives the field its helpers, such as the @ picker; returns a function that takes them away. */
   attachToField?: (field: HTMLTextAreaElement) => () => void;
   /** Puts the keyboard back in the document. */
@@ -72,6 +86,8 @@ export interface Bubble {
   focusField(options?: FocusOptions): void;
   /** Whether the field has text the person typed. */
   readonly written: boolean;
+  /** Gives the bubble the size the person chose before, or its own (null). */
+  setSize(size: BubbleSize | null): void;
   destroy(): void;
 }
 
@@ -128,13 +144,90 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     field.focus({ preventScroll: true });
   });
   who.append(whoName, whoSelect);
-  row.append(
-    who,
-    button('Cancel', () => handlers.close()),
-    askButton,
-  );
+  row.append(who, askButton);
   composer.append(field, row);
-  root.append(exchange, live, actions, composer);
+  // The bubble stays until it is closed, here or by Esc (#1378): a press elsewhere leaves it.
+  const closeButton = el('button', 'rl-note-icon rl-qa-close');
+  closeButton.type = 'button';
+  closeButton.setAttribute('aria-label', 'Close');
+  const closeHint = el('span', 'rl-hint');
+  closeHint.textContent = 'Close (Esc)';
+  closeHint.setAttribute('aria-hidden', 'true');
+  closeButton.append(icon('close', 14), closeHint);
+  closeButton.addEventListener('mousedown', (event) => event.preventDefault());
+  closeButton.addEventListener('click', () => handlers.close());
+  root.append(closeButton, exchange, live, actions, composer, ...edges());
+
+  /** The size the person gave the bubble, or null for its own. */
+  let chosen: BubbleSize | null = null;
+  const applySize = () => {
+    root.style.width = chosen ? `calc(${chosen.width}px * var(--rl-note-scale, 1))` : '';
+    root.style.maxHeight =
+      chosen?.height != null ? `min(${chosen.height}px, calc(100vh - 32px))` : '';
+  };
+
+  /**
+   * The right edge, the bottom edge and their corner, which resize the bubble: its width, and the
+   * most it grows to before its exchange scrolls. A drag keeps the bubble in the window.
+   */
+  function edges(): HTMLElement[] {
+    const made = (name: 'right' | 'bottom' | 'corner') => {
+      const edge = el('div', `rl-qa-edge rl-qa-edge-${name}`);
+      edge.setAttribute('aria-hidden', 'true');
+      edge.addEventListener('pointerdown', (event) =>
+        drag(event, edge, name !== 'bottom', name !== 'right'),
+      );
+      return edge;
+    };
+    return [made('right'), made('bottom'), made('corner')];
+  }
+
+  function drag(event: PointerEvent, edge: HTMLElement, across: boolean, down: boolean): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const win = root.ownerDocument.defaultView ?? window;
+    const box = root.getBoundingClientRect();
+    const scale = noteScale(root);
+    const start = { x: event.clientX, y: event.clientY };
+    const from: BubbleSize = { width: box.width / scale, height: chosen?.height ?? null };
+    try {
+      edge.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer that is gone already: the window hears its moves all the same.
+    }
+    const clamp = (value: number, least: number, most: number) =>
+      Math.min(Math.max(value, least), Math.max(least, most));
+    const move = (moved: PointerEvent) => {
+      const next: BubbleSize = { ...(chosen ?? from) };
+      if (across) {
+        const room = (win.innerWidth - 16 - box.left) / scale;
+        next.width = Math.round(
+          clamp(
+            from.width + (moved.clientX - start.x) / scale,
+            BUBBLE_MIN_WIDTH,
+            Math.min(BUBBLE_MAX_WIDTH, room),
+          ),
+        );
+      }
+      if (down) {
+        next.height = Math.round(
+          clamp(box.height + moved.clientY - start.y, BUBBLE_MIN_HEIGHT, win.innerHeight - 32),
+        );
+      }
+      chosen = next;
+      applySize();
+      handlers.resized();
+    };
+    const end = () => {
+      win.removeEventListener('pointermove', move, true);
+      win.removeEventListener('pointerup', end, true);
+      win.removeEventListener('pointercancel', end, true);
+      if (chosen) handlers.sized?.(chosen);
+    };
+    win.addEventListener('pointermove', move, true);
+    win.addEventListener('pointerup', end, true);
+    win.addEventListener('pointercancel', end, true);
+  }
 
   const submit = () => {
     const text = field.value;
@@ -260,10 +353,16 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       at++;
     }
     for (const gone of shownTurns.splice(at)) gone.block.remove();
-    for (const { turn, question } of wanted.slice(at)) {
+    const added = wanted.slice(at);
+    for (const { turn, question } of added) {
       const made = drawTurn(turn, question);
       shownTurns.push(made);
       exchange.append(made.block);
+    }
+    // A new question comes into view at the top of the exchange, where its answer will follow.
+    const newest = shownTurns.at(-1);
+    if (added.length > 0 && newest && shownTurns.length > 1) {
+      exchange.scrollTop = newest.block.offsetTop - exchange.offsetTop;
     }
   };
 
@@ -284,6 +383,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       const working = view.pending !== null;
       const answered = view.turns.length > 0;
       drawExchange(view.turns, view.pending);
+      root.classList.toggle('rl-qa-fresh', !answered && !working);
 
       // The live line: a running one changes its words in place, so its dot keeps its pulse and
       // Stop keeps the keyboard.
@@ -365,6 +465,10 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     },
     focusField(options) {
       if (!composer.hidden) field.focus(options);
+    },
+    setSize(given) {
+      chosen = given ? { ...given } : null;
+      applySize();
     },
     destroy() {
       detachField?.();
