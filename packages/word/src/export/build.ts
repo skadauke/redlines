@@ -48,6 +48,7 @@ import { drawnSize, loadImage } from './images.ts';
 import type { ImageSource, LoadedImage } from './images.ts';
 import { movesOf, patchMoves } from './moves.ts';
 import { Boxes } from './boxes.ts';
+import { withIncludes } from './include.ts';
 import { isQuarto, quartoToMarkdown, readBibliography } from './quarto.ts';
 import { openClean } from './open-clean.ts';
 import type { MoveHalf, MoveRevision } from './moves.ts';
@@ -346,16 +347,18 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   // Quarto's own syntax is written as Word's terms (quarto.ts). The text is then no longer the
   // file's, so a round trip's carriers, which hold the file's text and its blocks, are left out.
   const quarto = isQuarto(source);
-  const { citations, unread } = quarto ? await readBibliography(source, given) : { unread: [] };
+  const report = given.report ?? [];
+  // An include's text is in its place, with its changes and comments (include.ts).
+  const whole = quarto ? await withIncludes(source, given, report) : source;
+  const { citations, unread } = quarto ? await readBibliography(whole, given) : { unread: [] };
   // Callouts and columns are boxes, which are written once the document is (boxes.ts).
-  const boxes = new Boxes(source);
-  const text = quarto ? quartoToMarkdown(source, citations, boxes) : source;
-  const options: ExportOptions = quarto ? { ...given, carriers: false } : given;
+  const boxes = new Boxes(whole);
+  const text = quarto ? quartoToMarkdown(whole, citations, boxes) : source;
+  const options: ExportOptions = quarto ? { ...given, carriers: false, report } : given;
   const parsed = parse(text);
   const ledger: Ledger = parsed.ledger;
   const author = authorsOf(ledger);
   const ids = new WordIds();
-  const report = options.report ?? [];
   for (const path of unread) {
     report.push({
       kind: 'bibliography',
@@ -366,7 +369,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     report.push({
       kind: 'quarto',
       message:
-        'Quarto’s callouts, references and formulas are written as Word’s own (a box, a label, a line of TeX); editing them in Word and bringing them back does not restore Quarto’s syntax.',
+        'Quarto’s callouts, references and formulas are written as Word’s own (a box, a label, a line of TeX, an include’s text, a list of works); editing them in Word and bringing them back does not restore Quarto’s syntax.',
     });
   }
   const moves = movesOf(parsed.marks, text);
