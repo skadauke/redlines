@@ -325,6 +325,11 @@ impl Nodes {
     }
 }
 
+/// What the sheet says when the Gateway stopped answering while the chat's request waited, and
+/// did not come back before the pairing window closed.
+const CHAT_APPROVAL_LOST: &str = "The approval of this Mac to chat didn’t arrive: the Gateway \
+     stopped answering while the request waited. Ask your agent for a new setup code.";
+
 /// Where the operator's own pairing with a setup code ended (`pair_operator`).
 #[derive(Debug)]
 enum Operator {
@@ -338,9 +343,12 @@ enum Operator {
 /// The operator's connection with a setup code, until it is approved (#1338). A request that waits
 /// for the Gateway's owner is said (`Status::Pairing` with `chat`, the first of two) and asked
 /// again every `pairing_retry`, which keeps it alive at the Gateway, for at most the pairing
-/// window. A code the Gateway refuses, or a Gateway too new, ends it. Anything else, a Gateway
-/// out of reach or a refusal the node will meet as well, leaves the chat for later, and the node
-/// goes on with the code and says its own, as before.
+/// window. A code the Gateway refuses, or a Gateway too new, ends it. A Gateway out of reach once
+/// the request waits is asked again in the window, and the node never starts while the request
+/// holds the code; out of reach at the end of the window, the sheet says the approval didn't
+/// arrive. Anything else, a first try that reaches no Gateway or a refusal the node will meet as
+/// well, leaves the chat for later, and the node goes on with the code and says its own, as
+/// before.
 fn pair_operator(
     connect: &mut dyn FnMut(&AtomicBool) -> Result<Option<Secret>, ChatError>,
     timing: &Timing,
@@ -349,6 +357,9 @@ fn pair_operator(
     emit: &mut dyn FnMut(Event),
 ) -> Operator {
     let began = Instant::now();
+    // Whether the Gateway has said that this request waits: from then on the node must not offer
+    // the code before the operator is in, whatever the network does.
+    let mut pending = false;
     loop {
         if stop.load(Ordering::Relaxed) {
             return Operator::Stopped;
@@ -358,6 +369,7 @@ fn pair_operator(
             Err(ChatError::Refused(
                 refusal @ (Refusal::PairingRequired { .. } | Refusal::ApproveAgain { .. }),
             )) => {
+                pending = true;
                 if began.elapsed() >= timing.pairing_window {
                     return Operator::Gave(Failure::NotApproved);
                 }
@@ -378,6 +390,16 @@ fn pair_operator(
             Err(ChatError::Refused(Refusal::CodeUsed)) => return Operator::Gave(Failure::CodeUsed),
             Err(ChatError::Refused(Refusal::TooNew { protocol })) => {
                 return Operator::Gave(Failure::TooNew { protocol });
+            }
+            // A blip once the request waits: asked again, in the window. The node starting now
+            // would be refused the code the request holds (#1338).
+            Err(ChatError::Unreachable(_)) if pending => {
+                if began.elapsed() >= timing.pairing_window {
+                    return Operator::Gave(Failure::Other {
+                        message: CHAT_APPROVAL_LOST.to_owned(),
+                    });
+                }
+                nap(stop, timing.pairing_retry);
             }
             Err(_) => return Operator::Paired(None),
         }
@@ -1182,6 +1204,31 @@ mod tests {
     }
 
     #[test]
+    fn a_blip_while_the_request_waits_is_asked_again_and_never_lets_the_node_go_first() {
+        let unreachable = || Err(ChatError::Unreachable("dropped".into()));
+        let (ended, _, tries) = pair_with(
+            vec![pending(), unreachable(), pending(), Ok(Some("dt-op"))],
+            short_timing(),
+        );
+        assert!(matches!(ended, Operator::Paired(Some(token)) if token.expose() == "dt-op"));
+        assert_eq!(tries, 4);
+        // Out of reach to the end of the window: the approval didn't arrive, and the node waits.
+        let timing = Timing {
+            pairing_window: std::time::Duration::from_millis(150),
+            ..short_timing()
+        };
+        let mut script = vec![pending()];
+        script.extend((0..200).map(|_| unreachable()));
+        let (ended, _, _) = pair_with(script, timing);
+        assert!(
+            matches!(ended, Operator::Gave(Failure::Other { ref message }) if message == CHAT_APPROVAL_LOST)
+        );
+        // A first try that reaches nothing leaves the chat for later, as before.
+        let (ended, _, _) = pair_with(vec![unreachable()], short_timing());
+        assert!(matches!(ended, Operator::Paired(None)));
+    }
+
+    #[test]
     fn a_stop_ends_the_wait() {
         let stop = AtomicBool::new(true);
         let ended = pair_operator(
@@ -1241,6 +1288,12 @@ mod tests {
         }
 
         pub(super) fn gateway(approve_after: usize) -> Gateway {
+            gateway_dropping(approve_after, None)
+        }
+
+        /// The same, closing connection `drop` (counted from 0) without a word, as a network
+        /// that blips does.
+        pub(super) fn gateway_dropping(approve_after: usize, drop: Option<usize>) -> Gateway {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             let log: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -1254,6 +1307,11 @@ mod tests {
                     let Ok(mut socket) = tungstenite::accept(stream) else {
                         continue;
                     };
+                    if drop == Some(n) {
+                        let _ = socket.close(None);
+                        said.lock().unwrap().push("dropped".to_owned());
+                        continue;
+                    }
                     say(
                         &mut socket,
                         json!({"type": "event", "event": "connect.challenge",
@@ -1432,6 +1490,61 @@ mod tests {
                 .iter()
                 .any(|status| matches!(status, Status::Failed(_)))
         );
+    }
+
+    /// A connection the Gateway drops while the operator's request waits is asked again: the node
+    /// still waits for the operator, and the code is never refused.
+    #[test]
+    fn a_dropped_poll_mid_wait_keeps_the_order() {
+        let gateway = pending_profile::gateway_dropping(3, Some(1));
+        let config = || Config {
+            target: gateway.target.clone(),
+            identity: Identity::from_seed(&"05".repeat(32)).unwrap(),
+            display_name: "Redlines on Ada's MacBook".into(),
+            version: "0.2.0".into(),
+            timing: short_timing(),
+        };
+        let code = || Credential::SetupCode(Secret::new(pending_profile::CODE).unwrap());
+        let events: Arc<Mutex<Vec<Event>>> = Arc::default();
+        let sink = Arc::clone(&events);
+        let node = start_after(
+            config(),
+            code(),
+            Arc::new(Tools {
+                runs: Arc::default(),
+            }),
+            Box::new(Kept(Arc::default())),
+            Box::new(move |event| sink.lock().unwrap().push(event)),
+            Some(operator_first(config(), code(), Box::new(|_| {}))),
+        );
+        let began = Instant::now();
+        while !events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event, Event::Status(Status::Connected { .. })))
+        {
+            assert!(
+                began.elapsed() < std::time::Duration::from_secs(10),
+                "never connected: {:?}",
+                gateway.log.lock().unwrap()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        node.stop();
+        let log = gateway.log.lock().unwrap().clone();
+        assert_eq!(log[..2], ["operator pending", "dropped"]);
+        // No node connect came before the operator's hello, and none was refused the code.
+        let hello = log
+            .iter()
+            .position(|line| line == "operator hello")
+            .unwrap();
+        assert!(log[..hello].iter().all(|line| !line.starts_with("node")));
+        assert!(
+            !log.iter()
+                .any(|line| line.contains("bootstrap_token_invalid"))
+        );
+        assert_eq!(log.last().map(String::as_str), Some("node hello"));
     }
 
     /// Before #1338 the node offered the code while the operator's request still waited, and this
