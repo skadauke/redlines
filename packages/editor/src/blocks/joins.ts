@@ -1287,7 +1287,8 @@ function inNoText(
   return null;
 }
 
-/** Whether the text from `from` to `to` is inside a pending insertion of the author's own. */
+/** Whether the text from `from` to `to` is inside a pending insertion of the author's own. The copy
+ * of a move is none: what the mover takes out of it is a change of its own (format §3.14). */
 function inOwnInsertion(state: EditorState, from: number, to: number): boolean {
   const me = state.facet(authorFacet)?.handle;
   return !!state
@@ -1296,6 +1297,7 @@ function inOwnInsertion(state: EditorState, from: number, to: number): boolean {
       (mark) =>
         mark.kind === 'ins' &&
         mark.entry.by === me &&
+        mark.entry.move === undefined &&
         mark.segments.some(({ open, close }) => open.to <= from && close && close.from >= to),
     );
 }

@@ -198,6 +198,59 @@ test.each(REAL_CASES)('the editor writes what the library writes: $label', ({ te
   );
 });
 
+test('an author’s edits and deletions of their comments: the same from both writers, and the oracle holds (#1375)', () => {
+  const ada = { handle: 'ada', name: 'Ada' };
+  const bo = { handle: 'bo', name: 'Bo' };
+  let n = 0;
+  const intent = (author: typeof ada, body: Intent['body']): Intent => ({
+    id: `i${n}`,
+    author,
+    time: '2026-11-01T10:00Z',
+    seed: 1000 + n++,
+    at: n * 1000,
+    body,
+  });
+  const steps: Intent[] = [
+    intent(ada, { kind: 'comment', tokens: [], anchors: [], note: 'na000' }),
+    intent(bo, { kind: 'reply', note: 'na000', body: 'rb000' }),
+    intent(ada, { kind: 'reply', note: 'na000', body: 'ra000' }),
+    intent(ada, { kind: 'editComment', note: 'na000', body: 'na001' }),
+    intent(ada, { kind: 'editReply', reply: 'ra000', body: 'ra001' }),
+    // Bo's reply is not Ada's to edit or delete: skipped.
+    intent(ada, { kind: 'deleteReply', reply: 'rb000' }),
+    intent(ada, { kind: 'deleteReply', reply: 'ra001' }),
+    intent(bo, { kind: 'deleteThread', note: 'na001' }),
+    intent(ada, { kind: 'deleteThread', note: 'na001' }),
+  ];
+  const oracle = new Oracle({ render: true });
+  let text = baseDocument(2, 6);
+  // The comment is on a word of the first paragraph.
+  steps[0] = {
+    ...steps[0]!,
+    body: { kind: 'comment', tokens: ['u003'], anchors: [], note: 'na000' },
+  };
+  const skipped: string[] = [];
+  steps.forEach((step, version) => {
+    useWriters(formatWriters);
+    const expected = derive(text, step);
+    useWriters(real);
+    const actual = derive(text, step);
+    useWriters(formatWriters);
+    expect(actual.ok, step.body.kind).toBe(expected.ok);
+    if (!expected.ok || !actual.ok) {
+      skipped.push(step.body.kind);
+      return;
+    }
+    const after = applyChanges(text, expected.changes);
+    expect(withoutIds(applyChanges(text, actual.changes)), step.body.kind).toBe(withoutIds(after));
+    expect(oracle.step(version, text, after, expected.summary), step.body.kind).toEqual([]);
+    expect(oracle.state(version, after), step.body.kind).toEqual([]);
+    text = after;
+  });
+  expect(skipped).toEqual(['deleteReply', 'deleteThread']);
+  expect(parse(text).ledger.comments).toEqual([]);
+});
+
 test('an attach of a detached thread: the same from both writers, and the oracle holds (#1376)', () => {
   const ledger = [
     '<!-- redlines',

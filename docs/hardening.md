@@ -148,10 +148,11 @@ decided as an insertion and a deletion. Either half decides the whole move where
 copy can write the kept copy again, so that no half is decided before it apart from the other. A
 replacement that takes one half of a move into its old text and not the other drops their link
 (`widen.ts`). `block-move-carried.test.ts` holds every order alike, exactly, for another person's
-insertion, deletion, substitution and comment in a moved table and paragraph, marks on and in their
-insertion, a list item, the file's last block and CRLF files, and `block-move-carried-random.test.ts`
-draws moves of paragraphs, headings, tables, lists and quotes with an edit of another person's in
-the copy, and now and then a third person's comment, deletion or insertion nested in it: no
+insertion, deletion, substitution and comment in a moved table and paragraph, the mover's own,
+marks on and in their insertion, a list item, the file's last block and CRLF files, and
+`block-move-carried-random.test.ts` draws moves of paragraphs, headings, tables, lists and quotes
+with an edit in the copy by another person or by the mover, whose edits there are changes of their
+own (`track.ts`), and now and then a third person's comment, deletion or insertion nested in it: no
 warnings, the original view unchanged by the edits and by rejecting the move, their marks kept by
 it, and every order alike where the marks are few. What another person writes in the copy that the
 move can't carry back (an insertion at the copy's edge, an edit widened over the copy, a mark across

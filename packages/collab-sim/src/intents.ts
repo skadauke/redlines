@@ -5,6 +5,9 @@ import {
   EditError,
   accept,
   addComment,
+  deleteReply,
+  deleteThread,
+  editComment,
   attachThread,
   emptiedFormats,
   newestView,
@@ -35,6 +38,14 @@ export type IntentBody =
   /** `note` is the unique text of the thread; the thread's id is only known once it is written. */
   | { kind: 'comment'; tokens: string[]; anchors: Anchor[]; note: string }
   | { kind: 'reply'; note: string; body: string }
+  /** Your own comment's text changed, from `note` to `body` (#1375); `body` is unique too. */
+  | { kind: 'editComment'; note: string; body: string }
+  /** Your own reply's text changed, from `reply` to `body`. */
+  | { kind: 'editReply'; reply: string; body: string }
+  /** Your own reply deleted. */
+  | { kind: 'deleteReply'; reply: string }
+  /** Your own comment deleted, with its thread and its anchor. */
+  | { kind: 'deleteThread'; note: string }
   /** A detached thread, `note`, anchored again on the tokens (#1376). */
   | { kind: 'attach'; note: string; tokens: string[] }
   /** `seen` is the mark as the person saw it. */
@@ -66,6 +77,10 @@ export interface Summary {
   decision?: 'accept' | 'reject';
   note?: string;
   replyBody?: string;
+  /** The text a reply had before it was edited or deleted. */
+  replyWas?: string;
+  /** The text a comment has after it was edited. */
+  noteNow?: string;
 }
 
 type Derived =
@@ -99,6 +114,16 @@ export interface Writers {
   format(text: string, runs: Range[], op: FormatOp, ctx: EditContext): TextChange[];
   comment(text: string, range: Range, note: string, ctx: EditContext): TextChange[];
   reply(text: string, thread: string, body: string, ctx: EditContext): TextChange[];
+  /** Your comment's text, or with `reply` your reply's, changed (#1375). */
+  editComment(
+    text: string,
+    thread: string,
+    reply: string | undefined,
+    body: string,
+    ctx: EditContext,
+  ): TextChange[];
+  /** Your reply deleted, or without `reply` your thread. */
+  deleteComment(text: string, thread: string, reply: string | undefined): TextChange[];
   /** A detached thread anchored again on `range`. */
   attach(text: string, thread: string, range: Range, ctx: EditContext): TextChange[];
   /** The changes of a decision, or null when the mark is not as it was seen (the guard). */
@@ -125,6 +150,9 @@ export const formatWriters: Writers = {
     ).changes,
   comment: (text, range, note, ctx) => addComment(text, range, note, ctx).changes,
   reply: (text, thread, body, ctx) => reply(text, thread, body, ctx),
+  editComment: (text, thread, reply, body, ctx) => editComment(text, thread, body, ctx, reply),
+  deleteComment: (text, thread, reply) =>
+    reply === undefined ? deleteThread(text, thread) : deleteReply(text, thread, reply),
   attach: (text, thread, range, ctx) => attachThread(text, thread, range, ctx),
   decide: (text, decision, mark, seen, guard) => {
     if (guard && defaultSignature(text, mark) !== seen) return null;
@@ -304,6 +332,47 @@ function deriveUnsafe(text: string, intent: Intent, guard: boolean): Derived {
         changes,
         summary: summaryOf(intent, { note: body.note, replyBody: body.body }),
       };
+    }
+    case 'editComment': {
+      const thread = parse(text).ledger.comments.find(
+        (c) => c.text === body.note && c.by === intent.author.handle,
+      );
+      if (!thread) return skip('thread-gone');
+      const changes = writers.editComment(text, thread.id, undefined, body.body, ctx);
+      return {
+        ok: true,
+        changes,
+        summary: summaryOf(intent, { note: body.note, noteNow: body.body }),
+      };
+    }
+    case 'editReply':
+    case 'deleteReply': {
+      const thread = parse(text).ledger.comments.find((c) =>
+        c.replies.some((r) => r.text === body.reply && r.by === intent.author.handle),
+      );
+      const found = thread?.replies.find((r) => r.text === body.reply);
+      if (!thread || !found) return skip('reply-gone');
+      const changes =
+        body.kind === 'editReply'
+          ? writers.editComment(text, thread.id, found.id, body.body, ctx)
+          : writers.deleteComment(text, thread.id, found.id);
+      return {
+        ok: true,
+        changes,
+        summary: summaryOf(intent, {
+          note: thread.text,
+          replyWas: body.reply,
+          ...(body.kind === 'editReply' ? { replyBody: body.body } : {}),
+        }),
+      };
+    }
+    case 'deleteThread': {
+      const thread = parse(text).ledger.comments.find(
+        (c) => c.text === body.note && c.by === intent.author.handle,
+      );
+      if (!thread) return skip('thread-gone');
+      const changes = writers.deleteComment(text, thread.id, undefined);
+      return { ok: true, changes, summary: summaryOf(intent, { note: body.note }) };
     }
     case 'attach': {
       const thread = parse(text).ledger.comments.find((c) => c.text === body.note);

@@ -2438,8 +2438,9 @@ their closing markers name their ids.
 
 **Editing your own pending change** changes it in place, as in Word, without a new mark. Typing
 at the start or the end of your own insertion extends it, and deleting all of its text removes the
-insertion and its ledger entry. A deletion next to your own deletion joins it. Deleting text and
-typing the same text again cancels the deletion. Deleting text from your own substitution until its
+insertion and its ledger entry. (The copy of a block you moved is not your insertion in this
+sense: what you do in it is a change of its own, §3.14.) A deletion next to your own deletion joins
+it. Deleting text and typing the same text again cancels the deletion. Deleting text from your own substitution until its
 new text is its old text again removes the substitution and its ledger entry, and the old text stays
 as it was, as when the text typed on the line after Enter at the end of a block is deleted again.
 Text taken out of the new text of your own substitution, with no other marker in it, changes that
@@ -3855,12 +3856,14 @@ deletion.
   another person's insertion, a mark on each line, and those read otherwise when some are decided
   and others not (#1052). Where no unit holds the replacement, the fine write is tried after it.
 - **Changes in the copy (#1463).** The copy at the new place is the insertion of a move, and what
-  another person does in it afterwards is a change of their own, as in a moved row (§3.7): their
-  typing, deleting, replacing and comments stand in the copy as their marks, live, the move's
-  insertion split around an insertion of theirs (§3.6). Where the copy holds such marks, and the
-  kept copy (the deletion's old text) is the copy as the original view reads it, with the break that
-  set it apart before or after it (and, for a list item, the bullet of the next item), the move is
-  decided as a moved row is:
+  anyone does in it afterwards is a change of its own, as in a moved row (§3.7): typing, deleting,
+  replacing and comments stand in the copy as marks, live, the move's insertion split around an
+  insertion (§3.6). That holds for the mover too: the copy is no insertion of hers to extend or take
+  text out of, and nor are the move's splits, so that what she types there is not taken back by
+  rejecting the move, and the kept copy stays the copy as the original view reads it. Where the copy
+  holds such marks, and the kept copy (the deletion's old text) is the copy as the original view
+  reads it, with the break that set it apart before or after it (and, for a list item, the bullet of
+  the next item), the move is decided as a moved row is:
   - either half decides the whole move, its splits with it;
   - rejecting it takes the copy itself back to the old place, in place of the deletion, with the marks
     in it as they are, and what the kept copy holds around it: the marks stay pending, and theirs,
@@ -3874,28 +3877,33 @@ deletion.
     and split again around another insertion only, which no insertion holds (§3.6). Every order of
     the decisions reads alike, in a file with LF or CRLF line breaks.
 
-  A copy with no marks of another person's in it is decided as an insertion and a deletion, which
-  reads the same. So is a copy whose kept copy says otherwise (text the mover typed into it, which
-  joins her own insertion, §3.6), and one whose marks can't stand at the old place as they are (the
-  decision would change the original view): there the marks in the copy go with its insertion, as in
-  any insertion. A copy that holds a mark reaching out of it (a comment or a deletion across its
-  edge) is decided as an insertion and a deletion too. Where the mark runs out across the copy's end,
-  either half still decides the whole move, and accepting a change in the copy still writes the kept
-  copy again, so that every order reads alike; where it runs in across the copy's start, the copy
-  can't be read on its own, and each half is decided alone, as in any move with no marks in its
-  copy. A replacement whose old text takes in one half of a move and not the other (§3.12) drops the
-  move's link: the two are an insertion and a deletion from then on, since no decision in the old
-  text could reach the kept copy. What another person writes so is not carried back by rejecting the
-  move, and is listed in #1517: an insertion at the copy's first or last character, which stands
-  beside the move's insertion and not in it; an edit widened over the copy (deleting the whole copy,
-  a format change in it, deleting or moving a row or a column of a moved table); a mark across the
-  copy's edge. Tested: `block-move-carried.test.ts` (another person's insertion, deletion and
-  substitution in a moved table, up and down; their insertion, deletion, substitution and comment in
-  a moved paragraph; a comment, a highlight, a third person's insertion and deletion on and in their
+  A copy with no marks in it is decided as an insertion and a deletion, which reads the same. So is a
+  copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
+  builds wrote it, and as typing at the copy's very start or end still joins it until #1517), and one
+  whose marks can't stand at the old place as they are (the decision would change the original view):
+  there the marks in the copy go with its insertion, as in any insertion. That is the cost of the
+  joining at the edges for now: once the mover has typed at the copy's first or last character,
+  another person's change in the copy is decided as before, and rejecting the move takes it away
+  with the copy, or leaves their insertion at the new place (#1517). Typing right before or after
+  their insertion, inside the copy, is no edge of it, and the move stays carried. A copy that holds a mark
+  reaching out of it (a comment or a deletion across its edge) is decided as an insertion and a
+  deletion too. Where the mark runs out across the copy's end, either half still decides the whole
+  move, and accepting a change in the copy still writes the kept copy again, so that every order
+  reads alike; where it runs in across the copy's start, the copy can't be read on its own, and each
+  half is decided alone, as in any move with no marks in its copy. A replacement whose old text takes
+  in one half of a move and not the other (§3.12) drops the move's link: the two are an insertion and
+  a deletion from then on, since no decision in the old text could reach the kept copy. What another
+  person writes so is not carried back by rejecting the move, and is listed in #1517: an insertion at
+  the copy's first or last character, which stands beside the move's insertion and not in it; an edit
+  widened over the copy (deleting the whole copy, a format change in it, deleting or moving a row or a
+  column of a moved table); a mark across the copy's edge. Tested: `block-move-carried.test.ts`
+  (another person's insertion, deletion and substitution in a moved table, up and down; their
+  insertion, deletion, substitution and comment in a moved paragraph, and the mover's own, inside the
+  copy and at its edges; a comment, a highlight, a third person's insertion and deletion on and in their
   insertion; a list item; the file's last block, moved up; a paragraph and a table in a CRLF file; in
   every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
-  tables, lists and quotes, edited in the copy by another person, and again, nested, by a third,
-  judged by micromark).
+  tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,
+  by a third, judged by micromark).
 - **What the move must not break.** A move writes a blank line above a list where it makes an item that
   can't start a list under a line of text the first of its siblings (an empty item, or a number other
   than 1), and between an HTML block and the block it is put beside (an HTML block takes the next line
@@ -4030,8 +4038,18 @@ A comment thread is anchored in the body and stored in the ledger under the same
   the handle is in `people`. Anything else, such as an email address, is plain text. Mentioning
   someone adds them to `people`, and the editor shows the mention as `@Display Name`. Mentions
   never go in the body: in pandoc files, `@key` in the body is a citation.
-- **Edits** to a comment are allowed only to its author and are not tracked. `edited` holds the
-  time of the last one.
+- **Edits** to a comment or a reply are allowed only to its author and are not tracked. `edited`
+  holds the time of the last one, on the thread for its first comment and on the reply for a
+  reply. An edit changes the text and `edited`, and nothing else in the file.
+- **Deleting** is its author's too, and is not tracked. A reply is deleted on its own. The author
+  of a thread's first comment deletes the thread: its replies, whoever wrote them, and its anchor,
+  whose text stays.
+- **Edits and deletions meet the same way wherever they meet.** In a session, and in a merge
+  (§7.4), a comment's or a reply's `text` and `edited` are taken together, from the side whose
+  `edited` is later (with no edit on one side, from the side that edited). A deletion beats an
+  edit made against the same text, of a thread or of a reply: the comment is gone, as someone
+  meant it to be. A thread that the other side changed otherwise (a new reply, a like, a resolve)
+  stays, as any change against a removal does.
 - **A thread leaves the file** only when someone deletes it. A thread whose anchor is gone, for
   example after a hand edit, is kept and shown as detached until someone deletes it, or attaches
   it again: its anchor is then written on the text chosen, as a new comment's is, under the
@@ -4193,7 +4211,7 @@ puts `version: 1`.
 - **`comments`** has one entry per thread, keyed by id, in the document order of the anchors.
   Fields, in this order: `by`, `at`, `about`, `edited`, `resolved` (`handle time`), `assigned`,
   `done`, `likes` (a list of `handle time`), `reactions`, `replies` (a list of `id`, `by`, `at`,
-  `text`), `quote`, `text`. The lists that grow come before the text, so changes made on different
+  `edited`, `text`), `quote`, `text`. The lists that grow come before the text, so changes made on different
   branches land on different lines (§7.3).
 - **`frontmatter`** lists pending changes to front matter, one entry per key: `key`, `by`, `at`,
   and `was`, the old value, absent when the key is new.
@@ -4498,7 +4516,8 @@ conflict-marker lines.
   code. The driver merges the body with git's own three-way merge, and the rest by meaning:
   - the ledger as sets keyed by id or handle: additions from both sides, field-by-field merges of
     changes to the same entry, then the canonical layout (§5.7). Times only break ties, such as a
-    resolve and a reply made in the same minute;
+    resolve and a reply made in the same minute. A comment's text and `edited` go together, and a
+    deletion of a comment or a reply beats an edit of it (§4);
   - history blocks by union, plus a `merge` save;
   - duplicate ids and handles renamed, and table deletion positions recomputed (§3.7).
 
