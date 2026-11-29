@@ -330,6 +330,10 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
       );
     },
     reply: (thread: string) => void notes.replyTo(thread),
+    editComment: (thread: string, reply: string | undefined, body: string) =>
+      notes.editComment(thread, reply, body),
+    deleteComment: (thread: string, reply?: string) => notes.deleteComment(thread, reply),
+    boxOptions: notes.boxOptions,
   };
   const bubbleAt: ReviewController['bubbleAt'] = ({ pos, target = null }) => {
     if (destroyed) return null;

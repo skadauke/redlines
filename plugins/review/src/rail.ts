@@ -50,7 +50,7 @@ import type { HostDocumentData } from '@redlines/plugin-api';
 import { type Anchor, anchorAgain, followAnchor } from './anchors.ts';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
 import { DraftKeeper, type DraftsNow, type KeptDrafts } from './drafts.ts';
-import { deleteQuestion, EntryMenu } from './entry-menu.ts';
+import { deleteQuestion, editedMark, EntryMenu } from './entry-menu.ts';
 import { firstSentenceEnd, replyPreview } from './reply-preview.ts';
 import { icon, type IconName } from './icons.ts';
 import { authorLine, byline, colorClass, formatTime } from './people.ts';
@@ -1817,14 +1817,6 @@ interface Entry {
   text: string;
 }
 
-/** "(edited)", after an entry's text, with when as its hint. */
-function editedMark(at: Time): HTMLElement {
-  const mark = element('span', 'rl-note-edited', '(edited)');
-  const when = formatTime(at);
-  if (when) mark.title = `Edited ${when}`;
-  return mark;
-}
-
 /** An action of a note: an icon, explained by a hint on hover. */
 function noteIcon(name: IconName, label: string, run: () => void): HTMLButtonElement {
   const el = button('rl-note-icon', label, run, icon(name, 14));
@@ -2557,6 +2549,12 @@ interface RailControl {
   showThread(thread: string): boolean;
   /** Shows a thread's note with its reply box open, as its Reply action does. */
   replyTo(thread: string): boolean;
+  /** Changes the text of your comment or reply, as the note's Edit does (`Rail.editComment`). */
+  editComment(thread: string, reply: string | undefined, body: string): void;
+  /** Deletes your reply, or your comment's thread, as the note's Delete does. */
+  deleteComment(thread: string, reply?: string): void;
+  /** What the host adds to the boxes, for a box opened outside the rail (the toolbar's card). */
+  boxOptions: BoxOptions;
   showsResolved(): boolean;
   setShowResolved(show: boolean): void;
   /** Puts away the note shown from its dot, but not one being written. */
@@ -2602,6 +2600,9 @@ export function rail(ctx: ReviewContext, options: RailOptions): RailControl {
     refreshThread: (thread) => current()?.refreshThread(thread),
     showThread: (thread) => current()?.showThread(thread) ?? false,
     replyTo: (thread) => current()?.replyTo(thread) ?? false,
+    editComment: (thread, reply, body) => current()?.editComment(thread, reply, body),
+    deleteComment: (thread, reply) => current()?.deleteComment(thread, reply),
+    boxOptions: options,
     showsResolved: () => choices.showResolved,
     closePopover: () => current()?.closePopover(),
     hold(held) {
