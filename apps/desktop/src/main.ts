@@ -24,6 +24,8 @@ import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
   createEditor,
   dropProjectImage,
+  edgeScroll,
+  type EdgeScroll,
   editorDocumentHtml,
   leaveProjectImage,
   overProjectImage,
@@ -1059,6 +1061,31 @@ function insidePage(at: { x: number; y: number }): boolean {
   return at.x >= box.left && at.x <= box.right && at.y >= box.top && at.y <= box.bottom;
 }
 
+/**
+ * The page's scroll while an image is dragged out of the sidebar and held at its edge, as every
+ * drag's is (#1364), and where the pointer was last.
+ */
+let imageScroll: { scroll: EdgeScroll; at: { x: number; y: number } } | null = null;
+
+function imageDragAt(at: { x: number; y: number }): void {
+  if (!imageScroll) {
+    const scroll = edgeScroll(editor.view, {
+      onScroll: () => {
+        const last = imageScroll?.at;
+        if (last && insidePage(last)) overProjectImage(editor.view, last.y);
+      },
+    });
+    imageScroll = { scroll, at };
+  }
+  imageScroll.at = at;
+  imageScroll.scroll.move(at.x, at.y);
+}
+
+function imageDragEnd(): void {
+  imageScroll?.scroll.stop();
+  imageScroll = null;
+}
+
 const sidebar = createSidebar(app, {
   host,
   chat: chat.el,
@@ -1096,14 +1123,19 @@ const sidebar = createSidebar(app, {
     over: (at) => {
       if (insidePage(at)) overProjectImage(editor.view, at.y);
       else leaveProjectImage(editor.view);
+      imageDragAt(at);
     },
     drop: (at, path) => {
+      imageDragEnd();
       if (insidePage(at)) {
         dropProjectImage(editor.view, at.y, path);
         editor.view.focus();
       } else leaveProjectImage(editor.view);
     },
-    leave: () => leaveProjectImage(editor.view),
+    leave: () => {
+      imageDragEnd();
+      leaveProjectImage(editor.view);
+    },
   },
   onResize: (sidebarWidth) => changeSettings({ sidebarWidth }),
   onClose: () => {
