@@ -384,6 +384,9 @@ jobs:
     defaults:
       run:
         shell: bash
+    # Code that only the Mac uses, left unused here, fails the check, as clippy does on Linux.
+    env:
+      RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@v7
         with:
