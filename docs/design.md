@@ -244,6 +244,11 @@ The window, on the desktop:
   has a dot in its red close button, as every Mac document window does, and it goes when the
   document is saved, in every window of the document (`NSWindow.documentEdited`, set from what the
   window reports, `src-tauri/src/windows.rs`). Windows and Linux have no such dot.
+- **A Save that fails says so in a sheet.** A Save the person asked for that couldn't write the
+  file, or whose window couldn't get its session's leader to, shows a sheet of the window that
+  says why in plain words (the disk is full, Redlines isn't allowed to write there, the folder is
+  gone), with Save As… and OK, besides the card that stays as the record (#1443). Nothing saves
+  on its own, so a failure missed would leave the edits at risk.
 - **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
