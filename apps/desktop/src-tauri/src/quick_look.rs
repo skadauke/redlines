@@ -3,8 +3,17 @@
 // first runs from Applications, and System Settings lists it with the other Quick Look extensions,
 // where it is turned off. Preferences has one line for it, drawn only where there is a preview to
 // turn off (`quick_look_available`), with a button that opens that list (`open_quick_look_settings`).
+//
+// Quick Look picks a file's previewer by the file's type, which Launch Services gives it. Where
+// another app exports a type of its own for `.qmd` and wins it over Redlines' `md.redlines.quarto`,
+// and that type conforms to plain text before Markdown, Quick Look shows `.qmd` files as plain text
+// and Finder draws no thumbnail (#1359). Nothing in the bundle can claim a type it doesn't know, so
+// Preferences says so instead (`quarto_quick_look`), naming the app as macOS names it.
 
 use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use tauri::AppHandle;
 
 /// The extension inside the app's bundle, where `bundle.macOS.files` in tauri.conf.json puts it.
 const EXTENSION: &str = "Contents/PlugIns/RedlinesPreview.appex";
@@ -27,6 +36,112 @@ const SETTINGS_URL: &str = "x-apple.systempreferences:com.apple.LoginItems-Setti
 pub fn quick_look_available() -> bool {
     running_bundle().is_some_and(|bundle| holds_the_extension(&bundle) && !on_an_image(&bundle))
         && macos_version().is_some_and(loads_the_extension)
+}
+
+/// The types of the files that Redlines' Quick Look extensions take (`QLSupportedContentTypes`,
+/// from `quick_look_types` in scripts/build-quicklook): its own type for Quarto, and Markdown's.
+const PREVIEWED: [&str; 3] = [
+    "md.redlines.quarto",
+    "net.daringfireball.markdown",
+    "public.markdown",
+];
+
+/// The type macOS gives `.qmd` files on this Mac: its identifier, how macOS describes it, and the
+/// app that opens files of that type, if any.
+#[derive(Debug, Default)]
+pub struct QuartoType {
+    pub identifier: String,
+    pub description: Option<String>,
+    pub app: Option<crate::default_app::Handler>,
+}
+
+/// What Preferences says of Quick Look and `.qmd` files. The window tells them by `status`.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum QuartoQuickLook {
+    /// `.qmd` files have a type that Redlines' preview takes.
+    Previewed,
+    /// Another app's type claims them, which Quick Look shows as plain text: how macOS describes
+    /// the type, and the app that opens it, by its name, unless that is Redlines.
+    Claimed {
+        kind: Option<String>,
+        app: Option<String>,
+    },
+    /// Nobody can say here: off the Mac, or a type that nothing declares.
+    Unknown,
+}
+
+/// What Preferences says of the type `.qmd` files have (`found`), for the app `identifier`.
+pub fn quarto_state(found: Option<&QuartoType>, identifier: &str) -> QuartoQuickLook {
+    let Some(found) = found else {
+        return QuartoQuickLook::Unknown;
+    };
+    if PREVIEWED.contains(&found.identifier.as_str()) {
+        return QuartoQuickLook::Previewed;
+    }
+    // A type that macOS makes from the extension alone: no app declares one, Redlines included,
+    // which happens only while no copy of it is registered.
+    if found.identifier.starts_with("dyn.") {
+        return QuartoQuickLook::Unknown;
+    }
+    let app = found
+        .app
+        .as_ref()
+        .filter(|app| app.identifier.as_deref() != Some(identifier))
+        .map(|app| app.name.clone());
+    let kind = found
+        .description
+        .clone()
+        .filter(|description| !description.trim().is_empty());
+    QuartoQuickLook::Claimed { kind, app }
+}
+
+/// Whether Quick Look previews `.qmd` files with Redlines on this Mac, for Preferences › General.
+#[tauri::command(async)]
+pub fn quarto_quick_look(app: AppHandle) -> QuartoQuickLook {
+    quarto_state(quarto_type().as_ref(), &app.config().identifier)
+}
+
+/// The type `.qmd` files have on this Mac, as Launch Services says (`UTType`, looked up when the
+/// app runs: macOS 11 brought it).
+#[cfg(target_os = "macos")]
+fn quarto_type() -> Option<QuartoType> {
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol};
+    use objc2::{msg_send, sel};
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSString, NSURL};
+
+    let class = AnyClass::get(c"UTType")?;
+    let extension = NSString::from_str("qmd");
+    // SAFETY: `+[UTType typeWithFilenameExtension:]` takes a string, and gives a type or nil.
+    let found: Option<Retained<AnyObject>> =
+        unsafe { msg_send![class, typeWithFilenameExtension: &*extension] };
+    let found = found?;
+    // SAFETY: a type has an identifier, a string, and a description, a string or nil.
+    let identifier: Retained<NSString> = unsafe { msg_send![&*found, identifier] };
+    let description: Option<Retained<NSString>> =
+        unsafe { msg_send![&*found, localizedDescription] };
+    let workspace = NSWorkspace::sharedWorkspace();
+    let app = if workspace.respondsToSelector(sel!(URLForApplicationToOpenContentType:)) {
+        // SAFETY: the method is there (above); it takes a type, and gives an app's URL or nil.
+        let url: Option<Retained<NSURL>> =
+            unsafe { msg_send![&*workspace, URLForApplicationToOpenContentType: &*found] };
+        url.and_then(|url| url.to_file_path())
+            .map(|path| crate::default_app::handler_at(&path))
+    } else {
+        None
+    };
+    Some(QuartoType {
+        identifier: identifier.to_string(),
+        description: description.map(|description| description.to_string()),
+        app,
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn quarto_type() -> Option<QuartoType> {
+    None
 }
 
 /// Opens System Settings at the Quick Look extensions. Only the Mac has Quick Look: elsewhere this
@@ -144,6 +259,107 @@ mod tests {
                 "scripts/build-quicklook builds no {name}"
             );
         }
+    }
+
+    #[test]
+    fn the_types_it_previews_are_the_ones_the_extensions_list() {
+        for identifier in PREVIEWED {
+            assert!(
+                BUILD_SCRIPT.contains(&format!("\"{identifier}\"")),
+                "scripts/build-quicklook lists no {identifier}"
+            );
+        }
+    }
+
+    fn quarto(
+        identifier: &str,
+        description: Option<&str>,
+        app: Option<(&str, &str)>,
+    ) -> QuartoType {
+        QuartoType {
+            identifier: identifier.to_owned(),
+            description: description.map(str::to_owned),
+            app: app.map(|(name, id)| crate::default_app::Handler {
+                name: name.to_owned(),
+                identifier: Some(id.to_owned()),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_qmd_of_redlines_or_markdown_type_is_previewed() {
+        for identifier in PREVIEWED {
+            let found = quarto(identifier, Some("Quarto Document"), None);
+            assert_eq!(
+                quarto_state(Some(&found), "md.redlines.editor"),
+                QuartoQuickLook::Previewed
+            );
+        }
+    }
+
+    #[test]
+    fn another_apps_type_for_qmd_is_said_with_the_app_macos_names() {
+        let found = quarto(
+            "com.example.markdown",
+            Some("Example Markdown"),
+            Some(("Example Editor", "com.example.editor")),
+        );
+        assert_eq!(
+            quarto_state(Some(&found), "md.redlines.editor"),
+            QuartoQuickLook::Claimed {
+                kind: Some("Example Markdown".to_owned()),
+                app: Some("Example Editor".to_owned()),
+            }
+        );
+        // Where Redlines opens that type, the app isn't named: it is another's type all the same.
+        let opened_here = quarto(
+            "com.example.markdown",
+            None,
+            Some(("Redlines", "md.redlines.editor")),
+        );
+        assert_eq!(
+            quarto_state(Some(&opened_here), "md.redlines.editor"),
+            QuartoQuickLook::Claimed {
+                kind: None,
+                app: None
+            }
+        );
+    }
+
+    #[test]
+    fn nothing_is_said_where_nobody_can_say() {
+        assert_eq!(
+            quarto_state(None, "md.redlines.editor"),
+            QuartoQuickLook::Unknown
+        );
+        let undeclared = quarto("dyn.ah62d4rv4ge81y6prqu", None, None);
+        assert_eq!(
+            quarto_state(Some(&undeclared), "md.redlines.editor"),
+            QuartoQuickLook::Unknown
+        );
+    }
+
+    #[test]
+    fn the_window_reads_the_answer_by_its_status() {
+        let json = |value: QuartoQuickLook| serde_json::to_value(value).unwrap();
+        assert_eq!(
+            json(QuartoQuickLook::Previewed),
+            serde_json::json!({ "status": "previewed" })
+        );
+        assert_eq!(
+            json(QuartoQuickLook::Claimed {
+                kind: Some("Example Markdown".to_owned()),
+                app: None
+            }),
+            serde_json::json!({ "status": "claimed", "kind": "Example Markdown", "app": null })
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn this_mac_says_which_type_qmd_files_have() {
+        let found = quarto_type().expect("macOS gives .qmd files a type");
+        assert!(!found.identifier.is_empty());
     }
 
     #[test]
