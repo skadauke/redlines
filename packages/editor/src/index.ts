@@ -103,6 +103,7 @@ import { quartoTableCaptions } from './preview/quarto-table-caption.ts';
 import { includeFacet, quartoIncludes } from './preview/quarto-include.ts';
 import { linkCardsOnHover } from './preview/quarto-hover.ts';
 import { quartoOutputs } from './preview/quarto-output.ts';
+import { readingFacet } from './preview/reading.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
 import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
@@ -134,6 +135,7 @@ import {
 import { emojiCodes } from './preview/emoji.ts';
 import { localImageSources } from './image-sources.ts';
 import { pictureEstimates } from './preview/image-estimate.ts';
+import { spaceEstimates } from './preview/space-estimate.ts';
 import { htmlInline } from './preview/html-inline.ts';
 import { scriptTags } from './preview/script.ts';
 import { baseTheme } from './preview/theme.ts';
@@ -221,6 +223,7 @@ export {
   type CalloutMenuRequest,
 } from './preview/callout.ts';
 export { QUARTO_CALLOUTS } from './preview/divs.ts';
+export { columnsPosAt } from './preview/quarto-columns.ts';
 export { checkBoxEffect, type CheckBoxRequest } from './preview/task.ts';
 export { emojiLookup, type EmojiLookup } from './preview/emoji.ts';
 export {
@@ -467,7 +470,40 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     codeLanguages: options.codeLanguages,
     htmlTagLanguage: htmlWithoutComments() as unknown as LanguageSupport,
   });
+  /**
+   * The drawing of the document without its editing, for the reading views that draw a part of it
+   * in a widget (preview/reading.ts): a `.columns` div's columns side by side.
+   */
+  const drawing: Extension = [
+    markdownSupport,
+    trackedChanges(),
+    // A change in a column has its bar beside the column, in the gap before it.
+    barLayer(),
+    markdownPreview(),
+    tableLayout(),
+    tableGhosts(),
+    tableWidths(),
+    quartoRefs(),
+    quartoDivs(),
+    quartoScripts(),
+    quartoHeadingAttributes(),
+    quartoTableCaptions(),
+    quartoCites(),
+    math(),
+    imageFetcherFacet.of(options.onFetchImage),
+    options.resolveImage ? imageResolver.of(options.resolveImage) : [],
+    options.imageData ? imageReader.of(options.imageData) : [],
+    options.imageSize ? imageSizer.of(options.imageSize) : [],
+    options.includes ? includeFacet.of(options.includes) : [],
+    options.citations ? citationsFacet.of(options.citations) : [],
+    options.math ? mathFacet.of(options.math) : [],
+    quartoIncludes(),
+    quartoOutputs(),
+    baseTheme,
+    EditorView.lineWrapping,
+  ];
   const extensions = [
+    readingFacet.of(drawing),
     markdownSupport,
     likelyParsing(markdownSupport.language.parser),
     trackedChanges(),
@@ -537,6 +573,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     imageSelection(),
     // Pictures counted at their height before they are drawn (#1431).
     pictureEstimates(),
+    // The space between blocks counted before a block is drawn (#1502).
+    spaceEstimates(),
     undoHistory(),
     trackingBack,
     keymap.of([...editingKeymap, ...undoKeys(options.onNothingToUndo)]),

@@ -11,6 +11,14 @@ import { viewModeField } from '../tracked/field.ts';
 import { divsOf, QUARTO_CALLOUTS, type Div } from './divs.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 import { listMayChange, refsDivDrawn } from './quarto-cites.ts';
+import {
+  columnsFrom,
+  columnsOfDiv,
+  columnsWidget,
+  heldAt,
+  heldField,
+  quartoColumns,
+} from './quarto-columns.ts';
 
 /** What the chip says: the classes, then the other attributes, without the braces. */
 function chipText(div: Div): string {
@@ -60,16 +68,46 @@ function touchesLines(state: EditorState, from: number, to: number): boolean {
   return state.selection.ranges.some((range) => range.from <= end && range.to >= start);
 }
 
+/**
+ * Whether a selection is in the lines `from` to `to`, which opens a columns div: a caret there, or a
+ * selection with an end there. One that spans the whole div (Select All) leaves it drawn.
+ */
+function caretIn(state: EditorState, from: number, to: number): boolean {
+  const start = state.doc.line(from).from;
+  const end = state.doc.line(to).to;
+  return state.selection.ranges.some(
+    (range) => range.from <= end && range.to >= start && !(range.from < start && range.to > end),
+  );
+}
+
 /** The decorations of the divs of `state` that are not callouts. */
 function divDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const { doc } = state;
   const ranges: Range<Decoration>[] = [];
+  const divs = divsOf(doc);
   // An empty `::: {#refs}` is drawn as the list of works cited (quarto-cites.ts).
   const refs = refsDivDrawn(state);
-  for (const div of divsOf(doc)) {
+  /** The last line of the columns div drawn last, whose divs are its drawing's. */
+  let drawnTo = 0;
+  for (const div of divs) {
+    if (div.open <= drawnTo) continue;
     if (div.close === 0 || div.open === refs?.open) continue;
+    // Drawn while no selection is in it, and while a press that began with it drawn goes on.
+    const from = doc.line(div.open).from;
+    const open = caretIn(state, div.open, div.close) && !heldAt(state, from);
+    const columns = open ? null : columnsOfDiv(state, div, divs);
+    if (columns) {
+      ranges.push(
+        Decoration.replace({ widget: columnsWidget(state, columns), block: true }).range(
+          columns.from,
+          columns.to,
+        ),
+      );
+      drawnTo = div.close;
+      continue;
+    }
     if (QUARTO_CALLOUTS.some((kind) => div.classes.includes(`callout-${kind}`))) continue;
     // A div with no class, id or key (`::: {}`) has nothing to name.
     const text = chipText(div);
@@ -100,11 +138,13 @@ const field = StateField.define<DecorationSet>({
     tr.selection !== undefined ||
     listMayChange(tr) ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
-    tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
+    tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false) ||
+    tr.startState.field(heldField, false) !== tr.state.field(heldField, false)
       ? divDecorations(tr.state)
       : value,
   provide: (f) => EditorView.decorations.from(f),
 });
+columnsFrom(field);
 
 const theme = EditorView.baseTheme({
   '.rl-div-fence': { lineHeight: '1.4' },
@@ -123,7 +163,7 @@ const theme = EditorView.baseTheme({
   },
 });
 
-/** The divs that are not callouts, drawn as a quiet chip and no fences. */
+/** The divs that are not callouts, drawn as a quiet chip and no fences; the columns side by side. */
 export function quartoDivs(): Extension {
-  return [field, theme, sourcePresses];
+  return [field, theme, quartoColumns(), sourcePresses];
 }
