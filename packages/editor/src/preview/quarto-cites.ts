@@ -529,7 +529,8 @@ class ListWidget extends WidgetType {
   override eq(other: ListWidget): boolean {
     return (
       other.title === this.title &&
-      JSON.stringify(other.references) === JSON.stringify(this.references)
+      (other.references === this.references ||
+        JSON.stringify(other.references) === JSON.stringify(this.references))
     );
   }
 
@@ -578,51 +579,112 @@ class ListWidget extends WidgetType {
   }
 }
 
+/** The list of works cited as drawn, and what it was made from, so that it is made again only
+ * when that changes. */
+interface ListState {
+  deco: DecorationSet;
+  /** The bibliography it was printed with, and the works cited, in order. */
+  loaded: Loaded | null;
+  cited: string;
+  references: readonly Reference[];
+  /** Whether the caret was on the refs div, which then shows its source. */
+  inside: boolean;
+}
+
+const NO_LIST: ListState = {
+  deco: Decoration.none,
+  loaded: null,
+  cited: '',
+  references: [],
+  inside: false,
+};
+
+/** Whether the caret is on the empty refs div of `state`. */
+function caretOnRefs(state: EditorState): boolean {
+  const div = emptyRefsDiv(state.doc);
+  return div !== null && touchesLines(state, div.open, div.close);
+}
+
+/** The text of the last heading of `doc` before line `before`, without its attributes, or ''. */
+function lastHeading(doc: Text, before: number): string {
+  for (let n = before; n >= 1; n--) {
+    const found = /^#{1,6}[ \t]+(.*?)[ \t]*(?:\{[^}\n]*\})?[ \t]*$/.exec(doc.line(n).text);
+    if (found) return found[1] ?? '';
+  }
+  return '';
+}
+
 /**
  * The list of works cited of `state`: in place of an empty `::: {#refs}` div, after one that holds
- * something, or else after the last block, under a heading "References", as Quarto prints it. None
- * without a bibliography read, with `suppress-bibliography`, or with nothing to list.
+ * something, or else after the last block, as Quarto prints it. There it has a heading, the front
+ * matter's `reference-section-title` or "References", unless the document's last heading already
+ * says so. None without a bibliography read, with `suppress-bibliography`, or with nothing to list.
+ * The entries are printed again only when the works cited or the bibliography change (`previous`).
  */
-function listDecorations(state: EditorState): DecorationSet {
+function listState(state: EditorState, previous: ListState): ListState {
   const loaded = listDrawn(state);
-  if (!loaded) return Decoration.none;
+  if (!loaded) return NO_LIST;
   const { doc } = state;
-  const cited = read(doc).flatMap((citation) => citation.keys);
-  const references = loaded.api.referenceList(loaded.context(cited), cited, loaded.options.nocite);
-  if (references.length === 0) return Decoration.none;
+  const keys = read(doc).flatMap((citation) => citation.keys);
+  const cited = keys.join(' ');
+  const references =
+    previous.loaded === loaded && previous.cited === cited
+      ? previous.references
+      : loaded.api.referenceList(loaded.context(keys), keys, loaded.options.nocite);
+  const inside = caretOnRefs(state);
+  const made = { loaded, cited, references, inside };
+  if (references.length === 0) return { ...made, deco: Decoration.none };
   const ledger = state.field(parsedField, false)?.ledgerRange;
   const refs = divsOf(doc).find((div) => div.attributes['id'] === 'refs' && div.close > 0);
   if (refs && (!ledger || doc.line(refs.close).to <= ledger.from)) {
     const widget = new ListWidget(references, loaded.options.title);
     const empty = emptyRefsDiv(doc) === refs;
-    if (empty && touchesLines(state, refs.open, refs.close)) return Decoration.none;
+    if (empty && inside) return { ...made, deco: Decoration.none };
     if (empty) {
       const from = doc.line(refs.open).from;
       const to = doc.line(refs.close).to;
-      return Decoration.set([Decoration.replace({ widget, block: true }).range(from, to)]);
+      const deco = Decoration.set([Decoration.replace({ widget, block: true }).range(from, to)]);
+      return { ...made, deco };
     }
     const end = doc.line(refs.close).to;
-    return Decoration.set([Decoration.widget({ widget, block: true, side: 1 }).range(end)]);
+    const deco = Decoration.set([Decoration.widget({ widget, block: true, side: 1 }).range(end)]);
+    return { ...made, deco };
   }
   // After the last line with text, before the ledger.
   let last = ledger ? doc.lineAt(ledger.from).number - 1 : doc.lines;
   while (last > 1 && doc.line(last).text.trim() === '') last--;
-  const widget = new ListWidget(references, loaded.options.title ?? 'References');
-  const end = doc.line(Math.max(1, last)).to;
-  return Decoration.set([Decoration.widget({ widget, block: true, side: 1 }).range(end)]);
+  last = Math.max(1, last);
+  const title = loaded.options.title ?? 'References';
+  const heading = lastHeading(doc, last).trim().toLowerCase();
+  const said = heading === title.toLowerCase() || heading === 'references';
+  const widget = new ListWidget(references, said ? undefined : title);
+  const end = doc.line(last).to;
+  const deco = Decoration.set([Decoration.widget({ widget, block: true, side: 1 }).range(end)]);
+  return { ...made, deco };
 }
 
-const listField = StateField.define<DecorationSet>({
-  create: (state) => listDecorations(state),
-  update: (value, tr) =>
-    tr.docChanged ||
-    tr.selection !== undefined ||
-    listMayChange(tr) ||
-    tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
-    tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
-      ? listDecorations(tr.state)
-      : value,
-  provide: (f) => EditorView.decorations.from(f),
+const listField = StateField.define<ListState>({
+  create: (state) => listState(state, NO_LIST),
+  update(value, tr) {
+    if (
+      tr.docChanged ||
+      listMayChange(tr) ||
+      tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
+      tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
+    ) {
+      return listState(tr.state, value);
+    }
+    // The caret moved: the list changes only as it goes on or off the refs div.
+    if (tr.selection && value.loaded && caretOnRefs(tr.state) !== value.inside) {
+      return listState(tr.state, value);
+    }
+    return value;
+  },
+  provide: (f) => [
+    EditorView.decorations.from(f, (list) => list.deco),
+    // The caret goes past the list, never into the lines it stands for.
+    EditorView.atomicRanges.of((view) => view.state.field(f).deco),
+  ],
 });
 
 /** The list in the document's own type, an entry a paragraph with a hanging indent, as Quarto's. */

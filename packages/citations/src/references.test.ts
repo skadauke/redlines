@@ -73,6 +73,15 @@ const BIB = `
   author = {{World Health Organization}}, title = {Report}, year = {2020}
 }
 @misc{nodate, author = {Someone Else}, title = {Undated}, url = {https://example.org/u}}
+@online{page,
+  author = {Quarto Team},
+  title = {Citations},
+  organization = {Quarto},
+  journaltitle = {Quarto},
+  year = {2024},
+  url = {https://quarto.org/docs/authoring/citations.html},
+  urldate = {2026-11-28}
+}
 `;
 
 const bib = parseBibtex(BIB);
@@ -110,6 +119,9 @@ describe('the list of works cited, Chicago author-date', () => {
     ]);
     expect(list(['org'])).toEqual(['World Health Organization. 2020. *Report*.']);
     expect(list(['nodate'])).toEqual(['Else, Someone. n.d. *Undated*. https://example.org/u.']);
+    expect(list(['page'])).toEqual([
+      'Team, Quarto. 2024. “Citations.” Quarto. Accessed November 28, 2026. https://quarto.org/docs/authoring/citations.html.',
+    ]);
   });
 
   it('sorts by author and year, tells one author’s works of a year apart, and prints an author again as a rule', () => {
@@ -155,6 +167,9 @@ describe('the list of works cited, APA and numbers', () => {
     expect(list(['literate', 'knuth1984'], 'numeric')).toEqual([
       '[1] D. E. Knuth, “Literate Programming,” *The Computer Journal*, vol. 27, no. 2, pp. 97–111, 1984. doi: 10.1093/comjnl/27.2.97.',
       '[2] D. E. Knuth, *The TeXbook*. Addison-Wesley, 1984.',
+    ]);
+    expect(list(['notes'], 'numeric')).toEqual([
+      '[1] A. Lovelace, “Notes on the Engine,” in *Scientific Memoirs*, R. Taylor, Ed. London: Richard and John E. Taylor, 1843, pp. 666–731.',
     ]);
   });
 });

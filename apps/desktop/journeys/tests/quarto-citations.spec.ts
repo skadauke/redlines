@@ -128,6 +128,17 @@ test.describe('quarto citations @blocks', () => {
     await page.locator('.rl-refs').scrollIntoViewIfNeeded();
     await j.shot('quarto-references');
 
+    // The arrow keys go past the list, never into the lines it stands for: down from the heading
+    // to the document's last line, under the list, and up again to the heading.
+    await j.caretAfter('References');
+    const heading = (await j.caret()).line;
+    await j.press('ArrowDown');
+    expect((await j.caret()).line).toBe(heading + 4);
+    await expect(entries).toHaveCount(2);
+    await j.press('ArrowUp');
+    expect((await j.caret()).line).toBe(heading);
+    await expect(entries).toHaveCount(2);
+
     // A click on the list puts the caret in the div, and its source shows.
     await entries.first().click();
     await expect(page.locator('.cm-content')).toContainText('::: {#refs}');

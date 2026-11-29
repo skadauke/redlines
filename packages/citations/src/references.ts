@@ -88,6 +88,30 @@ function creators(entry: Entry, style: Context['style']): string {
   return text;
 }
 
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** A date as Chicago writes it, "November 28, 2026", from `2026-11-28` (or `2026-11`, `2026`). */
+function longDate(date: string): string {
+  const found = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(date.trim());
+  if (!found) return date;
+  const month = found[2] ? MONTHS[Number(found[2]) - 1] : undefined;
+  if (!month) return found[1] ?? date;
+  return found[3] ? `${month} ${Number(found[3])}, ${found[1]}` : `${month} ${found[1]}`;
+}
+
 /** Text that ends a sentence: a period, unless it ends with one already (or with ? or !). */
 const sentence = (text: string) => (/[.?!]$/.test(text) ? text : `${text}.`);
 
@@ -99,7 +123,12 @@ function chicago(entry: Entry, ctx: Context, author: string): Run[] {
   put(author ? `${sentence(author)} ${sentence(year)} ` : `${sentence(year)} `);
   const type = entry.type ?? 'misc';
   const title = entry.title ?? '';
-  const quoted = type === 'article' || type === 'chapter' || type === 'paper' || type === 'thesis';
+  const quoted =
+    type === 'article' ||
+    type === 'chapter' ||
+    type === 'paper' ||
+    type === 'thesis' ||
+    type === 'webpage';
   const imprint = [entry.place, entry.publisher].filter(Boolean).join(': ');
   if (quoted && title) put(`“${sentence(title)}” `);
   else if (title) {
@@ -126,6 +155,11 @@ function chicago(entry: Entry, ctx: Context, author: string): Run[] {
   } else if (type === 'thesis') {
     const where = [entry.genre, entry.publisher].filter(Boolean).join(', ');
     if (where) put(`${sentence(where)} `);
+  } else if (type === 'webpage') {
+    // A page's site, and the day it was read: "Site. Accessed November 28, 2026."
+    const site = entry.container ?? entry.publisher;
+    if (site) put(`${sentence(site)} `);
+    if (entry.accessed) put(`Accessed ${longDate(entry.accessed)}. `);
   } else if (imprint) put(`${imprint}. `);
   link(entry, put);
   return tidy(runs);
@@ -202,6 +236,14 @@ function numbered(entry: Entry, author: string): Run[] {
         put('in ');
         put(entry.container, true);
         put(', ');
+        // The book's editors, where the chapter has authors of its own: "J. Doe and R. Roe, Eds."
+        const editors = entry.authors.length > 0 ? entry.editors : [];
+        if (editors.length > 0) {
+          const names = editors.map((name) =>
+            name.given ? `${initials(name.given)} ${name.family}` : name.family,
+          );
+          put(`${joined(names, 'and', true)}, ${names.length === 1 ? 'Ed.' : 'Eds.'} `);
+        }
       }
       const imprint = [entry.place, entry.publisher].filter(Boolean).join(': ');
       put(
