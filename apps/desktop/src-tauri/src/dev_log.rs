@@ -3,12 +3,21 @@
 //! does for the updater), and a release build has no log: its commands write nothing, and the
 //! page, told so, draws no Write to Log… command.
 //!
-//! The log holds the kinds of event below, one line each, with the time and the window. It never
-//! holds a document's text: the page sends messages the app wrote itself, a key's name and never
-//! the letter typed, and a hash of the document; and this module cuts every line short, takes the
-//! home folder out, and hides anything that looks like a secret.
+//! The log holds the kinds of event below, one line each, with the time and the window: the page
+//! sends messages the app wrote itself, a key's name and never the letter typed, and a hash of the
+//! document; and this module cuts every line short, takes the home folder out, and hides anything
+//! that looks like a secret.
+//!
+//! An entry (#1387, #1388) is more than a line: a folder of its own under `entries/`, beside the
+//! log, that holds what is needed to see the moment again. A mark (Write to Log…) holds the note,
+//! the screenshots, the whole document as it is on screen and the window's state; a refusal and a
+//! question ("Make edit?") hold the text around them, with its marks and their ledger entries. The
+//! log's line for it names the folder. Only a build that isn't a release has any of it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+use serde::{Deserialize, Serialize};
 
 use tauri::{AppHandle, Manager, WebviewWindow};
 
@@ -18,9 +27,15 @@ use crate::crash::{append, cut, iso, now_seconds, scrub};
 pub const ENABLED: bool = cfg!(not(redlines_release));
 
 /// What a line can be about. The page names one; anything else is refused.
-pub const KINDS: [&str; 7] = [
-    "refusal", "alert", "error", "agent", "slow", "note", "snapshot",
+pub const KINDS: [&str; 9] = [
+    "refusal", "alert", "error", "agent", "slow", "note", "snapshot", "mark", "question",
 ];
+
+/// The kinds of entry, each a folder of its own (`dev_log_entry`).
+pub const ENTRY_KINDS: [&str; 3] = ["mark", "refusal", "question"];
+
+/// The most an entry may hold, all its files together: a few screenshots and a long document.
+const ENTRY_MOST: usize = 64 * 1024 * 1024;
 
 const LINE_MOST: usize = 400;
 
@@ -73,6 +88,268 @@ fn folder(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(logs.join("dev"))
 }
 
+/// A file of an entry, as the page sends it: text, or bytes in base64 (a screenshot).
+#[derive(Debug, Deserialize)]
+pub struct EntryFile {
+    pub name: String,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub base64: Option<String>,
+}
+
+/// A file name the entry's folder may hold: letters, digits, `.`, `-` and `_`, not starting with a
+/// dot, so that the page can never name a file outside the folder or a hidden one.
+pub fn safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 80
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c))
+}
+
+/// The folder's name for an entry: `2026-11-28T21-16-32Z-main-mark`, which sorts by time.
+pub fn entry_name(at: u64, window: &str, kind: &str) -> String {
+    let window: String = window
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    format!("{}-{window}-{kind}", iso(at).replace(':', "-"))
+}
+
+/// Writes the entry's files into a new folder under `entries` of `log_folder`, and returns its
+/// path. A second entry in the same second gets `-2`, `-3`… Refuses a kind it doesn't know, a name
+/// that isn't `safe_name`, a file with neither text nor bytes, and more than `ENTRY_MOST` in all.
+pub fn write_entry(
+    log_folder: &Path,
+    at: u64,
+    window: &str,
+    kind: &str,
+    files: &[EntryFile],
+) -> Result<PathBuf, String> {
+    if !ENTRY_KINDS.contains(&kind) {
+        return Err(format!("No entry is a {kind}."));
+    }
+    let mut contents = Vec::with_capacity(files.len());
+    let mut total = 0;
+    for file in files {
+        if !safe_name(&file.name) {
+            return Err(format!("An entry can't hold a file named {:?}.", file.name));
+        }
+        let bytes = match (&file.text, &file.base64) {
+            (Some(text), None) => text.as_bytes().to_vec(),
+            (None, Some(encoded)) => base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .map_err(|error| format!("{}: {error}", file.name))?,
+            _ => return Err(format!("{} has to be text or bytes.", file.name)),
+        };
+        total += bytes.len();
+        if total > ENTRY_MOST {
+            return Err("The entry is too big.".to_owned());
+        }
+        contents.push((&file.name, bytes));
+    }
+    let entries = log_folder.join("entries");
+    std::fs::create_dir_all(&entries).map_err(|e| e.to_string())?;
+    let base = entry_name(at, window, kind);
+    let mut folder = entries.join(&base);
+    let mut n = 1;
+    // `create_dir` fails on a folder that is there: two entries never share one.
+    while let Err(error) = std::fs::create_dir(&folder) {
+        if error.kind() != std::io::ErrorKind::AlreadyExists || n > 999 {
+            return Err(error.to_string());
+        }
+        n += 1;
+        folder = entries.join(format!("{base}-{n}"));
+    }
+    for (name, bytes) in contents {
+        std::fs::write(folder.join(name), bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(folder)
+}
+
+/// Writes an entry (above), and a line of the log for it: `summary`, and where the folder is.
+/// Resolves to the folder's path. Nothing in a release build.
+#[tauri::command(async)]
+pub fn dev_log_entry(
+    app: AppHandle,
+    window: WebviewWindow,
+    kind: String,
+    summary: String,
+    files: Vec<EntryFile>,
+) -> Result<String, String> {
+    if !ENABLED {
+        return Err("There is no dev log in a release build.".to_owned());
+    }
+    let folder = folder(&app)?;
+    let at = now_seconds();
+    let written = write_entry(&folder, at, window.label(), &kind, &files)?;
+    let place = written
+        .strip_prefix(&folder)
+        .unwrap_or(&written)
+        .to_string_lossy()
+        .into_owned();
+    let home = std::env::var("HOME").ok();
+    if let Some(text) = line(
+        at,
+        window.label(),
+        &kind,
+        &format!("{summary} [{place}]"),
+        home.as_deref(),
+    ) {
+        append(&folder, "dev.log", &text).map_err(|e| e.to_string())?;
+    }
+    Ok(written.to_string_lossy().into_owned())
+}
+
+/// A picture dropped on the window while Write to Log… is open, for its note.
+#[derive(Debug, Serialize)]
+pub struct DroppedPicture {
+    #[serde(rename = "type")]
+    kind: String,
+    base64: String,
+}
+
+/// The type of a picture by its file's extension, or none for a file that isn't one.
+pub fn picture_type(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "heic" => "image/heic",
+        "tif" | "tiff" => "image/tiff",
+        _ => return None,
+    })
+}
+
+/// The pictures dropped on the window under `id` (`image_files::dropped`), read for Write to Log…,
+/// which takes them in place of the document: the window gives them out once. Nothing in a release
+/// build.
+#[tauri::command(async)]
+pub fn dev_log_dropped(
+    window: WebviewWindow,
+    sources: tauri::State<'_, crate::image_files::ImageSources>,
+    id: u64,
+) -> Result<Vec<DroppedPicture>, String> {
+    if !ENABLED {
+        return Err("There is no dev log in a release build.".to_owned());
+    }
+    let files = sources.take(window.label(), id).unwrap_or_default();
+    let mut pictures = Vec::new();
+    let mut total = 0;
+    for path in files {
+        let Some(kind) = picture_type(&path) else {
+            continue;
+        };
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        total += bytes.len();
+        if total > ENTRY_MOST {
+            return Err("The pictures are too big.".to_owned());
+        }
+        pictures.push(DroppedPicture {
+            kind: kind.to_owned(),
+            base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        });
+    }
+    Ok(pictures)
+}
+
+/// A picture of the window's page as it is drawn now, as a PNG in base64, for a mark's
+/// screenshot. Nothing in a release build.
+#[tauri::command(async)]
+pub fn dev_log_snapshot(window: WebviewWindow) -> Result<String, String> {
+    if !ENABLED {
+        return Err("There is no dev log in a release build.".to_owned());
+    }
+    let png = snapshot(&window)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(png))
+}
+
+#[cfg(target_os = "macos")]
+fn snapshot(window: &WebviewWindow) -> Result<Vec<u8>, String> {
+    let (done, wait) = std::sync::mpsc::channel();
+    let failed = done.clone();
+    window
+        .with_webview(move |webview| {
+            if let Err(error) = mac::snapshot(webview.inner(), done) {
+                let _ = failed.send(Err(error));
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    wait.recv_timeout(std::time::Duration::from_secs(10))
+        .map_err(|_| "Timed out taking the screenshot".to_string())?
+}
+
+#[cfg(not(target_os = "macos"))]
+fn snapshot(_window: &WebviewWindow) -> Result<Vec<u8>, String> {
+    Err("A screenshot of the window is for the Mac app.".into())
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ffi::c_void;
+    use std::sync::mpsc::Sender;
+
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2::{MainThreadMarker, msg_send};
+    use objc2_foundation::{NSData, NSDictionary, NSError};
+
+    /// Asks the web view `webview` (a `WKWebView`) for a picture of what it draws, on the main
+    /// thread; `done` is sent the PNG's bytes, or why there are none.
+    pub fn snapshot(
+        webview: *mut c_void,
+        done: Sender<Result<Vec<u8>, String>>,
+    ) -> Result<(), String> {
+        MainThreadMarker::new().ok_or("not on the main thread")?;
+        let taken = RcBlock::new(move |image: *mut AnyObject, _error: *mut NSError| {
+            // SAFETY: WebKit gives nil or an `NSImage` that lives through the call.
+            let png = unsafe { image.as_ref() }
+                .ok_or_else(|| "no picture".to_string())
+                .and_then(png);
+            let _ = done.send(png);
+        });
+        // SAFETY: `webview` is the window's live WKWebView, on the main thread (`with_webview`).
+        // `takeSnapshotWithConfiguration:completionHandler:` takes nil for the whole view and a
+        // block, which it keeps until it calls it, once.
+        unsafe {
+            let web_view: &AnyObject = (webview as *const AnyObject)
+                .as_ref()
+                .ok_or("the window has no page")?;
+            let _: () = msg_send![
+                web_view,
+                takeSnapshotWithConfiguration: std::ptr::null::<AnyObject>(),
+                completionHandler: &*taken
+            ];
+        }
+        Ok(())
+    }
+
+    /// The PNG of an `NSImage`.
+    fn png(image: &AnyObject) -> Result<Vec<u8>, String> {
+        // SAFETY: messages to an NSImage and to AppKit's NSBitmapImageRep, each of which gives an
+        // object or nil, checked before use. 4 is `NSBitmapImageFileTypePNG`.
+        unsafe {
+            let tiff: Option<Retained<NSData>> = msg_send![image, TIFFRepresentation];
+            let tiff = tiff.ok_or("no picture")?;
+            let class = AnyClass::get(c"NSBitmapImageRep").ok_or("no image class")?;
+            let rep: Option<Retained<AnyObject>> = msg_send![class, imageRepWithData: &*tiff];
+            let rep = rep.ok_or("no picture")?;
+            let properties = NSDictionary::<AnyObject, AnyObject>::new();
+            let data: Option<Retained<NSData>> = msg_send![
+                &*rep,
+                representationUsingType: 4usize,
+                properties: &*properties
+            ];
+            Ok(data.ok_or("no PNG")?.to_vec())
+        }
+    }
+}
+
 /// Whether this build keeps the log: the page draws Write to Log… and sends lines only if so.
 #[tauri::command]
 pub fn dev_log_enabled() -> bool {
@@ -102,7 +379,8 @@ pub fn dev_log_write(app: AppHandle, window: WebviewWindow, kind: String, detail
     }
 }
 
-/// Shows `dev.log` in Finder. Nothing in a release build.
+/// Shows `dev.log` in Finder, with the `entries` folder of the marks, refusals and questions beside
+/// it. Nothing in a release build.
 #[tauri::command(async)]
 pub fn dev_log_reveal(app: AppHandle) -> Result<(), String> {
     if !ENABLED {
@@ -162,6 +440,77 @@ mod tests {
             "sent Bearer [hidden] with key=[hidden] and [hidden] ok"
         );
         assert_eq!(hide_secrets("doc 3f9a8c1b2d4e"), "doc 3f9a8c1b2d4e");
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("redlines-dev-log-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn text(name: &str, text: &str) -> EntryFile {
+        EntryFile {
+            name: name.to_owned(),
+            text: Some(text.to_owned()),
+            base64: None,
+        }
+    }
+
+    #[test]
+    fn an_entry_is_a_folder_of_its_files_named_by_time_window_and_kind() {
+        let dir = temp("entry");
+        let png = EntryFile {
+            name: "screenshot-1.png".to_owned(),
+            text: None,
+            base64: Some("iVBORw0K".to_owned()),
+        };
+        let files = [text("note.txt", "odd"), text("document.md", "# Hi\n"), png];
+        let first = write_entry(&dir, 0, "main", "mark", &files).unwrap();
+        assert_eq!(first, dir.join("entries/1970-01-01T00-00-00Z-main-mark"));
+        assert_eq!(
+            std::fs::read_to_string(first.join("note.txt")).unwrap(),
+            "odd"
+        );
+        assert_eq!(
+            std::fs::read_to_string(first.join("document.md")).unwrap(),
+            "# Hi\n"
+        );
+        assert_eq!(
+            std::fs::read(first.join("screenshot-1.png")).unwrap(),
+            b"\x89PNG\r\n"
+        );
+        // A second in the same second has a folder of its own.
+        let second = write_entry(&dir, 0, "main", "mark", &files).unwrap();
+        assert!(second.ends_with("1970-01-01T00-00-00Z-main-mark-2"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_entry_refuses_a_name_outside_its_folder_and_a_kind_it_doesnt_know() {
+        let dir = temp("refuse");
+        for name in ["../x", "a/b", ".hidden", "", "x y"] {
+            assert!(!safe_name(name), "{name}");
+            assert!(write_entry(&dir, 0, "main", "mark", &[text(name, "x")]).is_err());
+        }
+        assert!(safe_name("state.json"));
+        assert_eq!(picture_type(Path::new("/a/Shot 1.PNG")), Some("image/png"));
+        assert_eq!(picture_type(Path::new("a.jpeg")), Some("image/jpeg"));
+        assert_eq!(picture_type(Path::new("a.md")), None);
+        assert!(write_entry(&dir, 0, "main", "alert", &[]).is_err());
+        let neither = EntryFile {
+            name: "x.txt".to_owned(),
+            text: None,
+            base64: None,
+        };
+        assert!(write_entry(&dir, 0, "main", "refusal", &[neither]).is_err());
+        assert!(
+            !dir.join("entries")
+                .join("1970-01-01T00-00-00Z-main-alert")
+                .exists()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A release build keeps no log: the flag is the one `build.rs` sets for it.

@@ -1127,3 +1127,76 @@ body.rl-image-dragging * {
   outline: 2px solid var(--rl-ink-2);
   outline-offset: 1px;
 }
+
+/* Write to Log… (ui/dev-note.ts, dev builds): a note of a few lines, and its screenshots. */
+.rl-dev-note {
+  width: min(480px, calc(100% - 32px));
+}
+
+.rl-dev-note textarea.rl-sheet-field {
+  display: block;
+  resize: vertical;
+  min-height: 64px;
+  line-height: 1.4;
+}
+
+.rl-dev-note-shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.rl-dev-note-shot {
+  position: relative;
+  width: 88px;
+  height: 56px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--rl-page, Canvas);
+}
+
+.rl-dev-note-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.rl-dev-note-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--rl-rule);
+  border-radius: 50%;
+  background: var(--rl-card, Canvas);
+  color: var(--rl-ink-2);
+  font: inherit;
+  font-size: var(--rl-size-ui-small);
+  line-height: 1;
+  cursor: default;
+}
+
+.rl-dev-note-remove:hover {
+  color: var(--rl-ink);
+}
+
+.rl-dev-note-hint {
+  margin-top: 8px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+/* The window's screenshot stands apart, at the left, from Cancel and Write. */
+.rl-dev-note-window {
+  margin-right: auto;
+}
+
+.rl-dev-note-window:disabled {
+  color: var(--rl-ink-2);
+  background: transparent;
+}

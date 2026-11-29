@@ -629,7 +629,11 @@ export function appMenuModel(
         ...(commands.writeToLog && commands.revealDevLog
           ? [
               SEPARATOR,
-              { text: 'Write to Log…', action: () => commands.writeToLog?.() },
+              {
+                text: 'Write to Log…',
+                accelerator: 'Alt+Shift+CmdOrCtrl+L',
+                action: () => commands.writeToLog?.(),
+              },
               { text: 'Reveal Dev Log', action: () => commands.revealDevLog?.() },
             ]
           : []),

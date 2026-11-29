@@ -291,7 +291,7 @@ describe('the menu model', () => {
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
-      ['Write to Log…', undefined],
+      ['Write to Log…', 'Alt+Shift+CmdOrCtrl+L'],
       ['Reveal Dev Log', undefined],
       '---',
       ['Show Agent Logs', undefined],
