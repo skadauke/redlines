@@ -486,6 +486,11 @@ export function markdownBlocks(text: string): Block[] {
             sink.push(picture);
             break;
           }
+          // `<br>`, `<br/>` and `<br />`: a line break, as a hard break in Markdown is (#1506).
+          if (/^<br\s*\/?>$/i.test(slice())) {
+            sink?.push({ kind: 'break', from: token.start.offset, to: token.end.offset });
+            break;
+          }
           const tag = /^<(\/?)(sub|sup)>$/.exec(slice());
           if (tag) {
             const step = tag[1] ? -1 : 1;

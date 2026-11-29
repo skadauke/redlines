@@ -173,6 +173,7 @@ export's `report` (an option, a list of `{kind, message}`) names the ones that n
 | Citation (`[@knuth1984]`, `@knuth1984`) of a Quarto document with `bibliography:` | The text the editor draws for it, `(Knuth 1984)`, `Knuth (1984)`, `(Lamport 1994, 4)`, from the bibliography beside the document (BibTeX or CSL JSON) in Chicago author-date, or APA or numbers as `csl:` names | A bibliography that can't be read leaves the citations as typed, reported; no list of references is written (#1171) |
 | Math (`$x^2$`, `$$ … $$ {#eq-x}`) of a Quarto document | The TeX as text: an inline formula in code, a display as a paragraph with its equation's number | Not a Word equation: Word's own (OMML) needs a TeX-to-OMML converter, and a picture a rasterizer, which the export has neither of (#1173) |
 | Task item                             | A box, `☐` or `☒`, and no bullet; a checked or unchecked box is the old box deleted and the new inserted | Word has no tracked checkbox: a task is only text                       |
+| Inline `<br>` (`<br/>`, `<br />`) in a paragraph or a cell | A line break (`w:br`), as a hard break is; inside an insertion, in the inserted run. Read back, a hard break in a paragraph and a `<br>` in a cell (#1506) | |
 
 ## Proof of concept
 
