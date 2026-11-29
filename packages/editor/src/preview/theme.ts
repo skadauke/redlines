@@ -29,7 +29,8 @@ const QUOTE_CLIP = 'inset(var(--rl-clip-top, 0px) -100vw var(--rl-clip-bottom, 0
 
 /** The tint of a selection in an editor that has lost the focus: the ink, faint on the page, as
  * near the system's inactive text selection (a light gray, a dark one in dark themes) as tokens go. */
-const INACTIVE_SELECTION = 'color-mix(in srgb, var(--rl-ink, #1d1d1f) 15%, var(--rl-page, #fff))';
+export const INACTIVE_SELECTION =
+  'color-mix(in srgb, var(--rl-ink, #1d1d1f) 15%, var(--rl-page, #fff))';
 
 /**
  * A rule for each kind of space: above a block's first line, below the text of the line above

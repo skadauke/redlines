@@ -45,6 +45,54 @@ const DOC = [
   '',
 ].join('\n');
 
+/** Struck blocks, as the struck check draws them (`src/struck-check.ts`): a deleted paragraph, a
+ * deleted item, a replaced heading and paragraph, deleted twins. */
+const STRUCK = `# Struck blocks
+
+Before the deleted paragraph.
+
+<!--del b2b2 This paragraph was deleted whole.\\n\\n-->
+
+After the deleted paragraph.
+
+- Item one
+- <!--del c3c3 Item two, deleted\\n- -->
+  Item three
+- Item four
+
+## <!--sub d4d4 Old heading text-->New heading text<!--/d4d4-->
+
+Between the heading and the paragraph.
+
+<!--sub f5f5 The old paragraph says that the importer reads every file.-->
+
+The new paragraph says that records are produced by a nightly batch job.<!--/f5f5-->
+
+Between the paragraph and the twins.
+
+<!--del h7h7 Twin words.\\n\\n-->
+
+Between the twins.
+
+<!--del j8j8 Twin words.\\n\\n-->
+
+Last paragraph.
+
+<!-- redlines
+version: 1
+people:
+  ada: {name: Ada Lovelace}
+  bo: {name: Bo Chen}
+marks:
+  b2b2: {by: bo, at: 2026-10-31T09:30Z}
+  c3c3: {by: ada, at: 2026-10-31T09:31Z}
+  d4d4: {by: ada, at: 2026-10-31T09:32Z}
+  f5f5: {by: ada, at: 2026-10-31T09:33Z}
+  h7h7: {by: ada, at: 2026-10-31T09:35Z}
+  j8j8: {by: bo, at: 2026-10-31T09:36Z}
+-->
+`;
+
 async function picture(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
@@ -81,24 +129,45 @@ async function select(j: Journey, from: string, to: string, offset = 0): Promise
   await j.settle();
 }
 
-/** What is tinted inside the blocks the selection covers whole, by the browser's own selection. */
-const ownTints = (page: Page) =>
-  page.evaluate(() => {
-    const tinted: string[] = [];
-    for (const line of document.querySelectorAll('.cm-line.rl-sel-whole')) {
-      for (const el of [line, ...line.querySelectorAll('*')]) {
-        const tint = getComputedStyle(el, '::selection').backgroundColor;
-        if (tint !== 'rgba(0, 0, 0, 0)' && tint !== 'transparent') {
-          tinted.push(`${el.tagName}.${String(el.className).split(' ')[0]}: ${tint}`);
-        }
+/**
+ * The colors down the right edge of each band, where no text reaches, as the screen shows them: one
+ * color for each band, when nothing inside it has a tint of its own (the browser's tint over a part
+ * of a block stacked a darker band over it, #1368).
+ */
+const bandEdges = async (page: Page) => {
+  const shot = (await page.screenshot()).toString('base64');
+  return page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(
+      await (await fetch(`data:image/png;base64,${data}`)).blob(),
+    );
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const scale = bitmap.width / window.innerWidth;
+    return Array.from(document.querySelectorAll('.rl-sel-band'), (band) => {
+      const box = band.getBoundingClientRect();
+      const colors = new Set<string>();
+      const top = Math.max(box.top, 0) + 2;
+      const bottom = Math.min(box.bottom, window.innerHeight) - 2;
+      for (let y = top; y < bottom; y += 2) {
+        const [r, g, b] = context.getImageData(
+          Math.round((box.right - 3) * scale),
+          Math.round(y * scale),
+          1,
+          1,
+        ).data;
+        colors.add([r, g, b].map((c) => Math.round(c! / 8) * 8).join(','));
       }
-      for (const el of line.querySelectorAll<HTMLElement>('.rl-code')) {
-        const ground = getComputedStyle(el).backgroundColor;
-        if (ground !== 'rgba(0, 0, 0, 0)') tinted.push(`inline code: ${ground}`);
-      }
-    }
-    return tinted;
-  });
+      return { top: Math.round(box.top), colors: [...colors] };
+    }).filter((band) => band.colors.length > 0);
+  }, shot);
+};
+
+/** The bands whose edge shows more than one color: something inside them is tinted over them. */
+const stacked = async (page: Page) =>
+  (await bandEdges(page)).filter((band) => band.colors.length > 1);
 
 const bandColor = (page: Page) =>
   page.evaluate(() => {
@@ -116,11 +185,9 @@ test.describe('a selection across blocks @selection', () => {
     await j.shot('copy-out-selected');
     // A band for each block it covers whole but the table, whose cells are drawn selected.
     const bands = await j.page.locator('.rl-sel-band').count();
-    expect(bands, 'heading, paragraph, three items, quote, code, picture').toBe(8);
+    expect(bands, 'heading, paragraph, the list (one band), quote, code, picture').toBe(6);
     expect(await bandColor(j.page), 'the bands are drawn').not.toBeNull();
-    expect(await ownTints(j.page), 'nothing inside a whole block has a tint of its own').toEqual(
-      [],
-    );
+    expect(await stacked(j.page), 'nothing inside a whole block has a tint of its own').toEqual([]);
     const picture = await j.page.evaluate(() => {
       const frame = document.querySelector('.rl-image-frame')!;
       const img = frame.querySelector('img')!;
@@ -155,25 +222,56 @@ test.describe('a selection across blocks @selection', () => {
     expect(await j.page.locator('.rl-sel-band').count()).toBeGreaterThan(0);
   });
 
-  test('is gray in a window without the focus (#1368)', async ({ start }) => {
+  test('is gray in an editor that has lost the focus, as a table’s cells are (#1368, #1470)', async ({
+    start,
+  }) => {
     const j = await start({ tracking: false, view: 'redlines' });
     await open(j);
     await select(j, '## Copy out', 'After the picture');
     const active = await bandColor(j.page);
-    // Another app comes to the front: the window loses the focus. A test's browser keeps it, so the
-    // page is told as the app's web view tells it.
-    await j.page.evaluate(() => {
-      document.hasFocus = () => false;
-      window.dispatchEvent(new Event('blur'));
-    });
+    const cells = () =>
+      j.page.evaluate(() => {
+        const cell = document.querySelector('.rl-tc:has(.rl-sel)');
+        return cell ? getComputedStyle(cell).backgroundImage : null;
+      });
+    // The keyboard goes elsewhere: another field, another window.
+    await j.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await expect.poll(() => bandColor(j.page)).not.toBe(active);
-    expect(await bandColor(j.page), 'still drawn').not.toBeNull();
-    await j.shot('copy-out-window-inactive');
-    await j.page.evaluate(() => {
-      document.hasFocus = () => true;
-      window.dispatchEvent(new Event('focus'));
-    });
+    const inactive = await bandColor(j.page);
+    expect(inactive, 'still drawn').not.toBeNull();
+    expect(await cells(), 'the gray of the table’s cells').toContain(inactive!);
+    await j.shot('copy-out-unfocused');
+    await j.page.evaluate(() => window.__redlines!.editor.view.focus());
     await expect.poll(() => bandColor(j.page)).toBe(active);
+  });
+
+  test('over struck blocks, is one band for blocks that touch, never one band in another (#1368)', async ({
+    start,
+  }) => {
+    const j = await start({ tracking: true, view: 'redlines' });
+    await j.page.evaluate((doc) => window.__redlines!.editor.setDoc(doc), STRUCK);
+    await j.settle();
+    await select(j, '# Struck blocks', 'Last paragraph.');
+    await j.shot('struck-selected');
+    const overlaps = await j.page.evaluate(() => {
+      const boxes = Array.from(document.querySelectorAll('.rl-sel-band'), (band) =>
+        band.getBoundingClientRect(),
+      );
+      const found: string[] = [];
+      boxes.forEach((a, i) =>
+        boxes.slice(i + 1).forEach((b) => {
+          if (a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) {
+            found.push(
+              `${Math.round(a.top)}-${Math.round(a.bottom)} and ${Math.round(b.top)}-${Math.round(b.bottom)}`,
+            );
+          }
+        }),
+      );
+      return { count: boxes.length, found };
+    });
+    expect(overlaps.count, 'bands are drawn').toBeGreaterThan(0);
+    expect(overlaps.found, 'no band over another').toEqual([]);
+    expect(await stacked(j.page), 'nothing inside has a tint of its own').toEqual([]);
   });
 
   test('is one tint, with no lines of selection, on a picture a click selects (#1365)', async ({

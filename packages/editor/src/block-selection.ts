@@ -3,17 +3,18 @@
 // quote's marker, each line of code, and a picture two or three times over. A block that the
 // selection covers whole is drawn instead as one band across the text column, under its text, as a
 // table's selected cells already are, and the browser's tint is taken off its parts; a picture in it
-// gets one tint and no outline or handles. A block the selection covers only in part keeps the
-// browser's tint on its text. In a window without the focus, the bands are the inactive gray, as the
-// browser's own selection is; while the keyboard is elsewhere in the window, there are none, as
-// there is no selection of the browser's.
+// gets one tint and no outline or handles. Blocks that touch or overlap (the items of a list, a
+// struck block in its list) are one band. A block the selection covers only in part keeps the
+// browser's tint on its text. In an editor that has lost the focus the bands are the quiet gray the
+// selected cells of a table are (#1470).
 
 import {
+  type EditorSelection,
   type EditorState,
   type Extension,
   type Range,
-  StateEffect,
   StateField,
+  type Text,
 } from '@codemirror/state';
 import {
   Decoration,
@@ -22,26 +23,39 @@ import {
   layer,
   type LayerMarker,
   RectangleMarker,
-  ViewPlugin,
 } from '@codemirror/view';
 import { blockAt } from './blocks/structure.ts';
+import { INACTIVE_SELECTION } from './preview/theme.ts';
 import { viewModeField } from './tracked/field.ts';
 
-/** The blocks a selection covers whole, as the ranges of their lines and of their text. */
+/** A run of lines the selection covers whole: one block, or blocks that touch or overlap. */
 interface Whole {
-  lines: { from: number; to: number };
-  text: { from: number; to: number };
+  from: number;
+  to: number;
 }
 
+/** The last answer, by text: a selection, a view, and the runs (asked on every measure). */
+const answers = new WeakMap<Text, { selection: EditorSelection; mode: unknown; runs: Whole[] }>();
+
 /**
- * The blocks the main selection covers whole, when it reaches across more than one block; none for
- * a selection inside one block, or of one block alone (a picture a click selected, a triple-click),
- * which the text's tint draws. Tables are left out: their cells are drawn selected (`table/reach.ts`).
+ * The runs of lines of the blocks the main selection covers whole, when it reaches across more than
+ * one block; none for a selection inside one block, or of one block alone (a picture a click
+ * selected, a triple-click), which the text's tint draws. Tables are left out: their cells are drawn
+ * selected (`table/reach.ts`). Blocks whose lines touch or overlap are one run, so that no band lies
+ * in another.
  */
 export function wholeBlocks(state: EditorState): Whole[] {
+  const mode = state.field(viewModeField, false);
+  const known = answers.get(state.doc);
+  if (known && known.selection.eq(state.selection) && known.mode === mode) return known.runs;
+  const runs = findWhole(state, mode);
+  answers.set(state.doc, { selection: state.selection, mode, runs });
+  return runs;
+}
+
+function findWhole(state: EditorState, mode: unknown): Whole[] {
   const { from, to, empty } = state.selection.main;
-  if (empty || state.selection.ranges.length > 1) return [];
-  if (state.field(viewModeField, false) === 'raw') return [];
+  if (empty || state.selection.ranges.length > 1 || mode === 'raw') return [];
   const { doc } = state;
   const first = doc.lineAt(from).number;
   const last = doc.lineAt(to).number;
@@ -59,18 +73,27 @@ export function wholeBlocks(state: EditorState): Whole[] {
     touched++;
     if (block.kind === 'table') continue;
     if (from <= block.text.from && to >= block.text.to && block.text.to > block.text.from) {
-      found.push({ lines: block.lines, text: block.text });
+      found.push({ from: block.lines.from, to: block.lines.to });
     }
   }
-  return touched > 1 ? found : [];
+  if (touched < 2) return [];
+  // One run for blocks whose lines overlap or follow on the next line.
+  found.sort((a, b) => a.from - b.from);
+  const runs: Whole[] = [];
+  for (const block of found) {
+    const run = runs.at(-1);
+    if (run && block.from <= run.to + 1) run.to = Math.max(run.to, block.to);
+    else runs.push({ ...block });
+  }
+  return runs;
 }
 
 /** Lines of blocks the selection covers whole: the browser's tint is taken off them. */
 function lineDecorations(state: EditorState): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   const mark = Decoration.line({ class: 'rl-sel-whole' });
-  for (const block of wholeBlocks(state)) {
-    for (let pos = block.lines.from; pos <= block.lines.to;) {
+  for (const run of wholeBlocks(state)) {
+    for (let pos = run.from; pos <= run.to;) {
       const line = state.doc.lineAt(pos);
       ranges.push(mark.range(line.from));
       pos = line.to + 1;
@@ -86,45 +109,6 @@ const wholeLines = StateField.define<DecorationSet>({
   },
   provide: (field) => EditorView.decorations.from(field),
 });
-
-/** The window has the focus, or not: what the browser draws its selection gray for. */
-const windowActive = StateEffect.define<boolean>();
-
-const windowActiveField = StateField.define<boolean>({
-  create: () => typeof document === 'undefined' || document.hasFocus(),
-  update(value, tr) {
-    for (const effect of tr.effects) if (effect.is(windowActive)) value = effect.value;
-    return value;
-  },
-  provide: (field) =>
-    EditorView.editorAttributes.from(field, (active): Record<string, string> =>
-      active ? {} : { class: 'rl-window-inactive' },
-    ),
-});
-
-const windowWatch = ViewPlugin.fromClass(
-  class {
-    private readonly view: EditorView;
-    private readonly onChange = () => {
-      const active = this.view.dom.ownerDocument.hasFocus();
-      if (active === this.view.state.field(windowActiveField)) return;
-      this.view.dispatch({ effects: windowActive.of(active) });
-    };
-
-    constructor(view: EditorView) {
-      this.view = view;
-      const win = view.dom.ownerDocument.defaultView;
-      win?.addEventListener('focus', this.onChange);
-      win?.addEventListener('blur', this.onChange);
-    }
-
-    destroy() {
-      const win = this.view.dom.ownerDocument.defaultView;
-      win?.removeEventListener('focus', this.onChange);
-      win?.removeEventListener('blur', this.onChange);
-    }
-  },
-);
 
 /** The visible lines of `from`–`to`, as drawn: their elements, in order. */
 function drawnLines(view: EditorView, from: number, to: number): HTMLElement[] {
@@ -148,19 +132,47 @@ function drawnLines(view: EditorView, from: number, to: number): HTMLElement[] {
   return lines;
 }
 
-/** A band across the text column for each block the selection covers whole, under its text. */
+/**
+ * The struck blocks drawn just after the last of `lines` (and, for the first run, just before the
+ * first), past hidden lines only, that lie inside the selection: each is in one band, the one
+ * above it.
+ */
+function struckBeside(
+  view: EditorView,
+  lines: readonly HTMLElement[],
+  first: boolean,
+): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  const { from, to } = view.state.selection.main;
+  const inside = (el: HTMLElement) => {
+    try {
+      const at = view.posAtDOM(el);
+      return at >= from && at <= to;
+    } catch {
+      return false;
+    }
+  };
+  const walk = (start: Element | null | undefined, step: (el: Element) => Element | null) => {
+    for (let el = start; el && !el.classList.contains('cm-line'); el = step(el)) {
+      if (el instanceof HTMLElement && el.classList.contains('rl-struck-blocks') && inside(el)) {
+        found.push(el);
+      }
+    }
+  };
+  if (first) walk(lines[0]?.previousElementSibling, (el) => el.previousElementSibling);
+  walk(lines.at(-1)?.nextElementSibling, (el) => el.nextElementSibling);
+  return found;
+}
+
+/** A band across the text column for each run of whole blocks, under its text. */
 const bands = layer({
   above: false,
   class: 'rl-sel-bands',
   update: (update) =>
-    update.selectionSet ||
-    update.docChanged ||
-    update.viewportChanged ||
-    update.geometryChanged ||
-    update.focusChanged,
+    update.selectionSet || update.docChanged || update.viewportChanged || update.geometryChanged,
   markers(view): readonly LayerMarker[] {
-    const blocks = wholeBlocks(view.state);
-    if (blocks.length === 0) return [];
+    const runs = wholeBlocks(view.state);
+    if (runs.length === 0) return [];
     const scroller = view.scrollDOM.getBoundingClientRect();
     const base = {
       left: scroller.left - view.scrollDOM.scrollLeft,
@@ -172,10 +184,11 @@ const bands = layer({
     const left = box.left + (parseFloat(style.paddingLeft) || 0);
     const right = box.right - (parseFloat(style.paddingRight) || 0);
     const markers: LayerMarker[] = [];
-    for (const block of blocks) {
+    for (const run of runs) {
       let top = Infinity;
       let bottom = -Infinity;
-      for (const line of drawnLines(view, block.lines.from, block.lines.to)) {
+      const lines = drawnLines(view, run.from, run.to);
+      for (const line of lines) {
         const rect = line.getBoundingClientRect();
         if (rect.height === 0) continue;
         // A picture on a line of its own: the band holds the picture, and none of the room the
@@ -190,6 +203,13 @@ const bands = layer({
         const lineStyle = getComputedStyle(line);
         top = Math.min(top, rect.top + (parseFloat(lineStyle.paddingTop) || 0));
         bottom = Math.max(bottom, rect.bottom - (parseFloat(lineStyle.paddingBottom) || 0));
+      }
+      // A struck block beside the run, inside the selection (a deleted paragraph after it), is drawn
+      // in its band: it is a widget between lines, which no run's lines hold.
+      for (const struck of struckBeside(view, lines, run === runs[0])) {
+        const rect = struck.getBoundingClientRect();
+        top = Math.min(top, rect.top);
+        bottom = Math.max(bottom, rect.bottom);
       }
       if (!(bottom > top)) continue;
       markers.push(
@@ -206,53 +226,42 @@ const bands = layer({
   },
 });
 
-/** The selection's gray in a window without the focus, as the browser draws its own. */
-const INACTIVE = 'color-mix(in srgb, GrayText 28%, transparent)';
+/** An editor that has lost the focus: another field, another window, the window inactive. */
+const UNFOCUSED = '&:not(.cm-focused):not(:focus-within)';
 
 const theme = EditorView.baseTheme({
-  // The band: the system's selection color, as the table's selected cells, while the keyboard is
-  // in the text; gray in a window without the focus; none while the keyboard is elsewhere in it.
+  // The band: the system's selection color, as the table's selected cells; in an editor that has
+  // lost the focus, their quiet gray.
   '.rl-sel-bands': { pointerEvents: 'none' },
-  '.rl-sel-band': { position: 'absolute', backgroundColor: 'Highlight', display: 'none' },
-  '&.cm-focused .rl-sel-band, &.rl-window-inactive .rl-sel-band': { display: 'block' },
-  '&.rl-window-inactive .rl-sel-band': { backgroundColor: INACTIVE },
-  // A table's selected cells, the same.
-  '&.rl-window-inactive .rl-tc:has(.rl-sel)': {
-    backgroundImage: `linear-gradient(${INACTIVE}, ${INACTIVE})`,
-    color: 'inherit',
-  },
-  '&.rl-window-inactive .rl-tc:not(:first-child):has(.rl-sel)::before': {
-    backgroundColor: INACTIVE,
-  },
+  '.rl-sel-band': { position: 'absolute', backgroundColor: 'Highlight' },
+  [`${UNFOCUSED} .rl-sel-band`]: { backgroundColor: INACTIVE_SELECTION },
   // Its parts get no tint of their own, and nothing in it draws a box of its own over the band.
-  '.cm-line.rl-sel-whole::selection, .cm-line.rl-sel-whole *::selection': {
-    backgroundColor: 'transparent',
-  },
-  '&.cm-focused .cm-line.rl-sel-whole, &.rl-window-inactive .cm-line.rl-sel-whole': {
-    backgroundColor: 'transparent',
-  },
-  '&.cm-focused .rl-sel-whole .rl-code, &.rl-window-inactive .rl-sel-whole .rl-code': {
+  // A struck block between two lines of a run (a deleted item in its list) is in the band too.
+  '.cm-line.rl-sel-whole::selection, .cm-line.rl-sel-whole *::selection, .rl-sel-whole + .rl-struck-blocks *::selection, .rl-struck-blocks:has(+ .rl-sel-whole) *::selection':
+    {
+      backgroundColor: 'transparent',
+    },
+  '&.cm-editor .cm-line.rl-sel-whole, &.cm-editor .rl-sel-whole .rl-code': {
     backgroundColor: 'transparent',
   },
   // A picture in it: one tint over it, no outline and no handles.
   '.rl-sel-whole img': { outline: 'none', userSelect: 'none', WebkitUserSelect: 'none' },
   '.rl-sel-whole .rl-image-handle': { display: 'none' },
-  '&.cm-focused .rl-sel-whole .rl-image-frame::after, &.rl-window-inactive .rl-sel-whole .rl-image-frame::after':
-    {
-      content: '""',
-      position: 'absolute',
-      inset: '0',
-      backgroundColor: 'Highlight',
-      opacity: '0.45',
-      pointerEvents: 'none',
-    },
-  '&.rl-window-inactive .rl-sel-whole .rl-image-frame::after': {
-    backgroundColor: 'GrayText',
-    opacity: '0.28',
+  '.rl-sel-whole .rl-image-frame::after': {
+    content: '""',
+    position: 'absolute',
+    inset: '0',
+    backgroundColor: 'Highlight',
+    opacity: '0.45',
+    pointerEvents: 'none',
+  },
+  [`${UNFOCUSED} .rl-sel-whole .rl-image-frame::after`]: {
+    backgroundColor: INACTIVE_SELECTION,
+    opacity: '0.6',
   },
 });
 
 /** Whole blocks in a selection drawn as bands (#1368). */
 export function blockSelection(): Extension {
-  return [wholeLines, windowActiveField, windowWatch, bands, theme];
+  return [wholeLines, bands, theme];
 }

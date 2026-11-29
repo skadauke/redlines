@@ -1175,8 +1175,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   all work, the last two writing after the deleting. The reached cells are drawn in the system's
   selection color. Any other block a selection across blocks covers whole is drawn the same way, as
   one band across the column under its text, its parts with no tint of their own and a picture in
-  it with one tint and no outline or handles; a block covered in part keeps the text's tint; in a
-  window without the focus the bands and the cells are gray (#1368).
+  it with one tint and no outline or handles; blocks on lines that follow on each other (a list's
+  items) are one band, and a struck block beside them is in it; a block covered in part keeps the
+  text's tint; in an editor that has lost the focus the bands are the cells' quiet gray (#1368,
+  #1470).
 - **Cells.** A selection whose two ends are in two different cells of one table is a rectangle of
   cells: every cell in the rows and columns between, both included. It is the ordinary selection and
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
