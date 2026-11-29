@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { type Extension, StateField } from '@codemirror/state';
+import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import {
@@ -360,7 +362,7 @@ describe('the layer', () => {
 
   function load(
     view: 'redlines' | 'simple' | 'clean' | 'raw' = 'redlines',
-    options: { doc?: string; measure?: BarMeasure } = {},
+    options: { doc?: string; measure?: BarMeasure; extensions?: Extension[] } = {},
   ) {
     const parent = document.createElement('div');
     document.body.append(parent);
@@ -368,7 +370,7 @@ describe('the layer', () => {
       doc: options.doc ?? doc,
       author: ada,
       view,
-      extensions: [barMeasure.of(options.measure ?? measure)],
+      extensions: [barMeasure.of(options.measure ?? measure), ...(options.extensions ?? [])],
     });
     open.push(editor);
     return editor;
@@ -543,6 +545,48 @@ describe('the layer', () => {
     const nothing = load('redlines', { doc: both, measure: none });
     await frame();
     expect(segments(nothing)).toEqual([]);
+  });
+
+  // #540 and #1502: a list item whose text is drawn up on its bullet's row (a tracked Tab writes the
+  // indent change's opener alone at the end of the bullet's line) is one line of bar, though a
+  // block widget stands in front of it, as the room the space above a block is counted by does.
+  it('draws the bar of a joined list item, with a block widget in front of it', async () => {
+    const joined =
+      '- one\n  - <!--fmt k3x9 was=indent=0-->\n    two<!--/k3x9-->\n\n<!-- redlines\nversion: 1\nmarks:\n  k3x9: {by: ada, at: 2026-10-31T09:30Z}\n-->\n';
+    class Room extends WidgetType {
+      override toDOM() {
+        return document.createElement('div');
+      }
+    }
+    const room = StateField.define({
+      create: (state) =>
+        Decoration.set(
+          Decoration.widget({ widget: new Room(), block: true, side: -1 }).range(
+            state.doc.line(2).from,
+          ),
+        ),
+      update: (value, tr) => value.map(tr.changes),
+      provide: (field) => EditorView.decorations.from(field),
+    });
+    const asked: { from: number; to: number }[] = [];
+    const record: BarMeasure = {
+      screenLines(view, line) {
+        asked.push({ from: line.from, to: line.to });
+        return { left: 100, lines: [{ from: line.from, to: line.to, top: 0, bottom: 20 }] };
+      },
+    };
+    for (const extensions of [[], [room]]) {
+      asked.length = 0;
+      const editor = load('redlines', { doc: joined, measure: record, extensions });
+      await frame();
+      const { doc } = editor.view.state;
+      // The bullet's line and its text's, one line of the page.
+      expect(asked, `${extensions.length} widgets`).toContainEqual({
+        from: doc.line(2).from,
+        to: doc.line(3).to,
+      });
+      expect(segments(editor), `${extensions.length} widgets`).toHaveLength(1);
+    }
   });
 
   it('is 2 px wide, 3 under the pointer, in the author’s color or gray', () => {
