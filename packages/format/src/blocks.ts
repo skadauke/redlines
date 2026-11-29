@@ -204,8 +204,27 @@ export function carrierEnd(text: string, from: number, to: number, index?: LineI
   // Past a blank line, a block is in the container only with its whole prefix (no lazy line goes on
   // a paragraph there): a block outside it, such as a heading after a list whose last item's text
   // is all deleted, is no block the opener starts, and the blank line is the item's end (#1445).
-  if (position > first && matched < prefix.length) return to;
+  if (position > first && !holdsPrefix(text.slice(position, lineEnd(text, position)), prefix)) {
+    return to;
+  }
   return position + matched;
+}
+
+/** `text` with each tab spread to the next stop of four columns (CommonMark §2.2), from column 0. */
+function spreadTabs(text: string): string {
+  let out = '';
+  for (const c of text) out += c === '\t' ? ' '.repeat(4 - (out.length % 4)) : c;
+  return out;
+}
+
+/**
+ * Whether `line` starts with the whole container prefix `prefix` (`continuationPrefix`), counted in
+ * columns as CommonMark counts them, a tab to the next stop of four (§2.2, §5.2): `\tThree.` is in
+ * an item whose text starts at column 2.
+ */
+export function holdsPrefix(line: string, prefix: string): boolean {
+  const lead = spreadTabs(/^[ \t>]*/.exec(line)?.[0] ?? '');
+  return lead.startsWith(spreadTabs(prefix));
 }
 
 /** A setext underline, after the container prefix of its line. */

@@ -391,6 +391,9 @@ describe('marker lines', () => {
     // An item's own text after the blank line still comes up to its bullet.
     const own = withLedger('- <!--del c3c3 Note: -->\n\n  The importer.', { c3c3: 'bo' });
     expect(visibleText(load(own))).toContain('Note: The importer.');
+    // So does one indented with a tab, which CommonMark counts to the next stop of four.
+    const tab = withLedger('- One\n\n- <!--del c3c3 Note: -->\n\n\tThe importer.', { c3c3: 'bo' });
+    expect(visibleText(load(tab))).toContain('Note: The importer.');
   });
 
   it('keeps the look of the block under a hidden marker line', () => {

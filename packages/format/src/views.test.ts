@@ -142,6 +142,15 @@ describe('an item whose text a pending deletion empties (#1445)', () => {
       file('- One\n- <!--del c8hx Two-->\n\n- Three', ['c8hx']),
     );
   });
+
+  it('counts a tab of the block after it to the next stop of four, as CommonMark does', () => {
+    // `\tThree.` is in the item (its text starts at column 2): it is the item's text, as it was.
+    const tab = file('- One\n\n- <!--del c8hx Two-->\n\n\tThree.', ['c8hx']);
+    expect(readsAsNewest(tab)).toBe(true);
+    expectSound('a tab-indented paragraph', tab);
+    const fence = file('- One\n\n- <!--del c8hx Two-->\n\n\t```\n\tcode\n\t```', ['c8hx']);
+    expectSound('a tab-indented fence', fence);
+  });
 });
 
 describe('originalView', () => {

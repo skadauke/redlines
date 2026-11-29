@@ -48,9 +48,10 @@ export function readAs(text: string): string {
       // break goes with the structure, and the two readings still differ by it. No view is judged
       // to read alike that has other words, another nesting or another block in it.
       .replace(AFTER_LI_OPENER, '$1')
-      // An item with nothing in it but white space (where a marker stood: `- <!--del x Gamma-->`) is
-      // an empty item, as `- ` alone is: nothing of it shows (#1445).
-      .replace(/<li>\s+<\/li>/g, '<li></li>')
+      // An item with nothing in it but line breaks (where a marker stood: `- <!--del x Gamma-->`) is
+      // an empty item, as `- ` alone is: nothing of it shows (#1445). A no-break space is no such
+      // thing: `- &nbsp;` shows a space.
+      .replace(/<li>\n+<\/li>/g, '<li></li>')
       // A space at the start of a cell (after a marker that starts it) shows nowhere.
       .replace(/(<t[dh](?: [^>]*)?>)[ \t]+/g, '$1')
       .replace(/\n\s*\n/g, '\n')

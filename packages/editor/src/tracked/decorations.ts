@@ -35,6 +35,7 @@ import {
   closerRange,
   continuationPrefix,
   deletedBlocks,
+  holdsPrefix,
   isAlignMark,
   type MarkRange,
   type Parsed,
@@ -954,7 +955,7 @@ function hideMarkerLines(
         const from = next;
         while (next <= doc.lines && BLANK.test(doc.line(next).text)) next++;
         if (next > doc.lines) break;
-        if (next > from && !doc.line(next).text.startsWith(prefix)) {
+        if (next > from && !holdsPrefix(doc.line(next).text, prefix)) {
           outside = true;
           break;
         }
