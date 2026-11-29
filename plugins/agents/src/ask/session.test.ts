@@ -125,6 +125,16 @@ const CLAUDE = { id: 'claude', name: 'Claude' };
 const CODEX = { id: 'codex', name: 'Codex' };
 
 describe('an Ask', () => {
+  it('keeps the next question the agent suggests apart from its answer (#1380)', async () => {
+    const { session } = setup({ claude: answers('A lien is a claim.\n\nNext: Who holds it?') });
+    session.ask('What is a lien?');
+    await done(session);
+    expect(session.state.turns[0]).toMatchObject({
+      answer: 'A lien is a claim.',
+      next: 'Who holds it?',
+    });
+  });
+
   it('never picks an agent with no toolbox, which has no view to read the selection with', async () => {
     // Moby is found and signed in, and so is Claude; the question names neither.
     const { session, claude, moby } = setup({ moby: true });

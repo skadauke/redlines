@@ -1,5 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { findQuote, parseAnswer, quoteFinder, selectionText } from './answer.ts';
+import { findQuote, parseAnswer, quoteFinder, selectionText, splitNext } from './answer.ts';
+
+describe('splitNext (#1380)', () => {
+  it('takes the last line that suggests the next question out of the answer', () => {
+    expect(
+      splitNext('A lien is a claim [1].\n\nSources:\n[1] "a first lien"\n\nNext: Who holds it?\n'),
+    ).toEqual({
+      answer: 'A lien is a claim [1].\n\nSources:\n[1] "a first lien"',
+      next: 'Who holds it?',
+    });
+  });
+
+  it('reads it in bold, quoted, or with no space', () => {
+    expect(splitNext('Yes.\n**Next:** “When is it due?”').next).toBe('When is it due?');
+    expect(splitNext('Yes.\nnext:When?').next).toBe('When?');
+  });
+
+  it('leaves an answer with none as it is, and one in the middle where it is', () => {
+    expect(splitNext('A lien is a claim.')).toEqual({ answer: 'A lien is a claim.' });
+    expect(splitNext('Next: we read it.\nThen we sign.')).toEqual({
+      answer: 'Next: we read it.\nThen we sign.',
+    });
+  });
+
+  it('offers nothing for an empty or too long suggestion, and still takes the line out', () => {
+    expect(splitNext('Yes.\nNext:')).toEqual({ answer: 'Yes.' });
+    expect(splitNext(`Yes.\nNext: ${'word '.repeat(60)}`)).toEqual({ answer: 'Yes.' });
+  });
+});
 
 describe('parseAnswer', () => {
   it('is all body when there is no Sources line', () => {

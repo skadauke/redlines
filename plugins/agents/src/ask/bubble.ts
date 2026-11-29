@@ -10,6 +10,7 @@
 
 import type { AgentScope } from '@redlines/plugin-api';
 import { icon } from '@redlines/review';
+import { attachSuggestion, fitField } from '../field.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
@@ -94,6 +95,9 @@ export interface Bubble {
 }
 
 let count = 0;
+
+/** The lines the question field grows to before it scrolls. */
+const FIELD_LINES = 8;
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -237,10 +241,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     size();
     handlers.submit(text);
   };
-  /** As high as the text, with the borders that `scrollHeight` leaves out. */
+  /** As high as the text, up to its most lines, and no scroll bar until it passes them (#1380). */
   const size = () => {
-    field.style.height = 'auto';
-    field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+    fitField(field, FIELD_LINES);
     handlers.resized();
   };
   field.addEventListener('input', () => {
@@ -255,6 +258,13 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       submit();
     }
     // Escape is the whole bubble's: the document hears it (ask.ts), unless the @ picker took it.
+  });
+  // The next question the agent suggests, in gray in the empty field; Tab takes it (#1380). It
+  // hears its keys before the @ picker, which only opens on text the field holds.
+  let placeholder = 'Ask about this, or press Return';
+  const suggestion = attachSuggestion(field, {
+    placeholder: () => placeholder,
+    changed: () => size(),
   });
   const detachField = handlers.attachToField?.(field) ?? null;
 
@@ -454,7 +464,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       const composing = !working && next?.kind !== 'asking';
       composer.hidden = !composing;
       composer.classList.toggle('rl-qa-composer-follow', answered);
-      field.placeholder = answered ? 'Ask a follow-up' : 'Ask about this, or press Return';
+      placeholder = answered ? 'Ask a follow-up' : 'Ask about this, or press Return';
+      // The last answer's suggestion; before one, an empty Return already explains the text.
+      suggestion.set(view.turns.at(-1)?.next ?? null);
       field.setAttribute('aria-label', answered ? 'Follow-up question' : 'Question');
       if (composing && !wasComposing && field.value === '' && view.draft !== '') {
         field.value = view.draft;
@@ -476,6 +488,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       applySize();
     },
     destroy() {
+      suggestion.destroy();
       detachField?.();
       root.remove();
     },

@@ -46,6 +46,29 @@ const QUOTE_MARKS = '"“”\'‘’`';
 /** Every kind of line break an agent's text may hold, which all end a line here. */
 const BREAKS = /\r\n?|[\u0085\u2028\u2029]/g;
 
+/** The line an answer ends with that suggests the next question (#1380): "Next:", maybe in bold. */
+const NEXT_LINE = /^(?:\*\*|__)?next ?:(?:\*\*|__)? ?(.*)$/i;
+/** The longest suggestion that is offered: the prompt asks for at most 12 words. */
+const NEXT_LIMIT = 160;
+
+/**
+ * `text` without the line it ends with that suggests the next question, and that question: a line
+ * of its own, the last that isn't blank, "Next:" and the words. A suggestion that is empty or too
+ * long is taken out and not offered.
+ */
+export function splitNext(text: string): { answer: string; next?: string } {
+  const lines = text.replace(BREAKS, '\n').split('\n');
+  let last = lines.length - 1;
+  while (last >= 0 && (lines[last] ?? '').trim() === '') last--;
+  const line = lines[last] ?? '';
+  if (last < 0 || line.length > LINE_LIMIT) return { answer: text.trim() };
+  const match = NEXT_LINE.exec(gathered(line));
+  if (!match) return { answer: text.trim() };
+  const answer = lines.slice(0, last).join('\n').trim();
+  const next = unquoted((match[1] ?? '').replace(/^(?:\*\*|__)|(?:\*\*|__)$/g, '')).trim();
+  return next === '' || next.length > NEXT_LIMIT ? { answer } : { answer, next };
+}
+
 /** `line` with its white space gathered into single spaces, and trimmed. */
 const gathered = (line: string) => line.replace(/\s+/g, ' ').trim();
 

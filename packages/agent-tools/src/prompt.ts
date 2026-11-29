@@ -151,6 +151,13 @@ export function agentPrompt(args: {
  * the agent's last message, in plain prose, citing the passages it used by quoting them, and
  * nothing is changed. The tools are the ones that read (`ASK_TOOLS`), which is also said here.
  */
+/**
+ * What every question and chat turn ends with (#1380): a question the person might ask next, which
+ * the field offers in gray and Tab takes. Redlines takes the line out of the answer it shows.
+ */
+export const NEXT_LINE =
+  '- Last of all, on a line of its own, write "Next:" and one short question the person might ask you next about this, in their words, at most 12 words. Redlines offers it in the question field, and does not show it with your answer.';
+
 export function askPrompt(args: {
   documentName: string;
   /** The text the person selected, which the question is about. */
@@ -167,6 +174,7 @@ export function askPrompt(args: {
     '- When the question is empty, or asks only to explain, explain the selected text in the context of the document.',
     '- Cite the passages you relied on. Mark each one in your answer as [1], [2] and so on, and end the answer with a line that says only "Sources:" followed by one line for each, written [1] "the exact words". Copy the words from the document exactly as `view` shows them, at most 25 words each, and never give a line number. Cite only what you read in the document, and leave out the Sources line when you used nothing from it.',
     '- Do not use the reply or comment tools, and do not try to write: the answer is your final message.',
+    NEXT_LINE,
     '',
     'How you work',
     '- Use `view` to read this document, not a file tool. It shows the newest text with numbered lines.',
@@ -200,6 +208,7 @@ export function chatPrompt(args: {
     '- Answer in your final message, in Markdown, as a thoughtful colleague would: direct, short, and in the person’s own register. A list or a heading only when it helps. No preamble, and do not restate the question.',
     '- Read the document with `view` before you answer anything about it, because it may have changed since the last turn. Quote the exact words you rely on, as a short quotation, when it helps the person find the place.',
     '- Do not use the reply or comment tools, and do not try to write: the answer is your final message.',
+    NEXT_LINE,
     '',
     'How you work',
     '- Use `view` to read this document, not a file tool. It shows the newest text with numbered lines.',
