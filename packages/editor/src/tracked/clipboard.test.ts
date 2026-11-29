@@ -173,6 +173,9 @@ describe('a copy from the first letter of a block (#1360)', () => {
     '> A quote',
     '> that goes on.',
     '',
+    '> - A quoted item',
+    '> - A second quoted item',
+    '',
     '- [ ] A task',
     '- [x] A done task',
     '',
@@ -216,6 +219,9 @@ describe('a copy from the first letter of a block (#1360)', () => {
     expect(quoteHtml).toContain('<blockquote');
     const [task] = await copied('A task', 'A done');
     expect(task).toBe('- [ ] A task\n- [x] A done');
+    const [quoted, quotedHtml] = await copied('A quoted item', 'A second');
+    expect(quoted).toBe('> - A quoted item\n> - A second');
+    expect(quotedHtml).toMatch(/<blockquote[^>]*>(?:<[^>]+>)*<li[^>]*>(?:<[^>]+>)*A quoted item/);
   });
 
   it('leaves out an indentation that would make the first line code', async () => {
