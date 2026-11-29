@@ -75,6 +75,8 @@ const scrollers = (page: Page) =>
     const rules = document.querySelector('style[data-rl-widths]')?.textContent ?? '';
     for (const el of document.querySelectorAll<HTMLElement>('.rl-main *')) {
       // A table too wide for the column scrolls in its own box, by design: its rule gives it a width.
+      // A table that fits is counted: written as shares of the column, its box must never scroll,
+      // not even for the frame of a pinch before its widths are found again.
       const id =
         el.matches('.rl-tbl-scroll') && el.querySelector('.rl-tbl')?.getAttribute('data-table');
       if (id && new RegExp(`data-table="${id}"\\]\\{[^}]*width:`).test(rules)) continue;

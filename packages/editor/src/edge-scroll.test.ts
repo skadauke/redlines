@@ -135,4 +135,45 @@ describe('the selection a drag makes', () => {
     expect(selection!.dragging).toBe(false);
     document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
   });
+
+  for (const how of ['the window loses the pointer', 'the selection ends with no move'] as const) {
+    it(`stops scrolling the page when ${how}`, () => {
+      const { editor, page } = mountInPage();
+      const { view } = editor;
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        frames.push(callback);
+        return frames.length;
+      });
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+      // The scroll's own frames, not the editor's measuring.
+      const ours = () => {
+        const at = frames.findIndex((frame) => frame.name === 'tick');
+        return at < 0 ? undefined : frames.splice(at, 1)[0];
+      };
+      // A selection being made, as CodeMirror's is (the shape the test above holds it to).
+      const input = (view as unknown as { inputState: { mouseSelection: unknown } }).inputState;
+      let selects = 0;
+      input.mouseSelection = {
+        setScrollSpeed: () => {},
+        select: () => selects++,
+        lastEvent: new MouseEvent('mousemove'),
+        dragging: false,
+      };
+      // Held at the bottom edge.
+      document.dispatchEvent(
+        new MouseEvent('mousemove', { bubbles: true, buttons: 1, clientX: 500, clientY: 790 }),
+      );
+      ours()?.(1000);
+      const held = page.scrollTop;
+      expect(held, 'it scrolls while held').toBeGreaterThan(0);
+      expect(selects, 'and the selection follows').toBe(1);
+      if (how === 'the window loses the pointer') window.dispatchEvent(new Event('blur'));
+      else input.mouseSelection = null;
+      for (let i = 0; i < 5; i++) ours()?.(1016 + i * 16);
+      expect(page.scrollTop).toBe(held);
+      expect(ours()).toBeUndefined();
+      input.mouseSelection = null;
+    });
+  }
 });

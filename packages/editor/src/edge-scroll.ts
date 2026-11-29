@@ -109,6 +109,8 @@ export interface EdgeScrollOptions {
   axis?: Axis;
   /** What scrolls; default the page around the editor (`pageScroller`). */
   scroller?: () => HTMLElement | null;
+  /** Whether the drag is still going on, asked before every step: when it says no, the scroll stops. */
+  alive?: () => boolean;
 }
 
 /** An edge scroll in progress: told where the pointer is, and when the drag is over. */
@@ -156,6 +158,10 @@ export function edgeScroll(view: EditorView, options: EdgeScrollOptions): EdgeSc
   const tick = (now: number) => {
     frame = 0;
     if (stopped) return;
+    if (options.alive && !options.alive()) {
+      stopped = true;
+      return;
+    }
     const moving = speedNow();
     if (!moving) {
       last = 0;
@@ -237,6 +243,8 @@ export const selectionEdgeScroll: Extension = ViewPlugin.fromClass(
       // itself doesn't stop the scroll.
       doc.addEventListener('mousemove', this.onMove, true);
       doc.addEventListener('mouseup', this.onUp, true);
+      // The window lost the pointer: no move tells of it, and the scroll would go on.
+      doc.defaultView?.addEventListener('blur', this.onUp);
     }
 
     private readonly onMove = (event: MouseEvent) => {
@@ -249,6 +257,8 @@ export const selectionEdgeScroll: Extension = ViewPlugin.fromClass(
         selection.setScrollSpeed(0, 0);
         selection.setScrollSpeed = () => {};
         this.scroll = edgeScroll(this.view, {
+          // CodeMirror may end its selection with nothing this hears (a key typed): it stops then.
+          alive: () => mouseSelectionOf(this.view) === selection,
           onScroll: () => {
             const current = mouseSelectionOf(this.view);
             // A selection being made, not a selection being dragged away as content.
@@ -275,6 +285,7 @@ export const selectionEdgeScroll: Extension = ViewPlugin.fromClass(
       const doc = this.view.dom.ownerDocument;
       doc.removeEventListener('mousemove', this.onMove, true);
       doc.removeEventListener('mouseup', this.onUp, true);
+      doc.defaultView?.removeEventListener('blur', this.onUp);
     }
   },
 );
