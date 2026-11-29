@@ -9,6 +9,7 @@ import { EditorView } from '@codemirror/view';
 import { parse } from '@redlines/format';
 import { dialectFacet } from '../dialect.ts';
 import { authorFacet, markupViewFacet, peopleFacet, viewModeField } from '../tracked/field.ts';
+import { expansionOf } from './include-texts.ts';
 
 /** The editor's drawing, which `createEditor` gives, for its reading views. */
 export const readingFacet = Facet.define<Extension, Extension>({
@@ -28,10 +29,19 @@ export function rootState(state: EditorState): EditorState {
   return state.facet(outerFacet)?.() ?? state;
 }
 
-/** The document whose targets and front matter count: the outer one in a reading view. */
+/**
+ * The document whose targets and front matter count: the outer one in a reading view, with its
+ * includes in it (include-texts.ts).
+ */
 export function outerDoc(state: EditorState): Text {
-  return rootState(state).doc;
+  const root = rootState(state);
+  return expansionOf(root)?.doc ?? root.doc;
 }
+
+/** How many reading views a view is inside: 0 for the document's own. */
+export const readingDepthFacet = Facet.define<number, number>({
+  combine: (values) => values[0] ?? 0,
+});
 
 /**
  * Mounts a reading view of `text` in `parent`, drawn as `main` draws its document: the same
@@ -55,12 +65,15 @@ export function mountReading(
     selection: { anchor: ledger ? ledger.to : doc.length },
     extensions: [
       main.facet(readingFacet),
+      // Passed on, so that a reading view inside this one (an include's include) draws as it does.
+      readingFacet.of(main.facet(readingFacet)),
       dialectFacet.of(main.facet(dialectFacet)),
       markupViewFacet.of(main.facet(markupViewFacet)),
       viewModeField.init(() => main.field(viewModeField, false) ?? 'clean'),
       people ? peopleFacet.of(people) : [],
       author ? authorFacet.of(author) : [],
       outerFacet.of(outer),
+      readingDepthFacet.of(main.facet(readingDepthFacet) + 1),
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       EditorView.editorAttributes.of({ class: 'rl-reading' }),
