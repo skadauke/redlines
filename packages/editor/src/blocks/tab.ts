@@ -167,6 +167,30 @@ function planEmptyItem(state: EditorState, item: Item, outdent: boolean): KeyEdi
   return planned(state, changes, {}, item);
 }
 
+/** A mark's opener alone on the rest of a line: the marker that starts a block, with the block's
+ * text on the next line (format §3.3). */
+const OPENERS_ALONE = /^[ \t]*(?:<!--(?:ins|sub|fmt|cmt|hl) [a-z0-9]+(?: [^]*?)?-->[ \t]*)+$/;
+
+/**
+ * Where the caret stands for the text it is at: past the openers alone on the rest of its line,
+ * at the start of the text on the next line, which the view draws on the caret's line (the item's
+ * text comes up to its bullet). A caret right after an item's marker, in front of a hidden opener
+ * (where Backspace of the author's own insertion leaves it), is at the item's text, not in an
+ * empty item (#1515).
+ */
+function pastOpeners(state: EditorState, pos: number): number {
+  const { doc } = state;
+  let at = pos;
+  for (let n = 0; n < 4; n++) {
+    const line = doc.lineAt(at);
+    if (!OPENERS_ALONE.test(doc.sliceString(at, line.to)) || line.number >= doc.lines) break;
+    const next = doc.line(line.number + 1);
+    if (/^[ \t>]*$/.test(next.text)) break;
+    at = next.from + /^[ \t>]*/.exec(next.text)![0].length;
+  }
+  return at;
+}
+
 /** Whether the item is nested in another one. */
 const nested = (state: EditorState, block: Block) => itemsAround(state, block).length > 1;
 
@@ -177,7 +201,10 @@ const nested = (state: EditorState, block: Block) => itemsAround(state, block).l
 export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1) return null;
-  const { from, to, anchor, head } = selection.main;
+  const { anchor, head } = selection.main;
+  const caret = selection.main.empty ? pastOpeners(state, head) : undefined;
+  const from = caret ?? selection.main.from;
+  const to = caret ?? selection.main.to;
   const start = blockAt(state, from);
   const end = from === to ? start : blockAt(state, to);
   if (!start || !end) return null;
