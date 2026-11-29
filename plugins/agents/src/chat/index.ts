@@ -113,9 +113,10 @@ export function createChat(options: ChatOptions): Chat {
       open.record = {
         ...open.record,
         agent,
-        ...(model === undefined ? { model: undefined } : { model }),
+        ...(typeof model === 'string' ? { model } : {}),
       };
-      if (model === undefined) delete open.record.model;
+      // Default and Preferences' model are both kept as none: the chat opens at Preferences' model.
+      if (typeof model !== 'string') delete open.record.model;
       save(open);
     },
     consent: (answer) => current?.session?.answerConsent(answer),

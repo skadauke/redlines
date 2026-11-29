@@ -2398,10 +2398,11 @@ Agent edits are animated, like a streaming chat answer.
     toolbar (§5.1), first in the bar. A small box opens at the selection for the
     question, and an empty first question means "Explain this in the context of the document." (A
     Return in an empty follow-up field asks nothing.) The default agent answers, and @ picks
-    another, as in a comment. The bubble shows which agent answers and, where the agent lists
-    models (§8.6), a model list at its lower left (#836): it starts at Preferences' choice for
+    another, as in a comment. The bubble shows which agent answers, with its model, at its lower
+    left (#836): a click opens the agent menu the chat has (below, #1379), the agents with each
+    one's models in a submenu, so that one click picks both. It starts at Preferences' choice for
     that agent, a pick holds for the follow-ups in that bubble, and Default names none, so
-    Preferences' choice applies. An agent that lists no models shows its name alone. Not in Plain, where a selection
+    Preferences' choice applies. Not in Plain, where a selection
     holds markers that no answer could be about. (Fix, shorten and rephrase are not part of it.)
   - **The same access and guardrails as a comment's run:** the agent reads what the Agents pane
     allows (the document, or its folder), the first time it is asked in a folder the same question
@@ -2958,8 +2959,12 @@ bubble does ("Claude", the capitalized handle, §8.6), with the model beside it 
   optional list of `efforts`. The first version lists the models only: Codex's list in
   `plugins/agent-codex` is now GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Terra and GPT-6 Luna, and the
   efforts, and reading the list from `codex debug models`, are for a later change. An agent's models
-  open under its name in the menu, in place, as the sidebar is too narrow for a flyout.
-- **Ask's bubble uses the same menu,** replacing its model list: one picker, one place to learn.
+  open in a submenu beside the menu when the pointer rests on its name (#1379), so that one click
+  picks the agent and its model; a click on the agent's name picks it with Preferences' model. By
+  keyboard the arrows move, → opens the submenu and ← closes it, Return picks and Esc closes. The
+  menu and its submenu hang over the window, so the sidebar's width doesn't hold them.
+- **Ask's bubble uses the same menu,** replacing its model list: one picker, one place to learn
+  (`plugins/agents/src/agent-menu.ts`, #1379).
 
 **The sidebar's foot.** A bar at the bottom of the sidebar, in both views, in the sidebar's own
 type (`--rl-size-ui`) and grays, with three things:

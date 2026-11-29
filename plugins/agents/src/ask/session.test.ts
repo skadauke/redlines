@@ -776,6 +776,19 @@ describe('the model an Ask runs (#507)', () => {
     expect(lastRequest(claude).model).toBeUndefined();
   });
 
+  it('goes back to Preferences’ choice when the agent itself is picked, over a model picked before (#1379)', async () => {
+    const { session, claude } = setup({ claudeModels: MODELS, chosenModel: 'sonnet' });
+    await vi.waitFor(() => expect(session.state.choice).not.toBeNull());
+    session.setModel('opus');
+    // A click on the agent that answers: the agent menu's null.
+    session.setAgent('claude');
+    session.setModel(null);
+    expect(session.state.choice?.model).toBe('sonnet');
+    session.ask('What?');
+    await done(session);
+    expect(lastRequest(claude).model).toBe('sonnet');
+  });
+
   it('follows the agent a follow-up names while it is typed, and back (#837)', async () => {
     const { session } = setup({ claudeModels: MODELS });
     await vi.waitFor(() => expect(session.state.choice?.agent).toEqual(CLAUDE));
