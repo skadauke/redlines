@@ -1597,9 +1597,19 @@ function visualLineStart(plan: Plan, position: number): number {
 /** A prefix with its numbers taken out, to tell whether two blocks are items of the same list. */
 const shape = (prefix: string): string => prefix.replace(/\d+/g, '#');
 
-/** A container prefix whose last part is a list marker, as an item's first line has it (a task
- * item's box after the marker is no part of it). */
-const LIST_MARKER_END = /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/;
+/** The list marker that ends a container prefix, as an item's first line has it (a task item's
+ * box after the marker is no part of it). */
+const LIST_MARKER_END = /(?<=^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/;
+
+/** A thematic break (CommonMark §4.1), which outranks a list item on its line: `* ***`, `- ---`. */
+const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+/**
+ * Whether the deletion of an item's first block may bring the item's next block up to its marker
+ * (`coverBlocks`, #1510), and whether a write used that form: `editsWidening` writes a change
+ * again without it where no fine form of it is written.
+ */
+let ownNextForm = { allowed: true, used: false };
 
 /** What a block's first line has in front of its text: a container prefix, then the `#`s of a
  * heading. */
@@ -1699,20 +1709,27 @@ function coverBlocks(plan: Plan, from: number, to: number): Cover | undefined {
     // item's text: the item stays, and that block becomes its first, as the next item's text does
     // after a sibling's (#1510). Taking the item's marker with the deleted block would give that
     // block to the item above, or take it out of the list, and the marker's line between them, an
-    // HTML block, would part it from the item above in the file only. A heading's `#`s are taken
-    // with its text, which no fine form writes, so that the change is widened to the item with the
-    // empty heading kept, and the block after doesn't become the heading. A task item's box is
-    // text in front of the opener, which then can't hold the blank line: left as it was.
-    const container = lead.replace(/#{1,6}[ \t]+$/, '');
-    const own = continuationPrefix(container);
-    const hashes = lead.slice(container.length);
+    // HTML block, would part it from the item above in the file only. Not where the block after,
+    // up on the marker's line, would be a thematic break (`* ***`), which would leave the list;
+    // nor after a heading's `#`s or a task item's box, which stay in front of the opener; nor for
+    // a range that takes the item's marker too, which takes the item, as it did. Where no fine
+    // form of it is written, the change is written without it (`editsWidening`).
+    const marker = LIST_MARKER_END.exec(lead);
+    const own = continuationPrefix(lead);
     if (
-      LIST_MARKER_END.test(container) &&
-      CONTAINER_PREFIX.test(container) &&
+      ownNextForm.allowed &&
+      marker &&
+      from >= start &&
+      CONTAINER_PREFIX.test(lead) &&
+      newlines(after.start, next) >= 2 &&
       text.startsWith(own, next) &&
-      text.slice(start - hashes.length, start) === hashes
+      !THEMATIC_BREAK.test(
+        lead.slice(marker.index) +
+          text.slice(next + own.length, lineEnd(text, next)).replace(/\r$/, ''),
+      )
     ) {
-      return { from: start - hashes.length, to: next + own.length };
+      ownNextForm.used = true;
+      return { from: start, to: next + own.length };
     }
     // The blocks around the deleted ones stay as far apart as the break that is left between them
     // keeps them. When the one after the deleted blocks is the stronger, it stays, and the one in
@@ -5698,7 +5715,18 @@ function editsWidening(
       'no-legal-placement',
     );
   }
-  const random = ctx.random;
+  // The ids are drawn through `source`, which a try written again without the form of `coverBlocks`
+  // (below) replays, so that it draws the ids the first try did.
+  const original = ctx.random;
+  const consumed: Uint8Array[] = [];
+  let source = original
+    ? (n: number) => {
+        const bytes = original(n);
+        consumed.push(Uint8Array.from(bytes));
+        return bytes;
+      }
+    : undefined;
+  const random = source && ((n: number) => source!(n));
   // The next try draws the ids that the first one did.
   const drawn: Uint8Array[] = [];
   const first: EditContext = random
@@ -5725,7 +5753,7 @@ function editsWidening(
   };
   // As typed first; where that reads otherwise next to another mark, each way of writing the change
   // again by a character, until one reads alike in every order of decisions, or none does.
-  try {
+  const fine = (): TrackedEdits => {
     for (let mode = 0; ; mode++) {
       // Each way of writing the change is tried once; a change that reads otherwise in all of them
       // is refused, never tried again.
@@ -5734,9 +5762,9 @@ function editsWidening(
       }
       try {
         const written = editsOnce(text, edits, mode === 0 ? first : again(), mode);
-        // A hard break typed near another person's pending deletion of a block break or a backslash,
-        // which reads otherwise in some order of decisions: the fine write is no write (#265), and
-        // the unit is replaced.
+        // A hard break typed near another person's pending deletion of a block break or a
+        // backslash, which reads otherwise in some order of decisions: the fine write is no write
+        // (#265), and the unit is replaced.
         if (!widening && hardBreakBesideDeletionReadsOtherwise(text, edits, written.changes)) {
           throw new ReadsOtherwise();
         }
@@ -5747,9 +5775,9 @@ function editsWidening(
           let whole: ReturnType<typeof widenedAtOnce>;
           try {
             whole = widenedAtOnce(text, edits, again(), false, true);
-            // A typed edit in a table's cell is held by the table's own unit, which the cells' rungs
-            // of the ladder write (#490): where its fine write reads otherwise in some order of
-            // decisions, the table that holds the cell is replaced.
+            // A typed edit in a table's cell is held by the table's own unit, which the cells'
+            // rungs of the ladder write (#490): where its fine write reads otherwise in some order
+            // of decisions, the table that holds the cell is replaced.
             whole ??=
               edits.every((edit) => scopeOf(text, edit.from, edit.to) === 'cell') &&
               readsOtherInDecisions(text, edits, written.changes)
@@ -5759,30 +5787,64 @@ function editsWidening(
             // no unit holds it: the fine write stays
           }
           if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
-          return noUnderliningSplit(text, written);
         }
         return noUnderliningSplit(text, written);
       } catch (error) {
         if (!(error instanceof ReadsOtherwise)) throw error;
       }
     }
-  } catch (error) {
-    // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12).
-    if (!widening) throw error;
-    if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
-      return widenedEdits(text, edits, again(), error);
+  };
+  // The deletion of an item's first block that brings the item's next block up to its marker
+  // (`coverBlocks`, #1510) is tried first. Where no fine form of it is written, the change is
+  // written again without that form, with the same ids, before it is widened, so that the form
+  // refuses or widens nothing that was written before it.
+  let written: TrackedEdits | undefined;
+  let error: unknown;
+  const outer = ownNextForm;
+  ownNextForm = { allowed: outer.allowed, used: false };
+  try {
+    written = fine();
+  } catch (thrown) {
+    error = thrown;
+    if (ownNextForm.used && thrown instanceof EditError) {
+      let replayed = 0;
+      source =
+        original &&
+        ((n: number) => {
+          const bytes = consumed[replayed++];
+          return bytes?.length === n ? bytes : original(n);
+        });
+      drawn.length = 0;
+      ownNextForm = { allowed: false, used: false };
+      try {
+        const before = fine();
+        // Taking the item's marker reads otherwise than the newest view in some shapes (the block
+        // after, out of the list in the file, is the item above's in the view): such a write is
+        // none, and the change is widened instead.
+        if (!readsOtherMicromark(text, before.changes)) written = before;
+      } catch (thrown) {
+        error = thrown;
+      }
     }
-    // A split's marker on a bullet that reads two ways (#443): the unit is replaced where that
-    // reads alike in the file and the newest view, and the person is told where it can't.
-    let whole: TrackedEdits | undefined;
-    try {
-      whole = widenedEdits(text, edits, again(), error);
-    } catch {
-      // no unit holds it
-    }
-    if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
-    throw error;
+  } finally {
+    ownNextForm = outer;
   }
+  if (written) return written;
+  // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12).
+  if (!widening) throw error;
+  if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
+    return widenedEdits(text, edits, again(), error);
+  }
+  // A split's marker on a bullet that reads two ways (#443): the unit is replaced where that reads
+  // alike in the file and the newest view, and the person is told where it can't.
+  let whole: TrackedEdits | undefined;
+  try {
+    whole = widenedEdits(text, edits, again(), error);
+  } catch {
+    // no unit holds it
+  }
+  if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
+  throw error;
 }
 
 /** A marker's closer alone on its line, and an ordered item that doesn't start at 1 on the next. */

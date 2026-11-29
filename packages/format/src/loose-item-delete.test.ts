@@ -103,12 +103,6 @@ describe('deleting the first block of an item with more blocks (#1510)', () => {
     });
   }
 
-  it('a heading as the first block: widened, the empty heading kept', () => {
-    const out = deleted(file('- One\n\n- ## Two\n\n  Three.'), 'Two');
-    expect(newestView(out).text.trimEnd()).toBe('- One\n\n- ## \n\n  Three.');
-    expectSound('heading', out);
-  });
-
   it('a CRLF file', () => {
     const out = deleted(file('- One\r\n\r\n- Two\r\n\r\n  Three.'), 'Two');
     expect(bodyOf(out).trimEnd()).toBe('- One\r\n\r\n- <!--del k3x9 Two\\n\\n  -->\r\n  Three.');
@@ -129,4 +123,28 @@ describe('deleting the first block of an item with more blocks (#1510)', () => {
       expectSound(find, out);
     }
   });
+
+  // The review of #1516 (a random differential against the base): shapes where the form would
+  // read otherwise or could not be written. Each is written, and reads alike in every order, as it
+  // did before the form: a thematic break that would come up to the marker, a block that no fine
+  // form of the new cover writes (the change is written as it was before, or widened), a heading
+  // or a range that takes the item's marker.
+  const kept: [label: string, body: string, word: string][] = [
+    ['a rule under a tight item', '* One\n* Two\n\n  ***', 'Two'],
+    ['a rule under a loose item', '- Two\n\n  ---', 'Two'],
+    ['a rule of stars in a quote', '> * Two\n>\n>   * * *', 'Two'],
+    ['a rule with no blank line', '* Two\n  ***', 'Two'],
+    ['a numbered list under the outer item', '- Zero\n\n  1. One\n  2. Two', 'Zero'],
+    ['a numbered list under the item', '- Two\n\n  1. Three.', 'Two'],
+    ['a numbered list under the item, in a quote', '> - Two\n>\n>   1. Three.', 'Two'],
+    ['a numbered list under the item, after a paragraph', 'Intro.\n\n- Two\n\n  1. Three.', 'Two'],
+    ['code under a wide marker', '-   Two\n\n        code', 'Two'],
+    ['a heading with its #s', '- ## Two\n\n  Three.', '## Two'],
+    ['a heading over a rule', '* ## Two\n\n  ***', '## Two'],
+    ['a heading over code', '- ## Two\n\n      Three.', '## Two'],
+    ['from the start of the line', '-   One\n-   Two\n    more\n\n    Three.', '-   Two\n    more'],
+  ];
+  for (const [label, body, word] of kept) {
+    it(label, () => expectSound(label, deleted(file(body), word)), 60_000);
+  }
 });

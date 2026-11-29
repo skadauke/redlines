@@ -25,3 +25,19 @@ for (const [doc, file] of rows) {
     });
   }
 }
+
+// Shapes the review of #1516 found the form wrong or refused in: a rule that would come up to the
+// marker, and blocks that no fine form of it writes. The keys write them as before, held to the
+// invariants.
+for (const doc of [
+  '* One⏎* [Two]⏎⏎  ***',
+  '- [Two]⏎⏎  ---',
+  '> * [Two]⏎>⏎>   * * *',
+  '- [Two]⏎⏎  1. Three.',
+  '- [Zero]⏎⏎  1. One⏎  2. Two',
+  '-   [Two]⏎⏎        code',
+]) {
+  it(`${doc}, Backspace`, () => {
+    checkInvariants(runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} }));
+  });
+}
