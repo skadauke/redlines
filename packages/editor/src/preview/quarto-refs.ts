@@ -20,6 +20,9 @@ import {
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
+import { imageResolver } from './image.ts';
+import { mathFacet, mathOf } from './math.ts';
+import { type LinkCard, linkCards } from './quarto-hover.ts';
 
 /** The kinds of target whose chips are drawn, with the word before the number. */
 const KINDS: Readonly<Record<string, string>> = {
@@ -285,6 +288,95 @@ export function pressLink(
   view.focus();
 }
 
+/** Text of the document's source as a card says it: no markers or comments, one space between words. */
+const said = (text: string) =>
+  blanked(text, { open: false })
+    .replace(/[ \t]*\{[^}\n]*\}[ \t]*$/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** The most of a section's first paragraph a card shows. */
+const SECTION_TEXT = 240;
+
+/**
+ * The card of a cross-reference (quarto-hover.ts), as Quarto's `crossrefs-hover` shows its target: a
+ * section's heading and the start of its first paragraph, a figure's picture and caption, a table's
+ * caption, and an equation drawn.
+ */
+function targetCard(view: EditorView, target: Target): LinkCard {
+  const { state } = view;
+  const { doc } = state;
+  const body = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'rl-xref-card-title';
+  body.append(title);
+  const text = (content: string) => {
+    const line = document.createElement('div');
+    line.className = 'rl-xref-card-text';
+    line.textContent = content;
+    body.append(line);
+  };
+  const start = doc.lineAt(target.pos);
+  if (target.section) {
+    const heading = said(start.text.replace(/^#{1,6}[ \t]+/, ''));
+    title.textContent = /^Section \d/.test(target.text) ? `${target.text} ${heading}` : heading;
+    // The first paragraph under the heading.
+    const lines: string[] = [];
+    for (let n = start.number + 1; n <= doc.lines; n++) {
+      const line = doc.line(n);
+      if (line.from > target.end) break;
+      if (line.text.trim() === '') {
+        if (lines.length > 0) break;
+        continue;
+      }
+      if (/^(?:#{1,6}[ \t]|:::|```|~~~|\$\$|<!--)/.test(line.text) && lines.length === 0) break;
+      lines.push(line.text);
+    }
+    const first = said(lines.join(' '));
+    if (first) {
+      text(first.length > SECTION_TEXT ? `${first.slice(0, SECTION_TEXT).trimEnd()}…` : first);
+    }
+    return { body, goes: true };
+  }
+  const source = doc.sliceString(target.pos, Math.min(target.end, target.pos + 20_000));
+  const figure = /!\[([^\]]*)\]\(<?([^)\s>]+)>?[^)]*\)/.exec(source);
+  const caption = /^:[ \t]*(.*\S)[ \t]*\{[^}\n]*\}[ \t]*$/m.exec(source);
+  const formula = mathOf(doc).find((each) => each.from >= target.pos && each.to <= target.end);
+  if (target.text.startsWith('Figure') && figure) {
+    const url = state.facet(imageResolver)?.(figure[2] ?? '') ?? null;
+    if (url) {
+      const image = document.createElement('img');
+      image.className = 'rl-xref-card-image';
+      image.src = url;
+      image.alt = said(figure[1] ?? '');
+      body.insertBefore(image, title);
+    }
+    const words = said(figure[1] ?? '');
+    title.textContent = words ? `${target.text}: ${words}` : target.text;
+  } else if (target.text.startsWith('Equation') && formula) {
+    title.textContent = target.text;
+    const drawn = document.createElement('div');
+    drawn.className = 'rl-xref-card-math rl-xref-card-tex';
+    drawn.textContent = formula.tex;
+    body.append(drawn);
+    // Drawn as the document draws it, once the engine is there; its source until then.
+    state
+      .facet(mathFacet)?.()
+      .then((engine) => {
+        drawn.innerHTML = engine.renderToString(formula.tex, {
+          displayMode: true,
+          throwOnError: false,
+        });
+        drawn.classList.remove('rl-xref-card-tex');
+      })
+      .catch(() => {});
+  } else {
+    const words = caption ? said(caption[1] ?? '') : '';
+    title.textContent = words ? `${target.text}: ${words}` : target.text;
+  }
+  return { body, goes: true };
+}
+
 class RefWidget extends WidgetType {
   readonly text: string;
   readonly target: Target;
@@ -310,6 +402,9 @@ class RefWidget extends WidgetType {
     const link = document.createElement('span');
     link.className = 'rl-xref';
     link.textContent = this.text;
+    // What it points to shows on hover (quarto-hover.ts).
+    const target = this.target;
+    linkCards.set(link, (shown) => targetCard(shown, target));
     link.setAttribute('role', 'link');
     link.setAttribute('aria-label', `${this.text}. Click to edit, Command-click to go to it`);
     link.addEventListener('mousedown', (event) =>
