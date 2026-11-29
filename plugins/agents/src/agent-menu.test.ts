@@ -12,19 +12,19 @@ const CLAUDE: AgentInfo = {
     { id: 'opus', name: 'Opus' },
     { id: 'sonnet', name: 'Sonnet' },
   ],
-} as AgentInfo;
+} as unknown as AgentInfo;
 const CODEX: AgentInfo = {
   id: 'codex',
   name: 'Codex',
   state: ready,
   models: [{ id: 'sol', name: 'GPT-6.2 Sol' }],
-} as AgentInfo;
-const OPENCLAW: AgentInfo = { id: 'moby', name: 'Moby', state: ready } as AgentInfo;
+} as unknown as AgentInfo;
+const OPENCLAW: AgentInfo = { id: 'moby', name: 'Moby', state: ready } as unknown as AgentInfo;
 const SIGNED_OUT: AgentInfo = {
   id: 'gemini',
   name: 'Gemini',
   state: { found: true, signedIn: false },
-} as AgentInfo;
+} as unknown as AgentInfo;
 
 const menus: AgentMenu[] = [];
 afterEach(() => {
