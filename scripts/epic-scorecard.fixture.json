@@ -1,0 +1,256 @@
+{
+  "epic": 1500,
+  "now": "2026-01-03T06:00:00.000Z",
+  "milestone": { "title": "Epic #1500: a fixture", "state": "CLOSED", "open": 2, "closed": 10 },
+  "prs": [
+    {
+      "number": 1501,
+      "headRefName": "e1500-a-one",
+      "createdAt": "2026-01-01T10:00:00Z",
+      "mergedAt": "2026-01-01T11:00:00Z",
+      "url": "https://github.com/o/r/pull/1501",
+      "sendBacks": 2
+    },
+    {
+      "number": 1502,
+      "headRefName": "e1500-b-two",
+      "createdAt": "2026-01-01T10:30:00Z",
+      "mergedAt": "2026-01-01T13:00:00Z",
+      "url": "https://github.com/o/r/pull/1502",
+      "sendBacks": 0
+    }
+  ],
+  "lanePrs": [
+    {
+      "number": 1503,
+      "headRefName": "e1500-c-main",
+      "createdAt": "2026-01-01T12:00:00Z",
+      "mergedAt": "2026-01-01T12:30:00Z",
+      "url": "https://github.com/o/r/pull/1503",
+      "sendBacks": 0
+    }
+  ],
+  "runs": [
+    {
+      "id": 1,
+      "workflow": "CI",
+      "event": "pull_request",
+      "headBranch": "e1500-a-one",
+      "status": "completed",
+      "conclusion": "success",
+      "createdAt": "2026-01-01T10:01:00Z",
+      "startedAt": "2026-01-01T10:01:00Z",
+      "updatedAt": "2026-01-01T10:21:00Z",
+      "url": "https://github.com/o/r/actions/runs/1"
+    },
+    {
+      "id": 2,
+      "workflow": "CI",
+      "event": "pull_request",
+      "headBranch": "e1500-a-one",
+      "status": "completed",
+      "conclusion": "failure",
+      "createdAt": "2026-01-01T10:40:00Z",
+      "startedAt": "2026-01-01T10:40:00Z",
+      "updatedAt": "2026-01-01T10:50:00Z",
+      "url": "https://github.com/o/r/actions/runs/2"
+    },
+    {
+      "id": 3,
+      "workflow": "CI",
+      "event": "pull_request",
+      "headBranch": "e1500-b-two",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "createdAt": "2026-01-01T10:31:00Z",
+      "startedAt": "2026-01-01T10:31:00Z",
+      "updatedAt": "2026-01-01T10:46:00Z",
+      "url": "https://github.com/o/r/actions/runs/3"
+    },
+    {
+      "id": 4,
+      "workflow": "CI",
+      "event": "pull_request",
+      "headBranch": "e1500-b-two",
+      "status": "completed",
+      "conclusion": "success",
+      "createdAt": "2026-01-01T12:00:00Z",
+      "startedAt": "2026-01-01T12:00:00Z",
+      "updatedAt": "2026-01-01T12:30:00Z",
+      "url": "https://github.com/o/r/actions/runs/4"
+    },
+    {
+      "id": 5,
+      "workflow": "CI",
+      "event": "pull_request",
+      "headBranch": "e1500-c-main",
+      "status": "completed",
+      "conclusion": "success",
+      "createdAt": "2026-01-01T12:01:00Z",
+      "startedAt": "2026-01-01T12:01:00Z",
+      "updatedAt": "2026-01-01T12:16:00Z",
+      "url": "https://github.com/o/r/actions/runs/5"
+    },
+    {
+      "id": 6,
+      "workflow": "CI",
+      "event": "pull_request",
+      "headBranch": "e1500-a-one",
+      "status": "completed",
+      "conclusion": "failure",
+      "createdAt": "2026-01-01T11:30:00Z",
+      "startedAt": "2026-01-01T11:30:00Z",
+      "updatedAt": "2026-01-01T11:40:00Z",
+      "url": "https://github.com/o/r/actions/runs/6"
+    },
+    {
+      "id": 7,
+      "workflow": "CI",
+      "event": "push",
+      "headBranch": "epic/1500",
+      "status": "completed",
+      "conclusion": "success",
+      "createdAt": "2026-01-01T11:01:00Z",
+      "startedAt": "2026-01-01T11:01:00Z",
+      "updatedAt": "2026-01-01T11:06:00Z",
+      "url": "https://github.com/o/r/actions/runs/7"
+    },
+    {
+      "id": 8,
+      "workflow": "Website",
+      "event": "pull_request",
+      "headBranch": "e1500-b-two",
+      "status": "completed",
+      "conclusion": "failure",
+      "createdAt": "2026-01-01T12:00:00Z",
+      "startedAt": "2026-01-01T12:00:00Z",
+      "updatedAt": "2026-01-01T12:05:00Z",
+      "url": "https://github.com/o/r/actions/runs/8"
+    },
+    {
+      "id": 9,
+      "workflow": "Journeys",
+      "event": "workflow_dispatch",
+      "headBranch": "main",
+      "status": "completed",
+      "conclusion": "success",
+      "createdAt": "2026-01-01T12:00:00Z",
+      "startedAt": "2026-01-01T12:00:00Z",
+      "updatedAt": "2026-01-01T12:40:00Z",
+      "url": "https://github.com/o/r/actions/runs/9"
+    }
+  ],
+  "jobs": [
+    {
+      "runId": 1,
+      "name": "check",
+      "labels": ["ubuntu-latest"],
+      "conclusion": "success",
+      "createdAt": "2026-01-01T10:01:00Z",
+      "startedAt": "2026-01-01T10:02:00Z",
+      "completedAt": "2026-01-01T10:12:00Z"
+    },
+    {
+      "runId": 1,
+      "name": "quicklook",
+      "labels": ["macos-15"],
+      "conclusion": "skipped",
+      "createdAt": "2026-01-01T10:02:00Z",
+      "startedAt": "2026-01-01T10:02:00Z",
+      "completedAt": "2026-01-01T10:02:00Z"
+    },
+    {
+      "runId": 4,
+      "name": "check",
+      "labels": ["ubuntu-latest"],
+      "conclusion": "success",
+      "createdAt": "2026-01-01T12:00:00Z",
+      "startedAt": "2026-01-01T12:01:00Z",
+      "completedAt": "2026-01-01T12:21:00Z"
+    },
+    {
+      "runId": 4,
+      "name": "quicklook",
+      "labels": ["macos-15"],
+      "conclusion": "success",
+      "createdAt": "2026-01-01T12:01:00Z",
+      "startedAt": "2026-01-01T12:05:00Z",
+      "completedAt": "2026-01-01T12:15:00Z"
+    },
+    {
+      "runId": 7,
+      "name": "check",
+      "labels": ["ubuntu-latest"],
+      "conclusion": "success",
+      "createdAt": "2026-01-01T11:01:00Z",
+      "startedAt": "2026-01-01T11:02:00Z",
+      "completedAt": "2026-01-01T11:05:00Z"
+    },
+    {
+      "runId": 9,
+      "name": "journeys",
+      "labels": ["macos-15"],
+      "conclusion": "success",
+      "createdAt": "2026-01-01T12:00:00Z",
+      "startedAt": "2026-01-01T12:10:00Z",
+      "completedAt": "2026-01-01T12:40:00Z"
+    }
+  ],
+  "foundByReview": 3,
+  "foundByDeepRun": 0,
+  "finalPr": {
+    "number": 1510,
+    "url": "https://github.com/o/r/pull/1510",
+    "mergedAt": "2026-01-02T00:00:00Z"
+  },
+  "mainRuns": [
+    {
+      "id": 20,
+      "workflow": "CI",
+      "event": "push",
+      "headBranch": "main",
+      "status": "completed",
+      "conclusion": "success",
+      "createdAt": "2026-01-02T00:00:10Z",
+      "startedAt": "2026-01-02T00:00:10Z",
+      "updatedAt": "2026-01-02T00:20:00Z",
+      "url": "https://github.com/o/r/actions/runs/20"
+    },
+    {
+      "id": 21,
+      "workflow": "CI",
+      "event": "schedule",
+      "headBranch": "main",
+      "status": "completed",
+      "conclusion": "failure",
+      "createdAt": "2026-01-02T02:23:00Z",
+      "startedAt": "2026-01-02T02:23:00Z",
+      "updatedAt": "2026-01-02T02:50:00Z",
+      "url": "https://github.com/o/r/actions/runs/21"
+    },
+    {
+      "id": 22,
+      "workflow": "Deploy website",
+      "event": "push",
+      "headBranch": "main",
+      "status": "completed",
+      "conclusion": "success",
+      "createdAt": "2026-01-02T00:00:10Z",
+      "startedAt": "2026-01-02T00:00:10Z",
+      "updatedAt": "2026-01-02T00:05:00Z",
+      "url": "https://github.com/o/r/actions/runs/22"
+    },
+    {
+      "id": 23,
+      "workflow": "CI",
+      "event": "schedule",
+      "headBranch": "main",
+      "status": "in_progress",
+      "conclusion": null,
+      "createdAt": "2026-01-02T23:23:00Z",
+      "startedAt": "2026-01-02T23:23:00Z",
+      "updatedAt": "2026-01-02T23:30:00Z",
+      "url": "https://github.com/o/r/actions/runs/23"
+    }
+  ]
+}

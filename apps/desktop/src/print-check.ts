@@ -80,8 +80,94 @@ async function check(editor: Editor): Promise<void> {
     rules.length > 0 &&
     pdf;
   const breaks = await checkBreaks(editor);
-  const passed = ok && breaks;
+  const lists = await checkLists(editor);
+  const passed = ok && breaks && lists;
   console.warn(`PRINT-CHECK done ${passed ? 1 : 0} passed, ${passed ? 0 : 1} failed`);
+}
+
+/** The rule of the sheets' print media whose selector is `selector`, if any. */
+function printRule(selector: string): CSSStyleRule | undefined {
+  return Array.from(document.styleSheets)
+    .flatMap((sheet) => Array.from(sheet.cssRules))
+    .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule)
+    .filter((rule) => rule.media.mediaText.includes('print'))
+    .flatMap((rule) => Array.from(rule.cssRules))
+    .find(
+      (rule): rule is CSSStyleRule =>
+        rule instanceof CSSStyleRule && rule.selectorText === selector,
+    );
+}
+
+/**
+ * Lists, the end of the page and the text (#1383, #1385, #1386): a top-level item whose nested list
+ * is longer than a page is free to break, where a short item is kept whole, and so is a quote that
+ * holds a list, where a short quote is kept whole; a document that ends
+ * with a paragraph of `&nbsp;` alone ends at its last text; and no ligature is drawn, so that the
+ * PDF's text reads as written.
+ */
+async function checkLists(editor: Editor): Promise<boolean> {
+  const nested = Array.from(
+    { length: 80 },
+    (_, i) => `    - Note ${i + 1} under the third item, a line of its own.`,
+  );
+  const doc = [
+    '# Notes',
+    '',
+    '- 1 First, a short item',
+    '- 2 Second, a short item',
+    '- 3 Chat and ask',
+    ...nested,
+    '- 4 Quarto',
+    '',
+    '> A short quote, kept whole.',
+    '',
+    '> A quote that holds a list:',
+    '>',
+    ...Array.from({ length: 27 }, (_, i) => `> - Quoted item ${i + 1}`),
+    '',
+    'After fixing the office’s affluent waffle, the first flight left: noticing the button.',
+    '',
+    '&nbsp;',
+    '',
+  ].join('\n');
+  editor.reloadDoc(doc);
+  await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+  const release = await fillPrintPage(editorDocumentHtml(editor.view));
+  const page = printContainer();
+  const top = Array.from(page.querySelectorAll('[data-redlines] > ul > li'));
+  const blocks = page.querySelector('[data-redlines]')?.children;
+  const last = blocks?.[blocks.length - 1];
+  const result = {
+    items: top.length,
+    whole: top.filter((item) => item.classList.contains('rl-whole')).length,
+    nestedWhole: page.querySelectorAll('li li.rl-whole').length,
+    nestedItemWhole: top[2]?.classList.contains('rl-whole') ?? null,
+    quotesWhole: Array.from(page.querySelectorAll('blockquote')).map((quote) =>
+      quote.classList.contains('rl-whole'),
+    ),
+    quoteRule: printRule('#rl-print blockquote')?.style.breakInside ?? null,
+    itemRule: printRule('#rl-print li')?.style.breakInside ?? null,
+    wholeRule:
+      printRule('#rl-print li.rl-whole, #rl-print blockquote.rl-whole')?.style.breakInside ?? null,
+    last: last?.textContent?.slice(0, 20) ?? null,
+    lastMargin: printRule('#rl-print [data-redlines] > :last-child')?.style.marginBottom ?? null,
+    ligatures: printRule('#rl-print')?.style.fontVariantLigatures ?? null,
+  };
+  console.warn(`PRINT-CHECK lists ${JSON.stringify(result)}`);
+  release();
+  return (
+    result.items === 4 &&
+    result.whole === 3 &&
+    result.nestedWhole === 80 &&
+    result.nestedItemWhole === false &&
+    result.quotesWhole.join() === 'true,false' &&
+    !result.quoteRule &&
+    !result.itemRule &&
+    result.wholeRule === 'avoid' &&
+    result.last === 'After fixing the off' &&
+    result.lastMargin === '0px' &&
+    result.ligatures === 'none'
+  );
 }
 
 /** A tiny picture, which a print can hold without a file. */

@@ -212,12 +212,12 @@ describe('the widths of a table in an editor', () => {
     expect(widths[0]!.scrolls).toBe(false);
   });
 
-  it('writes the widths as variables in a rule for the table’s id', async () => {
+  it('writes the widths as variables in a rule for the table’s id, shares of a column it fits (#1366)', async () => {
     const editor = await load();
     const style = editor.view.dom.querySelector('style[data-rl-widths]');
     const id = tablesOf(editor.view.state)[0]!.id;
     expect(style?.textContent).toMatch(
-      new RegExp(`\\.rl-tbl\\[data-table="${id}"\\]\\{--w0:[\\d.]+px;--w1:[\\d.]+px;\\}`),
+      new RegExp(`\\.rl-tbl\\[data-table="${id}"\\]\\{--w0:[\\d.]+%;--w1:[\\d.]+%;\\}`),
     );
     expect(style?.textContent).toContain('.rl-tc[data-vcol="1"]{width:var(--w1)}');
   });

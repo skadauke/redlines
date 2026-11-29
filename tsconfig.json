@@ -1,10 +1,11 @@
 {
-  // The root config files. Each workspace package has its own tsconfig.json.
+  // The root config files, and the repository's own scripts (scripts/). Each workspace package has
+  // its own tsconfig.json.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["*.ts", "*.js"]
+  "include": ["*.ts", "*.js", "scripts/*.ts", "scripts/*.mjs"]
 }

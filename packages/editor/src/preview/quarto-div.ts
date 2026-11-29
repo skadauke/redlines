@@ -9,6 +9,8 @@ import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemir
 import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { divsOf, QUARTO_CALLOUTS, type Div } from './divs.ts';
+import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
+import { listMayChange, refsDivDrawn } from './quarto-cites.ts';
 
 /** What the chip says: the classes, then the other attributes, without the braces. */
 function chipText(div: Div): string {
@@ -37,7 +39,15 @@ class DivChip extends WidgetType {
     chip.textContent = this.text;
     chip.setAttribute('role', 'note');
     chip.setAttribute('aria-label', `Start of a block: ${this.text}`);
+    // A click puts the caret at the start of the chip's text in the fence: after the colons, the
+    // brace and a class's dot.
+    pressToSource(chip, (state, from) => leadAt(state, from, /^[ \t]*:{3,}[ \t]*\{?[ \t]*\.?/));
     return chip;
+  }
+
+  // The editor takes the presses: `sourcePresses` puts the caret in the source.
+  override ignoreEvent(): boolean {
+    return false;
   }
 }
 
@@ -56,8 +66,10 @@ function divDecorations(state: EditorState): DecorationSet {
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const { doc } = state;
   const ranges: Range<Decoration>[] = [];
+  // An empty `::: {#refs}` is drawn as the list of works cited (quarto-cites.ts).
+  const refs = refsDivDrawn(state);
   for (const div of divsOf(doc)) {
-    if (div.close === 0) continue;
+    if (div.close === 0 || div.open === refs?.open) continue;
     if (QUARTO_CALLOUTS.some((kind) => div.classes.includes(`callout-${kind}`))) continue;
     // A div with no class, id or key (`::: {}`) has nothing to name.
     const text = chipText(div);
@@ -86,6 +98,7 @@ const field = StateField.define<DecorationSet>({
   update: (value, tr) =>
     tr.docChanged ||
     tr.selection !== undefined ||
+    listMayChange(tr) ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
     tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
       ? divDecorations(tr.state)
@@ -106,11 +119,11 @@ const theme = EditorView.baseTheme({
     borderRadius: '5px',
     padding: '0 0.4em',
     lineHeight: '1.4',
-    cursor: 'default',
+    cursor: 'text',
   },
 });
 
 /** The divs that are not callouts, drawn as a quiet chip and no fences. */
 export function quartoDivs(): Extension {
-  return [field, theme];
+  return [field, theme, sourcePresses];
 }
