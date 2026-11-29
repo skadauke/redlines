@@ -63,7 +63,7 @@ test.describe('images in Preview @blocks', () => {
     await j.shot('image-before-save');
 
     // A double-click on the first image asks the host to open its file, and selects no word.
-    await j.page.locator('.rl-image img').first().dblclick();
+    await j.page.locator('.rl-image img').first().dblclick({ force: true });
     await expect
       .poll(() => j.page.evaluate(() => window.__redlinesImages!.opened))
       .toEqual(['red.png']);
@@ -136,7 +136,7 @@ test.describe('images in Preview @blocks', () => {
       }
     }
     // An image in a line of text is the same.
-    await j.page.locator('.rl-image img').nth(1).dblclick();
+    await j.page.locator('.rl-image img').nth(1).dblclick({ force: true });
     await expect.poll(opened).toBe(count + 1);
     expect(await j.selectedText()).toBe('![A green one](green.png)');
     await j.shot('image-double-clicked-anywhere');

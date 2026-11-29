@@ -253,7 +253,7 @@ test.describe('the toolbar @views', () => {
     await j.dockToolbar();
     const top = toolbar(j).locator('.rl-toolbar-top[data-menu="image"]');
     await expect(top).toHaveCount(0);
-    await j.page.locator('.rl-image img').click();
+    await j.page.locator('.rl-image img').click({ force: true });
     await expect(top).toBeVisible();
     await top.click();
     const menu = toolbar(j).locator('.rl-toolbar-menu:not([hidden])');

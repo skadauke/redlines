@@ -124,8 +124,11 @@ export interface AskSession {
    * models that agent lists (#837).
    */
   draft(text: string): void;
-  /** Picks the model the next questions run, one the agent lists; undefined is its default. */
-  setModel(model: string | undefined): void;
+  /**
+   * Picks the model the next questions run, one the agent lists; undefined is its default, and
+   * null takes the pick back, so that Preferences' choice for the agent runs (#1379).
+   */
+  setModel(model: string | undefined | null): void;
   /**
    * Picks the agent that answers the next questions, by id, unless one names another with @;
    * undefined is the default agent. The model goes back to Preferences' choice for that agent.
@@ -620,7 +623,7 @@ export function createAskSession(
     },
     setModel(model) {
       if (closed) return;
-      picked = { model };
+      picked = model === null ? null : { model };
       const agent = lastAgent;
       if (agent) set({ choice: choiceOf(agent) });
     },

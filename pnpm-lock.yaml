@@ -279,6 +279,9 @@ importers:
       '@codemirror/state':
         specifier: ^6.7.6
         version: 6.7.6
+      '@redlines/collab':
+        specifier: workspace:*
+        version: link:../collab
       '@redlines/editor':
         specifier: workspace:*
         version: link:../editor
@@ -324,6 +327,9 @@ importers:
       '@redlines/format':
         specifier: workspace:*
         version: link:../format
+      '@redlines/word':
+        specifier: workspace:*
+        version: link:../word
     devDependencies:
       '@types/hast':
         specifier: 3.0.5
@@ -400,6 +406,9 @@ importers:
       micromark-extension-gfm:
         specifier: 3.0.0
         version: 3.0.0
+      temml:
+        specifier: 0.14.0
+        version: 0.14.0
     devDependencies:
       micromark-util-types:
         specifier: 2.0.3

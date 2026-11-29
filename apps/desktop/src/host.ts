@@ -90,6 +90,19 @@ export interface Host {
    * FileExistsError rather than replace a file.
    */
   rename(from: string, to: string): Promise<void>;
+  /**
+   * Asks where to move the document at `path` (File › Move To…, #1350): the save panel, starting
+   * from the file's name and folder. Resolves to the path chosen, or null for Cancel. Nothing is
+   * written.
+   */
+  chooseMoveTarget(path: string): Promise<string | null>;
+  /**
+   * Moves the window's document from `from` to `to`, in any folder, which keeps the window's
+   * permission to use it. Rejects with FileExistsError rather than replace a file. Resolves to a
+   * sentence when the document was copied to `to` and the original couldn't be removed (across
+   * volumes), else null.
+   */
+  moveFile(from: string, to: string): Promise<string | null>;
   /** Whether a file is there; false also for one the app may not ask about. */
   exists(path: string): Promise<boolean>;
   /** Shows the file in Finder. */
@@ -499,6 +512,20 @@ function createTauriHost(): Host {
     },
     read: async (path) => decodeText(await readFile(path)),
     write,
+    async chooseMoveTarget(path) {
+      const chosen = await saveDialog({
+        defaultPath: await savePanelStart(path, null),
+        filters: panelFilters(path),
+      });
+      return chosen ?? null;
+    },
+    async moveFile(from, to) {
+      try {
+        return await invoke<string | null>('move_file', { from, to });
+      } catch (error) {
+        throw error === 'exists' ? new FileExistsError(to) : new Error(String(error));
+      }
+    },
     async rename(from, to) {
       try {
         await invoke('rename_file', { from, to });
@@ -763,6 +790,16 @@ function createBrowserHost(): Host {
       files.set(to, text);
       files.delete(from);
       return Promise.resolve();
+    },
+    // A tab's one folder in memory has no other folder: the path is typed.
+    chooseMoveTarget: (path) => Promise.resolve(window.prompt('Move to', path) || null),
+    moveFile: (from, to) => {
+      const text = files.get(from);
+      if (text === undefined) return Promise.reject(new Error(`${from} does not exist`));
+      if (files.has(to)) return Promise.reject(new FileExistsError(to));
+      files.set(to, text);
+      files.delete(from);
+      return Promise.resolve(null);
     },
     exists: (path) => Promise.resolve(files.has(path)),
     // There is no Finder in a tab.

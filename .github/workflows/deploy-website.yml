@@ -64,6 +64,7 @@ on:
       - 'packages/editor/**'
       - 'packages/format/**'
       - 'packages/plugin-api/**'
+      - 'packages/word/**'
       - 'plugins/agents/**'
       - 'plugins/formatting/**'
       - 'plugins/review/**'

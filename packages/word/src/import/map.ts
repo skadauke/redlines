@@ -10,6 +10,7 @@
 import { applyChanges, parse, setLedger } from '@redlines/format';
 import type { Ledger } from '@redlines/format';
 import type { ImportReport } from '../shared/report.ts';
+import { flatMath } from '../export/math.ts';
 import { Ctx, payload } from './context.ts';
 import { InlineWriter, guardLineStarts } from './inline.ts';
 import type { View } from './inline.ts';
@@ -421,6 +422,9 @@ class Mapper {
     const boxed = p.other.includes('pBdr') && p.other.includes('ind');
     for (const name of p.other) {
       if (boxed && (name === 'pBdr' || name === 'ind')) continue;
+      // The space between blocks is no loss: Markdown has none, and every reader draws its own by
+      // the kinds of the blocks, as the export writes it (#1361).
+      if (name === 'spacing' || name === 'contextualSpacing') continue;
       this.ctx.note('formatting', `Formatting with no Markdown form was dropped: ${name}.`);
     }
     if (p.align && p.align !== 'left') {
@@ -716,8 +720,10 @@ class Mapper {
         IMAGE_LINK,
         (_, alt: string, src: string) => `[Image: ${alt || src || 'no description'}]`,
       );
+      // A formula is an equation in Word, and comes back as the TeX of it (#1362).
       const sameWords =
         norm(text) === norm(chunk.body) ||
+        (text.includes('$') && norm(flatMath(text)) === norm(flatMath(chunk.body))) ||
         (pictures > 0 && pictures === described && norm(asExported) === norm(chunk.body));
       if (/<!--/.test(text) || !sameType || !sameWords) continue;
       const stripped = text.replace(/^\s*(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+|>[ \t]?)/, '');

@@ -609,6 +609,45 @@ export function caretKeptFromEnd(
   return end === null ? pos : Math.min(pos, end);
 }
 
+/** The syntax at a line's start, before its text: quote markers, indentation, a list marker, a
+ * checkbox. */
+const LINE_SYNTAX = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?/;
+
+/**
+ * Where the caret at `head` goes after `changes`, a block change of its own item that the format
+ * wrote as a replacement of the list (a widened Tab): on the same line of the newest text, at the
+ * same distance from the start of the line's text. The lines above it are as they were, and the
+ * lines below (its sub-items, re-indented) count for nothing (#1441 review). Where that line's text
+ * is not the same after the change, as the end does (`caretKeptFromEnd`).
+ */
+export function caretKeptInLine(
+  state: EditorState,
+  changes: readonly TextChange[],
+  head: number,
+): number {
+  const text = state.doc.toString();
+  const after = parse(applyChanges(text, changes));
+  const old = newestOf(parse(text));
+  const next = newestOf(after);
+  const offset = newestOffset(old, head);
+  const lineStart = old.text.lastIndexOf('\n', offset - 1) + 1;
+  const line = (t: string, from: number) =>
+    t.slice(from, (t.indexOf('\n', from) + 1 || t.length + 1) - 1);
+  const was = line(old.text, lineStart);
+  const lead = LINE_SYNTAX.exec(was)?.[0].length ?? 0;
+  const column = offset - lineStart - lead;
+  const number = old.text.slice(0, lineStart).split('\n').length - 1;
+  let start = 0;
+  for (let n = 0; n < number && start !== -1; n++) start = next.text.indexOf('\n', start) + 1 || -1;
+  if (column < 0 || start === -1) return caretKeptFromEnd(state, changes, head);
+  const now = line(next.text, start);
+  const nowLead = LINE_SYNTAX.exec(now)?.[0].length ?? 0;
+  if (now.slice(nowLead) !== was.slice(lead)) return caretKeptFromEnd(state, changes, head);
+  const pos = positionAt(next, start + nowLead + column, -1);
+  const end = bodyEnd(after);
+  return end === null ? pos : Math.min(pos, end);
+}
+
 interface Tracked {
   /** In the offsets of the text the edits were made to. */
   changes: ChangeSet;

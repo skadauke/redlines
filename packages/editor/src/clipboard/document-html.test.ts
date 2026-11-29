@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
+import { WORD_LOOK } from '@redlines/word/look';
 import { DEFAULT_FONTS } from './copy-html.ts';
 import { documentHtml, documentText } from './document-html.ts';
 
@@ -157,9 +158,11 @@ describe('documentHtml for Word and Google Docs (office)', () => {
     expect(html).toContain('<s>gone</s>');
     expect(html).not.toContain('<del>');
     expect(html).toMatch(/<code style="[^"]*background:#f2f2f2;color:#24292f/);
-    expect(html).toMatch(/<td style="[^"]*border:1px solid[^"]*width:50%[^"]*text-align:left"/);
-    expect(html).toMatch(/<th style="[^"]*border:1px solid/);
-    expect(html).toMatch(/<blockquote style="margin:0 0 0 1\.5em;padding:0 0 0 1em/);
+    expect(html).toMatch(
+      /<td style="[^"]*border:0\.5pt solid #999999[^"]*width:50%[^"]*text-align:left"/,
+    );
+    expect(html).toMatch(/<th style="[^"]*border:0\.5pt solid[^"]*background:#f2f2f2/);
+    expect(html).toMatch(/<blockquote style="padding:0 0 0 8pt;border-left:1\.5pt solid #bbbbbb/);
     expect(html).toContain('<code class="language-ts">');
     expect(html).toContain('src="data:image/png;base64,AAAA"');
   });
@@ -285,7 +288,7 @@ describe('a copy for Word (#1181)', () => {
     );
     // Two bullet lists, and the checklist between them is no item of either.
     expect(html).toMatch(
-      /<ul><li>First item<ul><li>Nested item<\/li><\/ul><\/li><\/ul><div data-rl-tasks><p[^>]*>☐ A checklist item<\/p><p[^>]*>☑ Done<\/p><\/div><ul><li>Last<\/li><\/ul>/,
+      /<ul[^>]*><li[^>]*>First item<ul[^>]*><li[^>]*>Nested item<\/li><\/ul><\/li><\/ul><div data-rl-tasks><p[^>]*>☐ A checklist item<\/p><p[^>]*>☑ Done<\/p><\/div><ul[^>]*><li[^>]*>Last<\/li><\/ul>/,
     );
   });
 
@@ -302,9 +305,105 @@ describe('a copy for Word (#1181)', () => {
 
   it('gives each paragraph of a quote the Word "Quote" style', () => {
     const html = office('> One\n>\n> Two\n');
-    expect(html).toContain('<p class="MsoQuote" style="mso-style-name:Quote">One</p>');
-    expect(html).toContain('<p class="MsoQuote" style="mso-style-name:Quote">Two</p>');
+    expect(html).toContain(
+      '<p class="MsoQuote" style="mso-style-name:Quote;margin:0 0 6pt">One</p>',
+    );
+    expect(html).toContain(
+      '<p class="MsoQuote" style="mso-style-name:Quote;margin:0 0 6pt">Two</p>',
+    );
     expect(html).toContain('<blockquote');
     expect(documentHtml('> One\n')).not.toContain('MsoQuote');
+  });
+});
+
+describe('the space of a copy for Word, the export’s (#1361)', () => {
+  const office = (md: string) => documentHtml(md, 'clean', { office: true, clip: true });
+  const COPY_OUT = [
+    '## Copy out',
+    '',
+    'The **bold** word.',
+    '',
+    '- First item',
+    '  - Nested item',
+    '- [ ] A checklist item',
+    '',
+    '| Left | Right |',
+    '| :--- | ---: |',
+    '| a | b |',
+    '',
+    '> A quote, and a line of code under it.',
+    '',
+    '```js',
+    'const total = items.length;',
+    '```',
+    '',
+    'After.',
+  ].join('\n');
+  const gap = `${WORD_LOOK.gap}pt`;
+
+  it('gives the text the export’s size and line height, and every block the space after it', () => {
+    const html = office(COPY_OUT);
+    expect(html).toMatch(
+      new RegExp(`^<div data-redlines style="[^"]*font-size:${WORD_LOOK.size}pt;line-height:115%`),
+    );
+    expect(html).toContain(
+      `font-size:${WORD_LOOK.headings[1]}pt;color:#222222;margin:${WORD_LOOK.headingBefore[1]}pt 0 ${gap}">Copy out</h2>`,
+    );
+    expect(html).toContain(`<p style="margin:0 0 ${gap}">The <strong>bold</strong> word.</p>`);
+    expect(html).toContain(`<p style="margin:0 0 ${gap}">After.</p>`);
+  });
+
+  it('keeps a list’s items together, with the space after its last line, before a table', () => {
+    const html = office(COPY_OUT);
+    expect(html).toContain(
+      '<ul style="margin-top:0;margin-bottom:0"><li style="margin:0 0 0">First item<ul style="margin-top:0;margin-bottom:0"><li style="margin:0 0 0">Nested',
+    );
+    // The checklist item is the list's last line: the table under it has room above it.
+    expect(html).toContain(`<p style="margin:0 0 ${gap} 0.5in">☐ A checklist item</p></div><table`);
+  });
+
+  it('gives the block after a table the space a table has none of', () => {
+    const html = office(COPY_OUT);
+    expect(html).toMatch(new RegExp(`</table><blockquote style="[^"]*margin:${gap} 0 0 26\\.5pt"`));
+    // A heading keeps its own, which is more.
+    expect(office('| a |\n| - |\n| 1 |\n\n## Next')).toContain(
+      `margin:${WORD_LOOK.headingBefore[1]}pt 0 ${gap}">Next</h2>`,
+    );
+  });
+
+  it('pads a table’s cells and shades its header row', () => {
+    const html = office(COPY_OUT);
+    const padding = `padding:${WORD_LOOK.table.padY}pt ${WORD_LOOK.table.padX}pt`;
+    expect(html).toMatch(new RegExp(`<th style="[^"]*${padding};[^"]*background:#f2f2f2`));
+    expect(html).toMatch(new RegExp(`<td style="[^"]*${padding};`));
+  });
+
+  it('gives code room inside its shading, in a box of its own color, and the space after it', () => {
+    const html = office(COPY_OUT);
+    const box = `border:solid #f2f2f2 .5pt;padding:${WORD_LOOK.code.padY}pt ${WORD_LOOK.code.padX}pt;background:#f2f2f2`;
+    expect(html).toContain(
+      `<div style="mso-element:para-border-div;${box};margin:0 0 ${gap}"><pre`,
+    );
+    expect(html).toMatch(/<pre style="[^"]*;margin:0;"><code class="language-js">const total/);
+    // At the text's size, as the export's code is: Word's own `pre` is smaller.
+    expect(html).toMatch(new RegExp(`<pre style="[^"]*font-size:${WORD_LOOK.size}pt;`));
+  });
+
+  it('keeps a quoted list’s items together, and two lists side by side apart, as the export', () => {
+    const quoted = office('> - One\n> - Two\n');
+    expect(quoted).toContain('<li style="margin:0 0 0">One</li>');
+    expect(quoted).toContain(`<li style="margin:0 0 ${gap}">Two</li>`);
+    const lists = office('- a\n- b\n\n1. c\n2. d\n\n- [ ] e\n');
+    expect(lists).toContain('<li style="margin:0 0 0">a</li>');
+    expect(lists).toContain(`<li style="margin:0 0 ${gap}">b</li>`);
+    expect(lists).toContain('<li style="margin:0 0 0">c</li>');
+    expect(lists).toContain(`<li style="margin:0 0 ${gap}">d</li>`);
+    expect(lists).toContain(`<p style="margin:0 0 ${gap} 0.5in">☐ e</p>`);
+  });
+
+  it('leaves the page’s HTML without the space', () => {
+    const html = documentHtml(COPY_OUT, 'clean', { clip: true });
+    expect(html).not.toContain('margin:');
+    expect(html).not.toContain('font-size');
   });
 });

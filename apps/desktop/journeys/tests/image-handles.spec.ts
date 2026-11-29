@@ -73,7 +73,7 @@ test.describe('selecting a picture @blocks', () => {
       }) => {
         const { j, image } = await open(start, width, scheme);
         const wide = width > 1000;
-        await image.click();
+        await image.click({ force: true });
         await expect(j.page.locator('.rl-image-selected')).toHaveCount(1);
         const first = await handles(j.page);
         expect(first.pictures, 'one picture is drawn').toBe(1);

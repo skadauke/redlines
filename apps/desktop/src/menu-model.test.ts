@@ -21,6 +21,7 @@ function commands() {
     save: vi.fn(),
     saveAs: vi.fn(),
     rename: vi.fn(),
+    moveTo: vi.fn(),
     revealInFinder: vi.fn(),
     openAnotherWindow: vi.fn(),
     print: vi.fn(),
@@ -203,6 +204,7 @@ describe('the menu model', () => {
       ['Save', 'CmdOrCtrl+S'],
       ['Save As…', 'Shift+CmdOrCtrl+S'],
       ['Rename…', undefined],
+      ['Move To…', undefined],
       ['Reveal in Finder', undefined],
       '---',
       'Close',
@@ -324,6 +326,8 @@ describe('the menu model', () => {
     expect(c.saveAs).toHaveBeenCalledOnce();
     click('File', 'Rename…');
     expect(c.rename).toHaveBeenCalledOnce();
+    click('File', 'Move To…');
+    expect(c.moveTo).toHaveBeenCalledOnce();
     click('File', 'Reveal in Finder');
     expect(c.revealInFinder).toHaveBeenCalledOnce();
     click('View', 'New Window');

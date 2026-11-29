@@ -154,10 +154,12 @@ otherwise.
   plain edit. A correction never crosses a hidden marker: the text on either side is corrected
   apart, or the word is left as typed. ⌘Z right after a correction undoes it first, as in other Mac
   apps. Code, URLs and front matter are never corrected, nor spell checked outside Plain, and Plain
-  isn't corrected. A word ended with Return or Shift-Return is corrected too, though the editor
-  handles those keys itself: it asks the system for the word's correction, makes the break at once,
-  and makes the correction as a step of its own (⌘Z takes it back before the Return) only if the
-  word is still there when the answer comes; Tab, the arrows, clicks and ⌘ keys correct nothing.
+  isn't corrected. Since the editor checks spelling itself, it also makes the system's corrections
+  as you type (#1440): a word ended with a space, punctuation, Return or Shift-Return gets macOS's
+  autocorrection, or your text replacement for it, while each is on in System Settings. The editor
+  asks the system for the word's correction, puts the space or the break in at once, and makes the
+  correction as a step of its own (⌘Z takes it back first) only if the word is still there when
+  the answer comes; an apostrophe, Tab, the arrows, clicks and ⌘ keys correct nothing.
 - **A calm screen.** One document and little else. The comment rail appears only when a document
   has comments, and the review bar only when you ask for it (§5.6).
 - **Color means a person.** Text and controls are grays; color shows who changed or commented on
@@ -548,6 +550,22 @@ Redlines covers everything in the Markdown Guide's
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
   between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title; Quick Look
   draws a `.callout-*` div as a quiet labelled box and any other div as its text.
+- **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
+  the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
+  none is given, each drawn as the rest of the document is (paragraphs, lists, pictures, math,
+  references, tracked changes and their bars, comments and their cards), in a read-only reading
+  view of its own (#1357). Where the window is too narrow for every column to keep 200 px, they
+  stack, all of them at once (Quarto's HTML keeps them side by side). A press in a column is the
+  document's, as on text: a click puts the caret where it is, a double-click selects the word, a
+  triple-click the line, a drag what it passes, Shift extends, and a right-click's menu acts there.
+  Nothing moves while the button is down: the div opens to its source when it comes up (a click
+  waits a moment for a second), its fences as small gray chips and the columns one under the other,
+  for editing, and it is drawn again when the caret leaves. Up and Down step into it from the line
+  above or below; Select All leaves it drawn. A click on a column's change bar switches the look, as
+  a bar elsewhere does. Any
+  other div is a chip for its opening fence and its text. A columns div whose fence a change or a
+  comment reaches (a whole div inserted or deleted, a mark from one column into the next) stays
+  open, so that the change shows where it is. Drawing never changes the file.
 - **Image size:** while the pointer is over an image or it is selected, a handle on its left edge and
   one on its right edge, standing just outside it (inside it, where the image is as wide as the
   column), resize it, with its aspect kept; an aligned image has no handle on the edge it is
@@ -558,7 +576,8 @@ Redlines covers everything in the Markdown Guide's
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
   then grows, and keeps its shape at every width and zoom (#1367); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431). The size is stored as `<img width>`
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
   right) is the tag's `align`. A new size is tracked as a substitution of the whole image
@@ -1002,6 +1021,15 @@ mode has no counterpart in the desktop app.
   they wrote; times and actions (Reply, Resolve, Accept, Reject) appear on hover or when the note
   is selected. Selecting a note or its anchor draws the note's border in its author's color and
   darkens the anchor's tint, as in Word, without connector lines.
+  - **A card is compact until it is selected** (#1377), so that cards stay near their text when
+    there are many: the author, the comment's first two lines (cut with an ellipsis), and in place
+    of its replies one line with the newest reply's author and first line and how many there are
+    ("Claude: CRLF handled in importer.ts:42… · 2 replies"), so that a conversation, an agent's
+    answer among it, reads at rest. The pointer opens a compact card in full over its neighbors,
+    lifted with a shadow, and nothing moves; selecting it opens it in the rail, and the others make
+    room. A card being written in, a new comment's, one with a footer (a run's live line), one
+    shown from its dot and an Ask bubble are always whole. Where the rail is dots, a card whose
+    run is under way shows over the page until the run ends, then goes back to its dot.
   - The rail holds comment threads, plus changes that have their author's note. Other changes
     stay inline behind their cards. An agent's edit that is several marks (an edit compared word
     by word, `str_replace`) is one suggestion and has one note, level with its first mark: the
@@ -1201,7 +1229,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   and deletes the text outside the table as a selection is deleted, never joining across the
   table; one that covers a whole table deletes it as a block. Delete, Backspace, Return and typing
   all work, the last two writing after the deleting. The reached cells are drawn in the system's
-  selection color.
+  selection color. Any other block a selection across blocks covers whole is drawn the same way, as
+  one band across the column under its text, its parts with no tint of their own and a picture in
+  it with one tint and no outline or handles; blocks on lines that follow on each other (a list's
+  items) are one band, and a struck block beside them is in it; a block covered in part keeps the
+  text's tint; in an editor that has lost the focus the bands are the cells' quiet gray (#1368,
+  #1470).
 - **Cells.** A selection whose two ends are in two different cells of one table is a rectangle of
   cells: every cell in the rows and columns between, both included. It is the ordinary selection and
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
@@ -1265,7 +1298,7 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   Left", "Delete 3 Columns"), each a step to undo with its selection back; the caret goes to the
   new column, in its row. Delete Table (no default key) follows Delete Column in the menu and
   deletes the whole table the caret or the selection is in. A column's handle is the same pill, turned
-  (22 × 6 px, growing to 28 × 9), drawn as the picture's resize handles are: white, with a dark hairline and a soft shadow, in both themes, just above the column at the table's top edge; a click selects the column (⇧ extends)
+  (22 × 6 px, a light gray under the pointer), drawn as the picture's resize handles are: white, with a dark hairline and a soft shadow, in both themes, just above the column at the table's top edge; a click selects the column (⇧ extends)
   when it is released, and a right-click selects it and opens its menu (Insert Left and Right, Delete, Delete Table, Move Left and Right, the four
   alignments with the caret's column checked, Clear Contents); a drag moves the columns, and the
   others selected with them, to any boundary, the last included, with a vertical drop line and the
@@ -1289,7 +1322,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   go. The press must go 24 px before the table can drop anywhere, so that a shaking hand moves
   nothing. A Quarto or Pandoc caption (a `:` paragraph after the table) moves with it. With Track
   Changes on it goes to any gap too: a tracked move of a table is written with its rows unsplit
-  (format §3.14, #1279). It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
+  (format §3.14, #1279). A table that holds another person's pending change stays where it is, and
+  the blocks it passes move the other way (#1373): the same file once accepted, so the card and the
+  double underline are the moved paragraph's, not the table's, for now; #1463 will draw it as the
+  table moving. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
   A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
   the pointer, Return runs it and Escape closes the menu.
 - **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (no default key:
@@ -1458,7 +1494,8 @@ their clipboard HTML (Docs' indented paragraphs as quotes, monospace runs as one
 alignment, nested lists, Word's list and quote styles, #842; Word's forms come from hand-written
 fixtures until real captures replace them), and copying out is built: the clipboard's HTML is `documentHtml` with its `office` option, for
 Word and Google Docs (inline styles, `<s>` for a strike, code colored, bordered cells with widths,
-a quote that reads without its rule, #874), and the selection's local pictures are embedded as
+a quote that reads without its rule, #874; the export's faces, sizes, colors and space between blocks,
+from the one table both read, `WORD_LOOK`, #1361), and the selection's local pictures are embedded as
 `data:` addresses, sized to the column, where a remote one keeps its address unless the page can read it (#882). It has been checked by
 pasting into Google Docs; Word itself has not been checked yet. `@redlines/word` (§6.3)
 writes a `.docx` from a Redlines file (tracked changes, comments, replies, tables, format changes,
@@ -1518,8 +1555,9 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image
   shows at once. The caret ends at the end of the links, as after any paste. The preview draws an
   image whenever the selection has no end inside its syntax: a click on it selects it (an outline
-  and its handles, its Markdown or HTML hidden; the source shows in Plain), and the caret steps over
-  it as one unit with the arrows. Several images go in as links a space apart, and nothing else
+  and its handles, its Markdown or HTML hidden; the source shows in Plain; the picture takes no
+  pointer, its frame does, so that macOS's Live Text never lays selectable lines over the text in
+  it, #1365), and the caret steps over it as one unit with the arrows. Several images go in as links a space apart, and nothing else
   is written. A dropped file, or an image file copied in Finder, keeps its name, and pasted image
   data, which has none worth keeping, gets one made of the time (`image-2026-11-12-153012.png`). A
   name that is taken gets `-2`, `-3` and on, and no file is ever replaced; an image that is in the
@@ -1547,7 +1585,36 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   alone. A notification says how many pictures were copied and how many links changed. When the
   pictures can't be copied at all, a notification that stays says the new file's pictures will
   show as missing; when the links pointed at the copies can't be written, the document's notice
-  says so, and Save writes them. Move To… and mending a move made in Finder are to come (#1350).
+  says so, and Save writes them.
+- **File › Move To…** (#1350) moves the document's file to the place the save panel chooses, in
+  any folder, as Finder would (across volumes, a copy and then the original removed), and never
+  over a file that is there. Its pictures go along as for Save As. When links had to change and
+  the document had no unsaved edits, the move writes them too, so the moved file shows its
+  pictures; with unsaved edits nothing else is written unasked, and the document's notice says
+  Save writes the links. Rename keeps to the file's folder; Move To… is the way to another.
+  Across volumes the copy is checked whole (its length, synced to the disk with its folder, its
+  mode and time kept) before the original is removed, and an original that can't be removed is
+  said ("Copied to …, but the original at … couldn't be removed."), the document being the copy.
+  While the document is open in another window too, Move To… and Rename say "Close the
+  document's other windows to move it" (or rename it): the other window would go on at the old
+  place.
+- **Find Pictures… mends a move made elsewhere** (#1350). When a document opens with local
+  pictures that aren't where its links say, as after a move in Finder, a notification says how
+  many and offers Find Pictures…. It looks first at each link's own path from the folders the
+  document was in before, then for each picture's name in those folders and in the document's
+  project, in one walk for every name. The folders before are those of the documents the app
+  remembers its windows held, of the same name elsewhere, but not one too broad to look through
+  (the home folder, the disk's root) or whose document the window may no longer use. It passes
+  over hidden folders and `node_modules`, looks at no more than 20,000 files and folders and for
+  no more than five seconds, stops when the window closes, and says when it stopped. Only
+  pictures count, by name and by bytes. A name found more than once is taken only when the files
+  are the same, byte for byte; otherwise the picture stays missing, and the notification says
+  they have copies that differ. A picture found inside the project is linked where it is. One
+  found outside it is copied only once the person says so: the notification asks "Found 2 in
+  ~/old/project. Copy them here?", and Copy puts each beside the document, at the link's own path
+  when the link stays inside the document's folder, or else into the project's folder for images.
+  The links that changed are pointed at the pictures as one edit and one Undo, tracked as any edit
+  is, and a notification says what was found and where.
 - **Where images go** (#523) is one folder for the project, Preferences › Editor › Images: `images`
   (the name can be changed) in the project folder the sidebar shows, which is the repository's root,
   or the document's own folder where it is in no repository. Every document of the project saves
@@ -2343,6 +2410,13 @@ Agent edits are animated, like a streaming chat answer.
 - **A chat panel** in the sidebar (§8.7). Its scope is the document it is attached to or, for a
   chat with none, the folder (a project or repository). The selection is what Ask is about.
 - **Answers cite the text,** with links to ranges in the document. Chat never shows raw markers.
+  An answer marks each passage it used `[1]` and lists it under Sources, as Ask's do, and both
+  are links (#1381): a click selects the passage in the document and scrolls to it, found as Ask
+  finds it. A passage in another file (`[2] notes/plan.md: "…"`) opens that file, in a new window at
+  the passage's line when it is a document, in its own app when it is a picture or a PDF, and
+  nowhere otherwise, saying why. A passage no longer in the document says so in its line, and is
+  no link; one no longer in its file opens the file at its top, and says so. A chat read again
+  later works the same, since the links are worked out as the answer is drawn.
 - **Edits follow the agent's level** (§8.2). In Propose, the panel shows each proposal as a diff
   with Apply and Suggest. A chat answer can also be posted to the document as a comment thread.
 - **Ask** is a question about a selection, answered beside it without opening the panel:
@@ -2350,10 +2424,11 @@ Agent edits are animated, like a streaming chat answer.
     toolbar (§5.1), first in the bar. A small box opens at the selection for the
     question, and an empty first question means "Explain this in the context of the document." (A
     Return in an empty follow-up field asks nothing.) The default agent answers, and @ picks
-    another, as in a comment. The bubble shows which agent answers and, where the agent lists
-    models (§8.6), a model list at its lower left (#836): it starts at Preferences' choice for
+    another, as in a comment. The bubble shows which agent answers, with its model, at its lower
+    left (#836): a click opens the agent menu the chat has (below, #1379), the agents with each
+    one's models in a submenu, so that one click picks both. It starts at Preferences' choice for
     that agent, a pick holds for the follow-ups in that bubble, and Default names none, so
-    Preferences' choice applies. An agent that lists no models shows its name alone. Not in Plain, where a selection
+    Preferences' choice applies. Not in Plain, where a selection
     holds markers that no answer could be about. (Fix, shorten and rephrase are not part of it.)
   - **The same access and guardrails as a comment's run:** the agent reads what the Agents pane
     allows (the document, or its folder), the first time it is asked in a folder the same question
@@ -2910,8 +2985,12 @@ bubble does ("Claude", the capitalized handle, §8.6), with the model beside it 
   optional list of `efforts`. The first version lists the models only: Codex's list in
   `plugins/agent-codex` is now GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Terra and GPT-6 Luna, and the
   efforts, and reading the list from `codex debug models`, are for a later change. An agent's models
-  open under its name in the menu, in place, as the sidebar is too narrow for a flyout.
-- **Ask's bubble uses the same menu,** replacing its model list: one picker, one place to learn.
+  open in a submenu beside the menu when the pointer rests on its name (#1379), so that one click
+  picks the agent and its model; a click on the agent's name picks it with Preferences' model. By
+  keyboard the arrows move, → opens the submenu and ← closes it, Return picks and Esc closes. The
+  menu and its submenu hang over the window, so the sidebar's width doesn't hold them.
+- **Ask's bubble uses the same menu,** replacing its model list: one picker, one place to learn
+  (`plugins/agents/src/agent-menu.ts`, #1379).
 
 **The sidebar's foot.** A bar at the bottom of the sidebar, in both views, in the sidebar's own
 type (`--rl-size-ui`) and grays, with three things:

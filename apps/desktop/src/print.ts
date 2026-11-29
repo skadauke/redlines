@@ -49,11 +49,30 @@ export function imagesLoaded(root: ParentNode, timeout = IMAGE_WAIT_MS): Promise
 }
 
 /**
- * Puts `html` in the print container and waits for its images; the returned function empties the
- * container again.
+ * The title a print of the document named `name` takes: its name without the extension, as
+ * Export as PDF names its file (`pdf_name`, files.rs), or "Untitled". The print dialog's Save as
+ * PDF names the file after it, and the PDF's own title is it.
  */
-export async function fillPrintPage(html: string, doc: Document = document): Promise<() => void> {
+export function printTitle(name: string | null | undefined): string {
+  const stem = (name ?? '').trim().replace(/(.)\.[^.]*$/, '$1');
+  return stem || 'Untitled';
+}
+
+/**
+ * Puts `html` in the print container and waits for its images; the returned function empties the
+ * container again. With a `title`, the page takes it until then: a print takes the page's title,
+ * which is otherwise the app's name ("Redlines", index.html), since the window's own title is set
+ * by the app and not by the page.
+ */
+export async function fillPrintPage(
+  html: string,
+  doc: Document = document,
+  title?: string,
+): Promise<() => void> {
   const container = printContainer(doc);
+  // The page's own title, kept from before the first of any prints that overlap.
+  if (container.dataset['title'] === undefined) container.dataset['title'] = doc.title;
+  if (title !== undefined) doc.title = title;
   container.innerHTML = html;
   fitTableColumns(container);
   splitLongCode(container);
@@ -66,7 +85,10 @@ export async function fillPrintPage(html: string, doc: Document = document): Pro
   container.dataset['fill'] = mine;
   await imagesLoaded(container);
   return () => {
-    if (container.dataset['fill'] === mine) container.replaceChildren();
+    if (container.dataset['fill'] !== mine) return;
+    container.replaceChildren();
+    doc.title = container.dataset['title'] ?? doc.title;
+    delete container.dataset['title'];
   };
 }
 
