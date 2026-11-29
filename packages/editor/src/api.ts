@@ -291,6 +291,12 @@ export interface EditorOptions {
    */
   typing?: EditorTyping;
   /**
+   * The spell checker whose verdicts the editor draws as underlines of its own, while
+   * `typing.spellCheck` is on (#1391); the browser's own check is then off. Default: none, and the
+   * browser checks spelling as it does.
+   */
+  spelling?: SpellChecker;
+  /**
    * Asks the host for the system's correction of a word that Return or Shift-Return ends (design
    * §5.1): WebKit corrects only around text it types itself, and the editor handles these keys on
    * its own. `before` is the text of the block up to the word, for its language. The answer is the
@@ -506,9 +512,58 @@ export interface AgentStep {
   agent: string;
 }
 
+/**
+ * What a spell checker found in a block's text (#1391): a misspelled word, or a stretch with a
+ * grammar mistake, by its UTF-16 offsets in the text it was given.
+ */
+export interface SpellingIssue {
+  from: number;
+  to: number;
+  kind: 'spelling' | 'grammar';
+  /**
+   * The replacements, best first: none for a word the checker has no guess for. Left out for a
+   * misspelled word whose guesses the checker gives apart (`SpellChecker.suggest`).
+   */
+  suggestions?: readonly string[];
+  /** For grammar: what is wrong, in a sentence. */
+  message?: string;
+}
+
+/**
+ * The host's spell checker, which the editor asks about the prose in view: the system's on the Mac,
+ * a bundled dictionary elsewhere. The editor draws what it finds itself.
+ */
+export interface SpellChecker {
+  /**
+   * The issues of each text, in order: each is a paragraph, a heading or a table cell. A checker
+   * whose time ran out answers the first texts only, and is asked about the rest again.
+   */
+  check(texts: readonly string[]): Promise<readonly (readonly SpellingIssue[])[]>;
+  /**
+   * The guesses for a misspelled word that `check` gave without them, best first; `before` is the
+   * block's text before it, for its language. The editor asks as soon as the word is drawn.
+   */
+  suggest?(word: string, before: string): Promise<readonly string[]>;
+  /** Adds a word to the person's dictionary. Without it, Learn Spelling is not offered. */
+  learn?(word: string): Promise<void> | void;
+}
+
+/** A word or a stretch the spell checker flagged, as the editor keeps it. */
+export interface SpellingFlag {
+  kind: 'spelling' | 'grammar';
+  /** The flagged text, as the page shows it. */
+  word: string;
+  /** Left out while a misspelled word's guesses are still being asked for. */
+  suggestions?: readonly string[];
+  message?: string;
+}
+
 /** How typing helps (Preferences, Editor). */
 export interface EditorTyping {
-  /** The browser's spell check underlines. */
+  /**
+   * Spell check: the editor's own underlines when the editor has a `spelling` checker, and the
+   * browser's otherwise.
+   */
   spellCheck: boolean;
   /** Curly quotes, and an em dash for two hyphens, except in code and in Plain. */
   smartPunctuation: boolean;
@@ -741,6 +796,28 @@ export interface Editor {
    * text than `replaced`.
    */
   pickCorrection(at: Range, replaced: string, text: string): boolean;
+  /**
+   * What the spell checker flagged at a position: the misspelled word, or the grammar mistake, with
+   * the checker's suggestions, which came with the verdict. Null where nothing is underlined, and
+   * without a `spelling` checker. `learnable` says whether Learn Spelling can be offered.
+   */
+  spellingAt(pos: number): (SpellingFlag & Range & { learnable: boolean }) | null;
+  /**
+   * The suggestions of what is flagged at a position, asked for if they aren't known yet
+   * (`spellingAt` has them once they are); null where nothing is flagged.
+   */
+  spellingSuggestions(pos: number): Promise<readonly string[]> | null;
+  /**
+   * Ignore Spelling, and Ignore Grammar with `kind` 'grammar': the word, or the grammar mistake's
+   * text, is underlined no more in this editor.
+   */
+  ignoreSpelling(word: string, kind?: 'spelling' | 'grammar'): void;
+  /**
+   * A word learned in another window: underlined no more, and no answer that flagged it is kept.
+   */
+  forgetSpelling(word: string): void;
+  /** Learn Spelling: the checker adds the word to the person's dictionary, and it is underlined no more. */
+  learnSpelling(word: string): void;
   /**
    * Undo, as ⌘Z does it: the newest step of the history is taken back, and when there is none the
    * reason is said through `onNotice` (Plain read-only, or the history started over by a reload), or

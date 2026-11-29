@@ -133,6 +133,7 @@ import {
 } from './preview/image.ts';
 import { emojiCodes } from './preview/emoji.ts';
 import { localImageSources } from './image-sources.ts';
+import { pictureEstimates } from './preview/image-estimate.ts';
 import { htmlInline } from './preview/html-inline.ts';
 import { scriptTags } from './preview/script.ts';
 import { baseTheme } from './preview/theme.ts';
@@ -146,6 +147,16 @@ import { breakCorrection } from './tracked/break-correction.ts';
 import { correctText } from './tracked/corrections.ts';
 import { wordAt } from './tracked/word-at.ts';
 import { typingExtensions } from './tracked/smart-typing.ts';
+import {
+  createSpellingCache,
+  forgetSpelling,
+  ignoreSpelling,
+  learnSpelling,
+  spelling,
+  type SpellingCache,
+  spellingAt,
+  spellingSuggestions,
+} from './spelling/spelling.ts';
 import {
   authorFacet,
   chooseViewEffects,
@@ -224,6 +235,7 @@ export { indentReason } from './blocks/tab.ts';
 export { disabledReasonOf } from './commands.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 export type { TwinHere } from './blocks/twin.ts';
+export { checkNow as checkSpellingNow } from './spelling/spelling.ts';
 export { currentChange, setCurrentChange, type CurrentChange } from './tracked/bar-layer.ts';
 export { barClickHandlers } from './tracked/bar-switch.ts';
 export { pastHidden } from './tracked/decorations.ts';
@@ -441,7 +453,15 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   /** Whom the host was asked about, so that it is asked once, and a record it ignores is no loop. */
   const asked = new Set<string>();
   let typing = options.typing;
-  const typingNow = () => (typing ? typingExtensions(typing) : []);
+  /** The spell checker's answers, kept while the editor lives: switched off and on, it asks nothing again. */
+  const spellingCache: SpellingCache = createSpellingCache();
+  const typingNow = () =>
+    typing
+      ? [
+          typingExtensions(typing, !!options.spelling),
+          typing.spellCheck && options.spelling ? spelling(options.spelling, spellingCache) : [],
+        ]
+      : [];
   const markdownSupport = markdown({
     extensions: [GFM, tabItems, tableMarkers, frontMatter, scriptTags, htmlInline, emojiCodes],
     codeLanguages: options.codeLanguages,
@@ -514,6 +534,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     quartoIncludes(),
     quartoOutputs(),
     imageSelection(),
+    // Pictures counted at their height before they are drawn (#1431).
+    pictureEstimates(),
     undoHistory(),
     trackingBack,
     keymap.of([...editingKeymap, ...undoKeys(options.onNothingToUndo)]),
@@ -1111,6 +1133,11 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     },
     wordAt: (pos) => wordAt(view, pos),
     pickCorrection: (at, replaced, text) => correctText(view, at, replaced, text, true),
+    spellingAt: (pos) => spellingAt(view.state, pos),
+    spellingSuggestions: (pos) => spellingSuggestions(view, pos),
+    ignoreSpelling: (word, kind) => ignoreSpelling(view, word, kind),
+    forgetSpelling: (word) => forgetSpelling(view, word),
+    learnSpelling: (word) => learnSpelling(view, word),
     refreshImages: () => view.dispatch({ effects: refreshImagesEffect.of(null) }),
     localImages: (inView) => localImageSources(view.state, inView ? view.viewport : undefined),
     imageSpot: (at) => imageSpot(view, at, options.onNotice),
