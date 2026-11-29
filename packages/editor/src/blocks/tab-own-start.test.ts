@@ -52,7 +52,7 @@ for (const [list, doc] of LISTS) {
       // Every letter is in the item it was typed in.
       const typed = steps.filter((step) => typeof step === 'object' && 'type' in step);
       for (const step of typed)
-        expect(result.caret, script.name).toContain((step as { type: string }).type);
+        expect(result.caret, script.name).toContain((step).type);
     }, 60_000);
   }
 }
