@@ -18,11 +18,12 @@ afterEach(() => invoke.mockReset());
 const TEH = { from: 6, to: 9, kind: 'spelling' as const, suggestions: ['the'] };
 
 function bundled() {
+  const learn = vi.fn();
   const checker: SpellChecker = {
     check: vi.fn((texts: readonly string[]) => Promise.resolve(texts.map(() => [TEH]))),
-    learn: vi.fn(),
+    learn,
   };
-  return { checker, start: vi.fn(() => checker) };
+  return { checker, learn, start: vi.fn(() => checker) };
 }
 
 describe('the app’s spell checker', () => {
@@ -45,14 +46,14 @@ describe('the app’s spell checker', () => {
 
   it('uses the bundled dictionary from then on where the system has no checker', async () => {
     invoke.mockResolvedValue(null);
-    const { checker: other, start } = bundled();
+    const { learn, start } = bundled();
     const checker = systemSpellChecker(start);
     expect(await checker.check(['I saw teh cat.'])).toEqual([[TEH]]);
     expect(await checker.check(['Again teh.'])).toEqual([[TEH]]);
     expect(invoke).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledOnce();
     await checker.learn?.('wrold');
-    expect(other.learn).toHaveBeenCalledWith('wrold');
+    expect(learn).toHaveBeenCalledWith('wrold');
     expect(invoke).toHaveBeenCalledOnce();
   });
 
