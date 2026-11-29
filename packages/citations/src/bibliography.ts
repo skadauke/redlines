@@ -35,6 +35,8 @@ export interface Entry {
   genre?: string;
   doi?: string;
   url?: string;
+  /** The day a web page was read, `2026-11-28`. */
+  accessed?: string;
 }
 
 /** A range of pages as printed: an en dash between two numbers. */
@@ -292,6 +294,7 @@ export function parseBibtex(text: string): Bibliography {
               : field('type'),
         doi: fields.get('doi')?.trim(),
         url: fields.get('url')?.trim(),
+        accessed: fields.get('urldate')?.trim(),
       }),
     });
   }
@@ -320,6 +323,7 @@ interface CslItem {
   genre?: string;
   DOI?: string;
   URL?: string;
+  accessed?: { 'date-parts'?: (string | number)[][] };
   issued?: { 'date-parts'?: (string | number)[][]; literal?: string; raw?: string };
 }
 
@@ -367,6 +371,9 @@ export function parseCslJson(text: string): Bibliography {
         genre: cslText(item.genre),
         doi: cslText(item.DOI),
         url: cslText(item.URL),
+        accessed: item.accessed?.['date-parts']?.[0]
+          ?.map((part, i) => (i === 0 ? String(part) : String(part).padStart(2, '0')))
+          .join('-'),
       }),
     });
   }

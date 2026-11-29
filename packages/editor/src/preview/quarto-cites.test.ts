@@ -193,7 +193,7 @@ describe('the list of works cited (#1354)', () => {
     '@book{hopper1952, author = {Grace Hopper}, title = {Compilers}, year = {1952}}',
   ].join('\n');
 
-  function withBib(doc: string, cursor = 0): Editor {
+  function withBib(doc: string, cursor = 0, printed?: { lists: number }): Editor {
     const parent = document.createElement('div');
     document.body.append(parent);
     const editor = createEditor(parent, {
@@ -204,7 +204,15 @@ describe('the list of works cited (#1354)', () => {
         read: (path) => Promise.resolve(path === 'refs.bib' ? BIB : null),
         open: () => {},
       },
-      citations: () => import('@redlines/citations'),
+      // The formatter, with the lists it prints counted.
+      citations: () =>
+        import('@redlines/citations').then((api) => ({
+          ...api,
+          referenceList: (...args: Parameters<typeof api.referenceList>) => {
+            if (printed) printed.lists++;
+            return api.referenceList(...args);
+          },
+        })),
     });
     forceParsing(editor.view, editor.view.state.doc.length, 10_000);
     editor.view.dispatch({ selection: { anchor: cursor } });
@@ -270,6 +278,42 @@ describe('the list of works cited (#1354)', () => {
     const lines = [...editor.view.dom.querySelectorAll('.cm-line')];
     const list = editor.view.dom.querySelector('.rl-refs')!;
     expect(lines.at(-1)!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_PRECEDING).toBe(0);
+  });
+
+  it('draws no heading of its own under a last heading that already says References', async () => {
+    const doc = DOC.replace('::: {#refs}\n:::\n', '');
+    const editor = withBib(doc);
+    await listed(editor);
+    expect(entries(editor)).toHaveLength(2);
+    expect(editor.view.dom.querySelector('.rl-refs-title')).toBeNull();
+    const titled = withBib(
+      doc
+        .replace(
+          'bibliography: refs.bib',
+          'bibliography: refs.bib\nreference-section-title: Works Cited',
+        )
+        .replace('# References', '# Works Cited'),
+    );
+    await listed(titled);
+    expect(titled.view.dom.querySelector('.rl-refs-title')).toBeNull();
+  });
+
+  it('prints the list again only when the works cited change, not for typing or the caret', async () => {
+    const printed = { lists: 0 };
+    const editor = withBib(DOC, 0, printed);
+    await listed(editor);
+    const before = printed.lists;
+    const at = DOC.indexOf('follows') - 1;
+    for (let i = 0; i < 10; i++) {
+      editor.view.dispatch({ changes: { from: at + i, insert: 'x' } });
+      editor.view.dispatch({ selection: { anchor: 5 + i } });
+    }
+    expect(printed.lists).toBe(before);
+    expect(entries(editor)).toHaveLength(2);
+    // A citation added prints it again, with the new work.
+    editor.view.dispatch({ changes: { from: at, insert: ' [@hopper1952]' } });
+    expect(printed.lists).toBe(before + 1);
+    expect(entries(editor)).toHaveLength(3);
   });
 
   it('adds what nocite names, takes the title the front matter gives, and draws none when suppressed', async () => {
