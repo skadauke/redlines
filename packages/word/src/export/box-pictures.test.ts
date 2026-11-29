@@ -50,19 +50,24 @@ const columns = (widths: string[], body: string) =>
   `::: {.columns}\n${widths.map((w) => `::: {.column${w ? ` width="${w}"` : ''}}\n${body}\n:::\n`).join('')}:::\n`;
 
 describe('a picture in a box (#1541)', () => {
-  // 1200 × 750 px is 6.5 in on the page, wider than any box.
+  // 1200 × 750 px is wider than the page's text, and so than any box.
   const wide = { 'sketch.png': png(1200, 750) };
-  const page: [number, number] = [5943600, 3714750];
+  /** The drawn size of a picture outside any box: the page's width at most (images.ts). */
+  const onPage = async (pictures: Record<string, Uint8Array>) =>
+    extents(await documentOf('![A sketch](sketch.png)\n', pictures))[0]!;
 
   it('fits the 30% column of build 23’s Quarto document, and stays as it was outside one', async () => {
     const text = readFileSync(new URL('../../fixtures/build-23.qmd', import.meta.url), 'utf8');
-    const xml = await documentOf(text, { 'sketch.png': png(2560, 1600) });
+    const pictures = { 'sketch.png': png(2560, 1600) };
+    const page = await onPage(pictures);
+    const xml = await documentOf(text, pictures);
     const cell = Math.round(TEXT * 0.3) - COLUMN_SIDES;
     expect(xml).toContain(`<w:tcW w:w="${Math.round(TEXT * 0.3)}" w:type="dxa"/>`);
     expect(extents(xml)).toEqual([scaled(page, cell * EMU), page]);
   });
 
   it('fits a narrow column and a wide one, and a small picture keeps its size', async () => {
+    const page = await onPage(wide);
     const xml = await documentOf(columns(['10%', '90%'], '![A sketch](sketch.png)'), wide);
     expect(extents(xml)).toEqual([
       scaled(page, (Math.round(TEXT * 0.1) - COLUMN_SIDES) * EMU),
@@ -78,6 +83,7 @@ describe('a picture in a box (#1541)', () => {
   });
 
   it('fits a callout, and a callout in a column', async () => {
+    const page = await onPage(wide);
     const xml = await documentOf('::: {.callout-note}\n![A sketch](sketch.png)\n:::\n', wide);
     expect(extents(xml)).toEqual([scaled(page, (TEXT - CALLOUT_SIDES) * EMU)]);
     const nested = await documentOf(
@@ -89,6 +95,7 @@ describe('a picture in a box (#1541)', () => {
   });
 
   it('fits its cell inside a tracked insertion too', async () => {
+    const page = await onPage(wide);
     const xml = await documentOf(
       `${columns(['30%', ''], 'Before <!--ins k3x9-->![A sketch](sketch.png)<!--/k3x9-->')}\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-11-19T14:02Z}\n-->\n`,
       wide,
