@@ -275,6 +275,9 @@ class ImageWidget extends WidgetType {
       name.className = 'rl-image-box-name';
       name.textContent = this.path.split('/').pop() || this.path;
       wrap.title = `${this.path} isn’t there`;
+      // The box shows the file's name; a screen reader still hears the picture's alt text.
+      name.setAttribute('role', 'img');
+      name.setAttribute('aria-label', this.alt ? `${this.alt}: ${wrap.title}` : wrap.title);
       wrap.replaceChildren(name);
       const find = view.state.facet(pictureFinder);
       if (find) {
