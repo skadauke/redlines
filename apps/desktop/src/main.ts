@@ -15,6 +15,7 @@ import {
   createAsk,
   createChat,
   createLiveLines,
+  documentPassages,
   createMacAgents,
   createRuns,
   defaultFirst,
@@ -32,11 +33,14 @@ import {
   overProjectImage,
   PLAIN_ONLY_TRACKING,
   setImageSrcs,
+  UNTRACKED_DETAILS,
+  UNTRACKED_TITLE,
   type Author,
   type CropRect,
   type EditorTyping,
   type EditorUiState,
   type ImageSpot,
+  type UntrackedAsker,
 } from '@redlines/editor';
 import { EditError, newestView } from '@redlines/format';
 import { createEmoji } from '@redlines/emoji';
@@ -59,6 +63,7 @@ import {
   listedAcpAgents,
 } from './agent-host.ts';
 import { openCitation, opensFromLink } from './citation-open.ts';
+import { openPassageFile } from './chat-sources.ts';
 import { reportIconRotation } from './dock-icon.ts';
 import { createDocumentData, createShelf, memoryStorage } from './document-data.ts';
 import {
@@ -100,7 +105,7 @@ import {
   PICTURES_NOT_CARRIED,
   type Carried,
 } from './pictures-along.ts';
-import { fillPrintPage, plainPageHtml, printPage } from './print.ts';
+import { fillPrintPage, plainPageHtml, printPage, printTitle } from './print.ts';
 import { exportToWord } from './word-export.ts';
 import { openWord } from './word-import.ts';
 import { addRecent, dropRecent, shownRecent } from './recent.ts';
@@ -119,15 +124,24 @@ import {
   type Settings,
 } from './settings.ts';
 import { followScrollbar } from './scrollbar.ts';
+import { systemSpellChecker, watchLearnedWords } from './system-spelling.ts';
+import { bundledSpellChecker, watchLearned } from '@redlines/spelling';
 import { bubbleSizeIn, chatHint, SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
 import { showChatTip } from './ui/chat-tip.ts';
-import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
-import { createDevLog, tauriDevLogLink } from './dev-log.ts';
+import {
+  createDevLog,
+  documentHash,
+  tauriDevLogLink,
+  type EventContext,
+  type MarkState,
+} from './dev-log.ts';
+import { noteCommands, showBugMenu } from './dev-log-menu.ts';
+import { textAround } from './dev-log-context.ts';
 import { runTour } from './onboarding.ts';
 import { requestWelcome, watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
@@ -240,6 +254,11 @@ const documentNotice = createDocumentNotice(notifications);
 let doc: DocumentState | null = null;
 /** Tells the runs that the document changed; set once they are made. */
 let runsSawChange = () => {};
+/** Each agent run's line, by thread, for a dev log mark. */
+const runLines = new Map<string, string>();
+/** Where the pictures of a drop on the window go while Write to Log… is open, in place of the
+ * document. */
+let takeDrop: ((id: number) => void) | null = null;
 let ui: EditorUiState | null = null;
 /** The window zoom: the app's, followed in the app (zoom.ts), and none in a browser. */
 let zoom: PageZoom | null = null;
@@ -561,6 +580,47 @@ let crashes: CrashWatch | null = null;
 let recovery: Recovery | null = null;
 const untrackedAnswers = createUntrackedAnswers();
 
+/**
+ * Where a refusal or a question happened, for the dev log (#1388): the text around the selection,
+ * with its marks and their entries, the selection, Track Changes, the view and the document's hash.
+ */
+async function eventContext(): Promise<EventContext> {
+  const { state } = editor.view;
+  const { anchor, head } = state.selection.main;
+  const source = state.doc.toString();
+  const ui = editor.getUiState();
+  return {
+    hash: await documentHash(editor.getDoc()),
+    document: { name: controller.state.name, length: source.length },
+    selection: { anchor, head },
+    tracking: ui.tracking,
+    view: ui.view,
+    around: textAround(source, { anchor, head }),
+  };
+}
+
+/** The "Make edit?" question, each asked and answered as a dev log entry (#1388). */
+function loggedQuestions(asker: UntrackedAsker): UntrackedAsker {
+  if (!devLog.enabled) return asker;
+  return {
+    skip: (reason) => asker.skip(reason),
+    ask: async (reason, words) => {
+      // The text as it is when the question is asked (read at once), before the answer changes it.
+      const context = eventContext();
+      const answer = await asker.ask(reason, words);
+      const detail = reason === 'accept-pending' ? '' : UNTRACKED_DETAILS[reason];
+      const question = words?.title ?? `${UNTRACKED_TITLE} ${detail}`.trim();
+      void context.then((read) =>
+        devLog.writeQuestion(question, answer === 'make' ? 'Make Edit' : 'Cancel', {
+          ...read,
+          reason,
+        }),
+      );
+      return answer;
+    },
+  };
+}
+
 const editor = createEditor(element('#editor'), {
   doc: '',
   commandKeys: shortcutBook.commandKeys,
@@ -570,12 +630,14 @@ const editor = createEditor(element('#editor'), {
   },
   author,
   // An edit no mark can hold (front matter, typing in Raw) asks first, and is made untracked on a yes.
-  askUntracked: createUntrackedSheet({
-    container: app,
-    path: () => controller.state.path,
-    answers: untrackedAnswers,
-    restoreFocus: () => editor.focus(),
-  }),
+  askUntracked: loggedQuestions(
+    createUntrackedSheet({
+      container: app,
+      path: () => controller.state.path,
+      answers: untrackedAnswers,
+      restoreFocus: () => editor.focus(),
+    }),
+  ),
   // Track Changes is the document's, as Word's is: the ledger records it when the file is saved for
   // another reason (format §5.6); turning it on or off never edits the file.
   saveTracking: true,
@@ -652,6 +714,9 @@ const editor = createEditor(element('#editor'), {
   // Crop… (#624): a cropped copy of the picture goes in the project's folder for images.
   cropImage: isTauri || import.meta.env.DEV ? (src, crop) => cropLocalImage(src, crop) : undefined,
   typing: typingOf(settings),
+  // Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
+  // app, and the bundled dictionary where the app has none, and in a plain browser.
+  spelling: isTauri ? systemSpellChecker(() => bundledSpellChecker()) : bundledSpellChecker(),
   // A word ended with Return gets the system's correction, which only the app can ask for; a plain
   // browser has none. Asked only while Preferences' spell check is on (the editor sees to that).
   correctWord: isTauri
@@ -671,7 +736,8 @@ const editor = createEditor(element('#editor'), {
   },
   // An edit the editor refuses, such as a tracked change inside code, says why.
   onNotice: (message) => {
-    devLog.log('refusal', message);
+    if (devLog.enabled)
+      void eventContext().then((context) => devLog.writeRefusal(message, context));
     notice.flash(message);
   },
   // Image files pasted into the document, or dropped on it where the page gets the drop itself (a
@@ -715,6 +781,14 @@ const editor = createEditor(element('#editor'), {
   },
 });
 ui = editor.getUiState();
+// A word learned in another window is spelled right here too: the app tells every window, and the
+// bundled dictionary's words are shared through the page's storage.
+if (isTauri) {
+  void watchLearnedWords((word) => editor.forgetSpelling(word)).catch((error: unknown) =>
+    console.error('Could not follow the words learned', error),
+  );
+}
+watchLearned((word) => editor.forgetSpelling(word));
 // The agents on this Mac, run through their own programs; a plain browser has none. Claude and
 // Codex have providers of their own, and the agents the person added, which the app keeps (Preferences
 // doesn't offer adding one for now), are each run through the Agent Client Protocol provider.
@@ -845,7 +919,8 @@ createEmoji(editor, { enabled: () => settings.emojiSuggestions });
 const imageAdding: ImageAdding = {
   document: () => ({ path: controller.state.path, name: controller.state.name }),
   folderName: () => loadSettings().imageFolderName,
-  saveFirst: async () => (await host.askToSaveForImage()) && (await controller.saveAs()),
+  saveFirst: async () =>
+    (await host.askToSaveForImage()) && (await controller.saveAs({ tell: true })),
   addImages: (path, folder, source) => host.addImages(path, folder, source),
   // Their sizes are known before their links are written, so that each is drawn with its box.
   beforeInsert: (srcs) => knowImageSizes(srcs),
@@ -911,7 +986,14 @@ const review = createReview(editor, {
           // As for images: a folder too broad to be a project is no place to look (#451).
           return root.tooBroad ? null : root.folder;
         },
-        realPath: (path) => invoke<string>('real_path', { path }),
+        // A tab's folder is in memory, where a path is what it is: a file that isn't there has none.
+        realPath: isTauri
+          ? (path) => invoke<string>('real_path', { path })
+          : async (path) => {
+              const name = path.replace(/^\/+/, '');
+              if (name === '' || (await host.exists(name))) return path;
+              throw new Error(`${path} does not exist`);
+            },
         // A document opens in a window, and an image or a PDF in its default app; any other
         // file, which could be a program or an archive, opens nothing, and says so.
         opensIn: opensFromLink,
@@ -943,7 +1025,7 @@ const review = createReview(editor, {
 // the pointer, in place of WebKit's own menu), or at the bottom of the window by preference
 // (settings.toolbarAtBottom, below). Its items are commands of the registry, so it
 // registers after the plugins whose commands it shows, and, like them, before the menus are drawn.
-// A spelling suggestion comes from the system's checker (spelling.rs); a plain page has none.
+// A spelling suggestion comes with the editor's underline (system-spelling.ts).
 const toolbar = createToolbar(editor, {
   container: main,
   // A right-click on a change, a comment or a highlight, and ⇧⌘P there, stack its review card above
@@ -969,14 +1051,6 @@ const toolbar = createToolbar(editor, {
       ? () => host.pasteInDocument?.() ?? Promise.resolve(false)
       : undefined,
   ),
-  ...(isTauri
-    ? {
-        spelling: systemSpelling({
-          enabled: () => settings.spellCheck,
-          learned: () => checkSpellingAgain(editor.view.contentDOM),
-        }),
-      }
-    : {}),
 });
 
 // The title bar's outline button is pressed while the outline shows as a window.
@@ -1154,6 +1228,31 @@ const chat = createChat({
   showLog: () => showAgentLogs(),
   openPreferences: () => openAgentPreferences(),
   openLink: (address) => openAddress(address),
+  // A cited passage (#1381): one in this document is selected, one in another file opens it.
+  passages: documentPassages(
+    () => editor.view,
+    (file, quote) =>
+      void openPassageFile(
+        {
+          documentPath: () => controller.state.path,
+          projectFolder: async (path) => {
+            const root = await projectOf(path);
+            return root.tooBroad ? null : root.folder;
+          },
+          realPath: (path) =>
+            isTauri ? invoke<string>('real_path', { path }) : Promise.resolve(path),
+          opensIn: opensFromLink,
+          allowDocument: (path) => host.allowDocument(path),
+          read: (path) => host.read(path),
+          openInNewWindow,
+          openDefault: (path, root) => host.openDefault(path, root),
+          notice: (message) => notice.flash(message),
+        },
+        file,
+        quote,
+      ),
+    (message) => notice.flash(message),
+  ),
 });
 
 /** Whether the client point is over the document's page, beside the sidebar and under the title bar. */
@@ -1199,8 +1298,15 @@ const sidebar = createSidebar(app, {
       if (isTauri) void invoke('open_preferences');
       else notice.flash('Preferences are in the app.');
     },
-    report: () => {
-      if (crashes) void crashes.reportProblem();
+    report: (button) => {
+      // A dev build keeps a log (#1387): the button's menu offers it beside the report.
+      if (devLog.enabled && isTauri) {
+        void showBugMenu(button, {
+          report: () => commands.reportProblem(),
+          writeToLog: () => void writeToLog(),
+          revealDevLog: () => devLog.reveal(),
+        });
+      } else if (crashes) void crashes.reportProblem();
       else notice.flash('Problem reports are in the app.');
     },
   },
@@ -1372,12 +1478,13 @@ runsSawChange = () => runs.documentChanged();
 if (devLog.enabled) {
   runs.subscribe((thread) => {
     const line = runs.line(thread);
-    devLog.log(
-      'agent',
+    const text =
       line === null
         ? `thread ${thread} line cleared`
-        : `thread ${thread} ${line.agentName} ${line.kind}${line.kind === 'failed' ? `: ${line.message}` : ''}`,
-    );
+        : `thread ${thread} ${line.agentName} ${line.kind}${line.kind === 'failed' ? `: ${line.message}` : ''}`;
+    if (line === null) runLines.delete(thread);
+    else runLines.set(thread, text);
+    devLog.log('agent', text);
   });
 }
 // Each thread's live line, drawn again in its note whenever it changes. A failure the person
@@ -1826,6 +1933,12 @@ const textZoom = followTextZoom(window, {
   // This window's own: a zoom never changes the default that new windows open at.
   save: (textSize) => {
     settings = { ...settings, textSize };
+    // The menu's Larger and Smaller Text are enabled by the size: told of it now, not at the next
+    // render, which a change of the text size isn't (#1389).
+    if (menuState) {
+      menuState = { ...menuState, textSize };
+      nativeMenu?.update(menuState);
+    }
   },
   holdRail: (held) => review.holdRail(held),
   say: (text) => notice.flash(text),
@@ -1879,7 +1992,7 @@ const toggleResolved = () => {
  */
 function renameDocument(): void {
   if (doc?.path) titleBar.beginRename();
-  else void controller.saveAs();
+  else void controller.saveAs({ tell: true });
 }
 
 installTitleHints();
@@ -2033,8 +2146,10 @@ const commands: MenuCommands = {
       console.error('Could not forget the recent documents', error);
     });
   },
-  save: () => void controller.save(),
-  saveAs: () => void controller.saveAs(),
+  // The person asked: a failure is said in a sheet too (#1443).
+  save: () => void controller.save({ tell: true }),
+  saveAs: () => void controller.saveAs({ tell: true }),
+  moveTo: () => void controller.moveTo(),
   rename: renameDocument,
   openAnotherWindow: () => void openAnotherWindow(),
   revealInFinder: () => {
@@ -2048,7 +2163,7 @@ const commands: MenuCommands = {
   print: () =>
     void printPage({
       print: () => host.print(),
-      prepare: () => fillPrintPage(printableHtml()),
+      prepare: () => fillPrintPage(printableHtml(), document, printTitle(controller.state.name)),
       back: [editor.view.dom, element('#titlebar')],
     }).catch((error: unknown) => {
       console.error('Could not print', error);
@@ -2057,7 +2172,11 @@ const commands: MenuCommands = {
   exportPdf: () => {
     const path = controller.state.path;
     void (async () => {
-      const release = await fillPrintPage(printableHtml());
+      const release = await fillPrintPage(
+        printableHtml(),
+        document,
+        printTitle(controller.state.name),
+      );
       try {
         const folder = path === null ? null : path.slice(0, Math.max(0, path.lastIndexOf('/')));
         const written = await host.exportPdf(controller.state.name, folder);
@@ -2149,25 +2268,71 @@ const commands: MenuCommands = {
   // Dev builds only: a release build has no dev log, and its Help menu has neither row.
   ...(devLog.enabled
     ? {
-        writeToLog: () => {
-          void askDevNote({ container: app, restoreFocus: () => editor.focus() }).then((note) => {
-            if (note === null) return;
-            const { from, to } = editor.view.state.selection.main;
-            void devLog
-              .writeNote(note, {
-                text: editor.getDoc(),
-                selection: { from, to },
-                view: editor.getUiState().view,
-                tracking: editor.getUiState().tracking,
-              })
-              .then(() => notice.flash('Written to the dev log.'));
-          });
-        },
+        writeToLog: () => void writeToLog(),
         revealDevLog: () => devLog.reveal(),
         replayOnboarding: () => void runOnboarding(),
       }
     : {}),
 };
+
+/**
+ * Write to Log… (#1387): the window's state, and a picture of it, taken before the sheet covers it;
+ * then the person's note and screenshots, written as a mark in a folder of its own.
+ */
+async function writeToLog(): Promise<void> {
+  if (document.querySelector('.rl-dev-note')) return;
+  const state = markState();
+  const windowShot = await devLog.snapshot();
+  const answer = await askDevNote({
+    container: app,
+    restoreFocus: () => editor.focus(),
+    windowShot,
+    takeDrops: (add) => {
+      takeDrop = (id) => void devLog.dropped(id).then(add);
+      return () => (takeDrop = null);
+    },
+  });
+  if (answer === null) return;
+  await devLog.writeMark(answer.note, answer.images, state);
+  notice.flash('Written to the dev log.');
+}
+
+/** What a mark holds of the window, besides the person's note (dev-log.ts, `MarkState`). */
+function markState(): MarkState {
+  const { state } = editor.view;
+  const ui = editor.getUiState();
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  const texts = (selector: string) =>
+    Array.from(document.querySelectorAll(selector), (node) => node.textContent?.trim() ?? '');
+  return {
+    text: editor.getDoc(),
+    name: controller.state.name,
+    path: controller.state.path,
+    dirty: controller.state.dirty,
+    selection: [
+      state.selection.main,
+      ...state.selection.ranges.filter((r) => r !== state.selection.main),
+    ].map(({ anchor, head: end, from, to }) => ({ anchor, head: end, from, to })),
+    caret: { line: line.number, column: head - line.from + 1 },
+    view: ui.view,
+    tracking: ui.tracking,
+    textSize: settings.textSize,
+    zoom: zoom?.level() ?? null,
+    window: {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      scale: window.devicePixelRatio,
+      scrollTop: editor.view.scrollDOM.scrollTop,
+    },
+    open: {
+      sheets: texts('[aria-modal="true"] .rl-sheet-title, [aria-modal="true"] h1'),
+      notice: texts('.rl-notice:not([hidden])')[0] || null,
+      notifications: texts('.rl-notification-text'),
+    },
+    runs: [...runLines.values()],
+  };
+}
 
 // The plugins register their commands here, before the menus are drawn from the registry. Of the
 // app's host they get only what fits the plugin API's yet: each its own document data, if it asks.
@@ -2195,6 +2360,7 @@ activatePlugins(editor, {}, DESKTOP_PLUGINS, {
 });
 
 // The menus show the commands registered by now: plugins register theirs above this line.
+if (devLog.enabled) noteCommands(commands, (name) => devLog.noteCommand(name));
 const menuModel = appMenuModel(commands, editor.commands, { browser: !isTauri });
 shortcutBook.setEntries(shortcutEntries(menuModel));
 // The Shortcuts pane of Preferences lists them, and has no menu bar of its own to read them from.
@@ -2395,6 +2561,9 @@ if (isTauri) {
   // them and says where they landed, in points of the page, which the window zoom scales.
   await host
     .listenForImageDrops((drop) => {
+      if (takeDrop) return takeDrop(drop.id);
+      // A sheet is modal: what is dropped on it isn't the document's.
+      if (document.querySelector('[aria-modal="true"]')) return;
       const level = zoom?.level() ?? 1;
       const spot = editor.imageSpot({ x: drop.x / level, y: drop.y / level });
       if (spot) void addImages(imageAdding, spot, { kind: 'given', id: drop.id });

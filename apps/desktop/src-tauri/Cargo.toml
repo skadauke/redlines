@@ -86,7 +86,7 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "t
 # built for them, but NSWorkspace.
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSGraphicsContext", "NSImage", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSSpellChecker", "NSView", "NSWindow", "NSWorkspace"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "FoundationErrors", "NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSObject", "NSProcessInfo", "NSRange", "NSString", "NSTextCheckingResult", "NSURL", "NSUserDefaults", "NSValue"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "FoundationErrors", "NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSObject", "NSProcessInfo", "NSRange", "NSSpellServer", "NSString", "NSTextCheckingResult", "NSURL", "NSUserDefaults", "NSValue"] }
 block2 = "0.6.2"
 # Answers macOS's question whether the app may quit from outside the event loop's own callback
 # (windows.rs). Tauri's own version.

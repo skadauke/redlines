@@ -210,6 +210,22 @@ export const baseThemeSpec: ThemeSpec = {
     textUnderlineOffset: '0.2em',
   },
   '.rl-h-ins': { textDecoration: 'underline' },
+  // The spell checker's flags (spelling/spelling.ts): a dotted line under the word, as the Mac draws
+  // it, red for spelling and blue for grammar. Dots drawn as a background, at the foot of the text,
+  // so that they sit under a tracked insertion's underline rather than on it.
+  '.rl-spelling, .rl-grammar': {
+    backgroundRepeat: 'repeat-x',
+    backgroundPosition: 'left bottom',
+    backgroundSize: '4px 3px',
+  },
+  '.rl-spelling': {
+    backgroundImage:
+      'radial-gradient(circle at 2px 1.5px, var(--rl-spelling) 1px, transparent 1.4px)',
+  },
+  '.rl-grammar': {
+    backgroundImage:
+      'radial-gradient(circle at 2px 1.5px, var(--rl-grammar) 1px, transparent 1.4px)',
+  },
   '.rl-h-del, .rl-h-s, .rl-h-strike': { textDecoration: 'line-through' },
   '.rl-html-chip': {
     display: 'inline-block',

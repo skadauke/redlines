@@ -249,6 +249,10 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
   let created = false;
   let node: NodeStatus | null = null;
   let pairingSince: number | null = null;
+  /** The request `pairingSince` is for: a new Mac's second request starts its own time. */
+  let pairingFor: string | null = null;
+  /** Whether this pairing began with the chat's request, so that the node's is the second (#1338). */
+  let sawChat = false;
   let testing:
     { answered: boolean; usedTools: boolean; line: string } | 'running' | 'failed' | null = null;
   let probingConnect = false;
@@ -1144,7 +1148,12 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
         if (!live() || step !== 'approve') return;
         const changed = JSON.stringify(status) !== JSON.stringify(node);
         node = status;
-        if (status?.state === 'pairing' && pairingSince === null) pairingSince = Date.now();
+        if (status?.state === 'pairing') {
+          const asked = `${status.chat === true ? 'chat' : 'node'} ${status.request_id ?? ''}`;
+          if (pairingSince === null || pairingFor !== asked) pairingSince = Date.now();
+          pairingFor = asked;
+          if (status.chat === true) sawChat = true;
+        }
         if (status?.state === 'connected') {
           settled = true;
           step = 'test';
@@ -1197,6 +1206,10 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
     }
     const pairing = node?.state === 'pairing' ? node : null;
     const reached = node !== null && node.state !== 'connecting';
+    // A new Mac asks twice with one setup code (#1338): first to chat, then for the tools. The
+    // second follows the first's approval, and both have to come before the code runs out.
+    const second = pairing !== null && pairing.chat !== true && sawChat;
+    const which = pairing?.chat === true ? ' (1 of 2)' : second ? ' (2 of 2)' : '';
     nodes.push(
       el(
         'h1',
@@ -1204,7 +1217,7 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
         pairing?.again
           ? 'Waiting for your agent to approve this Mac again'
           : pairing
-            ? 'Waiting for your agent to approve this Mac'
+            ? `Waiting for your agent to approve this Mac${which}`
             : 'Connecting…',
       ),
     );
@@ -1214,11 +1227,19 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
         'rl-oc-sub',
         pairing?.again
           ? 'This Mac was connected before, and its details changed. Approving it replaces the sign-in Redlines kept, so afterwards you will need a new setup code (a token you typed keeps working without one).'
-          : pairing
+          : pairing?.chat === true
             ? 'Your agent sees a request from “Redlines on ' +
               mac +
-              '”. It should show you the code below. If the codes match, tell it yes.'
-            : 'Redlines is reaching the Gateway with your setup code.',
+              '”, to chat. It should show you the code below. If the codes match, tell it yes. A second request, for the Redlines tools, follows it: approve both within 10 minutes of making the setup code.'
+            : second
+              ? 'Your agent sees the second request from “Redlines on ' +
+                mac +
+                '”, for the Redlines tools on this Mac, with the same code. If the codes match, tell it yes.'
+              : pairing
+                ? 'Your agent sees a request from “Redlines on ' +
+                  mac +
+                  '”. It should show you the code below. If the codes match, tell it yes.'
+                : 'Redlines is reaching the Gateway with your setup code.',
       ),
     );
     const code = el('div', 'rl-oc-code', pairing?.code ?? '···-···');
@@ -1228,18 +1249,46 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
     nodes.push(wrap);
     const seconds =
       pairingSince === null ? 0 : Math.max(0, Math.round((Date.now() - pairingSince) / 1000));
+    // The node's own request, which comes after the chat's is approved, or the only one there is
+    // for a Mac whose chat was approved before.
+    const twoSteps = sawChat || pairing?.chat === true;
     nodes.push(
       row({ mark: reached ? 'ok' : 'wait', title: 'This Mac reached the Gateway' }),
-      row({
-        mark: 'wait',
-        title: 'Approve this Mac',
-        dim: !pairing,
-        ...(pairing
-          ? {
-              detail: `Asked ${seconds} ${seconds === 1 ? 'second' : 'seconds'} ago. The request lasts 5 minutes.`,
-            }
-          : {}),
-      }),
+      ...(twoSteps
+        ? [
+            row({
+              mark: second ? 'ok' : 'wait',
+              title: 'Approve this Mac to chat',
+              dim: !pairing,
+              ...(pairing?.chat === true
+                ? {
+                    detail: `Asked ${seconds} ${seconds === 1 ? 'second' : 'seconds'} ago. Redlines asks again every few seconds while it waits.`,
+                  }
+                : {}),
+            }),
+            row({
+              mark: 'wait',
+              title: 'Approve this Mac for the Redlines tools',
+              dim: !second,
+              ...(second
+                ? {
+                    detail: `Asked ${seconds} ${seconds === 1 ? 'second' : 'seconds'} ago. The request lasts 5 minutes.`,
+                  }
+                : {}),
+            }),
+          ]
+        : [
+            row({
+              mark: 'wait',
+              title: 'Approve this Mac',
+              dim: !pairing,
+              ...(pairing
+                ? {
+                    detail: `Asked ${seconds} ${seconds === 1 ? 'second' : 'seconds'} ago. The request lasts 5 minutes.`,
+                  }
+                : {}),
+            }),
+          ]),
       row({
         mark: 'wait',
         title: 'Approve the Redlines tools',
@@ -1249,9 +1298,15 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
     );
     nodes.push(
       foot(
-        'Nothing to type here. Waiting…',
+        // Once the chat's request is approved, the Gateway keeps this Mac as a device: Cancel
+        // leaves it there, with nothing behind it, so the sheet says so (#1338).
+        second
+          ? `Nothing to type here. If you cancel now, the Gateway keeps “Redlines on ${mac}” as an approved device: ask your agent to remove it.`
+          : 'Nothing to type here. Waiting…',
         button('Cancel', () => void cancel()),
-        button('Ask again', () => void reconnect()),
+        // The chat's request is asked again by itself every few seconds; Ask again would start
+        // over without the code, which only the node's request can do without.
+        ...(pairing?.chat === true ? [] : [button('Ask again', () => void reconnect())]),
       ),
     );
     return nodes;
