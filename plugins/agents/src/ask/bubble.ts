@@ -151,7 +151,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   });
   who.append(whoName, whoSelect);
   row.append(who, askButton);
-  composer.append(field, row);
+  // The row comes first, and the field is drawn above it (`order` in the styles): Tab never leaves
+  // the field (below), and Shift-Tab reaches Ask and then the agent's menu, from the keyboard.
+  composer.append(row, field);
   // The bubble stays until it is closed, here or by Esc (#1378): a press elsewhere leaves it.
   const closeButton = el('button', 'rl-note-icon rl-qa-close');
   closeButton.type = 'button';
@@ -265,6 +267,12 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   const suggestion = attachSuggestion(field, {
     placeholder: () => placeholder,
     changed: () => size(),
+  });
+  // Tab stays in the question's field, as Stephan asked (#1380): it takes a suggestion when one
+  // shows, and does nothing otherwise. It never moves on to the agent's menu; Shift-Tab does.
+  field.addEventListener('keydown', (event) => {
+    const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
+    if (event.key === 'Tab' && plain && !event.isComposing) event.preventDefault();
   });
   const detachField = handlers.attachToField?.(field) ?? null;
 

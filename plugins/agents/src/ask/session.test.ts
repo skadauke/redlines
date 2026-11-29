@@ -126,7 +126,7 @@ const CODEX = { id: 'codex', name: 'Codex' };
 
 describe('an Ask', () => {
   it('keeps the next question the agent suggests apart from its answer (#1380)', async () => {
-    const { session } = setup({ claude: answers('A lien is a claim.\n\nNext: Who holds it?') });
+    const { session } = setup({ claude: answers('A lien is a claim.\n\n<<next: Who holds it?>>') });
     session.ask('What is a lien?');
     await done(session);
     expect(session.state.turns[0]).toMatchObject({

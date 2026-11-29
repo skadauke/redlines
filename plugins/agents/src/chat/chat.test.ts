@@ -174,7 +174,7 @@ describe('the chat of a document', () => {
   });
 
   it('suggests a first question, then the one the agent suggests, and Tab takes it (#1380)', async () => {
-    const { chat, store } = setup(answers('It ships in April.\n\nNext: Who signs off on it?'));
+    const { chat, store } = setup(answers('It ships in April.\n\n<<next: Who signs off on it?>>'));
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
     const box = field(chat);
@@ -186,7 +186,7 @@ describe('the chat of a document', () => {
     send(chat, box.value);
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     // The suggestion is the field's, never the answer's, and it is kept with the chat.
-    expect(theirs(chat)[0]?.textContent).not.toContain('Next:');
+    expect(theirs(chat)[0]?.textContent).not.toContain('<<next');
     expect(box.placeholder).toBe(`Who signs off on it?${TAB_HINT}`);
     expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns[0]?.next).toBe(
       'Who signs off on it?',

@@ -147,17 +147,18 @@ export function agentPrompt(args: {
 }
 
 /**
+ * What every question and chat turn ends with (#1380): a question the person might ask next, in a
+ * marker the agent writes for nothing else, which the field offers in gray and Tab takes. Redlines
+ * takes the marker out of the answer it shows.
+ */
+export const NEXT_LINE =
+  '- Last of all, on a line of its own, write one short question the person might ask you next about this, in their words, at most 12 words, inside the marker <<next: and >>, as in <<next: Who signs the loan?>>. Write that marker for nothing else. Redlines offers the question in the question field, and does not show it with your answer.';
+
+/**
  * The system prompt of a question about a piece of the document (issue #324): the answer comes in
  * the agent's last message, in plain prose, citing the passages it used by quoting them, and
  * nothing is changed. The tools are the ones that read (`ASK_TOOLS`), which is also said here.
  */
-/**
- * What every question and chat turn ends with (#1380): a question the person might ask next, which
- * the field offers in gray and Tab takes. Redlines takes the line out of the answer it shows.
- */
-export const NEXT_LINE =
-  '- Last of all, on a line of its own, write "Next:" and one short question the person might ask you next about this, in their words, at most 12 words. Redlines offers it in the question field, and does not show it with your answer.';
-
 export function askPrompt(args: {
   documentName: string;
   /** The text the person selected, which the question is about. */

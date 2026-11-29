@@ -63,7 +63,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await j.press('Enter');
     await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
     // The suggestion is the field's, never the answer's.
-    await expect(bubble.locator('.rl-qa-answer')).not.toContainText('Next:');
+    await expect(bubble.locator('.rl-qa-answer')).not.toContainText('<<next');
     const field = bubble.locator('textarea');
     await expect(field).toHaveAttribute('placeholder', /^Who decides when it ships\?/);
     await j.shot(`ask-suggestion-${scheme}`);

@@ -46,27 +46,35 @@ const QUOTE_MARKS = '"“”\'‘’`';
 /** Every kind of line break an agent's text may hold, which all end a line here. */
 const BREAKS = /\r\n?|[\u0085\u2028\u2029]/g;
 
-/** The line an answer ends with that suggests the next question (#1380): "Next:", maybe in bold. */
-const NEXT_LINE = /^(?:\*\*|__)?next ?:(?:\*\*|__)? ?(.*)$/i;
+/**
+ * The marker an answer ends with that suggests the next question (#1380): `<<next: …>>`, on its
+ * own line, which the prompt asks the agent to write for nothing else. Matched against a line whose
+ * white space is gathered, and anchored at both ends, so that it can't backtrack.
+ */
+const NEXT_MARKER = /^<<next: ?([^<>]*)>>$/i;
 /** The longest suggestion that is offered: the prompt asks for at most 12 words. */
 const NEXT_LIMIT = 160;
 
 /**
- * `text` without the line it ends with that suggests the next question, and that question: a line
- * of its own, the last that isn't blank, "Next:" and the words. A suggestion that is empty or too
- * long is taken out and not offered.
+ * `text` without the marker it ends with that suggests the next question, and that question: the
+ * last line that isn't blank, `<<next: …>>` and nothing else. Only a well-formed marker, with a
+ * question of at most `NEXT_LIMIT` characters, after an answer, is taken out: anything else, a
+ * line that only starts like one, a marker that is too long or empty, or a marker that is the
+ * whole answer, stays in the answer as the agent wrote it.
  */
 export function splitNext(text: string): { answer: string; next?: string } {
+  const whole = { answer: text.trim() };
   const lines = text.replace(BREAKS, '\n').split('\n');
   let last = lines.length - 1;
   while (last >= 0 && (lines[last] ?? '').trim() === '') last--;
   const line = lines[last] ?? '';
-  if (last < 0 || line.length > LINE_LIMIT) return { answer: text.trim() };
-  const match = NEXT_LINE.exec(gathered(line));
-  if (!match) return { answer: text.trim() };
+  if (last < 0 || line.length > LINE_LIMIT) return whole;
+  const match = NEXT_MARKER.exec(gathered(line));
+  if (!match) return whole;
+  const next = unquoted(match[1] ?? '').trim();
   const answer = lines.slice(0, last).join('\n').trim();
-  const next = unquoted((match[1] ?? '').replace(/^(?:\*\*|__)|(?:\*\*|__)$/g, '')).trim();
-  return next === '' || next.length > NEXT_LIMIT ? { answer } : { answer, next };
+  if (next === '' || next.length > NEXT_LIMIT || answer === '') return whole;
+  return { answer, next };
 }
 
 /** `line` with its white space gathered into single spaces, and trimmed. */

@@ -2,30 +2,39 @@ import { describe, expect, it } from 'vitest';
 import { findQuote, parseAnswer, quoteFinder, selectionText, splitNext } from './answer.ts';
 
 describe('splitNext (#1380)', () => {
-  it('takes the last line that suggests the next question out of the answer', () => {
+  it('takes the marker the answer ends with out of it, and offers its question', () => {
     expect(
-      splitNext('A lien is a claim [1].\n\nSources:\n[1] "a first lien"\n\nNext: Who holds it?\n'),
+      splitNext(
+        'A lien is a claim [1].\n\nSources:\n[1] "a first lien"\n\n<<next: Who holds it?>>\n',
+      ),
     ).toEqual({
       answer: 'A lien is a claim [1].\n\nSources:\n[1] "a first lien"',
       next: 'Who holds it?',
     });
+    expect(splitNext('Yes.\n<<NEXT:“When is it due?”>>').next).toBe('When is it due?');
   });
 
-  it('reads it in bold, quoted, or with no space', () => {
-    expect(splitNext('Yes.\n**Next:** “When is it due?”').next).toBe('When is it due?');
-    expect(splitNext('Yes.\nnext:When?').next).toBe('When?');
-  });
-
-  it('leaves an answer with none as it is, and one in the middle where it is', () => {
+  it('leaves the words of an answer that only look like a suggestion', () => {
+    // The last line of an answer may well start with "Next:".
+    expect(splitNext('Intro\nNext: we ship')).toEqual({ answer: 'Intro\nNext: we ship' });
     expect(splitNext('A lien is a claim.')).toEqual({ answer: 'A lien is a claim.' });
-    expect(splitNext('Next: we read it.\nThen we sign.')).toEqual({
-      answer: 'Next: we read it.\nThen we sign.',
+    // Not the last line.
+    expect(splitNext('<<next: Who?>>\nThen we sign.')).toEqual({
+      answer: '<<next: Who?>>\nThen we sign.',
     });
   });
 
-  it('offers nothing for an empty or too long suggestion, and still takes the line out', () => {
-    expect(splitNext('Yes.\nNext:')).toEqual({ answer: 'Yes.' });
-    expect(splitNext(`Yes.\nNext: ${'word '.repeat(60)}`)).toEqual({ answer: 'Yes.' });
+  it('keeps a marker that is too long, empty, malformed, or the whole answer, in the answer', () => {
+    const long = `Yes.\n<<next: ${'word '.repeat(60)}>>`;
+    expect(splitNext(long)).toEqual({ answer: long });
+    expect(splitNext('Yes.\n<<next:>>')).toEqual({ answer: 'Yes.\n<<next:>>' });
+    expect(splitNext('Yes.\n<<next: Who? >> and more')).toEqual({
+      answer: 'Yes.\n<<next: Who? >> and more',
+    });
+    expect(splitNext('Yes.\n<<next: Who <b>? >>')).toEqual({
+      answer: 'Yes.\n<<next: Who <b>? >>',
+    });
+    expect(splitNext('<<next: Who holds it?>>')).toEqual({ answer: '<<next: Who holds it?>>' });
   });
 });
 

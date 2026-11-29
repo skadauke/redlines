@@ -8,8 +8,9 @@
 // rounded up, and the field takes `overflow: hidden` until its text passes its most lines.
 //
 // The suggestion is the field's placeholder, in its gray, while the field is empty: Tab takes it
-// into the field, and Esc or typing puts it away. While one shows, Tab never leaves the field;
-// with none, Tab moves on as it does elsewhere.
+// into the field, and Esc or typing puts it away. While one shows, Tab never leaves the field.
+// With none, what Tab does is the host's: the chat's field lets it move on, and Ask's bubble keeps
+// it in the field (`bubble.ts`).
 
 /** The words a suggestion is followed by, so that Tab is known to take it. */
 export const TAB_HINT = ' — Tab';

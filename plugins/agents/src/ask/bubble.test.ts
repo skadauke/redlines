@@ -240,7 +240,8 @@ describe('the bubble’s suggested next question (#1380)', () => {
     expect(bubble.written).toBe(true);
   });
 
-  it('takes Tab only while a suggestion shows: with none, Tab moves on', () => {
+  it('keeps Tab in the field with no suggestion, and leaves Shift-Tab to reach the agent’s menu', () => {
+    // "Tab should not switch the focus to the model selector": Stephan, on #1380.
     const bubble = make();
     document.body.append(bubble.el);
     bubble.render(view({ turns: [turn('Q', 'A lien is a claim.')] }));
@@ -248,7 +249,24 @@ describe('the bubble’s suggested next question (#1380)', () => {
     expect(field.placeholder).toBe('Ask a follow-up');
     const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
     field.dispatchEvent(tab);
-    expect(tab.defaultPrevented).toBe(false);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(field.value).toBe('');
+    const back = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    field.dispatchEvent(back);
+    expect(back.defaultPrevented).toBe(false);
+    // The row, with the agent's menu and Ask, comes before the field in the keyboard's order, so
+    // that Shift-Tab reaches them; the field is drawn above it.
+    const composer = bubble.el.querySelector('.rl-qa-composer')!;
+    expect(composer.firstElementChild?.classList).toContain('rl-note-box-row');
+    expect(composer.lastElementChild).toBe(field);
+    expect(document.getElementById('rl-qa-style')?.textContent).toMatch(
+      /\.rl-qa-composer > textarea \{ order: -1; \}/,
+    );
   });
 
   it('puts the suggestion away on Esc, which still closes the bubble at one press', () => {
