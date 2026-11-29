@@ -12,6 +12,17 @@ const EDGE = 16;
 /** The space between the selection and a bubble under it. */
 const BELOW = 8;
 
+/**
+ * The multiple the notes' lengths are drawn at, `--rl-note-scale` (the text size, held at 1 or
+ * more), as `el` inherits it: a number the host set, or the theme's own rule, from the text size.
+ */
+export function noteScale(el: Element): number {
+  const style = (el.ownerDocument.defaultView ?? window).getComputedStyle(el);
+  const set = Number(style.getPropertyValue('--rl-note-scale').trim());
+  if (Number.isFinite(set) && set > 0) return set;
+  return Math.max(1, parseFloat(style.getPropertyValue('--rl-text-scale')) || 1);
+}
+
 /** The top and bottom of `from`–`to` in the window's coordinates, or null when it isn't drawn. */
 function boxOf(view: EditorView, from: number, to: number): { top: number; bottom: number } | null {
   const start = view.coordsAtPos(from, 1);
@@ -38,10 +49,11 @@ export function placeBubble(
   if (!box) return;
   const content = view.contentDOM.getBoundingClientRect();
   const style = win.getComputedStyle(view.contentDOM);
-  const scale = Math.max(1, parseFloat(style.getPropertyValue('--rl-text-scale')) || 1);
+  const scale = noteScale(bubble);
   // The right edge of the text column: the content's padding on its right keeps the rail's room.
   const columnRight = content.right - (parseFloat(style.paddingRight) || 0);
-  const width = BUBBLE_WIDTH * scale;
+  // As wide as it is drawn: the person may have made it wider or narrower (#1378).
+  const width = bubble.getBoundingClientRect().width || BUBBLE_WIDTH * scale;
   const beside = columnRight + RAIL_GAP * scale;
   if (beside + width + EDGE <= scroller.right) {
     bubble.style.left = `${beside - originLeft}px`;

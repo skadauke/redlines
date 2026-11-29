@@ -527,7 +527,10 @@ Redlines covers everything in the Markdown Guide's
   column), resize it, with its aspect kept; an aligned image has no handle on the edge it is
   anchored to (#798); the image follows the pointer as it is dragged, and
   one Undo takes the size back. A large image fits the text column and a small one keeps its own
-  size (it is never scaled up unless it is dragged larger). The size is stored as `<img width>`
+  size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
+  app reads every local image's size from its file's header when the document opens, before an
+  added image's link is written, and when a typed path pauses, so a picture never appears flat and
+  then grows, and keeps its shape at every width and zoom (#1367). The size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
   right) is the tag's `align`. A new size is tracked as a substitution of the whole image
@@ -2309,10 +2312,20 @@ Agent edits are animated, like a streaming chat answer.
     that it changes nothing.
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
     live line while it works (what it is doing, with Stop), then the answer. The selection stays
-    tinted while it is open. Esc or a press elsewhere closes it, and stops a run still going; a
-    press on one of the rail's notes, which the bubble made room around, closes it once that click
-    is over, and not at the press, so that the notes don't move from under the pointer and the
-    click lands. A failure stays on the line with its log, and with a button that opens
+    tinted while it is open. It stays until Esc or its close button (×, in its upper right corner)
+    closes it, which stops a run still going: a press elsewhere, in the text or on one of the
+    rail's notes, leaves it, and so does the end of an answer (#1378). The answer scrolls inside
+    the bubble once the bubble is about half the window high, with a scroll bar that is always
+    drawn, in the theme's grays; the question, the live line, the actions and the field stay in
+    view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
+    and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
+    120 px high, never past the window, and the app keeps the size for the next bubble. The first
+    time a person closes a bubble that has an answer, the sidebar opens if it is closed and a tip
+    in the onboarding tour's look points at its Chat tab: "Every ask is kept in Chat.", with OK.
+    It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no
+    answer leaves it for later. A question typed and not sent is never dropped: Esc, the close
+    button or another question keep it for the next Ask on the same text, and when the text it
+    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with a button that opens
     Preferences where they can put it right (the agent is signed out or too old), as a comment's
     run does. Where the rail shows its notes, the rail lays the bubble out among them, level with
     the start of the selection, as it does a new comment's box (§5.7): the notes around it go up
@@ -2783,20 +2796,16 @@ the text:
 - An Ask writes its question and its answer into the document's chat, as one turn marked "Asked
   about", with the selected passage quoted, so the chat is the full record of every question put to
   an agent about the document, and an answer that was only glanced at can be found again.
-- **The answer shows briefly in the main window,** in Ask's bubble (§8.5), so that the writer keeps
-  their focus: the bubble is a short view of the turn, and it goes by itself once the answer is
-  complete, after 4 seconds and the answer's words at 200 a minute (at most 90 seconds), the rule
-  of a notification's time on screen (#1185). The pointer on it holds it, and a second after the
-  pointer leaves it goes; a follow-up being typed holds it, and a field emptied again lets it go;
-  a failure or the first-run question on its line holds it. Only an answer starts the time, so a
-  follow-up's answer starts it again. **Open in Chat** (the bubble's action, first of its four)
+- **The answer shows in the main window,** in Ask's bubble (§8.5), so that the writer keeps their
+  focus: the bubble is a view of the turn, and it stays until the person closes it, by Esc or its
+  close button (#1378; it went by itself before, and an answer was too easily lost). **Open in Chat** (the bubble's action, first of its four)
   closes it and opens the sidebar at the chat's newest message, with the keyboard in the
   composer. Make Comment, Open in New Window and Copy stay as they are.
 - **A follow-up in the bubble is the chat's next turn,** and the chat's next message is a follow-up
   of the Ask: one conversation, and the agent sees the earlier turns whichever started them.
 - **Read-only holds.** An Ask's turn is read-only whatever the chat's level becomes, and the chat
   marks it so.
-- Esc or a press elsewhere closes the bubble, and stops a run still going, as before. An Ask that
+- Esc or the close button closes the bubble, and stops a run still going. An Ask that
   was never answered has no turn in the chat; a chat message that is stopped or fails stays in the
   history as an unanswered turn ("Stopped", or the failure's one line), is never sent to an agent
   as an answer, and is in the column with the words the person wrote.
@@ -2860,7 +2869,7 @@ list's search finds a question again by its words.
 1. The sidebar's Chat view with the document's chat: the column, the composer, answers rendered as
    Markdown, the picker with the agents and their models, the live line, history kept per document
    in the app's data, Stop, Retry and Copy. Read-only.
-2. Ask writing its turn into the chat, with the bubble that goes by itself and Open in Chat (written).
+2. Ask writing its turn into the chat, with Open in Chat (written).
 3. The sidebar's foot.
 4. Later: edits at the document's level, chats with none, the chat list, Start Over, folding old
    turns, answers that cite with links to ranges, Codex's efforts.
@@ -2875,8 +2884,8 @@ list's search finds a question again by its words.
 - **A document moved by another program:** its chat is not followed, as written above.
 - **One continuous chat per document,** with Start Over keeping the earlier sessions.
 - **Ask's bubble goes by itself** once the answer is complete, after a time that follows the
-  answer's length (a base plus about 200 words a minute, the rule of #1185), never while the
-  pointer is on it or it holds a follow-up.
+  answer's length. (Undone by #1378, after build 22's Test Drive: the bubble stays until Esc or its
+  close button, and a hint says once that every ask is kept in Chat.)
 
 ## 9. Integrations
 
