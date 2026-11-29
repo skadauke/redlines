@@ -364,12 +364,26 @@ export async function joinSession(
     return ports.joinOrder && at >= 0 ? at + 1 : ordinalOf(label);
   };
   let number: number | null = ports.joinOrder ? 1 : windowNumberOf(ports.label);
-  /** Asks the app for the windows again, and says when this one's number changed, but `quietly`. */
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Asks the app for the windows again, and says when this one's number changed, but `quietly`.
+   * The other windows' carets are drawn again with their numbers now. An answer that doesn't come
+   * is asked for again in a moment, so that no window keeps a number it no longer has.
+   */
   const renumber = async (quietly = false): Promise<void> => {
-    if (!ports.joinOrder) return;
+    if (!ports.joinOrder || stopped) return;
     const members = await ports.members(path).catch(() => null);
-    if (!members || stopped) return;
+    if (stopped) return;
+    if (!members) {
+      retry ??= setTimeout(() => {
+        retry = null;
+        void renumber();
+      }, 500);
+      return;
+    }
+    const moved = members.join('\n') !== order.join('\n');
     order = members;
+    if (moved) bound?.redrawPeers();
     const at = members.indexOf(ports.label);
     const next = at < 0 ? null : at + 1;
     if (next === number) return;
@@ -388,6 +402,8 @@ export async function joinSession(
   const waitingSaves = new Map<number, (text: string | null) => void>();
   let saveIds = 0;
   let stopped = false;
+  /** The binding, once made: `renumber` draws the carets again through it. */
+  let bound: SyncBinding | null = null;
   await renumber(true);
 
   /** Starts the authority in this window, from `log` when there is one to begin from. */
@@ -564,8 +580,14 @@ export async function joinSession(
       void renumber();
     },
     onLoaded: () => options.onLoaded?.(),
+    // A window is drawn with its number among the windows open now, not the one it joined with.
+    nameOf: (peer) =>
+      ports.joinOrder && order.includes(peer.clientID)
+        ? `${options.person.name} (window ${numberOf(peer.clientID)})`
+        : peer.name,
     retryMs: 500,
   });
+  bound = binding;
 
   // The app says who leads. A window that is now the leader takes the log over, and the others
   // look for the new leader.
@@ -664,6 +686,7 @@ export async function joinSession(
     },
     stop: async () => {
       stopped = true;
+      if (retry) clearTimeout(retry);
       await binding.stop();
       for (const stop of off) stop();
       await ports.leave(path).catch(() => {});
