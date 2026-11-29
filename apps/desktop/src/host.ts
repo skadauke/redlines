@@ -30,6 +30,7 @@ export type SaveChoice = 'save' | 'discard' | 'cancel';
 
 /** The answer to "This file changed on disk since you opened it" when saving. */
 export type OverwriteChoice = 'overwrite' | 'saveAs' | 'cancel';
+export type SaveFailedChoice = 'saveAs' | 'ok';
 
 /**
  * The images to add to a document (#308): files the app was given, which a drop on the window or
@@ -189,6 +190,12 @@ export interface Host {
   askToDiscardDraft(): Promise<boolean>;
   /** Asks what to do when saving would replace changes made to the file elsewhere. */
   askToOverwrite(name: string): Promise<OverwriteChoice>;
+  /**
+   * Says, in a sheet of the window, that the named document couldn't be saved, and `why`, in
+   * plain words (#1443): a gray card alone is easily missed, and the edits are then at risk.
+   * Resolves to 'saveAs' when the person chooses Save As…, 'ok' otherwise.
+   */
+  tellSaveFailed(name: string, why: string): Promise<SaveFailedChoice>;
   /**
    * Asks whether to save a document that has no file yet before an image is added to it, which is
    * saved in the project’s folder for images. Resolves to true for Save…, false for Cancel.
@@ -587,6 +594,16 @@ function createTauriHost(): Host {
       );
       return answer === 'Save As…' ? 'saveAs' : answer === 'Overwrite' ? 'overwrite' : 'cancel';
     },
+    async tellSaveFailed(name, why) {
+      // Save As… is the default, as for `askToOverwrite`: the choice that puts the edits in a file.
+      // OK is Esc's, and leaves them in the window.
+      const answer = await message(why, {
+        title: `“${name}” couldn’t be saved.`,
+        kind: 'error',
+        buttons: { ok: 'Save As…', cancel: 'OK' },
+      });
+      return answer === 'Save As…' ? 'saveAs' : 'ok';
+    },
     async askToSaveForImage() {
       const answer = await message(
         'An image is saved in the project’s folder for images, so the document has to be saved first.',
@@ -694,6 +711,8 @@ declare global {
     __redlinesImages?: DevImages;
     /** The development page's folder in memory: puts a file beside the document (a journey's). */
     __redlinesFiles?: { write(path: string, text: string): void };
+    /** The windows the development page was asked to open, with their lines (a cited file's). */
+    __redlinesWindows?: { path: string | null; line: number | null }[];
   }
 }
 
@@ -721,6 +740,8 @@ function createBrowserHost(): Host {
   if (dev) window.__redlinesImages = dev;
   if (import.meta.env.DEV)
     window.__redlinesFiles = { write: (path, text) => void files.set(path, text) };
+  const windows: { path: string | null; line: number | null }[] = [];
+  if (import.meta.env.DEV) window.__redlinesWindows = windows;
   const read = (path: string) => {
     const text = files.get(path);
     return text === undefined
@@ -896,12 +917,19 @@ function createBrowserHost(): Host {
           ? 'overwrite'
           : 'cancel',
       ),
+    tellSaveFailed: (name, why) =>
+      Promise.resolve(
+        window.confirm(`“${name}” couldn’t be saved. ${why}\n\nSave it as a new file?`)
+          ? 'saveAs'
+          : 'ok',
+      ),
     // Another tab, with its own folder in memory: it starts from sample.md, whatever was asked (a
     // file or a line), so no tab is ever opened for either (`windowStart`). It can't be given text,
     // which it would lose without a word: the request is refused, as the app refuses what it can't
     // open. An empty text is none, as it is for the app.
-    openWindow: (path, _line, text, session) => {
+    openWindow: (path, line, text, session) => {
       if (text) return Promise.reject(new Error('A browser tab can’t be opened for text.'));
+      windows.push({ path: path ?? null, line: line ?? null });
       // Another tab on the same document: it joins the session of this one (src/session-tabs.ts).
       window.open(
         session && path ? `${location.pathname}?join=${encodeURIComponent(path)}` : location.href,
