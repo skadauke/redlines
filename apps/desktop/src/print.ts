@@ -57,6 +57,8 @@ export async function fillPrintPage(html: string, doc: Document = document): Pro
   container.innerHTML = html;
   fitTableColumns(container);
   splitLongCode(container);
+  keepShortItems(container);
+  dropTrailingBlanks(container);
   keepHeadingsWithNext(container);
   // A release only empties the page it filled: an older print's hold may let go later, under a
   // newer page that is being written to a PDF.
@@ -116,6 +118,44 @@ const codeLines = (pre: Element) => (pre.textContent ?? '').replace(/\n$/, '').s
 export function splitLongCode(root: ParentNode): void {
   for (const pre of Array.from(root.querySelectorAll('pre'))) {
     if (codeLines(pre) > SHORT_CODE_LINES) pre.classList.add('rl-long');
+  }
+}
+
+/** A list item of more characters than this breaks across pages; a shorter one is kept whole. */
+export const SHORT_ITEM_CHARS = 400;
+
+/**
+ * Marks the list items that are kept whole on a page (`rl-whole`, print.css): a short one with no
+ * list in it. Every other item breaks as a paragraph does: an item that holds a nested list, kept
+ * whole, would move to the next page with all of it and leave a gap of up to a page before it.
+ */
+export function keepShortItems(root: ParentNode): void {
+  for (const item of Array.from(root.querySelectorAll('li'))) {
+    const short = (item.textContent ?? '').trim().length <= SHORT_ITEM_CHARS;
+    if (short && !item.querySelector('ul, ol')) item.classList.add('rl-whole');
+  }
+}
+
+/** What a block draws though it has no text. */
+const DRAWN = 'img, svg, hr, table, pre, video, canvas, iframe, input, math';
+
+const blank = (element: Element) =>
+  !/[^\s\u200b]/.test(element.textContent ?? '') &&
+  !element.matches(DRAWN) &&
+  !element.querySelector(DRAWN);
+
+/**
+ * Takes away the blocks at the end of the document that print nothing: an empty paragraph, or one of
+ * a `&nbsp;` alone, as a document converted from Word often ends with. Such a line just past the
+ * foot of the last page would print a blank page of its own.
+ */
+export function dropTrailingBlanks(root: ParentNode): void {
+  const document = root.querySelector('[data-redlines]') ?? root;
+  let last = document.lastElementChild;
+  while (last && blank(last)) {
+    const before = last.previousElementSibling;
+    last.remove();
+    last = before;
   }
 }
 
