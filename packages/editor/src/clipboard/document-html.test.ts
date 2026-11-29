@@ -407,3 +407,84 @@ describe('the space of a copy for Word, the export’s (#1361)', () => {
     expect(html).not.toContain('font-size');
   });
 });
+
+describe('a page’s formulas and inline HTML, as the Clean view draws them (#1536)', () => {
+  /** An engine that writes what it was asked, as MathML. */
+  const math = {
+    renderToString: (tex: string, options?: { displayMode?: boolean }) =>
+      `<math${options?.displayMode ? ' display="block"' : ''}><mi>${tex}</mi></math>`,
+  };
+  const page = (source: string) => documentHtml(source, 'clean', { math });
+
+  it('draws an inline formula and a display as the editor does, in its boxes', () => {
+    const html = page(
+      'The formula $a^2 + b^2 = c^2$ sits in the line, and this one stands alone:\n\n$$ E = mc^2 $$\n',
+    );
+    expect(html).toContain(
+      '<span class="rl-math" role="math" aria-label="a^2 + b^2 = c^2"><span class="rl-math-formula"><math><mi>a^2 + b^2 = c^2</mi></math></span></span>',
+    );
+    expect(html).toContain(
+      '<p><span class="rl-math rl-math-display rl-math-block" role="math" aria-label="E = mc^2"><span class="rl-math-formula"><math display="block"><mi>E = mc^2</mi></math>',
+    );
+    expect(html).not.toContain('$');
+  });
+
+  it('draws a display across lines and one in a line, and numbers a labelled one', () => {
+    const html = page('$$\nx = 1\n$$\n\nSee $$ y $$ here.\n\n$$ m = 2 $$ {#eq-mass}\n');
+    expect(html).toContain('rl-math-block" role="math" aria-label="x = 1"');
+    expect(html).toContain('See <span class="rl-math rl-math-display" role="math" aria-label="y">');
+    expect(html).toContain('<span class="rl-math-number">(1)</span>');
+    expect(html).not.toContain('eq-mass');
+  });
+
+  it('never reads TeX as Markdown, and leaves what is no formula as text', () => {
+    const html = page(
+      'Both $a_1 * b_1$ and $x_*$ here, `$code$`, and \\$z$.\n\nIt costs $5 and $6.',
+    );
+    expect(html).not.toContain('<em>');
+    expect(html).toContain('aria-label="a_1 * b_1"');
+    expect(html).toContain('<code style="font-family:var(--rl-font-mono)">$code$</code>');
+    expect(html).toContain('costs $5 and $6');
+    expect(html.match(/rl-math-formula/g)).toHaveLength(2);
+    // Without an engine, a formula is its source as written, and still no Markdown.
+    expect(documentHtml('Both $a_1 * b_1$ here.')).toContain('Both $a_1 * b_1$ here.');
+  });
+
+  it('writes a formula in an image’s alt text as its source', () => {
+    const html = page('![The plot of $x^2$](https://example.com/p.png)');
+    expect(html).toContain('alt="The plot of $x^2$"');
+  });
+
+  it('draws a line break, a key and the words of an unknown tag (Build 23, Copy out)', () => {
+    const html = page(
+      'A line that breaks here<br>and goes on, a <x>made-up tag</x> around two words, and the key <kbd>Esc</kbd>.',
+    );
+    expect(html).toContain(
+      '<p>A line that breaks here<br>and goes on, a made-up tag around two words, and the key <kbd>Esc</kbd>.</p>',
+    );
+  });
+
+  it('keeps the attributes the editor keeps, and no other', () => {
+    const html = page(
+      '<abbr title="Hyper Text" onclick="x()">HTML</abbr>, <mark class="a">**hot**</mark>, <a href="javascript:alert(1)">no</a>, <a href="https://example.com/">yes</a>, a<wbr>b, <u>under</u> and <video src="v.mp4"></video>.',
+    );
+    expect(html).toContain('<abbr title="Hyper Text">HTML</abbr>');
+    expect(html).toContain('<mark><strong>hot</strong></mark>');
+    expect(html).toContain('<a>no</a>');
+    expect(html).toContain('<a href="https://example.com/">yes</a>');
+    expect(html).toContain('a<wbr>b');
+    expect(html).toContain(' under and <span class="rl-html-chip">video</span>.');
+    expect(html).not.toMatch(/onclick|class="a"|javascript/);
+  });
+
+  it('leaves a copy’s inline HTML and formulas as text, as before', () => {
+    const copy = documentHtml(
+      'A <kbd>Esc</kbd> and a<br>b, $a_1 * b_1$, and <x>words</x>.\n\n| a<br>b |\n| - |\n| c |\n',
+      'clean',
+      { clip: true, office: true },
+    );
+    expect(copy).toContain('A &lt;kbd&gt;Esc&lt;/kbd&gt; and a&lt;br&gt;b,');
+    expect(copy).toContain('$a_1 * b_1$, and &lt;x&gt;words&lt;/x&gt;.');
+    expect(copy).toMatch(/a<br>b<\/th>/);
+  });
+});

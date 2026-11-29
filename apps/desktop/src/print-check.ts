@@ -81,7 +81,8 @@ async function check(editor: Editor): Promise<void> {
     pdf;
   const breaks = await checkBreaks(editor);
   const lists = await checkLists(editor);
-  const passed = ok && breaks && lists;
+  const drawn = await checkDrawn(editor);
+  const passed = ok && breaks && lists && drawn;
   console.warn(`PRINT-CHECK done ${passed ? 1 : 0} passed, ${passed ? 0 : 1} failed`);
 }
 
@@ -167,6 +168,50 @@ async function checkLists(editor: Editor): Promise<boolean> {
     result.last === 'After fixing the off' &&
     result.lastMargin === '0px' &&
     result.ligatures === 'none'
+  );
+}
+
+/**
+ * Formulas and inline HTML (#1536), as the Clean view draws them: an inline formula and a display
+ * as MathML, the display on a line of its own, a line break, a key in its box, and an unknown tag's
+ * words without the tag; none of their source is on the page.
+ */
+async function checkDrawn(editor: Editor): Promise<boolean> {
+  const doc = [
+    'The formula $a^2 + b^2 = c^2$ sits in the line, and this one stands alone:',
+    '',
+    '$$ E = mc^2 $$',
+    '',
+    'A line that breaks here<br>and goes on, a <x>made-up tag</x> around two words, and the key <kbd>Esc</kbd>.',
+    '',
+  ].join('\n');
+  editor.reloadDoc(doc);
+  // The math engine loads when a document first has a formula.
+  await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+  const release = await fillPrintPage(editorDocumentHtml(editor.view));
+  const page = printContainer();
+  const text = page.textContent ?? '';
+  const result = {
+    formulas: page.querySelectorAll('.rl-math math').length,
+    displays: page.querySelectorAll('.rl-math-block math[display="block"]').length,
+    breaks: page.querySelectorAll('p br').length,
+    keys: Array.from(page.querySelectorAll('kbd')).map((key) => key.textContent),
+    source: /\$|<|>/.test(text),
+    words: text.includes('a made-up tag around'),
+    keyRule: printRule('#rl-print kbd')?.style.borderBottomWidth ?? null,
+    blockRule: printRule('#rl-print .rl-math-block')?.style.justifyContent ?? null,
+  };
+  console.warn(`PRINT-CHECK drawn ${JSON.stringify(result)}`);
+  release();
+  return (
+    result.formulas === 2 &&
+    result.displays === 1 &&
+    result.breaks === 1 &&
+    result.keys.join() === 'Esc' &&
+    !result.source &&
+    result.words &&
+    result.keyRule === '2px' &&
+    result.blockRule === 'center'
   );
 }
 

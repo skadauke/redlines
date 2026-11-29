@@ -331,4 +331,57 @@
   #rl-print sup {
     line-height: 0;
   }
+
+  /* Inline HTML as the editor draws it (#1536): a key in its box, a highlight in GitHub's yellow. */
+  #rl-print kbd {
+    font-family: var(--rl-font-mono, 'Cousine', monospace);
+    font-size: 13px;
+    border: 1px solid #c7c7cc;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: #f1f1f3;
+    padding: 0.05em 0.35em;
+  }
+
+  #rl-print samp,
+  #rl-print tt {
+    font-family: var(--rl-font-mono, 'Cousine', monospace);
+    font-size: 13px;
+  }
+
+  #rl-print mark {
+    background: #fff8c5;
+    color: inherit;
+    padding: 0 0.1em;
+  }
+
+  /*
+   * Formulas as the editor draws them (math.ts): MathML, in the system's math font. A display that
+   * stands alone is centered on its own line, with its equation's number at the right, and is never
+   * split; one in a line of text stays in it. A math face reads small beside the text's, so it is a
+   * little larger, as the editor draws it (1.08 times the text's 11 pt).
+   */
+  #rl-print .rl-math math {
+    font-size: 16px;
+  }
+
+  #rl-print .rl-math-display:not(.rl-math-block) {
+    display: inline-block;
+  }
+
+  #rl-print .rl-math-block {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    padding: 0.4em 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #rl-print .rl-math-number {
+    position: absolute;
+    right: 0;
+    color: #3a3a3c;
+  }
 }

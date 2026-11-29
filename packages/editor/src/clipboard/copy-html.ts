@@ -2,7 +2,9 @@
 // and Word to paste. The Markdown is the selection's newest text; the HTML says the same, with no
 // Redlines markup, no comments and no class a target can't use. Everything is escaped, and raw HTML
 // in the source is text, never live. The tags `<sub>` and `<sup>` are formats, not raw HTML: a pair
-// is copied as the element.
+// is copied as the element. A whole page (`documentHtml`: a print, a PDF) draws the other inline
+// tags as the editor's Clean view does: a pair GitHub keeps as its element, `<br>` as a break, and
+// an unknown tag's words without it.
 //
 // The fonts are inline, in the order a target that reads only the first name it has works with:
 // the font a person opens a document in Word or Google Docs with, then its metric-compatible twin
@@ -12,6 +14,7 @@ import { GFM, parser } from '@lezer/markdown';
 import { headingBefore, headingSize, WORD_LOOK } from '@redlines/word/look';
 import { readTag } from '../image-size.ts';
 import { emojiCodes, type EmojiLookup } from '../preview/emoji.ts';
+import { htmlInline, keptAttributes, readTag as readHtmlTag } from '../preview/html-inline.ts';
 import { scriptTags } from '../preview/script.ts';
 
 /** The font stacks of a copy. */
@@ -45,8 +48,10 @@ export const DEFAULT_FONTS: FontStacks = {
   mono: STACKS.cousine!,
 };
 
-// The tags of subscript and superscript are read as pairs, so that they are copied as live tags.
-const markdown = parser.configure([GFM, scriptTags, emojiCodes]);
+// The tags of subscript and superscript are read as pairs, so that they are copied as live tags; the
+// other inline tags as the editor reads them (html-inline.ts), which a page draws as the editor does
+// and a copy leaves as text.
+const markdown = parser.configure([GFM, scriptTags, htmlInline, emojiCodes]);
 
 /** A reference label as definitions and uses agree on it. */
 const key = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -363,6 +368,25 @@ function render(
     return safe(href) ? `<a href="${escape(href)}">${label}</a>` : label;
   }
 
+  /**
+   * A pair of inline tags GitHub keeps (`<kbd>`, `<mark>`, `<abbr>`…) as the element, with the
+   * attributes the editor gives it (`dir`, `lang`, `title`) and a link's address when it is safe.
+   */
+  function htmlElement(node: SyntaxNode): string {
+    const marks = node.getChildren('HtmlTagMark');
+    const open = marks[0];
+    const tag = open && marks.length > 1 ? readHtmlTag(slice(open.from, open.to)) : null;
+    if (!tag) return inlines(node);
+    const kept = keptAttributes(tag.name, tag.attributes);
+    let attributes = '';
+    for (const name of ['dir', 'lang', 'title']) {
+      if (kept[name] !== undefined) attributes += ` ${name}="${escape(kept[name])}"`;
+    }
+    const href = tag.name === 'a' ? kept['href'] : undefined;
+    if (href !== undefined && safe(href)) attributes += ` href="${escape(href)}"`;
+    return `<${tag.name}${attributes}>${inner(node, new Set(['HtmlTagMark']))}</${tag.name}>`;
+  }
+
   function inline(node: SyntaxNode): string {
     switch (node.name) {
       case 'Emphasis':
@@ -419,9 +443,26 @@ function render(
       case 'HTMLTag': {
         const picture = tagPicture(slice(node.from, node.to));
         if (picture !== null) return picture;
-        // A line break in a table cell is written `<br>`; elsewhere HTML stays text.
-        return inCell && /^<br\s*\/?>$/i.test(slice(node.from, node.to))
+        return text(node.from, node.to);
+      }
+      // Inline HTML (html-inline.ts): a page draws it as the editor does (html-draw.ts), and a copy
+      // leaves it as text, but for a table cell's line break.
+      case 'HtmlElement':
+        return page ? htmlElement(node) : inlines(node);
+      case 'HtmlBreak':
+        return page || (inCell && /^<br\s*\/?>$/i.test(slice(node.from, node.to)))
           ? '<br>'
+          : text(node.from, node.to);
+      case 'HtmlWbr':
+        return page ? '<wbr>' : text(node.from, node.to);
+      case 'HtmlDropped':
+        // An unknown tag, or `<u>`: its words stay, without it.
+        return page ? '' : text(node.from, node.to);
+      case 'HtmlChip': {
+        // An element with no text of its own, as the editor's chip (a print doesn't show it).
+        const name = readHtmlTag(slice(node.from, node.to))?.name;
+        return page && name
+          ? `<span class="rl-html-chip">${escape(name)}</span>`
           : text(node.from, node.to);
       }
       case 'Comment':
