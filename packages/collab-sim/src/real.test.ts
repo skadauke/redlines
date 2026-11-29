@@ -12,6 +12,8 @@ import { writeFileSync } from 'node:fs';
 import { applyChanges, parse } from '@redlines/format';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { derive, formatWriters, useWriters } from './intents.ts';
+import type { Intent } from './intents.ts';
+import { Oracle } from './oracle.ts';
 import { replayTable, mainTable, MATRIX } from './matrix.ts';
 import type { Results } from './matrix.ts';
 import { REAL_CASES } from './real-cases.ts';
@@ -194,4 +196,46 @@ test.each(REAL_CASES)('the editor writes what the library writes: $label', ({ te
   expect(withoutIds(applyChanges(text, actual.changes))).toBe(
     withoutIds(applyChanges(text, expected.changes)),
   );
+});
+
+test('an attach of a detached thread: the same from both writers, and the oracle holds (#1376)', () => {
+  const ledger = [
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  bo: {name: Bo}',
+    'comments:',
+    '  c2dk:',
+    '    by: bo',
+    '    at: 2026-11-01T09:00Z',
+    '    text: |-',
+    '      nb000',
+    '-->',
+  ].join('\n');
+  const text = `${baseDocument(2, 6)}\n${ledger}\n`;
+  const intent: Intent = {
+    id: 'i0',
+    author: { handle: 'ada', name: 'Ada' },
+    time: '2026-11-01T10:00Z',
+    seed: 1000,
+    at: 0,
+    body: { kind: 'attach', note: 'nb000', tokens: ['u003', 'u004'] },
+  };
+  useWriters(formatWriters);
+  const expected = derive(text, intent);
+  useWriters(real);
+  const actual = derive(text, intent);
+  useWriters(formatWriters);
+  expect(expected.ok && actual.ok).toBe(true);
+  if (!expected.ok || !actual.ok) return;
+  const after = applyChanges(text, expected.changes);
+  expect(applyChanges(text, actual.changes)).toBe(after);
+  expect(after).toContain('<!--cmt c2dk-->u003 u004<!--/c2dk-->');
+  const oracle = new Oracle({ render: true });
+  expect(oracle.step(1, text, after, expected.summary)).toEqual([]);
+  expect(oracle.state(1, after)).toEqual([]);
+  // Attached once, it is not detached: a second attach is skipped.
+  useWriters(formatWriters);
+  const again = derive(after, { ...intent, id: 'i1' });
+  expect(again.ok).toBe(false);
 });

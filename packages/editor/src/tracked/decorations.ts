@@ -124,6 +124,11 @@ interface Part {
    * break's, with its marker on a hidden line (#198), its card is found by it.
    */
   id?: string;
+  /**
+   * The tint of a comment or highlight around deleted text (#1376): the class of its layer, drawn
+   * as a span around the part's own, since a mark's tint doesn't reach into a replaced range.
+   */
+  tint?: string;
 }
 
 /** The parts that draw something. */
@@ -735,7 +740,31 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
   const open = openBlock(state)?.empty ?? null;
   const drawn = (line: Line) => open !== null && line.from <= open.to && line.to >= open.from;
   hideMarkerLines(state.doc, model, parsed.ledgerRange?.from ?? state.doc.length, drawn, kept);
+  tintStruckText(model);
   return zone ? within(model, zone) : sorted(model);
+}
+
+/**
+ * Gives deleted text inside a comment's or a highlight's range that range's tint (#1376): while
+ * the deletion is pending, the comment is still on those words. The text is drawn by a widget in
+ * place of the deletion's marker, which the comment's mark decoration doesn't reach.
+ */
+function tintStruckText(model: Model): void {
+  const tints = model.layers.filter((layer) => layer.className.startsWith('rl-cmt '));
+  if (!tints.length) return;
+  for (const hidden of model.hidden) {
+    if (!hidden.parts.some((part) => part.change && part.text)) continue;
+    // The innermost: the shortest range that holds the marker.
+    let tint: Layer | undefined;
+    for (const layer of tints) {
+      if (layer.from > hidden.from || layer.to < hidden.to || layer.from === layer.to) continue;
+      if (!tint || layer.to - layer.from < tint.to - tint.from) tint = layer;
+    }
+    if (!tint) continue;
+    hidden.parts = hidden.parts.map((part) =>
+      part.change && part.text ? { ...part, tint: tint.className } : part,
+    );
+  }
 }
 
 /** The model in the order its pieces start, as a window's pieces are put among the others'. */
@@ -1079,7 +1108,8 @@ class MarkupWidget extends WidgetType {
           part.className === this.parts[i]?.className &&
           part.whole === this.parts[i]?.whole &&
           part.mark === this.parts[i]?.mark &&
-          part.id === this.parts[i]?.id,
+          part.id === this.parts[i]?.id &&
+          part.tint === this.parts[i]?.tint,
       )
     );
   }
@@ -1097,7 +1127,13 @@ class MarkupWidget extends WidgetType {
       if (part.whole) span.append(document.createElement('br'));
       // The pilcrows of line breaks stand in a box, side by side when there are several ("¶¶").
       const last = spans.at(-1);
-      if (!part.split) spans.push(span);
+      if (part.tint) {
+        // In a comment's range: its tint around the struck text, in the comment author's color.
+        const tinted = document.createElement('span');
+        tinted.className = part.tint;
+        tinted.append(span);
+        spans.push(tinted);
+      } else if (!part.split) spans.push(span);
       else if (last?.className === 'rl-splits') last.append(span);
       else {
         const box = document.createElement('span');
