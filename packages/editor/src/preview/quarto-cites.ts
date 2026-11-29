@@ -43,6 +43,7 @@ import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { type Div, divsOf } from './divs.ts';
 import { blanked, pressLink } from './quarto-refs.ts';
+import { outerDoc, outerFacet, rootState } from './reading.ts';
 import { includeFacet } from './quarto-include.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
 
@@ -413,7 +414,8 @@ function citeDecorations(state: EditorState): DecorationSet {
   const citations = read(state.doc);
   if (citations.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
-  const loaded = state.field(loadedField, false) ?? null;
+  // A reading view prints with the document's bibliography, read once there.
+  const loaded = rootState(state).field(loadedField, false) ?? null;
   const context = loaded?.context(citations.flatMap((citation) => citation.keys));
   /** What the bibliography prints of a citation; undefined without one. */
   const printed = (citation: Citation): Piece[] | undefined => {
@@ -457,9 +459,12 @@ const field = StateField.define<DecorationSet>({
   ],
 });
 
-/** The front matter a state's bibliography is read by: '' outside a pandoc file or without one. */
+/**
+ * The front matter a state's bibliography is read by: '' outside a pandoc file or without one. In a
+ * reading view (reading.ts), the document's, which it is part of.
+ */
 const frontOf = (state: EditorState) =>
-  state.facet(dialectFacet) === 'pandoc' ? frontMatter(state.doc) : '';
+  state.facet(dialectFacet) === 'pandoc' ? frontMatter(outerDoc(state)) : '';
 
 /**
  * Reads the bibliography and the style that the front matter names, through the host that reads a
@@ -517,6 +522,8 @@ const bibliographyLoader = ViewPlugin.fromClass(
     }
 
     async load() {
+      // A reading view reads none of its own: it prints with the document's (`citeDecorations`).
+      if (this.view.state.facet(outerFacet)) return;
       const view = this.view;
       const front = frontOf(view.state);
       this.front = front;
@@ -579,6 +586,11 @@ const bibliographyLoader = ViewPlugin.fromClass(
     }
   },
 );
+
+/** What the document's bibliography was read from, which a drawing of its parts follows: '' for none. */
+export function bibliographyStamp(state: EditorState): string {
+  return rootState(state).field(loadedField, false)?.stamp ?? '';
+}
 
 /** An empty `::: {#refs}` div: its fences, with nothing but blank lines between them. */
 function emptyRefsDiv(doc: Text): Div | null {

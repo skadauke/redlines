@@ -24,6 +24,7 @@ import { imageResolver } from './image.ts';
 import { mathFacet, mathOf } from './math.ts';
 import { printedCitations } from './quarto-cites.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
+import { outerDoc } from './reading.ts';
 
 /** The kinds of target whose chips are drawn, with the word before the number. */
 const KINDS: Readonly<Record<string, string>> = {
@@ -433,7 +434,9 @@ class RefWidget extends WidgetType {
 export function refDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
-  const { targets, references } = read(state.doc);
+  // (In a reading view, the targets are the whole document's, numbered as it numbers them.)
+  const { references } = read(state.doc);
+  const { targets } = read(outerDoc(state));
   if (targets.size === 0 || references.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
   const ranges: Range<Decoration>[] = [];

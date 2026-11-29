@@ -8,9 +8,10 @@ import {
   rejectMarks,
   reply,
   resolve,
+  setLedger,
   suggestReplace,
 } from '@redlines/format';
-import type { EditContext, TextChange } from '@redlines/format';
+import type { EditContext, Ledger, TextChange } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
 import { Authority } from './authority.ts';
 import type { AuthorityOptions } from './authority.ts';
@@ -219,6 +220,132 @@ describe('a commenter, in someone else’s name', () => {
     expect(code(pushText(authority, 'cy', asBo))).toBe('forbidden');
     const asCy = applyChanges(text, resolve(text, threadId, ctx('cy', 'Cy')));
     expect(code(pushText(authority, 'cy', asCy))).toBe('ok');
+  });
+});
+
+describe('a comment’s words are its author’s to edit or delete (#1464)', () => {
+  /**
+   * A session whose text holds Cy's thread with Bo's reply, and Ada's thread with Cy's and Bo's
+   * replies.
+   */
+  function scene() {
+    let text = PLAIN;
+    const theta = text.indexOf('theta');
+    const cyThread = addComment(text, { from: theta, to: theta + 5 }, 'Cy asks.', ctx('cy', 'Cy'));
+    text = applyChanges(text, cyThread.changes);
+    text = applyChanges(text, reply(text, cyThread.id, 'Bo answers.', ctx('bo', 'Bo')));
+    const epsilon = text.indexOf('epsilon');
+    const adaThread = addComment(
+      text,
+      { from: epsilon, to: epsilon + 7 },
+      'Ada asks.',
+      ctx('ada', 'Ada'),
+    );
+    text = applyChanges(text, adaThread.changes);
+    text = applyChanges(text, reply(text, adaThread.id, 'Cy answers.', ctx('cy', 'Cy')));
+    text = applyChanges(text, reply(text, adaThread.id, 'Bo too.', ctx('bo', 'Bo')));
+    const authority = new Authority({ base: text, authenticate });
+    for (const key of Object.keys(people)) hello(authority, key);
+    return { authority, text, cy: cyThread.id, ada: adaThread.id };
+  }
+
+  /** `text` with its ledger changed by `change`. */
+  function withLedger(text: string, change: (ledger: Ledger) => void): string {
+    const ledger = structuredClone(parse(text).ledger);
+    change(ledger);
+    return applyChanges(text, setLedger(text, ledger));
+  }
+
+  const thread = (ledger: Ledger, id: string) => ledger.comments.find((t) => t.id === id)!;
+  const replyBy = (ledger: Ledger, id: string, by: string) =>
+    thread(ledger, id).replies.find((r) => r.by === by)!;
+  /** The text with a thread's own words, or a reply's, edited. */
+  const edit = (text: string, id: string, by?: string) =>
+    withLedger(text, (ledger) => {
+      const target = by ? replyBy(ledger, id, by) : thread(ledger, id);
+      target.text = `${target.text} (changed)`;
+      if (!by) thread(ledger, id).edited = TIME;
+    });
+  /** The text without a reply. */
+  const remove = (text: string, id: string, by: string) =>
+    withLedger(text, (ledger) => {
+      const t = thread(ledger, id);
+      t.replies = t.replies.filter((r) => r.by !== by);
+    });
+
+  for (const pusher of ['cy', 'bo'] as const) {
+    const role = people[pusher]!.role;
+    describe(`for ${role === 'commenter' ? 'a commenter' : 'an editor'}`, () => {
+      // Cy's own reply is on Ada's thread; Bo's own is on both threads.
+      const ownReplyThread = (s: ReturnType<typeof scene>) => s.ada;
+      const othersReplyBy = pusher === 'cy' ? 'bo' : 'cy';
+
+      it('lets them edit and delete their own reply', () => {
+        const s = scene();
+        expect(code(pushText(s.authority, pusher, edit(s.text, ownReplyThread(s), pusher)))).toBe(
+          'ok',
+        );
+        expect(
+          code(pushText(s.authority, pusher, remove(s.authority.text, ownReplyThread(s), pusher))),
+        ).toBe('ok');
+      });
+
+      it('refuses an edit or a delete of another person’s reply', () => {
+        const s = scene();
+        expect(code(pushText(s.authority, pusher, edit(s.text, s.ada, othersReplyBy)))).toBe(
+          'forbidden',
+        );
+        expect(code(pushText(s.authority, pusher, remove(s.text, s.ada, othersReplyBy)))).toBe(
+          'forbidden',
+        );
+        expect(s.authority.version).toBe(0);
+      });
+
+      it('refuses an edit or a delete of another person’s thread', () => {
+        const s = scene();
+        expect(code(pushText(s.authority, pusher, edit(s.text, s.ada)))).toBe('forbidden');
+        const gone = applyChanges(s.text, deleteThread(s.text, s.ada));
+        expect(code(pushText(s.authority, pusher, gone))).toBe('forbidden');
+      });
+    });
+  }
+
+  it('lets a commenter edit their own thread with others’ replies in it, and delete it', () => {
+    const s = scene();
+    expect(code(pushText(s.authority, 'cy', edit(s.text, s.cy)))).toBe('ok');
+    const gone = applyChanges(s.authority.text, deleteThread(s.authority.text, s.cy));
+    expect(code(pushText(s.authority, 'cy', gone))).toBe('ok');
+  });
+
+  it('refuses a commenter who deletes another person’s reply in their own thread', () => {
+    const s = scene();
+    expect(code(pushText(s.authority, 'cy', remove(s.text, s.cy, 'bo')))).toBe('forbidden');
+    expect(code(pushText(s.authority, 'cy', edit(s.text, s.cy, 'bo')))).toBe('forbidden');
+  });
+
+  it('doesn’t let a decision on a comment’s own mark delete another person’s thread', () => {
+    const s = scene();
+    let rejected: string;
+    try {
+      rejected = applyChanges(s.text, rejectMarks(s.text, [s.ada]));
+    } catch {
+      // The format decides no comment: what a disguised decision could push is the thread deleted.
+      rejected = applyChanges(s.text, deleteThread(s.text, s.ada));
+    }
+    for (const kind of ['reject', 'accept'] as const) {
+      const answer = pushText(s.authority, 'bo', rejected, {
+        decision: { kind, ids: [s.ada], seen: seenDigests(s.text, [s.ada]) },
+      });
+      expect(code(answer)).not.toBe('ok');
+    }
+    expect(parse(s.authority.text).ledger.comments.some((t) => t.id === s.ada)).toBe(true);
+  });
+
+  it('lets an editor edit the text and their own words, and the owner too, but not others’', () => {
+    const s = scene();
+    expect(code(pushText(s.authority, 'bo', `Intro. ${s.text}`))).toBe('ok');
+    expect(code(pushText(s.authority, 'ada', edit(s.authority.text, s.ada)))).toBe('ok');
+    expect(code(pushText(s.authority, 'ada', edit(s.authority.text, s.cy)))).toBe('forbidden');
   });
 });
 

@@ -279,6 +279,9 @@ importers:
       '@codemirror/state':
         specifier: ^6.7.6
         version: 6.7.6
+      '@redlines/collab':
+        specifier: workspace:*
+        version: link:../collab
       '@redlines/editor':
         specifier: workspace:*
         version: link:../editor

@@ -550,6 +550,22 @@ Redlines covers everything in the Markdown Guide's
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
   between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title; Quick Look
   draws a `.callout-*` div as a quiet labelled box and any other div as its text.
+- **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
+  the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
+  none is given, each drawn as the rest of the document is (paragraphs, lists, pictures, math,
+  references, tracked changes and their bars, comments and their cards), in a read-only reading
+  view of its own (#1357). Where the window is too narrow for every column to keep 200 px, they
+  stack, all of them at once (Quarto's HTML keeps them side by side). A press in a column is the
+  document's, as on text: a click puts the caret where it is, a double-click selects the word, a
+  triple-click the line, a drag what it passes, Shift extends, and a right-click's menu acts there.
+  Nothing moves while the button is down: the div opens to its source when it comes up (a click
+  waits a moment for a second), its fences as small gray chips and the columns one under the other,
+  for editing, and it is drawn again when the caret leaves. Up and Down step into it from the line
+  above or below; Select All leaves it drawn. A click on a column's change bar switches the look, as
+  a bar elsewhere does. Any
+  other div is a chip for its opening fence and its text. A columns div whose fence a change or a
+  comment reaches (a whole div inserted or deleted, a mark from one column into the next) stays
+  open, so that the change shows where it is. Drawing never changes the file.
 - **Image size:** while the pointer is over an image or it is selected, a handle on its left edge and
   one on its right edge, standing just outside it (inside it, where the image is as wide as the
   column), resize it, with its aspect kept; an aligned image has no handle on the edge it is
@@ -1005,6 +1021,15 @@ mode has no counterpart in the desktop app.
   they wrote; times and actions (Reply, Resolve, Accept, Reject) appear on hover or when the note
   is selected. Selecting a note or its anchor draws the note's border in its author's color and
   darkens the anchor's tint, as in Word, without connector lines.
+  - **A card is compact until it is selected** (#1377), so that cards stay near their text when
+    there are many: the author, the comment's first two lines (cut with an ellipsis), and in place
+    of its replies one line with the newest reply's author and first line and how many there are
+    ("Claude: CRLF handled in importer.ts:42… · 2 replies"), so that a conversation, an agent's
+    answer among it, reads at rest. The pointer opens a compact card in full over its neighbors,
+    lifted with a shadow, and nothing moves; selecting it opens it in the rail, and the others make
+    room. A card being written in, a new comment's, one with a footer (a run's live line), one
+    shown from its dot and an Ask bubble are always whole. Where the rail is dots, a card whose
+    run is under way shows over the page until the run ends, then goes back to its dot.
   - The rail holds comment threads, plus changes that have their author's note. Other changes
     stay inline behind their cards. An agent's edit that is several marks (an edit compared word
     by word, `str_replace`) is one suggestion and has one note, level with its first mark: the

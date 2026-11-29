@@ -29,7 +29,8 @@ test.describe('quarto divs @blocks', () => {
   for (const view of ['redlines', 'simple', 'clean'] as const) {
     test(`a div that is not a callout is a chip, in ${view}`, async ({ start }) => {
       const j = await start({ doc: DOC, file: 'divs.qmd', tracking: false, view });
-      await j.caretAtEnd();
+      // In the columns, which are drawn side by side while the caret is outside them (#1357).
+      await j.caretAfter('Left.');
       const chips = await j.page.evaluate(() =>
         [...document.querySelectorAll('.rl-div-chip')].map((chip) => chip.textContent),
       );

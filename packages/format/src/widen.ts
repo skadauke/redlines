@@ -890,8 +890,30 @@ function failure(
   ].find(grew);
   if (bad) return `warning ${bad}`;
   if (paragraphBreaks(newestView(after).text) !== paragraphBreaks(intended)) return 'newest';
-  if (shapeOf(unitsOf(after, read)) !== shapeOf(unitsOf(intended, parse(intended)))) {
-    return 'shape';
+  const afterUnits = unitsOf(after, read);
+  const meantUnits = unitsOf(intended, parse(intended));
+  if (shapeOf(afterUnits) !== shapeOf(meantUnits)) {
+    // A file whose structure already differs from its newest view's somewhere (another person's
+    // pending deletion that empties an item, or a table row's) is no reason to refuse a replacement
+    // elsewhere: the replacement may leave each difference as it is, or mend it, and add none
+    // (#1372). The top-level units are compared with their words, so that two differences that
+    // happen to leave the same shapes are not taken for none.
+    const view = newestView(text).text;
+    const had = partsOf(text, unitsOf(text, before));
+    const was = partsOf(view, unitsOf(view, parse(view)));
+    if (
+      !noNewDifference(
+        shapeDifferences(partsOf(after, afterUnits), partsOf(intended, meantUnits)),
+        shapeDifferences(had, was),
+      )
+    )
+      return 'shape';
+    // The shapes allow it: micromark reads the file with the replacement otherwise than its newest
+    // view in no run that the file did not have (a closer in indented code is read as its text, in
+    // the review of #1441).
+    const readRuns = (file: string) =>
+      shapeDifferences(readTokens(bodyOf(file)), readTokens(newestView(file).text));
+    if (!noNewDifference(readRuns(after), readRuns(text))) return 'shape read';
   }
   if (paragraphBreaks(originalView(after).text) !== paragraphBreaks(originalView(text).text)) {
     return 'original';
@@ -906,6 +928,85 @@ function failure(
     throw error;
   }
   return undefined;
+}
+
+/** The top-level units of a text, each as its shape (`shapeOf`) and a hash of the words it reads
+ * as, markers left out: what two readings of a file are compared by. */
+function partsOf(text: string, units: readonly Unit[]): string[] {
+  return units.map((unit) => {
+    const words = text
+      .slice(unit.lineFrom, unit.to)
+      .replace(/<!--[^]*?-->/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    // FNV-1a, with the length: two long units that differ late are told apart.
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < words.length; i++) {
+      hash ^= words.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return `${shapeOf([unit])}@${words.length}:${(hash >>> 0).toString(36)}`;
+  });
+}
+
+/**
+ * Where two shapes differ: each run of top-level units that one has and the other has not, as the
+ * two sides, from a diff of the units (the longest run they share kept). Two pairs of files have the
+ * same difference where they have the same runs, wherever they stand. Null where the shapes are too
+ * long to diff here, which counts as no match.
+ */
+function shapeDifferences(left: string[], right: string[]): string[] | null {
+  let first = 0;
+  while (first < left.length && first < right.length && left[first] === right[first]) first++;
+  let l = left.length;
+  let r = right.length;
+  while (l > first && r > first && left[l - 1] === right[r - 1]) {
+    l--;
+    r--;
+  }
+  const x = left.slice(first, l);
+  const y = right.slice(first, r);
+  if (x.length * y.length > 250_000) return null;
+  // The longest common subsequence, from the end, and the runs between its pairs.
+  const n = x.length;
+  const m = y.length;
+  const len: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      len[i]![j] =
+        x[i] === y[j] ? len[i + 1]![j + 1]! + 1 : Math.max(len[i + 1]![j]!, len[i]![j + 1]!);
+  const runs: string[] = [];
+  let i = 0;
+  let j = 0;
+  let gone: string[] = [];
+  let come: string[] = [];
+  const flush = () => {
+    if (gone.length || come.length) runs.push(`${gone.join(',')}|${come.join(',')}`);
+    gone = [];
+    come = [];
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && x[i] === y[j]) {
+      flush();
+      i++;
+      j++;
+    } else if (j >= m || (i < n && len[i + 1]![j]! >= len[i]![j + 1]!)) gone.push(x[i++]!);
+    else come.push(y[j++]!);
+  }
+  flush();
+  return runs;
+}
+
+/** Whether every run of `after` is one of `before` (each used once): the replacement adds none. */
+function noNewDifference(after: string[] | null, before: string[] | null): boolean {
+  if (!after || !before) return false;
+  const left = [...before];
+  for (const run of after) {
+    const at = left.indexOf(run);
+    if (at < 0) return false;
+    left.splice(at, 1);
+  }
+  return true;
 }
 
 /** The syntax of a block's first line, up to where an edit starts. */
@@ -1099,6 +1200,30 @@ function stretchOf(
       ),
     );
   return across(from) || across(to) ? undefined : here;
+}
+
+/** The HTML that micromark, with GFM, reads `source` as, comments left out, as its tags and the
+ * lines of text between them: white space kept, as in code. */
+function readTokens(source: string): string[] {
+  return micromark(source, {
+    allowDangerousHtml: true,
+    extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
+    htmlExtensions: [
+      gfmAutolinkLiteralHtml(),
+      gfmStrikethroughHtml(),
+      gfmTableHtml(),
+      gfmTaskListItemHtml(),
+    ],
+  })
+    .replace(/<!--[^]*?-->/g, '')
+    .split(/(<[^>]*>|\n)/)
+    .filter((token) => token !== '' && token !== '\n');
+}
+
+/** A file's body, before its ledger. */
+function bodyOf(file: string): string {
+  const range = parse(file).ledgerRange;
+  return range ? file.slice(0, range.from) : file;
 }
 
 /** The HTML that micromark, with GFM, reads `source` as, with comments and white space folded. */
