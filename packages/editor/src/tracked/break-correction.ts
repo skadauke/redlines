@@ -1,9 +1,11 @@
-// A word ended with Return or Shift-Return gets the Mac's correction too (design §5.1). WebKit
-// corrects a word only around text it types itself, and the editor handles these keys on its own
-// (blocks/keys.ts), so WebKit never sees the word end. Here the editor asks the host for the
-// correction of the word before the break, and makes it as it makes WebKit's: corrections.ts.
+// A word ended with Return, Shift-Return, a space or punctuation gets the Mac's correction
+// (design §5.1): its autocorrection, or the person's text replacement. WebKit corrected a word as
+// it was typed only while it checked the document's spelling, which the editor now does itself
+// (#1391, #1440), and never around Return and Shift-Return, which the editor handles on its own
+// (blocks/keys.ts). Here the editor asks the host for the correction of the word that the key
+// ended, and makes it as it makes WebKit's: corrections.ts.
 //
-// The break goes in at once; the answer is awaited by no one. When it comes, the correction is made
+// The break, or the character, goes in at once; the answer is awaited by no one. When it comes, the correction is made
 // only if the word is still exactly where it was, its position mapped through the changes since,
 // and the editor isn't in Plain. A key that ends no word asks nothing: Tab changes the block, not the
 // words, and moving away, with the arrows or a click, never corrects, nor does any ⌘ key. Only a
@@ -11,7 +13,7 @@
 // parenthesis costs nothing, and where the Mac corrects nothing on its own, in code, a URL, front
 // matter or an HTML comment, no one is asked.
 
-import { ChangeSet, type EditorState, type Extension } from '@codemirror/state';
+import { ChangeSet, type EditorState, type Extension, type Transaction } from '@codemirror/state';
 import { type EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { Range } from '@redlines/format';
 import { takesCodeKeys } from '../blocks/code.ts';
@@ -27,6 +29,24 @@ type CorrectWord = (word: string, before: string) => Promise<string | null>;
 const WORD_AT_END = /\p{L}+(?:['’]\p{L}+)*$/u;
 /** What the caret may not touch before the word. */
 const BEFORE_WORD = /[\p{L}\p{N}'’]$/u;
+/**
+ * A character typed after a word that ends it, as the Mac corrects at: a space, or punctuation
+ * that closes a word or a phrase. Not an apostrophe, which may be inside a word (`don't`).
+ */
+const WORD_END = /^[\s.,;:!?)\]}"”…]$/u;
+/** The markers of tracked changes that typing writes around a character, and the ledger. */
+const MARKERS = /<!--[\s\S]*?-->/g;
+
+/** Whether `tr` typed one character that ends a word, and nothing else the page shows. */
+function typedWordEnd(tr: Transaction): boolean {
+  let typed = '';
+  tr.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
+    typed += inserted.toString();
+  });
+  // The first tracked change of a document also writes its ledger, at the end, after blank lines.
+  return WORD_END.test(typed.replace(MARKERS, '').replace(/\n+$/, ''));
+}
+
 /** What would make the word at the caret only the start of a longer one. */
 const AFTER_WORD = /^(?:[\p{L}\p{N}]|['’]\p{L})/u;
 /** How far back the block is read for the host, in characters and in lines. */
@@ -160,9 +180,12 @@ export function breakCorrection(
             to: update.changes.mapPos(ask.broke.to, -1),
           };
         }
-        if (!armed || !enabled()) return;
+        if (!enabled()) return;
         for (const [i, tr] of update.transactions.entries()) {
-          if (!tr.docChanged || !tr.isUserEvent('input.break')) continue;
+          if (!tr.docChanged) continue;
+          // Return and Shift-Return, pressed; or a space or punctuation, typed.
+          const isBreak = armed && tr.isUserEvent('input.break');
+          if (!isBreak && !(tr.isUserEvent('input.type') && typedWordEnd(tr))) continue;
           const found = wordBeforeCaret(this.view, tr.startState);
           if (!found) return;
           // What the break wrote: the first text written at the caret or after it (Track Changes

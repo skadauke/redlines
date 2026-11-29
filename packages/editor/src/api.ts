@@ -291,11 +291,12 @@ export interface EditorOptions {
    */
   spelling?: SpellChecker;
   /**
-   * Asks the host for the system's correction of a word that Return or Shift-Return ends (design
-   * §5.1): WebKit corrects only around text it types itself, and the editor handles these keys on
-   * its own. `before` is the text of the block up to the word, for its language. The answer is the
-   * corrected word, or null; it is made, as WebKit's corrections are, only if the word is still
-   * exactly where it was. Asked only while `typing.spellCheck` is on, of a word in prose, and
+   * Asks the host for the system's correction of a word that a space, punctuation, Return or
+   * Shift-Return ends (design §5.1, #1440): its autocorrection, or the person's text replacement.
+   * WebKit corrects as you type only while it checks the document, which it doesn't when the
+   * editor has a `spelling` checker, and never at Return, which the editor handles. `before` is
+   * the text of the block up to the word, for its language. The answer is the corrected word, or
+   * null; it is made, as WebKit's corrections are, only if the word is still exactly where it was. Asked only while `typing.spellCheck` is on, of a word in prose, and
    * never in Plain. Default: none, and nothing is asked.
    */
   correctWord?: (word: string, before: string) => Promise<string | null>;

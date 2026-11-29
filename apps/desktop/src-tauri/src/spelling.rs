@@ -284,9 +284,9 @@ pub fn window_closed(window: &str) {
     let _ = window;
 }
 
-/// The system's correction of `word`, which a Return ended (`before` is the block's text up to it),
-/// or nothing: not a word, no correction, or "Correct spelling automatically" off in System
-/// Settings. A plain function command, which Tauri runs on the main thread, where AppKit's spell
+/// The system's correction of `word`, which a Return, a space or punctuation ended (`before` is
+/// the block's text up to it): its autocorrection, or the person's text replacement for it. Or
+/// nothing: not a word, no correction, or both off in System Settings. A plain function command, which Tauri runs on the main thread, where AppKit's spell
 /// checker is meant to be used. Elsewhere it answers nothing.
 #[tauri::command]
 pub fn correct_word(window: tauri::WebviewWindow, word: String, before: String) -> Option<String> {
@@ -413,19 +413,32 @@ mod macos {
         }
     }
 
-    /// Whether the system's "Correct spelling automatically" is on.
+    /// Whether the system makes either correction as you type: "Correct spelling automatically",
+    /// or the text replacements of System Settings › Keyboard (#1440). WebKit made them while it
+    /// checked the document, which it no longer does; the editor asks here instead.
     pub fn automatic_correction_enabled() -> bool {
         NSSpellChecker::isAutomaticSpellingCorrectionEnabled()
+            || NSSpellChecker::isAutomaticTextReplacementEnabled()
     }
 
-    /// What the shared spell checker finds in the query's text: the corrections it makes on its
-    /// own (`NSTextCheckingTypeCorrection`), and the misspelled words, which it gives no
-    /// replacement for here, only for `suggest`.
+    /// What the shared spell checker finds in the query's text, as the system's settings allow:
+    /// the corrections it makes on its own (`NSTextCheckingTypeCorrection`) and the misspelled
+    /// words, whose correction `suggest` gives, while "Correct spelling automatically" is on; and
+    /// the person's text replacements (`NSTextCheckingTypeReplacement`), while they are on.
     pub fn check(query: &super::Query, tag: isize) -> Vec<super::Found> {
         let checker = NSSpellChecker::sharedSpellChecker();
         let text = NSString::from_str(&query.text);
         let range = NSRange::new(0, text.length());
-        let types = NSTextCheckingType::Correction.0 | NSTextCheckingType::Spelling.0;
+        let mut types = 0;
+        if NSSpellChecker::isAutomaticSpellingCorrectionEnabled() {
+            types |= NSTextCheckingType::Correction.0 | NSTextCheckingType::Spelling.0;
+        }
+        if NSSpellChecker::isAutomaticTextReplacementEnabled() {
+            types |= NSTextCheckingType::Replacement.0;
+        }
+        if types == 0 {
+            return Vec::new();
+        }
         // SAFETY: the options are none and the orthography and word count are none and null: the
         // arguments the method documents as optional.
         let results = unsafe {
@@ -445,11 +458,13 @@ mod macos {
                 let at = result.range();
                 let (start, len) = (at.location, at.length);
                 match result.resultType() {
-                    NSTextCheckingType::Correction => Some(super::Found::Correction {
-                        start,
-                        len,
-                        text: result.replacementString()?.to_string(),
-                    }),
+                    NSTextCheckingType::Correction | NSTextCheckingType::Replacement => {
+                        Some(super::Found::Correction {
+                            start,
+                            len,
+                            text: result.replacementString()?.to_string(),
+                        })
+                    }
                     NSTextCheckingType::Spelling => Some(super::Found::Misspelled { start, len }),
                     _ => None,
                 }
@@ -907,7 +922,10 @@ mod tests {
         assert!(checked[1].is_empty());
         // "a" in the second sentence, by its place in the text, not in the sentence.
         let grammar = &checked[2][0];
-        assert_eq!((grammar.from, grammar.to, grammar.kind), (23, 24, "grammar"));
+        assert_eq!(
+            (grammar.from, grammar.to, grammar.kind),
+            (23, 24, "grammar")
+        );
         assert_eq!(grammar.suggestions, vec!["an".to_string()]);
         assert!(grammar.message.is_some());
     }

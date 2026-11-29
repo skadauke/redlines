@@ -589,7 +589,8 @@ const editor = createEditor(element('#editor'), {
   // Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
   // app, and the bundled dictionary where the app has none, and in a plain browser.
   spelling: isTauri ? systemSpellChecker(() => bundledSpellChecker()) : bundledSpellChecker(),
-  // A word ended with Return gets the system's correction, which only the app can ask for; a plain
+  // A word ended with a space, punctuation or Return gets the system's correction (its
+  // autocorrection, or a text replacement), which only the app can ask for; a plain
   // browser has none. Asked only while Preferences' spell check is on (the editor sees to that).
   correctWord: isTauri
     ? (word, before) => invoke<string | null>('correct_word', { word, before })
