@@ -53,6 +53,12 @@ export interface OutlineOptions {
    * the top right of the window.
    */
   floatingAnchor?: () => { bottom: number; right: number } | null;
+  /**
+   * The pause before the pointer resting on that control shows the window, and before the window
+   * goes once the pointer has left both: the title bar's menus' (`HOVER_OPEN_MS`, `HOVER_CLOSE_MS`).
+   */
+  hoverOpenMs?: number;
+  hoverCloseMs?: number;
 }
 
 /** Sent from the document, bubbling, when the outline's window opens or closes (`detail`: whether it shows). */
@@ -75,6 +81,11 @@ const TOO_FEW = 'The outline needs a document with two headings.';
 const BAR_REACH = 36;
 const STRIP = 38;
 const ROOM = BAR_REACH + STRIP + 6;
+
+/** The control that shows the outline as a window (marked `data-outline-control`) at `target`, if any. */
+function controlOf(target: EventTarget | null): Element | null {
+  return target instanceof Element ? target.closest('[data-outline-control]') : null;
+}
 
 /** The nearest ancestor of the editor that scrolls, as in the app, where the page scrolls in an
  * element around the editor; the editor's own scroller where nothing around it does. */
@@ -133,6 +144,8 @@ const element = <K extends keyof HTMLElementTagNameMap>(
 export function createOutline(editor: Editor, options: OutlineOptions = {}): () => void {
   const geometry = options.geometry ?? pageGeometry;
   const tooltipMs = options.tooltipMs ?? 400;
+  const hoverOpenMs = options.hoverOpenMs ?? 120;
+  const hoverCloseMs = options.hoverCloseMs ?? 200;
   let instance: Outline | null = null;
 
   class Outline {
@@ -156,6 +169,13 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
     private open = false;
     /** Shown as a window over the page, from the title bar's button, wherever the margin is. */
     private floating = false;
+    /**
+     * The window was shown by the pointer resting on its button, and goes when the pointer has left
+     * both; a click on the button pins it (#1392).
+     */
+    private peeking = false;
+    private peekTimer: ReturnType<typeof setTimeout> | undefined;
+    private unpeekTimer: ReturnType<typeof setTimeout> | undefined;
     private hovered = false;
     private focusedIn = false;
     private host: HTMLElement | null = null;
@@ -193,6 +213,12 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       this.list.addEventListener('keydown', this.keys);
       this.list.addEventListener('mouseover', this.hint);
       this.list.addEventListener('mouseout', this.unhint);
+      // The window shown by a rest on its button stays while the pointer is on it.
+      this.nav.addEventListener('pointerenter', this.enterWindow);
+      this.nav.addEventListener('pointerleave', this.leaveWindow);
+      // The pointer on the control that shows the window (the title bar's button), wherever it is.
+      this.doc.addEventListener('pointerover', this.overControl);
+      this.doc.addEventListener('pointerout', this.outOfControl);
       // Escape closes a card the pointer opened, where the focus is in the text and not in the list.
       this.doc.addEventListener('keydown', this.escape, true);
       // A scroll doesn't bubble: whatever scrolls is heard by the capture, and the window's size
@@ -230,6 +256,10 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       clearTimeout(this.openTimer);
       clearTimeout(this.closeTimer);
       clearTimeout(this.tipTimer);
+      clearTimeout(this.peekTimer);
+      clearTimeout(this.unpeekTimer);
+      this.doc.removeEventListener('pointerover', this.overControl);
+      this.doc.removeEventListener('pointerout', this.outOfControl);
       this.doc.removeEventListener('keydown', this.escape, true);
       this.doc.removeEventListener('pointerdown', this.pressed, true);
       this.doc.removeEventListener('scroll', this.locateSoon, true);
@@ -253,13 +283,30 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
 
     /**
      * Opens the outline as a window under the title bar's button, wherever the margin is, or puts it
-     * away. False where there are too few headings to show one.
+     * away: a click on the button. A window the pointer showed is pinned instead, and stays when the
+     * pointer leaves. False where there are too few headings to show one.
      */
     toggleFloating(): boolean {
+      // The pause that was running shows nothing after the click: the pointer has to come again.
+      clearTimeout(this.peekTimer);
+      if (this.peeking) {
+        this.peeking = false;
+        clearTimeout(this.unpeekTimer);
+        this.focusItem(this.current);
+        return true;
+      }
       if (this.floating) {
         this.closeFloating();
         return true;
       }
+      return this.showFloating(true);
+    }
+
+    /**
+     * Shows the window. Given `focus`, the keyboard goes to the heading being read, as for a click
+     * or a key; a window the pointer shows leaves the focus in the text.
+     */
+    private showFloating(focus: boolean): boolean {
       if (this.headings.length < MIN_HEADINGS) return false;
       this.floating = true;
       const { nav } = this;
@@ -281,14 +328,60 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       this.doc.addEventListener('pointerdown', this.pressed, true);
       this.locate();
       this.setOpen(true);
-      this.focusItem(this.current);
+      if (focus) this.focusItem(this.current);
       this.announce();
       return true;
+    }
+
+    /** The pointer came onto the control that shows the window: it shows after the pause. */
+    private readonly overControl = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      const control = controlOf(event.target);
+      if (!control || control.contains(event.relatedTarget as Node | null)) return;
+      clearTimeout(this.unpeekTimer);
+      if (this.floating) return;
+      clearTimeout(this.peekTimer);
+      this.peekTimer = setTimeout(() => {
+        if (this.floating) return;
+        // Too few headings: the pointer shows nothing, and says nothing (a click says why).
+        this.peeking = this.showFloating(false);
+      }, hoverOpenMs);
+    };
+
+    /** The pointer left the control: a window it showed goes soon, unless it is on the window. */
+    private readonly outOfControl = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      const control = controlOf(event.target);
+      const to = event.relatedTarget as Node | null;
+      if (!control || control.contains(to)) return;
+      clearTimeout(this.peekTimer);
+      if (to && this.nav.contains(to)) return;
+      this.leaveSoon();
+    };
+
+    private readonly enterWindow = () => {
+      clearTimeout(this.unpeekTimer);
+    };
+
+    private readonly leaveWindow = (event: PointerEvent) => {
+      if (controlOf(event.relatedTarget)) return;
+      this.leaveSoon();
+    };
+
+    private leaveSoon(): void {
+      if (!this.peeking) return;
+      clearTimeout(this.unpeekTimer);
+      this.unpeekTimer = setTimeout(() => {
+        if (this.peeking) this.closeFloating(false);
+      }, hoverCloseMs);
     }
 
     private closeFloating(refocus = true): void {
       if (!this.floating) return;
       this.floating = false;
+      this.peeking = false;
+      clearTimeout(this.peekTimer);
+      clearTimeout(this.unpeekTimer);
       const { nav } = this;
       delete nav.dataset['floating'];
       for (const side of ['right', 'maxHeight'] as const) nav.style[side] = '';

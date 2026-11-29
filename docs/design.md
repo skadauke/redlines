@@ -188,11 +188,12 @@ The window, on the desktop:
   R Markdown and Quarto files, and text and code files (format §9.1), leaving out hidden files and
   what `.gitignore` ignores; text and code files are in the secondary ink, and Preferences › General
   can leave them out (all but the open one). The project's images are listed after the documents
-  and before the folders (#681): a row is dragged into the document, never opened (§5.10). No
-  other file is listed. A folder that is the home folder, a folder above it or the disk's root is
-  never taken as a project (#451): a document directly in it opens on its own, the sidebar has no
-  folder, and a notice says why. A repository at home is passed over the same way, and the
-  document's own folder is the project. A window never gets more of the disk than its sidebar
+  and before the folders (#681): a row is dragged into the document, never opened as one (§5.10),
+  and a double-click on it opens the picture in Preview to edit, as one on a picture in the text
+  does (#1393). No other file is listed. A folder that is the home folder, a folder above it or
+  the disk's root is never taken as a project (#451): a document directly in it opens on its own,
+  the sidebar has no folder, and a notice says why. A repository at home is passed over the same
+  way, and the document's own folder is the project. A window never gets more of the disk than its sidebar
   shows, so none of these is listed, read or opened through the project commands. The sidebar's
   edge resizes it, down to closed (#721). Choosing a document opens it in the same window, and ⌘-click
   opens it in a new one, as does a click while an agent is working in the window. A text or code
@@ -239,6 +240,10 @@ The window, on the desktop:
   window opened for text (Ask's Open in New Window) can't be asked in its first moment, before its
   page has said what it holds: a quit or a restart is refused then, as a Cancel would be, with a
   notice to try again (§8.5).
+- **The close button shows unsaved edits.** On the Mac, a window whose document has unsaved edits
+  has a dot in its red close button, as every Mac document window does, and it goes when the
+  document is saved, in every window of the document (`NSWindow.documentEdited`, set from what the
+  window reports, `src-tauri/src/windows.rs`). Windows and Linux have no such dot.
 - **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -325,10 +330,13 @@ The window, on the desktop:
   time. The pen is named Track Changes and pressed (`aria-pressed`) while Track Changes is on; its
   menu is Review.
 - **The outline button** (#1193). The first of the three icons at the right of the title bar, left
-  of the eye, opens the outline as a window under the button, over the page, and puts it away
-  (pressed while it shows). It lists every heading, goes to one on a click and then goes away, and
-  goes away on Esc or a press elsewhere. It reaches the outline at every text size: the outline in
-  the left margin has no room at the largest sizes, and the window does not depend on the margin.
+  of the eye, opens the outline as a window under the button, over the page (pressed while it
+  shows). As the menus beside it do, the window opens when the pointer rests on the button, without
+  taking the focus from the text, and goes soon after the pointer has left both (#1392); a click
+  pins it open and puts the keyboard in it, and a second click puts it away. It lists every
+  heading, goes to one on a click and then goes away, and goes away on Esc or a press elsewhere.
+  It reaches the outline at every text size: the outline in the left margin has no room at the
+  largest sizes, and the window does not depend on the margin.
   (It took the place of the wrench, which showed the toolbar docked: the toolbar is summoned as
   below, and Preferences keeps it docked.)
 - **A toolbar, shown only when summoned** (#504). It is summoned two ways, and Preferences can keep
@@ -348,12 +356,12 @@ The window, on the desktop:
   Editor › Show the toolbar at the bottom keeps it docked from the start, for those who want it
   always shown. Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
-  small card in one row: **Ask | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
-  Ask. Each name opens a menu on a click (hovering from one open menu to another switches menus),
+  small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
+  Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘A, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
   with a header, then one line for each item: icon, name and shortcut, with no descriptions.
   Related actions share a line (Accept | Reject). Insert holds Link, Image, Table, Code Block,
   Quote and Callout (and a place for Collapsible Section, which appears when its command is
-  registered); Review holds Comment, Highlight, Accept | Reject (the change at the selection),
+  registered); Review holds Highlight, Accept | Reject (the change at the selection),
   and Review Changes; Format holds Bold, Italic, Strikethrough, Code, Subscript, Superscript and
   Clear Formatting; Edit holds Cut, Copy and Paste. **List** (#506) is in the bar, between Review
   and Format, only where the selection holds a paragraph or a list item (anywhere in it, not only
@@ -1183,11 +1191,11 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   insertion adds as many rows as the selection touches, with the caret in the first new cell;
   deletion takes the rows the selection touches and puts the caret in the row that is then there;
   moving takes them one place, and they stay selected. A handle shows in the left margin beside
-  the row under the pointer, while the pointer is over the table: a small pill (5 × 16 px) at the
-  table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which grows
-  a little (8 × 22 px) when the pointer is over it, to say it can be dragged, in a
+  the row under the pointer, while the pointer is over the table: a small pill (6 × 22 px) at the
+  table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
+  its size and turns a light gray when the pointer is over it, in a
   layer over the editor that assistive technology does not see (the menu bar has every command); a
-  click selects the row (⇧ extends) when it is released, and a right-click selects it and opens its
+  click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens its
   menu (Insert Above and Below, Delete, Delete Table, Move Up and Down, Clear Contents), Esc closes
   it and keeps the selection; a drag moves the rows, and the others selected with it, to any
   boundary, the last included: nothing is highlighted while it lasts, the rows dim, a copy follows
@@ -1511,7 +1519,7 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 - **A paste never creates marks from the clipboard's content.** Pasted text that holds Redlines
   markup is pasted as its newest text, without the markers or the ledger, so a paste can't forge
   someone else's change. Copy works the same way: Clean and Redlines, in either look, copy the newest text, and Plain
-  copies the source. With Track Changes on, the pasted text is the paster's own insertion.
+  copies the source. With Track Changes on, the pasted text is the paster's own insertion. A copy that starts at the first letter of a heading, a list item, a task or a quote and goes on past its line takes the block's hidden markers along, so that the paste keeps its style, as a copy that holds a paragraph's end does in Word; one within the line, or from inside the text, is the text alone (#1360).
 - **Fonts:** each of a theme's fonts has a twin with the same character widths that Word and
   Google Docs both have (§6.6). The PDF embeds Redlines' own fonts, and Copy for Word and exports
   name the twins, so a page breaks its lines in the same places in the PDF, Word and Google Docs.
@@ -2052,9 +2060,16 @@ one session on one Mac, with no network, no account and no invitation.
   counts the epochs and keeps the authority's write-ahead log. When the leading window closes,
   the next one takes over from the log, in a new epoch, with what was confirmed. A leader that was
   replaced and is slow to learn it can't write the log: its appends name its epoch.
-- **Save is once, after a pause.** The leader saves when the log has been quiet for a second and
-  its own edits are confirmed. Save in another window asks the leader. A window closes without a
-  question when the authority has everything it made; the leader that closes writes the file first.
+- **Nothing saves on its own** (#1347). The windows talk to each other as sessions on two
+  computers would, and the file is written only when someone saves. Until then the unsaved edits
+  live in the authority's log, in the app's support folder, and every window of the document shows
+  "Edited". Save in any window saves for all of them: a window that doesn't lead asks the leader,
+  which writes the file once and tells every window what it holds, so that "Edited" clears in each.
+- **Closing asks once, at the last window.** A window closes without a question while another
+  window of the document stays open, and the authority has everything it made: the leader too,
+  which writes nothing and hands the log to the next window. The last window with unsaved edits
+  asks Save, Don't Save or Cancel, as a window alone does. Quit asks once per document, in the
+  window that leads.
 - **Each window is a person to the others.** It has a name ("Ada (window 2)"); its color is its
   person's author color in the document (§5.5), the color their changes are drawn in, the same in
   every window of that person and never one that another person has in that document (a person
