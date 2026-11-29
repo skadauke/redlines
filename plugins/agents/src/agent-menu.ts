@@ -16,6 +16,8 @@ export interface AgentMenuView {
   agents: readonly AgentInfo[];
   /** The agent Preferences chose, by id, which the menu marks. */
   defaultAgent?: string | undefined;
+  /** Why no agent can run on this system, said in place of "No agent is set up". */
+  unavailable?: string | undefined;
   /** Whether the button can't be used now: a turn is running. */
   disabled?: boolean;
 }
@@ -214,7 +216,11 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
     const agents = ready();
     if (agents.length === 0) {
       list.append(
-        make('div', 'rl-agent-note', 'No agent is set up. Install Claude Code or Codex.'),
+        make(
+          'div',
+          'rl-agent-note',
+          view.unavailable ?? 'No agent is set up. Install Claude Code or Codex.',
+        ),
       );
       return;
     }

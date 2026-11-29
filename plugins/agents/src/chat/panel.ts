@@ -28,6 +28,8 @@ export interface ChatView {
   agents: readonly AgentInfo[];
   /** The agent Preferences chose, by id, which the menu marks. */
   defaultAgent?: string | undefined;
+  /** Why no agent can run on this system, said in place of "No agent is set up". */
+  unavailable?: string | undefined;
 }
 
 interface ChatHandlers {
@@ -310,6 +312,7 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
       choice: view.choice,
       agents: view.agents,
       defaultAgent: view.defaultAgent,
+      ...(view.unavailable === undefined ? {} : { unavailable: view.unavailable }),
       disabled: busy(),
     });
   }

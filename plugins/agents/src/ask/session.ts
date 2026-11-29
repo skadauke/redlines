@@ -399,7 +399,8 @@ export function createAskSession(
         return fail(
           mine,
           null,
-          'No agent is set up. Install Claude Code or Codex, and sign in, to ask.',
+          deps.agents.unavailable ??
+            'No agent is set up. Install Claude Code or Codex, and sign in, to ask.',
         );
       }
       if (run) run.agent = agent;
