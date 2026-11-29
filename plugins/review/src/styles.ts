@@ -143,7 +143,8 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   '.rl-note-old': { color: 'var(--rl-ink-2)', textDecoration: 'line-through' },
   '.rl-note-change + .rl-note-text': { marginTop: notePx(2), color: 'var(--rl-ink-2)' },
 
-  // A compact card (#1377): the comment's first two lines, no replies but a line that counts them.
+  // A compact card (#1377): the comment's first two lines, and in place of its replies a line with
+  // the newest one's first line and how many there are.
   // The pointer opens it over its neighbors, which stay where they are; selecting it opens it in
   // the rail, and the others move.
   '.rl-note-replies': { display: 'none' },
@@ -157,11 +158,21 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     display: 'none',
   },
   '.rl-note-compact:not(:hover):not(.rl-note-writing) .rl-note-replies': {
-    display: 'block',
+    display: 'flex',
     marginTop: notePx(3),
     color: 'var(--rl-ink-2)',
     fontSize: 'var(--rl-size-ui-small-scaled)',
+    whiteSpace: 'nowrap',
   },
+  // The newest reply's first line, cut to one line; the count after it always shows.
+  '.rl-note-replies-last': {
+    flex: '0 1 auto',
+    minWidth: '0',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  '.rl-note-replies-name': { color: 'var(--rl-ink)' },
+  '.rl-note-replies-count': { flex: 'none' },
   // Open over its neighbors: in front of them, on the page's color (`.rl-note:hover`), and lifted
   // off them with the shadow of what floats, as a card opened from its dot is.
   '.rl-note-compact:hover': { zIndex: '2', boxShadow: 'var(--rl-shadow)' },

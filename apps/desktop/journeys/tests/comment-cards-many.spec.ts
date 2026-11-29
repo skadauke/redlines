@@ -116,3 +116,30 @@ test.describe('many comments @review', () => {
     await j.shot('many-selected');
   });
 });
+
+test.describe('a run under way @review', () => {
+  test('at 200%, where the rail is dots, its card shows until the run ends', async ({ start }) => {
+    const j = await start({
+      doc: 'The importer reads each file in turn.\n\nA second paragraph of text.\n',
+      tracking: false,
+      view: 'redlines',
+      textSize: 2,
+    });
+    await j.selectText('each file');
+    await j.press('Alt+Meta+m');
+    const box = j.page.locator('.rl-note-box textarea');
+    await expect(box).toBeVisible();
+    await box.pressSequentially('@claude why one at a time?');
+    await box.press('Meta+Enter');
+    await expect(j.page.locator('.rl-rail-compact')).toHaveCount(1);
+    // The run's live line: its card stays open over the page while the run is under way.
+    const live = j.page.locator('.rl-note.rl-note-open');
+    await expect(live).toBeVisible();
+    await expect(live.locator('.rl-note-text').first()).toHaveText('@claude why one at a time?');
+    await j.shot('run-under-way-200');
+    // The run ends with Claude's reply: the card goes back to its dot.
+    await expect.poll(() => j.text(), { timeout: 5000 }).toContain('Scripted reply');
+    await expect(j.page.locator('.rl-note.rl-note-open')).toHaveCount(0);
+    await j.shot('run-ended-200');
+  });
+});

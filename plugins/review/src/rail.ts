@@ -1988,12 +1988,22 @@ class NoteView {
         return item;
       }),
     );
-    // What a compact card says of the replies it doesn't show.
-    const replies = note.thread?.replies.length ?? 0;
-    if (replies > 0) {
-      this.items.firstElementChild?.after(
-        element('div', 'rl-note-replies', replies === 1 ? '1 reply' : `${replies} replies`),
+    // What a compact card says of the replies it doesn't show: the newest, who wrote it and its
+    // first line, so that the conversation reads at rest (an agent's answer among them), and how
+    // many there are.
+    const replies = note.thread?.replies ?? [];
+    const newest = replies.at(-1);
+    if (newest) {
+      const line = element('div', 'rl-note-replies');
+      const last = element('span', 'rl-note-replies-last');
+      const firstLine = newest.text.trim().split(/\r?\n/)[0]?.trim() ?? '';
+      last.append(
+        element('span', 'rl-note-replies-name', `${byline(parsed, newest.by, me).name}:`),
+        ` ${firstLine}`,
       );
+      const count = replies.length === 1 ? '1 reply' : `${replies.length} replies`;
+      line.append(last, element('span', 'rl-note-replies-count', ` · ${count}`));
+      this.items.firstElementChild?.after(line);
     }
     if (resolver) {
       const line = element('div', 'rl-note-resolved-line');
@@ -2036,6 +2046,7 @@ class NoteView {
     this.footer?.remove();
     if (footer) this.items.after(footer);
     this.footer = footer;
+    this.showOpen();
   }
 
   /** Makes the next render draw the note, though what it shows from the file is the same. */
@@ -2043,10 +2054,23 @@ class NoteView {
     this.drawn = '';
   }
 
-  /** Shows the note over the page from its dot, or puts it away. */
+  /**
+   * Shows the note over the page from its dot, or puts it away. A note whose thread has a footer,
+   * such as an agent's run that is under way, shows wherever the rail is dots, until the footer
+   * goes (#1377): its status line and its answer are what the person waits for.
+   */
   setOpen(open: boolean): void {
-    this.dom.classList.toggle('rl-note-open', open);
-    this.dot.setAttribute('aria-expanded', String(open));
+    this.asked = open;
+    this.showOpen();
+  }
+
+  /** Whether the note was opened from its dot. */
+  private asked = false;
+
+  private showOpen(): void {
+    const shown = this.asked || !!this.footer;
+    this.dom.classList.toggle('rl-note-open', shown);
+    this.dot.setAttribute('aria-expanded', String(shown));
   }
 
   /** Takes the note out of the page, as it is. */

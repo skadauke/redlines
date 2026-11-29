@@ -12,7 +12,9 @@ import {
   mount,
   PEOPLE,
   stubHeights,
+  stubWidth,
   thread,
+  tick,
   unmountAll,
 } from './test-helpers.ts';
 
@@ -41,13 +43,13 @@ const caretIn = (editor: Editor, word: string) => {
 };
 
 describe('compact cards', () => {
-  it('are compact at rest, and count the replies they hide', () => {
+  it('are compact at rest, with the newest reply’s first line and how many there are', () => {
     const { editor } = mount(doc);
     expect(notes(editor).map(compact)).toEqual([true, true]);
     const replies = (id: string) =>
       noteFor(editor, id).querySelector('.rl-note-replies')?.textContent;
-    expect(replies('c2dk')).toBe('2 replies');
-    expect(replies('c3fm')).toBe('1 reply');
+    expect(replies('c2dk')).toBe('Ada Lovelace: Thanks. · 2 replies');
+    expect(replies('c3fm')).toBe('Bo Chen: April. · 1 reply');
     // The line comes right after the comment, before the replies, which are still in the card.
     const items = noteFor(editor, 'c2dk').querySelector('.rl-note-items')!;
     expect([...items.children].map((el) => el.className.split(' ')[0])).toEqual([
@@ -87,6 +89,40 @@ describe('compact cards', () => {
     review.startComment();
     const fresh = notes(editor).find((note) => note.querySelector('textarea'));
     expect(fresh && compact(fresh)).toBe(false);
+  });
+
+  it('shows only the first line of the newest reply, and an agent’s by its name', () => {
+    const answered = file('The <!--cmt c2dk-->importer<!--/c2dk--> ships.', [
+      ...PEOPLE,
+      'comments:',
+      ...thread('c2dk', 'bo', 'Which importer?', [
+        { id: 'r5tw', by: 'claude-ada', text: 'CRLF handled in importer.ts:42.' },
+      ]),
+    ]);
+    const { editor } = mount(answered);
+    const line = noteFor(editor, 'c2dk').querySelector('.rl-note-replies')!;
+    expect(line.querySelector('.rl-note-replies-name')?.textContent).toBe('Claude:');
+    expect(line.textContent).toBe('Claude: CRLF handled in importer.ts:42. · 1 reply');
+  });
+
+  it('shows a card with a run under way over the page where the rail is dots, until it ends', async () => {
+    let live: HTMLElement | null = document.createElement('div');
+    const { editor, review } = mount(doc, {
+      review: { extras: { footer: (id) => (id === 'c3fm' ? live : null) } },
+    });
+    stubWidth(editor.view.scrollDOM, 700);
+    await frame();
+    await tick();
+    expect(editor.view.dom.querySelector('.rl-rail-compact')).not.toBeNull();
+    expect(noteFor(editor, 'c3fm').classList).toContain('rl-note-open');
+    expect(noteFor(editor, 'c2dk').classList).not.toContain('rl-note-open');
+    // A dot's card shown and put away leaves the live one open.
+    review.closePopovers();
+    expect(noteFor(editor, 'c3fm').classList).toContain('rl-note-open');
+    // The run ends: back to a dot.
+    live = null;
+    review.refreshThread('c3fm');
+    expect(noteFor(editor, 'c3fm').classList).not.toContain('rl-note-open');
   });
 
   it('opens over its neighbors on hover: the rail keeps its height at rest', async () => {

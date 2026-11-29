@@ -965,11 +965,14 @@ mode has no counterpart in the desktop app.
   is selected. Selecting a note or its anchor draws the note's border in its author's color and
   darkens the anchor's tint, as in Word, without connector lines.
   - **A card is compact until it is selected** (#1377), so that cards stay near their text when
-    there are many: the author, the comment's first two lines (cut with an ellipsis) and how many
-    replies it has ("2 replies"). The pointer opens a compact card in full over its neighbors,
+    there are many: the author, the comment's first two lines (cut with an ellipsis), and in place
+    of its replies one line with the newest reply's author and first line and how many there are
+    ("Claude: CRLF handled in importer.ts:42… · 2 replies"), so that a conversation, an agent's
+    answer among it, reads at rest. The pointer opens a compact card in full over its neighbors,
     lifted with a shadow, and nothing moves; selecting it opens it in the rail, and the others make
     room. A card being written in, a new comment's, one with a footer (a run's live line), one
-    shown from its dot and an Ask bubble are always whole.
+    shown from its dot and an Ask bubble are always whole. Where the rail is dots, a card whose
+    run is under way shows over the page until the run ends, then goes back to its dot.
   - The rail holds comment threads, plus changes that have their author's note. Other changes
     stay inline behind their cards. An agent's edit that is several marks (an edit compared word
     by word, `str_replace`) is one suggestion and has one note, level with its first mark: the

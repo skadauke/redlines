@@ -68,6 +68,9 @@ export function createDevAgents(
       };
       return;
     }
+    // A moment with its live line, as an Ask has, so that a run under way can be seen (#1377).
+    yield { type: 'status', text: 'Reading the comment' };
+    await new Promise((resolve) => setTimeout(resolve, 900));
     await tools.call('reply', { text: 'Scripted reply, for development.' });
     yield { type: 'done' };
   };
