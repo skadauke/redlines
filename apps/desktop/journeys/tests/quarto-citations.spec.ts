@@ -89,4 +89,59 @@ test.describe('quarto citations @blocks', () => {
     await expect(page.locator('.rl-notification')).toHaveCount(1);
     await j.shot('quarto-citations-unread');
   });
+
+  test('the works cited are listed where ::: {#refs} stands, and a missing key reads as Quarto prints it', async ({
+    start,
+    page,
+  }) => {
+    const doc = [
+      DOC.trimEnd(),
+      '',
+      'Lamport cites a work the bibliography lacks [@lamport1994; @nobody2001].',
+      '',
+      '# References {#sec-refs}',
+      '',
+      '::: {#refs}',
+      ':::',
+      '',
+    ].join('\n');
+    const j = await start({ doc, file: 'cites.qmd', tracking: false, view: 'clean' });
+    await page.evaluate((bib) => window.__redlinesFiles!.write('refs.bib', bib), BIB);
+    await page.evaluate(() =>
+      window.__redlines!.editor.view.contentDOM.dispatchEvent(
+        new FocusEvent('focusin', { bubbles: true }),
+      ),
+    );
+    const entries = page.locator('.rl-ref');
+    await expect(entries).toHaveCount(2);
+    expect(await entries.allTextContents()).toEqual([
+      'Knuth, Donald E. 1984. The TeXbook. Addison-Wesley.',
+      'Lamport, Leslie. 1994. LaTeX: A Document Preparation System. Addison-Wesley.',
+    ]);
+    // The div is drawn as the list, not as a chip.
+    await expect(page.locator('.rl-div-chip')).toHaveCount(0);
+    const missing = page.locator('.rl-cite', { hasText: 'nobody2001?' });
+    await expect(missing).toHaveText('(Lamport 1994; nobody2001?)');
+    await expect(missing.locator('strong')).toHaveText('nobody2001?');
+    await expect(missing).toHaveAttribute('title', 'The bibliography has no entry “nobody2001”.');
+    await j.settle();
+    await page.locator('.rl-refs').scrollIntoViewIfNeeded();
+    await j.shot('quarto-references');
+
+    // The arrow keys go past the list, never into the lines it stands for: down from the heading
+    // to the document's last line, under the list, and up again to the heading.
+    await j.caretAfter('References');
+    const heading = (await j.caret()).line;
+    await j.press('ArrowDown');
+    expect((await j.caret()).line).toBe(heading + 4);
+    await expect(entries).toHaveCount(2);
+    await j.press('ArrowUp');
+    expect((await j.caret()).line).toBe(heading);
+    await expect(entries).toHaveCount(2);
+
+    // A click on the list puts the caret in the div, and its source shows.
+    await entries.first().click();
+    await expect(page.locator('.cm-content')).toContainText('::: {#refs}');
+    await j.shot('quarto-references-source');
+  });
 });
