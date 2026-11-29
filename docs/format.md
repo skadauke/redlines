@@ -3765,9 +3765,11 @@ deletion.
   stays theirs, at its place, and is decided on its own; accepting or rejecting the move never
   decides it, and every order of the decisions reads alike. The table itself is never deleted and
   written again, which would leave their change in the deleted text and its newest text in the
-  copy, and accepting the move would then decide it. Where the blocks it passes hold a pending change
-  themselves, or no such write reads alike (a table moved up past a block, with a heading right
-  after it, would need a marker after its last row), the person is asked first, as above.
+  copy, and accepting the move would then decide it. The mover's own pending changes in the blocks
+  it passes move with them. Where those blocks hold another person's pending change, or no fine
+  write of them reads alike (an HTML block among them, whose closer would be left alone on its line;
+  a table moved up past a block, with a heading right after it, which would need a marker after its
+  last row), the person is asked first, as above.
 - **Pending changes in the blocks.** Where the blocks a move takes out hold a pending change (an
   insertion, deletion, replacement, split or format change, whoever made it), the move is written as
   the widened replacement at once: the fine write would put the deletions among the markers of

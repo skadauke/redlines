@@ -215,11 +215,15 @@ interface Plan {
   /** The text that the plan takes out holds pending changes (insertions, deletions, replacements,
    * splits, format changes), of anyone. */
   pending: boolean;
+  /** Who made the pending changes in the text that the plan takes out. */
+  pendingBy: string[];
   /** The edits are the file's own text, markers and all, taken out and put in again: they can't go
    * through the writers of typed text, which refuse markup. */
   verbatim?: boolean;
   /** The siblings that the run passes move, the other way, and the run stays where it is. */
   passes?: boolean;
+  /** Those siblings put in on the other side of the break, which only a held table's move tries. */
+  across?: boolean;
 }
 
 /**
@@ -290,14 +294,22 @@ function build(
         (segment) => segment.open.from < takenTo && (segment.close ?? segment.open).to > takenFrom,
       ),
   ).length;
-  const pending = parse(text).marks.some(
-    (mark) =>
-      mark.kind !== 'cmt' &&
-      mark.kind !== 'hl' &&
-      mark.segments.some(
-        (segment) => segment.open.from < takenTo && (segment.close ?? segment.open).to > takenFrom,
-      ),
-  );
+  const pendingBy = [
+    ...new Set(
+      parse(text)
+        .marks.filter(
+          (mark) =>
+            mark.kind !== 'cmt' &&
+            mark.kind !== 'hl' &&
+            mark.segments.some(
+              (segment) =>
+                segment.open.from < takenTo && (segment.close ?? segment.open).to > takenFrom,
+            ),
+        )
+        .map((mark) => mark.entry.by),
+    ),
+  ];
+  const pending = pendingBy.length > 0;
   const lead = place.insert.startsWith(chunk) ? 0 : breakOf.length;
   let insert = place.insert;
   const cut = verbatim
@@ -325,6 +337,7 @@ function build(
   return {
     anchors,
     pending,
+    pendingBy,
     ...(verbatim ? { verbatim } : {}),
     moved: { from: start, to: start + chunk.length },
     source: [
@@ -440,13 +453,12 @@ function plansOf(
       : build(text, read, last + 1, g - 1, first, false, verbatim, plain);
   plans.push(passing && { ...passing, passes: true });
   // They may be put in on the other side of the break there, as the run may: a table that holds
-  // another person's pending change then stays where it is, and nothing in it moves (#1373). Only
-  // where they hold no pending change themselves, which a fine move of them could not carry (#1052).
+  // another person's pending change then stays where it is, and nothing in it moves (#1373).
   const across =
     g < first
       ? build(text, read, g, first - 1, last + 1, false, verbatim, plain)
       : build(text, read, last + 1, g - 1, first, true, verbatim, plain);
-  if (across && !across.pending) plans.push({ ...across, passes: true });
+  if (across) plans.push({ ...across, passes: true, across: true });
   const [primary, ...others] = plans.filter((plan): plan is Plan => plan !== undefined);
   if (!primary) return [];
   const joins = joinsLists(read.siblings, first, last, g);
@@ -572,7 +584,10 @@ export function trackedBlockMove(
           ),
       );
     if (held) {
-      for (const next of plans.filter((other) => other.passes && !other.joins && !other.pending)) {
+      // The blocks it passes may hold the mover's own pending changes, which are theirs to move,
+      // and not another person's (a fine move can't carry those in every order, #1052).
+      const own = (other: Plan) => other.pendingBy.every((by) => by === ctx.author.handle);
+      for (const next of plans.filter((other) => other.passes && !other.joins && own(other))) {
         try {
           const { changes } = trackedEdits(text, next.source, { ...ctx, group });
           if (insideCode(text, changes) || !readsAs(text, next.source, changes)) continue;
@@ -594,7 +609,7 @@ export function trackedBlockMove(
         if (!(error instanceof EditError) && !(error instanceof Untrackable)) throw error;
       }
     }
-    for (const next of plans.filter((other) => !other.joins)) {
+    for (const next of plans.filter((other) => !other.joins && !other.across)) {
       try {
         const { changes } = trackedEdits(text, next.source, { ...ctx, group });
         // A fine write whose newest view has other fences than the file's (a replacement that starts

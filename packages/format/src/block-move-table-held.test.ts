@@ -40,7 +40,14 @@ const table = (row: string) =>
   `| Quarter | Theme | Lead |\n| --- | --- | --- |\n| Q1 | Review | Ada |\n${row}\n| Q4 | Word | Ada |`;
 
 /** The table moved by Ada past the blocks `passed`, `down` or `up`, under a heading and above `next`. */
-function move(row: string, where: 'down' | 'up', passed: string[], next = 'Last paragraph.') {
+function move(
+  row: string,
+  where: 'down' | 'up',
+  passed: string[],
+  next = 'Last paragraph.',
+  /** Whose the pending changes in the passed blocks are. */
+  passedBy = 'bo',
+) {
   const block = table(row);
   const body =
     where === 'down'
@@ -48,7 +55,7 @@ function move(row: string, where: 'down' | 'up', passed: string[], next = 'Last 
       : ['## Roadmap', ...passed, block, next].join('\n\n');
   const marks: Record<string, string> = { k3x9: 'bo' };
   for (const id of passed.join('').match(/(?<=<!--(?:ins|del|sub) )[a-z0-9]{4}/g) ?? []) {
-    marks[id] = 'bo';
+    marks[id] = passedBy;
   }
   const text = file(`${body}\n`, marks);
   const view = newestView(text);
@@ -103,6 +110,33 @@ describe('a table that holds another person’s pending change moves tracked (#1
   it('moves down to a heading as well: the blocks it passes go up, under the heading above', () => {
     const { after } = move(IN_TABLE['sub']!, 'down', plain.slice(0, 1), '## Blocks');
     expectEveryOrderRead('down to a heading', after);
+  });
+
+  it('moves past blocks that hold the mover’s own pending change, which move with them', () => {
+    for (const own of [
+      'Two <!--ins m2bd-->new<!--/m2bd--> words.',
+      'Two <!--del m2bd old -->words.',
+      'Two <!--sub m2bd old-->new<!--/m2bd--> words.',
+    ]) {
+      for (const where of ['down', 'up'] as const) {
+        const { text, after } = move(IN_TABLE['sub']!, where, [own], 'Last paragraph.', 'ada');
+        const label = `${own} ${where}`;
+        expectEveryOrderRead(label, after);
+        expect(after, `${label}: Bo's row`).toContain(IN_TABLE['sub']);
+        const rejected = applyChanges(
+          after,
+          rejectAll(after, (mark) => mark.entry.by === 'ada'),
+        );
+        expect(newestView(rejected).text, `${label}: rejected`).toBe(
+          newestView(
+            applyChanges(
+              text,
+              rejectAll(text, (mark) => mark.entry.by === 'ada'),
+            ),
+          ).text,
+        );
+      }
+    }
   });
 
   // What is left (#1373): no sound write is known yet for these, so the person is asked.
