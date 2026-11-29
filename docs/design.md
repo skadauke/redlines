@@ -92,8 +92,8 @@ with its changes intact.
 Redlines as built on `main`, and what it plans: ✅ is built, and Planned is designed but not built
 yet; a row is built when all of it works on `main`. The other products as of November 2026, from
 their documentation. VS Code includes the Live Share, GitHub Copilot and Quarto extensions. The
-website shows eleven of these rows, those only Redlines has first, and `npm run compare:check` in `website/` fails when they differ
-from this table.
+website shows eleven of these rows, those only Redlines has first, and `npm run compare:check` in
+`website/` fails when they differ from this table.
 
 | Feature                                     | Redlines | Word | Google Docs | Notion | VS Code |
 | ------------------------------------------- | :------: | :--: | :---------: | :----: | :-----: |
@@ -109,16 +109,23 @@ from this table.
 | Live collaboration with AI                  |    ✅    |  ❌  |     ❌      |   ✅   |   ✅    |
 | AI agents suggest changes in their own name |    ✅    |  ❌  |     ❌      |   ❌   |   ❌    |
 | Word files with tracked changes, in and out |    ✅    |  ✅  |     ✅      |   ❌   |   ❌    |
+| Quarto files to Word, with tracked changes  |    ✅    |  ❌  |     ❌      |   ❌   |   ❌    |
 | Desktop app for Mac, Windows and Linux      | Planned  |  ❌  |     ❌      |   ❌   |   ✅    |
 | Embeddable editor component                 | Planned  |  ❌  |     ❌      |   ❌   |   ✅    |
 | Free and open source                        |    ✅    |  ❌  |     ❌      |   ❌   |   ✅    |
 
-The Mac app is built; Windows and Linux are planned (§10). Live collaboration with people is built between windows of one Mac and planned across networks (§7). The editor is not yet published as a
+The Mac app is built; Windows and Linux are planned (§10). Live collaboration with people is built
+between windows of one Mac and planned across networks (§7). The editor is not yet published as a
 package others can embed: the packages are private, and the website's embed is a demo. R Markdown
 and Quarto files are edited with their divs, callouts, citations, cross-references, includes and
 math (`$x^2$`, `$$ … $$`, in Markdown files too, drawn as MathML by Temml, which the app loads when a
-document has a formula, #1173) drawn; running their code cells is not what Redlines does. Several windows of one document on one
-Mac work, but live collaboration with people means people on different computers.
+document has a formula, #1173) drawn; running their code cells is not what Redlines does. Export
+to Word writes a Quarto document with its tracked changes and comments, and with its citations and
+list of works cited from its bibliography, its callouts as boxes, its columns side by side, its
+includes in place and its formulas as Word equations (§5.10). Quarto renders a Redlines file to
+Word too, but as its newest version: pending changes read as accepted, and the comments are left
+out. Several windows of one document on one Mac work, but live collaboration with people means
+people on different computers.
 
 Live collaboration with AI means an agent that works in the document as itself. In Word and Google
 Docs, the AI edits only when asked, and its edits count as yours: Copilot edits the document under
@@ -271,10 +278,11 @@ The window, on the desktop:
   gone), with Save As… and OK, besides the card that stays as the record (#1443). Nothing saves
   on its own, so a failure missed would leave the edits at risk.
 - **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
-  in the title bar becomes a field; so does a double-click on it), Reveal in Finder, Close,
+  in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
+  its pictures along, §5.10), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
   notification), Export to Word… (a save panel, then a notification, never a dialog, that says what Word can't hold; in the
-  development page the file downloads), Print and Export as PDF. The Node command line (`pnpm redlines`) has `export-docx <file> [-o out.docx]` and `import-docx`; the program in the app does not carry them. A printed page is the document as it reads now, set as a document: every
+  development page the file downloads), Print and Export as PDF. The command line has `export-docx <file> [-o out.docx]` and `import-docx`, in a checkout (`pnpm redlines`) and in the program in the app, which loads the Word code only for those two (#1027). A printed page is the document as it reads now, set as a document: every
   pending insertion as plain text and every pending deletion left out (the Original, when the
   window shows that), with no change bar, comment, note or highlight, none of the window around
   it, and nothing of the YAML front matter. It is black on white in every theme, in the theme's own
@@ -566,6 +574,18 @@ Redlines covers everything in the Markdown Guide's
   other div is a chip for its opening fence and its text. A columns div whose fence a change or a
   comment reaches (a whole div inserted or deleted, a mark from one column into the next) stays
   open, so that the change shows where it is. Drawing never changes the file.
+- **Quarto's includes:** a line that holds only `{{< include _part.qmd >}}` is drawn in place, as
+  Quarto reads it (the included file's text pasted in), and as the rest of the document is drawn:
+  callouts, math, references, citations, and the included file's own tracked changes and comments,
+  from its own ledger, in a read-only reading view (#1358). It is marked lightly: a thin rule in the
+  margin, the file's name above it in the interface's small size, and Open; a file that can't be
+  read says "not found". The document's references reach the include's targets and the include's
+  reach the document's, numbered together as Quarto numbers them, and the outline lists the
+  include's headings at its place (a click there scrolls to it and leaves the caret). An include of
+  an include is drawn too, a few deep. The included file is read again when the window comes back
+  to the front, and drawn again if it changed. It is read-only in place: a click gives it the focus,
+  and typing in it says it is a file of its own and offers Open; the arrows and Escape go back to
+  the text. The source shows while the caret is on the line. Editing in place is a later step.
 - **Image size:** while the pointer is over an image or it is selected, a handle on its left edge and
   one on its right edge, standing just outside it (inside it, where the image is as wide as the
   column), resize it, with its aspect kept; an aligned image has no handle on the edge it is
@@ -1499,7 +1519,10 @@ from the one table both read, `WORD_LOOK`, #1361), and the selection's local pic
 `data:` addresses, sized to the column, where a remote one keeps its address unless the page can read it (#882). It has been checked by
 pasting into Google Docs; Word itself has not been checked yet. `@redlines/word` (§6.3)
 writes a `.docx` from a Redlines file (tracked changes, comments, replies, tables, format changes,
-splits, joins, moves, images and task lists, with the data a round trip needs, #834, #847, #845),
+splits, joins, moves, images and task lists, with the data a round trip needs, #834, #847, #845;
+formulas as Word equations, #1362; and a Quarto document's citations and list of works cited from
+its bibliography, callouts as boxes, columns side by side and includes in place, #1171, #1363:
+[word-export](word-export/README.md) lists each),
 reads a `.docx` with its revisions and comments (#840) and maps the result to Markdown with its
 marks and ledger (#866), and has Google Docs' differences (#838). File › Export to Word… calls
 the writer (#841) and File › Open .docx… the reader (#881; pictures are carried into the images folder after a save panel, #885); the full Word
@@ -1744,7 +1767,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", and its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Printing and Export to Word don't hold it yet (the Word export's list is #1363), #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption, an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", and its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption, an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -1757,7 +1780,7 @@ changes); link cards; chips for Quarto shortcodes; a form
 for front matter; merge conflicts shown as tracked changes; reading settings per viewer (a
 reading width, a dark page).
 
-**Not in v1:** anything other tools couldn't show (columns, @mentions and dates in body text,
+**Not in v1:** anything other tools couldn't show (columns other than Quarto's, §5.2, @mentions and dates in body text,
 wiki-link storage, stored embeds, text color); a notification service of our own (apps such as
 Syrus and GitHub notify); paragraph locking.
 
