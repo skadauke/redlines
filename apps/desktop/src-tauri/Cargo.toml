@@ -54,8 +54,6 @@ percent-encoding = "2.3.2"
 infer = "0.22.0"
 # A picture an agent is shown to describe is sent in base64 (images.rs, `image_for_agent`).
 base64 = "0.23"
-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-native-roots"] }
-ed25519-dalek = "3.0.0"
 sha2 = "0.11.1"
 # The device key of a connection is random bytes of the operating system's (agents/connections.rs).
 getrandom = "0.4"
@@ -102,3 +100,7 @@ core-foundation-sys = "0.8.7"
 # Asking whether a process is still running when installing from a disk image, signalling a run's
 # process group (agents/process.rs), and the local time in a run's log (agents/log.rs).
 libc = "0.2.190"
+# OpenClaw's gateway, over a WebSocket, and the device key that signs in to it
+# (agents/connections.rs). The agents are Unix's alone (docs/platforms.md).
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-native-roots"] }
+ed25519-dalek = "3.0.0"

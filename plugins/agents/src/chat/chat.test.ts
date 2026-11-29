@@ -16,7 +16,11 @@ const answers = (text: string): FakeScript =>
     yield { type: 'done', finalText: text };
   };
 
-function setup(script: FakeScript = answers('It ships in April.'), notices: string[] = []) {
+function setup(
+  script: FakeScript = answers('It ships in April.'),
+  notices: string[] = [],
+  unavailable?: string,
+) {
   const relay = fakeRelay();
   const claude = fakeProvider({
     relay,
@@ -28,8 +32,9 @@ function setup(script: FakeScript = answers('It ships in April.'), notices: stri
   });
   const store = memoryStore();
   const generation = { value: 1 };
+  const found = createMacAgents(unavailable ? [] : [claude], relay);
   const chat = createChat({
-    agents: createMacAgents([claude], relay),
+    agents: unavailable ? { ...found, unavailable } : found,
     author: { handle: 'ada', name: 'Ada' },
     document: {
       path: () => '/repo/plan.md',
@@ -78,6 +83,16 @@ describe('a record', () => {
 });
 
 describe('the chat of a document', () => {
+  it('says why in its agent menu where the system has no agents', async () => {
+    const reason = 'Agents aren’t available on Windows yet.';
+    const { chat, claude } = setup(undefined, [], reason);
+    chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    chat.el.querySelector<HTMLElement>('.rl-chat-who')!.click();
+    expect(chat.el.querySelector('.rl-chat-menu-note')?.textContent).toBe(reason);
+    expect(claude.requests).toHaveLength(0);
+  });
+
   it('answers, draws the answer as the agent’s message, and keeps it in the app’s data', async () => {
     const { chat, store } = setup();
     chat.follow('/repo/plan.md', 1, 'plan.md');
@@ -134,6 +149,16 @@ describe('the chat of a document', () => {
     await vi.waitFor(() => expect(store.kept.has('/repo/renamed.md')).toBe(true));
     expect(store.kept.has('/repo/plan.md')).toBe(false);
     expect(theirs(chat)).toHaveLength(1);
+  });
+
+  it('keeps a question an Ask could not send in its field, unsent, after what is there (#1378)', () => {
+    const { chat } = setup();
+    const field = chat.el.querySelector<HTMLTextAreaElement>('.rl-chat-field')!;
+    chat.keepDraft('What is a lien?');
+    expect(field.value).toBe('What is a lien?');
+    chat.keepDraft('And the Borrower?');
+    expect(field.value).toBe('What is a lien?\n\nAnd the Borrower?');
+    expect(theirs(chat)).toHaveLength(0);
   });
 
   it('keeps nothing for a document with no file until it is saved', async () => {

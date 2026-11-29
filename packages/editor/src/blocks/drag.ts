@@ -14,6 +14,7 @@ import {
 } from '@codemirror/view';
 import type { BlockGap, BlockRun } from '@redlines/format';
 import { asFile, type FileRead, moveRunTo, runOfSelection } from './move.ts';
+import { edgeScroll } from '../edge-scroll.ts';
 
 /** The pointer must move this far from the press before it is a drag and not a click. */
 const DRAG_SLOP = 4;
@@ -23,8 +24,6 @@ const DRAG_SLOP = 4;
  * hand would otherwise move the block.
  */
 const HANDLE_ARM = 24;
-/** The editor's edge, in pixels, where a drag scrolls. */
-const SCROLL_EDGE = 36;
 
 /** Where the page puts things, in client coordinates; tests have none. */
 export interface DragGeometry {
@@ -244,17 +243,6 @@ export class BlockDrag {
     return { ...this.run, from: this.place(this.run.from), to: this.place(this.run.to) };
   }
 
-  /** Scrolls the editor a step when the pointer is at its top or bottom edge, and says whether it
-   * is there (the caller keeps scrolling while it is, though the pointer holds still). */
-  scrollFor(y: number): boolean {
-    const { scrollDOM } = this.view;
-    const rect = scrollDOM.getBoundingClientRect();
-    if (y < rect.top + SCROLL_EDGE) scrollDOM.scrollTop -= 14;
-    else if (y > rect.bottom - SCROLL_EDGE) scrollDOM.scrollTop += 14;
-    else return false;
-    return true;
-  }
-
   /** Lets go: the blocks move to the gap, if there is one. Whether they moved. */
   drop(): boolean {
     const gap = this.target;
@@ -313,37 +301,32 @@ export function blockDrag(): Extension {
         const pressed = view.state.doc;
         let drag: BlockDrag | undefined;
         let y = event.clientY;
-        let frame = 0;
+        // While the pointer is at the page's edge the page keeps scrolling, and the line follows.
+        const scroll = edgeScroll(view, { onScroll: () => follow() });
         const finish = () => {
           doc.removeEventListener('mousemove', onMove, true);
           doc.removeEventListener('mouseup', onUp, true);
           doc.removeEventListener('keydown', onKey, true);
           win?.removeEventListener('blur', abandon);
-          if (frame) win?.cancelAnimationFrame(frame);
-          frame = 0;
+          scroll.stop();
           ending.delete(view);
         };
         function abandon() {
           finish();
           drag?.cancel();
         }
-        // While the pointer is at the edge the editor keeps scrolling, and the line follows.
-        const tick = () => {
-          frame = 0;
+        function follow() {
           if (!drag) return;
           if (!view.state.doc.eq(pressed)) return abandon();
-          if (drag.scrollFor(y)) {
-            drag.move(y);
-            frame = win?.requestAnimationFrame(tick) ?? 0;
-          }
-        };
+          drag.move(y);
+        }
         const onMove = (e: MouseEvent) => {
           y = e.clientY;
           if (!drag && Math.hypot(e.clientX - start.x, y - start.y) < DRAG_SLOP) return;
           if (!view.state.doc.eq(pressed)) return abandon();
           drag ??= new BlockDrag(view, run, pageGeometry, read);
           drag.move(y);
-          if (!frame && win) frame = win.requestAnimationFrame(tick);
+          scroll.move(e.clientX, y);
         };
         const onUp = () => {
           finish();
@@ -424,29 +407,25 @@ export function dragBlockAt(
   const pressed = view.state.doc;
   let drag: BlockDrag | undefined;
   let y = event.clientY;
-  let frame = 0;
+  // While the pointer is at the page's edge the page keeps scrolling, and the line follows.
+  const scroll = edgeScroll(view, { onScroll: () => follow() });
   const finish = () => {
     doc.removeEventListener('mousemove', onMove, true);
     doc.removeEventListener('mouseup', onUp, true);
     doc.removeEventListener('keydown', onKey, true);
     win?.removeEventListener('blur', abandon);
-    if (frame) win?.cancelAnimationFrame(frame);
-    frame = 0;
+    scroll.stop();
     ending.delete(view);
   };
   function abandon() {
     finish();
     drag?.cancel();
   }
-  const tick = () => {
-    frame = 0;
+  function follow() {
     if (!drag) return;
     if (!view.state.doc.eq(pressed)) return abandon();
-    if (drag.scrollFor(y)) {
-      drag.move(y);
-      frame = win?.requestAnimationFrame(tick) ?? 0;
-    }
-  };
+    drag.move(y);
+  }
   const onMove = (e: MouseEvent) => {
     y = e.clientY;
     if (!drag) {
@@ -463,7 +442,7 @@ export function dragBlockAt(
       drag = new BlockDrag(view, found.run, pageGeometry, found.read);
     }
     drag.move(y);
-    if (!frame && win) frame = win.requestAnimationFrame(tick);
+    scroll.move(e.clientX, y);
   };
   const onUp = () => {
     finish();
