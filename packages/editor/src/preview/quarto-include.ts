@@ -37,7 +37,13 @@ import {
   setIncludeTexts,
 } from './include-texts.ts';
 import { citationsStamp, listMayChange } from './quarto-cites.ts';
-import { mountReading, outerFacet, readingDepthFacet, rootState } from './reading.ts';
+import {
+  mountReading,
+  outerFacet,
+  readingDepthFacet,
+  readingImages,
+  rootState,
+} from './reading.ts';
 
 export { includeFacet, includePath };
 
@@ -484,5 +490,5 @@ const theme = EditorView.baseTheme({
 
 /** Includes drawn in place in a pandoc file. */
 export function quartoIncludes(): Extension {
-  return [includeTextsField, field, loader, theme];
+  return [includeTextsField, field, loader, theme, readingImages];
 }

@@ -37,7 +37,7 @@ import { dialectFacet } from '../dialect.ts';
 import { divsOf, type Div } from './divs.ts';
 import { citationsStamp } from './quarto-cites.ts';
 import { targetsOf } from './quarto-refs.ts';
-import { mountReading, outerDoc, rootState } from './reading.ts';
+import { mountReading, outerDoc, readingImages, rootState } from './reading.ts';
 
 /** A column: where its body is in the document, its text, and its share of the width. */
 interface Column {
@@ -649,5 +649,5 @@ const theme = EditorView.baseTheme({
 /** The presses, keys and look of the drawn columns (their drawing is quarto-div.ts's). */
 export function quartoColumns(): Extension {
   // (The presses ahead of the block keys' own styles, which read the drawing as one piece.)
-  return [heldField, Prec.highest(columnPresses), holder, keys, theme];
+  return [heldField, Prec.highest(columnPresses), holder, keys, theme, readingImages];
 }
