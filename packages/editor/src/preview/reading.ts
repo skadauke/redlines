@@ -65,6 +65,8 @@ export function mountReading(
     selection: { anchor: ledger ? ledger.to : doc.length },
     extensions: [
       main.facet(readingFacet),
+      // Passed on, so that a reading view inside this one (an include's include) draws as it does.
+      readingFacet.of(main.facet(readingFacet)),
       dialectFacet.of(main.facet(dialectFacet)),
       markupViewFacet.of(main.facet(markupViewFacet)),
       viewModeField.init(() => main.field(viewModeField, false) ?? 'clean'),

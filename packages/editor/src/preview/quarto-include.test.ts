@@ -180,6 +180,44 @@ describe('the include block', () => {
     );
   });
 
+  it('draws a chain of includes four deep, and says where it stops', async () => {
+    // d1 includes d2, which includes d3, and so on to d6.
+    const files: Record<string, string> = {};
+    for (let n = 1; n <= 6; n++) {
+      files[`d${n}.qmd`] = `Part ${n}.\n\n${n < 6 ? `{{< include d${n + 1}.qmd >}}\n` : ''}`;
+    }
+    const doc = 'Top.\n\n{{< include d1.qmd >}}\n';
+    const editor = editorAt(doc, 0, {
+      read: (path) => Promise.resolve(files[path] ?? null),
+      open: vi.fn(),
+    });
+    await vi.waitFor(() => expect(editor.view.contentDOM.textContent).toContain('Part 4.'));
+    expect(editor.view.contentDOM.textContent).not.toContain('Part 5.');
+    expect(editor.view.contentDOM.textContent).not.toContain('{{<');
+    const notes = [...editor.view.contentDOM.querySelectorAll('.rl-include-note')].map(
+      (note) => note.textContent,
+    );
+    expect(notes).toContain('nested too deeply');
+  });
+
+  it('reads only a new include when the text changes, and every one when the window comes back', async () => {
+    const read = vi.fn((path: string) => Promise.resolve(`The ${path}.\n`));
+    const editor = editorAt(DOC, 0, { read, open: vi.fn() });
+    await drawn(editor);
+    expect(read).toHaveBeenCalledTimes(1);
+    // Typing before the include reads nothing again.
+    editor.view.dispatch({ changes: { from: 0, insert: 'More ' } });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(read).toHaveBeenCalledTimes(1);
+    // A second include is read alone.
+    const end = editor.view.state.doc.length;
+    editor.view.dispatch({ changes: { from: end, insert: '\n{{< include _other.qmd >}}\n' } });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(read).toHaveBeenLastCalledWith('_other.qmd');
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(4));
+  });
+
   it('draws none in front matter or in a math block', () => {
     const front = editorAt('---\ninclude: {{< include a.qmd >}}\n{{< include b.qmd >}}\n---\n', 0);
     expect(includeDecorations(front.view.state).size).toBe(0);

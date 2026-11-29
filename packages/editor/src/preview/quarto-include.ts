@@ -35,7 +35,7 @@ import {
   sameTexts,
   setIncludeTexts,
 } from './include-texts.ts';
-import { mountReading, readingDepthFacet, rootState } from './reading.ts';
+import { mountReading, outerFacet, readingDepthFacet, rootState } from './reading.ts';
 
 export { includePath };
 
@@ -104,7 +104,9 @@ class IncludeWidget extends WidgetType {
     const note = document.createElement('span');
     note.className = 'rl-include-note';
     head.append(name, note);
-    if (text === null) note.textContent = 'not found';
+    const deep = view.state.facet(readingDepthFacet) >= INCLUDE_DEPTH;
+    if (deep) note.textContent = 'nested too deeply';
+    else if (text === null) note.textContent = 'not found';
     let open: HTMLButtonElement | null = null;
     if (host) {
       open = document.createElement('button');
@@ -125,7 +127,6 @@ class IncludeWidget extends WidgetType {
       head.append(open);
     }
     block.append(head);
-    const deep = view.state.facet(readingDepthFacet) >= INCLUDE_DEPTH;
     if (typeof text === 'string' && !deep) {
       const body = document.createElement('div');
       body.className = 'rl-include-body';
@@ -214,6 +215,19 @@ function keyIn(
   );
 }
 
+/** The texts of the files that the file at `path` includes, as deep as they are read, as one key. */
+function nestedTexts(path: string, texts: IncludeTexts | undefined, seen = [path]): string {
+  const text = texts?.get(path);
+  if (typeof text !== 'string' || seen.length > INCLUDE_DEPTH) return '';
+  return includeLinesOfText(text)
+    .filter((line) => !seen.includes(line.path))
+    .map((line) => {
+      const inner = texts?.get(line.path);
+      return `${line.path}\u0000${inner ?? '-'}${nestedTexts(line.path, texts, [...seen, line.path])}`;
+    })
+    .join('\u0001');
+}
+
 /** The blocks of the includes in `state`; none outside a pandoc file or in Plain. */
 export function includeDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
@@ -223,7 +237,9 @@ export function includeDecorations(state: EditorState): DecorationSet {
   const lines = includeLinesOf(doc, ledger?.from ?? doc.length);
   if (lines.length === 0) return Decoration.none;
   const host = state.facet(includeFacet);
-  const texts = state.field(includeTextsField, false);
+  // The document's texts, in a reading view too: the document reads its includes' includes, as
+  // deep as they are drawn.
+  const texts = rootState(state).field(includeTextsField, false);
   const look = [
     state.field(viewModeField, false),
     state.facet(markupViewFacet),
@@ -236,7 +252,9 @@ export function includeDecorations(state: EditorState): DecorationSet {
     const spans = state.selection.ranges.some((r) => r.from < line.from && r.to > line.to);
     const touches = state.selection.ranges.some((r) => r.from <= line.to && r.to >= line.from);
     if (touches && !spans) continue;
-    const widget = new IncludeWidget(line.path, host, texts?.get(line.path), look);
+    // (The drawing follows the texts of the includes inside it too.)
+    const key = `${look} ${nestedTexts(line.path, texts)}`;
+    const widget = new IncludeWidget(line.path, host, texts?.get(line.path), key);
     ranges.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
   }
   return Decoration.set(ranges, true);
@@ -268,12 +286,12 @@ const loader = ViewPlugin.fromClass(
     round = 0;
     paths = '';
     gone = false;
-    readonly again = () => void this.load();
+    readonly again = () => void this.load(true);
 
     constructor(view: EditorView) {
       this.view = view;
       window.addEventListener('focus', this.again);
-      queueMicrotask(() => void this.load());
+      queueMicrotask(() => void this.load(true));
     }
 
     update(update: ViewUpdate) {
@@ -301,8 +319,16 @@ const loader = ViewPlugin.fromClass(
       return includeLinesOf(state.doc, ledger?.from ?? state.doc.length).map((line) => line.path);
     }
 
-    async load() {
+    /**
+     * Reads the includes: every one when the window comes back (`all`), else only those the set
+     * hasn't read yet, so that typing before an include line reads nothing again.
+     */
+    async load(all = false) {
       if (this.gone) return;
+      // A reading view reads none: it draws with the document's (`includeDecorations`).
+      if (this.view.state.facet(outerFacet)) return;
+      const none: IncludeTexts = new Map<string, string | null>();
+      const known = all ? none : (this.view.state.field(includeTextsField, false) ?? none);
       const host = this.view.state.facet(includeFacet);
       const round = ++this.round;
       const first = this.mainPaths();
@@ -316,10 +342,12 @@ const loader = ViewPlugin.fromClass(
       for (let depth = 0; depth < INCLUDE_DEPTH && paths.length > 0; depth++) {
         const read = await Promise.all(
           paths.map((path) =>
-            host.read(path).then(
-              (text) => text,
-              () => null,
-            ),
+            known.has(path)
+              ? Promise.resolve(known.get(path) ?? null)
+              : host.read(path).then(
+                  (text) => text,
+                  () => null,
+                ),
           ),
         );
         if (round !== this.round) return;
