@@ -1,5 +1,5 @@
-// What the toolbar holds (issues #313, #504): a row of menus, Ask | Insert · Review · [List] ·
-// [Table] · [Image] · Format · Edit, whose items are commands of the registry, by id, so that the
+// What the toolbar holds (issues #313, #504, #1374): Ask and Comment, then a row of menus,
+// Ask Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit, whose items are commands of the registry, by id, so that the
 // toolbar, the Format menu and the shortcuts never disagree about names, keys or whether an item is
 // there. An item whose command isn't registered is left out, and appears when its command lands; a
 // menu with none left is not drawn. The pure part: `shownBar` says what is in the bar for a state,
@@ -71,8 +71,14 @@ export interface MenuSpec {
   sides?: readonly [string, string];
 }
 
-/** Ask has no menu: it is the bar's first button, and a rule follows it. */
-export const ASK: ItemSpec = { command: 'ask.start', icon: 'ask', label: 'Ask' };
+/**
+ * Ask and Comment have no menu: they are the bar's first buttons, in this order, and a rule follows
+ * them (#1374). What a selection is most often for is one press away.
+ */
+export const LEADS: readonly ItemSpec[] = [
+  { command: 'ask.start', icon: 'ask', label: 'Ask' },
+  { command: 'comment.add', icon: 'comment', label: 'Comment' },
+];
 
 const one = (spec: ItemSpec): readonly ItemSpec[] => [spec];
 
@@ -156,7 +162,6 @@ export const MENUS: readonly MenuSpec[] = [
     id: 'review',
     label: 'Review',
     rows: [
-      one({ command: 'comment.add', icon: 'comment', label: 'Comment' }),
       one({ command: 'highlight.toggle', icon: 'highlight' }),
       [
         { command: 'change.accept', icon: 'accept', label: 'Accept' },
@@ -363,9 +368,10 @@ interface ShownMenu {
   rows: ShownItem[][];
 }
 
-/** The bar as it is shown: Ask, if the agents are there, and the menus that have items. */
+/** The bar as it is shown: Ask, if the agents are there, Comment, and the menus that have items. */
 export interface ShownBar {
-  ask: ShownItem | null;
+  /** The buttons before the menus, in order: those of `LEADS` whose commands are registered. */
+  leads: ShownItem[];
   menus: ShownMenu[];
 }
 
@@ -430,5 +436,5 @@ export function shownBar(
         ]
       : [];
   });
-  return { ask: item(ASK)[0] ?? null, menus };
+  return { leads: LEADS.flatMap(item), menus };
 }
