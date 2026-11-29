@@ -1110,14 +1110,14 @@ describe('the view a save records (format §5.6)', () => {
     expect(state()?.dirty).toBe(true);
   });
 
-  it('says in a sheet why a Save failed, besides the card, and offers Save As… (#1443)', async () => {
+  it('says in a sheet why a Save the person asked for failed, and offers Save As… (#1443)', async () => {
     const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
     await controller.open('/docs/plan.md');
     editor.type('Two\n');
     const write = host.write.bind(host);
     host.write = () => Promise.reject(new Error('No space left on device (os error 28)'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await controller.save()).toBe(false);
+    expect(await controller.save({ tell: true })).toBe(false);
     expect(host.failures).toHaveLength(1);
     expect(host.failures[0]).toContain('The disk is full.');
     expect(state()?.notice).toBe('Couldn’t save plan.md.');
@@ -1126,9 +1126,57 @@ describe('the view a save records (format §5.6)', () => {
     host.write = (path, text) =>
       path === '/docs/plan.md' ? Promise.reject(new Error('x')) : write(path, text);
     host.saveAsPath = '/docs/copy.md';
-    expect(await controller.save()).toBe(true);
+    expect(await controller.save({ tell: true })).toBe(true);
     expect(host.files.get('/docs/copy.md')).toBe('Two\n');
     expect(state()?.path).toBe('/docs/copy.md');
+  });
+
+  it('says why again when the Save As… chosen from the sheet fails too (#1443)', async () => {
+    const { host, editor, controller } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    editor.type('Two\n');
+    host.write = () => Promise.reject(new Error('Permission denied (os error 13)'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Save As… the first time, OK the second.
+    const answers: SaveFailedChoice[] = ['saveAs', 'ok'];
+    host.tellSaveFailed = (_name: string, why: string) => {
+      host.failures.push(why);
+      return Promise.resolve(answers.shift() ?? 'ok');
+    };
+    expect(await controller.save({ tell: true })).toBe(false);
+    expect(host.failures).toHaveLength(2);
+    for (const why of host.failures) expect(why).toContain('isn’t allowed to write it');
+  });
+
+  it('says it in the card alone for a save nobody asked for here (#1443)', async () => {
+    // The session's leader saving for another window, or an agent's run before it starts.
+    const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    controller.enterSession({
+      leading: true,
+      confirmed: true,
+      members: 2,
+      save: () => Promise.resolve(null),
+    });
+    editor.type('Two\n');
+    host.write = () => Promise.reject(new Error('No space left on device'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await controller.save()).toBe(false);
+    expect(host.failures).toEqual([]);
+    expect(state()?.notice).toBe('Couldn’t save plan.md.');
+  });
+
+  it('says why in a sheet when the close question’s Save fails (#1443)', async () => {
+    const { host, editor, controller } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    editor.type('Two\n');
+    host.choice = 'save';
+    host.write = () => Promise.reject(new Error('Read-only file system (os error 30)'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The window stays open, and says why.
+    expect(await controller.confirmDiscard()).toBe(false);
+    expect(host.failures).toHaveLength(1);
+    expect(host.failures[0]).toContain('read-only');
   });
 
   it('shows the card again when the same Save fails again (#1443)', async () => {
@@ -1146,8 +1194,8 @@ describe('the view a save records (format §5.6)', () => {
     editor.type('Two\n');
     host.write = () => Promise.reject(new Error('disk full'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    await controller.save();
-    await controller.save();
+    await controller.save({ tell: true });
+    await controller.save({ tell: true });
     // The notice goes for a moment and comes back, which shows its card anew.
     expect(notices).toEqual(['Couldn’t save plan.md.', null, 'Couldn’t save plan.md.']);
     expect(host.failures).toHaveLength(2);
@@ -1159,6 +1207,9 @@ describe('the view a save records (format §5.6)', () => {
     expect(why('Read-only file system (os error 30)')).toContain('read-only');
     expect(why('No such file or directory (os error 2)')).toContain('folder isn’t there');
     expect(why('No space left on device (os error 28)')).toContain('disk is full');
+    // Words that only look like one: a folder called "workspace", a name that isn't "found".
+    expect(why('Couldn’t write /Users/ada/workspace/plan.md')).toContain('Something went wrong');
+    expect(why('Item not found in the list')).toContain('Something went wrong');
     expect(why('something odd')).toContain('Something went wrong');
     for (const message of ['x', 'Permission denied']) expect(why(message)).toContain('Save As…');
   });
@@ -2308,9 +2359,12 @@ describe('a document in a session of windows', () => {
     controller.sessionLoaded();
     controller.enterSession(session(false, { save: () => Promise.resolve(null) }));
     editor.type('Two\n');
+    // A save nobody asked for here: the card alone.
     expect(await controller.save()).toBe(false);
+    expect(host.failures).toEqual([]);
+    // Asked for in this window: the sheet shows in it, which the card alone isn't (#1443).
+    expect(await controller.save({ tell: true })).toBe(false);
     expect(state()?.notice).toContain('Couldn’t save');
-    // And in a sheet, which the card alone isn't (#1443).
     expect(host.failures).toEqual([SESSION_DID_NOT_SAVE]);
   });
 

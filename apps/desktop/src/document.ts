@@ -65,6 +65,16 @@ export const NOT_WATCHED =
 export const TRACKING_FOR_EVERYONE =
   'Track Changes is on, because this file asks everyone to track their changes.';
 const CHANGED_NOT_UTF8 = 'This file changed on disk and is no longer UTF-8 text.';
+/** How a Save was asked for. */
+export interface SaveOptions {
+  /**
+   * The person asked for it (the Save and Save As… commands, the close question's Save): a
+   * failure is said in a sheet too, in this window (#1443). A save made for someone else (the
+   * session's leader saving for another window, an agent's run) says it in the card alone.
+   */
+  tell?: boolean;
+}
+
 /** Why a window that doesn't lead its document's session couldn't save (#1443). */
 export const SESSION_DID_NOT_SAVE =
   'The window that writes this document’s file didn’t save it. Your edits are still here, in every window of the document.';
@@ -79,10 +89,11 @@ export function whyNotWritten(error: unknown): string {
   if (/denied|not permitted|EACCES|EPERM|read-only|EROFS/i.test(said)) {
     return `Redlines isn’t allowed to write it, or the disk is read-only. ${kept}`;
   }
-  if (/No such file|not found|ENOENT|ENOTDIR/i.test(said)) {
+  if (error instanceof NotADocumentError) return `${said} ${kept}`;
+  if (/No such file or directory|ENOENT|ENOTDIR/i.test(said)) {
     return `Its folder isn’t there any more. ${kept}`;
   }
-  if (/space|ENOSPC|quota|EDQUOT/i.test(said)) return `The disk is full. ${kept}`;
+  if (/no space left|ENOSPC|quota|EDQUOT/i.test(said)) return `The disk is full. ${kept}`;
   return `Something went wrong while writing it. ${kept}`;
 }
 const UNTITLED = 'Untitled';
@@ -312,17 +323,17 @@ export class DocumentController {
    * disk since the editor last synced with it, asks first whether to overwrite it. Resolves to
    * whether the edits are saved.
    */
-  async save(): Promise<boolean> {
+  async save(options: SaveOptions = {}): Promise<boolean> {
     // An agent's edit being written changes the file this compares with.
     await this.#agentWrites;
     const path = this.#state.path;
-    if (path === null) return this.saveAs();
+    if (path === null) return this.saveAs(options);
     // A window that doesn't lead its session never writes: the leader does, once, for all.
     if (this.#session && !this.#session.leading) {
       const text = await this.#session.save();
       if (text === null) {
         this.#say(`Couldn’t save ${this.#state.name}.`);
-        return this.#saveFailed(SESSION_DID_NOT_SAVE);
+        return options.tell ? this.#saveFailed(SESSION_DID_NOT_SAVE) : false;
       }
       this.savedBySession(text);
       return true;
@@ -334,7 +345,7 @@ export class DocumentController {
     if (current !== GONE && current !== this.#base) {
       const choice = await this.#host.askToOverwrite(this.#state.name);
       if (choice === 'cancel') return false;
-      if (choice === 'saveAs') return this.saveAs();
+      if (choice === 'saveAs') return this.saveAs(options);
     }
     // Track Changes and the view the document is in go into the file with the edits (format §5.6).
     this.#editor.recordTracking();
@@ -344,7 +355,7 @@ export class DocumentController {
       await this.#host.write(path, text);
     } catch (error) {
       this.#fail(`Couldn’t save ${this.#state.name}.`, error);
-      return this.#saveFailed(whyNotWritten(error));
+      return options.tell ? this.#saveFailed(whyNotWritten(error)) : false;
     }
     this.#saved(path, text);
     return true;
@@ -357,11 +368,11 @@ export class DocumentController {
    */
   async #saveFailed(why: string): Promise<boolean> {
     const choice = await this.#host.tellSaveFailed(this.#state.name, why);
-    return choice === 'saveAs' ? this.saveAs() : false;
+    return choice === 'saveAs' ? this.saveAs({ tell: true }) : false;
   }
 
   /** Asks where to save, then saves there. Resolves to whether it saved. */
-  async saveAs(): Promise<boolean> {
+  async saveAs(options: SaveOptions = {}): Promise<boolean> {
     // As Save does: a document with edits, or no file yet, takes Track Changes and its view into the
     // file. One with neither isn't made edited by asking where to write a copy.
     if (this.#state.dirty || this.#state.path === null) {
@@ -382,7 +393,8 @@ export class DocumentController {
       const why =
         error instanceof NotADocumentError ? error.message : `Couldn’t save ${this.#state.name}.`;
       this.#fail(why, error);
-      return false;
+      // A Save As… the person chose, from the menu or the sheet, says why in a sheet again.
+      return options.tell ? this.#saveFailed(whyNotWritten(error)) : false;
     }
     if (path === null) return false;
     const moved = path !== this.#state.path;
@@ -707,7 +719,7 @@ export class DocumentController {
 
   async #askAboutEdits(): Promise<boolean> {
     const choice = await this.#host.askToSave(this.#state.name);
-    if (choice === 'save') return this.save();
+    if (choice === 'save') return this.save({ tell: true });
     return choice === 'discard';
   }
 
