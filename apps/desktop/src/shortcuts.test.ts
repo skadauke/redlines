@@ -181,6 +181,11 @@ describe('recordKey', () => {
       });
       // The Windows or Super key is the system's.
       expect(press('KeyS', { meta: true }, system)).toEqual({ kind: 'wait' });
+      // AltGr, which Windows reports as Ctrl and Alt.
+      expect(press('KeyQ', { ctrl: true, alt: true }, system)).toEqual({
+        kind: 'key',
+        key: 'Alt-Mod-q',
+      });
     }
   });
 });

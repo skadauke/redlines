@@ -2,6 +2,7 @@
 // to the settings every window of the app shares (settings.ts), and the app's windows follow it
 // through the `storage` event, so there is nothing to save and nothing to close for it to apply.
 
+import { agentsUnavailable } from '../agents-available.ts';
 import { createClaudeProvider } from '@redlines/agent-claude';
 import { createCodexProvider } from '@redlines/agent-codex';
 import { renderAgentsPane, type GuidedDeps, type OpenClawDeps } from '@redlines/agents';
@@ -61,6 +62,8 @@ import '../ui/welcome-sheet.css';
 import '../ui/title-hints.css';
 
 const isTauri = '__TAURI_INTERNALS__' in window;
+/** On Windows the app has no agents yet: the Agents pane and the onboarding say so. */
+const noAgentsHere = isTauri ? agentsUnavailable() : null;
 
 installTitleHints();
 
@@ -194,6 +197,7 @@ const deps: PaneDeps = {
   // The app shows the panel, a sheet of this window, and hands back only the folder's path.
   chooseFolder: (start) =>
     appCommand<string | null>('choose_folder', 'Folders are chosen in the app.', { start }),
+  agentsUnavailable: noAgentsHere,
   agentsPane: (container) =>
     renderAgentsPane(container, {
       agents: providers.map((provider) => ({
@@ -528,7 +532,8 @@ async function startWelcome(): Promise<void> {
       saveIdentity: (name, handle) => {
         settings = updateSettings({ identity: { name, handle } });
       },
-      agents: found,
+      agents: noAgentsHere ? () => Promise.resolve([]) : found,
+      ...(noAgentsHere ? { agentsUnavailable: noAgentsHere } : {}),
       defaultAgent: settings.defaultAgent,
       saveDefaultAgent: (id) => {
         settings = updateSettings({ defaultAgent: id });

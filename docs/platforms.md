@@ -31,27 +31,30 @@ Linux do today.
 
 | Piece | Where | On the Mac | Elsewhere |
 | --- | --- | --- | --- |
-| Installing from the disk image | `install.rs`, `install/macos.rs` | `hdiutil`, `xattr`, translocation, the install question's window | Nothing |
-| Updating | `updates.rs` | A release build in an Applications folder updates itself | No updates |
-| The default app for Markdown | `default_app.rs` | NSWorkspace | Says nothing |
-| File types | `document-types.plist` | Info.plist's document types | None declared |
-| The command line | `command_line.rs`, `command_line/administrator.rs` | `/usr/local/bin`, through `osascript`, or `~/.local/bin` | `/usr/local/bin` or `~/.local/bin`, with no administrator's prompt, on Linux; nothing on Windows |
-| Quick Look | `apps/desktop/quicklook` (Swift, about 1,000 lines), `quick_look.rs` | The preview and thumbnail extension | None |
-| The Dock icon | `dock_icon.rs` | AppKit | The window's icon, from a PNG |
+| Installing from the disk image | `install.rs`, `install/macos.rs` | `hdiutil`, `xattr`, translocation, the install question's window | Nothing yet (#1448) |
+| Updating | `updates.rs` | A release build in an Applications folder updates itself | No updates yet (#1448) |
+| The default app for Markdown | `default_app.rs` | NSWorkspace | Says nothing yet (#1449) |
+| File types | `document-types.plist` | Info.plist's document types | None declared yet (#1449) |
+| The command line | `command_line.rs`, `command_line/administrator.rs` | `/usr/local/bin`, through `osascript`, or `~/.local/bin` | Linux: `/usr/local/bin` or `~/.local/bin`, with no administrator's prompt; Windows: not yet (#1448) |
+| Quick Look | `apps/desktop/quicklook` (Swift, about 1,000 lines), `quick_look.rs` | The preview and thumbnail extension | No preview yet (#1450) |
+| The Dock icon | `dock_icon.rs` | AppKit | The window's icon, from a PNG; the setting says "Rotate the Window Icon" (`src/dock-icon.ts`) |
 | Showing a file, opening a link or an image | `files.rs` (`reveal`), `links.rs` (`opener`), `project.rs` (`viewer`) | `open -R`, `open`, Preview | `explorer`, `rundll32`; `xdg-open` |
-| What Finder keeps beside a name | `project.rs` (`finder`) | Aliases and Open With, refused before opening | Not checked |
+| What Finder keeps beside a name | `project.rs` (`finder`) | Aliases and Open With, refused before opening | Not checked yet (#1452) |
 | A rename that never replaces | `files.rs` (`exclusive_rename`) | `renamex_np` | The system's own |
-| Agents' processes | `agents/` | Process groups, Unix sockets, Homebrew's paths, Terminal sign-in, Tailscale's install through `osascript` | Linux: the same, though Terminal sign-in and Tailscale's install call the Mac's programs; Windows: left out |
-| The relay from an agent to the app | `redlines/src/relay.rs`, `agents/relay.rs` | A Unix socket | Linux: the same; Windows: says it can't |
-| The question before an agent is added | `agents/question.rs` | An alert of the system's, which no page can draw or answer | Left out with the agents |
-| Pictures copied in Word | `office_picture.rs` | The pasteboard's Office type | The pasted PNG alone |
-| Undo, Redo and Paste in a text field | `edit_menu.rs` | Sent down AppKit's responder chain, Paste only when the pasteboard holds something | Not sent: the field's own keys do it |
-| Quitting from the Dock or a logout | `windows.rs` (`macos`) | AppKit's question, answered after the documents' | The window's own close |
-| Export as PDF | `pdf.rs` | WKWebView's print operation, saved to a file | None (see below) |
-| A web view that stops | `crash.rs` (`terminated`) | WKWebView's ending, kept for the crash report | Not seen |
-| Whether git is there | `lib.rs` (`git_available`) | `xcode-select -p`, so the stub `git` never asks to install | Assumed |
-| Dragging the file out of the title bar | `drag.rs` (`platform`) | An AppKit drag session | None |
+| Where a dropped file landed | `image_files.rs` (`drop_points`) | wry gives points already | Physical pixels, which the window's scale turns into points |
+| Agents' processes | `agents/` | Process groups, Unix sockets, Homebrew's paths, Terminal sign-in, Tailscale's install through `osascript`, this Mac's name through `scutil` (`openclaw_this_mac`) | Linux: the same, though Terminal sign-in and Tailscale's install call the Mac's programs; Windows: left out, and the page says "Agents aren't available on Windows yet." (`src/agents-available.ts`, #1451) |
+| Finding an agent's program | `agents/which.rs` | The login shell's `PATH`; its test of `mktemp -t` runs only on the Mac | Linux: the same; Windows: left out (#1451) |
+| The relay from an agent to the app | `redlines/src/relay.rs`, `agents/relay.rs` | A Unix socket | Linux: the same; Windows: says it can't (#1451) |
+| The question before an agent is added | `agents/question.rs` | An alert of the system's, which no page can draw or answer | Left out with the agents (#1451) |
+| Pictures copied in Word | `office_picture.rs` | The pasteboard's Office type | The pasted PNG alone (#1452) |
+| Undo, Redo and Paste in a text field | `edit_menu.rs` | Sent down AppKit's responder chain, Paste only when the pasteboard holds something | Not sent: the field's own keys do it (#1452) |
+| Quitting from the Dock or a logout | `windows.rs` (`macos`) | AppKit's question, answered after the documents' | The window's own close (#1413) |
+| Export as PDF | `pdf.rs` | WKWebView's print operation, saved to a file | Not yet (#1411) |
+| A web view that stops | `crash.rs` (`terminated`) | WKWebView's ending, kept for the crash report | Not seen yet (#1452) |
+| Whether git is there | `lib.rs` (`git_available`) | `xcode-select -p`, so the stub `git` never asks to install | Assumed (#1452) |
+| Dragging the file out of the title bar | `drag.rs` (`platform`), `src/main.ts` (`canDragFile`) | An AppKit drag session | No drag yet (#1408) |
 | File names in the watcher | `watch.rs` | Compared in their composed form, as macOS keeps them | The same |
+| Spelling and grammar's checker | `spelling.rs` (`spelling_check`) | NSSpellChecker, with grammar and the learned words | The page's bundled dictionary (#1438 for Windows, #1439 for Linux) |
 
 The crates that build only on the Mac (`objc2`, `objc2-app-kit`, `objc2-foundation`, `block2`,
 `dispatch2`, `core-foundation`) are in `src-tauri/Cargo.toml` under `cfg(target_os = "macos")`.
@@ -63,10 +66,15 @@ only the facts asked of the system.
 
 | Piece | Today | Where it goes |
 | --- | --- | --- |
-| Spelling and grammar | WebKit's underlines, and NSSpellChecker for a right-click's suggestions (`spelling.rs`) | Redlines' own underlines and suggestions, with one checker per system (#1391) |
+| Spelling and grammar | Redlines' own underlines and suggestions, from one checker per system (#1391) | Done; the checkers of Windows and Linux are #1438 and #1439 |
 | Shortcuts in the page | The matcher takes Ctrl for "Cmd or Ctrl" off the Mac, and the Shortcuts pane records Ctrl and refuses the keys each system keeps (#1390) | Done; the keys are still drawn with the Mac's glyphs (#1412) |
 | The title bar | Drawn by the page over an overlay window, beside the traffic lights (`titleBarStyle`, `trafficLightPosition` in `tauri.conf.json`) | Drawn by the page on every system, with the window buttons each system has (#1408) |
 | The menu bar | One menu for the app, with the Mac's Window and Help menus (`native-menu.ts`) | One model, drawn as each system draws menus: per window, or in the page (#1409) |
-| The text-zoom chords | ⌘+ and ⌃⌘+ (`installPlusKeys`, the Mac's alone); off the Mac, Ctrl+= is both | Chords that are distinct on every system (#1410) |
+| The text-zoom chords | ⌘+ and ⌃⌘+ (`installPlusKeys`, installed only where `src/main.ts` sees `Macintosh`); off the Mac, Ctrl+= is both | Chords that are distinct on every system (#1410) |
 | Print and Export as PDF | WKWebView's print operation | Each system's web view prints and saves the same page (#1411) |
 | A file opened while the app runs | `RunEvent::Opened`, the Mac's; the quit question | A second launch hands its files to the running app (#1413) |
+| ⌘-click on a link | `packages/editor/src/preview/links.ts` (`isMac`): ⌘ on the Mac, Ctrl elsewhere, in the hint too | Done |
+| The Mac's line keys in a table cell | `packages/editor/src/table/keys.ts`: ⌘← and ⌘→, ⌃A, ⌃E, ⌃H and ⌃D only on the Mac, Ctrl-Home and Ctrl-End elsewhere, as CodeMirror binds them | Done |
+| Scripted keys in the checks | `packages/editor/src/blocks/script.ts`: a script's `Mod` is ⌘ on the Mac, as the page that plays it reads it | Done (checks only) |
+
+**AltGr on Windows.** Windows reports AltGr as Ctrl and Alt held together, so the Shortcuts pane records AltGr with a key as Ctrl+Alt (`Alt-Mod-…`), as Windows' own apps see it. On a layout that types a character with AltGr, that shortcut takes the character's key. Choose another key there.

@@ -295,7 +295,8 @@ type Recorded =
  * Reads a key press for a recorder: Esc cancels and ⌫ with no modifier clears, a modifier alone
  * waits, and anything else is the key, by its position (Option changes the character a key types).
  * Off the Mac, Ctrl is `Mod`, as in the editor's keymap and the menu bar's "Cmd or Ctrl", and a key
- * with the Windows or Super key is the system's: it waits.
+ * with the Windows or Super key is the system's: it waits. Windows reports AltGr as Ctrl and Alt
+ * held together, so AltGr with a key is recorded as `Alt-Mod-…` (docs/platforms.md).
  */
 export function recordKey(
   event: {

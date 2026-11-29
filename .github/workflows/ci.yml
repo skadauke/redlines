@@ -1,9 +1,9 @@
-# Checks the workspace (type checks, lint, tests, formatting), that the desktop app's Rust code
-# and the `redlines` program compile cleanly and pass their tests, on Linux, and compile for
-# Windows, and that the Mac app's Quick Look extension builds and runs. Changes that touch only docs, the website or Markdown files skip it,
-# except the skill's files, which are Markdown that a test checks against its source
-# (apps/desktop/src/skills.node.test.ts); the website has its own workflow, website.yml. A later
-# pattern of `paths` brings a file back that an earlier `!` pattern left out.
+# Checks the workspace (type checks, lint, tests, formatting), that the desktop app's Rust code and
+# the `redlines` program compile cleanly and pass their tests, on Linux, and compile for Windows,
+# and that the Mac app's Quick Look extension builds and runs. Changes that touch only docs, the
+# website or Markdown files skip it, except the skill's files, which are Markdown that a test checks
+# against its source (apps/desktop/src/skills.node.test.ts); the website has its own workflow,
+# website.yml. A later pattern of `paths` brings a file back that an earlier `!` pattern left out.
 #
 # Two kinds of run (#773). The thin one is a pull request, and a push to an Epic's integration
 # branch (`epic/**`): the tests a change reaches, and the Rust, Quick Look and journeys jobs only

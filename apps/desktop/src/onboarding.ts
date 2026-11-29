@@ -28,6 +28,11 @@ export interface WelcomeDeps {
   saveIdentity(name: string, handle: string): void;
   /** The agents found on this Mac. */
   agents(): Promise<OnboardingAgent[]>;
+  /**
+   * Why no agent can run on this system (agents-available.ts): the agent step says it, and the
+   * skill isn't offered.
+   */
+  agentsUnavailable?: string;
   defaultAgent: string | null;
   saveDefaultAgent(id: string): void;
   /** Whether there is a Quick Look preview to turn on (only the app can say). */
@@ -228,6 +233,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
           found.list = list;
           if (list.length === 0) {
             note.textContent =
+              deps.agentsUnavailable ??
               'No agent was found on this Mac. You can add one later in Preferences › Agents.';
             next.disabled = true;
             return;
@@ -258,11 +264,15 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
     // 3. Set up this Mac.
     const setup = () => {
       const rows: { key: 'skills' | 'quickLook' | 'commandLine'; title: string; text: string }[] = [
-        {
-          key: 'skills',
-          title: 'The Redlines skill',
-          text: 'Teaches the agents on this Mac to read and write Redlines files. Preferences › Agents has it afterwards.',
-        },
+        ...(deps.agentsUnavailable
+          ? []
+          : [
+              {
+                key: 'skills' as const,
+                title: 'The Redlines skill',
+                text: 'Teaches the agents on this Mac to read and write Redlines files. Preferences › Agents has it afterwards.',
+              },
+            ]),
         ...(deps.quickLook
           ? [
               {
