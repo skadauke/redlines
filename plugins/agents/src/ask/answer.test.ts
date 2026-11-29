@@ -20,6 +20,17 @@ describe('parseAnswer', () => {
     ]);
   });
 
+  it('reads a source in another file, by the path before its quoted words (#1381)', () => {
+    const answer = parseAnswer(
+      'See [1] and [2].\n\nSources:\n[1] notes/plan.md: "ship the sync in June"\n[2] Note: "not a file"\n[3] ../a.qmd:“curly”',
+    );
+    expect(answer.sources).toEqual([
+      { n: 1, quote: 'ship the sync in June', file: 'notes/plan.md' },
+      { n: 2, quote: 'Note: "not a file"' },
+      { n: 3, quote: 'curly', file: '../a.qmd' },
+    ]);
+  });
+
   it('takes bullets, numbers with a dot, backticks and bold on the Sources line', () => {
     const answer = parseAnswer(
       'It means X [1] and Y [2] and Z [3].\n\n**Sources:**\n- [1] `first words`\n2. second words\n* [3] "third words"',

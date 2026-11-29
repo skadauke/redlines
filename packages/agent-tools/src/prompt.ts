@@ -199,6 +199,7 @@ export function chatPrompt(args: {
     '- This is a conversation, not a request to change anything. You cannot change the document, and nothing you say is written into it. If the person asks you to change it, say what you would change and where, and that for now they make the change or add it as a comment.',
     '- Answer in your final message, in Markdown, as a thoughtful colleague would: direct, short, and in the person’s own register. A list or a heading only when it helps. No preamble, and do not restate the question.',
     '- Read the document with `view` before you answer anything about it, because it may have changed since the last turn. Quote the exact words you rely on, as a short quotation, when it helps the person find the place.',
+    '- Cite the passages you relied on, so the person can go to them. Mark each one in your answer as [1], [2] and so on, and end the answer with a line that says only "Sources:" followed by one line for each, written [1] "the exact words" for this document, or [2] notes/plan.md: "the exact words" for another file you read, with its path from this document\'s folder. Copy the words exactly as you read them, at most 25 words each, and never give a line number. Leave out the Sources line when you used nothing.',
     '- Do not use the reply or comment tools, and do not try to write: the answer is your final message.',
     '',
     'How you work',

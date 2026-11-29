@@ -45,8 +45,15 @@ export {
   parseAnswer,
 } from './ask/index.ts';
 export type { Ask, AskDeps, AskOptions, AskSession, AskState, AskTurn } from './ask/index.ts';
-export { createChat, memoryStore, parseRecord, recordText, renderMarkdown } from './chat/index.ts';
-export type { Chat, ChatOptions, ChatRecord, ChatStore } from './chat/index.ts';
+export {
+  createChat,
+  documentPassages,
+  memoryStore,
+  parseRecord,
+  recordText,
+  renderMarkdown,
+} from './chat/index.ts';
+export type { Chat, ChatOptions, ChatPassages, ChatRecord, ChatStore } from './chat/index.ts';
 export { createAltText, WRITTEN_BY } from './alt-text/index.ts';
 export { createAltDescriber } from './alt-text/agent.ts';
 export type { AltAgentDeps } from './alt-text/agent.ts';

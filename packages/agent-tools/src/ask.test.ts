@@ -3,11 +3,21 @@
 
 import { describe, expect, it } from 'vitest';
 import { answerMcp } from './mcp.ts';
-import { askPrompt } from './prompt.ts';
+import { askPrompt, chatPrompt } from './prompt.ts';
 import { fakeContext, fakeDocument } from './test-helpers.ts';
 import { ASK_TOOLS } from './tools.ts';
 
 const base = { documentName: 'plan.md', scope: 'document' as const };
+
+describe('chatPrompt (#1381)', () => {
+  it('asks for the passages used in a Sources line, naming the file of one that is elsewhere', () => {
+    const prompt = chatPrompt(base);
+    expect(prompt).toContain('"Sources:"');
+    expect(prompt).toContain('[1] "the exact words"');
+    expect(prompt).toContain('notes/plan.md: "the exact words"');
+    expect(prompt).toMatch(/never give a line number/i);
+  });
+});
 
 describe('askPrompt', () => {
   it('says it is a question, with nothing written and the answer in the last message', () => {

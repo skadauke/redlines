@@ -13,10 +13,12 @@
 import { newestView, type Range } from '@redlines/format';
 
 /** One passage the answer cites. */
-interface Source {
+export interface Source {
   n: number;
   /** The words, as the agent copied them. */
   quote: string;
+  /** The file they are in, as the agent wrote it, where it isn't this document: `notes/plan.md`. */
+  file?: string;
 }
 
 interface ParsedAnswer {
@@ -41,6 +43,26 @@ const SOURCES_LINE = /^(?:\*\*|__)? ?sources? ?:? ?(?:\*\*|__)? ?:?$/i;
  * line, and it always matches, so that it never backtracks.
  */
 const ENTRY = /^(?:[-*•–]\s+)?(?:(?:\[(\d+)\]|(\d+)[.)])\s*)?(.*)$/;
+/**
+ * The path an entry may name before its quoted words (`notes/plan.md: "the words"`): names parted by
+ * slashes, the last with an extension. Tried only on what comes before the entry's first colon, at
+ * most `PATH_LIMIT` characters, so that no long line is scanned twice.
+ */
+const IN_FILE =
+  /^(?:\.{1,2}\/|\/)?(?:[\w@+~-][\w.@+~-]*\/)*[\w@+~-][\w.@+~-]*\.[A-Za-z][A-Za-z0-9]*$/;
+/** The longest path an entry may name. */
+const PATH_LIMIT = 260;
+
+/** An entry's words split into the file they name and the quoted words, if they name one. */
+function inFile(words: string): { file: string; rest: string } | null {
+  const colon = words.indexOf(':');
+  if (colon < 1 || colon > PATH_LIMIT) return null;
+  const file = words.slice(0, colon).trim();
+  const rest = words.slice(colon + 1).trim();
+  if (!IN_FILE.test(file) || rest === '' || !QUOTE_MARKS.includes(rest.charAt(0))) return null;
+  return { file, rest };
+}
+
 /** The marks of a quotation around the words, of any kind. */
 const QUOTE_MARKS = '"“”\'‘’`';
 /** Every kind of line break an agent's text may hold, which all end a line here. */
@@ -96,9 +118,10 @@ export function parseAnswer(text: string): ParsedAnswer {
     if (!match || words === '') continue;
     const given = match[1] ?? match[2];
     const n = given === undefined ? last + 1 : Number(given);
-    const quote = unquoted(words).trim();
+    const named = inFile(words);
+    const quote = unquoted(named?.rest ?? words).trim();
     if (quote === '') continue;
-    sources.push({ n, quote });
+    sources.push(named ? { n, quote, file: named.file } : { n, quote });
     last = n;
   }
   return { body: lines.slice(0, at).join('\n').trim(), sources };

@@ -2271,6 +2271,13 @@ Agent edits are animated, like a streaming chat answer.
 - **A chat panel** in the sidebar (§8.7). Its scope is the document it is attached to or, for a
   chat with none, the folder (a project or repository). The selection is what Ask is about.
 - **Answers cite the text,** with links to ranges in the document. Chat never shows raw markers.
+  An answer marks each passage it used `[1]` and lists it under Sources, as Ask's do, and both
+  are links (#1381): a click selects the passage in the document and scrolls to it, found as Ask
+  finds it. A passage in another file (`[2] notes/plan.md: "…"`) opens that file, in a new window at
+  the passage's line when it is a document, in its own app when it is a picture or a PDF, and
+  nowhere otherwise, saying why. A passage no longer in the document says so in its line, and is
+  no link; one no longer in its file opens the file at its top, and says so. A chat read again
+  later works the same, since the links are worked out as the answer is drawn.
 - **Edits follow the agent's level** (§8.2). In Propose, the panel shows each proposal as a diff
   with Apply and Suggest. A chat answer can also be posted to the document as a comment thread.
 - **Ask** is a question about a selection, answered beside it without opening the panel:
