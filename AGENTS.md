@@ -109,6 +109,13 @@ repo root.
   `apps/desktop/scripts/app-windows` screenshots a built `Redlines.app`'s own windows (it needs
   Screen Recording for the terminal, once). Baselines are drawn by WebKit on macOS, as the app is;
   a journey is a `tests/*.spec.ts` file in the package (not a vitest test). `apps/desktop/two-windows.html` (dev only) is the page twice, side by side, as two tabs of one session: `journeys/tests/tabs.spec.ts` drives it.
+- PR screenshots (`gh` can't upload images): `node scripts/pr-screenshots.mjs add <file>...`
+  pushes them to the one branch `pr-screenshots`, in a folder named after your branch (or
+  `--folder <name>`), and prints the `…/blob/pr-screenshots/<folder>/<file>?raw=true` link for each
+  to put in the PR's body. It never touches your working tree and never force-pushes. Make no
+  other screenshot branches. `fold` folds old `screenshots/*` branches into it, rewrites the links
+  to them in every issue, PR and comment, and deletes them; an open Epic's (`screenshots/e<n>-…`)
+  wait for `fold --all` at the Epic's close. `--dry-run` shows what it would do
 - Checks in WebKit, which happy-dom can't make: in `apps/desktop`, `VITE_BLOCK_CHECK=1 pnpm dev`
   (block editing), `VITE_TABLE_CHECK=1 pnpm dev` (tables: layout, presses, keys, typing, the
   cost of a keystroke), `VITE_STRUCK_CHECK=1 pnpm dev` (deleted and replaced blocks, the caret
