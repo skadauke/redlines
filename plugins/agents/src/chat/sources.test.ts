@@ -11,7 +11,7 @@ import { memoryStore, recordText } from './history.ts';
 import { createChat } from './index.ts';
 import { createChatPanel } from './panel.ts';
 import { documentPassages } from './passages.ts';
-import { NOT_FOUND, type ChatPassages } from './sources.ts';
+import { LOST_NOTE, type ChatPassages } from './sources.ts';
 
 const ANSWER = [
   'It ships in June [1], after the review [2], as the notes say [3].',
@@ -112,7 +112,7 @@ describe('a citation in the chat', () => {
     const before = editor.view.state.selection.main;
     marker(panel.el, 2)?.click();
     expect(editor.view.state.selection.main).toEqual(before);
-    expect(rows(panel.el)[1]).toBe(`[2] “after the security review” — ${NOT_FOUND}`);
+    expect(rows(panel.el)[1]).toBe(`[2] “after the security review” — ${LOST_NOTE}`);
     expect(marker(panel.el, 2)).toBeUndefined();
     // Drawn again, it is lost from the start.
     const again = panelWith(documentPassages(() => editor.view));

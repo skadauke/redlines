@@ -22,7 +22,7 @@ export interface ChatPassages {
 }
 
 /** Said where a passage in this document can't be found. */
-export const NOT_FOUND = 'can’t be found in the document now';
+export const LOST_NOTE = 'no longer in the document';
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -79,7 +79,7 @@ function linkButton(className: string, text: string, go: () => void): HTMLButton
 /** Marks a source's line as lost: its passage can't be found. */
 function markLost(row: HTMLElement, label: string): void {
   row.className = 'rl-chat-source rl-chat-source-lost';
-  row.replaceChildren(label, el('span', 'rl-chat-source-note', ` — ${NOT_FOUND}`));
+  row.replaceChildren(label, el('span', 'rl-chat-source-note', ` — ${LOST_NOTE}`));
 }
 
 /** Markers `[n]` in the text nodes of `root`, outside code and links. */
