@@ -290,6 +290,45 @@ test.describe('table handles @tables', () => {
     await expect(j.page.locator('.rl-tbl')).toHaveCount(1);
   });
 
+  // Test Drive step 6.4 (#1373): Build 22's Roadmap table holds another person's pending change
+  // (Bo's here, since the page signs in as Ada). Dragged down past the paragraph under it, with
+  // Track Changes on, it is tracked with no question, and his change stays his, in the table.
+  test('with Track Changes on a table that holds another person’s change moves tracked, with no question', async ({
+    start,
+  }) => {
+    const roadmap =
+      '| Quarter | Theme | Lead |\n| --- | --- | --- |\n| Q2 | Sync | Bo |\n| Q3 | Quarto | <!--sub q4dg Ada-->Bo<!--/q4dg--> |\n| Q4 | Word | Ada |';
+    const doc = `## Roadmap\n\n${roadmap}\n\nA paragraph under the Roadmap table.\n\n## Picture\n\nLast.\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  q4dg: {by: bo, at: 2026-11-19T14:05Z}\n-->\n`;
+    for (const scheme of ['light', 'dark'] as const) {
+      const j = await start({ doc, tracking: true, view: 'redlines', scheme });
+      await j.settle();
+      await j.hover('Q2');
+      await expect(j.page.locator('.rl-table-select')).toBeVisible();
+      const handle = (await j.page.locator('.rl-table-select').boundingBox())!;
+      const paragraph = (await j.page
+        .locator('.cm-content .cm-line', { hasText: 'A paragraph under' })
+        .boundingBox())!;
+      await j.page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+      await j.page.mouse.down();
+      await j.page.mouse.move(handle.x + 10, handle.y + 60, { steps: 6 });
+      await j.page.mouse.move(paragraph.x + 40, paragraph.y + paragraph.height + 8, { steps: 10 });
+      await j.page.mouse.up();
+      await expect(j.page.locator('.rl-sheet'), 'no question').toHaveCount(0);
+      const file = await j.text();
+      expect(file, 'Bo’s change stays, in the table').toContain(
+        '| Q3 | Quarto | <!--sub q4dg Ada-->Bo<!--/q4dg--> |',
+      );
+      expect(file, 'tracked').toMatch(/<!--(?:ins|del) /);
+      await j.shot(`table-held-moved-${scheme}`);
+      await j.page.evaluate(() => window.__redlines!.editor.setViewMode('clean'));
+      const shown = await j.page.locator('.cm-content').innerText();
+      expect(shown.indexOf('A paragraph under'), 'the table is below the paragraph').toBeLessThan(
+        shown.indexOf('Quarter'),
+      );
+      await expect(j.page.locator('.rl-tbl'), 'drawn as a table').toHaveCount(1);
+    }
+  });
+
   test('with Track Changes on a table moves to a far gap, as one tracked move that reads as a table', async ({
     start,
   }) => {

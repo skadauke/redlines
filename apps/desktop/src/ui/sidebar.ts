@@ -72,8 +72,8 @@ export interface SidebarOptions {
     name(): string;
     /** Opens Preferences. */
     settings(): void;
-    /** Opens the problem report. */
-    report(): void;
+    /** Opens the problem report, or in a dev build a menu of it and the dev log, at `button`. */
+    report(button: HTMLElement): void;
   };
 }
 
@@ -212,7 +212,7 @@ export function createSidebar(container: HTMLElement, options: SidebarOptions): 
     report.title = 'Report a problem';
     report.setAttribute('aria-label', 'Report a problem');
     report.append(icon('bug', 16));
-    report.addEventListener('click', () => options.foot?.report());
+    report.addEventListener('click', () => options.foot?.report(report));
     foot.append(footName, settings, report);
     aside.append(foot);
   }
