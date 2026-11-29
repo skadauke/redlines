@@ -251,14 +251,14 @@ describe('the bubble’s suggested next question (#1380)', () => {
     expect(tab.defaultPrevented).toBe(false);
   });
 
-  it('puts the suggestion away on Esc, and the bubble keeps the Esc from the document', () => {
+  it('puts the suggestion away on Esc, which still closes the bubble at one press', () => {
     const bubble = make();
     document.body.append(bubble.el);
     bubble.render(view({ turns: [{ ...turn('Q', 'A.'), next: 'And then?' }] }));
     const field = bubble.el.querySelector('textarea')!;
     const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     field.dispatchEvent(esc);
-    expect(esc.defaultPrevented).toBe(true);
+    expect(esc.defaultPrevented).toBe(false);
     expect(field.placeholder).toBe('Ask a follow-up');
   });
 });

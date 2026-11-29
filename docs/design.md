@@ -2343,7 +2343,8 @@ Agent edits are animated, like a streaming chat answer.
   - **The next question** (#1380). Each answer ends with a line "Next:" and a short question the
     person might ask next, which the prompt asks for and Redlines takes out of the answer. The
     empty field shows it in gray ("Who holds the lien? — Tab"); Tab takes it into the field, and
-    Esc or typing puts it away. While it shows, Tab stays in the field; with none, Tab moves on.
+    Esc (which still closes the bubble at one press) or typing puts it away. While it shows, Tab
+    stays in the field; with none, Tab moves on.
     The chat's field does the same, and before any answer offers the first of its own three
     suggestions. The fields are as high as their text, or their suggestion, up to their most lines
     (eight in the bubble, six in the chat), with no scroll bar until the text passes them and never

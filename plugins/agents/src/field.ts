@@ -81,8 +81,8 @@ export function attachSuggestion(
       field.dispatchEvent(new Event('input', { bubbles: true }));
       paint();
     } else if (event.key === 'Escape' && plain) {
-      // Only the suggestion goes: the next Esc is the field's, or the bubble's.
-      event.preventDefault();
+      // The suggestion goes, and the Esc goes on to whatever else it means: it closes Ask's bubble
+      // at one press, as it does with no suggestion.
       putAway = true;
       paint();
     }

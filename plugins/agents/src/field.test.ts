@@ -100,14 +100,12 @@ describe('a suggestion in the field (#1380)', () => {
     expect(field.placeholder).toBe('Ask a follow-up');
   });
 
-  it('goes on Esc, which nothing else hears, and on typing', () => {
+  it('goes on Esc, which goes on to close the bubble, and on typing', () => {
     const { field, suggestion } = setup();
     suggestion.set('Who signs the loan?');
     const esc = press(field, 'Escape');
-    expect(esc.defaultPrevented).toBe(true);
+    expect(esc.defaultPrevented).toBe(false);
     expect(field.placeholder).toBe('Ask a follow-up');
-    // The next Esc is the bubble's.
-    expect(press(field, 'Escape').defaultPrevented).toBe(false);
     suggestion.set('And the Borrower?');
     field.value = 'W';
     field.dispatchEvent(new Event('input'));
