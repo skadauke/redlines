@@ -411,23 +411,25 @@ function deepIds(marks: readonly MarkRange[]): string[] {
 }
 
 /** The moves of blocks whose copy holds other marks (format §3.14), read once per text. */
-function carriedOf(text: string, parsed: Parsed): CarriedMove[] {
+function carriedOf(text: string, parsed: Parsed, reaching = false): CarriedMove[] {
   if (!parsed.marks.some((mark) => mark.entry.move !== undefined && mark.entry.group !== undefined))
     return [];
-  return carriedMoves(text, parsed);
+  return carriedMoves(text, parsed, reaching);
 }
 
 /**
- * The marks with the other marks of a carried move that one of them is (format §3.14): either half
- * of such a move decides the whole move, as either half of a moved row does (§3.7), so that the copy
- * and the kept copy are never decided apart.
+ * The marks with the other marks of a move of blocks whose copy holds other marks, that one of them
+ * is in (format §3.14): either half of such a move decides the whole move, its splits with it, as
+ * either half of a moved row does (§3.7). So the copy and the kept copy are never decided apart while
+ * a change in the copy can still write the kept copy again (#1463). That holds for a move whose copy
+ * holds a mark that reaches out of it too, which is decided as an insertion and a deletion.
  */
 function withCarriedGroups(
   text: string,
   parsed: Parsed,
   marks: readonly MarkRange[],
 ): readonly MarkRange[] {
-  const carried = carriedOf(text, parsed);
+  const carried = carriedOf(text, parsed, true);
   if (carried.length === 0) return marks;
   const ids = new Set(marks.map((mark) => mark.id));
   const groups = new Set(
@@ -561,14 +563,17 @@ function resyncCarriedMoves(
   changes: TextChange[],
 ): TextChange[] {
   const decided = new Set(marks.map((mark) => mark.id));
-  const moves = carriedOf(text, parsed).filter(
+  // A move whose copy holds a mark that reaches out of it is decided as an insertion and a deletion,
+  // but its kept copy is written again all the same: the mark may be decided first, and the move
+  // carried after it, with the kept copy as the copy reads (#1463).
+  const moves = carriedOf(text, parsed, true).filter(
     (move) => !move.members.some((mark) => decided.has(mark.id)),
   );
   if (moves.length === 0) return changes;
   const after = applyChanges(text, changes);
   const read = parse(after);
   const step = moves.flatMap((move) =>
-    resyncCarried(after, read, move.insertion.id, move.deletion.id, move.tail),
+    resyncCarried(after, read, move.insertion.id, move.deletion.id, move.head, move.tail),
   );
   if (step.length === 0) return changes;
   return spliceRepairs(
@@ -632,8 +637,9 @@ function decideTiers(
   marks: readonly MarkRange[],
   action: Action,
 ): TextChange[] {
-  // A carried move is decided after the marks in its copy, which go back with the copy as they
-  // are left (format §3.14).
+  // A carried move is decided after the other marks of the decision but for columns, moves of rows
+  // and alignments, which come after it: the changes in its copy go back with the copy as they are
+  // left (format §3.14).
   const carried = new Set(carriedOf(text, parsed).flatMap((move) => move.members.map((m) => m.id)));
   const isCarried = (mark: MarkRange) => carried.has(mark.id);
   const tiers = [

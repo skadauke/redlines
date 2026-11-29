@@ -34,7 +34,7 @@ const isRecordOf = (value: unknown): value is Record<string, unknown> =>
 
 function turnOf(value: unknown): AskTurn | null {
   if (!isRecordOf(value)) return null;
-  const { question, answer, agent, web, at, model, about, ended } = value;
+  const { question, answer, agent, web, at, model, about, ended, next } = value;
   if (typeof question !== 'string' || typeof answer !== 'string' || !isRecordOf(agent)) return null;
   if (typeof agent['id'] !== 'string' || typeof agent['name'] !== 'string') return null;
   return {
@@ -46,6 +46,7 @@ function turnOf(value: unknown): AskTurn | null {
     ...(typeof model === 'string' ? { model } : {}),
     ...(typeof about === 'string' ? { about } : {}),
     ...(ended === 'stopped' || ended === 'failed' ? { ended } : {}),
+    ...(typeof next === 'string' ? { next } : {}),
   };
 }
 

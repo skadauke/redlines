@@ -71,11 +71,12 @@ export function createDevAgents(
       // A moment, so that the live line can be seen.
       await new Promise((resolve) => setTimeout(resolve, 900));
       if (request.systemPrompt.includes('continuing conversation')) {
-        // A turn in the document's chat (#1194): Markdown, as an agent writes it.
+        // A turn in the document's chat (#1194): Markdown, as an agent writes it, citing the first
+        // sentence (#1381).
         const sentence = firstSentence(seen.text.replace(/^ +\d+\t/gm, ''));
         yield {
           type: 'done',
-          finalText: `Here is what I found in the document. This is a scripted answer, for development.\n\n## What it says\n\n- It opens with “${sentence}”\n- It has **tracked changes** and comments, which I can read but not change\n\nWant me to look at one of the open comments next? Use \`@\` to name another agent.`,
+          finalText: `Here is what I found in the document. This is a scripted answer, for development.\n\n## What it says\n\n- It opens with its first sentence [1]\n- It has **tracked changes** and comments, which I can read but not change\n\nWant me to look at one of the open comments next? Use \`@\` to name another agent.\n\nSources:\n[1] "${sentence}"\n\n<<next: What do the open comments ask for?>>`,
         };
         return;
       }
@@ -92,7 +93,7 @@ export function createDevAgents(
       }
       yield {
         type: 'done',
-        finalText: `This is a scripted answer, for development. It says it read the document, and cites its first sentence [1].\n\nSources:\n[1] "${cited}"`,
+        finalText: `This is a scripted answer, for development. It says it read the document, and cites its first sentence [1].\n\nSources:\n[1] "${cited}"\n\n<<next: Who decides when it ships?>>`,
       };
       return;
     }

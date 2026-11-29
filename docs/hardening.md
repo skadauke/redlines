@@ -127,16 +127,36 @@ alignment change, one mark at the end of the header row, is among the operations
 marks, rows and columns around it: every order of deciding it reads alike, and the pair model,
 `table-cols-random` and `table-rows-random` fail on a decision of it that is refused.
 
+A table that holds another person's pending change is moved by moving the blocks it passes the
+other way, and is never itself deleted and written again (format §3.14, #1373): the fine write of
+the table's own move left their change in the deleted text and its newest text in the copy, so that
+accepting the move decided it. `block-move-table-held.test.ts` moves such a table, with their
+insertion, deletion or substitution in a cell, up and down past one and two blocks, and holds every
+order of the two changes alike, their row as they left it, and the body back byte for byte on
+rejecting the move from its card (`rejectMarks` of its group), and the moves that still ask; the
+writer keeps a move only where its card decides it as one change (`decidesAsAMove`), which is what
+found two moves in a row tangling (the review of #1459). `block-move-random.test.ts` draws such
+tables among paragraphs, headings, lists, other people's changes and the mover's own, moves the
+table to any gap and then again, and holds each card to give its file back byte for byte.
+
 A move of blocks whose copy another person then edits is decided as a moved row is (format §3.14,
 #1463): rejecting the move takes the copy back with their marks in it, and accepting a change in the
 copy writes the kept copy again. What holds it is that the kept copy is the copy as the original view
 reads it: `moved-blocks.ts` decides a move so only where that is so, and where the copy can't go back
 without changing the original view (`commitEdit`'s check of the view a decision keeps), the move is
-decided as an insertion and a deletion. `block-move-carried.test.ts` holds every order alike, exactly,
-for another person's insertion, deletion, substitution and comment in a moved table and paragraph,
-and `block-move-carried-random.test.ts` draws moves of paragraphs, headings, tables, lists and quotes
-with an edit in the copy by another person or by the mover, whose edits there are changes of their own (`track.ts`): no warnings, the original view unchanged by the edit and
-by rejecting the move, their marks kept by it, and every order alike where the marks are few.
+decided as an insertion and a deletion. Either half decides the whole move wherever a change in the
+copy can write the kept copy again, so that no half is decided before it apart from the other. A
+replacement that takes one half of a move into its old text and not the other drops their link
+(`widen.ts`). `block-move-carried.test.ts` holds every order alike, exactly, for another person's
+insertion, deletion, substitution and comment in a moved table and paragraph, the mover's own,
+marks on and in their insertion, a list item, the file's last block and CRLF files, and
+`block-move-carried-random.test.ts` draws moves of paragraphs, headings, tables, lists and quotes
+with an edit in the copy by another person or by the mover, whose edits there are changes of their
+own (`track.ts`), and now and then a third person's comment, deletion or insertion nested in it: no
+warnings, the original view unchanged by the edits and by rejecting the move, their marks kept by
+it, and every order alike where the marks are few. What another person writes in the copy that the
+move can't carry back (an insertion at the copy's edge, an edit widened over the copy, a mark across
+its edge) is decided as before it, and is listed in #1517.
 
 ### The session harness: `packages/collab-sim`
 

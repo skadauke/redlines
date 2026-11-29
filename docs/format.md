@@ -3757,8 +3757,26 @@ deletion.
   Where no fine form reads alike, a table is never widened across another person's pending changes,
   since a replacement that holds them in its old text would turn them into plain text when it is
   accepted: the person is asked first and the move is made untracked (§3.13), as for any edit no unit
-  can hold. (A format change of another person's in a block the move passes, or in the table, is
-  such a case.)
+  can hold. (A format change of another person's in a block the move passes is such a case; a table
+  that holds another person's change is moved as the next rule says.)
+- **A table that holds another person's pending change stays where it is (#1373).** Its move is
+  written as the blocks it passes moving the other way, to where the table was, put in on either
+  side of the break there: the same file once accepted, one change of the mover's (a deletion and
+  an insertion in one group, linked as a move), and nothing in the table is touched. Their change
+  stays theirs, at its place, and is decided on its own; accepting or rejecting the move never
+  decides it, and every order of the decisions reads alike. The table itself is never deleted and
+  written again, which would leave their change in the deleted text and its newest text in the
+  copy, and accepting the move would then decide it. The write is kept only where its card decides
+  it as one change: rejecting its group gives the file back byte for byte, and accepting it gives the
+  plain move. The person is asked first, as above, where no such write is known yet (#1463):
+  - the blocks it passes hold a pending change, anyone's, the mover's own included, which a fine
+    move of them would rewrite (#1052);
+  - an HTML block, a fence or a thematic break is among them, whose closer would be left alone on
+    its line, or would be read as their text;
+  - the table is moved up past a block with a heading right after it, or is the first block of the
+    file moved down, or the last moved up, where the blocks would need a marker beside its rows;
+  - a second move of the table, right after the first, would write into the first one's insertion,
+    so that neither card decides its own move.
 - **Pending changes in the blocks.** Where the blocks a move takes out hold a pending change (an
   insertion, deletion, replacement, split or format change, whoever made it), the move is written as
   the widened replacement at once: the fine write would put the deletions among the markers of
@@ -3769,30 +3787,43 @@ deletion.
   replacing and comments stand in the copy as marks, live, the move's insertion split around an
   insertion (§3.6). That holds for the mover too: the copy is no insertion of hers to extend or take
   text out of, and nor are the move's splits, so that what she types there is not taken back by
-  rejecting the move, and the kept copy stays the copy as the original view reads it. Where the copy holds such marks, and the
-  kept copy (the deletion's old text) is the copy as the original view reads it, the move is decided
-  as a moved row is:
+  rejecting the move, and the kept copy stays the copy as the original view reads it. Where the copy
+  holds such marks, and the kept copy (the deletion's old text) is the copy as the original view
+  reads it, with the break that set it apart before or after it (and, for a list item, the bullet of
+  the next item), the move is decided as a moved row is:
   - either half decides the whole move, its splits with it;
   - rejecting it takes the copy itself back to the old place, in place of the deletion, with the marks
-    in it as they are, followed by the break that the deletion kept: the marks stay pending, and
-    theirs, and the move never decides them;
+    in it as they are, and what the kept copy holds around it: the marks stay pending, and theirs,
+    and the move never decides them;
   - accepting it takes the deletion and the move's markers away, and leaves the marks in the copy
     pending at the new place;
   - accepting a change in the copy writes the kept copy again, as the copy then reads with what is
     still pending in it rejected, so that the original view, and the copy that rejecting the move
-    gives back, hold the decision (#475). An accepted insertion of theirs, which stood between two
-    pieces of the move's insertion, is the copy's text from then on, and the pieces are one again.
-    Every order of the decisions reads alike.
+    gives back, hold the decision (#475). The pieces of the move's insertion are one again around
+    what stands between them, an accepted insertion of theirs, a comment, a highlight or a deletion,
+    and split again around another insertion only, which no insertion holds (§3.6). Every order of
+    the decisions reads alike, in a file with LF or CRLF line breaks.
 
   A copy with no marks in it is decided as an insertion and a deletion, which reads the same. So is a
   copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
-  builds wrote it), and one whose marks can't stand at the old place as they are (the decision would change the
-  original view): there the marks in the copy go with its insertion, as in any insertion. Tested:
+  builds wrote it), and one whose marks can't stand at the old place as they are (the decision would
+  change the original view): there the marks in the copy go with its insertion, as in any insertion.
+  A copy that holds a mark reaching out of it (a comment or a deletion across its edge) is decided as
+  an insertion and a deletion too, but either half still decides the whole move, and accepting a
+  change in the copy still writes the kept copy again, so that every order reads alike. A replacement
+  whose old text takes in one half of a move and not the other (§3.12) drops the move's link: the two
+  are an insertion and a deletion from then on, since no decision in the old text could reach the
+  kept copy. What another person writes so is not carried back by rejecting the move, and is listed
+  in #1517: an insertion at the copy's first or last character, which stands beside the move's
+  insertion and not in it; an edit widened over the copy (deleting the whole copy, a format change in
+  it, deleting or moving a row or a column of a moved table); a mark across the copy's edge. Tested:
   `block-move-carried.test.ts` (another person's insertion, deletion and substitution in a moved
-  table, up and down, and their insertion, deletion, substitution and comment in a moved paragraph,
-  in every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
-  tables, lists and quotes, edited in the copy by another person or by the mover, judged by
-  micromark).
+  table, up and down; their insertion, deletion, substitution and comment in a moved paragraph, and
+  the mover's own; a comment, a highlight, a third person's insertion and deletion on and in their
+  insertion; a list item; the file's last block, moved up; a paragraph and a table in a CRLF file; in
+  every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
+  tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,
+  by a third, judged by micromark).
 - **What the move must not break.** A move writes a blank line above a list where it makes an item that
   can't start a list under a line of text the first of its siblings (an empty item, or a number other
   than 1), and between an HTML block and the block it is put beside (an HTML block takes the next line

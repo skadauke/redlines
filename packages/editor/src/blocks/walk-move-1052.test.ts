@@ -73,11 +73,13 @@ describe('walk seed 150: ⌥↑ on the first row of a table, with a deletion in 
 });
 
 describe('walk seed 159: ⌥↓, Return, then Tab on an item with a sublist', () => {
-  // The item the move wrote is the author's own pending insertion, so Tab edits its text and writes
-  // no mark. Under the empty item that Return left (its pending split on its line, a blank line
-  // between) the file would read the item as nested and the text as not, so the blank line, which
-  // is part of that split's break, goes with the Tab and the item stands right under the empty one
-  // (#1202, which was a refusal).
+  // The item the move wrote is the copy of a move, which is no insertion of the mover's to edit
+  // (format §3.14, #1463): Return's split in it is a change of her own, so the move is carried, and
+  // Tab, which no fine form writes there, is widened to the items it changes, with the move's marks
+  // in its old text (where only the copy is, the link is dropped). Before, Tab edited the copy's
+  // text as the mover's own insertion (#1202, which was a refusal), and rejecting the move took the
+  // Tab away with it. The task list and the plain list below, whose Tab the fine form writes, are as
+  // they were.
   scriptRows([
     {
       name: 'the seed’s lists, cut to the items around it',
@@ -86,7 +88,7 @@ describe('walk seed 159: ⌥↓, Return, then Tab on an item with a sublist', ()
       tc: true,
       expect: {
         caret:
-          '1. delta plan<del ⏎+ alpha review⏎  - plan ship>⏎⏎+ text alpha⏎  1) beta review⏎⏎  1) review plan<ins><split>⏎⏎+ <split>⏎  + ‸alpha review<split>⏎    - plan ship</ins>',
+          '1. delta plan<del ⏎+ alpha review⏎  - plan ship>⏎⏎+ ‸<sub text alpha⏎  1) beta review⏎⏎  1) review plan>⏎  text alpha⏎  1) beta review⏎⏎  1) review plan⏎⏎+ ⏎⏎  + alpha review⏎    - plan ship</sub>',
       },
     },
     {
@@ -96,7 +98,7 @@ describe('walk seed 159: ⌥↓, Return, then Tab on an item with a sublist', ()
       tc: true,
       expect: {
         caret:
-          '+ <del alpha review⏎  - plan ship⏎⏎+ >⏎  text alpha<ins><split>⏎⏎+ <split>⏎  + ‸alpha review<split>⏎    - plan ship</ins>',
+          '+ ‸<sub alpha review⏎  - plan ship⏎⏎+ text alpha>⏎  text alpha⏎⏎+ ⏎⏎  + alpha review⏎    - plan ship</sub>',
       },
     },
     {

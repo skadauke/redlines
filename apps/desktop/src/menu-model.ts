@@ -21,6 +21,8 @@ export interface MenuCommands {
   saveAs(): void;
   /** Turns the title bar's file name into a field for the new name (Save As without a file). */
   rename(): void;
+  /** Moves the document's file to another folder, which the save panel chooses (#1350). */
+  moveTo(): void;
   revealInFinder(): void;
   /** Opens the document in another window, which shows the same text as this one (a session). */
   openAnotherWindow(): void;
@@ -402,6 +404,11 @@ export function appMenuModel(
         { text: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', action: () => commands.saveAs() },
         { text: 'Rename…', action: () => commands.rename() },
         {
+          text: 'Move To…',
+          action: () => commands.moveTo(),
+          enabled: (state) => state.hasFile,
+        },
+        {
           text: 'Reveal in Finder',
           action: () => commands.revealInFinder(),
           enabled: (state) => state.hasFile,
@@ -629,7 +636,11 @@ export function appMenuModel(
         ...(commands.writeToLog && commands.revealDevLog
           ? [
               SEPARATOR,
-              { text: 'Write to Log…', action: () => commands.writeToLog?.() },
+              {
+                text: 'Write to Log…',
+                accelerator: 'Alt+Shift+CmdOrCtrl+L',
+                action: () => commands.writeToLog?.(),
+              },
               { text: 'Reveal Dev Log', action: () => commands.revealDevLog?.() },
             ]
           : []),
