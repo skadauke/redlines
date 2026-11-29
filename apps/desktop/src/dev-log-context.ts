@@ -4,7 +4,7 @@
 // Track Changes, the view, the last keys and commands, the document's hash) to make the same edit
 // again in a test. Dev and test builds only: a release build keeps no log (dev-log.ts).
 
-import { parse, type MarkEntry, type Thread } from '@redlines/format';
+import { parse, serializeLedger, type MarkEntry, type Thread } from '@redlines/format';
 
 /** How far around the selection the text reaches, at most, in characters. */
 export const AROUND_REACH = 2000;
@@ -26,6 +26,21 @@ export interface TextAround {
   marks: Record<string, { kind: string; entry: MarkEntry }>;
   /** The threads of those marks. */
   comments: Thread[];
+  /**
+   * The file's ledger cut to those marks and threads, with every person: what `text` needs, put
+   * after it (`replayText`), to read as it did in the file.
+   */
+  ledger: string | null;
+}
+
+/**
+ * The text of an entry as a file of its own: `text`, then its ledger after a blank line, which is
+ * what a test opens to make the same edit again (dev-log-replay.test.ts).
+ */
+export function replayText(around: Pick<TextAround, 'text' | 'ledger'>): string {
+  if (around.ledger === null) return around.text;
+  const text = around.text.endsWith('\n') ? around.text : `${around.text}\n`;
+  return `${text}\n${around.ledger}\n`;
 }
 
 /**
@@ -85,6 +100,16 @@ export function textAround(
   const comments = parsed.ledger.comments.filter(
     (thread) => thread.id in marks || (thread.about !== undefined && thread.about in marks),
   );
+  const ledger =
+    parsed.ledgerRange === null
+      ? null
+      : serializeLedger({
+          ...parsed.ledger,
+          marks: Object.fromEntries(
+            Object.entries(parsed.ledger.marks).filter(([id]) => id in marks),
+          ),
+          comments,
+        });
   return {
     from,
     to,
@@ -92,5 +117,6 @@ export function textAround(
     selection: { anchor: selection.anchor - from, head: selection.head - from },
     marks,
     comments,
+    ledger,
   };
 }

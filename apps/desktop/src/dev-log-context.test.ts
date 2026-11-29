@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { serializeLedger, type Ledger } from '@redlines/format';
-import { AROUND_REACH, textAround } from './dev-log-context.ts';
+import { AROUND_REACH, replayText, textAround } from './dev-log-context.ts';
 
 const paragraph = (n: number) => `Paragraph ${n}. ${'words '.repeat(30).trim()}`;
 
@@ -59,5 +59,10 @@ describe('the text around a refusal or a question (#1388)', () => {
     });
     expect(around.comments.map((thread) => thread.id)).toEqual(['c7mw']);
     expect(around.text).not.toContain('<!-- redlines');
+    // The ledger, cut to what the text holds, goes after it in a replay.
+    expect(around.ledger).toContain('k3x9:');
+    expect(around.ledger).toContain('Why?');
+    expect(around.ledger).not.toContain('q2zz');
+    expect(replayText(around)).toBe(`${around.text}\n${around.ledger}\n`);
   });
 });

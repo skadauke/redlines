@@ -2091,7 +2091,7 @@ function markState(): MarkState {
       scrollTop: editor.view.scrollDOM.scrollTop,
     },
     open: {
-      sheets: texts('.rl-sheet-backdrop .rl-sheet-title'),
+      sheets: texts('[aria-modal="true"] .rl-sheet-title, [aria-modal="true"] h1'),
       notice: texts('.rl-notice:not([hidden])')[0] || null,
       notifications: texts('.rl-notification-text'),
     },
@@ -2328,7 +2328,7 @@ if (isTauri) {
     .listenForImageDrops((drop) => {
       if (takeDrop) return takeDrop(drop.id);
       // A sheet is modal: what is dropped on it isn't the document's.
-      if (document.querySelector('.rl-sheet-backdrop')) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
       const level = zoom?.level() ?? 1;
       const spot = editor.imageSpot({ x: drop.x / level, y: drop.y / level });
       if (spot) void addImages(imageAdding, spot, { kind: 'given', id: drop.id });
