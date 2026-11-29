@@ -240,6 +240,10 @@ The window, on the desktop:
   window opened for text (Ask's Open in New Window) can't be asked in its first moment, before its
   page has said what it holds: a quit or a restart is refused then, as a Cancel would be, with a
   notice to try again (§8.5).
+- **The close button shows unsaved edits.** On the Mac, a window whose document has unsaved edits
+  has a dot in its red close button, as every Mac document window does, and it goes when the
+  document is saved, in every window of the document (`NSWindow.documentEdited`, set from what the
+  window reports, `src-tauri/src/windows.rs`). Windows and Linux have no such dot.
 - **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -569,6 +573,9 @@ Redlines covers everything in the Markdown Guide's
     included files.
 - **Heading attributes:** in `.qmd` and `.Rmd`, the `{#sec-intro}` after a heading's text is a small gray chip
   (the interface's small size, never the heading's), with its source shown while the caret is in it.
+  A click on a drawn piece of source (this chip, a div's chip, a typeset formula) puts the caret at
+  the start of the source's own text (inside the braces, after the fence's colons, after the
+  dollars), which then shows; a drag from it selects from there (#1356).
 - **Symbols:** HTML entities, shown as the character, with a symbol palette and `&` autocomplete.
 - **Emoji:** the character itself in every file type, because shortcodes don't render in pandoc,
   Quarto or VS Code. Typing `:` and two letters lists the emoji whose names (gemoji's, GitHub's
@@ -1535,13 +1542,17 @@ The first time the app starts it shows an onboarding of about five minutes in fo
 windows. The first three are the **Welcome mode of the Preferences window**: the first window asks
 for it (through the page's storage, as it asks Preferences for a pane) and opens Preferences, which
 shows a sheet over its panes, in the alert's look (§3.1), with the step's place above the title
-("1 of 4"), **Continue** as the default button and **Skip** beside it. Preferences is where it runs
+("1 of 4"), **Continue** as the default button and **Skip** beside it. The sheet fits the window:
+where a screen's words are taller than it, they scroll, and the buttons stay in view (#1323). Its
+text keeps the interface's sizes at every text size, as Preferences does, and Esc on a screen is
+its Skip: only Skip Setup ends the Welcome mode. Preferences is where it runs
 because it holds the app's install commands, which the window that draws documents is never granted.
 The fourth is the **tour**, which the document window runs when Preferences says the first three
 are done.
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
-   General). Continue saves them as Preferences would.
+   General), and else from the Mac's account: its full name, and a handle from its short name
+   (#1323). Continue saves them as Preferences would.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
    (Preferences › Agents › Default agent). With none found it says so and points to Preferences ›
    Agents.
@@ -1558,8 +1569,8 @@ are done.
    and then says how to reach the command palette (⇧⌘P, which has no button, so its card hangs
    under the title). The last card says **Done**.
 
-**Skip and resume.** Skip on a screen goes on to the next; **Skip Setup**, a link under the
-buttons, ends the Welcome mode from any screen, and the tour with it (Preferences tells the
+**Skip and resume.** Skip on a screen goes on to the next; **Skip Setup**, a button at the left of
+the row, apart from Skip and Continue, ends the Welcome mode from any screen, and the tour with it (Preferences tells the
 document window "skipped", and no tour starts). A step's answer is kept when it is
 made. The app notes that the onboarding began, and that it finished when Preferences' three screens do
 (`redlines.onboarding` in the page's storage); quitting or closing Preferences in the middle starts
