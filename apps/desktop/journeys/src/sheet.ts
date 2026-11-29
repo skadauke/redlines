@@ -53,6 +53,11 @@ interface Specimen {
   mayVanish?: readonly State[];
   /** Puts the page back after its states (a sidebar that was opened is closed). */
   after?: (j: Journey) => Promise<void>;
+  /**
+   * Its lengths follow the text size as the margin notes' do (`--rl-note-scale`, `notePx` in the
+   * review's styles): its corners are compared with its siblings' as at 100%.
+   */
+  noteScaled?: boolean;
 }
 
 const AWAY = { x: 5, y: 5 };
@@ -111,7 +116,10 @@ const imageSelected = async (j: Journey) => {
 /** Hovers a cell of the table, which draws its grips. */
 const overCell = (text: string) => async (j: Journey) => {
   await rest(j);
-  const at = await j.pointOf(text);
+  // The cell's text in its row of the table's source: the text alone can be found elsewhere first,
+  // as in a picture's width once the picture-handle's drag has resized it (`width=310px`).
+  const end = await j.offsetAfter(`| ${text} |`);
+  const at = await j.pointAt(end - 2 - text.length);
   await j.page.mouse.move(at.x + 6, at.y, { steps: 4 });
   await j.settle();
 };
@@ -159,7 +167,10 @@ const chooseWithKeys = (items: string) => async (j: Journey) => {
 };
 
 const hoverItem = (items: string) => async (j: Journey) => {
-  await pointAt(j, j.page.locator(items).filter({ visible: true }).nth(2));
+  // Straight onto the item: a path from the corner can cross the menu's other buttons, and the
+  // palette's opens another menu under the pointer (in the 200% sheet's larger window).
+  const at = await centerOf(j.page.locator(items).filter({ visible: true }).nth(2));
+  await j.page.mouse.move(at.x, at.y);
 };
 
 // ----- Part 2: the review, the callout, the find bar, the sidebar, the outline, the Quarto chips -----
@@ -252,6 +263,7 @@ const MORE: readonly Specimen[] = [
   {
     name: 'change-card',
     family: 'cards',
+    noteScaled: true,
     selector: '.rl-card',
     views: ['redlines', 'simple'],
     reach: {
@@ -433,6 +445,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     name: 'comment-note',
     family: 'notes',
+    noteScaled: true,
     selector: '.rl-note',
     views: ['redlines', 'simple'],
     reach: {
@@ -578,20 +591,36 @@ export async function styleOf(
   state: State = 'rest',
 ): Promise<Style | null> {
   return page.evaluate(
-    ([selector, pseudo, props]) => {
+    ([selector, pseudo, props, noteScaled]) => {
       // The first one that is drawn: a menu that is shut keeps its rows in the page.
-      const el = [...document.querySelectorAll(selector as string)].find(
+      const el = [...document.querySelectorAll(selector)].find(
         (e) => e.getBoundingClientRect().width > 0,
       );
       if (!el) return null;
-      const css = getComputedStyle(el, (pseudo as string) || null);
-      return Object.fromEntries((props as string[]).map((p) => [p, (css as never)[p] as string]));
+      const css = getComputedStyle(el, pseudo || null);
+      // The notes' scale, as the page works it out (a calc of the text size): 1 at 100%.
+      let scale = 1;
+      if (noteScaled) {
+        const probe = document.createElement('div');
+        probe.style.width = 'calc(1000px * var(--rl-note-scale, 1))';
+        el.append(probe);
+        scale = probe.getBoundingClientRect().width / 1000 || 1;
+        probe.remove();
+      }
+      const at100 = (p: string, value: string) =>
+        scale !== 1 && /Radius$/.test(p) && /^[\d.]+px$/.test(value)
+          ? `${Math.round((parseFloat(value) / scale) * 100) / 100}px`
+          : value;
+      return Object.fromEntries(
+        (props as string[]).map((p) => [p, at100(p, (css as never)[p] as string)]),
+      );
     },
     [
       specimen.selectorFor?.[state] ?? specimen.selector,
       specimen.pseudo ?? '',
       PROPS as readonly string[],
-    ],
+      specimen.noteScaled === true,
+    ] as const,
   ) as Promise<Style | null>;
 }
 
