@@ -95,7 +95,7 @@ import { longLines } from './long-lines.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
 import { quartoDivs } from './preview/quarto-div.ts';
-import { citationsFacet, quartoCites } from './preview/quarto-cites.ts';
+import { bibliographyUnreadFacet, citationsFacet, quartoCites } from './preview/quarto-cites.ts';
 import { quartoHeadingAttributes } from './preview/quarto-heading-attrs.ts';
 import { quartoRefs } from './preview/quarto-refs.ts';
 import { quartoScripts } from './preview/quarto-script.ts';
@@ -107,6 +107,7 @@ import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
+import { selectionEdgeScroll } from './edge-scroll.ts';
 import { tableReach } from './table/reach.ts';
 import { tableWidths } from './table/widths.ts';
 import { tableGhosts } from './table/ghosts.ts';
@@ -485,6 +486,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableFill(),
     tableMouse(),
     longSelection,
+    selectionEdgeScroll,
     tableReach(),
     tableWidths(),
     quartoRefs(),
@@ -500,6 +502,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.openImage ? imageOpening(options.openImage) : [],
     options.includes ? includeFacet.of(options.includes) : [],
     options.citations ? citationsFacet.of(options.citations) : [],
+    options.onBibliographyUnread ? bibliographyUnreadFacet.of(options.onBibliographyUnread) : [],
     options.math ? mathFacet.of(options.math) : [],
     quartoIncludes(),
     quartoOutputs(),
@@ -1225,3 +1228,4 @@ function pasteIntoField(view: EditorView, text: string): boolean {
 
 export { moveBlocks, moveBlocksReason, moveRunTo, runOfSelection } from './blocks/move.ts';
 export { dragBlockAt } from './blocks/drag.ts';
+export { edgeScroll, type EdgeScroll, pageScroller } from './edge-scroll.ts';

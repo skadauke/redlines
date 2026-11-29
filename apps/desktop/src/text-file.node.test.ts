@@ -41,6 +41,7 @@ function nodeHost(): Host {
     list: () => Promise.resolve([]),
     openDefault: () => Promise.resolve(),
     allowDocument: () => Promise.resolve(),
+    readNamed: () => Promise.reject(new Error('none')),
     allowImages: () => Promise.resolve(false),
     imageUrl: () => null,
     imageStamps: () => Promise.resolve([]),

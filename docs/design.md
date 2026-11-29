@@ -259,7 +259,10 @@ The window, on the desktop:
   it, and nothing of the YAML front matter. It is black on white in every theme, in the theme's own
   faces at 11 pt; links print as their words, underlined, with no address (the PDF keeps them live);
   images fit the page, tables and code wrap, headings stay with what follows, and rows and images
-  are not split. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
+  are not split. Only a short list item or quote with no list in it is kept whole on a page, so that
+  a long one breaks as a paragraph does and leaves no gap; blank blocks at the end print nothing,
+  so the last page is the one with the last line; and ligatures are off, so that text copied or
+  searched in the PDF reads as written. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
   for Word and the Word export share) into a container that only paper shows, not printed from the
   editor, which draws only the lines in view. Export as PDF writes the same pages to a file chosen
   in a save panel, with no print dialog. Saving a
@@ -1014,8 +1017,10 @@ mode has no counterpart in the desktop app.
   - When the rail shows, the text column moves left, so that column and rail together stay
     centered. In a narrower window the column gives up width, down to two-thirds of its measure,
     to keep the notes beside it; below that (about 800 px at a text size of 100%) the rail shrinks
-    to dots. The rail grows with the text size above 100%, and so does the width at which it
-    shrinks. During a pinch the rail keeps its state until the fingers lift. Where the window has
+    to dots. A dot shows its note on hover, and a click keeps it open until the selection moves;
+    an agent's edit, which carries the caret along, leaves it open, so that the thread it answers
+    stays in view (#1394). The rail grows with the text size above 100%, and so does the width at
+    which it shrinks. During a pinch the rail keeps its state until the fingers lift. Where the window has
     room, the notes and margins grow with the fingers; from the frame in which they would take the
     column's width (and a picture's, which is as wide as the column) they keep the size they had,
     and take the new one when the fingers lift.
@@ -1166,7 +1171,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
   in the cell first, then cells, then a cell at a time, growing or shrinking), and Undo making one
   all work. A drag that leaves the table goes on selecting the text outside it, over another table
-  too, and scrolls the document at the window's edge as in any text (#1159). The cells are drawn in
+  too, and scrolls the document at the window's edge as in any text (#1159). One edge scroll serves
+  every drag, a selection, a block, a table and its rows and columns, and a picture from the sidebar
+  (#1364): it moves the page's own scroller on every frame while the pointer is near or past the
+  edge of what can be seen, faster the deeper past it. The cells are drawn in
   the system's selection color with the text highlight hidden; both looks of Redlines draw them the
   same. Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
   nothing. ⌘A is the cell's text, then the whole table,
@@ -1445,9 +1453,12 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   tasks, nested or not, from Markdown or from a page's list) made at a caret, or over a selection,
   inside a list item adds items to that list, as Return does, and never text inside the item. At
   the end of an item they follow it at its level (after its nested items, when it has some); at the
-  start of a non-empty item they go before it; in an empty item they replace it; in the middle of
-  an item, or over a selection inside it (the selection is deleted first, and may reach into the
-  next item), the item splits at the caret and they go between the halves. Pasted nesting keeps
+  start of a non-empty item they go before it; in an empty item they replace it, at its level; in
+  the middle of an item, or over a selection inside it (the selection is deleted first, and may
+  reach into the next item), the item splits at the caret and they go between the halves. So
+  Return and Tab after an item, then a paste, make the pasted items its sub-items. That holds in
+  the empty sub-item that Return and Tab open under a line of text too, which Markdown can't hold
+  until it has text. Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
@@ -1614,7 +1625,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default, and nothing prints a list of references);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", and its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Printing and Export to Word don't hold it yet (the Word export's list is #1363), #1354);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -1938,7 +1949,13 @@ naming the folder that holds it as its own project. Where a document sits direct
 folder, that is the folder shown, and these limits reach as far down as it goes, though the images
 the preview loads stop at the document's own folder (#451). A link in a project that leads out of
 it is no more known than the file it leads to, and anything else asked of gets one refusal, which
-says nothing of whether the path is there. No window goes to an `asset:` URL itself. A drop on a
+says nothing of whether the path is there. No window goes to an `asset:` URL itself. The files a
+Quarto document names and reads with it, its bibliography (`.bib`, `.bibtex` or CSL JSON `.json`),
+its CSL style (`.csl`) and its includes (`.qmd`, `.Rmd`, `.md`, `.markdown`), a window may read but
+not open or write: the app gives it their text alone, for a UTF-8 file of those extensions and no
+others (not a `.toml` or an `.env` beside the document) inside a project folder a sidebar shows,
+under the sidebar's limits and through no link out of it, for the editor and for Export to Word
+alike (#1353). A drop on a
 window adds nothing of itself: a document dropped opens as one from Finder does, and is the
 window's, with its project's
 images, as any document the person opens is (but for the file that the window's own document icon
@@ -2094,7 +2111,11 @@ one session on one Mac, with no network, no account and no invitation.
   while text moves; nothing of it is stored. Beside the document's name, set apart from it in
   regular italic where the name is bold, the title bar says which window this is, "Window 2", as
   Word numbers the windows of one document (a tab with no number of its own says "In 2 windows"),
-  or that edits are kept while the session can't be reached.
+  or that edits are kept while the session can't be reached. The windows of a document are
+  numbered 1 to N in the order they opened, so the highest number is how many are open: when one
+  closes the numbers close up (closing window 2 of three leaves 1 and 2), and the last one left
+  shows none (#1349). The name on a window's caret flag in the others carries the same number,
+  taken from the windows open when the flag is drawn.
 - **Track Changes is the document's.** Turning it on or off in one window turns it on or off in
   every window of the document, with the toggle and the "Track Changes on" notice in each. A window
   that joins takes the leader's setting. The window says it to the others as an event between

@@ -69,6 +69,8 @@ body {
    * scrolls to clear of the bar too: main.ts.)
    */
   padding-top: calc(52 * var(--rl-pt));
+  /* Up and down only: the page never scrolls sideways (#1366). */
+  overflow-x: hidden;
   overflow-y: auto;
   scroll-padding-top: calc(52 * var(--rl-pt));
   /* A classic scrollbar that comes when the document grows (a table's row wraps) would move the
@@ -118,6 +120,18 @@ body {
 
 #editor .cm-editor.cm-focused {
   outline: none;
+}
+
+/*
+ * The page scrolls in .rl-scroller, and only there (#1366). The editor's own scroller is as tall as
+ * the document and as wide as the page, and scrolls nothing: CodeMirror makes it scroll sideways, so
+ * that a picture or a line a fraction of a pixel wider than the column at some text size gave it a
+ * scrollbar of its own, and that scrollbar's height a second one beside the page's. Wide things
+ * scroll in boxes of their own (a table's). Clipped, it is no scroller at all: nothing scrolls it,
+ * and a drag's edge scroll finds the page (#1364).
+ */
+#editor .cm-scroller {
+  overflow: clip;
 }
 
 /*
