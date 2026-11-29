@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { addComment, deleteThread, reopen, reply, resolve } from './comments.ts';
+import { addComment, attachThread, deleteThread, reopen, reply, resolve } from './comments.ts';
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
+import { encodePayload } from './payload.ts';
 import { fuzzCount, randomDocument, seeded } from './random-docs.ts';
 import {
   LEDGER_NOTE,
@@ -486,6 +487,121 @@ describe('deleteThread', () => {
       'There is no comment thread with the id c9qf.',
     );
     expect(() => deleteThread('plain', 'c9qf')).toThrow(EditError);
+  });
+});
+
+describe('attachThread', () => {
+  /** A thread whose anchor a hand edit took away, with a reply, and another that is anchored. */
+  const detached = () =>
+    file('One two three <!--cmt c9qf-->four<!--/c9qf-->.', {}, [
+      ...thread('c8d2', 'ada', 'A note.', [
+        'replies:',
+        '  - id: r5tw',
+        '    by: bo',
+        '    at: 2026-10-14T08:00Z',
+        '    text: |-',
+        '      Agreed.',
+        'quote: |-',
+        '  zero',
+      ]),
+      ...thread('c9qf'),
+    ]);
+
+  it('anchors a detached thread on the range under its own id, quoting the new words', () => {
+    const text = detached();
+    const result = applyChanges(
+      text,
+      attachThread(text, 'c8d2', at(text, 'two'), context(bo, ['m4vf'])),
+    );
+    expect(bodyOf(result)).toBe(
+      'One <!--cmt c8d2-->two<!--/c8d2--> three <!--cmt c9qf-->four<!--/c9qf-->.',
+    );
+    const parsed = parse(result);
+    const attached = parsed.ledger.comments.find((each) => each.id === 'c8d2');
+    const before = parse(text).ledger.comments.find((each) => each.id === 'c8d2');
+    // The same thread: its author, time, text and replies; the quote is of the new words.
+    expect(attached).toEqual({ ...before, quote: 'two' });
+    // No other thread was made, and the threads are in the order of their anchors.
+    expect(parsed.ledger.comments.map((each) => each.id)).toEqual(['c8d2', 'c9qf']);
+    expect(newestView(result).text).toBe(newestView(text).text);
+    expectInOrder('attach', ['c8d2', 'c9qf'], result);
+  });
+
+  it('anchors it on a point, with no quote', () => {
+    const text = detached();
+    const point = { from: text.indexOf('three'), to: text.indexOf('three') };
+    const result = applyChanges(text, attachThread(text, 'c8d2', point, context(bo, ['m4vf'])));
+    expect(bodyOf(result)).toContain('two <!--cmt c8d2-->three');
+    expect(parse(result).ledger.comments.find((each) => each.id === 'c8d2')?.quote).toBeUndefined();
+  });
+
+  it('keeps the closer of a range that reaches the end of the body, the whole body, and a CRLF file’s', () => {
+    const lone = file(
+      'One two three last words.',
+      {},
+      thread('c8d2', 'ada', 'A note.', ['quote: |-', '  gone']),
+    );
+    const ranged = (text: string, range: Range, words: string) => {
+      const result = applyChanges(text, attachThread(text, 'c8d2', range, context(bo, ['m4vf'])));
+      const parsed = parse(result);
+      expect(parsed.warnings).toEqual([]);
+      const anchor = parsed.marks.find((mark) => mark.id === 'c8d2');
+      expect(anchor?.segments.every((segment) => segment.close !== undefined)).toBe(true);
+      expect(parsed.ledger.comments[0]?.quote).toBe(words);
+      return result;
+    };
+    // The last words, to the end of the body.
+    const end = lone.indexOf('.') + 1;
+    const last = ranged(lone, { from: lone.indexOf('last'), to: end }, 'last words.');
+    expect(bodyOf(last)).toBe('One two three <!--cmt c8d2-->last words.<!--/c8d2-->');
+    // Select All: from the start to the end of the file, ledger and all.
+    ranged(lone, { from: 0, to: lone.length }, 'One two three last words.');
+    // A file with CRLF line breaks: its last paragraph.
+    const crlf = lone
+      .replace('One two three last words.', 'First line.\r\n\r\nLast words.')
+      .replace(/\n/g, '\r\n')
+      .replace(/\r\r\n/g, '\r\n');
+    const start = crlf.indexOf('Last');
+    ranged(crlf, { from: start, to: crlf.indexOf('.', start) + 1 }, 'Last words.');
+  });
+
+  it('takes away a stray marker of the thread’s id, so that it pairs with nothing', () => {
+    const stray = file('One two<!--/c8d2--> three four.', {}, thread('c8d2'));
+    const result = applyChanges(
+      stray,
+      attachThread(stray, 'c8d2', at(stray, 'three'), context(bo, ['m4vf'])),
+    );
+    expect(bodyOf(result)).toBe('One two <!--cmt c8d2-->three<!--/c8d2--> four.');
+    expect(parse(result).ledger.comments[0]?.quote).toBe('three');
+    expect(parse(result).warnings).toEqual([]);
+  });
+
+  it('leaves a thread anchored in a pending replacement’s old text alone: it is not detached', () => {
+    // The old text of Ada's replacement holds the comment's anchor (§3.12).
+    const old = encodePayload('One <!--cmt c7bk-->two<!--/c7bk--> three');
+    const inside = file(
+      `Keep <!--sub r2zd ${old}-->New words<!--/r2zd--> here.`,
+      { r2zd: 'ada' },
+      thread('c7bk'),
+    );
+    expect(parse(inside).marks.some((mark) => mark.id === 'c7bk')).toBe(false);
+    expect(parse(inside).warnings.filter((w) => w.code === 'orphan-thread')).toEqual([]);
+    expect(attachThread(inside, 'c7bk', at(inside, 'here'), context(bo, ['m4vf']))).toEqual([]);
+  });
+
+  it('leaves a thread that has an anchor where it is', () => {
+    const text = detached();
+    expect(attachThread(text, 'c9qf', at(text, 'two'), context(bo, ['m4vf']))).toEqual([]);
+  });
+
+  it('is refused where a comment would be, and for a thread that is not there', () => {
+    const code = file('Text `code here` more.', {}, thread('c8d2'));
+    expect(() => attachThread(code, 'c8d2', at(code, 'de he'), context(bo, ['m4vf']))).toThrow(
+      EditError,
+    );
+    expect(() =>
+      attachThread(detached(), 'c7zz', at(detached(), 'two'), context(bo, ['m4vf'])),
+    ).toThrow('There is no comment thread with the id c7zz.');
   });
 });
 

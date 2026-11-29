@@ -130,3 +130,26 @@
   background: var(--rl-card, Canvas);
   transform: rotate(45deg);
 }
+
+/*
+ * The tip on the sidebar's Chat tab (chat-tip.ts, #1378): a tour card of one line, its words and
+ * OK side by side.
+ */
+.rl-chat-tip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: auto;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 8px 8px 8px 14px;
+}
+
+.rl-chat-tip .rl-sheet-detail {
+  margin: 0;
+  color: var(--rl-ink);
+}
+
+.rl-chat-tip .rl-sheet-buttons {
+  flex: none;
+  margin: 0;
+}
