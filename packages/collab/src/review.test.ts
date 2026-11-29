@@ -323,6 +323,24 @@ describe('a comment’s words are its author’s to edit or delete (#1464)', () 
     expect(code(pushText(s.authority, 'cy', edit(s.text, s.cy, 'bo')))).toBe('forbidden');
   });
 
+  it('doesn’t let a decision on a comment’s own mark delete another person’s thread', () => {
+    const s = scene();
+    let rejected: string;
+    try {
+      rejected = applyChanges(s.text, rejectMarks(s.text, [s.ada]));
+    } catch {
+      // The format decides no comment: what a disguised decision could push is the thread deleted.
+      rejected = applyChanges(s.text, deleteThread(s.text, s.ada));
+    }
+    for (const kind of ['reject', 'accept'] as const) {
+      const answer = pushText(s.authority, 'bo', rejected, {
+        decision: { kind, ids: [s.ada], seen: seenDigests(s.text, [s.ada]) },
+      });
+      expect(code(answer)).not.toBe('ok');
+    }
+    expect(parse(s.authority.text).ledger.comments.some((t) => t.id === s.ada)).toBe(true);
+  });
+
   it('lets an editor edit the text and their own words, and the owner too, but not others’', () => {
     const s = scene();
     expect(code(pushText(s.authority, 'bo', `Intro. ${s.text}`))).toBe('ok');
