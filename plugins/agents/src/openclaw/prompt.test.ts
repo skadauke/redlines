@@ -23,6 +23,13 @@ const all = () => ({
 });
 
 describe('the prompts', () => {
+  it('expect two requests, one after the other, both before the code runs out (#1338)', () => {
+    const remote = setupPrompt(input).replace(/\s+/g, ' ');
+    expect(remote).toContain('it asks twice, one request after the other, with the same code');
+    expect(remote).toContain('within 10 minutes of the setup code');
+    expect(localPrompt(input).replace(/\s+/g, ' ')).toContain('Redlines asks twice');
+  });
+
   it('name this Mac, its Tailscale name and the agent', () => {
     const text = setupPrompt(input);
     expect(text).toContain('Ada’s MacBook');
