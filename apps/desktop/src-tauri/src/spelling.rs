@@ -1050,6 +1050,26 @@ mod tests {
         eprintln!("one word's guesses: {:?}, {:?}", guessed, started.elapsed());
     }
 
+    /// Asks the real checker for a text replacement and an autocorrection end to end, as a word a
+    /// space ends asks (#1440): run by hand, as both follow this Mac's settings and replacements.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "asks the system's spell checker, whose answer depends on the Mac's settings"]
+    fn the_system_gives_a_text_replacement_and_an_autocorrection() {
+        use objc2_app_kit::NSSpellChecker;
+        eprintln!(
+            "autocorrect {}, replacements {}, period {}",
+            NSSpellChecker::isAutomaticSpellingCorrectionEnabled(),
+            NSSpellChecker::isAutomaticTextReplacementEnabled(),
+            NSSpellChecker::isAutomaticPeriodSubstitutionEnabled(),
+        );
+        eprintln!("omw: {:?}", correct_word_in("test-window", "omw", "I am "));
+        eprintln!(
+            "recieving: {:?}",
+            correct_word_in("test-window", "recieving", "I am ")
+        );
+    }
+
     #[test]
     fn run_registers_the_defaults_before_it_builds_the_app() {
         // `run` in lib.rs: the registration comes before the builder, whose `setup` opens the
