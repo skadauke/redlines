@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { partText, readParts } from '../shared/zip.ts';
 import { exportDocx } from './build.ts';
 import { parseBibtex } from '@redlines/citations';
+import { Boxes } from './boxes.ts';
 import { codeSpan, isQuarto, quartoToMarkdown } from './quarto.ts';
 
 const DOC = `---
@@ -58,16 +59,32 @@ describe('a Quarto document for the Word export (#1215)', () => {
     expect(isQuarto('::: {.callout-tip}\nHi\n:::\n')).toBe(true);
   });
 
-  const out = quartoToMarkdown(DOC);
+  const boxes = new Boxes(DOC);
+  const out = quartoToMarkdown(DOC, undefined, boxes);
 
-  it('writes a callout as a quote that starts with its title', () => {
-    expect(out).toContain('> **A note**\n>\n> Says something. See Section 2.');
-    expect(out).toContain('> **Important**\n>\n> In the fence.');
+  it('marks a callout as a box that starts with its title (#1363)', () => {
+    expect(out).toContain(
+      `${boxes.calloutOpen('note')}\n\n**A note**\n\nSays something. See Section 2.\n\n${boxes.close('callout')}`,
+    );
+    expect(out).toContain(
+      `${boxes.calloutOpen('important')}\n\n**Important**\n\nIn the fence.\n\n${boxes.close('callout')}`,
+    );
     expect(out).not.toContain(':::');
+    expect(out).not.toMatch(/^>/m);
+  });
+
+  it('marks columns, with their widths, and keeps their paragraphs apart (#1363)', () => {
+    expect(out).toMatch(
+      new RegExp(
+        `${boxes.columnsOpen()}\\n+${boxes.columnOpen(50)}\\n+Left\\.\\n+${boxes.close('column')}\\n+${boxes.columnOpen(50)}\\n+Right\\.\\n+${boxes.close('column')}\\n+${boxes.close('columns')}`,
+      ),
+    );
   });
 
   it('drops the fences of other divs and keeps their paragraphs apart', () => {
-    expect(out).toMatch(/Left\.\n\n+Right\./);
+    expect(quartoToMarkdown('::: {.aside}\nOne.\n\nTwo.\n:::\n\nThree.\n')).toMatch(
+      /^\n*One\.\n\nTwo\.\n+Three\.\n$/,
+    );
   });
 
   it('drops attributes, and numbers the targets in the order they are written', () => {
@@ -154,6 +171,23 @@ describe('citations in the Word export (#1171)', () => {
     const xml = partText(parts, 'word/document.xml') ?? '';
     const text = [...xml.matchAll(/<w:t\b[^>]*>([^<]*)</g)].map((m) => m[1]).join('');
     expect(text).toContain('Knuth (1984) shows (Lamport, 1994, p. 4; Knuth, 1984)');
+    expect(report.map((r) => r.kind)).not.toContain('bibliography');
+  });
+
+  it('reads the bibliography through the reader of named files, where the picture reader refuses it (#1353)', async () => {
+    const report: { kind: string; message: string }[] = [];
+    const known: Record<string, string> = { 'refs.bib': BIB };
+    const parts = readParts(
+      await exportDocx(DOC, {
+        report,
+        // The app's picture reader gives nothing that isn't a picture.
+        images: () => Promise.reject(new Error('not a picture')),
+        files: (path) => Promise.resolve(known[path]),
+      }),
+    );
+    const xml = partText(parts, 'word/document.xml') ?? '';
+    const text = [...xml.matchAll(/<w:t\b[^>]*>([^<]*)</g)].map((m) => m[1]).join('');
+    expect(text).toContain('Knuth (1984) shows (Lamport 1994, 4; Knuth 1984)');
     expect(report.map((r) => r.kind)).not.toContain('bibliography');
   });
 

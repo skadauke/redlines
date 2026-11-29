@@ -22,13 +22,18 @@ interface WordExportParts {
    * (the host's rules: only a file inside the document's folder for pictures) or it isn't there.
    */
   images?: (src: string) => Promise<Uint8Array | undefined>;
+  /**
+   * The text of a file the document names, its bibliography or its style, by the path it writes, or
+   * undefined when the app may not read it (named-files.ts) or it isn't there.
+   */
+  files?: (path: string) => Promise<string | undefined>;
   /** Whether Finder is there to show the file in (the app, not a tab). */
   canReveal: boolean;
 }
 
 /** The name the save panel starts with: the document's, with `.docx`. */
 export function wordName(name: string): string {
-  return `${name.replace(/\.(md|markdown|mdx|txt)$/i, '')}.docx`;
+  return `${name.replace(/\.(md|markdown|mdx|txt|qmd|rmd)$/i, '')}.docx`;
 }
 
 /** Exports the document; resolves to the saved file's name, or null when the person cancelled. */
@@ -39,6 +44,7 @@ export async function exportToWord(parts: WordExportParts): Promise<string | nul
   const bytes = await exportDocx(parts.text, {
     report,
     ...(parts.images ? { images: parts.images } : {}),
+    ...(parts.files ? { files: parts.files } : {}),
   });
   const saved = await parts.host.exportWord(
     bytes,

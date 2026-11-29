@@ -48,6 +48,7 @@ import { alignsOf, blockWas, completeChanges, oldFormat, opsOf } from './changes
 import { drawnSize, loadImage } from './images.ts';
 import type { ImageSource, LoadedImage } from './images.ts';
 import { movesOf, patchMoves } from './moves.ts';
+import { Boxes } from './boxes.ts';
 import { isQuarto, quartoToMarkdown, readBibliography } from './quarto.ts';
 import { openClean } from './open-clean.ts';
 import type { MoveHalf, MoveRevision } from './moves.ts';
@@ -361,6 +362,11 @@ export interface ExportOptions {
   /** The bytes of an image by its address. Images with a `data:` address need no help; any other
    * that this does not give is written as its description. */
   images?: ImageSource;
+  /**
+   * The text of a file the document names by the path it writes: its bibliography and its CSL
+   * style. A file this does not give is read through `images`, and one neither gives is reported.
+   */
+  files?: (path: string) => string | undefined | Promise<string | undefined>;
   /** Receives what the file can't hold of the Markdown, for the person who exports it. */
   report?: ReportEntry[];
 }
@@ -371,7 +377,9 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   // file's, so a round trip's carriers, which hold the file's text and its blocks, are left out.
   const quarto = isQuarto(source);
   const { citations, unread } = quarto ? await readBibliography(source, given) : { unread: [] };
-  const text = quarto ? quartoToMarkdown(source, citations) : source;
+  // Callouts and columns are boxes, which are written once the document is (boxes.ts).
+  const boxes = new Boxes(source);
+  const text = quarto ? quartoToMarkdown(source, citations, boxes) : source;
   const options: ExportOptions = quarto ? { ...given, carriers: false } : given;
   const parsed = parse(text);
   const ledger: Ledger = parsed.ledger;
@@ -388,7 +396,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     report.push({
       kind: 'quarto',
       message:
-        'Quarto’s callouts, references and formulas are written as Word’s own (a quote, a label, a line of TeX); editing them in Word and bringing them back does not restore Quarto’s syntax.',
+        'Quarto’s callouts, references and formulas are written as Word’s own (a box, a label, a line of TeX); editing them in Word and bringing them back does not restore Quarto’s syntax.',
     });
   }
   const moves = movesOf(parsed.marks, text);
@@ -1249,7 +1257,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const xml = partText(parts, 'word/document.xml');
   if (xml !== undefined) {
     const moved = moveRevisions.length > 0 ? patchMoves(xml, moveRevisions) : xml;
-    const patched = completeChanges(moved);
+    const patched = boxes.write(completeChanges(moved));
     if (patched !== xml) {
       setPartText(parts, 'word/document.xml', patched);
     }
