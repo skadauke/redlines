@@ -1,0 +1,105 @@
+// The final PR's Fixes list (#1344): which issues lane PRs close, and what the check flags. No
+// network; the cases are #930's and #1155's, cut down.
+import { describe, expect, it } from 'vitest';
+import { check, closedBy, format, notDone, parseArgs } from './epic-fixes.mjs';
+
+const REPO = 'skadauke/redlines';
+
+describe('closedBy', () => {
+  it("reads GitHub's closing words, in any tense and case, as a footer or in prose", () => {
+    const body = [
+      'Fixes #370. #381 is already built; this fixes the two stale docs lines.',
+      'closes #12, resolved: #13',
+      `Fixed https://github.com/${REPO}/issues/14`,
+      'Fixes #376',
+      'Fixes #376',
+    ].join('\n');
+    expect(closedBy(body, REPO)).toEqual([12, 13, 14, 370, 376]);
+  });
+
+  it('closes nothing for Part of, Refs, other repositories or other words', () => {
+    const body = [
+      'Part of #1339. Refs #1155.',
+      'Fixes someone/else#5',
+      `Fixes https://github.com/someone/else/issues/6`,
+      'Prefixes #7, fixed-on-epic #8',
+      'Fixes #9a',
+    ].join('\n');
+    expect(closedBy(body, REPO)).toEqual([]);
+  });
+});
+
+describe('notDone', () => {
+  it('quotes the sentence that says an issue is not done', () => {
+    expect(notDone('The probe holds both. A dialect-aware generator is left.')).toBe(
+      'A dialect-aware generator is left.',
+    );
+    expect(
+      notDone('FX2 sweep. Still open (listed in docs/hardening.md). Same design question.'),
+    ).toBe('Still open (listed in docs/hardening.md).');
+    expect(notDone('Fixed in #1055, and the suite draws it.')).toBeNull();
+  });
+});
+
+describe('check', () => {
+  const lanePrs = [
+    { number: 1039, body: 'Fixes #370. The rest is docs.' },
+    { number: 1055, body: 'Fixes #376\nFixes #396\n\nPart of #428' },
+    { number: 1056, body: 'Refs #500' },
+  ];
+
+  it('makes the Fixes list from the lane PRs, and flags what the final PR and labels add', () => {
+    const facts = {
+      epic: 930,
+      lanePrs,
+      labelled: [370, 438],
+      finalPr: { number: 1114, body: 'Fixes #370\nFixes #396\nFixes #808' },
+      notes: [],
+    };
+    const result = check(facts, REPO);
+    expect(result.fixed).toEqual([370, 376, 396]);
+    expect(result.problems).toEqual([
+      '#438 is labelled `fixed-on-epic`, but no lane PR merged into `epic/930` fixes it.',
+      '#808: the final PR #1114 closes it, but no lane PR merged into the Epic fixes it.',
+      '#376: lane PR #1055 fixes it, but the final PR #1114 leaves it out.',
+    ]);
+    const md = format(facts, result);
+    expect(md).toContain('3 issues, fixed by 3 lane PRs merged into `epic/930`.');
+    expect(md).toContain('The final PR, #1114, closes 3.');
+    expect(md).toContain('Fixes #370\nFixes #376\nFixes #396\n');
+  });
+
+  it('says to read a fixed issue whose newest comment says it is not done', () => {
+    const facts = {
+      epic: 930,
+      lanePrs,
+      labelled: [],
+      finalPr: null,
+      notes: [
+        {
+          number: 396,
+          comment: { body: 'FX2 sweep. Still open.', createdAt: '2026-11-17T03:12:04Z' },
+        },
+        { number: 376, comment: { body: 'Fixed.', createdAt: '2026-11-17T03:12:04Z' } },
+        { number: 500, comment: { body: 'Still open.', createdAt: '2026-11-17T03:12:04Z' } },
+      ],
+    };
+    const result = check(facts, REPO);
+    expect(result.problems).toEqual([]);
+    expect(result.toRead).toEqual([
+      '#396 (fixed by #1055): its newest comment, of 2026-11-17, says "Still open."',
+    ]);
+    expect(format(facts, result)).toContain('There is no final PR yet.');
+  });
+});
+
+describe('arguments', () => {
+  it('read the Epic and the final PR', () => {
+    expect(parseArgs(['#930', '--final', '1114', '--repo', 'o/r'])).toEqual({
+      epic: 930,
+      final: 1114,
+      repo: 'o/r',
+    });
+    expect(() => parseArgs([])).toThrow(/usage/);
+  });
+});
