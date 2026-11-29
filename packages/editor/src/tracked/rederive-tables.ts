@@ -421,6 +421,12 @@ export function rederiveReview(state: EditorState, anchored: AnchoredReview): Re
     const view = newestView(text);
     const at = placed(view, part);
     if (!at) {
+      if (op.op === 'attach') {
+        return none(
+          text.length,
+          'The text you attached a comment to was changed by someone else, so the comment is still detached.',
+        );
+      }
       const what = op.op === 'highlight' ? 'highlight' : 'comment';
       return none(
         text.length,
@@ -432,6 +438,10 @@ export function rederiveReview(state: EditorState, anchored: AnchoredReview): Re
       to: view.map.toSource(at.to, -1),
     };
     op = { ...op, range };
+  }
+  // A thread someone else deleted meanwhile: said in plain words, not by its id.
+  if (op.op === 'attach' && !parse(text).ledger.comments.some((c) => c.id === op.thread)) {
+    return none(text.length, 'The comment you attached was deleted.');
   }
   try {
     // A decision in a file with line breaks of more than one kind is written on the file's own

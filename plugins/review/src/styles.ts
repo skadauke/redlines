@@ -205,7 +205,7 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     fontSize: 'var(--rl-size-ui-small-scaled)',
     overflowWrap: 'anywhere',
   },
-  '.rl-note-place-label': { marginRight: notePx(6), color: 'var(--rl-ink)' },
+  '.rl-note-place-label': { marginRight: notePx(6), color: 'var(--rl-ink-2)' },
   // The label and the quote: two lines at most, the rest cut with an ellipsis.
   '.rl-note-place-text': {
     display: '-webkit-box',

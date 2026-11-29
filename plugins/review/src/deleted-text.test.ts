@@ -8,7 +8,7 @@ import { type Editor, undo } from '@redlines/editor';
 import { afterEach, describe, expect, it } from 'vitest';
 import { notesIn } from './rail.ts';
 import { button, file, mount, PEOPLE, unmountAll } from './test-helpers.ts';
-import { parse } from '@redlines/format';
+import { encodePayload, parse } from '@redlines/format';
 
 afterEach(unmountAll);
 
@@ -151,5 +151,39 @@ describe('a detached thread', () => {
     expect(notes(editor)[0]?.textContent).toContain('Are these right?');
     undo(editor.view);
     expect(editor.getDoc()).toBe(detached);
+  });
+
+  it('is not said of a thread anchored in a pending replacement’s old text, which sits at it', () => {
+    const old = encodePayload('these <!--cmt c2dk-->old<!--/c2dk--> words');
+    const inside = file(`Keep <!--sub r2zd ${old}-->new words<!--/r2zd--> here.\n\nMore text.`, [
+      ...PEOPLE,
+      'marks:',
+      '  r2zd: {by: ada, at: 2026-10-31T09:45Z}',
+      'comments:',
+      ...commentOn('c2dk', 'old', 'Are these right?'),
+    ]);
+    const [note] = notesIn(parse(inside), []);
+    expect(note?.place).toBeUndefined();
+    expect(note?.pos).toBe(inside.indexOf('<!--sub'));
+    const { editor } = mount(inside);
+    const shown = noteOf(editor, 'Are these right?');
+    expect(placeOf(shown)).toBeNull();
+    expect(shown?.textContent).not.toContain('Attach to Selection');
+  });
+
+  it('shows the whole quote under the two-line cut, with all of it as the hint', () => {
+    const long =
+      'with the old exporter that ran every night and wrote its files to the shared drive';
+    const text = file('Keep these words here.', [
+      ...PEOPLE,
+      'comments:',
+      ...commentOn('c2dk', long, 'Are these right?'),
+    ]);
+    const { editor } = mount(text);
+    const quote = placeOf(noteOf(editor, 'Are these right?'))?.querySelector<HTMLElement>(
+      '.rl-note-quote',
+    );
+    expect(quote?.textContent).toBe(`“${long}”`);
+    expect(quote?.title).toBe(long);
   });
 });

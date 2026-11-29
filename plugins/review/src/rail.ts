@@ -190,16 +190,28 @@ export function notesIn(
 ): Note[] {
   const anchors = new Map<string, MarkRange>();
   for (const mark of parsed.marks) if (mark.kind === 'cmt') anchors.set(mark.id, mark);
+  // A thread with no anchor at all: the parser says so. One anchored in the old text of a pending
+  // replacement is not detached (format §3.12): its note is at the replacement.
+  const orphans = new Set(
+    parsed.warnings.flatMap((warning) =>
+      warning.code === 'orphan-thread' && warning.id ? [warning.id] : [],
+    ),
+  );
   const end = parsed.ledgerRange?.from ?? parsed.text.length;
   const notes: Note[] = [];
   for (const thread of parsed.ledger.comments) {
     if (thread.resolved && !showResolved && !keep.has(thread.id)) continue;
     // The commented text, after any opener on a line of its own.
+    const holder = anchors.has(thread.id)
+      ? undefined
+      : parsed.marks.find((mark) => mark.payload?.includes(`<!--cmt ${thread.id}-->`));
     const ranges =
       anchors.get(thread.id)?.segments.map((segment) => {
         const from = openerEnd(segment);
         return { from, to: Math.max(from, segment.content.to) };
-      }) ?? [];
+      }) ??
+      holder?.segments.map(segmentSpan) ??
+      [];
     const note: Note = {
       id: thread.id,
       thread,
@@ -208,7 +220,9 @@ export function notesIn(
       by: thread.by,
     };
     const anchor = anchors.get(thread.id);
-    if (!anchor) note.place = 'detached';
+    if (!anchor) {
+      if (orphans.has(thread.id)) note.place = 'detached';
+    }
     // A comment made on words has a quote of them; a point comment made as one has none.
     else if (thread.quote && anchor.segments.every((segment) => !segment.close)) {
       note.place = 'deleted';
@@ -2028,11 +2042,15 @@ class NoteView {
       element('span', 'rl-note-place-label', place === 'deleted' ? 'On deleted text' : 'Detached'),
     );
     if (quote) {
-      words.append(
+      // All of it, on one line's worth of spaces: the two lines show what fits, and the hint has
+      // the rest.
+      const flat = quote.replace(/\s+/g, ' ').trim();
+      const shown =
         place === 'deleted'
-          ? element('del', 'rl-note-quote', readable(quote))
-          : element('span', 'rl-note-quote', `“${readable(quote)}”`),
-      );
+          ? element('del', 'rl-note-quote', flat)
+          : element('span', 'rl-note-quote', `“${flat}”`);
+      shown.title = quote;
+      words.append(shown);
     }
     if (place === 'detached') {
       const attach = button('rl-note-button rl-note-attach', 'Attach to Selection', () => {
