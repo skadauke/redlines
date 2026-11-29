@@ -611,7 +611,12 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
         return new ImageRun({
           type: got.type,
           data: got.data,
-          transformation: drawnSize(got),
+          // A picture resized in Redlines (`<img … width>`) is drawn at its width (#1322).
+          transformation: drawnSize(
+            atom.width
+              ? { width: atom.width, height: (got.height * atom.width) / Math.max(1, got.width) }
+              : got,
+          ),
           altText: { name: 'Image', description: atom.alt, title: atom.title ?? undefined },
           ...(deleted && tracked ? { deletion: tracked } : tracked ? { insertion: tracked } : {}),
         });
