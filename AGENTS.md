@@ -313,7 +313,7 @@ repo root.
 - `epic-postmortem.yml`: when an Epic's branch (`epic/<n>`) merges into main, it opens an issue,
   `Postmortem: Epic #<n>`, labelled `process` and `area:ci`, with the Epic's scorecard and the coordinator's
   checklist (what went wrong and why, what went right, the rules and the scorecard's row written
-  into the Workflow doc, memory, main still green 24 hours on, the milestone emptied). The scorecard
+  into the Workflow doc, memory, main still green 24 hours on, the milestone emptied, the backlog swept: every open issue judged against main, the done ones closed with their evidence). The scorecard
   is `scripts/epic-scorecard.mjs` (Node 24, no install; `node scripts/epic-scorecard.mjs <n>
   --previous <m>|auto` prints it from anywhere `gh` is signed in): PRs and pace, CI minutes, the
   failure rate and macOS minutes, send-backs (PRs made drafts again, or labelled `sent-back`: put
