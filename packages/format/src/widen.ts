@@ -240,8 +240,12 @@ function widenIn(
     // can't be written where the quote starts on the item's marker line (#107).
     const inItem = closed.kind === 'quote' && closed.parent?.kind === 'item';
     // A list at the top spans what its one item does, and may become several lists where the item
-    // may not: each is tried.
-    const topList = listOfBlocks(closed);
+    // may not, when it ends in indented code (#1482): each is tried then.
+    const topList =
+      listOfBlocks(closed) &&
+      /\n[ \t>]*(?: {4,}|\t)(?!(?:[-*+]|\d{1,9}[.)])[ \t])\S[^\n]*\s*$/.test(
+        text.slice(closed.lineFrom, closed.to),
+      );
     const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem ? ':quote' : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
