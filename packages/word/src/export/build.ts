@@ -332,8 +332,6 @@ function documentStyles() {
         run: { font: BODY_FONT, size: WORD_LOOK.size * 2, color: TEXT_COLOR },
         paragraph: { spacing: { after: BLOCK_GAP, line: Math.round(WORD_LOOK.line * 240) } },
       },
-      // A list's items stand together, and the space comes after its last line (#1361).
-      listParagraph: { paragraph: { contextualSpacing: true } },
       heading1: heading(1),
       heading2: heading(2),
       heading3: heading(3),
@@ -797,13 +795,22 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     const next = blocks[index + 1];
     const joinsNext =
       leaf.type === 'code' && next?.type === 'code' && next.codeBlock === leaf.codeBlock;
-    if (before !== undefined || leaf.type === 'code') {
-      shape.spacing = { before, after: joinsNext ? 0 : BLOCK_GAP };
+    // A list's lines stand together, in a quote too, and the space comes after its last line, so
+    // that two lists side by side stand apart (#1361).
+    const inList =
+      leaf.type !== 'code' &&
+      leaf.list !== null &&
+      next !== undefined &&
+      next.type !== 'table' &&
+      next.list?.group === leaf.list.group &&
+      next.quote === leaf.quote;
+    if (before !== undefined || leaf.type === 'code' || inList) {
+      shape.spacing = { before, after: joinsNext || inList ? 0 : BLOCK_GAP };
     }
     // A task item shows its box, not a bullet.
     const task = leaf.atoms.some((atom) => atom.kind === 'text' && atom.task);
     let left = leaf.quote * QUOTE_INDENT + inset;
-    // Every paragraph of a list is a List Paragraph, whose items stand together (#1361).
+    // Every paragraph of a list is a List Paragraph, a checklist's too.
     if (leaf.list && leaf.quote === 0 && leaf.type !== 'code') shape.style = 'ListParagraph';
     if (leaf.list) {
       if (leaf.list.first && !task) {

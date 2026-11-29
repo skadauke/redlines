@@ -101,15 +101,37 @@ const total = items.length;
   });
 
   it('keeps a list’s items together, a checklist’s too, with the space after its last line', async () => {
-    const styles = await stylesOf(COPY_OUT);
-    const list = /<w:style [^>]*w:styleId="ListParagraph".*?<\/w:style>/s.exec(styles)?.[0] ?? '';
-    expect(list).toContain('<w:contextualSpacing/>');
     const document = await documentOf(COPY_OUT);
-    const task = paragraphs(document).find((p) => p.includes('A checklist item')) as string;
+    const line = (text: string) => paragraphs(document).find((p) => p.includes(text)) as string;
+    expect(spacingOf(line('First item'))).toBe('w:after="0"');
+    expect(spacingOf(line('Nested item'))).toBe('w:after="0"');
+    const task = line('A checklist item');
     expect(task).toContain('<w:pStyle w:val="ListParagraph"/>');
     // The checklist item is the last before the table, and keeps the space after it.
     expect(document.indexOf('<w:tbl>')).toBeGreaterThan(document.indexOf('A checklist item'));
     expect(spacingOf(task)).not.toMatch(/w:after="0"/);
+  });
+
+  it('keeps a quoted list’s items together, as a copy does', async () => {
+    const document = await documentOf('> - One\n> - Two\n>\n> After.\n');
+    const line = (text: string) => paragraphs(document).find((p) => p.includes(text)) as string;
+    expect(spacingOf(line('One'))).toBe('w:after="0"');
+    expect(spacingOf(line('Two'))).not.toMatch(/w:after="0"/);
+  });
+
+  it('keeps the space between two lists side by side', async () => {
+    const document = await documentOf('- a\n- b\n\n1. c\n2. d\n\n- [ ] e\n');
+    const line = (text: string) =>
+      paragraphs(document).find(
+        (p) => p.includes(`>${text}<`) || p.includes(` ${text}<`),
+      ) as string;
+    expect(spacingOf(line('a'))).toBe('w:after="0"');
+    expect(spacingOf(line('b'))).not.toMatch(/w:after="0"/);
+    expect(spacingOf(line('c'))).toBe('w:after="0"');
+    expect(spacingOf(line('d'))).not.toMatch(/w:after="0"/);
+    // No style joins them: the space is each list's last line's own.
+    const styles = await stylesOf('- a\n');
+    expect(styles).not.toContain('<w:contextualSpacing/>');
   });
 
   it('pads a table’s cells, shades its header row, and leaves no space after a cell’s text', async () => {

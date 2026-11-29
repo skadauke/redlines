@@ -51,6 +51,8 @@ interface ListContext {
   level: number;
   /** Tells one ordered list from another, so each one numbers from 1. */
   instance: number;
+  /** Tells one list from the next, of any kind: the outermost list's count. */
+  group: number;
   /** The first block of its item: the one that shows the bullet or the number. */
   first: boolean;
 }
@@ -207,8 +209,9 @@ export function markdownBlocks(text: string): Block[] {
   let header = false;
   let row: TableBlock['rows'][number] | null = null;
   let cell: TableCell | null = null;
-  const lists: { ordered: boolean; instance: number }[] = [];
+  const lists: { ordered: boolean; instance: number; group: number }[] = [];
   let instances = 0;
+  let groups = 0;
   let quote = 0;
   let newItem = false;
   let inCode = false;
@@ -228,7 +231,13 @@ export function markdownBlocks(text: string): Block[] {
     if (!list) return null;
     const first = newItem;
     newItem = false;
-    return { ordered: list.ordered, level: lists.length - 1, instance: list.instance, first };
+    return {
+      ordered: list.ordered,
+      level: lists.length - 1,
+      instance: list.instance,
+      group: list.group,
+      first,
+    };
   };
   const startLeaf = (type: Leaf['type'], token: Token): Leaf => ({
     type,
@@ -278,6 +287,7 @@ export function markdownBlocks(text: string): Block[] {
           lists.push({
             ordered: token.type === 'listOrdered',
             instance: token.type === 'listOrdered' ? ++instances : 0,
+            group: lists.length === 0 ? ++groups : (lists[lists.length - 1]?.group ?? groups),
           });
           break;
         case 'listItemPrefix':

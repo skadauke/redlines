@@ -385,6 +385,20 @@ describe('the space of a copy for Word, the export’s (#1361)', () => {
       `<div style="mso-element:para-border-div;${box};margin:0 0 ${gap}"><pre`,
     );
     expect(html).toMatch(/<pre style="[^"]*;margin:0;"><code class="language-js">const total/);
+    // At the text's size, as the export's code is: Word's own `pre` is smaller.
+    expect(html).toMatch(new RegExp(`<pre style="[^"]*font-size:${WORD_LOOK.size}pt;`));
+  });
+
+  it('keeps a quoted list’s items together, and two lists side by side apart, as the export', () => {
+    const quoted = office('> - One\n> - Two\n');
+    expect(quoted).toContain('<li style="margin:0 0 0">One</li>');
+    expect(quoted).toContain(`<li style="margin:0 0 ${gap}">Two</li>`);
+    const lists = office('- a\n- b\n\n1. c\n2. d\n\n- [ ] e\n');
+    expect(lists).toContain('<li style="margin:0 0 0">a</li>');
+    expect(lists).toContain(`<li style="margin:0 0 ${gap}">b</li>`);
+    expect(lists).toContain('<li style="margin:0 0 0">c</li>');
+    expect(lists).toContain(`<li style="margin:0 0 ${gap}">d</li>`);
+    expect(lists).toContain(`<p style="margin:0 0 ${gap} 0.5in">☐ e</p>`);
   });
 
   it('leaves the page’s HTML without the space', () => {

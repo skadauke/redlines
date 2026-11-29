@@ -421,6 +421,9 @@ class Mapper {
     const boxed = p.other.includes('pBdr') && p.other.includes('ind');
     for (const name of p.other) {
       if (boxed && (name === 'pBdr' || name === 'ind')) continue;
+      // The space between blocks is no loss: Markdown has none, and every reader draws its own by
+      // the kinds of the blocks, as the export writes it (#1361).
+      if (name === 'spacing' || name === 'contextualSpacing') continue;
       this.ctx.note('formatting', `Formatting with no Markdown form was dropped: ${name}.`);
     }
     if (p.align && p.align !== 'left') {

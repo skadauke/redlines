@@ -217,7 +217,8 @@ const CODE_FILL = hex(LOOK.code.fill);
 /** A code block's shading, with room inside it: Word's own form, a box of borders in the
  * shading's color around the paragraphs, whose padding is the room. */
 const OFFICE_CODE_BOX = `mso-element:para-border-div;border:solid ${CODE_FILL} .5pt;padding:${pt(LOOK.code.padY)} ${pt(LOOK.code.padX)};background:${CODE_FILL}`;
-const OFFICE_PRE = `background:${CODE_FILL};mso-shading:${CODE_FILL};color:#24292f;margin:0;`;
+/** Code at the text's size, as the export writes it: Word gives a `pre` a smaller one of its own. */
+const OFFICE_PRE = `font-size:${pt(LOOK.size)};background:${CODE_FILL};mso-shading:${CODE_FILL};color:#24292f;margin:0;`;
 const OFFICE_CODE = `background:${CODE_FILL};color:#24292f;`;
 const OFFICE_CELL = `border:${pt(LOOK.table.lineWidth)} solid ${hex(LOOK.table.line)};padding:${pt(LOOK.table.padY)} ${pt(LOOK.table.padX)};`;
 /** A quote: its text starts at the export's indent, past the rule and the space before it. */
