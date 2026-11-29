@@ -34,7 +34,8 @@ async function read(path: string, readers: IncludeReaders): Promise<string | und
     const text = await readers.files?.(path);
     if (text !== undefined) return text;
     const bytes = await readers.images?.(path);
-    if (bytes) return new TextDecoder().decode(bytes);
+    // A file that isn't UTF-8 is no text of the document's: it is reported, not pasted in.
+    if (bytes) return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     // Told by the caller.
   }
@@ -98,7 +99,9 @@ export async function withIncludes(
           kind: 'include',
           message: within.includes(path)
             ? `The include ${path} includes itself, and is written once.`
-            : `The include ${path} couldn’t be read, so its text is not in the Word file.`,
+            : depth >= MOST_DEPTH
+              ? `The include ${path} is nested too deeply, so its text is not in the Word file.`
+              : `The include ${path} couldn’t be read, so its text is not in the Word file.`,
         });
         continue;
       }
@@ -117,9 +120,12 @@ export async function withIncludes(
           marks: Object.fromEntries(
             Object.entries(own.marks).map(([key, entry]) => [key === id ? fresh : key, entry]),
           ),
-          comments: own.comments.map((thread) =>
-            thread.id === id ? { ...thread, id: fresh } : thread,
-          ),
+          // A thread about the mark is about it under its new id.
+          comments: own.comments.map((thread) => ({
+            ...thread,
+            ...(thread.id === id ? { id: fresh } : {}),
+            ...(thread.about === id ? { about: fresh } : {}),
+          })),
         };
       }
       for (const person of own.people) {

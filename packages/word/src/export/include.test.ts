@@ -83,6 +83,52 @@ describe('a Quarto include in Word (#1363)', () => {
     expect(xml).toMatch(/<w:ins [^>]*w:author="Ada"[^>]*>(?:(?!<\/w:ins>).)*42 /s);
   });
 
+  it('keeps a comment about the include’s mark on that mark when its id is drawn again', async () => {
+    const about = `A change of <!--ins v8pq-->Bo's<!--/v8pq--> own.
+
+<!-- redlines
+version: 1
+people:
+  bo: {name: Bo}
+marks:
+  v8pq: {by: bo, at: 2026-11-19T14:04Z}
+comments:
+  c8d2:
+    by: bo
+    at: 2026-11-19T14:05Z
+    about: v8pq
+    text: |-
+      Why Bo's?
+-->
+`;
+    const { xml } = await exported(MAIN, { 'refs.bib': BIB, '_part.qmd': about });
+    const start = /<w:commentRangeStart w:id="(\d+)"\/>/.exec(xml);
+    expect(start).not.toBeNull();
+    const id = start![1]!;
+    const range = xml.slice(start!.index, xml.indexOf(`<w:commentRangeEnd w:id="${id}"/>`));
+    expect(range).toContain('Bo&apos;s');
+    expect(range).not.toContain('>42 <');
+  });
+
+  it('is left out, and said, when it isn’t UTF-8 or is nested too deeply', async () => {
+    const report: ReportEntry[] = [];
+    await exportDocx(MAIN, {
+      report,
+      images: (path) =>
+        path === '_part.qmd' ? new Uint8Array([0x41, 0xff, 0xfe, 0x42]) : undefined,
+    });
+    expect(report.map((entry) => entry.message)).toContain(
+      'The include _part.qmd couldn’t be read, so its text is not in the Word file.',
+    );
+    const chain: Record<string, string> = { 'refs.bib': BIB };
+    for (let n = 0; n < 6; n++)
+      chain[n === 0 ? '_part.qmd' : `_${n}.qmd`] = `Level ${n}.\n\n{{< include _${n + 1}.qmd >}}\n`;
+    const deep = await exported(MAIN, chain);
+    expect(deep.report.map((entry) => entry.message)).toContainEqual(
+      expect.stringMatching(/^The include _\d\.qmd is nested too deeply/),
+    );
+  });
+
   it('is left out, and said, when it can’t be read or includes itself', async () => {
     const missing = await exported(MAIN, { 'refs.bib': BIB });
     expect(missing.xml).not.toContain('include');
