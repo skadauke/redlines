@@ -3551,7 +3551,16 @@ after a blank line (#597, #588, part of #601; a shape of #601 is not covered).
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
 smallest of them that holds it and for which the file reads as its newest view with the replacement
 pending, the original view is what it was, no marker stands at the start of a line that it didn't,
-the lists are as tight as they were, and both decisions of the replacement can be made; otherwise of
+the lists are as tight as they were, and both decisions of the replacement can be made. A file that
+already reads otherwise than its newest view somewhere (another person's pending deletion that
+empties an item, which a reader takes as no item; another person's pending deletion of a table's
+row or column, whose line below the table is a block of the file and none of the view) is held to
+the shape of its lists only where the replacement touches it: each top-level block of the file and
+of the view is compared with its words, the runs where the two differ are the file's differences,
+and the replacement may leave each of them, or mend it, and must add none; micromark's reading of
+the file with the replacement is held the same way, run by run against the newest view, so that a
+closer the shapes allow but micromark reads as text (in indented code) is not written (#1372).
+Otherwise of
 the next larger one: a block, then its list item, its list, and the quote that holds it. A unit holds
 every mark it touches whole: a comment, a highlight or a change that starts in the unit and ends
 outside it takes the blocks it spans into the unit. A unit of more than eight top-level blocks
