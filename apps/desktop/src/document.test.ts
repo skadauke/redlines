@@ -11,6 +11,7 @@ import {
   type DocumentSession,
   isEdited,
   NOT_WATCHED,
+  PICTURE_LINKS_NOT_SAVED,
   TRACKING_FOR_EVERYONE,
   type DocumentState,
 } from './document.ts';
@@ -439,6 +440,26 @@ describe('DocumentController', () => {
     expect(state()?.dirty).toBe(false);
     // The original keeps its own links.
     expect(host.files.get('/docs/plan.md')).toBe('One ![](../images/a.png)\n');
+  });
+
+  it('says so when the links pointed at the copies can’t be written (#1350)', async () => {
+    const { host, editor, controller, state } = setup(
+      { '/docs/plan.md': 'One ![](../images/a.png)\n' },
+      {
+        carryPictures: () => {
+          editor.type('One ![](images/a.png)\n');
+          // The second write, of the links, fails.
+          host.write = () => Promise.reject(new Error('disk full'));
+          return Promise.resolve(true);
+        },
+      },
+    );
+    await controller.open('/docs/plan.md');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    host.saveAsPath = '/elsewhere/plan.md';
+    expect(await controller.saveAs()).toBe(false);
+    expect(state()?.notice).toBe(PICTURE_LINKS_NOT_SAVED);
+    expect(state()?.dirty).toBe(true);
   });
 
   it('leaves the save dialog to macOS while no default folder is set', async () => {

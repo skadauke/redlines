@@ -147,4 +147,80 @@ describe('Every image of the document pointed elsewhere at once (Save As, #1350)
     expect(undo(editor.view)).toBe(true);
     expect(text(editor)).toBe(DOC);
   });
+
+  it('lists and points the link definitions that reference-style images use', () => {
+    const doc = [
+      'A ![a][r] and ![Shot][] and ![plain].',
+      '',
+      '[r]: ../i/ref.png "Tip"',
+      '[shot]: <../i/my shot.png>',
+      '[plain]: ../i/plain.png',
+      '[link]: ../i/not-a-picture.png',
+      '',
+    ].join('\n');
+    const editor = load(doc);
+    expect(imageSources(editor.view.state)).toEqual([
+      '../i/ref.png',
+      '../i/my shot.png',
+      '../i/plain.png',
+    ]);
+    const to = new Map([
+      ['../i/ref.png', 'images/ref.png'],
+      ['../i/my shot.png', 'images/my shot.png'],
+      ['../i/plain.png', 'images/plain.png'],
+      ['../i/not-a-picture.png', 'images/no.png'],
+    ]);
+    expect(setImageSrcs(editor.view, to)).toBe(3);
+    expect(text(editor)).toBe(
+      doc
+        .replace('../i/ref.png', 'images/ref.png')
+        .replace('<../i/my shot.png>', 'images/my%20shot.png')
+        .replace('../i/plain.png', 'images/plain.png'),
+    );
+  });
+
+  it('keeps another person’s pending change, and asks first with Track Changes off', async () => {
+    const doc = [
+      'x <!--ins k3x9-->![f](../i/f.png)<!--/k3x9--> y',
+      '',
+      '<!-- redlines',
+      'version: 1',
+      'marks:',
+      '  k3x9: {by: bo, at: 2026-11-01T10:00Z}',
+      'people:',
+      '  bo: {name: Bo}',
+      '-->',
+      '',
+    ].join('\n');
+    const asked: string[] = [];
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, {
+      doc,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking: false,
+      view: 'redlines',
+      askUntracked: {
+        ask: (reason) => {
+          asked.push(reason);
+          return Promise.resolve('cancel');
+        },
+        skip: () => false,
+      },
+    });
+    open.push(editor);
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    // The question is up, and nothing has changed yet; Cancel leaves Bo's insertion as it was.
+    expect(setImageSrcs(editor.view, new Map([['../i/f.png', 'images/f.png']]))).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked).toHaveLength(1);
+    expect(text(editor).split('\n')[0]).toBe('x <!--ins k3x9-->![f](../i/f.png)<!--/k3x9--> y');
+    // With Track Changes on, the new address is a substitution inside Bo's insertion.
+    editor.setTracking(true, { inFile: false });
+    expect(setImageSrcs(editor.view, new Map([['../i/f.png', 'images/f.png']]))).toBe(1);
+    const first = text(editor).split('\n')[0]!;
+    expect(first).toMatch(/^x <!--ins k3x9--><!--sub \w{4} !\[f\]\(\.\.\/i\/f\.png\)-->/);
+    expect(first).toContain('![f](images/f.png)');
+    expect(parse(editor.getDoc()).warnings).toEqual([]);
+  });
 });

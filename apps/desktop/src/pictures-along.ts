@@ -29,6 +29,10 @@ export function localPictureLinks(sources: readonly string[]): string[] {
   );
 }
 
+/** What a notification says when the pictures couldn't be copied at all. */
+export const PICTURES_NOT_CARRIED =
+  'Couldn’t copy the pictures. The new file’s pictures will show as missing.';
+
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**

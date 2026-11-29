@@ -65,6 +65,9 @@ export const NOT_WATCHED =
 export const TRACKING_FOR_EVERYONE =
   'Track Changes is on, because this file asks everyone to track their changes.';
 const CHANGED_NOT_UTF8 = 'This file changed on disk and is no longer UTF-8 text.';
+/** Save As copied the pictures, and the links pointed at the copies couldn't be written (#1350). */
+export const PICTURE_LINKS_NOT_SAVED =
+  'The pictures were copied, but the new file’s links to them couldn’t be saved. Save to write them.';
 const UNTITLED = 'Untitled';
 
 /** What the controller needs of the editor. */
@@ -375,7 +378,12 @@ export class DocumentController {
         console.error('Could not take the pictures along', error);
         return false;
       });
-      if (relinked && this.#state.path === path) return this.save();
+      if (relinked && this.#state.path === path) {
+        if (await this.save()) return true;
+        // The file holds the old links: said, and Save writes them once it can.
+        this.#update({ notice: PICTURE_LINKS_NOT_SAVED });
+        return false;
+      }
     }
     return true;
   }

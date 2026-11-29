@@ -721,6 +721,15 @@ fn inside_target(
         .map(|(dir, _)| dir.to_owned())
         .unwrap_or_default();
     let target = new_folder.join(&prefix);
+    // The deepest folder of the way that is there already has to be inside the new folder before
+    // anything is made: a link in the way leads elsewhere, and no folder is made there.
+    let there = target
+        .ancestors()
+        .find(|ancestor| ancestor.exists())
+        .and_then(|ancestor| std::fs::canonicalize(ancestor).ok());
+    if !there.is_some_and(|real| real.starts_with(real_new_folder)) {
+        return Err(is_a_link(link));
+    }
     std::fs::create_dir_all(&target).map_err(|error| cannot_add(link, &error))?;
     match std::fs::canonicalize(&target) {
         Ok(real) if real.starts_with(real_new_folder) => Ok((real, prefix)),
@@ -759,6 +768,7 @@ fn carry(
     };
     let mut prepared: Option<Result<Prepared, String>> = None;
     let mut seen = std::collections::HashSet::new();
+    let mut held: HashMap<PathBuf, std::collections::HashSet<std::ffi::OsString>> = HashMap::new();
     for written in links {
         if !seen.insert(written.as_str()) {
             continue;
@@ -794,12 +804,15 @@ fn carry(
                 continue;
             }
         };
-        let before: std::collections::HashSet<_> = std::fs::read_dir(&target)
-            .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
-            .unwrap_or_default();
+        // What each folder held, read once: a picture whose copy was there already isn't counted.
+        let before = held.entry(target.clone()).or_insert_with(|| {
+            std::fs::read_dir(&target)
+                .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
+                .unwrap_or_default()
+        });
         match copy_image(&target, &source, max) {
             Ok(made) => {
-                if !before.contains(std::ffi::OsStr::new(&made)) {
+                if before.insert(std::ffi::OsString::from(&made)) {
                     carried.copied += 1;
                 }
                 let new_link = link_path(&prefix, &made);
@@ -1808,6 +1821,22 @@ mod tests {
             b"\x89PNG\r\n\x1a\nOTHER"
         );
         assert_eq!(std::fs::read(new.join("images/a-2.png")).unwrap(), PNG);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn save_as_makes_no_folder_through_a_link_that_leads_out_of_the_new_folder() {
+        let (old, from) = document("carry-link-from");
+        let (new, _) = document("carry-link-to");
+        let outside = folder("carry-link-outside");
+        std::fs::create_dir_all(old.join("images/sub")).unwrap();
+        std::fs::write(old.join("images/sub/a.png"), PNG).unwrap();
+        std::os::unix::fs::symlink(&outside, new.join("images")).unwrap();
+        let carried = carry_to(&from, &new.join("plan.md"), &["images/sub/a.png"]);
+        assert_eq!(carried.copied, 0);
+        assert_eq!(carried.refused.len(), 1);
+        // Nothing was made where the link leads.
+        assert!(!outside.join("sub").exists());
     }
 
     #[test]

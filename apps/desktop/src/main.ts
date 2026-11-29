@@ -91,7 +91,12 @@ import {
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
 import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
-import { carriedText, localPictureLinks, type Carried } from './pictures-along.ts';
+import {
+  carriedText,
+  localPictureLinks,
+  PICTURES_NOT_CARRIED,
+  type Carried,
+} from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage } from './print.ts';
 import { exportToWord } from './word-export.ts';
 import { openWord } from './word-import.ts';
@@ -950,12 +955,20 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
 async function carryPictures(from: string, to: string): Promise<boolean> {
   const links = localPictureLinks(imageSources(editor.view.state));
   if (links.length === 0) return false;
-  const carried = await invoke<Carried>('carry_images', {
-    from,
-    to,
-    links,
-    folder: loadSettings().imageFolderName,
-  });
+  let carried: Carried;
+  try {
+    carried = await invoke<Carried>('carry_images', {
+      from,
+      to,
+      links,
+      folder: loadSettings().imageFolderName,
+    });
+  } catch (error) {
+    // Said, and stays: the new file's pictures are missing until they are copied by hand.
+    console.error('Could not take the pictures along', error);
+    notifications.show({ text: PICTURES_NOT_CARRIED, key: 'pictures-along' });
+    return false;
+  }
   const relink = new Map(carried.relinked.map(({ from: was, to: now }) => [was, now]));
   const changed = relink.size > 0 ? setImageSrcs(editor.view, relink) : 0;
   const text = carriedText(carried, changed);
