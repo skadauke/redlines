@@ -47,7 +47,12 @@ describe('print.css', () => {
     // #1383: `li { break-inside: avoid }` moved an item with a long nested list to the next page.
     const item = print.match(/#rl-print li\s*\{[^}]*\}/)?.[0] ?? '';
     expect(item).not.toContain('break-inside');
-    expect(print).toMatch(/#rl-print li\.rl-whole\s*\{[^}]*break-inside: avoid/);
+    expect(print).toMatch(
+      /#rl-print li\.rl-whole,\s*#rl-print blockquote\.rl-whole\s*\{[^}]*break-inside: avoid/,
+    );
+    // A quote is kept whole the same way, never by itself: a quote holding a list left the gap too.
+    const quote = print.match(/#rl-print blockquote\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(quote).not.toContain('break-inside');
   });
 
   it('ends at the last block, with no margin after it', () => {

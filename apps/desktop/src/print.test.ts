@@ -180,6 +180,15 @@ describe('keepShortItems', () => {
     expect(marked('<ol><li><p>Short</p><ol><li>One</li></ol></li></ol>')).toEqual([false, true]);
   });
 
+  it('keeps a short quote whole, and lets a quote that holds a list break', () => {
+    const items = Array.from({ length: 27 }, (_, i) => `<li>Item ${i}</li>`).join('');
+    const root = document.createElement('div');
+    root.innerHTML = `<blockquote><p>Short.</p></blockquote><blockquote><ul>${items}</ul></blockquote>`;
+    keepShortItems(root);
+    const quotes = Array.from(root.querySelectorAll('blockquote'));
+    expect(quotes.map((quote) => quote.classList.contains('rl-whole'))).toEqual([true, false]);
+  });
+
   it('lets a long item break, as a paragraph does', () => {
     expect(marked(`<ul><li>${'a'.repeat(SHORT_ITEM_CHARS)}</li></ul>`)).toEqual([true]);
     expect(marked(`<ul><li>${'a'.repeat(SHORT_ITEM_CHARS + 1)}</li></ul>`)).toEqual([false]);

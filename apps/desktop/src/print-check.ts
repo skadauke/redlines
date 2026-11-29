@@ -100,7 +100,8 @@ function printRule(selector: string): CSSStyleRule | undefined {
 
 /**
  * Lists, the end of the page and the text (#1383, #1385, #1386): a top-level item whose nested list
- * is longer than a page is free to break, where a short item is kept whole; a document that ends
+ * is longer than a page is free to break, where a short item is kept whole, and so is a quote that
+ * holds a list, where a short quote is kept whole; a document that ends
  * with a paragraph of `&nbsp;` alone ends at its last text; and no ligature is drawn, so that the
  * PDF's text reads as written.
  */
@@ -117,6 +118,12 @@ async function checkLists(editor: Editor): Promise<boolean> {
     '- 3 Chat and ask',
     ...nested,
     '- 4 Quarto',
+    '',
+    '> A short quote, kept whole.',
+    '',
+    '> A quote that holds a list:',
+    '>',
+    ...Array.from({ length: 27 }, (_, i) => `> - Quoted item ${i + 1}`),
     '',
     'After fixing the office’s affluent waffle, the first flight left: noticing the button.',
     '',
@@ -135,8 +142,13 @@ async function checkLists(editor: Editor): Promise<boolean> {
     whole: top.filter((item) => item.classList.contains('rl-whole')).length,
     nestedWhole: page.querySelectorAll('li li.rl-whole').length,
     nestedItemWhole: top[2]?.classList.contains('rl-whole') ?? null,
+    quotesWhole: Array.from(page.querySelectorAll('blockquote')).map((quote) =>
+      quote.classList.contains('rl-whole'),
+    ),
+    quoteRule: printRule('#rl-print blockquote')?.style.breakInside ?? null,
     itemRule: printRule('#rl-print li')?.style.breakInside ?? null,
-    wholeRule: printRule('#rl-print li.rl-whole')?.style.breakInside ?? null,
+    wholeRule:
+      printRule('#rl-print li.rl-whole, #rl-print blockquote.rl-whole')?.style.breakInside ?? null,
     last: last?.textContent?.slice(0, 20) ?? null,
     lastMargin: printRule('#rl-print [data-redlines] > :last-child')?.style.marginBottom ?? null,
     ligatures: printRule('#rl-print')?.style.fontVariantLigatures ?? null,
@@ -148,6 +160,8 @@ async function checkLists(editor: Editor): Promise<boolean> {
     result.whole === 3 &&
     result.nestedWhole === 80 &&
     result.nestedItemWhole === false &&
+    result.quotesWhole.join() === 'true,false' &&
+    !result.quoteRule &&
     !result.itemRule &&
     result.wholeRule === 'avoid' &&
     result.last === 'After fixing the off' &&

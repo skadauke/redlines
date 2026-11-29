@@ -129,15 +129,16 @@
   }
 
   /*
-   * An item breaks across pages as a paragraph does, keeping lines together (orphans and widows):
-   * one that holds a nested list, or is long, would otherwise move whole to the next page and leave
-   * a gap. A short item with no list in it (print.ts, `keepShortItems`) is kept whole.
+   * An item, and a quote, breaks across pages as a paragraph does, keeping lines together (orphans
+   * and widows): one that holds a list, or is long, would otherwise move whole to the next page and
+   * leave a gap. A short one with no list in it (print.ts, `keepShortItems`) is kept whole.
    */
   #rl-print li {
     margin: 0.2em 0;
   }
 
-  #rl-print li.rl-whole {
+  #rl-print li.rl-whole,
+  #rl-print blockquote.rl-whole {
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -156,7 +157,6 @@
     padding: 0 0 0 1em;
     border-left: 2px solid #c7c7cc;
     color: #3a3a3c;
-    break-inside: avoid;
   }
 
   #rl-print blockquote > :last-child {

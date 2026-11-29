@@ -121,18 +121,20 @@ export function splitLongCode(root: ParentNode): void {
   }
 }
 
-/** A list item of more characters than this breaks across pages; a shorter one is kept whole. */
+/** A list item or a quote of more characters than this breaks across pages; a shorter one is kept
+ * whole. */
 export const SHORT_ITEM_CHARS = 400;
 
 /**
- * Marks the list items that are kept whole on a page (`rl-whole`, print.css): a short one with no
- * list in it. Every other item breaks as a paragraph does: an item that holds a nested list, kept
- * whole, would move to the next page with all of it and leave a gap of up to a page before it.
+ * Marks the list items and quotes that are kept whole on a page (`rl-whole`, print.css): a short one
+ * with no list in it. Every other one breaks as a paragraph does: an item or a quote that holds a
+ * list, kept whole, would move to the next page with all of it and leave a gap of up to a page
+ * before it.
  */
 export function keepShortItems(root: ParentNode): void {
-  for (const item of Array.from(root.querySelectorAll('li'))) {
-    const short = (item.textContent ?? '').trim().length <= SHORT_ITEM_CHARS;
-    if (short && !item.querySelector('ul, ol')) item.classList.add('rl-whole');
+  for (const block of Array.from(root.querySelectorAll('li, blockquote'))) {
+    const short = (block.textContent ?? '').trim().length <= SHORT_ITEM_CHARS;
+    if (short && !block.querySelector('ul, ol')) block.classList.add('rl-whole');
   }
 }
 
