@@ -22,6 +22,7 @@ import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { imageResolver } from './image.ts';
 import { mathFacet, mathOf } from './math.ts';
+import { printedCitations } from './quarto-cites.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
 
 /** The kinds of target whose chips are drawn, with the word before the number. */
@@ -288,12 +289,20 @@ export function pressLink(
   view.focus();
 }
 
-/** Text of the document's source as a card says it: no markers or comments, one space between words. */
-const said = (text: string) =>
-  blanked(text, { open: false })
+/**
+ * Text of the document's source as a card says it, as the preview draws it: no markers, comments or
+ * attributes, the inline marks' characters gone, a link as its text, a reference as its label and a
+ * citation as the chips print it.
+ */
+function said(state: EditorState, text: string): string {
+  const { targets } = read(state.doc);
+  const plain = blanked(text, { open: false })
     .replace(/[ \t]*\{[^}\n]*\}[ \t]*$/gm, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(TOKEN, (whole, label: string) => targets.get(label)?.text ?? whole)
+    .replace(/(\*\*|__|\*|_|~~|`)(?=\S)(.+?)(?<=\S)\1/g, '$2');
+  return printedCitations(state, plain).replace(/\s+/g, ' ').trim();
+}
 
 /** The most of a section's first paragraph a card shows. */
 const SECTION_TEXT = 240;
@@ -318,7 +327,7 @@ function targetCard(view: EditorView, target: Target): LinkCard {
   };
   const start = doc.lineAt(target.pos);
   if (target.section) {
-    const heading = said(start.text.replace(/^#{1,6}[ \t]+/, ''));
+    const heading = said(state, start.text.replace(/^#{1,6}[ \t]+/, ''));
     title.textContent = /^Section \d/.test(target.text) ? `${target.text} ${heading}` : heading;
     // The first paragraph under the heading.
     const lines: string[] = [];
@@ -332,9 +341,11 @@ function targetCard(view: EditorView, target: Target): LinkCard {
       if (/^(?:#{1,6}[ \t]|:::|```|~~~|\$\$|<!--)/.test(line.text) && lines.length === 0) break;
       lines.push(line.text);
     }
-    const first = said(lines.join(' '));
+    const first = said(state, lines.join(' '));
     if (first) {
-      text(first.length > SECTION_TEXT ? `${first.slice(0, SECTION_TEXT).trimEnd()}…` : first);
+      // Cut at a word, never inside one.
+      const cut = first.slice(0, SECTION_TEXT + 1).replace(/\s+\S*$/, '');
+      text(first.length > SECTION_TEXT ? `${cut}…` : first);
     }
     return { body, goes: true };
   }
@@ -348,10 +359,10 @@ function targetCard(view: EditorView, target: Target): LinkCard {
       const image = document.createElement('img');
       image.className = 'rl-xref-card-image';
       image.src = url;
-      image.alt = said(figure[1] ?? '');
+      image.alt = said(state, figure[1] ?? '');
       body.insertBefore(image, title);
     }
-    const words = said(figure[1] ?? '');
+    const words = said(state, figure[1] ?? '');
     title.textContent = words ? `${target.text}: ${words}` : target.text;
   } else if (target.text.startsWith('Equation') && formula) {
     title.textContent = target.text;
@@ -371,7 +382,7 @@ function targetCard(view: EditorView, target: Target): LinkCard {
       })
       .catch(() => {});
   } else {
-    const words = caption ? said(caption[1] ?? '') : '';
+    const words = caption ? said(state, caption[1] ?? '') : '';
     title.textContent = words ? `${target.text}: ${words}` : target.text;
   }
   return { body, goes: true };

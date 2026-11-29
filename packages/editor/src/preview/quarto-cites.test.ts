@@ -138,8 +138,8 @@ describe('citations from the bibliography (#1171)', () => {
     );
     await settled(editor, (text) => text.includes('Knuth (1984)'));
     expect(chips(editor)).toEqual(['Knuth (1984)', '(Lamport 1994, 4; Knuth 1984)', '(1984)']);
-    // The keys are the chip's title; the source shows under the caret.
-    expect(editor.view.dom.querySelector('.rl-cite')?.getAttribute('title')).toBe('knuth1984');
+    // The full reference shows on hover (quarto-hover.test.ts), so the chip has no title of its own.
+    expect(editor.view.dom.querySelector('.rl-cite')?.hasAttribute('title')).toBe(false);
   });
 
   it('keeps the keys without a bibliography, for a key that is not in it, and without a host', async () => {
@@ -158,7 +158,7 @@ describe('citations from the bibliography (#1171)', () => {
     expect(chips(editor)).toEqual(['(nobody1999?)', '(Knuth 1984; nobody1999?, 2)', 'nobody1999?']);
     const chip = editor.view.dom.querySelector('.rl-cite')!;
     expect(chip.querySelector('strong')?.textContent).toBe('nobody1999?');
-    expect(chip.getAttribute('title')).toBe('The bibliography has no entry “nobody1999”.');
+    // Its hover card says why (quarto-hover.test.ts).
   });
 
   it('never checks the spelling of a citation, drawn or under the caret (#1354)', async () => {

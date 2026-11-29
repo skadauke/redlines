@@ -176,6 +176,27 @@ function read(doc: Text): Citation[] {
   return found;
 }
 
+/**
+ * A line of the document's text with its citations as the chips print them, "(Knuth 1984)", or as
+ * their keys without a bibliography: for a card that shows a passage of the text (quarto-hover.ts).
+ */
+export function printedCitations(state: EditorState, text: string): string {
+  const loaded = state.field(loadedField, false) ?? null;
+  const context = loaded?.context(read(state.doc).flatMap((citation) => citation.keys));
+  const piecesOf = (items: Item[]) =>
+    loaded && context ? piecesText(loaded.api.bracketPieces(items, context)) : undefined;
+  const brackets = text.replace(BRACKET, (bracket) => {
+    const said = bracketText(bracket);
+    if (!said) return bracket;
+    return piecesOf(said.items) ?? said.text;
+  });
+  return brackets.replace(NARRATIVE, (whole, key: string) => {
+    if (XREF.test(key)) return whole;
+    if (!loaded || !context) return key;
+    return loaded.api.formatNarrative(key, context) ?? `${key}?`;
+  });
+}
+
 /** The citations of a document, in order. */
 export function citationsOf(doc: Text): readonly Citation[] {
   return read(doc);
