@@ -101,9 +101,13 @@ import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
 import {
   carriedText,
+  foundText,
   localPictureLinks,
+  missingText,
+  outsideText,
   PICTURES_NOT_CARRIED,
   type Carried,
+  type Found,
 } from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage, printTitle } from './print.ts';
 import { exportToWord } from './word-export.ts';
@@ -581,6 +585,21 @@ let recovery: Recovery | null = null;
 const untrackedAnswers = createUntrackedAnswers();
 
 /**
+ * The system's "Add period with double-space", as the app last said: asked at the start and each
+ * time the window takes the focus, after a visit to System Settings.
+ */
+let periodSubstitution = false;
+if (isTauri) {
+  const askPeriod = () =>
+    void invoke<boolean>('period_substitution').then(
+      (on) => (periodSubstitution = on),
+      () => {},
+    );
+  askPeriod();
+  window.addEventListener('focus', askPeriod);
+}
+
+/**
  * Where a refusal or a question happened, for the dev log (#1388): the text around the selection,
  * with its marks and their entries, the selection, Track Changes, the view and the document's hash.
  */
@@ -717,11 +736,14 @@ const editor = createEditor(element('#editor'), {
   // Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
   // app, and the bundled dictionary where the app has none, and in a plain browser.
   spelling: isTauri ? systemSpellChecker(() => bundledSpellChecker()) : bundledSpellChecker(),
-  // A word ended with Return gets the system's correction, which only the app can ask for; a plain
+  // A word ended with a space, punctuation or Return gets the system's correction (its
+  // autocorrection, or a text replacement), which only the app can ask for; a plain
   // browser has none. Asked only while Preferences' spell check is on (the editor sees to that).
   correctWord: isTauri
     ? (word, before) => invoke<string | null>('correct_word', { word, before })
     : undefined,
+  // Two spaces after a word make a period, while the system's setting says so (#1440).
+  doubleSpacePeriod: isTauri ? () => periodSubstitution : undefined,
   showLineBreakMarks: settings.showLineBreakMarks,
   markupView: settings.markupView,
   onChange: (text) => {
@@ -1125,6 +1147,89 @@ async function carryPictures(from: string, to: string): Promise<boolean> {
   return changed > 0;
 }
 
+/**
+ * A document that opens with local pictures that aren't where its links say, as after a move made
+ * in Finder (#1350): a notification says how many, and offers Find Pictures….
+ */
+async function lookForMissingPictures(path: string): Promise<void> {
+  const links = localPictureLinks(imageSources(editor.view.state));
+  if (links.length === 0) return;
+  const missing = await invoke<number>('missing_pictures', { document: path, links }).catch(
+    (error: unknown) => {
+      console.warn('Could not look for missing pictures', error);
+      return 0;
+    },
+  );
+  if (missing === 0 || doc?.path !== path) return;
+  notifications.show({
+    text: missingText(missing),
+    key: 'pictures-missing',
+    action: {
+      label: 'Find Pictures…',
+      run: (card) => {
+        card.setBusy(true);
+        void findPictures(path).finally(() => card.close());
+      },
+    },
+  });
+}
+
+/**
+ * Find Pictures…: the app looks for the missing pictures in the folders the document was in before
+ * and in its project, and copies them beside it or links them where they are; the links that
+ * changed are pointed at them as one edit, one Undo, tracked as any edit is. A notification says
+ * what was found.
+ */
+async function findPictures(path: string, copy = false): Promise<void> {
+  const links = localPictureLinks(imageSources(editor.view.state));
+  let found: Found;
+  try {
+    found = await invoke<Found>('find_pictures', {
+      document: path,
+      links,
+      folder: loadSettings().imageFolderName,
+      copy,
+    });
+  } catch (error) {
+    console.error('Could not find the pictures', error);
+    notifications.show({ text: 'Couldn’t look for the pictures.', key: 'pictures-missing' });
+    return;
+  }
+  if (doc?.path !== path) return;
+  const relink = new Map(found.relinked.map(({ from: was, to: now }) => [was, now]));
+  const changed = relink.size > 0 ? setImageSrcs(editor.view, relink) : 0;
+  // Pictures copied to where their links lead are drawn now, from URLs the page hasn't loaded.
+  if (found.copied > 0) {
+    imageWatch.forget();
+    imageSizes.forget();
+    editor.refreshImages();
+  }
+  // Found outside the project: copying them beside the document is asked first, naming where.
+  const ask = copy ? null : outsideText(found.outside);
+  if (ask) {
+    notifications.show({
+      text: found.found > 0 ? `${foundText(found, changed)} ${ask}` : ask,
+      key: 'pictures-missing',
+      action: {
+        label: 'Copy',
+        run: (card) => {
+          card.setBusy(true);
+          void findPictures(path, true).finally(() => card.close());
+        },
+      },
+    });
+    return;
+  }
+  notifications.show({
+    text: foundText(found, changed),
+    key: 'pictures-missing',
+    // All found passes by; what is left missing stays said.
+    ...(found.found === found.missing && found.refused.length === 0 && !found.stopped
+      ? { timeout: PASSING_MS }
+      : {}),
+  });
+}
+
 /** The document the runs were last told of. */
 let shownGeneration = controller.generation;
 /** The document the chat was last pointed at. */
@@ -1390,6 +1495,8 @@ async function findProject(path: string): Promise<void> {
     imageFolder = folder;
     editor.refreshImages();
     imageWatch.settle();
+    // A document moved elsewhere may have left its pictures behind (#1350).
+    if (isTauri) void lookForMissingPictures(path);
   } catch (error) {
     console.warn('Could not allow the images of the document', error);
   }

@@ -15,7 +15,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
-import type { Editor, EditorCommand } from '@redlines/editor';
+import { columnsPosAt, type Editor, type EditorCommand } from '@redlines/editor';
 import type { Plugin } from '@redlines/plugin-api';
 import {
   type Dismissal,
@@ -624,7 +624,8 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     redock = wasDocked;
     let at = view.state.selection.main.head;
     if (!fromKeyboard) {
-      at = view.posAtCoords({ x, y }, false);
+      // (Over Quarto's columns, the place their drawing reads under the pointer.)
+      at = columnsPosAt(view, x, y) ?? view.posAtCoords({ x, y }, false);
       // Where the right-click is: kept inside a selection, else the word under it, else the caret.
       moveSelectionTo(editor, at);
     }

@@ -1,17 +1,21 @@
-// A word ended with Return or Shift-Return gets the Mac's correction too (design §5.1). WebKit
-// corrects a word only around text it types itself, and the editor handles these keys on its own
-// (blocks/keys.ts), so WebKit never sees the word end. Here the editor asks the host for the
-// correction of the word before the break, and makes it as it makes WebKit's: corrections.ts.
+// A word ended with Return, Shift-Return, a space or punctuation gets the Mac's correction
+// (design §5.1): its autocorrection, or the person's text replacement. WebKit corrected a word as
+// it was typed only while it checked the document's spelling, which the editor now does itself
+// (#1391, #1440), and never around Return and Shift-Return, which the editor handles on its own
+// (blocks/keys.ts). Here the editor asks the host for the correction of the word that the key
+// ended, and makes it as it makes WebKit's: corrections.ts.
 //
-// The break goes in at once; the answer is awaited by no one. When it comes, the correction is made
-// only if the word is still exactly where it was, its position mapped through the changes since,
-// and the editor isn't in Plain. A key that ends no word asks nothing: Tab changes the block, not the
-// words, and moving away, with the arrows or a click, never corrects, nor does any ⌘ key. Only a
-// word asks (letters, with an apostrophe inside), so a Return after a number or a closing
-// parenthesis costs nothing, and where the Mac corrects nothing on its own, in code, a URL, front
-// matter or an HTML comment, no one is asked.
+// The break, or the character, goes in at once; the answer is awaited by no one. When it comes, the
+// correction is made only if the word is still exactly where it was, its position mapped through
+// the changes since, and the editor isn't in Plain. A key that ends no word asks nothing: Tab
+// changes the block, not the words, an apostrophe may be inside one (`don't`), and moving away,
+// with the arrows or a click, never corrects, nor does any ⌘ key. Only a word asks (letters, with
+// an apostrophe inside), so a Return after a number or a closing parenthesis costs nothing, and
+// where the Mac corrects nothing on its own, in code, a URL, math, a citation's key, front matter
+// or an HTML comment, no one is asked; nor about a name or an acronym (`iPhone`, `NASA`), or a word
+// the person ignored or learned.
 
-import { ChangeSet, type EditorState, type Extension } from '@codemirror/state';
+import { ChangeSet, type EditorState, type Extension, type Transaction } from '@codemirror/state';
 import { type EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { Range } from '@redlines/format';
 import { takesCodeKeys } from '../blocks/code.ts';
@@ -19,6 +23,7 @@ import { blockAt } from '../blocks/structure.ts';
 import { tablesField } from '../table/model.ts';
 import { correctText, pointAt, shownRuns, shownText } from './corrections.ts';
 import { autocorrects } from './smart-typing.ts';
+import { isIgnored } from '../spelling/spelling.ts';
 
 /** What the host is asked: the correction of `word`, or null. `before` is the block up to it. */
 type CorrectWord = (word: string, before: string) => Promise<string | null>;
@@ -27,6 +32,27 @@ type CorrectWord = (word: string, before: string) => Promise<string | null>;
 const WORD_AT_END = /\p{L}+(?:['’]\p{L}+)*$/u;
 /** What the caret may not touch before the word. */
 const BEFORE_WORD = /[\p{L}\p{N}'’]$/u;
+/**
+ * A character typed after a word that ends it, as the Mac corrects at: a space, or punctuation
+ * that closes a word or a phrase. Not an apostrophe, which may be inside a word (`don't`).
+ */
+const WORD_END = /^[\s.,;:!?)\]}"”…]$/u;
+/** The markers of tracked changes that typing writes around a character, and the ledger. */
+const MARKERS = /<!--[\s\S]*?-->/g;
+
+/** Whether `tr` typed one character that ends a word, and nothing else the page shows. */
+function typedWordEnd(tr: Transaction): boolean {
+  let typed = '';
+  tr.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
+    typed += inserted.toString();
+  });
+  // The first tracked change of a document also writes its ledger, at the end, after blank lines.
+  return WORD_END.test(typed.replace(MARKERS, '').replace(/\n+$/, ''));
+}
+
+/** A capital after a word's first letter: a name or an acronym, which is left as it is. */
+const OWN_CASE = /\p{Lu}/u;
+
 /** What would make the word at the caret only the start of a longer one. */
 const AFTER_WORD = /^(?:[\p{L}\p{N}]|['’]\p{L})/u;
 /** How far back the block is read for the host, in characters and in lines. */
@@ -101,6 +127,10 @@ function wordBeforeCaret(
   const found = WORD_AT_END.exec(text);
   if (!found) return null;
   if (BEFORE_WORD.test(text.slice(0, found.index))) return null;
+  // A citation's key (`@smith2020`), and a name or an acronym (`iPhone`, `NASA`), are left as
+  // they are; so is a word the person ignored or learned.
+  if (text[found.index - 1] === '@' || OWN_CASE.test(found[0].slice(1))) return null;
+  if (isIgnored(state, 'spelling', found[0])) return null;
   const after = shownText(state, shownRuns(state, head, cell?.to ?? line.to));
   if (AFTER_WORD.test(after)) return null;
   const from = pointAt(runs, found.index, 1);
@@ -120,6 +150,62 @@ function standsAlone(state: EditorState, word: Range): boolean {
   if (BEFORE_WORD.test(before)) return false;
   const lineEnd = cell?.to ?? state.doc.lineAt(word.to).to;
   return !AFTER_WORD.test(shownText(state, shownRuns(state, word.to, lineEnd)));
+}
+
+/** Text that ends with a word, or a number, and the two spaces typed after it. */
+const DOUBLE_SPACE = /[\p{L}\p{N}] {2}$/u;
+
+/**
+ * The Mac's "Add period with double-space" (#1440): a space typed after a space that follows a
+ * word makes the first one a period, as WebKit did while it checked the document's spelling. The
+ * space goes in first; the period is a correction of its own, which ⌘Z takes back to the two
+ * spaces, and which follows Track Changes as typing does. Asked of `enabled` at each space, and
+ * made only in prose (`autocorrects`).
+ */
+export function doubleSpacePeriod(enabled: (() => boolean) | undefined): Extension {
+  if (!enabled) return [];
+  return ViewPlugin.fromClass(
+    class {
+      readonly view: EditorView;
+      constructor(view: EditorView) {
+        this.view = view;
+      }
+
+      update(update: ViewUpdate): void {
+        if (!update.docChanged) return;
+        const typed = update.transactions.some(
+          (tr) => tr.isUserEvent('input.type') && typedSpace(tr),
+        );
+        if (!typed) return;
+        const { state } = update;
+        const { main } = state.selection;
+        if (state.selection.ranges.length !== 1 || !main.empty || this.view.composing) return;
+        const line = state.doc.lineAt(main.head);
+        const cell = cellText(state, main.head);
+        const runs = shownRuns(state, cell?.from ?? line.from, main.head);
+        const text = shownText(state, runs);
+        if (!DOUBLE_SPACE.test(text)) return;
+        const first = pointAt(runs, text.length - 2, 1);
+        const at = { from: first, to: first + 1 };
+        if (state.sliceDoc(at.from, at.to) !== ' ' || !autocorrects(state, at.from, at.to)) return;
+        // After the space's own update, as a step of its own.
+        const doc = state.doc;
+        queueMicrotask(() => {
+          if (this.view.state.doc !== doc || !enabled()) return;
+          correctText(this.view, at, ' ', '.', false);
+        });
+      }
+    },
+  );
+}
+
+/** Whether `tr` typed one space, and nothing else the page shows. */
+function typedSpace(tr: Transaction): boolean {
+  let typed = '';
+  tr.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
+    typed += inserted.toString();
+  });
+  return typed.replace(MARKERS, '').replace(/\n+$/, '') === ' ';
 }
 
 /**
@@ -160,9 +246,12 @@ export function breakCorrection(
             to: update.changes.mapPos(ask.broke.to, -1),
           };
         }
-        if (!armed || !enabled()) return;
+        if (!enabled()) return;
         for (const [i, tr] of update.transactions.entries()) {
-          if (!tr.docChanged || !tr.isUserEvent('input.break')) continue;
+          if (!tr.docChanged) continue;
+          // Return and Shift-Return, pressed; or a space or punctuation, typed.
+          const isBreak = armed && tr.isUserEvent('input.break');
+          if (!isBreak && !(tr.isUserEvent('input.type') && typedWordEnd(tr))) continue;
           const found = wordBeforeCaret(this.view, tr.startState);
           if (!found) return;
           // What the break wrote: the first text written at the caret or after it (Track Changes
@@ -215,6 +304,8 @@ export function breakCorrection(
       private answered(ask: Ask, text: string | null): void {
         if (this.destroyed || !this.asks.delete(ask)) return;
         if (!text || text === ask.word || /[\r\n]/.test(text) || !enabled()) return;
+        // Ignored or learned while the answer was on its way.
+        if (isIgnored(this.view.state, 'spelling', ask.word)) return;
         // The Return was taken back: nothing is made that would cut the redo of it off.
         if (ask.broke.to <= ask.broke.from) return;
         if (!standsAlone(this.view.state, ask)) return;

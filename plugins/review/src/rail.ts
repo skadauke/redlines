@@ -50,6 +50,7 @@ import type { HostDocumentData } from '@redlines/plugin-api';
 import { type Anchor, anchorAgain, followAnchor } from './anchors.ts';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
 import { DraftKeeper, type DraftsNow, type KeptDrafts } from './drafts.ts';
+import { firstSentenceEnd, replyPreview } from './reply-preview.ts';
 import { icon, type IconName } from './icons.ts';
 import { authorLine, byline, colorClass, formatTime } from './people.ts';
 import {
@@ -383,6 +384,21 @@ export function pinnedNote(
 
 /** The id of the note a new comment is written in. No mark's id has a space (format §2.3). */
 const NEW_COMMENT = 'new comment';
+
+/** A card at rest that shows only its first lines and how many replies it has (#1377). */
+const COMPACT = 'rl-note-compact';
+
+/** Whether the pointer is over `el`, or the keyboard in it; never, where the page can't say. */
+function opensOver(el: HTMLElement): boolean {
+  try {
+    return el.matches(':hover') || el.matches(':focus-within');
+  } catch {
+    return false;
+  }
+}
+
+/** The room kept between a compact card opened over its neighbors and the foot of the window. */
+const SIGHT_MARGIN = 8;
 
 /** Why a detached thread's Attach to Selection is grayed. */
 const NOTHING_SELECTED = 'Select the text to attach this comment to.';
@@ -1844,6 +1860,8 @@ class NoteView {
   private attachButton: HTMLButtonElement | null = null;
   private reopenAction: HTMLElement | null = null;
   private drawn = '';
+  /** The height of the compact card at rest, which the rail keeps while the pointer opens it. */
+  private restingHeight = 0;
   /** Whether the thread was resolved when the note was last drawn. */
   private settled = false;
   /** Whether the note was last drawn for a reply whose thread is gone. */
@@ -1898,6 +1916,19 @@ class NoteView {
     });
     this.dom.addEventListener('mouseenter', () => rail.peek(note.id));
     this.dom.addEventListener('mouseleave', () => rail.leave(note.id));
+    // Opened by the pointer or the keyboard, a compact card stays in sight; put away, in its place.
+    const sight = () =>
+      this.dom.ownerDocument.defaultView?.requestAnimationFrame(() => this.keepInSight());
+    for (const type of ['mouseenter', 'mouseleave', 'focusin', 'focusout']) {
+      this.dom.addEventListener(type, sight);
+    }
+    // Return on the card selects it, as a click does.
+    this.dom.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.target === this.dom) {
+        event.preventDefault();
+        rail.select(note.id);
+      }
+    });
 
     this.dot = element('button', 'rl-note-dot');
     this.dot.type = 'button';
@@ -1937,17 +1968,32 @@ class NoteView {
     return !!this.box?.refused;
   }
 
-  /** The height the rail lays the note out with. Its actions, in its head, add none. */
+  /**
+   * The height the rail lays the note out with. Its actions, in its head, add none. A compact card
+   * opened by the pointer opens over its neighbors (#1377): the rail keeps laying it out at the
+   * height it has at rest, so that nothing moves under the pointer.
+   */
   height(): number {
-    return this.dom.offsetHeight;
+    const resting = this.dom.classList.contains(COMPACT) && !this.writing;
+    if (resting && this.restingHeight > 0 && opensOver(this.dom)) return this.restingHeight;
+    const height = this.dom.offsetHeight;
+    if (resting) this.restingHeight = height;
+    return height;
   }
 
   render(note: Note, parsed: Parsed, selected: boolean, open: boolean): void {
     const me = this.rail.ctx.author;
     const color = (handle: Handle) => colorClass(this.rail.ctx.editor.view.state, handle);
     this.dom.className = `rl-note ${color(note.by)}`;
+    this.dom.dataset['note'] = note.id;
     this.dom.classList.toggle('rl-note-selected', selected);
     this.dom.classList.toggle('rl-note-writing', this.writing);
+    // Compact until selected (#1377): the first lines of the comment and how many replies it has.
+    // The selected card is whole, and so are a card being written in, one shown from its dot, a
+    // new comment, and one whose thread has a footer, such as a run's live line.
+    const whole = selected || open || this.writing || note.id === NEW_COMMENT || !!note.orphan;
+    // The footer is asked for only when the note is drawn: the one it has now counts until then.
+    this.dom.classList.toggle(COMPACT, !whole && !this.footer);
     this.dot.className = `rl-note-dot ${color(note.by)}`;
     this.dot.classList.toggle('rl-note-dot-selected', selected);
     this.setOpen(open);
@@ -2026,6 +2072,26 @@ class NoteView {
         return item;
       }),
     );
+    // What a compact card says of the replies it doesn't show: the newest, who wrote it and its
+    // first line, so that the conversation reads at rest (an agent's answer among them), and how
+    // many there are.
+    const replies = note.thread?.replies ?? [];
+    const newest = replies.at(-1);
+    if (newest) {
+      const line = element('div', 'rl-note-replies');
+      const last = element('span', 'rl-note-replies-last');
+      // Plain text, never Markdown: the reply's first prose line (reply-preview.ts), cut to the
+      // line's width at a word, or at the end of its first sentence where that fits
+      // (`fitReplyLine`).
+      const words = element('span', 'rl-note-replies-words', ` ${replyPreview(newest.text)}`);
+      last.append(
+        element('span', 'rl-note-replies-name', `${byline(parsed, newest.by, me).name}:`),
+        words,
+      );
+      const count = replies.length === 1 ? '1 reply' : `${replies.length} replies`;
+      line.append(last, element('span', 'rl-note-replies-count', ` · ${count}`));
+      this.items.firstElementChild?.after(line);
+    }
     if (resolver) {
       const line = element('div', 'rl-note-resolved-line');
       line.append(icon('resolve', 12), `Resolved by ${resolvedBy}`);
@@ -2043,6 +2109,54 @@ class NoteView {
     this.items.querySelector('.rl-note-head')?.append(this.actions);
     if (note.thread) this.setFooter(this.rail.options.extras?.footer?.(note.id) ?? null);
     else this.setFooter(null);
+    this.dom.classList.toggle(COMPACT, !whole && !this.footer);
+    // A compact card is a stop for Tab, which opens it over its neighbors as the pointer does.
+    if (note.thread) this.dom.tabIndex = 0;
+    const view = this.dom.ownerDocument.defaultView;
+    view?.requestAnimationFrame(() => this.fitReplyLine());
+  }
+
+  /**
+   * Cuts the reply line's words to the line's width (#1377): whole if they fit, else up to the
+   * end of the first sentence if that fits, else at a word, with an ellipsis. Only a line drawn,
+   * which a compact card at rest has, can be measured; the CSS's ellipsis stands in until then.
+   */
+  private fitReplyLine(): void {
+    const last = this.items.querySelector<HTMLElement>('.rl-note-replies-last');
+    const words = last?.querySelector<HTMLElement>('.rl-note-replies-words');
+    if (!last || !words) return;
+    const full = (words.dataset['full'] ??= words.textContent ?? '');
+    words.textContent = full;
+    const fits = () => last.scrollWidth <= last.clientWidth;
+    if (last.clientWidth === 0 || fits()) return;
+    const end = firstSentenceEnd(full);
+    if (end > 0 && end < full.trimEnd().length) {
+      words.textContent = full.slice(0, end);
+      if (fits()) return;
+    }
+    const parts = full.split(' ');
+    while (parts.length > 2) {
+      parts.pop();
+      words.textContent = `${parts.join(' ').replace(/[,;:]$/, '')}…`;
+      if (fits()) return;
+    }
+  }
+
+  /**
+   * Keeps a compact card the pointer or the keyboard opened inside the part of the page that can
+   * be seen (#1377): opened over its neighbors, it grows down, and near the foot of the window it is
+   * moved up by what it would run past it.
+   */
+  private keepInSight(): void {
+    this.dom.style.transform = '';
+    if (!this.dom.classList.contains(COMPACT) || !opensOver(this.dom)) return;
+    const box = this.dom.getBoundingClientRect();
+    const space = visibleSpace(this.rail.view);
+    const over = box.bottom - (space.bottom - SIGHT_MARGIN);
+    if (over <= 0) return;
+    const room = Math.max(0, box.top - (space.top + SIGHT_MARGIN));
+    const shift = Math.min(over, room);
+    if (shift > 0) this.dom.style.transform = `translateY(${-shift}px)`;
   }
 
   /**
@@ -2108,6 +2222,7 @@ class NoteView {
     this.footer?.remove();
     if (footer) this.items.after(footer);
     this.footer = footer;
+    this.showOpen();
   }
 
   /** Makes the next render draw the note, though what it shows from the file is the same. */
@@ -2115,10 +2230,23 @@ class NoteView {
     this.drawn = '';
   }
 
-  /** Shows the note over the page from its dot, or puts it away. */
+  /**
+   * Shows the note over the page from its dot, or puts it away. A note whose thread has a footer,
+   * such as an agent's run that is under way, shows wherever the rail is dots, until the footer
+   * goes (#1377): its status line and its answer are what the person waits for.
+   */
   setOpen(open: boolean): void {
-    this.dom.classList.toggle('rl-note-open', open);
-    this.dot.setAttribute('aria-expanded', String(open));
+    this.asked = open;
+    this.showOpen();
+  }
+
+  /** Whether the note was opened from its dot. */
+  private asked = false;
+
+  private showOpen(): void {
+    const shown = this.asked || !!this.footer;
+    this.dom.classList.toggle('rl-note-open', shown);
+    this.dot.setAttribute('aria-expanded', String(shown));
   }
 
   /** Takes the note out of the page, as it is. */

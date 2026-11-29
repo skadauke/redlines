@@ -8,8 +8,9 @@
 // same node, and a new question is added after it, and its answer to it, and nothing that was said is
 // taken away and put back, which a screen reader would say again.
 
-import type { AgentScope } from '@redlines/plugin-api';
+import type { AgentInfo, AgentScope } from '@redlines/plugin-api';
 import { icon } from '@redlines/review';
+import { createAgentMenu } from '../agent-menu.ts';
 import { attachSuggestion, fitField } from '../field.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
@@ -40,6 +41,10 @@ export interface BubbleView {
   draft: string;
   /** Who answers next and with which model: shown at the lower left, with a picker. */
   choice?: AskChoice | null;
+  /** The agents the picker lists (#1379); without them it lists the one that answers. */
+  agents?: readonly AgentInfo[];
+  /** The agent Preferences chose, by id, which the picker marks. */
+  defaultAgent?: string | undefined;
   /** Whether Open in New Window is offered: the host can open a window with text. */
   canOpenWindow: boolean;
   /** Whether Open in Chat is offered: the document's chat is in the window (#1194). */
@@ -52,8 +57,10 @@ interface BubbleHandlers {
   /** The close button. */
   close(): void;
   stop(): void;
-  /** A model was picked in the list; undefined is the agent's default. */
-  chooseModel?: (model: string | undefined) => void;
+  /** An agent and its model were picked in the menu; undefined is the agent's default model. */
+  pick?: (agent: string, model: string | undefined | null) => void;
+  /** The agent menu is opening: the host may list the agents again. */
+  listAgents?: () => void;
   /** The field's text changed: the picker follows the agent it names (#837). */
   typing?: (text: string) => void;
   consent(answer: AgentScope | 'no'): void;
@@ -139,17 +146,20 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   };
   const askButton = button('Ask', () => submit());
   askButton.title = 'Ask (Return)';
-  // Who answers, and the model that runs, at the lower left (#507).
-  const who = el('div', 'rl-qa-who');
+  // Who answers, and the model that runs, at the lower left (#507): the menu of the agents, with
+  // each one's models in a submenu, as the chat panel has (#1379).
+  const picker = createAgentMenu(
+    {
+      pick: (agent, model) => handlers.pick?.(agent, model),
+      opening: () => handlers.listAgents?.(),
+      // The keyboard goes back to the field, for the question.
+      done: () => field.focus({ preventScroll: true }),
+    },
+    root.ownerDocument,
+  );
+  const who = picker.button;
+  who.classList.add('rl-qa-who');
   who.hidden = true;
-  const whoName = el('span', 'rl-qa-who-name');
-  const whoSelect = el('select', 'rl-qa-model');
-  whoSelect.addEventListener('change', () => {
-    handlers.chooseModel?.(whoSelect.value === '' ? undefined : whoSelect.value);
-    // The keyboard goes back to the field, for the question.
-    field.focus({ preventScroll: true });
-  });
-  who.append(whoName, whoSelect);
   row.append(who, askButton);
   // The row comes first, and the field is drawn above it (`order` in the styles): Tab never leaves
   // the field (below), and Shift-Tab reaches Ask and then the agent's menu, from the keyboard.
@@ -426,30 +436,15 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       }
       liveLine = next;
 
-      // The agent and its model: a list when the agent offers some, else its name alone.
+      // The agent and its model, and the menu that picks them.
       const choice = view.choice ?? null;
       who.hidden = choice === null;
-      if (choice) {
-        whoName.textContent = choice.agent.name;
-        whoSelect.setAttribute('aria-label', `Model for ${choice.agent.name}`);
-        const key = choice.models.map((model) => model.id).join('\n');
-        if (whoSelect.dataset['models'] !== `${choice.agent.id}\n${key}`) {
-          whoSelect.dataset['models'] = `${choice.agent.id}\n${key}`;
-          whoSelect.replaceChildren(
-            ...[
-              ['', 'Default'],
-              ...choice.models.map((model) => [model.id, model.name] as const),
-            ].map(([value, text]) => {
-              const option = el('option');
-              option.value = value;
-              option.textContent = text;
-              return option;
-            }),
-          );
-        }
-        whoSelect.value = choice.model ?? '';
-        whoSelect.hidden = choice.models.length === 0;
-      }
+      picker.render({
+        choice,
+        agents: view.agents ?? [],
+        defaultAgent: view.defaultAgent,
+        disabled: working,
+      });
 
       // The actions, once there is an answer to keep and nothing is going on.
       actions.replaceChildren();
@@ -498,6 +493,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     destroy() {
       suggestion.destroy();
       detachField?.();
+      picker.destroy();
       root.remove();
     },
   };

@@ -65,6 +65,8 @@ export interface Run extends Tracked {
   format: RunFormat;
   /** `w:rStyle`. */
   style?: string;
+  /** An equation, whose `text` is its TeX: a formula in a line, or a display (#1362). */
+  math?: 'inline' | 'display';
   /**
    * A formatting change on this run (`w:rPrChange`): the formatting it had before. Left out when
    * the change changes nothing that matters (Google Docs writes one on every suggestion).

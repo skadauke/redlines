@@ -37,6 +37,38 @@ test.describe('lists @lists', () => {
     expect(await j.cmText()).toBe('- one\n  - twoabcdef\n  - ghi\n');
   });
 
+  // #1372, Test Drive step 10.1: with Track Changes on, Tab and Shift-Tab at the start of "Second
+  // item", each followed by a letter at speed, in a file whose Outdent section holds Bo's deletion
+  // that empties an item. Never refused, and every letter where it was typed.
+  for (const where of ['start', 'middle'] as const) {
+    test(`Tab and Shift-Tab with Track Changes on, quickly, at the ${where} of an item, beside an item another person emptied`, async ({
+      start,
+    }) => {
+      const doc =
+        '## Caret\n\n- First item, to indent with Tab\n- Second item, to indent and outdent\n- Third item, to indent and outdent\n\n## Outdent\n\n- Alpha\n  - Beta\n  - <!--del c8hx Gamma-->\n\n## Owners\n\nLast.\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  c8hx: {by: bo, at: 2026-11-19T14:06Z}\n-->\n';
+      const j = await start({ doc, tracking: true, view: 'redlines' });
+      const at = await j.offsetAfter('Second item');
+      await j.place(at - (where === 'start' ? 'Second item'.length : ' item'.length));
+      for (const [tab, back] of [
+        ['a', 'n'],
+        ['b', 'o'],
+        ['c', 'p'],
+      ] as const) {
+        await j.after('Tab', tab);
+        await j.after('Shift+Tab', back);
+      }
+      // A notice may say the list was replaced (a widened write); none says a key can't act.
+      await expect(
+        j.page.locator('.rl-notice:not([hidden])', { hasText: "can't" }),
+        'no refusal',
+      ).toHaveCount(0);
+      const typed = where === 'start' ? '- anbocpSecond item' : '- Secondanbocp item';
+      const newest = (await j.cmText()).split('<!-- redlines')[0]!.replace(/<!--[^]*?-->/g, '');
+      expect(newest, 'every letter where it was typed').toContain(typed);
+      await j.shot(`tab-tracked-quickly-${where}`);
+    });
+  }
+
   // #510: a pasted bullet is an item of the list (the rules are in docs/design.md, 5.10).
   test('pasting a bullet into a list adds an item', async ({ start }) => {
     const j = await start({ doc: '- one\n- two\n', tracking: false, view: 'clean' });

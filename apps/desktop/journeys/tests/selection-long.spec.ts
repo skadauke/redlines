@@ -160,10 +160,9 @@ for (const view of ['clean', 'redlines', 'simple'] as ViewName[]) {
       view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
     });
     await j.settle();
-    const bad: string[] = [];
-    for (const [n, top] of screens.entries()) {
-      await go(top);
-      await j.page.waitForTimeout(800);
+    // What is wrong on the screen at `top`: a line outside the selection, or one not drawn selected.
+    const wrong = async (n: number, top: number) => {
+      const bad: string[] = [];
       const rows = await rowsOf(j);
       const after = await j.page.screenshot();
       const counts = await changed(j, before[n]!, after, rows);
@@ -171,7 +170,19 @@ for (const view of ['clean', 'redlines', 'simple'] as ViewName[]) {
         if (!row.inside) bad.push(`outside the selection: "${row.text}" at ${top}`);
         else if (counts[i]! < 8) bad.push(`not drawn selected: "${row.text}" at ${top}`);
       });
+      return bad;
+    };
+    for (const [n, top] of screens.entries()) {
+      await go(top);
+      // Until every line in view is drawn selected, which the page does within a moment of the
+      // scroll (`long-selection.ts` refreshes at most every 150 ms), however busy the machine is.
+      await expect
+        .poll(() => wrong(n, top), {
+          message: 'lines that are not drawn selected',
+          timeout: 8000,
+          intervals: [100, 200, 400],
+        })
+        .toEqual([]);
     }
-    expect(bad, 'lines that are not drawn selected').toEqual([]);
   });
 }
