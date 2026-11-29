@@ -845,7 +845,8 @@ createEmoji(editor, { enabled: () => settings.emojiSuggestions });
 const imageAdding: ImageAdding = {
   document: () => ({ path: controller.state.path, name: controller.state.name }),
   folderName: () => loadSettings().imageFolderName,
-  saveFirst: async () => (await host.askToSaveForImage()) && (await controller.saveAs()),
+  saveFirst: async () =>
+    (await host.askToSaveForImage()) && (await controller.saveAs({ tell: true })),
   addImages: (path, folder, source) => host.addImages(path, folder, source),
   // Their sizes are known before their links are written, so that each is drawn with its box.
   beforeInsert: (srcs) => knowImageSizes(srcs),
@@ -1892,7 +1893,7 @@ const toggleResolved = () => {
  */
 function renameDocument(): void {
   if (doc?.path) titleBar.beginRename();
-  else void controller.saveAs();
+  else void controller.saveAs({ tell: true });
 }
 
 installTitleHints();
@@ -2046,8 +2047,9 @@ const commands: MenuCommands = {
       console.error('Could not forget the recent documents', error);
     });
   },
-  save: () => void controller.save(),
-  saveAs: () => void controller.saveAs(),
+  // The person asked: a failure is said in a sheet too (#1443).
+  save: () => void controller.save({ tell: true }),
+  saveAs: () => void controller.saveAs({ tell: true }),
   moveTo: () => void controller.moveTo(),
   rename: renameDocument,
   openAnotherWindow: () => void openAnotherWindow(),

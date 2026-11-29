@@ -97,6 +97,7 @@ function nodeHost(): Host {
     askToOverwrite: () => Promise.resolve('cancel'),
     chooseMoveTarget: () => Promise.resolve(null),
     moveFile: () => Promise.resolve(null),
+    tellSaveFailed: () => Promise.resolve('ok'),
     askToDiscardDraft: () => Promise.resolve(false),
     openWindow: () => Promise.resolve(),
     windowStart: () => Promise.resolve({ path: null, line: null, text: null }),
