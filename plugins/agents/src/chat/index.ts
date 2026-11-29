@@ -56,6 +56,11 @@ export interface Chat {
   /** Shows the newest message, where an Ask's answer was just kept. */
   reveal(): void;
   focus(): void;
+  /**
+   * Keeps a question that was typed elsewhere and not sent, an Ask's whose text went from the
+   * document (#1378), in the composer, unsent.
+   */
+  keepDraft(text: string): void;
   destroy(): void;
 }
 
@@ -277,6 +282,7 @@ export function createChat(options: ChatOptions): Chat {
     },
     reveal: () => panel.reveal(),
     focus: () => panel.focusComposer(),
+    keepDraft: (text) => panel.addDraft(text),
     destroy() {
       destroyed = true;
       epoch++;
