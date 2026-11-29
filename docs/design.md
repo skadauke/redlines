@@ -1183,11 +1183,11 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   insertion adds as many rows as the selection touches, with the caret in the first new cell;
   deletion takes the rows the selection touches and puts the caret in the row that is then there;
   moving takes them one place, and they stay selected. A handle shows in the left margin beside
-  the row under the pointer, while the pointer is over the table: a small pill (5 × 16 px) at the
-  table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which grows
-  a little (8 × 22 px) when the pointer is over it, to say it can be dragged, in a
+  the row under the pointer, while the pointer is over the table: a small pill (6 × 22 px) at the
+  table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
+  its size and turns a light gray when the pointer is over it, in a
   layer over the editor that assistive technology does not see (the menu bar has every command); a
-  click selects the row (⇧ extends) when it is released, and a right-click selects it and opens its
+  click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens its
   menu (Insert Above and Below, Delete, Delete Table, Move Up and Down, Clear Contents), Esc closes
   it and keeps the selection; a drag moves the rows, and the others selected with it, to any
   boundary, the last included: nothing is highlighted while it lasts, the rows dim, a copy follows
