@@ -129,6 +129,26 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     expect(step()).toBe('3');
     expect(container.textContent).not.toContain('Quick Look');
   });
+
+  it('on Windows, says agents aren’t available, and offers no skill', async () => {
+    const reason = 'Agents aren’t available on Windows yet.';
+    const { container, deps, click, step } = setup({
+      agents: () => Promise.resolve([]),
+      agentsUnavailable: reason,
+      quickLook: false,
+    });
+    void runWelcome(deps);
+    click('Continue');
+    await tick();
+    expect(container.querySelector('.rl-onb-note')?.textContent).toBe(reason);
+    click('Skip');
+    expect(step()).toBe('3');
+    expect(container.textContent).not.toContain('The Redlines skill');
+    click('Install and Continue');
+    await tick();
+    expect(deps.install.skills).not.toHaveBeenCalled();
+    expect(deps.install.commandLine).toHaveBeenCalledOnce();
+  });
 });
 
 describe('the tour (#1206)', () => {

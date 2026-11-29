@@ -2,8 +2,9 @@
 // cross-reference and no heading attribute, and the export read them as the text they are written
 // as. This writes what each one is in Word's own terms, before the file is parsed:
 //
-// - a callout (`::: {.callout-note}` … `:::`) is a quote that starts with its title in bold; the
-//   fences of any other div are dropped and its paragraphs stay apart;
+// - a callout (`::: {.callout-note}` … `:::`) is a box with a rule of its color at the left and its
+//   title in bold, and columns (`::: {.columns}`) a table with no borders, a cell to a column
+//   (boxes.ts); the fences of any other div are dropped and its paragraphs stay apart;
 // - the attributes of a heading, a picture or a caption (`{#sec-intro}`) are dropped, and the
 //   caption of a table (`: Who owns what {#tbl-owners}`) is a paragraph, "Table 1: Who owns what";
 // - a reference (`@fig-sketch`) is its label, as Quarto prints it ("Figure 1"), numbered in the
@@ -27,6 +28,7 @@ import {
 } from '@redlines/citations';
 import type { Bibliography, StyleName } from '@redlines/citations';
 import { type Formulas, INLINE_MATH } from './math.ts';
+import { Boxes, type CalloutType } from './boxes.ts';
 
 /** The bibliography of a document and the style its citations are printed in. */
 interface Citations {
@@ -72,7 +74,7 @@ const NAMES: Record<string, string> = {
 /** Whether a text has Quarto's own syntax: a callout, a cross-reference target or a code chunk. */
 export function isQuarto(text: string): boolean {
   return (
-    /^:{3,}\s*\{[^}]*\.callout-/m.test(text) ||
+    /^:{3,}\s*\{[^}]*\.(?:callout-|columns?\b)/m.test(text) ||
     /\{[^{}]*#(?:sec|fig|tbl|eq|lst)-[\w:.-]+[^{}]*\}/.test(text) ||
     /^ {0,3}(?:`{3,}|~{3,})\{[a-z]+/m.test(text) ||
     // Citations that a bibliography prints.
@@ -110,7 +112,12 @@ function outsideSpans(text: string, change: (plain: string) => string): string {
 const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
 
 /** The text of a Quarto document as the Markdown the Word export reads. */
-export function quartoToMarkdown(text: string, citations?: Citations, formulas?: Formulas): string {
+export function quartoToMarkdown(
+  text: string,
+  citations?: Citations,
+  boxes: Boxes = new Boxes(text),
+  formulas?: Formulas,
+): string {
   const ledger = LEDGER.exec(text)?.[0] ?? '';
   const body = ledger ? text.slice(0, text.length - ledger.length) : text;
   const lines = body.split('\n');
@@ -195,12 +202,17 @@ export function quartoToMarkdown(text: string, citations?: Citations, formulas?:
     );
 
   const out: string[] = [];
-  // The open divs: whether each one is a callout, which is a level of quote.
-  const divs: boolean[] = [];
-  const quoted = () => divs.filter(Boolean).length;
+  // The open divs: a callout, a row of columns and a column are boxes in Word (boxes.ts), and the
+  // fences of any other are dropped.
+  const divs: ('callout' | 'columns' | 'column' | null)[] = [];
   const put = (line: string) => {
-    const depth = quoted();
-    out.push(depth === 0 ? line : `${'> '.repeat(depth)}${line}`.replace(/ +$/, ''));
+    out.push(line);
+  };
+  /** A paragraph of its own, that boxes.ts makes a box of. */
+  const mark = (marker: string) => {
+    put('');
+    put(marker);
+    put('');
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
@@ -212,10 +224,18 @@ export function quartoToMarkdown(text: string, citations?: Citations, formulas?:
     if (open) {
       const attributes = open[2]!;
       const callout = CALLOUT.exec(attributes);
-      put('');
-      divs.push(callout !== null);
+      const columns = /^\{[^}]*\.columns\b/.test(attributes);
+      const column = !columns && /^\{[^}]*\.column\b/.test(attributes);
+      const kind = callout ? 'callout' : columns ? 'columns' : column ? 'column' : null;
+      divs.push(kind);
+      if (columns) mark(boxes.columnsOpen());
+      else if (column) {
+        const width = /\bwidth="?(\d+(?:\.\d+)?)%"?/.exec(attributes)?.[1];
+        mark(boxes.columnOpen(width === undefined ? null : Number(width)));
+      } else if (!callout) put('');
       if (callout) {
-        const type = callout[1]!;
+        const type = callout[1]! as CalloutType;
+        mark(boxes.calloutOpen(type));
         let title = /\btitle="([^"]*)"/.exec(attributes)?.[1] ?? null;
         if (title === null) {
           // A title is the first heading of the callout.
@@ -234,8 +254,9 @@ export function quartoToMarkdown(text: string, citations?: Citations, formulas?:
       continue;
     }
     if (CLOSE_DIV.test(line) && divs.length > 0) {
-      divs.pop();
-      put('');
+      const kind = divs.pop();
+      if (kind) mark(boxes.close(kind));
+      else put('');
       continue;
     }
     // A display formula, on a line or across lines: its TeX as a paragraph, numbered.
@@ -289,18 +310,24 @@ function previousLine(lines: string[], from: number): string {
 }
 
 /**
- * The bibliography and the style a document's front matter names, read through the same reader as
- * its pictures (the files beside the document). The paths that couldn't be read are `unread`.
+ * The bibliography and the style a document's front matter names, read through the reader of the
+ * files it names, or else through the same reader as its pictures (the files beside the document).
+ * The paths that couldn't be read are `unread`.
  */
 export async function readBibliography(
   text: string,
-  options: { images?: (path: string) => Uint8Array | undefined | Promise<Uint8Array | undefined> },
+  options: {
+    files?: (path: string) => string | undefined | Promise<string | undefined>;
+    images?: (path: string) => Uint8Array | undefined | Promise<Uint8Array | undefined>;
+  },
 ): Promise<{ citations?: Citations; unread: string[] }> {
   const refs = bibliographyRefs(text);
   if (!refs) return { unread: [] };
   const unread: string[] = [];
   const read = async (path: string): Promise<string | undefined> => {
     try {
+      const file = await options.files?.(path);
+      if (file !== undefined) return file;
       const bytes = await options.images?.(path);
       if (bytes) return new TextDecoder().decode(bytes);
     } catch {

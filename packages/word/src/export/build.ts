@@ -48,6 +48,7 @@ import { drawnSize, loadImage } from './images.ts';
 import type { ImageSource, LoadedImage } from './images.ts';
 import { movesOf, patchMoves } from './moves.ts';
 import { Formulas, mathTokens, TOKEN_CHARACTERS, writeEquations } from './math.ts';
+import { Boxes } from './boxes.ts';
 import { isQuarto, quartoToMarkdown, readBibliography } from './quarto.ts';
 import { openClean } from './open-clean.ts';
 import type { MoveHalf, MoveRevision } from './moves.ts';
@@ -332,6 +333,11 @@ export interface ExportOptions {
   /** The bytes of an image by its address. Images with a `data:` address need no help; any other
    * that this does not give is written as its description. */
   images?: ImageSource;
+  /**
+   * The text of a file the document names by the path it writes: its bibliography and its CSL
+   * style. A file this does not give is read through `images`, and one neither gives is reported.
+   */
+  files?: (path: string) => string | undefined | Promise<string | undefined>;
   /** Receives what the file can't hold of the Markdown, for the person who exports it. */
   report?: ReportEntry[];
 }
@@ -345,8 +351,10 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   // Formulas are Word equations (math.ts): each stands as a token until the document is written.
   // A text that holds the tokens' own private characters can't have tokens: its formulas stay TeX.
   const formulas = TOKEN_CHARACTERS.test(source) ? undefined : new Formulas();
+  // Callouts and columns are boxes, which are written once the document is (boxes.ts).
+  const boxes = new Boxes(source);
   const text = quarto
-    ? quartoToMarkdown(source, citations, formulas)
+    ? quartoToMarkdown(source, citations, boxes, formulas)
     : formulas
       ? mathTokens(source, formulas)
       : source;
@@ -366,7 +374,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     report.push({
       kind: 'quarto',
       message:
-        'Quarto’s callouts, references and formulas are written as Word’s own (a quote, a label, an equation); editing them in Word and bringing them back does not restore Quarto’s syntax.',
+        'Quarto’s callouts, references and formulas are written as Word’s own (a box, a label, an equation); editing them in Word and bringing them back does not restore Quarto’s syntax.',
     });
   }
   const moves = movesOf(parsed.marks, text);
@@ -1194,7 +1202,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const xml = partText(parts, 'word/document.xml');
   if (xml !== undefined) {
     const moved = moveRevisions.length > 0 ? patchMoves(xml, moveRevisions) : xml;
-    const changed = completeChanges(moved);
+    const changed = boxes.write(completeChanges(moved));
     const patched = formulas ? writeEquations(changed, formulas, report) : changed;
     if (patched !== xml) {
       setPartText(parts, 'word/document.xml', patched);
