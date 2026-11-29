@@ -38,6 +38,10 @@ function editorOf(dialect: 'gfm' | 'pandoc' = 'pandoc'): Editor {
   document.body.append(parent);
   const editor = createEditor(parent, { doc: DOC, author, dialect });
   forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+  // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection, which
+  // CodeMirror then reads during its own update: the press that reaches it is left unfocused.
+  editor.view.focus = () => {};
+  editor.view.contentDOM.focus = () => {};
   editor.view.dispatch({ selection: { anchor: DOC.length } });
   open.push(editor);
   return editor;
@@ -70,5 +74,43 @@ describe('a div that is not a callout', () => {
   it('is text in a Markdown file', () => {
     const editor = editorOf('gfm');
     expect(editor.view.contentDOM.querySelector('.rl-div-chip')).toBeNull();
+  });
+});
+
+describe('a click on a div’s chip (#1356)', () => {
+  const press = (el: Element) =>
+    el.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+  const chipNamed = (editor: Editor, text: string) =>
+    [...editor.view.contentDOM.querySelectorAll('.rl-div-chip')].find(
+      (chip) => chip.textContent === text,
+    )!;
+
+  for (const tracking of [false, true]) {
+    it(`puts the caret at the start of the chip’s text in the fence (tracking ${tracking ? 'on' : 'off'})`, () => {
+      const editor = editorOf();
+      editor.setTracking(tracking);
+      press(chipNamed(editor, 'columns'));
+      expect(editor.view.state.selection.main.head).toBe(DOC.indexOf('columns}'));
+      // The fence shows as source, and the others stay chips.
+      expect(editor.view.contentDOM.textContent).toContain('::: {.columns}');
+      expect(editor.view.state.doc.toString()).toBe(DOC);
+      editor.view.dispatch({ selection: { anchor: DOC.length } });
+      expect(editor.view.contentDOM.textContent).not.toContain('{.columns}');
+    });
+  }
+
+  it('lands on an id as the chip shows it, with its hash', () => {
+    const doc = '::: {#refs}\n:::\n\nAfter.\n';
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, { doc, author, dialect: 'pandoc' });
+    // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection, which
+    // CodeMirror then reads during its own update: the press that reaches it is left unfocused.
+    editor.view.focus = () => {};
+    editor.view.contentDOM.focus = () => {};
+    open.push(editor);
+    editor.view.dispatch({ selection: { anchor: doc.length } });
+    press(chipNamed(editor, '#refs'));
+    expect(editor.view.state.selection.main.head).toBe(doc.indexOf('#refs'));
   });
 });
