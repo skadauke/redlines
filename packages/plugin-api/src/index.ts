@@ -372,6 +372,12 @@ export type ToolLines = (line: string) => Promise<string | null>;
 /** The AI agents the user has set up, such as Claude through Claude Code. */
 export interface HostAgents {
   list(): Promise<AgentInfo[]>;
+  /**
+   * Why no agent can run here, in a sentence, where the host has none on this system (agents
+   * aren't available on Windows yet, docs/platforms.md): said in place of "No agent is set up",
+   * and `list` finds none.
+   */
+  unavailable?: string;
   /** For a host that keeps what `list` found for a while: forgets it, so the next looks again. */
   forget?(): void;
   /** Runs an agent and streams what happens until it is done. */
