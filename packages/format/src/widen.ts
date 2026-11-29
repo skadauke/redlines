@@ -924,17 +924,22 @@ function failure(
   return undefined;
 }
 
-/** The top-level units of a text, each as its shape (`shapeOf`) and the first words it reads as,
- * markers left out: what two readings of a file are compared by. */
+/** The top-level units of a text, each as its shape (`shapeOf`) and a hash of the words it reads
+ * as, markers left out: what two readings of a file are compared by. */
 function partsOf(text: string, units: readonly Unit[]): string[] {
   return units.map((unit) => {
     const words = text
       .slice(unit.lineFrom, unit.to)
       .replace(/<!--[^]*?-->/g, '')
       .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 60);
-    return `${shapeOf([unit])}@${words}`;
+      .trim();
+    // FNV-1a, with the length: two long units that differ late are told apart.
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < words.length; i++) {
+      hash ^= words.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return `${shapeOf([unit])}@${words.length}:${(hash >>> 0).toString(36)}`;
   });
 }
 
