@@ -1,0 +1,101 @@
+# An Epic's postmortem (#1339). When an Epic's branch (`epic/<n>`) merges into main, this opens an
+# issue, `Postmortem: Epic #<n>`, labelled `process`: the Epic's scorecard
+# (`scripts/epic-scorecard.mjs`, against the previous Epic, the highest-numbered closed milestone
+# titled `Epic #…` below this one) and the checklist the coordinator works through. An Epic isn't
+# done until that issue is closed. `gh workflow run epic-postmortem.yml -f epic=<n>` runs it by
+# hand: it opens the issue, or adds the scorecard to it as a comment when there is one already.
+#
+# The scorecard ends with its numbers in an HTML comment, which the next Epic's scorecard reads for
+# its second column instead of asking GitHub again: the token has 1000 requests an hour, about
+# what one Epic takes.
+name: Epic postmortem
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      epic:
+        description: "The Epic's issue number (its branch is epic/<n>)"
+        required: true
+
+permissions: {}
+
+jobs:
+  postmortem:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'epic/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      actions: read
+    steps:
+      - name: Which Epic
+        id: epic
+        env:
+          INPUT: ${{ inputs.epic }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
+        run: |
+          n="${INPUT:-${HEAD#epic/}}"
+          n="${n#\#}"
+          if ! [[ "$n" =~ ^[0-9]+$ ]]; then
+            echo "::notice::'${INPUT:-$HEAD}' isn't an Epic (epic/<number>): no postmortem"
+            n=''
+          fi
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+      # Main as the merge left it (or the dispatched branch); only the script is needed.
+      - if: steps.epic.outputs.n != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          sparse-checkout: scripts
+          persist-credentials: false
+      - if: steps.epic.outputs.n != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Scorecard
+        if: steps.epic.outputs.n != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EPIC: ${{ steps.epic.outputs.n }}
+        run: node scripts/epic-scorecard.mjs "$EPIC" --previous auto > "$RUNNER_TEMP/scorecard.md"
+      - name: The postmortem issue
+        if: steps.epic.outputs.n != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EPIC: ${{ steps.epic.outputs.n }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          title="Postmortem: Epic #$EPIC"
+          card="$RUNNER_TEMP/scorecard.md"
+          body="$RUNNER_TEMP/body.md"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --label process \
+            --search "in:title \"$title\"" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$card"
+            exit 0
+          fi
+          merged="Epic #$EPIC"
+          if [ -n "$PR" ]; then merged="Epic #$EPIC merged into main in #$PR"; fi
+          {
+            echo "$merged. Work through this list, then close the issue: an Epic isn't done until its postmortem is."
+            echo
+            echo "- [ ] **What went wrong**, each with its cause"
+            echo "- [ ] **What went right**"
+            echo "- [ ] **The rules to change**, written into the Workflow doc"
+            echo "- [ ] **The scorecard's row** added to the Workflow doc (weekly usage filled in)"
+            echo "- [ ] **The coordinator's memory** updated"
+            echo "- [ ] **Main still green 24 hours after the merge** (link the runs)"
+            echo "- [ ] **The issues left in the milestone** moved out of it, each with a comment"
+            echo
+            cat "$card"
+          } > "$body"
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label process --body-file "$body"
