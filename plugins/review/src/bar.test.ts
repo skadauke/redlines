@@ -737,7 +737,7 @@ describe('the review panel', () => {
     expect(panelOf(editor).querySelector('.rl-rp-what')?.textContent).toBe('Inserted “new”');
   });
 
-  it('is hidden until it is placed, and takes the keyboard then (#1418)', () => {
+  it('is unseen until it is placed, and can take the keyboard all along (#1418)', () => {
     const { editor, review } = mount(doc);
     // The placement is a measure of the editor's, which a browser makes in the next frame.
     const waiting: Parameters<typeof editor.view.requestMeasure>[0][] = [];
@@ -745,11 +745,21 @@ describe('the review panel', () => {
       .spyOn(editor.view, 'requestMeasure')
       .mockImplementation((request) => void waiting.push(request));
     review.startReview();
-    // Drawn where CSS alone puts it, it would show wider than a narrow sheet, and below it.
-    expect(panelOf(editor).style.visibility).toBe('hidden');
+    // Drawn where CSS alone puts it, it would show wider than a narrow sheet, and below it: it is
+    // transparent and out of the pointer's way until then, and not hidden, so that the keyboard,
+    // which a hidden element can't take, is in it, or in the button a host gives it to.
+    const panel = panelOf(editor);
+    expect(panel.style.opacity).toBe('0');
+    expect(panel.style.pointerEvents).toBe('none');
+    expect(panel.style.visibility).toBe('');
+    expect(panel.dataset['placed']).toBeUndefined();
+    expect(document.activeElement).toBe(panel);
+    const accept = [...panel.querySelectorAll('button')].find(
+      (button) => button.getAttribute('aria-label') === 'Accept',
+    );
+    accept?.focus();
+    expect(document.activeElement).toBe(accept);
     measure.mockRestore();
-    // A browser gives a hidden element no focus: it is given again once the panel shows.
-    editor.view.focus();
     // happy-dom lays nothing out: the measure is the one a browser takes of a window 800 px wide.
     const measured = {
       visible: { left: 0, top: 0, right: 800, bottom: 600 },
@@ -764,9 +774,12 @@ describe('the review panel', () => {
     const placing = waiting.filter((request) => request?.read.toString().includes('clippedSpace'));
     expect(placing).toHaveLength(1);
     placing[0]?.write?.(measured, editor.view);
-    expect(panelOf(editor).style.visibility).toBe('');
-    expect(panelOf(editor).style.left).not.toBe('');
-    expect(document.activeElement).toBe(panelOf(editor));
+    expect(panel.style.opacity).toBe('');
+    expect(panel.style.pointerEvents).toBe('');
+    expect(panel.dataset['placed']).toBe('');
+    expect(panel.style.left).not.toBe('');
+    // The keyboard stays where the host put it.
+    expect(document.activeElement).toBe(accept);
   });
 
   it('takes the keyboard when it opens and after each change', () => {

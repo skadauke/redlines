@@ -22,11 +22,14 @@ import {
   type ChatStore,
 } from './history.ts';
 import { createChatPanel, type ChatPanel } from './panel.ts';
+import type { ChatPassages } from './sources.ts';
 
 export { memoryStore, parseRecord, recordText } from './history.ts';
 export type { ChatRecord, ChatStore } from './history.ts';
 export { renderMarkdown } from './markdown.ts';
 export type { ChatPanel, ChatView } from './panel.ts';
+export { documentPassages } from './passages.ts';
+export type { ChatPassages } from './sources.ts';
 
 export interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
   store: ChatStore;
@@ -38,6 +41,8 @@ export interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
   copy?: (text: string) => Promise<void> | void;
   /** Opens a web address in the person's browser. */
   openLink?: (url: string) => void;
+  /** What a click on a cited passage does (#1381): `documentPassages` for the editor's. */
+  passages?: ChatPassages;
 }
 
 export interface Chat {
@@ -108,9 +113,10 @@ export function createChat(options: ChatOptions): Chat {
       open.record = {
         ...open.record,
         agent,
-        ...(model === undefined ? { model: undefined } : { model }),
+        ...(typeof model === 'string' ? { model } : {}),
       };
-      if (model === undefined) delete open.record.model;
+      // Default and Preferences' model are both kept as none: the chat opens at Preferences' model.
+      if (typeof model !== 'string') delete open.record.model;
       save(open);
     },
     consent: (answer) => current?.session?.answerConsent(answer),
@@ -118,6 +124,7 @@ export function createChat(options: ChatOptions): Chat {
     ...(options.showLog ? { showLog: options.showLog } : {}),
     ...(options.openPreferences ? { openPreferences: options.openPreferences } : {}),
     ...(options.openLink ? { openLink: options.openLink } : {}),
+    ...(options.passages ? { passages: options.passages } : {}),
     copy: (text) => {
       void new Promise<void>((resolve) => resolve((options.copy ?? copyText)(text))).then(
         () => options.notice('Copied the answer.'),

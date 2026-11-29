@@ -86,6 +86,9 @@ importers:
       '@redlines/review':
         specifier: workspace:*
         version: link:../../plugins/review
+      '@redlines/spelling':
+        specifier: workspace:*
+        version: link:../../packages/spelling
       '@redlines/sync':
         specifier: workspace:*
         version: link:../../plugins/sync
@@ -324,6 +327,9 @@ importers:
       '@redlines/format':
         specifier: workspace:*
         version: link:../format
+      '@redlines/word':
+        specifier: workspace:*
+        version: link:../word
     devDependencies:
       '@types/hast':
         specifier: 3.0.5
@@ -368,6 +374,18 @@ importers:
 
   packages/plugin-api: {}
 
+  packages/spelling:
+    dependencies:
+      '@redlines/editor':
+        specifier: workspace:*
+        version: link:../editor
+      dictionary-en:
+        specifier: 4.0.0
+        version: 4.0.0
+      nspell:
+        specifier: 2.1.5
+        version: 2.1.5
+
   packages/word:
     dependencies:
       '@redlines/citations':
@@ -388,6 +406,9 @@ importers:
       micromark-extension-gfm:
         specifier: 3.0.0
         version: 3.0.0
+      temml:
+        specifier: 0.14.0
+        version: 0.14.0
     devDependencies:
       micromark-util-types:
         specifier: 2.0.3
@@ -1266,6 +1287,9 @@ packages:
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
 
+  dictionary-en@4.0.0:
+    resolution: {integrity: sha512-3NHnE1uq33ZE/CIwaZ6gqxa4BnglHnxeAcTM0GJ7cmtRGcvX9InMK/IqLtYcUMFCUpUNgybH+DzkqdgAo3F1zg==}
+
   docx@9.15.1:
     resolution: {integrity: sha512-wp8K+wsDov+gjtIE4fA7g4SkCcuefIjwdYUc2OYa8YViCqxKvbASwSODpUXsTIH5BCmoWw7cMVOB1xl3A7Uqig==}
     engines: {node: '>=16'}
@@ -1417,6 +1441,10 @@ packages:
   imurmurhash@0.1.4:
     resolution: {integrity: sha512-JmXMZ6wuvDmLiHEml9ykzqO6lwFbof0GG4IkcGaENdCRDDmMVnny7s5HsIgHCbaq0w2MyPhDqkhTUgS2LU2PHA==}
     engines: {node: '>=0.8.19'}
+
+  is-buffer@2.0.5:
+    resolution: {integrity: sha512-i2R6zNFDwgEHJyQUtJEk0XFi1i0dPFn/oqjK3/vPCcDeJvW5NQ83V8QbicfF1SupOaB0h8ntgBC2YiE7dfyctQ==}
+    engines: {node: '>=4'}
 
   is-extglob@2.1.1:
     resolution: {integrity: sha512-SbKbANkN603Vi4jEZv49LeVJMn4yGwsbzZworEoyEiutsN3nJYdbO36zfhGJ6QEDpOZIFkDtnq5JRxmvl3jsoQ==}
@@ -1630,6 +1658,9 @@ packages:
 
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
+
+  nspell@2.1.5:
+    resolution: {integrity: sha512-PSStyugKMiD9mHmqI/CR5xXrSIGejUXPlo88FBRq5Og1kO5QwQ5Ilu8D8O5I/SHpoS+mibpw6uKA8rd3vXd2Sg==}
 
   obug@3.0.0:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
@@ -2677,6 +2708,8 @@ snapshots:
     dependencies:
       dequal: 2.0.3
 
+  dictionary-en@4.0.0: {}
+
   docx@9.15.1:
     dependencies:
       '@types/node': 26.6.6
@@ -2861,6 +2894,8 @@ snapshots:
   ignore@7.0.12: {}
 
   imurmurhash@0.1.4: {}
+
+  is-buffer@2.0.5: {}
 
   is-extglob@2.1.1: {}
 
@@ -3146,6 +3181,10 @@ snapshots:
   nanoid@6.0.2: {}
 
   natural-compare@1.4.0: {}
+
+  nspell@2.1.5:
+    dependencies:
+      is-buffer: 2.0.5
 
   obug@3.0.0: {}
 

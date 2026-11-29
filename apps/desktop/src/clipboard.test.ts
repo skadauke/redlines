@@ -98,7 +98,9 @@ describe('copy and paste in the welcome document', () => {
     const normal = await at(null);
     expect(normal.text).toContain('The changes and comments');
     expect(normal.html).toContain('The changes and comments');
-    expect(normal.html).not.toMatch(/font-size|text-scale/);
+    // Sizes are the Word look's points (#1361), never the window's text size.
+    expect(normal.html).toContain('font-size:11pt');
+    expect(normal.html).not.toMatch(/text-scale|font-size:(?![\d.]+pt[;"])/);
     expect(await at('2')).toEqual(normal);
   });
 

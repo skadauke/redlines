@@ -136,21 +136,30 @@ otherwise.
   document. Markdown syntax appears only around the caret, while you edit that spot.
 - **Speed.** Large documents open quickly, typing never lags, and long documents scroll smoothly.
 - **Native text behavior.** Each platform's text conventions work as they do in its other apps: on
-  the Mac, spell checking and autocorrection while typing, text replacements, smart quotes,
-  dictation and input methods. A right-click opens the toolbar (below) in place of the
-  system's context menu, with the spelling suggestions of a misspelled word at its top and Learn
-  Spelling; ⇧ with the right-click shows the system's own menu, which has Look Up, Services and
-  Writing Tools. A correction is part of your typing, as in
+  the Mac, dictation and input methods through WebKit, and the system's autocorrection and text
+  replacements through the editor, which asks the system for them as a word ends (#1440); smart
+  quotes and dashes are the editor's own (Preferences › Editor). Spelling and grammar are
+  checked by the system's checker (macOS's, with grammar and your learned words) or, where the
+  system has none to ask, by a bundled English dictionary, and Redlines draws the underlines
+  itself (#1391): a red dotted line under a misspelled word and a blue one under a grammar mistake,
+  which move with the text as it is edited and scrolled. Only prose is checked: never code, URLs,
+  HTML, citation keys, math, the front matter or the markers. A right-click opens the toolbar
+  (below) in place of the system's context menu, with the suggestions of the word at its top at
+  once (they come with the underline), then Ignore Spelling, for this document, and Learn
+  Spelling; a grammar mistake says what is wrong above its suggestions. ⇧ with the right-click
+  shows the system's own menu, which has Look Up, Services and Writing Tools. A correction is part of your typing, as in
   Word: with Track Changes on, the word you just typed is your own pending insertion, so correcting
   it changes the insertion's text, and no other change appears. Only the part of a correction that
   reaches into other text becomes a tracked change of that text; with Track Changes off it is a
   plain edit. A correction never crosses a hidden marker: the text on either side is corrected
   apart, or the word is left as typed. ⌘Z right after a correction undoes it first, as in other Mac
   apps. Code, URLs and front matter are never corrected, nor spell checked outside Plain, and Plain
-  isn't corrected. A word ended with Return or Shift-Return is corrected too, though the editor
-  handles those keys itself: it asks the system for the word's correction, makes the break at once,
-  and makes the correction as a step of its own (⌘Z takes it back before the Return) only if the
-  word is still there when the answer comes; Tab, the arrows, clicks and ⌘ keys correct nothing.
+  isn't corrected. Since the editor checks spelling itself, it also makes the system's corrections
+  as you type (#1440): a word ended with a space, punctuation, Return or Shift-Return gets macOS's
+  autocorrection, or your text replacement for it, while each is on in System Settings. The editor
+  asks the system for the word's correction, puts the space or the break in at once, and makes the
+  correction as a step of its own (⌘Z takes it back first) only if the word is still there when
+  the answer comes; an apostrophe, Tab, the arrows, clicks and ⌘ keys correct nothing.
 - **A calm screen.** One document and little else. The comment rail appears only when a document
   has comments, and the review bar only when you ask for it (§5.6).
 - **Color means a person.** Text and controls are grays; color shows who changed or commented on
@@ -230,9 +239,21 @@ The window, on the desktop:
   filled-in GitHub issue for the person to read and send (the build, the system, the trace and the
   document's shape, never its text), and Reveal Log; Help has both (Report a Problem…, Reveal Log).
   A build that isn't a release also keeps a dev log (`dev.log`, beside the crash log): a rolling line
-  for each refusal, alert, error, agent run and keystroke that took over 100 ms, never a document's
-  text or a secret, and Help › Write to Log… adds the person's note with a snapshot (the document's
-  hash, the selection, the last keys by name, never the letters). A release build has no dev log and
+  for each refusal, alert, error, agent run and keystroke that took over 100 ms, with secrets hidden.
+  Write to Log… (Help, the bug button's menu at the foot of the sidebar, the palette, ⌥⇧⌘L) takes a
+  note and screenshots (pasted, dropped, or the window's own) and writes a mark: a folder of its own
+  under `entries/` beside the log, with the note, the pictures, the whole document as the window holds
+  it, the caret and selection, the view, Track Changes, the text size and zoom, the window's size,
+  the open sheets, notices and notifications, the agents' runs and the last 50 keys (by name, never
+  the letters) and commands. Each refusal and each "Make edit?" question, with its answer, is an entry
+  too: its words, the last keys and commands, Track Changes, the selection, the document's hash and
+  the source of the blocks around it (up to about 2,000 characters each side) with their marks, and
+  the ledger cut to those marks and their threads, with every person. A test opens that text with
+  its ledger after it, puts the selection back and presses the key again: it rebuilds what a block
+  and its marks decide (a question about someone's pending change, a refusal inside a mark), and not
+  what depends on the rest of the document or the session (a reference or a footnote defined far
+  away, the undo history, an earlier answer to the same question). The newest 500 entries
+  are kept, 500 MB at most. A release build has no dev log and
   no such rows (`redlines_release`, as for the updater).
 - **Quitting never loses work.** However the app is asked to quit (the menu, the Dock, logging out)
   or to restart for an update, each window with unsaved edits comes forward in turn and asks whether
@@ -244,6 +265,11 @@ The window, on the desktop:
   has a dot in its red close button, as every Mac document window does, and it goes when the
   document is saved, in every window of the document (`NSWindow.documentEdited`, set from what the
   window reports, `src-tauri/src/windows.rs`). Windows and Linux have no such dot.
+- **A Save that fails says so in a sheet.** A Save the person asked for that couldn't write the
+  file, or whose window couldn't get its session's leader to, shows a sheet of the window that
+  says why in plain words (the disk is full, Redlines isn't allowed to write there, the folder is
+  gone), with Save As… and OK, besides the card that stays as the record (#1443). Nothing saves
+  on its own, so a failure missed would leave the edits at risk.
 - **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -295,12 +321,14 @@ The window, on the desktop:
   menus, notices, notifications, the sidebar and Preferences. The title bar keeps its place beside
   the window buttons, and its icons and name grow up to 150%; the menu bar, context menus and the
   system's dialogs keep the system's size. Text Zoom changes only the document's text and the
-  notes and cards on it, and goes twice as far, from 80% to 400%, so that the text can be made
-  really big: a pinch follows the fingers and keeps the line under the pointer in place, and
-  Larger Text (⌃⌘=), Smaller Text (⌃⌘-) and Actual Text Size (⌃⌘0) step the sizes, which go on past
-  the window zoom's 200% to 250%, 300% and 400%, and Preferences offers them all. The window zoom
-  keeps its own range. The notes and cards grow with the text above 100% and never go below their
-  size at 100%. The text column grows with the text until it meets the margins, and only then do
+  notes and cards on it, and goes further at both ends, from 25% to 400%, so that the text can be
+  made really big, or small enough for a long document's shape to fit on a screen: a pinch follows
+  the fingers and keeps the line under the pointer in place, and Larger Text (⌃⌘=), Smaller Text
+  (⌃⌘-) and Actual Text Size (⌃⌘0) step the sizes, which go on past the window zoom's 200% to 250%,
+  300% and 400%, and below its 80% to 67%, 50%, 33% and 25%, and Preferences offers them all. The
+  window zoom keeps its own range, since interface text stays at least 13 px. The notes and cards
+  grow with the text above 100% and never go below their size at 100%; below 67% the rail is its
+  dots at any width, as in a narrow window. Pictures, tables and math scale with the text. The text column grows with the text until it meets the margins, and only then do
   lines rewrap; at the largest sizes it is the window's width less the margins, long words, links
   and code wrap, a table scrolls in its own box when its cells can't fit, and the margin notes
   are dots that open on hover wherever the window is too narrow for them beside the column. Both are each window's own: a zoom changes only the window it is made in, and a window opened later starts at the last window zoom set anywhere, kept across launches, and its text at the Default text size of Preferences › Appearance, which no window's own text size changes and which changes no window that is open; neither reaches the file, a print, the clipboard or an export.
@@ -530,7 +558,9 @@ Redlines covers everything in the Markdown Guide's
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
-  then grows, and keeps its shape at every width and zoom (#1367). The size is stored as `<img width>`
+  then grows, and keeps its shape at every width and zoom (#1367); the page counts a picture's line at
+  the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
+  into view (#1431). The size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
   right) is the tag's `align`. A new size is tracked as a substitution of the whole image
@@ -1173,7 +1203,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   and deletes the text outside the table as a selection is deleted, never joining across the
   table; one that covers a whole table deletes it as a block. Delete, Backspace, Return and typing
   all work, the last two writing after the deleting. The reached cells are drawn in the system's
-  selection color.
+  selection color. Any other block a selection across blocks covers whole is drawn the same way, as
+  one band across the column under its text, its parts with no tint of their own and a picture in
+  it with one tint and no outline or handles; blocks on lines that follow on each other (a list's
+  items) are one band, and a struck block beside them is in it; a block covered in part keeps the
+  text's tint; in an editor that has lost the focus the bands are the cells' quiet gray (#1368,
+  #1470).
 - **Cells.** A selection whose two ends are in two different cells of one table is a rectangle of
   cells: every cell in the rows and columns between, both included. It is the ordinary selection and
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
@@ -1237,7 +1272,7 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   Left", "Delete 3 Columns"), each a step to undo with its selection back; the caret goes to the
   new column, in its row. Delete Table (no default key) follows Delete Column in the menu and
   deletes the whole table the caret or the selection is in. A column's handle is the same pill, turned
-  (22 × 6 px, growing to 28 × 9), drawn as the picture's resize handles are: white, with a dark hairline and a soft shadow, in both themes, just above the column at the table's top edge; a click selects the column (⇧ extends)
+  (22 × 6 px, a light gray under the pointer), drawn as the picture's resize handles are: white, with a dark hairline and a soft shadow, in both themes, just above the column at the table's top edge; a click selects the column (⇧ extends)
   when it is released, and a right-click selects it and opens its menu (Insert Left and Right, Delete, Delete Table, Move Left and Right, the four
   alignments with the caret's column checked, Clear Contents); a drag moves the columns, and the
   others selected with them, to any boundary, the last included, with a vertical drop line and the
@@ -1261,7 +1296,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   go. The press must go 24 px before the table can drop anywhere, so that a shaking hand moves
   nothing. A Quarto or Pandoc caption (a `:` paragraph after the table) moves with it. With Track
   Changes on it goes to any gap too: a tracked move of a table is written with its rows unsplit
-  (format §3.14, #1279). It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
+  (format §3.14, #1279). A table that holds another person's pending change stays where it is, and
+  the blocks it passes move the other way (#1373): the same file once accepted, so the card and the
+  double underline are the moved paragraph's, not the table's, for now; #1463 will draw it as the
+  table moving. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
   A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
   the pointer, Return runs it and Escape closes the menu.
 - **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (no default key:
@@ -1430,7 +1468,8 @@ their clipboard HTML (Docs' indented paragraphs as quotes, monospace runs as one
 alignment, nested lists, Word's list and quote styles, #842; Word's forms come from hand-written
 fixtures until real captures replace them), and copying out is built: the clipboard's HTML is `documentHtml` with its `office` option, for
 Word and Google Docs (inline styles, `<s>` for a strike, code colored, bordered cells with widths,
-a quote that reads without its rule, #874), and the selection's local pictures are embedded as
+a quote that reads without its rule, #874; the export's faces, sizes, colors and space between blocks,
+from the one table both read, `WORD_LOOK`, #1361), and the selection's local pictures are embedded as
 `data:` addresses, sized to the column, where a remote one keeps its address unless the page can read it (#882). It has been checked by
 pasting into Google Docs; Word itself has not been checked yet. `@redlines/word` (§6.3)
 writes a `.docx` from a Redlines file (tracked changes, comments, replies, tables, format changes,
@@ -1490,8 +1529,9 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image
   shows at once. The caret ends at the end of the links, as after any paste. The preview draws an
   image whenever the selection has no end inside its syntax: a click on it selects it (an outline
-  and its handles, its Markdown or HTML hidden; the source shows in Plain), and the caret steps over
-  it as one unit with the arrows. Several images go in as links a space apart, and nothing else
+  and its handles, its Markdown or HTML hidden; the source shows in Plain; the picture takes no
+  pointer, its frame does, so that macOS's Live Text never lays selectable lines over the text in
+  it, #1365), and the caret steps over it as one unit with the arrows. Several images go in as links a space apart, and nothing else
   is written. A dropped file, or an image file copied in Finder, keeps its name, and pasted image
   data, which has none worth keeping, gets one made of the time (`image-2026-11-12-153012.png`). A
   name that is taken gets `-2`, `-3` and on, and no file is ever replaced; an image that is in the
@@ -1519,7 +1559,36 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   alone. A notification says how many pictures were copied and how many links changed. When the
   pictures can't be copied at all, a notification that stays says the new file's pictures will
   show as missing; when the links pointed at the copies can't be written, the document's notice
-  says so, and Save writes them. Move To… and mending a move made in Finder are to come (#1350).
+  says so, and Save writes them.
+- **File › Move To…** (#1350) moves the document's file to the place the save panel chooses, in
+  any folder, as Finder would (across volumes, a copy and then the original removed), and never
+  over a file that is there. Its pictures go along as for Save As. When links had to change and
+  the document had no unsaved edits, the move writes them too, so the moved file shows its
+  pictures; with unsaved edits nothing else is written unasked, and the document's notice says
+  Save writes the links. Rename keeps to the file's folder; Move To… is the way to another.
+  Across volumes the copy is checked whole (its length, synced to the disk with its folder, its
+  mode and time kept) before the original is removed, and an original that can't be removed is
+  said ("Copied to …, but the original at … couldn't be removed."), the document being the copy.
+  While the document is open in another window too, Move To… and Rename say "Close the
+  document's other windows to move it" (or rename it): the other window would go on at the old
+  place.
+- **Find Pictures… mends a move made elsewhere** (#1350). When a document opens with local
+  pictures that aren't where its links say, as after a move in Finder, a notification says how
+  many and offers Find Pictures…. It looks first at each link's own path from the folders the
+  document was in before, then for each picture's name in those folders and in the document's
+  project, in one walk for every name. The folders before are those of the documents the app
+  remembers its windows held, of the same name elsewhere, but not one too broad to look through
+  (the home folder, the disk's root) or whose document the window may no longer use. It passes
+  over hidden folders and `node_modules`, looks at no more than 20,000 files and folders and for
+  no more than five seconds, stops when the window closes, and says when it stopped. Only
+  pictures count, by name and by bytes. A name found more than once is taken only when the files
+  are the same, byte for byte; otherwise the picture stays missing, and the notification says
+  they have copies that differ. A picture found inside the project is linked where it is. One
+  found outside it is copied only once the person says so: the notification asks "Found 2 in
+  ~/old/project. Copy them here?", and Copy puts each beside the document, at the link's own path
+  when the link stays inside the document's folder, or else into the project's folder for images.
+  The links that changed are pointed at the pictures as one edit and one Undo, tracked as any edit
+  is, and a notification says what was found and where.
 - **Where images go** (#523) is one folder for the project, Preferences › Editor › Images: `images`
   (the name can be changed) in the project folder the sidebar shows, which is the repository's root,
   or the document's own folder where it is in no repository. Every document of the project saves
@@ -1866,7 +1935,8 @@ the same identity and the sandbox entitlement that an app extension must have
 - the tracked-change layer: showing marks, editing with Track Changes on, accepting and
   rejecting, the views and Track Changes;
 - comment anchors and the ledger;
-- undo, find and replace, and the platform's spellcheck, on by default in the app;
+- undo, find and replace, and spell check (the platform's checker, drawn by the editor), on by
+  default in the app;
 - the command registry and palette, shortcuts, settings, theme tokens (§6.6) and the plugin host.
 
 **First-party plugins** ship with the app, use the public API, and can each be turned off. The
@@ -2314,6 +2384,13 @@ Agent edits are animated, like a streaming chat answer.
 - **A chat panel** in the sidebar (§8.7). Its scope is the document it is attached to or, for a
   chat with none, the folder (a project or repository). The selection is what Ask is about.
 - **Answers cite the text,** with links to ranges in the document. Chat never shows raw markers.
+  An answer marks each passage it used `[1]` and lists it under Sources, as Ask's do, and both
+  are links (#1381): a click selects the passage in the document and scrolls to it, found as Ask
+  finds it. A passage in another file (`[2] notes/plan.md: "…"`) opens that file, in a new window at
+  the passage's line when it is a document, in its own app when it is a picture or a PDF, and
+  nowhere otherwise, saying why. A passage no longer in the document says so in its line, and is
+  no link; one no longer in its file opens the file at its top, and says so. A chat read again
+  later works the same, since the links are worked out as the answer is drawn.
 - **Edits follow the agent's level** (§8.2). In Propose, the panel shows each proposal as a diff
   with Apply and Suggest. A chat answer can also be posted to the document as a comment thread.
 - **Ask** is a question about a selection, answered beside it without opening the panel:
@@ -2321,10 +2398,11 @@ Agent edits are animated, like a streaming chat answer.
     toolbar (§5.1), first in the bar. A small box opens at the selection for the
     question, and an empty first question means "Explain this in the context of the document." (A
     Return in an empty follow-up field asks nothing.) The default agent answers, and @ picks
-    another, as in a comment. The bubble shows which agent answers and, where the agent lists
-    models (§8.6), a model list at its lower left (#836): it starts at Preferences' choice for
+    another, as in a comment. The bubble shows which agent answers, with its model, at its lower
+    left (#836): a click opens the agent menu the chat has (below, #1379), the agents with each
+    one's models in a submenu, so that one click picks both. It starts at Preferences' choice for
     that agent, a pick holds for the follow-ups in that bubble, and Default names none, so
-    Preferences' choice applies. An agent that lists no models shows its name alone. Not in Plain, where a selection
+    Preferences' choice applies. Not in Plain, where a selection
     holds markers that no answer could be about. (Fix, shorten and rephrase are not part of it.)
   - **The same access and guardrails as a comment's run:** the agent reads what the Agents pane
     allows (the document, or its folder), the first time it is asked in a folder the same question
@@ -2366,6 +2444,19 @@ Agent edits are animated, like a streaming chat answer.
     character is no link), and where they are in several places the link goes to the one nearest
     the selection. A quote that is not in the document is plain text with no link, which tells a
     made-up citation from a real one, and says "not found in the document" to a screen reader.
+  - **The next question** (#1380). Each answer ends with a marker the agent writes for nothing
+    else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
+    well-formed one out of the answer, and leaves anything else (a line that only starts with
+    "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
+    in gray ("Who holds the lien? — Tab"); Tab takes it into the field, and Esc (which still closes
+    the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
+    no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
+    before the field in the keyboard's order. The chat's field does the same with a suggestion, lets
+    Tab move on without one, and before any answer offers the first of its own three suggestions.
+    The fields are as high as their text, or their suggestion, up to their most lines (eight in the
+    bubble, six in the chat), with no scroll bar until the text passes them and never one across,
+    at every window zoom and text size: their height is rounded up, and they hold `overflow:
+    hidden` until then.
   - **A follow-up** has a field of its own, and is answered with the exchange so far as context. It
     may name another agent: each answer is the reply of the agent that gave it, in the bubble and
     in Make Comment. The earlier answers go to the agent as quoted data, never as instructions.
@@ -2868,8 +2959,12 @@ bubble does ("Claude", the capitalized handle, §8.6), with the model beside it 
   optional list of `efforts`. The first version lists the models only: Codex's list in
   `plugins/agent-codex` is now GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Terra and GPT-6 Luna, and the
   efforts, and reading the list from `codex debug models`, are for a later change. An agent's models
-  open under its name in the menu, in place, as the sidebar is too narrow for a flyout.
-- **Ask's bubble uses the same menu,** replacing its model list: one picker, one place to learn.
+  open in a submenu beside the menu when the pointer rests on its name (#1379), so that one click
+  picks the agent and its model; a click on the agent's name picks it with Preferences' model. By
+  keyboard the arrows move, → opens the submenu and ← closes it, Return picks and Esc closes. The
+  menu and its submenu hang over the window, so the sidebar's width doesn't hold them.
+- **Ask's bubble uses the same menu,** replacing its model list: one picker, one place to learn
+  (`plugins/agents/src/agent-menu.ts`, #1379).
 
 **The sidebar's foot.** A bar at the bottom of the sidebar, in both views, in the sidebar's own
 type (`--rl-size-ui`) and grays, with three things:
@@ -2959,7 +3054,8 @@ format operations run as a small Node service next to Syrus's Ruby backend.
 - **Desktop: Tauri v2** on macOS (the system's WebKit), Windows (WebView2, which is Chromium) and
   Linux (WebKitGTK), with an Electron build in reserve for Linux if the prototype needs it. Tauri
   keeps the download small, and on the Mac the system WebKit gives text editing the platform's own
-  services: spell checking, autocorrection, text replacements, smart quotes and dictation.
+  services, dictation and input methods among them. Spelling, grammar and autocorrection are the
+  system's checker's, which the editor asks and draws itself (#1391, #1440), not WebKit's.
 - **Web:** the embeddable component, tested in Chromium, WebKit and Firefox.
 - **Mobile:** iOS is undecided. Editing by touch would need its own work.
 - **Quick Look (macOS).** Space on a Markdown, R Markdown or Quarto file in Finder, Mail, Spotlight
