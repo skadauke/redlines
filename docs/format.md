@@ -3319,6 +3319,12 @@ The serializer always writes the same bytes for the same state:
 - an alignment change is written as the point of §3.7, one mark with no closer at the end of the
   header row's last cell, and never as the range around the table. Other tools write that range,
   and it is read as it is, with no warning.
+- a deletion of all the text of a bold, italic, strikethrough or code span takes its delimiters
+  too, so that no `****` or empty code span is left (#584): `**<!--del k3x9 word-->**` is written
+  `<!--del k3x9 **word**-->`. Only where that text stands whole in the file, insertions aside
+  (`standsWhole` in `emptied-formats.ts`): where another person's pending deletion or another mark's
+  marker is in it, or a mark reaches out of it, the format isn't empty in every order of decisions,
+  and the delimiters stay as text. The editor's write and the library's ask the same test.
 
 The parser accepts the other valid forms, and warns.
 

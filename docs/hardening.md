@@ -313,11 +313,14 @@ its case; each is a bug. The list is what has been found, not a count of what is
   is still written as the fine form, which reads otherwise.
 - A comment over a backtick can make another person's table change undecidable (#376; left out of
   `table-align-random.test.ts`).
-- Return at the start of a nested first item, tracked, fails in four more shapes (#395).
-- The walks of Stage 1's keys skip no seed by name now, and some shapes of them are still not drawn
-  by the walks as they are (#258).
 - `pre` and `title` inside a quote or a list item are not read as raw text, so markers can go in them
   ([format.md](format.md) §3.5).
+- Deleting a loose item's first paragraph still reads otherwise next to a rule, a task box, a
+  heading or another person's deletion (#1519).
+- A tracked edit that ends a quote around a list item writes its closer into indented code (#1518).
+- A callout in a list two levels inside a quote, or a lone fence line in an item, reads otherwise
+  (#1300).
+- Two seeds of `track.test.ts`'s random suites fail at `REDLINES_FUZZ=3000` (#438).
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks
