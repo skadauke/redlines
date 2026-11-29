@@ -872,6 +872,276 @@ pub fn carry_images(
     ))
 }
 
+/// The most files and folders Find Pictures looks at, in all, before it stops and says so.
+const SEARCH_LIMIT: usize = 20_000;
+
+/// What Find Pictures did (#1350): the links written anew, how many pictures were copied beside
+/// the document, how many it found in all and how many were missing, and whether it stopped
+/// looking before it had looked everywhere. The page reads the fields by name.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Found {
+    relinked: Vec<Relinked>,
+    copied: usize,
+    found: usize,
+    missing: usize,
+    stopped: bool,
+    refused: Vec<String>,
+}
+
+/// The links of `links`, as the document at `document` writes them, whose picture isn't where they
+/// lead: a local path to no file.
+fn missing_links(document: &Path, links: &[String]) -> Vec<String> {
+    let Some(own) = document.parent() else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    links
+        .iter()
+        .filter(|written| seen.insert(written.as_str()))
+        .filter(|written| {
+            let link = percent_decode_str(written).decode_utf8_lossy();
+            link_target(own, &link).is_some_and(|target| !target.is_file())
+        })
+        .cloned()
+        .collect()
+}
+
+/// The files called `name` under `roots`, in order, one level after another, skipping hidden
+/// folders and links: what Find Pictures matches by name. Counts what it looks at in `looked`, and
+/// stops at `SEARCH_LIMIT`, saying so.
+fn files_named(roots: &[PathBuf], name: &str, looked: &mut usize) -> (Vec<PathBuf>, bool) {
+    let mut found = Vec::new();
+    let mut queue: VecDeque<PathBuf> = roots.iter().cloned().collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(folder) = queue.pop_front() {
+        let Ok(real) = std::fs::canonicalize(&folder) else {
+            continue;
+        };
+        if !seen.insert(real) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            *looked += 1;
+            if *looked > SEARCH_LIMIT {
+                return (found, true);
+            }
+            let entry_name = entry.file_name();
+            let Some(entry_name) = entry_name.to_str() else {
+                continue;
+            };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() && !entry_name.starts_with('.') && entry_name != "node_modules" {
+                queue.push_back(entry.path());
+            } else if kind.is_file() && entry_name == name {
+                found.push(entry.path());
+            }
+        }
+    }
+    (found, false)
+}
+
+/// Whether two files hold the same bytes.
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    match (std::fs::read(a), std::fs::read(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// The path of `file` from the folder `from`, as a link writes it (`../images/a.png`).
+fn relative_link(from: &Path, file: &Path) -> Option<String> {
+    let from: Vec<_> = from.components().collect();
+    let to: Vec<_> = file.components().collect();
+    let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    if shared == 0 {
+        return None;
+    }
+    let mut parts: Vec<String> = vec!["..".to_owned(); from.len() - shared];
+    parts.extend(
+        to[shared..]
+            .iter()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned()),
+    );
+    Some(parts.join("/"))
+}
+
+/// Finds the pictures the document at `document` links that aren't where their links lead, after
+/// a move made outside Redlines (#1350): first at the link's own path from each folder the
+/// document was in before (`old_folders`), then by the picture's name in those folders and in the
+/// project (`project`), each looked through no further than `SEARCH_LIMIT` in all. A name found
+/// more than once is taken only when the files are the same, byte for byte, or one is at the
+/// link's own path; otherwise the picture is left missing, as one that wasn't found. A picture
+/// found inside the project is linked where it is. One found outside it is copied beside the
+/// document, to the link's own path when the link stays inside the document's folder (so that the
+/// link stays as it is), or else into the project's folder for images.
+#[allow(clippy::too_many_arguments)]
+fn find(
+    document: &Path,
+    links: &[String],
+    old_folders: &[PathBuf],
+    folder: &str,
+    project: &Path,
+    too_broad: bool,
+    max: u64,
+) -> Found {
+    let mut found = Found::default();
+    let Some(own) = document.parent() else {
+        return found;
+    };
+    let (Ok(real_own), Ok(real_project)) =
+        (std::fs::canonicalize(own), std::fs::canonicalize(project))
+    else {
+        return found;
+    };
+    let missing = missing_links(document, links);
+    found.missing = missing.len();
+    let mut roots: Vec<PathBuf> = old_folders.iter().filter(|f| f.is_dir()).cloned().collect();
+    roots.push(project.to_path_buf());
+    let mut looked = 0;
+    let mut prepared: Option<Result<Prepared, String>> = None;
+    for written in &missing {
+        let decoded = percent_decode_str(written).decode_utf8_lossy();
+        let link = decoded.as_ref();
+        let Some(name) = link.rsplit(['/', '\\']).next().filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        // At the link's own path from where the document was.
+        let at_old_place = old_folders
+            .iter()
+            .filter_map(|old| link_target(old, link))
+            .find(|candidate| candidate.is_file());
+        let source = match at_old_place {
+            Some(source) => source,
+            None if found.stopped => continue,
+            None => {
+                let (named, stopped) = files_named(&roots, name, &mut looked);
+                found.stopped |= stopped;
+                let Some(first) = named.first() else {
+                    continue;
+                };
+                // More than one, and not the same picture: no telling which.
+                if named.iter().any(|other| !same_bytes(first, other)) {
+                    continue;
+                }
+                first.clone()
+            }
+        };
+        let Ok(real_source) = std::fs::canonicalize(&source) else {
+            continue;
+        };
+        found.found += 1;
+        // In the project already: linked where it is.
+        if real_source.starts_with(&real_project) {
+            if let Some(to) = relative_link(&real_own, &real_source)
+                && to != link
+            {
+                found.relinked.push(Relinked {
+                    from: written.clone(),
+                    to,
+                });
+            }
+            continue;
+        }
+        let place = if stays_inside(link) {
+            inside_target(own, &real_own, link)
+        } else {
+            match prepared.get_or_insert_with(|| prepare(document, folder, project, too_broad)) {
+                Ok(place) => Ok((place.real.clone(), place.link.clone())),
+                Err(sentence) => Err(sentence.clone()),
+            }
+        };
+        let (target, prefix) = match place {
+            Ok(place) => place,
+            Err(sentence) => {
+                found.refused.push(sentence);
+                continue;
+            }
+        };
+        match copy_image(&target, &source, max) {
+            Ok(made) => {
+                found.copied += 1;
+                let new_link = link_path(&prefix, &made);
+                if new_link != link.replace('\\', "/") {
+                    found.relinked.push(Relinked {
+                        from: written.clone(),
+                        to: new_link,
+                    });
+                }
+            }
+            Err(sentence) => found.refused.push(sentence),
+        }
+    }
+    if let Some(Ok(place)) = &prepared
+        && found.copied == 0
+    {
+        finish(place, &AddedImages::default());
+    }
+    found
+}
+
+/// The folders the window's document at `document` was in before, as the app remembers the
+/// documents the windows held: those of a document of the same name elsewhere, newest first.
+fn old_folders(remembered: &[String], document: &Path) -> Vec<PathBuf> {
+    let name = document.file_name();
+    let own = document.parent();
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for path in remembered.iter().map(Path::new) {
+        let folder = path.parent().map(Path::to_path_buf);
+        if path.file_name() == name
+            && path.parent() != own
+            && let Some(folder) = folder
+            && !folders.contains(&folder)
+        {
+            folders.push(folder);
+        }
+    }
+    folders
+}
+
+/// How many of the pictures the window's document links (`links`, as it writes them) aren't where
+/// their links lead: a moved document's, whose pictures stayed behind (#1350).
+#[tauri::command(async)]
+pub fn missing_pictures(
+    app: AppHandle,
+    window: WebviewWindow,
+    document: String,
+    links: Vec<String>,
+) -> Result<usize, String> {
+    let (document, _, _) = own_document(&app, &window, &document)?;
+    Ok(missing_links(&document, &links).len())
+}
+
+/// Find Pictures… (#1350): looks for the pictures the window's document links that aren't where
+/// their links lead (`find`), in the folders the document was in before and in its project, and
+/// copies them beside it or links them where they are, into `folder` (the settings' folder for
+/// images, `images` for '').
+#[tauri::command(async)]
+pub fn find_pictures(
+    app: AppHandle,
+    window: WebviewWindow,
+    document: String,
+    links: Vec<String>,
+    folder: String,
+) -> Result<Found, String> {
+    let (document, project, too_broad) = own_document(&app, &window, &document)?;
+    let remembered = app.state::<file_scope::Remembered>().lock().clone();
+    let old = old_folders(&remembered, &document);
+    Ok(find(
+        &document,
+        &links,
+        &old,
+        &folder,
+        &project,
+        too_broad,
+        MAX_IMAGE_BYTES,
+    ))
+}
+
 /// A window has closed: what it was given and hasn't taken goes.
 pub fn window_closed(app: &AppHandle, label: &str) {
     app.state::<ImageSources>().forget_window(label);
@@ -1874,5 +2144,148 @@ mod tests {
         assert_eq!(link_target(base, "../../../a.png"), None);
         assert!(stays_inside("images/a.png") && stays_inside("./a.png"));
         assert!(!stays_inside("../a.png") && !stays_inside("/a.png") && !stays_inside("a/../../b"));
+    }
+
+    /// A document moved in Finder from `old` to `new`, its pictures left behind in `old`.
+    fn moved(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let old = folder(&format!("{name}-old"));
+        let new = folder(&format!("{name}-new"));
+        let document = new.join("plan.md");
+        std::fs::write(&document, "# Plan\n").unwrap();
+        (old, new, document)
+    }
+
+    fn links(of: &[&str]) -> Vec<String> {
+        of.iter().map(|link| (*link).to_owned()).collect()
+    }
+
+    #[test]
+    fn says_which_pictures_are_missing() {
+        let (_, new, document) = moved("find-missing");
+        std::fs::write(new.join("here.png"), PNG).unwrap();
+        let missing = missing_links(&document, &links(&["here.png", "gone.png", "gone.png"]));
+        assert_eq!(missing, ["gone.png"]);
+    }
+
+    #[test]
+    fn finds_a_picture_at_its_link_from_the_old_folder_and_copies_it_back() {
+        let (old, new, document) = moved("find-old-path");
+        std::fs::create_dir_all(old.join("images")).unwrap();
+        std::fs::write(old.join("images/a.png"), PNG).unwrap();
+        let found = find(
+            &document,
+            &links(&["images/a.png"]),
+            std::slice::from_ref(&old),
+            "images",
+            &new,
+            false,
+            1000,
+        );
+        assert_eq!((found.missing, found.found, found.copied), (1, 1, 1));
+        // Beside the document, at the link's own path: the link stays.
+        assert_eq!(found.relinked, []);
+        assert!(new.join("images/a.png").is_file());
+        assert!(old.join("images/a.png").is_file());
+        assert!(!found.stopped);
+    }
+
+    #[test]
+    fn finds_a_picture_by_name_in_the_project_and_links_it_where_it_is() {
+        let (_, new, document) = moved("find-by-name");
+        std::fs::create_dir_all(new.join("assets/shots")).unwrap();
+        std::fs::write(new.join("assets/shots/a.png"), PNG).unwrap();
+        let found = find(
+            &document,
+            &links(&["images/a.png"]),
+            &[],
+            "images",
+            &new,
+            false,
+            1000,
+        );
+        assert_eq!((found.found, found.copied), (1, 0));
+        assert_eq!(
+            found.relinked,
+            [Relinked {
+                from: "images/a.png".to_owned(),
+                to: "assets/shots/a.png".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn takes_a_name_found_twice_only_when_the_pictures_are_the_same() {
+        let (old, new, document) = moved("find-twice");
+        for dir in ["x", "y"] {
+            std::fs::create_dir_all(old.join(dir)).unwrap();
+        }
+        // The same picture twice, by content: found.
+        std::fs::write(old.join("x/a.png"), PNG).unwrap();
+        std::fs::write(old.join("y/a.png"), PNG).unwrap();
+        // Two different pictures of one name: no telling which, so it stays missing.
+        std::fs::write(old.join("x/b.png"), PNG).unwrap();
+        std::fs::write(old.join("y/b.png"), b"\x89PNG\r\n\x1a\nOTHER").unwrap();
+        let found = find(
+            &document,
+            &links(&["a.png", "b.png", "nowhere.png"]),
+            std::slice::from_ref(&old),
+            "images",
+            &new,
+            false,
+            1000,
+        );
+        assert_eq!((found.missing, found.found, found.copied), (3, 1, 1));
+        assert!(new.join("a.png").is_file());
+        assert!(!new.join("b.png").exists());
+    }
+
+    #[test]
+    fn a_link_out_of_the_folder_is_copied_into_the_folder_for_images() {
+        let (old, new, document) = moved("find-out");
+        std::fs::write(old.join("a.png"), PNG).unwrap();
+        let found = find(
+            &document,
+            &links(&["../pictures/a.png"]),
+            std::slice::from_ref(&old),
+            "images",
+            &new,
+            false,
+            1000,
+        );
+        assert_eq!(found.copied, 1);
+        assert_eq!(
+            found.relinked,
+            [Relinked {
+                from: "../pictures/a.png".to_owned(),
+                to: "images/a.png".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn remembers_the_folders_a_document_of_the_same_name_was_in() {
+        let remembered = links(&[
+            "/now/plan.md",
+            "/before/plan.md",
+            "/before/other.md",
+            "/earlier/plan.md",
+            "/before/plan.md",
+        ]);
+        assert_eq!(
+            old_folders(&remembered, Path::new("/now/plan.md")),
+            [PathBuf::from("/before"), PathBuf::from("/earlier")]
+        );
+    }
+
+    #[test]
+    fn writes_a_path_from_one_folder_to_a_file() {
+        assert_eq!(
+            relative_link(Path::new("/p/docs"), Path::new("/p/images/a.png")).as_deref(),
+            Some("../images/a.png")
+        );
+        assert_eq!(
+            relative_link(Path::new("/p"), Path::new("/p/a.png")).as_deref(),
+            Some("a.png")
+        );
     }
 }

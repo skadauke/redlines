@@ -54,3 +54,43 @@ export function carriedText(carried: Carried, changed: number): string | null {
   parts.push(...carried.refused);
   return parts.length === 0 ? null : parts.join(' ');
 }
+
+/** What Find Pictures… did (`Found` in image_files.rs). */
+export interface Found extends Carried {
+  /** How many of the missing pictures it found. */
+  found: number;
+  /** How many pictures were missing. */
+  missing: number;
+  /** It stopped looking before it had looked everywhere. */
+  stopped: boolean;
+}
+
+/** What the notification says of a document opened with `missing` pictures not where they were. */
+export function missingText(missing: number): string {
+  return missing === 1
+    ? '1 picture in this document isn’t where its link says.'
+    : `${missing} pictures in this document aren’t where their links say.`;
+}
+
+/** What the notification says of what Find Pictures… found, with `changed` links written anew. */
+export function foundText(found: Found, changed: number): string {
+  const parts: string[] = [];
+  if (found.found === 0) {
+    parts.push('Couldn’t find them in the folders this document was in, or in its project.');
+  } else {
+    parts.push(
+      found.found === found.missing
+        ? `Found ${count(found.found, 'picture', 'pictures')}.`
+        : `Found ${found.found} of ${count(found.missing, 'picture', 'pictures')}.`,
+    );
+    if (found.copied > 0) parts.push(`Copied ${found.copied} beside the document.`);
+    if (changed > 0) {
+      parts.push(
+        changed === 1 ? 'One link now points to it.' : `${changed} links now point to them.`,
+      );
+    }
+  }
+  if (found.stopped) parts.push('It stopped looking after 20,000 files.');
+  parts.push(...found.refused);
+  return parts.join(' ');
+}

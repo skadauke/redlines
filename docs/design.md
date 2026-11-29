@@ -1495,7 +1495,18 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   alone. A notification says how many pictures were copied and how many links changed. When the
   pictures can't be copied at all, a notification that stays says the new file's pictures will
   show as missing; when the links pointed at the copies can't be written, the document's notice
-  says so, and Save writes them. Move To… and mending a move made in Finder are to come (#1350).
+  says so, and Save writes them. Move To… is to come (#1350).
+- **Find Pictures… mends a move made elsewhere** (#1350). When a document opens with local
+  pictures that aren't where its links say, as after a move in Finder, a notification says how
+  many and offers Find Pictures…. It looks first at each link's own path from the folders the
+  document was in before (the app remembers the documents its windows held: one of the same name
+  elsewhere), then for each picture's name in those folders and in the document's project, at
+  most 20,000 files and folders in all, and says when it stopped. A name found more than once is
+  taken only when the files are the same, byte for byte; otherwise the picture stays missing. A
+  picture found inside the project is linked where it is; one found outside it is copied beside
+  the document, at the link's own path when the link stays inside the document's folder, or else
+  into the project's folder for images. The links that changed are pointed at the pictures as one
+  edit and one Undo, tracked as any edit is, and a notification says what was found.
 - **Where images go** (#523) is one folder for the project, Preferences › Editor › Images: `images`
   (the name can be changed) in the project folder the sidebar shows, which is the repository's root,
   or the document's own folder where it is in no repository. Every document of the project saves
