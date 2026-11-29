@@ -377,7 +377,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     const names = [...dropped].map((name) => `<${name}>`).join(', ');
     report.push({
       kind: 'html',
-      message: `HTML tags that GitHub and Redlines leave out (${names}) are not in the Word file; the text inside them is.`,
+      message: `The Word file doesn't keep these HTML tags (${names}); the text inside them is in it.`,
     });
   }
 

@@ -41,8 +41,22 @@ describe('an inline tag the format doesn’t draw', () => {
     expect(report.filter((entry) => entry.kind === 'html')).toEqual([]);
   });
 
-  it('reports nothing for the tags it draws', async () => {
-    const { report } = await exported('H<sub>2</sub>O and <br> a line.\n');
+  it('reports nothing for the tags it draws, or whose loss is plain in Word', async () => {
+    const { report } = await exported(
+      'H<sub>2</sub>O, x<sup>2</sup>, <b>bold</b>, <i>it</i>, <a href="x">a</a> and <br> a line.\n',
+    );
     expect(report.filter((entry) => entry.kind === 'html')).toEqual([]);
+  });
+
+  it('reports the elements the editor draws and the export doesn’t, keeping their text', async () => {
+    const { text, report } = await exported(
+      'Press <kbd>Esc</kbd>, a <mark>mark</mark>, <span>span</span>, <small>s</small>, <abbr>A</abbr>.\n',
+    );
+    expect(text).toBe('Press Esc, a mark, span, s, A.');
+    const html = report.filter((entry) => entry.kind === 'html');
+    expect(html).toHaveLength(1);
+    for (const name of ['<kbd>', '<mark>', '<span>', '<small>', '<abbr>']) {
+      expect(html[0]?.message).toContain(name);
+    }
   });
 });
