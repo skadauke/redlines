@@ -27,6 +27,10 @@ type ThemeSpec = Parameters<typeof EditorView.baseTheme>[0];
 /** The clip that keeps a quote's bar out of the space around the quote, and leaves its sides. */
 const QUOTE_CLIP = 'inset(var(--rl-clip-top, 0px) -100vw var(--rl-clip-bottom, 0px) -100vw)';
 
+/** The tint of a selection in an editor that has lost the focus: the ink, faint on the page, as
+ * near the system's inactive text selection (a light gray, a dark one in dark themes) as tokens go. */
+const INACTIVE_SELECTION = 'color-mix(in srgb, var(--rl-ink, #1d1d1f) 15%, var(--rl-page, #fff))';
+
 /**
  * A rule for each kind of space: above a block's first line, below the text of the line above
  * code, front matter or a table, whose first line is tinted or not drawn, and outside an alert's
@@ -821,6 +825,21 @@ export const baseThemeSpec: ThemeSpec = {
   },
   // A selected header cell reads as the others do: the quieter gray on the selection's blue was 3.4:1.
   '.rl-th .rl-tc:has(.rl-sel)': { color: 'HighlightText' },
+  // In an editor that has lost the focus (another field, another window, the window inactive), the
+  // cells keep their selection in a quiet gray, as the system draws an inactive text selection, and
+  // their text its own ink (#734). A menu of the editor's own (a grip's) keeps the blue, as a context
+  // menu does.
+  '&:not(.cm-focused):not(:focus-within) .rl-tc:has(.rl-sel)': {
+    backgroundImage: `linear-gradient(${INACTIVE_SELECTION}, ${INACTIVE_SELECTION})`,
+    color: 'inherit',
+  },
+  '&:not(.cm-focused):not(:focus-within) .rl-tc:not(:first-child):has(.rl-sel)::before': {
+    backgroundColor: INACTIVE_SELECTION,
+  },
+  '&:not(.cm-focused):not(:focus-within).rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel)': {
+    color: 'inherit',
+  },
+  '&:not(.cm-focused):not(:focus-within) .rl-th .rl-tc:has(.rl-sel)': { color: 'var(--rl-ink-2)' },
 };
 
 export const baseTheme = EditorView.baseTheme(baseThemeSpec);

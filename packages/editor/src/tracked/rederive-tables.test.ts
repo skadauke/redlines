@@ -3,7 +3,7 @@
 // by its header's words, wherever another person's edit moved it, and a table that is gone is said.
 import { forceParsing } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
-import type { EditorState } from '@codemirror/state';
+import { EditorState } from '@codemirror/state';
 import { applyChanges, newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -16,6 +16,8 @@ import {
 } from '../index.ts';
 import type { Editor, Intent } from '../index.ts';
 import { plainPastes } from './clipboard.ts';
+import { anchorReview, rederiveReview } from './rederive-tables.ts';
+import type { ReviewIntent } from './review-intent.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -138,5 +140,35 @@ describe('a widened paste, on newer text', () => {
     if (!done.ok) return;
     expect(done.changes.empty).toBe(true);
     expect(done.notices.join(' ')).toMatch(/was not made/);
+  });
+});
+
+describe('an attach that another window’s edit overtook (#1376)', () => {
+  const ledger = (comments: string) =>
+    `\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\n${comments}-->\n`;
+  const thread =
+    'comments:\n  c2dk:\n    by: bo\n    at: 2026-11-17T10:00Z\n    text: |-\n      Why?\n';
+  const made = `One two three.${ledger(thread)}`;
+  const intent: ReviewIntent = {
+    kind: 'review',
+    id: 'x',
+    op: { op: 'attach', thread: 'c2dk', range: { from: 4, to: 7 } },
+    author: { handle: 'ada', name: 'Ada Lovelace' },
+    time: '2026-11-17T10:05Z',
+    drawn: [],
+  };
+  const anchored = anchorReview(made, intent);
+  const on = (text: string) => rederiveReview(EditorState.create({ doc: text }), anchored);
+
+  it('says so in plain words when its words are gone, or its thread', () => {
+    const wordsGone = on(`One three.${ledger(thread)}`);
+    expect(wordsGone.ok && wordsGone.notices).toEqual([
+      'The text you attached a comment to was changed by someone else, so the comment is still detached.',
+    ]);
+    const threadGone = on('One two three.\n');
+    expect(threadGone.ok && threadGone.notices).toEqual(['The comment you attached was deleted.']);
+    const placed = on(`Zero. One two three.${ledger(thread)}`);
+    expect(placed.ok && placed.notices).toEqual([]);
+    expect(placed.ok && placed.changes.empty).toBe(false);
   });
 });
