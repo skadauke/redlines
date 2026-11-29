@@ -52,6 +52,56 @@ export const imageSizer = Facet.define<ImageSizer, ImageSizer | null>({
   combine: (values) => values[0] ?? null,
 });
 
+/** Find Pictures… for a missing picture's box (`EditorOptions.findPictures`, #1350). */
+export const pictureFinder = Facet.define<() => void, (() => void) | null>({
+  combine: (values) => values[0] ?? null,
+});
+
+/**
+ * A local picture that isn't where its link says, as after a move made elsewhere, is a box with
+ * its file's name, in the grays of an include's block, and Find… when the host can look (#1350).
+ */
+const missingTheme = EditorView.baseTheme({
+  '.rl-image-box': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '8px',
+    maxWidth: '100%',
+    boxSizing: 'border-box',
+    padding: '4px 6px 4px 10px',
+    borderRadius: '8px',
+    border: '1px dashed var(--rl-rule)',
+    backgroundColor: 'var(--rl-tint)',
+    color: 'var(--rl-ink-2)',
+    fontSize: 'var(--rl-size-ui-scaled)',
+    lineHeight: '1.4',
+    verticalAlign: 'middle',
+  },
+  '.rl-image-own.rl-image-box': { display: 'flex', width: 'fit-content', margin: '0 auto' },
+  '.rl-image-box-name': {
+    fontFamily: 'var(--rl-font-mono)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  '.rl-image-find': {
+    border: 'none',
+    background: 'transparent',
+    color: 'var(--rl-ink)',
+    font: 'inherit',
+    cursor: 'pointer',
+    borderRadius: '4px',
+    padding: '0 6px',
+  },
+  '.rl-image-find:hover': { backgroundColor: 'var(--rl-rule)' },
+  '.rl-image-find:focus-visible': { outline: '2px solid var(--rl-ink-3)', outlineOffset: '1px' },
+});
+
+/** The missing picture's box, and Find… in it when the host gives `find`. */
+export function pictureFinding(find: (() => void) | undefined): Extension {
+  return [missingTheme, find ? pictureFinder.of(find) : []];
+}
+
 /** The host's resolver would answer differently now: images are drawn again. */
 export const refreshImagesEffect = StateEffect.define<null>();
 
@@ -216,6 +266,37 @@ class ImageWidget extends WidgetType {
       wrap.replaceChildren(this.alt || 'image');
       view.requestMeasure();
     };
+    // A local picture whose file isn't there: a box with its name, and Find… (#1350).
+    const showMissing = () => {
+      if (this.path === null) return showAlt();
+      wrap.classList.remove('rl-image-selected');
+      wrap.classList.add('rl-image-missing', 'rl-image-box');
+      const name = document.createElement('span');
+      name.className = 'rl-image-box-name';
+      name.textContent = this.path.split('/').pop() || this.path;
+      wrap.title = `${this.path} isn’t there`;
+      wrap.replaceChildren(name);
+      const find = view.state.facet(pictureFinder);
+      if (find) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'rl-image-find';
+        button.textContent = 'Find…';
+        button.setAttribute('aria-label', `Find ${name.textContent}`);
+        // The press is the button's: the caret stays where it is, and the source stays hidden.
+        button.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        });
+        button.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          find();
+        });
+        wrap.append(button);
+      }
+      view.requestMeasure();
+    };
     if (this.url === null) {
       showAlt();
       return wrap;
@@ -239,7 +320,7 @@ class ImageWidget extends WidgetType {
       }
       view.requestMeasure();
     });
-    img.addEventListener('error', showAlt);
+    img.addEventListener('error', showMissing);
     img.src = this.url;
     // The image sits in a frame as big as it is, so that its handles are at its edges and as tall as
     // it: an image on a line of its own would else have them at the text column's, and one in a line of

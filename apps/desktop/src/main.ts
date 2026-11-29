@@ -653,6 +653,14 @@ const editor = createEditor(element('#editor'), {
   // A double-click on a local image opens its file in Preview, which the app does, and a browser
   // tab has no such app (the development page has a stand-in, for the journeys).
   openImage: isTauri || import.meta.env.DEV ? (src) => openImageInPreview(src) : undefined,
+  // A missing picture's box offers Find… (#1350), which looks in the app; a dev page says so.
+  findPictures: isTauri
+    ? () => {
+        if (doc?.path) void findPictures(doc.path);
+      }
+    : import.meta.env.DEV
+      ? () => notice.flash('Find Pictures… looks in the app.')
+      : undefined,
   // Crop… (#624): a cropped copy of the picture goes in the project's folder for images.
   cropImage: isTauri || import.meta.env.DEV ? (src, crop) => cropLocalImage(src, crop) : undefined,
   typing: typingOf(settings),

@@ -355,6 +355,11 @@ export interface EditorOptions {
    */
   openImage?: (src: string) => void;
   /**
+   * Find Pictures… (#1350): a local picture whose file isn't where its link says is drawn as a box
+   * with its file's name and Find…, which calls this. Default: none, and the box has no Find….
+   */
+  findPictures?: () => void;
+  /**
    * How the editor reads and opens the files that a Quarto document includes (`{{< include
    * _part.qmd >}}`, drawn as a block in a `.qmd`, decision 4 of docs/research/quarto.md): given the
    * path as the document writes it. The host knows where the document is and which files may be
