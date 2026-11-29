@@ -111,6 +111,8 @@ import {
   type Settings,
 } from './settings.ts';
 import { followScrollbar } from './scrollbar.ts';
+import { bubbleSizeIn, chatHint, SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
+import { showChatTip } from './ui/chat-tip.ts';
 import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
@@ -1392,6 +1394,33 @@ const ask = createAsk(editor, {
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
   openInChat: () => openChat(),
+  // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
+  keepInChat: (text) => {
+    chat.keepDraft(text);
+    notice.flash('The text you asked about is gone. Your question is in Chat.');
+  },
+  // The bubble's size, and the hint, once, that every ask is kept in Chat (#1378).
+  bubbleSize: bubbleSizeIn(localStorage),
+  closed: chatHint({
+    store: localStorage,
+    // A tip on the sidebar's Chat tab, in the tour's look; a closed sidebar opens first, and the
+    // tip comes once it has slid in.
+    show: (text) => {
+      const wasOpen = settings.sidebarOpen;
+      if (!wasOpen) {
+        changeSettings({ sidebarOpen: true });
+        render();
+      }
+      const put = () =>
+        showChatTip({
+          anchor: () => document.getElementById('rl-sidebar-tab-chat'),
+          container: app,
+          text,
+        });
+      if (wasOpen) put();
+      else setTimeout(put, SIDEBAR_SLIDE_MS);
+    },
+  }),
   notice: (message) => notice.flash(message),
   // Only agents: an @ of a person means nothing in a question to an agent.
   attachToField: (field) => attachAgentPicker(field, true),
