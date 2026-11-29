@@ -130,6 +130,23 @@ describe('Redlines', () => {
     expect(marksAt(editor, from)).toEqual(['rl-cmt', 'rl-author-3']);
   });
 
+  it('tints deleted text in a comment’s range while the deletion is pending (#1376)', () => {
+    const doc = withLedger(
+      'Keep <!--cmt c3c3--><!--del b2b2 these old words--><!--/c3c3--> here, <!--del d4d4 not this-->.',
+      { b2b2: 'ada', d4d4: 'ada' },
+      'comments:\n  c3c3:\n    by: bo\n    at: 2026-10-31T09:40Z\n    quote: |-\n      these old words\n    text: |-\n      Why?\n',
+    );
+    const editor = load(doc);
+    const tinted = [...editor.view.contentDOM.querySelectorAll('.rl-cmt > .rl-del')];
+    expect(tinted.map((el) => el.textContent)).toEqual(['these old words']);
+    // In Bo's tint, around Ada's struck text; the deletion outside the comment has none.
+    expect(tinted[0]?.parentElement?.className).toBe('rl-cmt rl-author-3');
+    const plain = [...editor.view.contentDOM.querySelectorAll('.rl-del')].find(
+      (el) => el.textContent === 'not this',
+    );
+    expect(plain?.parentElement?.classList.contains('rl-cmt')).toBe(false);
+  });
+
   it('draws a change bar in the author color, or gray where several people changed a line', () => {
     // Ada inserted, Claude for Ada substituted and Bo deleted on the same line.
     const editor = load(fixture);

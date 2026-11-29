@@ -1062,6 +1062,16 @@ mode has no counterpart in the desktop app.
     shown until that text is posted or cleared.
   - Filters: open, resolved, for you, assigned to me, people and agents, and search. Unread threads
     get a dot.
+- **A comment whose text is gone stays, and says so** (#1376, format §4). While a deletion of its
+  words is pending, the note is as it was, and the comment's tint covers the struck words. Once the
+  deletion is accepted (or the insertion it was on rejected), the comment is a point, a small dot
+  where the words were, and its note begins with a line in grays: "On deleted text" and the old
+  words struck through, from `quote`, cut after two lines, with all of it as the hint. Undone, or
+  with the deletion rejected, the note is as it was. A thread with no anchor at all, as a hand
+  edit leaves it, sits at the end of the document, and its line says "Detached", its quote, and
+  offers Attach to Selection, grayed while nothing is selected, which anchors the thread on the
+  selection as one step to undo. One anchored in a pending replacement's old text is not
+  detached: its note sits at the replacement, as it was.
 - **A new comment's box can open with text in it** (`startComment(initialText)` on the review
   plugin; the website's scripted agent uses it to open the box with a question). The text goes only
   into an empty box: a draft that Escape set aside on that anchor comes back as it does today, and a
@@ -1202,9 +1212,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   (#1364): it moves the page's own scroller on every frame while the pointer is near or past the
   edge of what can be seen, faster the deeper past it. The cells are drawn in
   the system's selection color with the text highlight hidden; both looks of Redlines draw them the
-  same. Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
-  nothing. ⌘A is the cell's text, then the whole table,
-  then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
+  same. When the editor loses the focus (another field, another window, the window inactive) they
+  turn a quiet gray, as an inactive text selection does, and a grip's menu keeps them blue.
+  Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
+  nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
   rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ clear every selected
   cell as one change (tracked, a deletion in each, in one group and one step to undo, the cells
   staying selected). Pressed again, with whole rows, whole columns or the whole table selected and
@@ -1522,6 +1533,21 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   all of it is still there; what was typed in it stays, and the links go after it. A document that
   was replaced meanwhile gets none of the links, and the person is told, the files being where they
   were saved.
+- **Save As takes the pictures along** (#1350). When Save As puts a document in another folder,
+  the app copies its local pictures, never moves them, since another document may show them.
+  A picture whose link stays inside the document's folder (`images/a.png`) is copied to the same
+  path beside the new document, so its link doesn't change. One whose link leads out of the folder
+  (`../images/a.png`, or a path from the root) is copied into the new place's folder for images,
+  and its link is pointed at the copy, which the Save As writes too. A reference-style picture
+  (`![a][r]`) goes along by its link definition (`[r]: ../images/a.png`), which is pointed at the
+  copy the same way. The new link is an edit of the address alone, as any edit is: tracked when
+  Track Changes is on, nested in another person's pending change when it is inside one, and with
+  Track Changes off, asked about before it is written in their change, which is never dropped
+  unasked. A picture the new place reaches already, or that isn't in the old project, is left
+  alone. A notification says how many pictures were copied and how many links changed. When the
+  pictures can't be copied at all, a notification that stays says the new file's pictures will
+  show as missing; when the links pointed at the copies can't be written, the document's notice
+  says so, and Save writes them. Move To… and mending a move made in Finder are to come (#1350).
 - **Where images go** (#523) is one folder for the project, Preferences › Editor › Images: `images`
   (the name can be changed) in the project folder the sidebar shows, which is the repository's root,
   or the document's own folder where it is in no repository. Every document of the project saves
@@ -1651,7 +1677,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", and its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Printing and Export to Word don't hold it yet (the Word export's list is #1363), #1354);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", and its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Printing and Export to Word don't hold it yet (the Word export's list is #1363), #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption, an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;

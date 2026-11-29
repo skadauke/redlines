@@ -15,6 +15,46 @@ const tables = (xml: string) => [...xml.matchAll(/<w:tbl>.*?<\/w:tbl>/gs)].map((
 const texts = (xml: string) =>
   [...xml.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('');
 
+describe('a callout where its fence is not alone on its line (#1458)', () => {
+  const box = (xml: string) => tables(xml)[0] ?? '';
+
+  it('is a box in a list item', async () => {
+    const xml = await documentOf(
+      '- An item\n\n  ::: {.callout-note}\n  ## Inside\n\n  In an item.\n  :::\n\n- Next item\n',
+    );
+    expect(tables(xml)).toHaveLength(1);
+    expect(texts(box(xml))).toBe('InsideIn an item.');
+    expect(texts(xml)).not.toContain(':::');
+    expect(texts(xml)).toContain('Next item');
+  });
+
+  it('is a box in a list item of a file with CRLF line ends', async () => {
+    const xml = await documentOf(
+      '- An item\r\n\r\n  ::: {.callout-note}\r\n  In an item.\r\n  :::\r\n\r\n- Next item\r\n',
+    );
+    expect(tables(xml)).toHaveLength(1);
+    expect(texts(xml)).not.toContain(':::');
+  });
+
+  it('is a box in a quote, its text still the quote’s', async () => {
+    const xml = await documentOf('> ::: {.callout-tip}\n> In a quote.\n> :::\n\nAfter.\n');
+    expect(tables(xml)).toHaveLength(1);
+    expect(texts(box(xml))).toBe('TipIn a quote.');
+    expect(box(xml)).toContain('w:val="Quote"');
+    expect(texts(xml)).not.toContain(':::');
+  });
+
+  it('is a box inside a tracked change, its text tracked', async () => {
+    const xml = await documentOf(
+      `Before.\n\n<!--ins t7mn-->::: {.callout-warning}\nInserted.\n:::<!--/t7mn-->\n\nAfter.\n\n${LEDGER}`,
+    );
+    expect(tables(xml)).toHaveLength(1);
+    expect(texts(xml)).not.toContain(':::');
+    expect(box(xml)).toMatch(/<w:ins [^>]*w:author="Bo"[^>]*>(?:(?!<\/w:ins>).)*Inserted\./s);
+    expect(() => parseXml(xml)).not.toThrow();
+  });
+});
+
 const LEDGER = `<!-- redlines
 version: 1
 people:
