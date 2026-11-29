@@ -126,12 +126,17 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       const heading = el('div', 'rl-sheet-title rl-onb-title', title);
       heading.id = 'rl-onb-title';
       const sub = el('div', 'rl-sheet-detail', detail);
-      const row = el('div', 'rl-sheet-buttons');
-      row.append(...buttons);
+      // The screen's words scroll in a window too short for them, and the buttons stay in view
+      // under them (#1323).
+      const content = el('div', 'rl-onb-content');
+      content.append(place, heading, sub, ...body);
+      // An ordinary button like the two beside it, at the left, apart from them.
       const skipAll = button('Skip Setup');
       skipAll.classList.add('rl-onb-skip-all');
       skipAll.addEventListener('click', () => end('skipped'));
-      sheet.replaceChildren(place, heading, sub, ...body, row, skipAll);
+      const row = el('div', 'rl-sheet-buttons');
+      row.append(skipAll, ...buttons);
+      sheet.replaceChildren(content, row);
       sheet.dataset['step'] = String(step);
       const field = sheet.querySelector<HTMLElement>('input, select');
       if (field) field.focus();
@@ -261,7 +266,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         {
           key: 'skills',
           title: 'The Redlines skill',
-          text: 'Teaches the agents on this Mac to read and write Redlines files. Preferences › Agents has it afterwards.',
+          text: 'Teaches the agents on this Mac to read and write Redlines files.',
         },
         ...(deps.quickLook
           ? [
@@ -275,7 +280,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         {
           key: 'commandLine',
           title: 'The redlines command',
-          text: 'Lets a program or an agent in Terminal work on Redlines files. Preferences › General has it afterwards.',
+          text: 'Lets a program or an agent in Terminal work on Redlines files.',
         },
       ];
       const checks = new Map<string, HTMLInputElement>();
@@ -334,7 +339,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       frame(
         3,
         'Set up this Mac',
-        'Each is optional, and nothing is installed until you choose Install and Continue.',
+        'Each is optional, and Preferences has each of them later. Nothing is installed until you choose Install and Continue.',
         [list],
         [skip, install],
         () => !busy && end('finished'),
