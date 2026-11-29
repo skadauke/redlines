@@ -57,6 +57,8 @@ export interface Reply {
   id: string;
   by: Handle;
   at: Time;
+  /** When the reply's text was last edited, by its author. Edits themselves are not tracked. */
+  edited?: Time;
   /** Markdown. */
   text: string;
   /** Fields this version doesn't use. */

@@ -33,7 +33,9 @@ import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import {
   type DeletedBlockKind,
   closerRange,
+  continuationPrefix,
   deletedBlocks,
+  holdsPrefix,
   isAlignMark,
   type MarkRange,
   type Parsed,
@@ -941,10 +943,22 @@ function hideMarkerLines(
     } else if (opener && CONTAINER_PREFIX.test(before) && /^[ \t]*$/.test(between + after)) {
       const all = [...markers];
       const carried = [...parts];
+      const absorbing: number[] = [];
+      // Past a blank line, only a line with the container's whole prefix is in it (no lazy line
+      // goes on a paragraph there): a block outside it, such as a heading after a list whose last
+      // item's text is all deleted, is no text of the item, and stays a block of its own, as the
+      // format reads it (no carrier, #1445).
+      const prefix = continuationPrefix(before);
+      let outside = false;
       let next = n + 1;
       for (;;) {
+        const from = next;
         while (next <= doc.lines && BLANK.test(doc.line(next).text)) next++;
         if (next > doc.lines) break;
+        if (next > from && !holdsPrefix(doc.line(next).text, prefix)) {
+          outside = true;
+          break;
+        }
         // Another marker alone on the next line, as a change typed at the start of the item's text
         // writes it (`- <!--fmt …-->`, `<!--ins …-->`, the text): the item's text comes up past it
         // too, or the line it is on would stand between the bullet and the text.
@@ -954,9 +968,13 @@ function hideMarkerLines(
         if (!BLANK.test(rest)) break;
         all.push(...more);
         carried.push(...more.flatMap((marker) => marker.parts));
-        absorbed.add(next);
-        model.carriedLines.set(doc.line(next).from, line.from);
+        absorbing.push(next);
         next++;
+      }
+      if (outside) continue;
+      for (const taken of absorbing) {
+        absorbed.add(taken);
+        model.carriedLines.set(doc.line(taken).from, line.from);
       }
       if (next > doc.lines) continue;
       const text = doc.line(next);

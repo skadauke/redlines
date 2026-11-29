@@ -795,12 +795,16 @@ describe("a hard break typed next to another person's pending deletion of a bloc
   // Seeds of the walk: Ada's own changes hold the caret, Bo's `b2zz` deletes a block break, and
   // Return follows Ada's backslash. Rejecting the typed break took a list item's indent in one order
   // of decisions and not in another (4706), or read the quote after it otherwise than the view (5456).
+  // Since #1445 a marker alone on its line before a block outside its container has no carrier, and
+  // the fine write of 5456 is judged as it reads: it is the same replacement the widened write makes.
   const cases: {
     seed: number;
     body: string;
     marks: Record<string, string>;
     caret: number;
     key: string;
+    /** The fine write is the replacement, rather than refused. */
+    fineReplaces?: true;
   }[] = [
     {
       seed: 4706,
@@ -815,6 +819,7 @@ describe("a hard break typed next to another person's pending deletion of a bloc
       marks: { f4z2: 'ada', b2zz: 'bo' },
       caret: 5,
       key: '\n',
+      fineReplaces: true,
     },
   ];
 
@@ -830,10 +835,16 @@ describe("a hard break typed next to another person's pending deletion of a bloc
       };
       expect(readsAsNewest(text)).toBe(true);
       const ids = ['m2bd', 'n8fx', 'n4z2', 'p7qd'];
-      expect(() => trackedEdits(text, [edit], context(ada, ids))).toThrow(
-        /every order of decisions reads alike/,
-      );
       const after = applyChanges(text, widenedEdits(text, [edit], context(ada, ids)).changes);
+      if (c.fineReplaces) {
+        expect(applyChanges(text, trackedEdits(text, [edit], context(ada, ids)).changes)).toBe(
+          after,
+        );
+      } else {
+        expect(() => trackedEdits(text, [edit], context(ada, ids))).toThrow(
+          /every order of decisions reads alike/,
+        );
+      }
       expect(readsAsNewest(after)).toBe(true);
       expectSound(`seed ${c.seed}`, after);
     },

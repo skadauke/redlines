@@ -125,6 +125,7 @@ import { noticeFacet } from './image-size.ts';
 import { likelyParsing } from './likely/parse.ts';
 import {
   imageOpening,
+  pictureFinding,
   imageReader,
   imageResolver,
   imageSizer,
@@ -566,6 +567,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.imageData ? imageReader.of(options.imageData) : [],
     options.imageSize ? imageSizer.of(options.imageSize) : [],
     options.openImage ? imageOpening(options.openImage) : [],
+    pictureFinding(options.findPictures),
     options.includes ? includeFacet.of(options.includes) : [],
     options.citations ? citationsFacet.of(options.citations) : [],
     options.onBibliographyUnread ? bibliographyUnreadFacet.of(options.onBibliographyUnread) : [],

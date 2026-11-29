@@ -1567,4 +1567,25 @@ describe('the review card of a place (#1190)', () => {
     key(reject!, 'ArrowDown');
     expect(document.activeElement).toBe(tops()[0]);
   });
+
+  it('lets the card have Escape first: a menu or a question of its own closes, and the toolbar stays', () => {
+    const el = document.createElement('div');
+    el.innerHTML =
+      '<div class="rl-bubble-actions"><button class="rl-bubble-action">More</button></div>';
+    // The card cancels the event while it has a menu open (bubble.ts), once.
+    let open = true;
+    el.addEventListener('rl-bubble-escape', (event) => {
+      if (!open) return;
+      open = false;
+      event.preventDefault();
+    });
+    const { toolbar } = mount('Hello wrold there', { bubbleAt: () => el });
+    toolbar.show();
+    const more = el.querySelector('button')!;
+    key(more, 'Escape');
+    expect(toolbar.isOpen()).toBe(true);
+    // With nothing of its own open, Escape is the toolbar's.
+    key(more, 'Escape');
+    expect(toolbar.isOpen()).toBe(false);
+  });
 });

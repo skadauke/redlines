@@ -377,6 +377,14 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       else stopSearch(true);
       return;
     }
+    // The review card's own menu or question goes first (`rl-bubble-escape`, bubble.ts): it
+    // cancels the event when it had one open, and the toolbar stays.
+    if (bubble && !bubble.dispatchEvent(new Event('rl-bubble-escape', { cancelable: true }))) {
+      event.preventDefault();
+      event.stopPropagation();
+      hideHint();
+      return;
+    }
     // A menu that is open goes first, with the keyboard on its button.
     if (drawn?.escape()) {
       event.preventDefault();

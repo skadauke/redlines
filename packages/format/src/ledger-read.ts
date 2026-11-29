@@ -148,7 +148,7 @@ const THREAD_KEYS = new Set([
   'quote',
   'text',
 ]);
-const REPLY_KEYS = new Set(['id', 'by', 'at', 'text']);
+const REPLY_KEYS = new Set(['id', 'by', 'at', 'edited', 'text']);
 
 type Raw = Record<string, unknown>;
 
@@ -484,6 +484,8 @@ function readThread(
         at: str(item['at']) ?? '',
         text: str(item['text']) ?? '',
       };
+      const replyEdited = str(item['edited']);
+      if (replyEdited !== undefined) reply.edited = replyEdited;
       if (replyExtra) reply.extra = replyExtra;
       thread.replies.push(reply);
     }

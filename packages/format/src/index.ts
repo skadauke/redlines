@@ -3,7 +3,13 @@ export { EditError } from './errors.ts';
 export { dialectOfName } from './dialect.ts';
 export type { MarkdownDialect } from './dialect.ts';
 export type { EditErrorCode } from './errors.ts';
-export { closerRange, frontMatterEnd, openerRange } from './blocks.ts';
+export {
+  closerRange,
+  continuationPrefix,
+  frontMatterEnd,
+  holdsPrefix,
+  openerRange,
+} from './blocks.ts';
 export { deletedBlocks, deletedTable } from './deleted-blocks.ts';
 export type {
   DeletedBlock,
@@ -32,7 +38,16 @@ export {
   warningNotes,
 } from './agent.ts';
 export { agentWorkOf } from './agent-work.ts';
-export { addComment, attachThread, deleteThread, reopen, reply, resolve } from './comments.ts';
+export {
+  addComment,
+  attachThread,
+  deleteReply,
+  deleteThread,
+  editComment,
+  reopen,
+  reply,
+  resolve,
+} from './comments.ts';
 export { addHighlight } from './highlights.ts';
 export {
   accept,
