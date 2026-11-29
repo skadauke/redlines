@@ -127,6 +127,12 @@ interface DocumentOptions {
    * saved document's Save As starts in its own folder, whatever this says.
    */
   newDocumentFolder?: () => string | null;
+  /**
+   * Save As put the document's file `from` at `to`, in another folder: its local pictures go along
+   * (#1350). Resolves to whether their links in the document changed, which Save As then writes
+   * too, so that the new file shows them.
+   */
+  carryPictures?: (from: string, to: string) => Promise<boolean>;
 }
 
 /** What reading the file found: its text, no file, or bytes that aren't UTF-8. */
@@ -158,6 +164,7 @@ export class DocumentController {
   readonly #onLoading: (path: string | null) => void;
   readonly #author: (() => Handle) | null;
   readonly #newDocumentFolder: () => string | null;
+  readonly #carryPictures: ((from: string, to: string) => Promise<boolean>) | null;
   /** Counts the document's changes on disk that became steps, for each its own group. */
   #diskSteps = 0;
   /** Counts the documents this window has held: a new one each time another replaces it. */
@@ -185,6 +192,7 @@ export class DocumentController {
     this.#onLoading = options.onLoading ?? (() => {});
     this.#author = options.author ?? null;
     this.#newDocumentFolder = options.newDocumentFolder ?? (() => null);
+    this.#carryPictures = options.carryPictures ?? null;
   }
 
   /**
@@ -355,11 +363,20 @@ export class DocumentController {
       return false;
     }
     if (path === null) return false;
-    const moved = path !== this.#state.path;
+    const from = this.#state.path;
+    const moved = path !== from;
     // The new name may make it another kind of file: Markdown, or text or code.
     this.#editor.setKind(documentKind(path) ?? 'markdown', markdownDialect(path) ?? 'gfm');
     this.#saved(path, text);
     if (moved) this.#watch(path);
+    // Into another folder: the pictures go along, and links that had to change are written too.
+    if (from !== null && dirname(from) !== dirname(path) && this.#carryPictures) {
+      const relinked = await this.#carryPictures(from, path).catch((error: unknown) => {
+        console.error('Could not take the pictures along', error);
+        return false;
+      });
+      if (relinked && this.#state.path === path) return this.save();
+    }
     return true;
   }
 

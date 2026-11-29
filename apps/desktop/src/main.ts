@@ -25,9 +25,11 @@ import {
   createEditor,
   dropProjectImage,
   editorDocumentHtml,
+  imageSources,
   leaveProjectImage,
   overProjectImage,
   PLAIN_ONLY_TRACKING,
+  setImageSrcs,
   type Author,
   type CropRect,
   type EditorTyping,
@@ -89,6 +91,7 @@ import {
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
 import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
+import { carriedText, localPictureLinks, type Carried } from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage } from './print.ts';
 import { exportToWord } from './word-export.ts';
 import { openWord } from './word-import.ts';
@@ -121,7 +124,7 @@ import sampleDocument from './sample.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
 import { createUntrackedSheet } from './ui/untracked-sheet.ts';
-import { createNotifications } from './ui/notifications.ts';
+import { createNotifications, PASSING_MS } from './ui/notifications.ts';
 import { tooBroadNotice } from './project-notice.ts';
 import { createRecovery, tauriRecoveryLink, type Recovery } from './recovery.ts';
 import { simulateFailure, tauriCrashLink, watchCrashes, type CrashWatch } from './crash.ts';
@@ -931,7 +934,37 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
   author: () => author.handle,
   // Save for a document with no file opens its dialog in the folder Preferences name, if any.
   newDocumentFolder: () => loadSettings().newDocumentFolder,
+  // Save As into another folder takes the pictures along (#1350), in the app, which copies them.
+  ...(isTauri ? { carryPictures } : {}),
 });
+
+/**
+ * Copies the document's local pictures to where the document saved at `to` finds them, and points
+ * the links that had to change at the copies (an edit, tracked as any is). A notification says what
+ * was copied. Resolves to whether a link changed.
+ */
+async function carryPictures(from: string, to: string): Promise<boolean> {
+  const links = localPictureLinks(imageSources(editor.view.state));
+  if (links.length === 0) return false;
+  const carried = await invoke<Carried>('carry_images', {
+    from,
+    to,
+    links,
+    folder: loadSettings().imageFolderName,
+  });
+  const relink = new Map(carried.relinked.map(({ from: was, to: now }) => [was, now]));
+  const changed = relink.size > 0 ? setImageSrcs(editor.view, relink) : 0;
+  const text = carriedText(carried, changed);
+  if (text) {
+    notifications.show({
+      text,
+      key: 'pictures-along',
+      // A picture left behind stays said until it is read.
+      ...(carried.refused.length === 0 ? { timeout: PASSING_MS } : {}),
+    });
+  }
+  return changed > 0;
+}
 
 /** The document the runs were last told of. */
 let shownGeneration = controller.generation;

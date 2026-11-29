@@ -651,3 +651,46 @@ export function setImageSrc(view: EditorView, src: string, at?: number): boolean
   });
   return view.state.doc !== before;
 }
+
+/** Every image of the document, in order, with its address as written (decoded). */
+function imagesOf(state: EditorState): ImageElement[] {
+  const tree = ensureSyntaxTree(state, state.doc.length, 2000) ?? syntaxTree(state);
+  const found: ImageElement[] = [];
+  tree.iterate({
+    enter: (node) => {
+      if (!IMAGE_NODES.has(node.name)) return;
+      const image = imageOfNode(state, node.node);
+      // An image inside one already found (a tag in a block) is the same image.
+      if (image && !found.some((one) => one.from <= image.from && image.to <= one.to)) {
+        found.push(image);
+      }
+    },
+  });
+  return found;
+}
+
+/** The addresses of the document's images, as written, each once (the pictures of a Save As, #1350). */
+export function imageSources(state: EditorState): string[] {
+  return [...new Set(imagesOf(state).map((image) => image.src))];
+}
+
+/**
+ * Points every image whose address is a key of `to` at its value (a path relative to the
+ * document, decoded), as one change and one Undo: with Track Changes on, each is the tracked
+ * substitution of its image, as `setImageSrc` writes it. Says how many images changed.
+ */
+export function setImageSrcs(view: EditorView, to: ReadonlyMap<string, string>): number {
+  const edits: TextEdit[] = [];
+  for (const image of imagesOf(view.state)) {
+    const src = to.get(image.src);
+    const edit = src === undefined ? null : srcEdit(view.state, image, src);
+    if (edit) edits.push(edit);
+  }
+  if (edits.length === 0) return 0;
+  view.dispatch({
+    changes: edits,
+    userEvent: 'input.image.src',
+    annotations: isolateHistory.of('full'),
+  });
+  return edits.length;
+}

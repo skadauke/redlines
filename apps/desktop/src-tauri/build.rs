@@ -38,6 +38,7 @@ const COMMANDS: &[&str] = &[
     "answer_install",
     "app_icon_mark",
     "beep",
+    "carry_images",
     "choose_folder",
     "correct_word",
     "crash_environment",

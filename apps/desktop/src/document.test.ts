@@ -236,6 +236,7 @@ function setup(
     hasDraft?: () => boolean;
     author?: () => string;
     newDocumentFolder?: () => string | null;
+    carryPictures?: (from: string, to: string) => Promise<boolean>;
   } = {},
 ) {
   const host = new FakeHost();
@@ -408,6 +409,36 @@ describe('DocumentController', () => {
     // The folder is for a name alone; a saved document's dialog starts from its full path.
     expect(host.suggested).toEqual(['Untitled.md', '/docs/notes.md']);
     expect(host.startedIn).toEqual(['/Users/ada/Notes', null]);
+  });
+
+  it('takes the pictures along when Save As puts the document in another folder (#1350)', async () => {
+    const carried: [string, string][] = [];
+    let relink = false;
+    const { host, editor, controller, state } = setup(
+      { '/docs/plan.md': 'One ![](../images/a.png)\n' },
+      {
+        carryPictures: (from, to) => {
+          carried.push([from, to]);
+          // What the page does when a link changed: the editor's text points at the copy.
+          if (relink) editor.type('One ![](images/a.png)\n');
+          return Promise.resolve(relink);
+        },
+      },
+    );
+    await controller.open('/docs/plan.md');
+    // Into the same folder: nothing to carry.
+    host.saveAsPath = '/docs/copy.md';
+    expect(await controller.saveAs()).toBe(true);
+    expect(carried).toEqual([]);
+    // Into another: the pictures go along, and the links that changed are written too.
+    relink = true;
+    host.saveAsPath = '/elsewhere/plan.md';
+    expect(await controller.saveAs()).toBe(true);
+    expect(carried).toEqual([['/docs/copy.md', '/elsewhere/plan.md']]);
+    expect(host.files.get('/elsewhere/plan.md')).toBe('One ![](images/a.png)\n');
+    expect(state()?.dirty).toBe(false);
+    // The original keeps its own links.
+    expect(host.files.get('/docs/plan.md')).toBe('One ![](../images/a.png)\n');
   });
 
   it('leaves the save dialog to macOS while no default folder is set', async () => {

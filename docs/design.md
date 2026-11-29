@@ -1476,6 +1476,15 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   all of it is still there; what was typed in it stays, and the links go after it. A document that
   was replaced meanwhile gets none of the links, and the person is told, the files being where they
   were saved.
+- **Save As takes the pictures along** (#1350). When Save As puts a document in another folder,
+  the app copies its local pictures, never moves them, since another document may show them.
+  A picture whose link stays inside the document's folder (`images/a.png`) is copied to the same
+  path beside the new document, so its link doesn't change. One whose link leads out of the folder
+  (`../images/a.png`, or a path from the root) is copied into the new place's folder for images,
+  and its link is pointed at the copy, as an edit, tracked when Track Changes is on, which the
+  Save As writes too. A picture the new place reaches already, or that isn't in the old project,
+  is left alone. A notification says how many pictures were copied and how many links changed.
+  Move To… and mending a move made in Finder are to come (#1350).
 - **Where images go** (#523) is one folder for the project, Preferences › Editor › Images: `images`
   (the name can be changed) in the project folder the sidebar shows, which is the repository's root,
   or the document's own folder where it is in no repository. Every document of the project saves

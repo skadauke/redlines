@@ -654,6 +654,211 @@ pub fn dropped(
     true
 }
 
+/// What carrying a document's pictures to the place it was saved as did (#1350): the links whose
+/// path had to change, how many pictures were copied, and a sentence for each that couldn't be. The
+/// page reads the fields by name.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Carried {
+    relinked: Vec<Relinked>,
+    copied: usize,
+    refused: Vec<String>,
+}
+
+/// A link written anew: the path the document had, and the one it has now.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Relinked {
+    from: String,
+    to: String,
+}
+
+/// `link` written in a document in the folder `base`, as a path, with `.` and `..` folded; None
+/// for a link that leads above the disk's root or is no path.
+fn link_target(base: &Path, link: &str) -> Option<PathBuf> {
+    let written = link.replace('\\', "/");
+    let mut folded: Vec<String> = Vec::new();
+    if !written.starts_with('/') {
+        for part in base.to_string_lossy().split('/') {
+            if !part.is_empty() {
+                folded.push(part.to_owned());
+            }
+        }
+    }
+    for part in written.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                folded.pop()?;
+            }
+            _ => folded.push(part.to_owned()),
+        }
+    }
+    (!folded.is_empty()).then(|| PathBuf::from(format!("/{}", folded.join("/"))))
+}
+
+/// Whether `link` stays inside the document's folder wherever the document is: relative, with no
+/// step up. Such a picture goes to the same path beside the new document, and its link stays.
+fn stays_inside(link: &str) -> bool {
+    let written = link.replace('\\', "/");
+    !written.starts_with('/') && !written.split('/').any(|part| part == "..")
+}
+
+/// The same file, as the disk has it: two paths that lead to one file.
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// The folder a picture whose link stays inside the document's folder goes to beside the new
+/// document `new_folder` (made if need be, never through a link that leads out of it), and the
+/// link's folder part, which the new link keeps.
+fn inside_target(
+    new_folder: &Path,
+    real_new_folder: &Path,
+    link: &str,
+) -> Result<(PathBuf, String), String> {
+    let written = link.replace('\\', "/");
+    let prefix = written
+        .rsplit_once('/')
+        .map(|(dir, _)| dir.to_owned())
+        .unwrap_or_default();
+    let target = new_folder.join(&prefix);
+    std::fs::create_dir_all(&target).map_err(|error| cannot_add(link, &error))?;
+    match std::fs::canonicalize(&target) {
+        Ok(real) if real.starts_with(real_new_folder) => Ok((real, prefix)),
+        _ => Err(is_a_link(link)),
+    }
+}
+
+/// Copies the local pictures that `links` name, as written in the document `from`, to where the
+/// document `to` finds them (#1350). A picture its link reaches from the new place already stays.
+/// One whose link stays inside the document's folder (`stays_inside`) is copied to the same path
+/// beside the new document, so that its link doesn't change. One whose link leads out of the
+/// folder (`..`, or a path from the root) is copied into the new place's folder for images
+/// (`destination`), and its link is written anew. A picture is copied, never moved: another
+/// document may show it. Only pictures inside the old document's project (`old_project`) are
+/// carried, as the preview loads no other; a link to anything else is left as it is.
+#[allow(clippy::too_many_arguments)]
+fn carry(
+    from: &Path,
+    to: &Path,
+    links: &[String],
+    folder: &str,
+    old_project: &Path,
+    new_project: &Path,
+    too_broad: bool,
+    max: u64,
+) -> Carried {
+    let mut carried = Carried::default();
+    let (Some(old_folder), Some(new_folder)) = (from.parent(), to.parent()) else {
+        return carried;
+    };
+    let (Ok(real_old_project), Ok(real_new_folder)) = (
+        std::fs::canonicalize(old_project),
+        std::fs::canonicalize(new_folder),
+    ) else {
+        return carried;
+    };
+    let mut prepared: Option<Result<Prepared, String>> = None;
+    let mut seen = std::collections::HashSet::new();
+    for written in links {
+        if !seen.insert(written.as_str()) {
+            continue;
+        }
+        // A link writes a space and the like as percent codes; the file has the characters.
+        let decoded = percent_decode_str(written).decode_utf8_lossy();
+        let link = decoded.as_ref();
+        // Only a picture of the old project, which is there, and which the new place doesn't reach.
+        let Some(source) = link_target(old_folder, link) else {
+            continue;
+        };
+        let Ok(real_source) = std::fs::canonicalize(&source) else {
+            continue;
+        };
+        if !real_source.starts_with(&real_old_project) || !real_source.is_file() {
+            continue;
+        }
+        if link_target(new_folder, link).is_some_and(|there| same_file(&there, &source)) {
+            continue;
+        }
+        let place = if stays_inside(link) {
+            inside_target(new_folder, &real_new_folder, link)
+        } else {
+            match prepared.get_or_insert_with(|| prepare(to, folder, new_project, too_broad)) {
+                Ok(place) => Ok((place.real.clone(), place.link.clone())),
+                Err(sentence) => Err(sentence.clone()),
+            }
+        };
+        let (target, prefix) = match place {
+            Ok(place) => place,
+            Err(sentence) => {
+                carried.refused.push(sentence);
+                continue;
+            }
+        };
+        let before: std::collections::HashSet<_> = std::fs::read_dir(&target)
+            .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
+            .unwrap_or_default();
+        match copy_image(&target, &source, max) {
+            Ok(made) => {
+                if !before.contains(std::ffi::OsStr::new(&made)) {
+                    carried.copied += 1;
+                }
+                let new_link = link_path(&prefix, &made);
+                if new_link != link.replace('\\', "/") {
+                    carried.relinked.push(Relinked {
+                        from: written.clone(),
+                        to: new_link,
+                    });
+                }
+            }
+            Err(sentence) => carried.refused.push(sentence),
+        }
+    }
+    // The folder for images, made for this, goes again when nothing went in.
+    if let Some(Ok(place)) = &prepared
+        && carried.copied == 0
+        && carried.relinked.is_empty()
+    {
+        finish(place, &AddedImages::default());
+    }
+    carried
+}
+
+/// Save As put the document `from` at `to`, in another folder: its local pictures go along, as
+/// `carry` says, into `folder` (the settings' folder for images, `images` for ''). Both are files
+/// the window may use; the page names the links, as its document writes them.
+#[tauri::command(async)]
+pub fn carry_images(
+    app: AppHandle,
+    from: String,
+    to: String,
+    links: Vec<String>,
+    folder: String,
+) -> Result<Carried, String> {
+    let scope = app.fs_scope();
+    let (from, to) = (Path::new(&from), Path::new(&to));
+    for path in [from, to] {
+        if !file_scope::allowed(&scope, path) {
+            return Err(format!(
+                "{}: not a file this window may use",
+                path.display()
+            ));
+        }
+    }
+    let home = std::env::home_dir();
+    let old_root = project::root_of(from, home.as_deref());
+    let new_root = project::root_of(to, home.as_deref());
+    Ok(carry(
+        from,
+        to,
+        &links,
+        &folder,
+        &old_root.folder(),
+        &new_root.folder(),
+        new_root.is_too_broad(),
+        MAX_IMAGE_BYTES,
+    ))
+}
+
 /// A window has closed: what it was given and hasn't taken goes.
 pub fn window_closed(app: &AppHandle, label: &str) {
     app.state::<ImageSources>().forget_window(label);
@@ -1483,5 +1688,162 @@ mod tests {
         // Bytes that differ in the last byte, the same size, are another file.
         std::fs::write(own.join("shot-2.png"), b"\x89PNG\r\n\x1a\n0001").unwrap();
         assert_eq!(copy_image(&own, &source, 1000), Ok("shot.png".to_owned()));
+    }
+
+    /// Carries the pictures of `from` to `to` as the command does, each in a project that is its
+    /// own folder.
+    fn carry_to(from: &Path, to: &Path, links: &[&str]) -> Carried {
+        let links: Vec<String> = links.iter().map(|link| (*link).to_owned()).collect();
+        carry(
+            from,
+            to,
+            &links,
+            "images",
+            from.parent().unwrap(),
+            to.parent().unwrap(),
+            false,
+            1000,
+        )
+    }
+
+    #[test]
+    fn save_as_copies_pictures_to_the_same_path_beside_the_new_document() {
+        let (old, from) = document("carry-inside-from");
+        let (new, _) = document("carry-inside-to");
+        let to = new.join("copy.md");
+        std::fs::create_dir_all(old.join("images/sub")).unwrap();
+        std::fs::write(old.join("images/a.png"), PNG).unwrap();
+        std::fs::write(old.join("images/sub/b.png"), PNG).unwrap();
+        std::fs::write(old.join("c.png"), PNG).unwrap();
+        let carried = carry_to(
+            &from,
+            &to,
+            &["images/a.png", "images/sub/b.png", "c.png", "c.png"],
+        );
+        // Every link stays as it is: the pictures are where it leads from the new place.
+        assert_eq!(carried.relinked, []);
+        assert_eq!(carried.copied, 3);
+        assert_eq!(carried.refused, Vec::<String>::new());
+        for picture in ["images/a.png", "images/sub/b.png", "c.png"] {
+            assert_eq!(std::fs::read(new.join(picture)).unwrap(), PNG, "{picture}");
+            // Copied, never moved: the old document still shows them.
+            assert!(old.join(picture).is_file(), "{picture}");
+        }
+        // Again: they are there already, byte for byte, and nothing is copied.
+        assert_eq!(carry_to(&from, &to, &["images/a.png"]).copied, 0);
+    }
+
+    #[test]
+    fn save_as_relinks_a_picture_whose_link_leads_out_of_the_folder() {
+        // The old document is in a folder of its project, and links the project's images above it.
+        let project = folder("carry-out-project");
+        std::fs::create_dir_all(project.join("docs")).unwrap();
+        std::fs::create_dir_all(project.join("images")).unwrap();
+        let from = project.join("docs/plan.md");
+        std::fs::write(&from, "# Plan\n").unwrap();
+        std::fs::write(project.join("images/a.png"), PNG).unwrap();
+        let (new, _) = document("carry-out-to");
+        let to = new.join("plan.md");
+        let links = ["../images/a.png".to_owned()];
+        let carried = carry(&from, &to, &links, "images", &project, &new, false, 1000);
+        // Into the new project's folder for images, linked from there.
+        assert_eq!(
+            carried.relinked,
+            [Relinked {
+                from: "../images/a.png".to_owned(),
+                to: "images/a.png".to_owned(),
+            }]
+        );
+        assert_eq!(carried.copied, 1);
+        assert!(new.join("images/a.png").is_file());
+        assert!(project.join("images/a.png").is_file());
+    }
+
+    #[test]
+    fn save_as_leaves_alone_what_the_new_place_reaches_or_isnt_the_projects() {
+        let project = folder("carry-same-project");
+        for dir in ["a", "b", "images"] {
+            std::fs::create_dir_all(project.join(dir)).unwrap();
+        }
+        std::fs::write(project.join("images/a.png"), PNG).unwrap();
+        let (from, to) = (project.join("a/plan.md"), project.join("b/plan.md"));
+        std::fs::write(&from, "# Plan\n").unwrap();
+        let elsewhere = folder("carry-elsewhere").join("x.png");
+        std::fs::write(&elsewhere, PNG).unwrap();
+        let links = [
+            // The same folder of the same project: the link reaches it from the new place too.
+            "../images/a.png".to_owned(),
+            // Not in the old project: no picture the preview showed, and not the app's to copy.
+            elsewhere.to_string_lossy().into_owned(),
+            // Not there.
+            "../images/gone.png".to_owned(),
+        ];
+        let carried = carry(
+            &from, &to, &links, "images", &project, &project, false, 1000,
+        );
+        assert_eq!(carried, Carried::default());
+        assert!(!project.join("b/images").exists());
+    }
+
+    #[test]
+    fn save_as_keeps_a_different_picture_of_the_same_name_and_links_the_copy() {
+        let (old, from) = document("carry-clash-from");
+        let (new, _) = document("carry-clash-to");
+        let to = new.join("plan.md");
+        std::fs::create_dir_all(old.join("images")).unwrap();
+        std::fs::create_dir_all(new.join("images")).unwrap();
+        std::fs::write(old.join("images/a.png"), PNG).unwrap();
+        // Another picture of that name is there already: it stays, and the copy gets a number.
+        std::fs::write(new.join("images/a.png"), b"\x89PNG\r\n\x1a\nOTHER").unwrap();
+        let carried = carry_to(&from, &to, &["images/a.png"]);
+        assert_eq!(
+            carried.relinked,
+            [Relinked {
+                from: "images/a.png".to_owned(),
+                to: "images/a-2.png".to_owned(),
+            }]
+        );
+        assert_eq!(
+            std::fs::read(new.join("images/a.png")).unwrap(),
+            b"\x89PNG\r\n\x1a\nOTHER"
+        );
+        assert_eq!(std::fs::read(new.join("images/a-2.png")).unwrap(), PNG);
+    }
+
+    #[test]
+    fn save_as_reads_a_link_s_percent_codes_as_the_file_s_characters() {
+        let (old, from) = document("carry-space-from");
+        let (new, _) = document("carry-space-to");
+        std::fs::create_dir_all(old.join("images")).unwrap();
+        std::fs::write(old.join("images/my cat.png"), PNG).unwrap();
+        let carried = carry_to(&from, &new.join("plan.md"), &["images/my%20cat.png"]);
+        // The same file name beside the new document: the link stays as it is written.
+        assert_eq!(carried.relinked, []);
+        assert_eq!(carried.copied, 1);
+        assert!(new.join("images/my cat.png").is_file());
+    }
+
+    #[test]
+    fn reads_a_link_as_a_path_from_the_document_s_folder() {
+        let base = Path::new("/repo/docs");
+        assert_eq!(
+            link_target(base, "a.png"),
+            Some(PathBuf::from("/repo/docs/a.png"))
+        );
+        assert_eq!(
+            link_target(base, "./img/a.png"),
+            Some(PathBuf::from("/repo/docs/img/a.png"))
+        );
+        assert_eq!(
+            link_target(base, "../a.png"),
+            Some(PathBuf::from("/repo/a.png"))
+        );
+        assert_eq!(
+            link_target(base, "/x/a.png"),
+            Some(PathBuf::from("/x/a.png"))
+        );
+        assert_eq!(link_target(base, "../../../a.png"), None);
+        assert!(stays_inside("images/a.png") && stays_inside("./a.png"));
+        assert!(!stays_inside("../a.png") && !stays_inside("/a.png") && !stays_inside("a/../../b"));
     }
 }

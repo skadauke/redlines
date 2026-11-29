@@ -5,7 +5,7 @@ import { forceParsing } from '@codemirror/language';
 import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { undo } from './history/index.ts';
-import { imageInSelection, setImageSrc } from './image-size.ts';
+import { imageInSelection, imageSources, setImageSrc, setImageSrcs } from './image-size.ts';
 import { createEditor, type Editor } from './index.ts';
 
 const open: Editor[] = [];
@@ -103,5 +103,48 @@ describe('An image pointed at its cropped copy, Track Changes on', () => {
     expect(setImageSrc(editor.view, 'a-crop-1.png')).toBe(true);
     expect(newestView(text(editor)).text).toBe('<img src="a-crop-1.png" width="200">');
     expect(text(editor)).toContain('<img src="a.png" width="200">');
+  });
+});
+
+describe('Every image of the document pointed elsewhere at once (Save As, #1350)', () => {
+  const DOC = [
+    'One ![A](../images/a.png) and <img src="../images/b.png" width="80">.',
+    '',
+    'Two ![A again](../images/a.png), and ![C](c.png).',
+    '',
+  ].join('\n');
+
+  it('lists the addresses as written, each once', () => {
+    expect(imageSources(load(DOC).view.state)).toEqual([
+      '../images/a.png',
+      '../images/b.png',
+      'c.png',
+    ]);
+  });
+
+  it('points them all, Track Changes off, as one change that one Undo takes back', () => {
+    const editor = load(DOC);
+    const to = new Map([
+      ['../images/a.png', 'images/a.png'],
+      ['../images/b.png', 'images/b.png'],
+    ]);
+    expect(setImageSrcs(editor.view, to)).toBe(3);
+    expect(text(editor)).toBe(DOC.replaceAll('../images/', 'images/'));
+    expect(undo(editor.view)).toBe(true);
+    expect(text(editor)).toBe(DOC);
+    // Nothing to point anywhere: nothing changes.
+    expect(setImageSrcs(editor.view, new Map([['c.png', 'c.png']]))).toBe(0);
+  });
+
+  it('writes each as a tracked substitution, Track Changes on, and the newest text is right', () => {
+    const editor = load(DOC);
+    editor.setTracking(true, { inFile: false });
+    expect(setImageSrcs(editor.view, new Map([['../images/a.png', 'images/a.png']]))).toBe(2);
+    const file = text(editor);
+    expect(parse(file).warnings).toEqual([]);
+    expect(parse(file).marks.map((mark) => mark.kind)).toEqual(['sub', 'sub']);
+    expect(newestView(file).text).toBe(DOC.replaceAll('../images/a.png', 'images/a.png'));
+    expect(undo(editor.view)).toBe(true);
+    expect(text(editor)).toBe(DOC);
   });
 });

@@ -501,6 +501,7 @@ pub fn run() {
             image_files::pick_images,
             image_files::add_images,
             image_files::add_pasted_image,
+            image_files::carry_images,
             file_scope::forget_documents,
             updates::update_state,
             updates::update_set_automatic,
