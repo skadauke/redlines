@@ -1201,7 +1201,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   and deletes the text outside the table as a selection is deleted, never joining across the
   table; one that covers a whole table deletes it as a block. Delete, Backspace, Return and typing
   all work, the last two writing after the deleting. The reached cells are drawn in the system's
-  selection color.
+  selection color. Any other block a selection across blocks covers whole is drawn the same way, as
+  one band across the column under its text, its parts with no tint of their own and a picture in
+  it with one tint and no outline or handles; blocks on lines that follow on each other (a list's
+  items) are one band, and a struck block beside them is in it; a block covered in part keeps the
+  text's tint; in an editor that has lost the focus the bands are the cells' quiet gray (#1368,
+  #1470).
 - **Cells.** A selection whose two ends are in two different cells of one table is a rectangle of
   cells: every cell in the rows and columns between, both included. It is the ordinary selection and
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
@@ -1522,8 +1527,9 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image
   shows at once. The caret ends at the end of the links, as after any paste. The preview draws an
   image whenever the selection has no end inside its syntax: a click on it selects it (an outline
-  and its handles, its Markdown or HTML hidden; the source shows in Plain), and the caret steps over
-  it as one unit with the arrows. Several images go in as links a space apart, and nothing else
+  and its handles, its Markdown or HTML hidden; the source shows in Plain; the picture takes no
+  pointer, its frame does, so that macOS's Live Text never lays selectable lines over the text in
+  it, #1365), and the caret steps over it as one unit with the arrows. Several images go in as links a space apart, and nothing else
   is written. A dropped file, or an image file copied in Finder, keeps its name, and pasted image
   data, which has none worth keeping, gets one made of the time (`image-2026-11-12-153012.png`). A
   name that is taken gets `-2`, `-3` and on, and no file is ever replaced; an image that is in the
