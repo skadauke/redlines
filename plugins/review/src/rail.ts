@@ -16,7 +16,7 @@ import {
   type Extension,
   StateEffect,
   StateField,
-  type Transaction,
+  Transaction,
 } from '@codemirror/state';
 import {
   Decoration,
@@ -708,8 +708,16 @@ class Rail {
       this.measure();
     }
     // A note pinned from its dot closes when the selection moves, unless it is being written in.
+    // An edit from outside (an agent's, a reload: a change to the text with no event of the
+    // person's) carries the caret along, and leaves it open: the thread an agent answers stays
+    // in view while it edits (#1394).
     const { popover } = this;
-    if (update.selectionSet && popover?.pinned && !this.views.get(popover.id)?.writing) {
+    const moved = update.transactions.some(
+      (tr) =>
+        tr.selection !== undefined &&
+        !(tr.docChanged && tr.annotation(Transaction.userEvent) === undefined),
+    );
+    if (moved && popover?.pinned && !this.views.get(popover.id)?.writing) {
       this.setPopover(null);
     }
     // A new comment started, closed, set aside or moved with its text.

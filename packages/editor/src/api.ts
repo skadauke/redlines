@@ -38,6 +38,12 @@ export interface IncludeHost {
   documentPath?(): string | null;
 }
 
+/** A file named for a document's citations that can't be used: unread, or holding no entry. */
+export interface BibliographyTrouble {
+  path: string;
+  problem: 'unread' | 'empty';
+}
+
 /** The dialect of a Markdown file (format §9.1): GitHub's, or pandoc's in `.qmd` and `.Rmd`. */
 export type MarkdownDialect = 'gfm' | 'pandoc';
 
@@ -362,6 +368,13 @@ export interface EditorOptions {
    * embed) never holds it. Default: none, and a citation shows its keys.
    */
   citations?: () => Promise<typeof import('@redlines/citations')>;
+  /**
+   * Called with the bibliography and style files that a Quarto document's front matter names and
+   * that can't be used: `includes` couldn't read them, or a bibliography holds no entry that can be
+   * read. The host says so: the citations that name them show their keys. Called again each time
+   * that list changes, with none once every file is used or none is named. Default: none.
+   */
+  onBibliographyUnread?: (files: BibliographyTrouble[]) => void;
   /**
    * Loads the engine that draws math (`$x^2$`, `$$ E = mc^2 $$`): TeX in, MathML out (Temml's
    * `renderToString`). It is the host's to import, so that a page that doesn't (the website's
@@ -733,6 +746,12 @@ export interface Editor {
   redo(): boolean;
   /** Draws the images again, for a host whose `resolveImage` would answer differently now. */
   refreshImages(): void;
+  /**
+   * The local images the document shows, as its text writes their paths (decoded), each once: what
+   * a host asks the sizes of before it draws them (`imageSize`, #1367). With `inView`, those of the
+   * lines drawn now and near them only, which costs nothing in a long document.
+   */
+  localImages(inView?: boolean): string[];
   focus(): void;
   /** Removes the editor from the page. */
   destroy(): void;

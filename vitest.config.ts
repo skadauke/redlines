@@ -10,6 +10,8 @@ export default defineConfig({
       'apps/desktop/quicklook/src/**/*.test.ts',
       // Which journeys a pull request runs (apps/desktop/journeys).
       'apps/desktop/journeys/src/**/*.test.ts',
+      // The repository's own scripts (scripts/), such as an Epic's scorecard.
+      'scripts/*.test.ts',
     ],
     // A stylesheet imported as text (`file.css?raw`, as the Quick Look renderer does) is its text.
     // Vitest otherwise blanks every stylesheet.

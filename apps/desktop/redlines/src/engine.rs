@@ -7,9 +7,13 @@ use rquickjs::function::{Func, Opt};
 use rquickjs::{
     Coerced, Context, Ctx, Error, Exception, Function, Object, Promise, Result, Runtime, TypedArray,
 };
+#[cfg(unix)]
 use std::ffi::CString;
-use std::fs::{self, OpenOptions, Permissions};
+#[cfg(unix)]
+use std::fs::Permissions;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -119,20 +123,24 @@ fn read_file(ctx: Ctx<'_>, path: String) -> Result<String> {
 }
 
 /// Writes a file. A new file gets the permissions `mode`, which the umask doesn't cut down, as it
-/// does for the mode given to `open`.
+/// does for the mode given to `open`. Windows has no modes: the file gets the folder's.
 fn write_file(ctx: Ctx<'_>, path: String, text: String, mode: Opt<Option<u32>>) -> Result<()> {
     let mode = mode.0.flatten();
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
     if let Some(mode) = mode {
         options.mode(mode);
     }
     let written = options.open(path).and_then(|mut file| {
         file.write_all(text.as_bytes())?;
-        match mode {
-            Some(mode) => file.set_permissions(Permissions::from_mode(mode)),
-            None => Ok(()),
+        #[cfg(unix)]
+        if let Some(mode) = mode {
+            file.set_permissions(Permissions::from_mode(mode))?;
         }
+        #[cfg(not(unix))]
+        let _ = (mode, &file);
+        Ok(())
     });
     written.map_err(|error| thrown(&ctx, &error))
 }
@@ -172,11 +180,21 @@ fn realpath(ctx: Ctx<'_>, path: String) -> Result<String> {
 
 fn mode_of(ctx: Ctx<'_>, path: String) -> Result<u32> {
     let metadata = fs::metadata(path).map_err(|error| thrown(&ctx, &error))?;
-    Ok(metadata.permissions().mode() & 0o7777)
+    #[cfg(unix)]
+    let mode = metadata.permissions().mode() & 0o7777;
+    // Windows has a read-only flag alone: the mode a Unix system would show for it.
+    #[cfg(not(unix))]
+    let mode = if metadata.permissions().readonly() {
+        0o444
+    } else {
+        0o644
+    };
+    Ok(mode)
 }
 
 /// Whether the file can be written to, as the system answers it, which asks about the user and the
 /// disk as well as the mode. Not being allowed to is an answer; a file that isn't there is not.
+#[cfg(unix)]
 fn can_write(ctx: Ctx<'_>, path: String) -> Result<bool> {
     let path = CString::new(path)
         .map_err(|_| Exception::throw_message(&ctx, "a path can't hold a NUL"))?;
@@ -189,6 +207,13 @@ fn can_write(ctx: Ctx<'_>, path: String) -> Result<bool> {
         Some(libc::EACCES | libc::EPERM | libc::EROFS) => Ok(false),
         _ => Err(thrown(&ctx, &error)),
     }
+}
+
+/// Windows: whether the file is there and not read-only.
+#[cfg(not(unix))]
+fn can_write(ctx: Ctx<'_>, path: String) -> Result<bool> {
+    let metadata = fs::metadata(path).map_err(|error| thrown(&ctx, &error))?;
+    Ok(!metadata.permissions().readonly())
 }
 
 fn rename(ctx: Ctx<'_>, from: String, to: String) -> Result<()> {

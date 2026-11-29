@@ -10,6 +10,7 @@ import {
   PANES,
   type PaneDeps,
   type PaneId,
+  quartoClaimed,
   renderPane,
   rowLabels,
   renderFilter,
@@ -401,6 +402,50 @@ describe('the panes', () => {
 
     it('is not drawn where there is no Quick Look to turn off', () => {
       expect(rowLabels(draw('general').container)).not.toContain(LABEL);
+    });
+
+    /** The row's line about `.qmd` files, once the app has answered. */
+    const quartoNote = (container: HTMLElement) =>
+      container.querySelector<HTMLElement>(`[data-row="${LABEL}"] [data-note="quarto"]`);
+
+    it('says when another app’s file type claims .qmd files, naming it as macOS does (#1359)', async () => {
+      const { container } = draw('general', {
+        openQuickLookSettings: () => Promise.resolve(),
+        quartoQuickLook: () =>
+          Promise.resolve({ status: 'claimed', kind: 'Example Markdown', app: 'Example Editor' }),
+      });
+      await vi.waitFor(() => expect(quartoNote(container)).not.toBeNull());
+      expect(quartoNote(container)?.textContent).toBe(
+        'On this Mac, .qmd files have another app’s file type (“Example Markdown”, from Example Editor), so Quick Look shows them as plain text, not in Redlines’ preview.',
+      );
+      // The hint stays, above it.
+      expect(container.querySelector(`[data-row="${LABEL}"] [role="status"]`)?.textContent).toBe(
+        HINT,
+      );
+    });
+
+    it('says it without a name macOS doesn’t give', () => {
+      expect(quartoClaimed(null, null)).toBe(
+        'On this Mac, .qmd files have another app’s file type, so Quick Look shows them as plain text, not in Redlines’ preview.',
+      );
+      expect(quartoClaimed(null, 'Example Editor')).toContain('file type (from Example Editor)');
+    });
+
+    it('says nothing more where Redlines previews .qmd files, or the app can’t say', async () => {
+      for (const answer of [
+        () => Promise.resolve({ status: 'previewed' as const }),
+        () => Promise.resolve({ status: 'unknown' as const }),
+        () => Promise.reject(new Error('Not in a browser.')),
+      ]) {
+        const quartoQuickLook = vi.fn(answer);
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quartoQuickLook,
+        });
+        await vi.waitFor(() => expect(quartoQuickLook).toHaveBeenCalled());
+        await Promise.resolve();
+        expect(quartoNote(container)).toBeNull();
+      }
     });
 
     /** What the line says of where the preview is turned off, which names no menu of System Settings. */
@@ -1221,6 +1266,16 @@ describe('the panes', () => {
       },
     });
     expect(filled.container.textContent).toBe('Claude: Signed in');
+  });
+
+  it('says agents aren’t available on Windows, and never fills the pane there', () => {
+    const agentsPane = vi.fn();
+    const { container } = draw('agents', {
+      agentsPane,
+      agentsUnavailable: 'Agents aren’t available on Windows yet.',
+    });
+    expect(container.textContent).toBe('Agents aren’t available on Windows yet.');
+    expect(agentsPane).not.toHaveBeenCalled();
   });
 
   it('adds the settings that plugins contribute to their pane, and nothing else', () => {

@@ -151,6 +151,13 @@ export interface Host {
    */
   allowDocument(path: string): Promise<void>;
   /**
+   * The text of a file that the document names and reads with it, given its path: its
+   * bibliography, its CSL style, or a file it includes. In the app, only a text file of those kinds
+   * inside a project folder a sidebar shows, and the window may read it but not open or write it.
+   * Rejects with a line to show the person.
+   */
+  readNamed(path: string): Promise<string>;
+  /**
    * Lets the page load the images in the project folder of the document at `path`, which the
    * window must hold: true once it may, false when it may not (and no image loads).
    */
@@ -541,6 +548,7 @@ function createTauriHost(): Host {
     allowDocument: async (path) => {
       await invoke('allow_document', { path });
     },
+    readNamed: (path) => invoke<string>('read_named_file', { path }),
     allowImages: (path) => invoke<boolean>('show_images', { path }),
     imageUrl: (path) => convertFileSrc(path),
     imageStamps: (paths) => invoke<(string | null)[]>('image_stamps', { paths }),
@@ -797,6 +805,7 @@ function createBrowserHost(): Host {
     },
     // Every file of the folder is the tab's own, and it remembers nothing.
     allowDocument: () => Promise.resolve(),
+    readNamed: read,
     // The images added in this tab are in its memory, in the folder of the document.
     allowImages: () => Promise.resolve(true),
     imageUrl: (path) => {
@@ -812,7 +821,22 @@ function createBrowserHost(): Host {
       Promise.resolve(
         paths.map((path) => (images.has(path) ? String(stamps.get(path) ?? 0) : null)),
       ),
-    imageSizes: (paths) => Promise.resolve(paths.map(() => null)),
+    // Read from the image itself, as the app reads a file's header.
+    imageSizes: (paths) =>
+      Promise.all(
+        paths.map(async (path) => {
+          const image = images.get(path);
+          if (!image) return null;
+          try {
+            const bitmap = await createImageBitmap(image);
+            const size = { width: bitmap.width, height: bitmap.height };
+            bitmap.close();
+            return size;
+          } catch {
+            return null;
+          }
+        }),
+      ),
     forgetDocuments: () => Promise.resolve(),
     // The page's dialog has two buttons, so there is no way to discard here: Cancel keeps the
     // changes, as it does in the app's own dialog.

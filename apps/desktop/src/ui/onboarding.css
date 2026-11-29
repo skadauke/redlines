@@ -4,8 +4,23 @@
  * button of the title bar. The grays and sizes are the theme's.
  */
 
-.rl-onb {
+/* Higher than the alert's, and never taller than the Preferences window it is in: its words scroll
+   when they must, and the buttons stay in view (#1323). */
+.rl-sheet.rl-onb {
+  display: flex;
+  flex-direction: column;
   width: min(460px, calc(100% - 32px));
+  max-height: calc(100vh - 36px - 12px);
+  margin-top: 36px;
+}
+
+.rl-onb-content {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.rl-onb .rl-sheet-buttons {
+  flex: none;
 }
 
 .rl-onb-step {
@@ -78,19 +93,7 @@
 }
 
 .rl-onb-skip-all {
-  display: block;
-  height: auto;
-  margin: 10px 0 0 auto;
-  padding: 0;
-  border: 0;
-  color: var(--rl-ink-2);
-  font-size: var(--rl-size-ui-small);
-  text-decoration: underline;
-}
-
-.rl-onb-skip-all:hover {
-  background: transparent;
-  color: var(--rl-ink-2);
+  margin-right: auto;
 }
 
 .rl-tour-target {
@@ -126,4 +129,27 @@
   border-left: 1px solid var(--rl-rule);
   background: var(--rl-card, Canvas);
   transform: rotate(45deg);
+}
+
+/*
+ * The tip on the sidebar's Chat tab (chat-tip.ts, #1378): a tour card of one line, its words and
+ * OK side by side.
+ */
+.rl-chat-tip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: auto;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 8px 8px 8px 14px;
+}
+
+.rl-chat-tip .rl-sheet-detail {
+  margin: 0;
+  color: var(--rl-ink);
+}
+
+.rl-chat-tip .rl-sheet-buttons {
+  flex: none;
+  margin: 0;
 }

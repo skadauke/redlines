@@ -382,7 +382,12 @@ function rulesFor(widths: readonly TableWidths[]): string {
   return widths
     .map(({ id, columns, scrolls }) => {
       const sum = columns.reduce((a, b) => a + b, 0);
-      const vars = columns.map((w, i) => `--w${i}:${w}px;`).join('');
+      // A table that fits fills the column, as shares of it: when the column narrows before the
+      // widths are found again (a pinch, a window that narrows), it narrows with it in the same
+      // frame and never scrolls for a moment (#1366). A table too wide for the column keeps its px.
+      const width = (w: number) =>
+        scrolls || sum <= 0 ? `${w}px` : `${Number(((w / sum) * 100).toFixed(4))}%`;
+      const vars = columns.map((w, i) => `--w${i}:${width(w)};`).join('');
       // Fills the text column; when the columns can't fit it, as wide as they are, and scrolls.
       const size = scrolls ? `width:${sum}px;` : '';
       const cells = columns
