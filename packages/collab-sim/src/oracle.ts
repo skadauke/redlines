@@ -48,6 +48,8 @@ export type Code =
   | 'ledger'
   | 'diverged'
   | 'stuck'
+  /** The session's role guard refused what a person may do: their own comment's words (#1464). */
+  | 'refused'
   | 'crash';
 
 /** Violations that mean the markup, as other people saw it, was invalid, as against text that was

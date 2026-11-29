@@ -4,6 +4,9 @@
 // - A viewer pushes nothing.
 // - A commenter may only add comments and suggestions in their own name: take away every mark and
 //   ledger entry of theirs from the text before and after, and what is left must be the same.
+// - Anyone's comment or reply is changed (its text and `edited`) or removed only by its author, and
+//   a thread, replies and all, only by the author of its first comment (format §4). That holds for
+//   commenters, editors and the owner alike (#1464).
 // - An editor, or the owner, edits directly and decides. A decision carries the marks as the
 //   person saw them (a digest of each). A decision on a mark that changed, or is gone, is answered
 //   with what changed, and the first decision wins.
@@ -188,20 +191,54 @@ function same(a: unknown, b: unknown): boolean {
 }
 
 /**
- * A thread as other people's: without the replies, likes and resolve of `handle`. What is left must
- * not change.
+ * What of a thread a commenter `handle` may not change: all but their own replies, likes and
+ * resolve, and, in a thread of their own, its text and when it was edited.
  */
-function othersView(thread: Thread, handle: string) {
-  const { replies, likes, resolved, ...rest } = thread;
+function fixedView(thread: Thread, handle: string) {
+  const { replies, likes, resolved, text, edited, ...rest } = thread;
+  const own = thread.by === handle;
   return {
     ...rest,
+    ...(own ? {} : { text, edited }),
     ...(resolved && resolved.by !== handle ? { resolved } : {}),
     replies: replies.filter((r) => r.by !== handle),
     likes: likes.filter((l) => l.by !== handle),
   };
 }
 
-/** Whether a thread of the commenter's own says anything in someone else's name. */
+/**
+ * Why `after` changes or removes a comment or reply that isn't `handle`'s, or a thread that isn't
+ * theirs, or null (format §4). A comment's words are its author's to edit or delete, whoever pushes.
+ */
+export function authorshipRefusal(
+  before: Thread[],
+  after: Thread[],
+  handle: string,
+): string | null {
+  const now = new Map(after.map((thread) => [thread.id, thread]));
+  for (const was of before) {
+    const thread = now.get(was.id);
+    if (!thread) {
+      if (was.by !== handle) return 'Only its author can delete a comment.';
+      continue;
+    }
+    if (was.by !== handle && (was.text !== thread.text || was.edited !== thread.edited)) {
+      return 'Only its author can edit a comment.';
+    }
+    const replies = new Map(thread.replies.map((reply) => [reply.id, reply]));
+    for (const old of was.replies) {
+      if (old.by === handle) continue;
+      const reply = replies.get(old.id);
+      if (!reply) return 'Only its author can delete a reply.';
+      if (!same(reply, old)) {
+        return 'Only its author can edit a reply.';
+      }
+    }
+  }
+  return null;
+}
+
+/** Whether a thread the commenter adds says anything in someone else's name. */
 function forgedThread(thread: Thread, handle: string): boolean {
   return (
     thread.by !== handle ||
@@ -227,7 +264,11 @@ function ledgerRefusal(before: Ledger, after: Ledger, handle: string): string | 
   const entries = (marks: Record<string, MarkEntry>) =>
     Object.entries(marks).filter(([, entry]) => entry.by !== handle);
   if (!same(entries(bm), entries(am))) return 'A commenter cannot change other people’s marks.';
-  if (ac.some((t) => t.by === handle && forgedThread(t, handle))) {
+  const authorship = authorshipRefusal(bc, ac, handle);
+  if (authorship) return authorship;
+  // A thread the push adds is the commenter's, and says nothing in anyone else's name.
+  const was = new Map(bc.map((thread) => [thread.id, thread]));
+  if (ac.some((t) => !was.has(t.id) && forgedThread(t, handle))) {
     return 'A commenter can only write in their own name.';
   }
   const mine = ap.find((p) => p.handle === handle);
@@ -237,9 +278,14 @@ function ledgerRefusal(before: Ledger, after: Ledger, handle: string): string | 
   if (Object.values(am).some((e) => e.by === handle && e.move !== undefined)) {
     return 'A commenter cannot move marks.';
   }
-  const others = (threads: Thread[]) =>
-    threads.filter((t) => t.by !== handle).map((t) => othersView(t, handle));
-  if (!same(others(bc), others(ac))) return 'A commenter cannot change other people’s comments.';
+  // In a thread that stays, only the commenter's own words, likes and resolve change.
+  const kept = new Map(ac.map((thread) => [thread.id, thread]));
+  for (const thread of bc) {
+    const now = kept.get(thread.id);
+    if (now && !same(fixedView(thread, handle), fixedView(now, handle))) {
+      return 'A commenter cannot change other people’s comments.';
+    }
+  }
   return null;
 }
 
@@ -337,5 +383,12 @@ export function reviewCheck(context: PushContext): PushRefusal | null {
     const reason = commenterRefusal(context);
     return reason ? { error: 'forbidden', message: reason } : null;
   }
-  return decisionRefusal(context);
+  // A decision's text is the decision's own, which the decision guard checks to the byte.
+  if (context.update.decision) return decisionRefusal(context);
+  const authorship = authorshipRefusal(
+    context.before.ledger.comments,
+    context.after.ledger.comments,
+    context.identity.handle,
+  );
+  return authorship ? { error: 'forbidden', message: authorship } : null;
 }

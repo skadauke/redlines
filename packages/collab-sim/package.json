@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@codemirror/state": "^6.7.6",
+    "@redlines/collab": "workspace:*",
     "@redlines/editor": "workspace:*",
     "@redlines/format": "workspace:*",
     "yjs": "13.6.33"
