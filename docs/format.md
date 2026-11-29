@@ -1391,14 +1391,21 @@ The importer ships in April.
 - The line break after the opener, the blank line if there is one, and the container prefix of the
   block's lines (`> `, the content indentation of a list item) belong to the opener, not to the
   text. They are hidden in every view, and they go with the opener when its mark is accepted,
-  rejected or replaced by its payload. Past a blank line, the block is the opener's only where its
-  line has the whole container prefix, counted in columns as CommonMark counts them (a tab to the
-  next stop of four): a block outside the container (a heading at the margin after a list, the next
-  item of a loose list) is no block of the opener's, and the opener has no carrier. So another
-  person's deletion of the whole text of an item that follows another item
-  (`  - <!--del k3x9 Gamma-->` under `  - Beta`) leaves an empty item that ends at the blank line,
-  in the file and in its newest view, and the heading after the list stays a heading (#1445). (An
-  emptied first child is #1509, and the same rule without the blank line #1508.) Text typed in front
+  rejected or replaced by its payload. The block is the opener's only where its line has the whole
+  container prefix, counted in columns as CommonMark counts them (a tab to the next stop of four),
+  past a blank line or not: no lazy line goes on a paragraph past a blank line, and the opener's
+  own line, a marker alone, is an HTML block, which takes no lazy line either. A block outside the
+  container (a heading at the margin after a list, the next item of the list) is no block of the
+  opener's, and the opener has no carrier. So another person's deletion of the whole text of an
+  item that follows another item (`  - <!--del k3x9 Gamma-->` under `  - Beta`) leaves an empty
+  item that ends there, in the file and in its newest view: the heading after the list stays a
+  heading, with or without a blank line before it (#1445), and `- One⏎- <!--del k3x9 Two-->⏎- Three`
+  reads as three items, the second empty (#1508). Not for the first item of a list right under a
+  line of text (its parent's, or a paragraph's) with no blank line after it: Markdown has no empty
+  item there (an empty bullet is the setext underline of the text above, #1509), so the line after
+  the marker is the opener's carrier as it was, and a decision that would leave that item empty is
+  refused (a marker would be left alone on its line before a carrier). Text typed in
+  front
   of the opener of another person's
   change of the block's type, quote or indent goes behind it, at the start of the block's text
   (§2.6). Marks that start one block stand one after the other, each
@@ -1569,6 +1576,28 @@ reads as, the first item kept and the break and marker after it deleted
 editor that wants the line's place left empty writes its own line breaks in front of the mark, as
 they are, and the file never holds them (Return in the empty first item of a list at the start of a
 file).
+
+**A deletion that empties the first item of a list right under a line of text** (the text of a
+parent item, or a paragraph, with no blank line between) takes the item with it: Markdown has no
+empty item there, since an empty bullet is the setext underline of the text above
+(`- Alpha⏎  - ` is `<h2>Alpha</h2>`) and an empty number is more of its text. The deletion is
+taken back to the end of the line above and on to the end of the item's line, past the markers
+and the lines of openers alone that stand on it, so that the item goes with the line break in
+front of it, as it does at the end of a list: `- Alpha`, `  - Gamma`, `- Beta` without `Gamma` is
+`- Alpha<!--del k3x9 \n  - Gamma-->`⏎`- Beta`, which reads as `- Alpha`⏎`- Beta` in the newest
+view, whether `Gamma` went at once or one character at a time. The editor does the same with Track
+Changes off. An item that holds more than the deleted text keeps it: more lines of its text, or a block
+after a blank line, which comes up to its marker as above (#1510). A list right under its line goes
+up with it. Nor where the line break in front of it is in a change (another person's split made
+the item: it is theirs to decide), or where the next item of its own list follows right under it
+(the deletion joins the two items, as anywhere in a list, since that item would else stand right
+under the text). Under a heading, a rule or a fence an empty item is an item, and stays. A deletion
+whose write leaves a decision of a mark beside it that empties such an item (Tab on `two`, `new `
+typed, then `two` deleted: rejecting the insertion alone leaves the item empty under `one`), where
+the file reads an item and the newest view none, is written as a replacement of its unit (§3.12),
+so that every order of decisions reads alike (#1509). Only the block the deletion is in is read for it,
+with the decisions of its marks one at a time, so that a keystroke costs what its block does. A file that already holds such an item,
+written by hand or by an earlier version, reads otherwise in that decision, as it did.
 
 **A change inside a blank line of a break** that replaces its text and takes no line break away is
 written the same way: the `>` of the blank line between two paragraphs of a quote replaced by `> `,

@@ -201,13 +201,43 @@ export function carrierEnd(text: string, from: number, to: number, index?: LineI
   const prefix = continuationPrefix(before);
   let matched = 0;
   while (matched < prefix.length && text[position + matched] === prefix[matched]) matched++;
-  // Past a blank line, a block is in the container only with its whole prefix (no lazy line goes on
-  // a paragraph there): a block outside it, such as a heading after a list whose last item's text
-  // is all deleted, is no block the opener starts, and the blank line is the item's end (#1445).
-  if (position > first && !holdsPrefix(text.slice(position, lineEnd(text, position)), prefix)) {
+  // A block is in the container only with its whole prefix. Past a blank line no lazy line goes on
+  // a paragraph; and the opener's own line, a marker alone, is an HTML block, which takes no lazy
+  // line either. A block outside it (a heading after a list whose last item's text is all deleted,
+  // the next item of the list) is no block the opener starts: the opener has no carrier there
+  // (#1445, #1508). Not for the first item of a list right under a line of text, with no blank
+  // line after it: Markdown has no empty item there (#1509), so the line after it is read as its
+  // text, as it was, and a decision that would leave it empty is refused (`movedPhantoms`).
+  if (
+    !holdsPrefix(text.slice(position, lineEnd(text, position)), prefix) &&
+    (position > first ||
+      start === 0 ||
+      !itemUnderText(text.slice(lineStart(text, start - 1), start).replace(/\r?\n$/, ''), before))
+  ) {
     return to;
   }
   return position + matched;
+}
+
+/** A line's container prefix: quote markers, list markers and indentation. */
+const LINE_PREFIX_START = /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/;
+
+/**
+ * Whether a line whose prefix is `before`, ending in a list marker, is the first item of its list
+ * right under `line`, the line above it, when that is a line of text (a parent item's, or a
+ * paragraph's): an item that Markdown can't hold empty, since an empty bullet there is the setext
+ * underline of the text and an empty number more of it (#1509). Markers are no text of a line.
+ */
+export function itemUnderText(line: string, before: string): boolean {
+  if (!/(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(before)) return false;
+  const above = line.replace(/<!--[^]*?-->/g, '').replace(/\r$/, '');
+  const prefix = LINE_PREFIX_START.exec(above)![0];
+  const rest = above.slice(prefix.length).trim();
+  if (rest === '' || /^(?:#{1,6}(?:[ \t]|$)|(?:[-*_=][ \t]*){2,}$|`{3,}|~{3,}|<|\|)/.test(rest)) {
+    return false;
+  }
+  const shape = (prefix: string) => prefix.replace(/\d+/g, '#');
+  return shape(prefix) !== shape(before);
 }
 
 /** `text` with each tab spread to the next stop of four columns (CommonMark §2.2), from column 0. */

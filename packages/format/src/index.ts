@@ -8,6 +8,7 @@ export {
   continuationPrefix,
   frontMatterEnd,
   holdsPrefix,
+  itemUnderText,
   openerRange,
 } from './blocks.ts';
 export { deletedBlocks, deletedTable } from './deleted-blocks.ts';

@@ -90,15 +90,15 @@ describe('a join with a block that starts with another person’s insertion', ()
         keys: ['Delete'],
         off: { caret: '- one‸⏎- <del x>⏎- two', refusal: ONLY_DELETED },
         on: { caret: '- one‸⏎- <del x>⏎- two' },
-        skip: { render: 'The starting document reads that way: its item is empty to micromark.' },
       },
       {
         name: 'Backspace at the item after one that holds only the other person’s deletion',
         doc: '- one⏎- <del x>⏎- ‸two',
         keys: ['Backspace'],
         off: { caret: '- one⏎- <del x>⏎- ‸two', refusal: ONLY_DELETED },
-        on: { caret: '- one⏎- <del x>⏎‸- two' },
-        skip: { render: 'The starting document reads that way: its item is empty to micromark.' },
+        // The item with the deletion is an empty item that ends at its line (#1508): the caret goes
+        // to its end, as Backspace over a break it can't take goes to the end of the item above.
+        on: { caret: '- one⏎- <del x>‸⏎- two' },
       },
       {
         name: 'Return at the end of such an item keeps the list tight',

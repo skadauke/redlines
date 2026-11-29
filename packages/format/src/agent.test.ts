@@ -244,12 +244,15 @@ describe('suggestReplace', () => {
     expect(applyChanges(result, acceptAll(result))).toBe('One \n\n \nthree\n');
     expect(applyChanges(result, rejectAll(result))).toBe('One\nthree\n');
     // Accepting the deletion first, then deciding Bo's insertion, gives what the views say. The
-    // other way round, accepting the insertion first would leave the deletion's marker alone on its
-    // line, and is refused until the deletion is decided.
+    // other way round, accepting the insertion first leaves the deletion's marker alone on its
+    // line, an HTML block, which takes no lazy line: `three`, without the line's indentation, is no
+    // carrier of it (#1508), so the decision is written, and reads alike in every order.
     const first = applyChanges(result, accept(result, 'bp3f'));
     expect(applyChanges(first, accept(first, 'm6tz'))).toBe('One \n\n \nthree\n');
     expect(applyChanges(first, reject(first, 'm6tz'))).toBe('One\nthree\n');
-    expect(() => accept(result, 'm6tz')).toThrow(/alone on its line/);
+    const other = applyChanges(result, accept(result, 'm6tz'));
+    expect(newestView(other).text).toBe(newestView(result).text);
+    expectSound('the insertion accepted first', other);
     // With nothing after the word on its line, the deletion's marker would stand alone there and
     // take the line break for its own (format §3.3). The line goes with its break when the next
     // line has the same in front of its text: a line of white space is a blank line, and the views

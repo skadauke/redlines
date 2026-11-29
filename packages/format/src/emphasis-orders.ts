@@ -199,7 +199,7 @@ function readHtml(source: string): string {
 }
 
 /** Whether micromark reads the body of `text` as its newest view. */
-function readsLikeView(text: string): boolean {
+export function readsLikeView(text: string): boolean {
   const ledger = parse(text).ledgerRange;
   const body = ledger ? text.slice(0, ledger.from) : text;
   return readHtml(body) === readHtml(newestView(body).text);
