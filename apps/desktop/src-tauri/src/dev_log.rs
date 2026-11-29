@@ -102,7 +102,8 @@ pub fn dev_log_write(app: AppHandle, window: WebviewWindow, kind: String, detail
     }
 }
 
-/// Shows `dev.log` in Finder. Nothing in a release build.
+/// Shows `dev.log` in Finder, or the system's file manager (`files::reveal`). Nothing in a release
+/// build.
 #[tauri::command(async)]
 pub fn dev_log_reveal(app: AppHandle) -> Result<(), String> {
     if !ENABLED {
@@ -114,16 +115,7 @@ pub fn dev_log_reveal(app: AppHandle) -> Result<(), String> {
     if !log.exists() {
         std::fs::write(&log, "").map_err(|e| e.to_string())?;
     }
-    let status = std::process::Command::new("open")
-        .arg("-R")
-        .arg(&log)
-        .status()
-        .map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("Couldn’t show the log.".to_owned())
-    }
+    crate::files::reveal(&log).map_err(|_| "Couldn’t show the log.".to_owned())
 }
 
 #[cfg(test)]

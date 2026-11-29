@@ -24,6 +24,8 @@ import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
   createEditor,
   dropProjectImage,
+  edgeScroll,
+  type EdgeScroll,
   editorDocumentHtml,
   leaveProjectImage,
   overProjectImage,
@@ -45,6 +47,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { watchAgentsChanged } from './agent-changes.ts';
+import { agentsUnavailable, noAgents } from './agents-available.ts';
 import {
   acpAgents,
   createProcesses,
@@ -112,6 +115,7 @@ import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
+import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import { createDevLog, tauriDevLogLink } from './dev-log.ts';
 import { runTour } from './onboarding.ts';
@@ -221,6 +225,7 @@ if (devLog.enabled) {
   devLog.watchKeys(document);
 }
 const notifications = createNotifications(app);
+const documentNotice = createDocumentNotice(notifications);
 
 let doc: DocumentState | null = null;
 /** Tells the runs that the document changed; set once they are made. */
@@ -271,7 +276,8 @@ function sessionStatus(): string | undefined {
   if (!session) return undefined;
   if (sessionState === 'offline') return 'Offline: your edits are kept';
   if (sessionState === 'ended') return 'No longer in the session';
-  // Which window this is, as Word numbers the windows of one document ("Window 2").
+  // Which window this is, as Word numbers the windows of one document ("Window 2"): 1 to N, the
+  // highest the number of windows open.
   if (sessionPeers === 0) return undefined;
   return session.number === null ? `In ${sessionPeers + 1} windows` : `Window ${session.number}`;
 }
@@ -303,6 +309,8 @@ async function beginSession(path: string, follow = false): Promise<void> {
       sessionPeers = peers.length;
       render();
     },
+    // The windows were numbered again: one before this one closed (#1349).
+    onNumber: () => render(),
     tracking: () => editor.getUiState().tracking,
     onTracking: (on) => {
       if (editor.getUiState().kind === 'plain-only' || on === editor.getUiState().tracking) return;
@@ -677,8 +685,12 @@ const webAccess = {
       signal.addEventListener('abort', stopped, { once: true });
     }),
 };
-const agents =
-  !isTauri && import.meta.env.DEV
+// On Windows the app has no agents yet (agents-available.ts): nothing looks for one or runs one,
+// and Ask, the chat and the @ picker say so.
+const noAgentsHere = isTauri ? agentsUnavailable() : null;
+const agents = noAgentsHere
+  ? noAgents(noAgentsHere)
+  : !isTauri && import.meta.env.DEV
     ? // A plain page has no agent programs: in development a scripted one stands in, which answers
       // an Ask with a canned answer, so that the bubble can be seen and checked in a browser.
       await import('./dev-agents.ts').then(({ createDevAgents }) => createDevAgents(webAccess))
@@ -712,7 +724,7 @@ const agents =
       );
 // An agent added or removed by another window, or one that Preferences has updated, signed in or
 // found changed, is looked for again at the next comment box.
-if (isTauri) acpAgents.watch(() => agents.forget());
+if (isTauri && !noAgentsHere) acpAgents.watch(() => agents.forget());
 watchAgentsChanged(() => agents.forget());
 /**
  * The agents found when a comment box last opened, for its @ picker, which can't wait for them.
@@ -744,8 +756,10 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
     // The default agent comes first in the list (#528).
     agents: () => defaultFirst(knownAgents, loadSettings().defaultAgent),
     agentsOnly,
+    // On Windows, a row that says agents aren't there yet.
+    ...(noAgentsHere ? { unavailable: noAgentsHere } : {}),
     // For someone with no OpenClaw agent yet: a last row that opens its setup, a window of its own.
-    ...(isTauri
+    ...(isTauri && !noAgentsHere
       ? {
           connectOpenClaw: () => {
             void invoke('open_openclaw_setup').catch((error: unknown) => {
@@ -1001,7 +1015,8 @@ function showDocument(state: DocumentState): void {
     void refreshRecent();
   }
   recovery?.follow(state);
-  notice.setStanding(state.notice, () => controller.dismissNotice());
+  // What the document says of itself is a notification in the corner, as all news is (#1325).
+  documentNotice.set(state.notice, () => controller.dismissNotice());
   // The plugins' data is the document's: another document, or the same at another path.
   documentData.follow(controller.generation, state.path);
   reportWindow();
@@ -1049,6 +1064,31 @@ function insidePage(at: { x: number; y: number }): boolean {
   return at.x >= box.left && at.x <= box.right && at.y >= box.top && at.y <= box.bottom;
 }
 
+/**
+ * The page's scroll while an image is dragged out of the sidebar and held at its edge, as every
+ * drag's is (#1364), and where the pointer was last.
+ */
+let imageScroll: { scroll: EdgeScroll; at: { x: number; y: number } } | null = null;
+
+function imageDragAt(at: { x: number; y: number }): void {
+  if (!imageScroll) {
+    const scroll = edgeScroll(editor.view, {
+      onScroll: () => {
+        const last = imageScroll?.at;
+        if (last && insidePage(last)) overProjectImage(editor.view, last.y);
+      },
+    });
+    imageScroll = { scroll, at };
+  }
+  imageScroll.at = at;
+  imageScroll.scroll.move(at.x, at.y);
+}
+
+function imageDragEnd(): void {
+  imageScroll?.scroll.stop();
+  imageScroll = null;
+}
+
 const sidebar = createSidebar(app, {
   host,
   chat: chat.el,
@@ -1086,14 +1126,19 @@ const sidebar = createSidebar(app, {
     over: (at) => {
       if (insidePage(at)) overProjectImage(editor.view, at.y);
       else leaveProjectImage(editor.view);
+      imageDragAt(at);
     },
     drop: (at, path) => {
+      imageDragEnd();
       if (insidePage(at)) {
         dropProjectImage(editor.view, at.y, path);
         editor.view.focus();
       } else leaveProjectImage(editor.view);
     },
-    leave: () => leaveProjectImage(editor.view),
+    leave: () => {
+      imageDragEnd();
+      leaveProjectImage(editor.view);
+    },
   },
   onResize: (sidebarWidth) => changeSettings({ sidebarWidth }),
   onClose: () => {
@@ -1417,6 +1462,8 @@ function openPreferencesPane(pane: RequestedPane): void {
 /** Opens the folder of agent logs in Finder (Help ▸ Show Agent Logs, and a failed run's line). */
 function showAgentLogs(): void {
   if (!isTauri) return notice.flash('The agent logs are in the app.');
+  // On Windows there are no agents, and no logs of theirs.
+  if (noAgentsHere) return notice.flash(noAgentsHere);
   invoke('agent_logs_open').catch((error: unknown) => {
     console.error('Could not open the agent logs', error);
     notice.flash('Couldn’t open the agent logs.');
