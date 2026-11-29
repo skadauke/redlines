@@ -2,8 +2,12 @@
 // network. The fixture's numbers are worked out by hand in the comments below.
 import { describe, expect, it } from 'vitest';
 import {
+  byModel,
+  formatMainCheck,
   formatScorecard,
   jobRuns,
+  MAIN_CHECK,
+  modelOf,
   num,
   parseArgs,
   prRuns,
@@ -130,13 +134,89 @@ describe('formatting', () => {
   });
 });
 
+describe("the lanes' model", () => {
+  it("is the Claude model its commits' Co-Authored-By lines name most", () => {
+    const opus = 'Fix\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
+    const sonnet = 'Fix\n\nco-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>';
+    expect(modelOf([opus, 'Merge origin/epic/1500', sonnet, opus])).toBe('Opus 5.5');
+    expect(modelOf(['Merge origin/epic/1500', 'Co-Authored-By: Ada <ada@example.com>'])).toBeNull();
+  });
+
+  it('sorts the PRs and their send-backs by model', () => {
+    const pr = (model: string | null, sendBacks: number) => ({
+      ...facts.prs[0]!,
+      model,
+      sendBacks,
+    });
+    expect(byModel([pr('Opus 5.5', 2), pr('Opus 5.5', 0), pr(null, 1)])).toEqual({
+      'Opus 5.5': { prs: 2, sentBackPrs: 1, sendBacks: 2 },
+      unknown: { prs: 1, sentBackPrs: 1, sendBacks: 1 },
+    });
+  });
+
+  it("puts one Epic's models beside another's, and n/a for a scorecard without them", () => {
+    const prs = facts.prs.map((pr, i) => ({ ...pr, model: i ? 'Sonnet 5.5' : 'Opus 5.5' }));
+    const s = summarize({ ...facts, prs, lanePrs: [] });
+    const old = { ...summarize(facts), epic: 1400, byModel: undefined };
+    const md = formatScorecard(s, old, 'o/r');
+    expect(md).toContain("| PRs by the lanes' model | Opus 5.5: 1; Sonnet 5.5: 1 | n/a |");
+    expect(md).toContain(
+      '| Sent back, by model | Opus 5.5: 1 of 1 (100%); Sonnet 5.5: 0 of 1 (0%) | n/a |',
+    );
+  });
+});
+
+describe("main's 24 hours", () => {
+  const final = facts.finalPr!;
+  const runs = facts.mainRuns!;
+
+  it('waits until the day has passed', () => {
+    expect(formatMainCheck(1500, final, runs, '2026-01-02T23:59:00.000Z')).toBeNull();
+  });
+
+  it('lists every run, and says main went red, when, and when it was green again', () => {
+    const md = formatMainCheck(1500, final, runs, facts.now, 'o/r') ?? '';
+    expect(md.startsWith(MAIN_CHECK)).toBe(true);
+    expect(md).toContain(
+      '**Main went red.** 1 of 4 runs on main failed in the 24 hours after #1510 merged ' +
+        '(2026-01-02 00:00 UTC to 2026-01-03 00:00 UTC): CI at 2026-01-02 02:23 UTC, ' +
+        'still red at the end of the day.',
+    );
+    expect(md).toContain(
+      '| 2026-01-02 02:23 UTC | [CI](https://github.com/o/r/actions/runs/21) | schedule | **failure** |',
+    );
+    expect(md).toContain('| in_progress |');
+    // The runs, oldest first.
+    expect(md.indexOf('runs/20)')).toBeLessThan(md.indexOf('runs/21)'));
+
+    const later = { ...runs[0]!, id: 24, createdAt: '2026-01-02T05:53:00Z' };
+    expect(formatMainCheck(1500, final, [...runs, later], facts.now)).toContain(
+      'CI at 2026-01-02 02:23 UTC, green again at 2026-01-02 05:53 UTC (3.5 hours).',
+    );
+  });
+
+  it('says plainly when main stayed green', () => {
+    const green = runs.filter((run) => run.conclusion !== 'failure');
+    expect(formatMainCheck(1500, final, green, facts.now)).toContain(
+      '**Main stayed green.** None of the 3 runs on main failed in the 24 hours after #1510 ' +
+        'merged (2026-01-02 00:00 UTC to 2026-01-03 00:00 UTC), though 1 had not finished when ' +
+        'this was written.',
+    );
+    expect(formatMainCheck(1500, final, [], facts.now)).toContain('**No runs on main**');
+  });
+});
+
 describe('arguments', () => {
   it('reads the Epic and the previous one', () => {
     expect(parseArgs(['1339', '--previous', 'auto', '--repo', 'o/r'])).toEqual({
       epic: 1339,
       previous: 'auto',
       repo: 'o/r',
+      mainCheck: false,
+      model: null,
     });
+    expect(parseArgs(['1155', '--main-check']).mainCheck).toBe(true);
+    expect(parseArgs(['1155', '--model', 'Sonnet 5.5']).model).toBe('Sonnet 5.5');
     expect(parseArgs(['#1155', '--previous', '#930']).previous).toBe(930);
     expect(() => parseArgs(['--previous', 'auto'])).toThrow(/usage/);
   });

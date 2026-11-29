@@ -4,11 +4,20 @@
 // main, and puts what it prints in the Epic's postmortem issue.
 //
 //   node scripts/epic-scorecard.mjs <epic> [--previous <epic>|auto] [--repo <owner/name>]
+//   node scripts/epic-scorecard.mjs <epic> --main-check [--repo <owner/name>]
+//
+// The lanes' model is read from each PR's `Co-Authored-By: Claude <model>` lines. `--model <name>`
+// says it for every PR of the Epic instead, for an Epic whose lines named the wrong one (#1155's
+// Sonnet lanes signed about half their commits as Opus).
 //
 // `<epic>` is the Epic's issue number; its branch is `epic/<epic>`, which may be deleted (the
 // pull requests keep their base's name). `--previous` adds a column for an earlier Epic; `auto`
 // picks the highest-numbered closed milestone titled `Epic #…` below this one. The token is
 // GITHUB_TOKEN or GH_TOKEN, else `gh auth token`. No dependencies: plain Node 24.
+//
+// `--main-check` prints the 24-hour check instead: every run on main in the day after the Epic
+// merged, and whether main stayed green; nothing until that day has passed. The workflow's hourly
+// run adds it to the postmortem issue.
 //
 // Where GitHub can't tell, the scorecard says "n/a". Weekly usage isn't on GitHub at all, so its
 // line is left for the coordinator.
@@ -19,7 +28,7 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * @typedef {{ number: number, headRefName: string, createdAt: string, mergedAt: string,
- *   url: string, sendBacks: number }} Pr
+ *   url: string, sendBacks: number, model?: string | null }} Pr
  * @typedef {{ id: number, workflow: string, event: string, headBranch: string, status: string,
  *   conclusion: string | null, createdAt: string, startedAt: string, updatedAt: string,
  *   url: string }} Run
@@ -81,6 +90,43 @@ export function jobRuns(runs, prs, epic) {
       run.workflow === 'Journeys' ||
       run.workflow === 'Release',
   );
+}
+
+/**
+ * The model that wrote a PR: the one its commits' `Co-Authored-By: Claude <model>` trailers name
+ * most often, or null when none does.
+ * @param {string[]} messages
+ */
+export function modelOf(messages) {
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  for (const message of messages) {
+    for (const match of message.matchAll(/^Co-Authored-By:\s*Claude\s+([^<\n]+?)\s*</gim)) {
+      const model = match[1] ?? '';
+      counts.set(model, (counts.get(model) ?? 0) + 1);
+    }
+  }
+  let best = null;
+  let most = 0;
+  for (const [model, n] of counts) if (n > most) [best, most] = [model, n];
+  return best;
+}
+
+/**
+ * PRs and send-backs by the lanes' model, so that one Epic's models can be set beside another's.
+ * @param {Pr[]} prs
+ */
+export function byModel(prs) {
+  /** @type {Record<string, { prs: number, sentBackPrs: number, sendBacks: number }>} */
+  const out = {};
+  for (const pr of prs) {
+    const model = pr.model ?? 'unknown';
+    const row = (out[model] ??= { prs: 0, sentBackPrs: 0, sendBacks: 0 });
+    row.prs += 1;
+    if (pr.sendBacks > 0) row.sentBackPrs += 1;
+    row.sendBacks += pr.sendBacks;
+  }
+  return out;
 }
 
 /** @param {Job} job */
@@ -154,6 +200,7 @@ export function summarize(facts) {
     mac: mac && { jobs: mac.jobs, waited: mac.waited / MINUTE, run: mac.run / MINUTE },
     sentBackPrs: all.filter((pr) => pr.sendBacks > 0).length,
     sendBacks: all.reduce((sum, pr) => sum + pr.sendBacks, 0),
+    byModel: byModel(all),
     foundByReview: facts.foundByReview,
     foundByDeepRun: facts.foundByDeepRun,
     finalPr: facts.finalPr,
@@ -182,7 +229,12 @@ export function rate(part, whole) {
   return whole ? `${part} of ${whole} (${((part / whole) * 100).toFixed(0)}%)` : NA;
 }
 
-/** @typedef {ReturnType<typeof summarize> & { reused?: boolean }} Summary */
+/**
+ * A summary, as summarize makes it or as an earlier scorecard recorded it (before #1342, without
+ * the models).
+ * @typedef {Omit<ReturnType<typeof summarize>, 'byModel'> &
+ *   { byModel?: ReturnType<typeof byModel>, reused?: boolean }} Summary
+ */
 
 /** @param {Summary} s */
 function mainAfterCell(s) {
@@ -193,6 +245,20 @@ function mainAfterCell(s) {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([conclusion, n]) => `${n} ${conclusion}`);
   return counts.length ? counts.join(', ') : 'no runs';
+}
+
+/**
+ * One cell for every model, "Opus 5.5: 60; Sonnet 5.5: 3"; n/a for a scorecard from before
+ * the models were read.
+ * @param {Summary} s @param {(row: { prs: number, sentBackPrs: number, sendBacks: number }) => string} cell
+ */
+function modelCell(s, cell) {
+  const rows = Object.entries(s.byModel ?? {});
+  if (!rows.length) return NA;
+  return rows
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([model, row]) => `${model}: ${cell(row)}`)
+    .join('; ');
 }
 
 /** @type {[string, [string, (s: Summary) => string][]][]} */
@@ -224,8 +290,10 @@ const SECTIONS = [
   [
     'Review',
     [
-      ['PRs sent back (made a draft again after being ready)', (s) => String(s.sentBackPrs)],
-      ['Send-backs (`convert_to_draft` events)', (s) => String(s.sendBacks)],
+      ['PRs sent back (made a draft again, or labelled `sent-back`)', (s) => String(s.sentBackPrs)],
+      ['Send-backs (drafts and `sent-back` labels)', (s) => String(s.sendBacks)],
+      ["PRs by the lanes' model", (s) => modelCell(s, (row) => String(row.prs))],
+      ['Sent back, by model', (s) => modelCell(s, (row) => rate(row.sentBackPrs, row.prs))],
     ],
   ],
   [
@@ -289,9 +357,9 @@ export function formatScorecard(current, previous = null, repo = 'skadauke/redli
     '',
     "- CI counts the `CI` workflow's `pull_request` runs on each PR's head branch while it was open. " +
       "Minutes per PR divide by every PR merged into the Epic's branch and every lane PR into main.",
-    '- Send-backs are approximated by drafts: a review that sent a PR back without making it a draft ' +
-      "isn't seen. Those recorded only in the coordinator's ledger (`.superpowers/sdd/*/fixes.md`, " +
-      "which isn't in the repository) aren't counted.",
+    '- Send-backs count a PR made a draft again, and each time it was labelled `sent-back`. A ' +
+      'review that sent a PR back while it was still a draft is seen only through the label: put it ' +
+      "on the PR with the findings. The model is the one its commits' `Co-Authored-By` lines name.",
     "- macOS minutes read the jobs of the Epic's PR runs, pushes to its branch, and the dispatched, " +
       'scheduled, Journeys and Release runs in its window. "n/a" means GitHub ran out of requests ' +
       'before they were all read.',
@@ -312,6 +380,75 @@ export function formatScorecard(current, previous = null, repo = 'skadauke/redli
 }
 
 const SUMMARY_START = '<!-- epic-scorecard ';
+
+/** The mark of the 24-hour check's comment, so that the hourly run makes it only once. */
+export const MAIN_CHECK = '<!-- epic-main-check -->';
+
+/**
+ * When a failed run's workflow next passed on main, within the runs given.
+ * @param {Run} failed @param {Run[]} runs
+ */
+function greenAgain(failed, runs) {
+  const next = runs.find(
+    (run) =>
+      run.workflow === failed.workflow &&
+      run.createdAt > failed.createdAt &&
+      run.conclusion === 'success',
+  );
+  if (!next) return 'still red at the end of the day';
+  return `green again at ${time(next.createdAt)} (${num(span(failed.createdAt, next.createdAt) / HOUR)} hours)`;
+}
+
+/**
+ * The 24-hour check, as a comment for the postmortem: every run on main in the day after the
+ * final PR merged, and whether main stayed green. Null until that day has passed.
+ * @param {number} epic @param {{ number: number, mergedAt: string }} finalPr
+ * @param {Run[]} runs @param {string} now @param {string} [repo]
+ */
+export function formatMainCheck(epic, finalPr, runs, now, repo = 'skadauke/redlines') {
+  const after = mainAfterOf(finalPr, runs, now);
+  if (!after?.done) return null;
+  const sorted = [...runs].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const failed = sorted.filter((run) => FAILED.has(run.conclusion ?? ''));
+  const running = sorted.filter((run) => run.status !== 'completed');
+  const window = `${time(finalPr.mergedAt)} to ${time(after.until)}`;
+  /** @type {string} */
+  let verdict;
+  if (failed.length) {
+    verdict =
+      `**Main went red.** ${failed.length} of ${sorted.length} runs on main failed in the 24 hours ` +
+      `after #${finalPr.number} merged (${window}): ` +
+      failed
+        .map((run) => `${run.workflow} at ${time(run.createdAt)}, ${greenAgain(run, sorted)}`)
+        .join('; ') +
+      '. Find what turned it red, and file what is still open.';
+  } else if (!sorted.length) {
+    verdict = `**No runs on main** in the 24 hours after #${finalPr.number} merged (${window}).`;
+  } else {
+    verdict =
+      `**Main stayed green.** None of the ${sorted.length} runs on main failed in the 24 hours ` +
+      `after #${finalPr.number} merged (${window})` +
+      (running.length ? `, though ${running.length} had not finished when this was written` : '') +
+      '.';
+  }
+  const lines = [
+    MAIN_CHECK,
+    `### Main, 24 hours after Epic #${epic} merged`,
+    '',
+    verdict,
+    '',
+    '| Created | Workflow | Event | Conclusion |',
+    '|---|---|---|---|',
+    ...sorted.map((run) => {
+      const outcome = run.status === 'completed' ? (run.conclusion ?? 'unknown') : run.status;
+      const mark = FAILED.has(run.conclusion ?? '') ? `**${outcome}**` : outcome;
+      return `| ${time(run.createdAt)} | [${escape(run.workflow)}](${run.url}) | ${run.event} | ${mark} |`;
+    }),
+    '',
+    `Every run: https://github.com/${repo}/actions?query=branch%3Amain+created%3A${finalPr.mergedAt.slice(0, 19)}..${after.until.slice(0, 19)}.`,
+  ];
+  return lines.join('\n') + '\n';
+}
 
 /**
  * The summary a scorecard carries at its end, or null.
@@ -343,7 +480,8 @@ export function readSummary(markdown) {
  * @typedef {{ name: string, labels?: string[], conclusion: string | null, created_at: string,
  *   started_at: string | null, completed_at: string | null }} ApiJob
  * @typedef {{ number: number, headRefName: string, createdAt: string, mergedAt: string,
- *   url: string, timelineItems: { nodes: { __typename: string }[] } }} ApiPr
+ *   url: string, timelineItems: { nodes: { __typename: string, label?: { name: string } }[] },
+ *   commits: { nodes: { commit: { message: string } }[] } }} ApiPr
  * @typedef {{ pageInfo: { hasNextPage: boolean, endCursor: string | null }, nodes: ApiPr[] }} PrPage
  * @typedef {{ title: string, state: string, open: { totalCount: number },
  *   closed: { totalCount: number } }} ApiMilestone
@@ -439,7 +577,12 @@ class GitHub {
 
 // A filtered timeline's totalCount counts every item, so the events themselves are counted.
 const PR_FIELDS = `number headRefName createdAt mergedAt url
-  timelineItems(itemTypes: [CONVERT_TO_DRAFT_EVENT], first: 100) { nodes { __typename } }`;
+  timelineItems(itemTypes: [CONVERT_TO_DRAFT_EVENT, LABELED_EVENT], first: 100) {
+    nodes { __typename ... on LabeledEvent { label { name } } } }
+  commits(first: 50) { nodes { commit { message } } }`;
+
+/** The label the coordinator puts on a PR it sends back, which the scorecard counts. */
+export const SENT_BACK = 'sent-back';
 
 /** @param {ApiPr} node @returns {Pr} */
 const toPr = (node) => ({
@@ -448,8 +591,12 @@ const toPr = (node) => ({
   createdAt: node.createdAt,
   mergedAt: node.mergedAt,
   url: node.url,
-  sendBacks: node.timelineItems.nodes.filter((item) => item.__typename === 'ConvertToDraftEvent')
-    .length,
+  sendBacks: node.timelineItems.nodes.filter(
+    (item) =>
+      item.__typename === 'ConvertToDraftEvent' ||
+      (item.__typename === 'LabeledEvent' && item.label?.name === SENT_BACK),
+  ).length,
+  model: modelOf(node.commits.nodes.map((c) => c.commit.message)),
 });
 
 /** @param {ApiRun} run @returns {Run} */
@@ -638,11 +785,16 @@ async function collect(gh, epic, now) {
 
 /** @param {string[]} argv */
 export function parseArgs(argv) {
-  /** @type {{ epic: number | null, previous: number | 'auto' | null, repo: string }} */
+  /**
+   * @type {{ epic: number | null, previous: number | 'auto' | null, repo: string,
+   *   mainCheck: boolean, model: string | null }}
+   */
   const args = {
     epic: null,
     previous: null,
     repo: process.env.GITHUB_REPOSITORY || 'skadauke/redlines',
+    mainCheck: false,
+    model: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? '';
@@ -650,11 +802,13 @@ export function parseArgs(argv) {
       const value = argv[++i] ?? '';
       args.previous = value === 'auto' ? 'auto' : Number(value.replace(/^#/, ''));
     } else if (arg === '--repo') args.repo = argv[++i] ?? '';
+    else if (arg === '--main-check') args.mainCheck = true;
+    else if (arg === '--model') args.model = argv[++i] || null;
     else args.epic = Number(arg.replace(/^#/, ''));
   }
   if (!args.epic || !Number.isInteger(args.epic)) {
     throw new Error(
-      'usage: epic-scorecard.mjs <epic> [--previous <epic>|auto] [--repo owner/name]',
+      'usage: epic-scorecard.mjs <epic> [--previous <epic>|auto | --main-check] [--repo owner/name]',
     );
   }
   if (args.previous !== null && args.previous !== 'auto' && !Number.isInteger(args.previous)) {
@@ -703,9 +857,28 @@ async function main() {
   const gh = new GitHub(args.repo);
   const now = new Date();
   const epic = /** @type {number} */ (args.epic);
+  if (args.mainCheck) {
+    const [final] = await mergedPrs(gh, { base: 'main', head: `epic/${epic}` });
+    if (!final) {
+      process.stderr.write(`epic/${epic} hasn't merged into main\n`);
+      return;
+    }
+    const until = iso(Date.parse(final.mergedAt) + 24 * HOUR);
+    if (until > iso(now.getTime())) {
+      process.stderr.write(`main's 24 hours after #${final.number} end at ${time(until)}\n`);
+      return;
+    }
+    const runs = await runsIn(gh, final.mergedAt, until, 'main');
+    process.stdout.write(formatMainCheck(epic, final, runs, now.toISOString(), args.repo) ?? '');
+    return;
+  }
   const previous =
     args.previous === 'auto' ? previousEpic(await epicMilestones(gh), epic) : args.previous;
-  const current = summarize(await collect(gh, epic, now));
+  const facts = await collect(gh, epic, now);
+  if (args.model) {
+    for (const pr of [...facts.prs, ...facts.lanePrs]) pr.model = args.model;
+  }
+  const current = summarize(facts);
   const before = previous
     ? ((await recorded(gh, previous, now)) ?? summarize(await collect(gh, previous, now)))
     : null;
