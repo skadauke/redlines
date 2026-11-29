@@ -87,6 +87,10 @@ describe('drawing math', () => {
       ...(withEngine ? { math: () => Promise.resolve(engine) } : {}),
     });
     forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+    // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection, which
+    // CodeMirror then reads during its own update: the press that reaches it is left unfocused.
+    editor.view.focus = () => {};
+    editor.view.contentDOM.focus = () => {};
     open.push(editor);
     return editor;
   }
@@ -143,6 +147,34 @@ describe('drawing math', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(loaded).toBe(0);
   });
+
+  const press = (el: Element) =>
+    el.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+
+  for (const tracking of [false, true]) {
+    it(`puts the caret in a formula’s source on a click (#1356, tracking ${tracking ? 'on' : 'off'})`, async () => {
+      const editor = editorOf(DOC);
+      editor.setTracking(tracking);
+      const boxes = await drawn(editor, 3);
+      // Inline: after the opening dollar.
+      press(boxes[0]!);
+      expect(editor.view.state.selection.main.head).toBe(DOC.indexOf('x^2'));
+      expect(editor.view.dom.textContent).toContain('$x^2$');
+      expect(editor.view.dom.querySelectorAll('.rl-math')).toHaveLength(2);
+      // Clicking away draws it again.
+      editor.view.dispatch({ selection: { anchor: DOC.indexOf('Second') } });
+      const again = await drawn(editor, 3);
+      expect(again).toHaveLength(3);
+      // A display on one line: after `$$ `.
+      press(again[1]!);
+      expect(editor.view.state.selection.main.head).toBe(DOC.indexOf('E = mc^2'));
+      // A display across lines: the start of its TeX, on the line after `$$`.
+      editor.view.dispatch({ selection: { anchor: DOC.indexOf('Second') } });
+      press((await drawn(editor, 3))[2]!);
+      expect(editor.view.state.selection.main.head).toBe(DOC.indexOf('\\sum'));
+      expect(editor.view.state.doc.toString()).toBe(DOC);
+    });
+  }
 
   it('draws math in a Markdown file too', async () => {
     const parent = document.createElement('div');

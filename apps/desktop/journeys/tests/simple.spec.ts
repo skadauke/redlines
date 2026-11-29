@@ -71,6 +71,8 @@ test.describe('the simple look @views', () => {
   test('the caret never lands in a hidden deletion: arrows, Home, End, clicks', async ({
     start,
   }) => {
+    // It walks the caret over the whole document: 7–25 s on a loaded Mac, and past 30 s at times.
+    test.slow();
     const j = await open(start);
     const text = await j.cmText();
     // Every deletion, from its `<!--del` to its `-->`, and the ledger: the caret may stand at an
