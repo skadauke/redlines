@@ -3871,8 +3871,11 @@ deletion.
     still pending in it rejected, so that the original view, and the copy that rejecting the move
     gives back, hold the decision (#475). The pieces of the move's insertion are one again around
     what stands between them, an accepted insertion of theirs, a comment, a highlight or a deletion,
-    and split again around another insertion only, which no insertion holds (§3.6). Every order of
-    the decisions reads alike, in a file with LF or CRLF line breaks.
+    and split again around another insertion only, which no insertion holds (§3.6). An insertion
+    that stands right between two pieces is decided, either way, with the move's closer in front of
+    it and its opener after it, so that no marker of the move is left where its opener stood (at
+    the start of an item's text, say). Every order of the decisions reads alike, in a file with LF
+    or CRLF line breaks.
 
   A copy with no marks in it is decided as an insertion and a deletion, which reads the same. So is a
   copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
