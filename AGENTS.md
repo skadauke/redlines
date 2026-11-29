@@ -282,8 +282,10 @@ repo root.
   open, as `ci.yml`'s schedule does), on pull requests that touch Quarto code, and by hand.
 - `website.yml`: builds and checks the embed (its size budget and tests), runs the site's checks,
   builds `website/` (no deploy) with `REQUIRE_EMBED=1` and runs the smoke test, on changes to
-  `website/**`, `apps/website-embed/**`, the icon masters, `docs/design.md`, the lockfile or the
-  workflow itself, and, on main only, to the packages and plugins the embed bundles.
+  `website/**`, `apps/website-embed/**`, the icon masters, `docs/design.md`, the packages and
+  plugins the embed bundles (its workspace dependencies and theirs, which
+  `apps/website-embed/src/workflows.test.ts` holds the lists to), the lockfile or the workflow
+  itself.
 - `release.yml`: on a published release tagged `v<version>`, builds the universal Mac app, signs,
   notarizes and staples it and its disk image, attaches them with the update and its manifest
   (`latest.json`, written and checked by `apps/desktop/scripts/update-manifest.ts`) to the release,
