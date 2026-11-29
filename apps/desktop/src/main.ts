@@ -112,6 +112,7 @@ import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
+import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import { createDevLog, tauriDevLogLink } from './dev-log.ts';
 import { runTour } from './onboarding.ts';
@@ -220,6 +221,7 @@ if (devLog.enabled) {
   devLog.watchKeys(document);
 }
 const notifications = createNotifications(app);
+const documentNotice = createDocumentNotice(notifications);
 
 let doc: DocumentState | null = null;
 /** Tells the runs that the document changed; set once they are made. */
@@ -995,7 +997,8 @@ function showDocument(state: DocumentState): void {
     void refreshRecent();
   }
   recovery?.follow(state);
-  notice.setStanding(state.notice, () => controller.dismissNotice());
+  // What the document says of itself is a notification in the corner, as all news is (#1325).
+  documentNotice.set(state.notice, () => controller.dismissNotice());
   // The plugins' data is the document's: another document, or the same at another path.
   documentData.follow(controller.generation, state.path);
   reportWindow();
