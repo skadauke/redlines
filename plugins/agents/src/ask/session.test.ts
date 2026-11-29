@@ -125,6 +125,16 @@ const CLAUDE = { id: 'claude', name: 'Claude' };
 const CODEX = { id: 'codex', name: 'Codex' };
 
 describe('an Ask', () => {
+  it('keeps the next question the agent suggests apart from its answer (#1380)', async () => {
+    const { session } = setup({ claude: answers('A lien is a claim.\n\n<<next: Who holds it?>>') });
+    session.ask('What is a lien?');
+    await done(session);
+    expect(session.state.turns[0]).toMatchObject({
+      answer: 'A lien is a claim.',
+      next: 'Who holds it?',
+    });
+  });
+
   it('never picks an agent with no toolbox, which has no view to read the selection with', async () => {
     // Moby is found and signed in, and so is Claude; the question names neither.
     const { session, claude, moby } = setup({ moby: true });
@@ -764,6 +774,19 @@ describe('the model an Ask runs (#507)', () => {
     session.ask('What?');
     await done(session);
     expect(lastRequest(claude).model).toBeUndefined();
+  });
+
+  it('goes back to Preferences’ choice when the agent itself is picked, over a model picked before (#1379)', async () => {
+    const { session, claude } = setup({ claudeModels: MODELS, chosenModel: 'sonnet' });
+    await vi.waitFor(() => expect(session.state.choice).not.toBeNull());
+    session.setModel('opus');
+    // A click on the agent that answers: the agent menu's null.
+    session.setAgent('claude');
+    session.setModel(null);
+    expect(session.state.choice?.model).toBe('sonnet');
+    session.ask('What?');
+    await done(session);
+    expect(lastRequest(claude).model).toBe('sonnet');
   });
 
   it('follows the agent a follow-up names while it is typed, and back (#837)', async () => {

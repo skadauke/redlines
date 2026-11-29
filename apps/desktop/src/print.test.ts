@@ -14,6 +14,7 @@ import {
   plainPageHtml,
   printContainer,
   printPage,
+  printTitle,
 } from './print.ts';
 
 const immediately = (callback: () => void) => callback();
@@ -67,6 +68,44 @@ describe('the print container', () => {
     expect(plainPageHtml('a < b && c')).toBe(
       '<div data-redlines><pre><code>a &lt; b &amp;&amp; c</code></pre></div>',
     );
+  });
+});
+
+describe('the printed page’s title', () => {
+  it('is the document’s name without its extension, or Untitled', () => {
+    expect(printTitle('redlines-feedback.md')).toBe('redlines-feedback');
+    expect(printTitle('Build 22.qmd')).toBe('Build 22');
+    expect(printTitle('notes.v2.md')).toBe('notes.v2');
+    expect(printTitle('README')).toBe('README');
+    expect(printTitle('.md')).toBe('.md');
+    expect(printTitle('Untitled')).toBe('Untitled');
+    expect(printTitle('')).toBe('Untitled');
+    expect(printTitle(null)).toBe('Untitled');
+  });
+
+  it('follows the document while the page is printed, and is the page’s own again after', async () => {
+    // #1384: a print took the page's title, "Redlines", so Save as PDF proposed Redlines.pdf.
+    document.title = 'Redlines';
+    const release = await fillPrintPage('<p>Hello</p>', document, 'redlines-feedback');
+    expect(document.title).toBe('redlines-feedback');
+    release();
+    expect(document.title).toBe('Redlines');
+  });
+
+  it('is the page’s own again after prints that overlap, whichever lets go first', async () => {
+    document.title = 'Redlines';
+    const first = await fillPrintPage('<p>One</p>', document, 'one');
+    const second = await fillPrintPage('<p>Two</p>', document, 'two');
+    expect(document.title).toBe('two');
+    first();
+    expect(document.title).toBe('two');
+    second();
+    expect(document.title).toBe('Redlines');
+    // A page filled with no title leaves the title alone.
+    const plain = await fillPrintPage('<p>Three</p>');
+    expect(document.title).toBe('Redlines');
+    plain();
+    expect(document.title).toBe('Redlines');
   });
 });
 

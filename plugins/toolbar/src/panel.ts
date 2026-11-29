@@ -11,11 +11,17 @@ import { buttonOf, move, type Position, type Shape } from './nav.ts';
 
 /** What the person may do with a misspelled word. */
 export interface SpellingRows {
+  /** The flagged text: a misspelled word, or the stretch with a grammar mistake. */
   word: string;
+  kind: 'spelling' | 'grammar';
   /** The checker's guesses, best first; none for a word it has no guess for. */
   suggestions: readonly string[];
   /** Whether the word can be learned: the host has a dictionary to add it to. */
   canLearn: boolean;
+  /** The checker's guesses are on their way: said in their place until they come. */
+  looking?: boolean;
+  /** For grammar: what is wrong, said above the suggestions. */
+  message?: string;
 }
 
 export interface PanelHandlers {
@@ -25,6 +31,8 @@ export interface PanelHandlers {
   pick(suggestion: string): void;
   /** Learn Spelling was chosen. */
   learn(): void;
+  /** Ignore Spelling was chosen. */
+  ignore(): void;
   /** The pointer, or the keyboard, came to an item (with it) or left them all (null). */
   hint(button: HTMLElement | null): void;
 }
@@ -142,7 +150,6 @@ function itemButton(item: ShownItem, paired: boolean, handlers: PanelHandlers): 
 function spellingBlock(rows: SpellingRows, handlers: PanelHandlers): HTMLElement {
   const block = element('div', 'rl-toolbar-spelling');
   block.setAttribute('role', 'group');
-  block.setAttribute('aria-label', 'Spelling');
   const row = (className: string, text: string, run: (() => void) | null) => {
     const button = keepsFocus(element('button', `rl-toolbar-word ${className}`));
     button.textContent = text;
@@ -151,14 +158,27 @@ function spellingBlock(rows: SpellingRows, handlers: PanelHandlers): HTMLElement
     else button.disabled = true;
     return button;
   };
-  if (rows.suggestions.length === 0) {
+  block.setAttribute('aria-label', rows.kind === 'grammar' ? 'Grammar' : 'Spelling');
+  if (rows.message) {
+    const said = element('p', 'rl-toolbar-said');
+    said.textContent = rows.message;
+    block.append(said);
+  }
+  if (rows.looking) {
+    block.append(row('rl-toolbar-none', 'Looking for Guesses…', null));
+  } else if (rows.suggestions.length === 0 && rows.kind === 'spelling') {
     block.append(row('rl-toolbar-none', 'No Guesses Found', null));
   }
   for (const suggestion of rows.suggestions) {
     block.append(row('rl-toolbar-suggestion', suggestion, () => handlers.pick(suggestion)));
   }
-  if (rows.canLearn)
-    block.append(row('rl-toolbar-learn', 'Learn Spelling', () => handlers.learn()));
+  if (rows.kind === 'spelling') {
+    block.append(row('rl-toolbar-ignore', 'Ignore Spelling', () => handlers.ignore()));
+    if (rows.canLearn)
+      block.append(row('rl-toolbar-learn', 'Learn Spelling', () => handlers.learn()));
+  } else {
+    block.append(row('rl-toolbar-ignore', 'Ignore Grammar', () => handlers.ignore()));
+  }
   return block;
 }
 

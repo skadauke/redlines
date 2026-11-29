@@ -120,7 +120,6 @@ import { nameOf, untrackedEdit } from './untracked.ts';
 import { newestView, originalView, originalViewOfText } from './views.ts';
 import type { UntrackedContext } from './untracked.ts';
 
-export { parseFormatOps } from './format-ops.ts';
 export type { BlockType, FormatOp, InlineFormat, ParsedFormatOp } from './format-ops.ts';
 
 const FLANK = 'A marker here would change how the text next to it is emphasized.';

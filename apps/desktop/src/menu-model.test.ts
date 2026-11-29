@@ -21,6 +21,7 @@ function commands() {
     save: vi.fn(),
     saveAs: vi.fn(),
     rename: vi.fn(),
+    moveTo: vi.fn(),
     revealInFinder: vi.fn(),
     openAnotherWindow: vi.fn(),
     print: vi.fn(),
@@ -203,6 +204,7 @@ describe('the menu model', () => {
       ['Save', 'CmdOrCtrl+S'],
       ['Save As…', 'Shift+CmdOrCtrl+S'],
       ['Rename…', undefined],
+      ['Move To…', undefined],
       ['Reveal in Finder', undefined],
       '---',
       'Close',
@@ -291,7 +293,7 @@ describe('the menu model', () => {
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
-      ['Write to Log…', undefined],
+      ['Write to Log…', 'Alt+Shift+CmdOrCtrl+L'],
       ['Reveal Dev Log', undefined],
       '---',
       ['Show Agent Logs', undefined],
@@ -324,6 +326,8 @@ describe('the menu model', () => {
     expect(c.saveAs).toHaveBeenCalledOnce();
     click('File', 'Rename…');
     expect(c.rename).toHaveBeenCalledOnce();
+    click('File', 'Move To…');
+    expect(c.moveTo).toHaveBeenCalledOnce();
     click('File', 'Reveal in Finder');
     expect(c.revealInFinder).toHaveBeenCalledOnce();
     click('View', 'New Window');
@@ -438,7 +442,10 @@ describe('the menu model', () => {
     expect(enabledAt('Larger Text', { textSize: 4 })).toBe(false);
     // Past 200%, where the window zoom stops: the text goes on to 400%.
     for (const size of [2, 2.5, 3]) expect(enabledAt('Larger Text', { textSize: size })).toBe(true);
-    expect(enabledAt('Smaller Text', { textSize: 0.8 })).toBe(false);
+    // Below the window zoom's 80%, to 25% (#1389): the text goes on where the zoom stops.
+    for (const size of [0.8, 0.5, 0.33])
+      expect(enabledAt('Smaller Text', { textSize: size })).toBe(true);
+    expect(enabledAt('Smaller Text', { textSize: 0.25 })).toBe(false);
     for (const text of ['Actual Text Size', 'Larger Text', 'Smaller Text']) {
       expect(enabledAt(text, { textSize: 1.37 }), text).toBe(true);
     }

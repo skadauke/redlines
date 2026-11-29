@@ -13,10 +13,12 @@
 import { newestView, type Range } from '@redlines/format';
 
 /** One passage the answer cites. */
-interface Source {
+export interface Source {
   n: number;
   /** The words, as the agent copied them. */
   quote: string;
+  /** The file they are in, as the agent wrote it, where it isn't this document: `notes/plan.md`. */
+  file?: string;
 }
 
 interface ParsedAnswer {
@@ -41,10 +43,61 @@ const SOURCES_LINE = /^(?:\*\*|__)? ?sources? ?:? ?(?:\*\*|__)? ?:?$/i;
  * line, and it always matches, so that it never backtracks.
  */
 const ENTRY = /^(?:[-*•–]\s+)?(?:(?:\[(\d+)\]|(\d+)[.)])\s*)?(.*)$/;
+/**
+ * The path an entry may name before its quoted words (`notes/plan.md: "the words"`): names parted by
+ * slashes, the last with an extension. Tried only on what comes before the entry's first colon, at
+ * most `PATH_LIMIT` characters, so that no long line is scanned twice.
+ */
+const IN_FILE =
+  /^(?:\.{1,2}\/|\/)?(?:[\w@+~-][\w.@+~-]*\/)*[\w@+~-][\w.@+~-]*\.[A-Za-z][A-Za-z0-9]*$/;
+/** The longest path an entry may name. */
+const PATH_LIMIT = 260;
+
+/** An entry's words split into the file they name and the quoted words, if they name one. */
+function inFile(words: string): { file: string; rest: string } | null {
+  const colon = words.indexOf(':');
+  if (colon < 1 || colon > PATH_LIMIT) return null;
+  const file = words.slice(0, colon).trim();
+  const rest = words.slice(colon + 1).trim();
+  if (!IN_FILE.test(file) || rest === '' || !QUOTE_MARKS.includes(rest.charAt(0))) return null;
+  return { file, rest };
+}
+
 /** The marks of a quotation around the words, of any kind. */
 const QUOTE_MARKS = '"“”\'‘’`';
 /** Every kind of line break an agent's text may hold, which all end a line here. */
 const BREAKS = /\r\n?|[\u0085\u2028\u2029]/g;
+
+/**
+ * The marker an answer ends with that suggests the next question (#1380): `<<next: …>>`, on its
+ * own line, which the prompt asks the agent to write for nothing else. Matched against a line whose
+ * white space is gathered, and anchored at both ends, so that it can't backtrack.
+ */
+const NEXT_MARKER = /^<<next: ?([^<>]*)>>$/i;
+/** The longest suggestion that is offered: the prompt asks for at most 12 words. */
+const NEXT_LIMIT = 160;
+
+/**
+ * `text` without the marker it ends with that suggests the next question, and that question: the
+ * last line that isn't blank, `<<next: …>>` and nothing else. Only a well-formed marker, with a
+ * question of at most `NEXT_LIMIT` characters, after an answer, is taken out: anything else, a
+ * line that only starts like one, a marker that is too long or empty, or a marker that is the
+ * whole answer, stays in the answer as the agent wrote it.
+ */
+export function splitNext(text: string): { answer: string; next?: string } {
+  const whole = { answer: text.trim() };
+  const lines = text.replace(BREAKS, '\n').split('\n');
+  let last = lines.length - 1;
+  while (last >= 0 && (lines[last] ?? '').trim() === '') last--;
+  const line = lines[last] ?? '';
+  if (last < 0 || line.length > LINE_LIMIT) return whole;
+  const match = NEXT_MARKER.exec(gathered(line));
+  if (!match) return whole;
+  const next = unquoted(match[1] ?? '').trim();
+  const answer = lines.slice(0, last).join('\n').trim();
+  if (next === '' || next.length > NEXT_LIMIT || answer === '') return whole;
+  return { answer, next };
+}
 
 /** `line` with its white space gathered into single spaces, and trimmed. */
 const gathered = (line: string) => line.replace(/\s+/g, ' ').trim();
@@ -96,9 +149,10 @@ export function parseAnswer(text: string): ParsedAnswer {
     if (!match || words === '') continue;
     const given = match[1] ?? match[2];
     const n = given === undefined ? last + 1 : Number(given);
-    const quote = unquoted(words).trim();
+    const named = inFile(words);
+    const quote = unquoted(named?.rest ?? words).trim();
     if (quote === '') continue;
-    sources.push({ n, quote });
+    sources.push(named ? { n, quote, file: named.file } : { n, quote });
     last = n;
   }
   return { body: lines.slice(0, at).join('\n').trim(), sources };
@@ -243,6 +297,19 @@ export function quoteFinder(text: string): (quote: string, near?: number) => Ran
     if (!found) return null;
     return { from: newest.map.toSource(found.from, 1), to: newest.map.toSource(found.to, -1) };
   }
+}
+
+/**
+ * How many places `quote` is in the document `text`, read as `quoteFinder` reads it: exactly, or
+ * else with white space and quotes as they may differ. One counter reads the text once, for all
+ * the quotes asked of it.
+ */
+export function quoteCounter(text: string): (quote: string) => number {
+  const newest = newestView(text);
+  return (quote) => {
+    const words = quote.trim();
+    return [...words].length < LEAST ? 0 : places(newest.text, words).length;
+  };
 }
 
 /** Where `quote` is in the document `text` (see `quoteFinder`). */

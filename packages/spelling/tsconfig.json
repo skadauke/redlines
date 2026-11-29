@@ -1,0 +1,10 @@
+{
+  // The checker and its worker run in the page; Node's types are for the tests, which read the
+  // dictionary from disk.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

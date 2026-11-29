@@ -16,7 +16,21 @@
       <h1 class="rl-about-name" id="name">Redlines</h1>
       <p class="rl-about-version" id="version"></p>
       <p class="rl-about-copyright" id="copyright"></p>
+      <button
+        class="rl-about-link"
+        id="acknowledgements"
+        type="button"
+        data-tauri-drag-region="false"
+      >
+        Acknowledgements
+      </button>
     </main>
+    <!-- The notices of the software and word lists the app includes, which their licenses ask to be
+         shown (src-tauri/notices/third-party-notices.txt, also in the app's resources). -->
+    <section class="rl-about-notices" id="notices" hidden aria-label="Acknowledgements">
+      <pre class="rl-about-notices-text" id="notices-text" tabindex="0"></pre>
+      <button class="rl-about-link" id="notices-done" type="button">Done</button>
+    </section>
     <script type="module" src="/src/about/main.ts"></script>
   </body>
 </html>

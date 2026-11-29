@@ -560,11 +560,26 @@ is refused or never connects the token that worked is tried next.
 ("already used") and the operator's request waited for approval ("role upgrade"). Used by the
 operator first, the same code then connected the node too, with both tokens issued. So when the
 person pastes a setup code, Redlines opens the operator connection first, keeps its token and
-closes it, and then starts the node with the same code. If the operator step fails (a Gateway on
-another computer asks to approve the operator device, as it does for any operator), the node still
-connects and Ask and @-mentions of this agent use `openclaw acp` if it was added, or aren't
-offered; a new setup code, with the request approved, adds chat. On loopback the operator is
-approved silently, as the node was. **A device that is already paired as a node only** (a
+closes it, and then starts the node with the same code. On loopback the operator is approved
+silently, as the node was.
+
+**A new device waits for the operator's approval in place (#1338).** A Gateway on another
+computer (OpenClaw 2026.10.9) asks its owner to approve the operator, as it does for any operator,
+and it binds the code to the first device and role that offer it (`verifyDeviceBootstrapToken`):
+while that role's request waits, a connect of the other role with the same code is refused as
+`bootstrap_token_invalid`, which Redlines read as a used code. The binding clears only when a
+connect with the code succeeds. So the operator connect is tried again every few seconds
+(`pairing_retry`) until it is approved, which also keeps its request alive (OpenClaw drops a
+pending request five minutes after the device's last try), for at most the pairing window; the
+sheet shows the request and the code ("1 of 2"). Only once the operator is in and its token kept
+does the node offer the code, and wait for its own approval ("2 of 2"). The node never offers the
+code while the operator's request waits, which would also count toward the Gateway's limit of ten
+failed setup-code tries a minute. Both approvals have to come within the code's ten minutes; a
+device whose operator is paired already (a second code after the first ran out) goes straight to
+the node, and only the node uses the new code. `openclaw_nodes::pair_operator`, and the test
+against a fake Gateway that holds to the rule (`a_new_device_pairs_both_roles_with_one_setup_code_one_after_the_other`).
+If the operator can't be reached, or is refused for a reason the node will meet too, the node
+goes on as before and says its own, and chat comes later. **A device that is already paired as a node only** (a
 connection made before this) asks its Gateway's owner to approve the upgrade: `openclaw devices
 approve <id>`.
 

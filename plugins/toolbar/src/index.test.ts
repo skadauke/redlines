@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { forceParsing } from '@codemirror/language';
 import {
+  checkSpellingNow,
   createEditor,
   type Editor,
   type EditorCommand,
   type EditorOptions,
+  type SpellChecker,
 } from '@redlines/editor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createToolbar, type Toolbar, type ToolbarOptions, plugin } from './index.ts';
@@ -632,32 +634,102 @@ describe('what the page’s other boxes keep', () => {
   });
 });
 
-describe('spelling suggestions', () => {
-  const spelling = (answer: readonly string[] | null, extra: object = {}) => ({
-    enabled: () => true,
-    suggest: vi.fn(() => Promise.resolve(answer)),
-    ...extra,
-  });
+/**
+ * A checker that flags "wrold" with `suggestions` (none at all for null), or "a apple" as grammar,
+ * and counts what it is asked.
+ */
+function wroldChecker(suggestions: readonly string[] | null, learn?: (word: string) => void) {
+  const check = vi.fn((texts: readonly string[]) =>
+    Promise.resolve(
+      texts.map((text) => {
+        const word = text.indexOf('wrold');
+        const grammar = text.indexOf('a apple');
+        return [
+          ...(word >= 0 && suggestions
+            ? [{ from: word, to: word + 5, kind: 'spelling' as const, suggestions }]
+            : []),
+          ...(grammar >= 0
+            ? [
+                {
+                  from: grammar,
+                  to: grammar + 7,
+                  kind: 'grammar' as const,
+                  suggestions: ['an apple'],
+                  message: 'Use “an” before a vowel.',
+                },
+              ]
+            : []),
+        ];
+      }),
+    ),
+  );
+  const checker: SpellChecker = learn ? { check, learn } : { check };
+  return { checker, check };
+}
 
+const SPELL_CHECK = { spellCheck: true, smartPunctuation: false, closePairs: false };
+
+/** A toolbar on an editor whose checker has been asked about the whole text. */
+async function mountChecked(
+  suggestions: readonly string[] | null,
+  {
+    learn,
+    doc = 'Hello wrold there',
+    options = {},
+    editorOptions = {},
+  }: {
+    learn?: (word: string) => void;
+    doc?: string;
+    options?: Partial<ToolbarOptions>;
+    editorOptions?: Partial<EditorOptions>;
+  } = {},
+) {
+  const { checker, check } = wroldChecker(suggestions, learn);
+  const mounted = mount(doc, options, COMMANDS, {
+    spelling: checker,
+    typing: SPELL_CHECK,
+    ...editorOptions,
+  });
+  await checkSpellingNow(mounted.editor.view, 0, mounted.editor.view.state.doc.length);
+  return { ...mounted, check };
+}
+
+const texts = () => words().map((word) => word.textContent);
+
+describe('spelling suggestions', () => {
   it('shows the suggestions at the top of a toolbar opened on a misspelled word', async () => {
-    const options = spelling(['world', 'word'], { learn: vi.fn() });
-    const { editor } = mount('Hello wrold there', { spelling: options });
+    const { editor } = await mountChecked(['world', 'word'], { learn: vi.fn() });
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
     rightClick(editor);
-    await settle();
-    expect(options.suggest).toHaveBeenCalledWith('wrold', 'Hello ');
-    expect(words().map((word) => word.textContent)).toEqual(['world', 'word', 'Learn Spelling']);
+    expect(texts()).toEqual(['world', 'word', 'Ignore Spelling', 'Learn Spelling']);
     // They come before the items.
     const first = panelOf()?.firstElementChild;
     expect(first?.classList.contains('rl-toolbar-spelling')).toBe(true);
   });
 
+  it('never opens without the suggestions of an underlined word: they came with it', async () => {
+    const { editor, check } = await mountChecked(['world']);
+    const asked = check.mock.calls.length;
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
+    vi.spyOn(editor.view, 'focus').mockImplementation(() => {});
+    // Opened at once, with no time passing, and nobody asked again.
+    rightClick(editor);
+    expect(panelOf()?.hidden).toBe(false);
+    expect(texts()).toEqual(['world', 'Ignore Spelling']);
+    expect(check.mock.calls.length).toBe(asked);
+    key(document, 'Escape');
+    // And again, from the keyboard.
+    editor.view.dispatch({ selection: { anchor: 8 } });
+    menuKey(editor);
+    expect(texts()).toEqual(['world', 'Ignore Spelling']);
+    expect(document.activeElement).toBe(words()[0]);
+  });
+
   it('makes the suggestion that is picked, and puts the toolbar away', async () => {
-    const { editor } = mount('Hello wrold there', { spelling: spelling(['world']) });
+    const { editor } = await mountChecked(['world']);
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
     const focus = vi.spyOn(editor.view, 'focus').mockImplementation(() => {});
     rightClick(editor);
-    await settle();
     words()[0]?.click();
     expect(focus).toHaveBeenCalled();
     expect(editor.view.state.doc.toString()).toBe('Hello world there');
@@ -666,13 +738,10 @@ describe('spelling suggestions', () => {
   });
 
   it('makes a pick a tracked change while Track Changes is on, as typing it would', async () => {
-    const { editor } = mount('Hello wrold there', { spelling: spelling(['world']) }, COMMANDS, {
-      tracking: true,
-    });
+    const { editor } = await mountChecked(['world'], { editorOptions: { tracking: true } });
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
     vi.spyOn(editor.view, 'focus').mockImplementation(() => {});
     rightClick(editor);
-    await settle();
     words()[0]?.click();
     // The text that was there stays in the file, and the change is the author's, as typing over
     // the word would make it.
@@ -683,136 +752,92 @@ describe('spelling suggestions', () => {
     expect(editor.view.state.doc.toString()).not.toBe('Hello world there');
   });
 
-  it('learns the word on Learn Spelling', async () => {
+  it('learns the word on Learn Spelling, and takes its underline away', async () => {
     const learn = vi.fn();
-    const { editor } = mount('Hello wrold there', { spelling: spelling(['world'], { learn }) });
+    const { editor } = await mountChecked(['world'], { learn });
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
+    vi.spyOn(editor.view, 'focus').mockImplementation(() => {});
+    expect(document.querySelector('.rl-spelling')?.textContent).toBe('wrold');
     rightClick(editor);
-    await settle();
     words()
       .find((word) => word.textContent === 'Learn Spelling')
       ?.click();
     expect(learn).toHaveBeenCalledWith('wrold');
     expect(editor.view.state.doc.toString()).toBe('Hello wrold there');
+    expect(document.querySelector('.rl-spelling')).toBeNull();
+  });
+
+  it('ignores the word on Ignore Spelling, in this document, without learning it', async () => {
+    const learn = vi.fn();
+    const { editor } = await mountChecked(['world'], { learn });
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
+    vi.spyOn(editor.view, 'focus').mockImplementation(() => {});
+    rightClick(editor);
+    words()
+      .find((word) => word.textContent === 'Ignore Spelling')
+      ?.click();
+    expect(learn).not.toHaveBeenCalled();
+    expect(document.querySelector('.rl-spelling')).toBeNull();
+    // A right-click there again has no suggestions: the word is no longer flagged.
+    rightClick(editor);
+    expect(words()).toEqual([]);
+    expect(panelOf()?.hidden).toBe(false);
   });
 
   it('offers no Learn Spelling where the host has no dictionary to add to', async () => {
-    const { editor } = mount('Hello wrold there', { spelling: spelling(['world']) });
+    const { editor } = await mountChecked(['world']);
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
     rightClick(editor);
-    await settle();
-    expect(words().map((word) => word.textContent)).toEqual(['world']);
+    expect(texts()).toEqual(['world', 'Ignore Spelling']);
   });
 
   it('says so for a misspelled word the checker has no guess for', async () => {
-    const { editor } = mount('Hello wrold there', { spelling: spelling([], { learn: vi.fn() }) });
+    const { editor } = await mountChecked([], { learn: vi.fn() });
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
     rightClick(editor);
-    await settle();
     expect(words().map((word) => [word.textContent, word.disabled])).toEqual([
       ['No Guesses Found', true],
+      ['Ignore Spelling', false],
       ['Learn Spelling', false],
     ]);
   });
 
-  it('shows nothing for a word that is spelled right', async () => {
-    const { editor } = mount('Hello wrold there', { spelling: spelling(null) });
-    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
+  it('shows what is wrong with a grammar mistake, and its suggestion', async () => {
+    const { editor } = await mountChecked(null, { doc: 'I ate a apple there' });
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(9);
     rightClick(editor);
-    await settle();
-    expect(words()).toEqual([]);
-    expect(panelOf()?.hidden).toBe(false);
-  });
-
-  it('asks nobody while spell check is off, or about what is no word', async () => {
-    const off = spelling(['world'], { enabled: () => false });
-    const { editor } = mount('Hello wrold there', { spelling: off });
-    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
-    rightClick(editor);
-    await settle();
-    expect(off.suggest).not.toHaveBeenCalled();
-    expect(words()).toEqual([]);
-  });
-
-  it('opens without the suggestions when they are slow, and takes them in when they come', async () => {
-    let answer: (suggestions: readonly string[]) => void = () => {};
-    const slow = {
-      enabled: () => true,
-      suggest: () => new Promise<readonly string[]>((resolve) => (answer = resolve)),
-    };
-    const { editor } = mount('Hello wrold there', { spelling: slow });
-    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
-    rightClick(editor);
-    await vi.advanceTimersByTimeAsync(120);
-    expect(panelOf()?.hidden).toBe(false);
-    expect(words()).toEqual([]);
-    answer(['world']);
-    await settle();
-    expect(words().map((word) => word.textContent)).toEqual(['world']);
-  });
-
-  it('keeps the keyboard in the toolbar when the suggestions come late', async () => {
-    let answer: (suggestions: readonly string[]) => void = () => {};
-    const slow = {
-      enabled: () => true,
-      suggest: () => new Promise<readonly string[]>((resolve) => (answer = resolve)),
-    };
-    const { editor } = mount('Hello wrold there', { spelling: slow });
-    editor.view.dispatch({ selection: { anchor: 8 } });
-    menuKey(editor);
-    await vi.advanceTimersByTimeAsync(120);
-    const before = document.activeElement;
-    expect(before).toBe(tops()[0]);
-    answer(['world']);
-    await settle();
-    // The panel was drawn again, and the keyboard is in it, on the first suggestion.
-    expect(document.activeElement).toBe(words()[0]);
-    expect(tipOf()?.hidden).toBe(true);
-  });
-
-  it('does nothing for a late suggestion when the text moved before it came', async () => {
-    let answer: (suggestions: readonly string[]) => void = () => {};
-    const slow = {
-      enabled: () => true,
-      suggest: () => new Promise<readonly string[]>((resolve) => (answer = resolve)),
-    };
-    const { editor } = mount('Hello wrold there', { spelling: slow });
-    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
+    expect(panelOf()?.querySelector('.rl-toolbar-said')?.textContent).toBe(
+      'Use “an” before a vowel.',
+    );
+    expect(texts()).toEqual(['an apple', 'Ignore Grammar']);
     vi.spyOn(editor.view, 'focus').mockImplementation(() => {});
-    rightClick(editor);
-    await vi.advanceTimersByTimeAsync(120);
-    // The text moves while the checker thinks: the word is no longer where it was found.
-    editor.view.dispatch({ changes: { from: 0, insert: 'Oh. ' } });
-    answer(['world']);
-    await settle();
-    // The answer is for a word that is somewhere else now: no rows are drawn for it.
-    expect(words()).toEqual([]);
-    expect(editor.view.state.doc.toString()).toBe('Oh. Hello wrold there');
+    words()[0]?.click();
+    expect(editor.view.state.doc.toString()).toBe('I ate an apple there');
   });
 
-  it('drops an answer that comes after the toolbar went away', async () => {
-    let answer: (suggestions: readonly string[]) => void = () => {};
-    const slow = {
-      enabled: () => true,
-      suggest: () => new Promise<readonly string[]>((resolve) => (answer = resolve)),
-    };
-    const { editor } = mount('Hello wrold there', { spelling: slow });
+  it('shows nothing for a word that is spelled right', async () => {
+    const { editor } = await mountChecked(null);
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
     rightClick(editor);
-    await vi.advanceTimersByTimeAsync(120);
-    key(document, 'Escape');
-    answer(['world']);
-    await settle();
-    expect(panelOf()?.hidden).toBe(true);
+    expect(words()).toEqual([]);
+    expect(panelOf()?.hidden).toBe(false);
+  });
+
+  it('asks nobody while spell check is off', async () => {
+    const { editor, check } = await mountChecked(['world'], {
+      editorOptions: { typing: { ...SPELL_CHECK, spellCheck: false } },
+    });
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
+    rightClick(editor);
+    expect(check).not.toHaveBeenCalled();
     expect(words()).toEqual([]);
   });
 
   it('takes the suggestions away when the text moves under them', async () => {
-    const { editor } = mount('Hello wrold there', { spelling: spelling(['world']) });
+    const { editor } = await mountChecked(['world']);
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
     rightClick(editor);
-    await settle();
-    expect(words()).toHaveLength(1);
+    expect(words()).toHaveLength(2);
     editor.view.dispatch({ changes: { from: 0, insert: 'Oh. ' } });
     // Rows that would do nothing are not left in the toolbar, and the items stay.
     expect(words()).toEqual([]);
@@ -822,10 +847,9 @@ describe('spelling suggestions', () => {
   });
 
   it('keeps the keyboard in the toolbar when the suggestions go', async () => {
-    const { editor } = mount('Hello wrold there', { spelling: spelling(['world']) });
+    const { editor } = await mountChecked(['world']);
     editor.view.dispatch({ selection: { anchor: 8 } });
     menuKey(editor);
-    await settle();
     expect(document.activeElement).toBe(words()[0]);
     editor.view.dispatch({ changes: { from: 0, insert: 'Oh. ' } });
     expect(words()).toEqual([]);
@@ -833,14 +857,16 @@ describe('spelling suggestions', () => {
   });
 
   it('keeps the arrows among the suggestions and the items', async () => {
-    const { editor } = mount('Hello wrold there', { spelling: spelling(['world', 'word']) });
+    const { editor } = await mountChecked(['world', 'word']);
+    editor.view.dispatch({ selection: { anchor: 8 } });
     menuKey(editor);
-    await settle();
     // From the keyboard: the focus is in the first row, the first suggestion.
     expect(document.activeElement).toBe(words()[0]);
     key(words()[0]!, 'ArrowDown');
     expect(document.activeElement).toBe(words()[1]);
     key(words()[1]!, 'ArrowDown');
+    expect(document.activeElement).toBe(words()[2]);
+    key(words()[2]!, 'ArrowDown');
     expect(document.activeElement).toBe(tops()[0]);
   });
 });
@@ -1434,10 +1460,6 @@ describe('the review card of a place (#1190)', () => {
     el.textContent = text;
     return el;
   };
-  const spelling = (answer: readonly string[]) => ({
-    enabled: () => true,
-    suggest: vi.fn(() => Promise.resolve(answer)),
-  });
   /** The card's children in order, top to bottom: the spelling rows, the card, the bar. */
   const stack = () =>
     [...(panelOf()?.children ?? [])]
@@ -1446,10 +1468,9 @@ describe('the review card of a place (#1190)', () => {
 
   it('stacks the card of a right-click above the bar, under the spelling rows', async () => {
     const bubbleAt = vi.fn(() => card());
-    const { editor } = mount('Hello wrold there', { bubbleAt, spelling: spelling(['world']) });
+    const { editor } = await mountChecked(['world'], { options: { bubbleAt } });
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
     rightClick(editor);
-    await settle();
     expect(bubbleAt).toHaveBeenCalledWith({ pos: 8, target: editor.view.contentDOM });
     expect(stack()).toEqual(['rl-toolbar-spelling', 'rl-toolbar-bubble', 'rl-toolbar-bar']);
     expect(panelOf()?.querySelector('.rl-toolbar-bubble .the-card')).not.toBeNull();
@@ -1457,10 +1478,7 @@ describe('the review card of a place (#1190)', () => {
 
   it('opens with ⇧⌘P exactly what a right-click at the caret opens', async () => {
     const bubbleAt = vi.fn(() => card());
-    const { editor, toolbar } = mount('Hello wrold there', {
-      bubbleAt,
-      spelling: spelling(['world']),
-    });
+    const { editor, toolbar } = await mountChecked(['world'], { options: { bubbleAt } });
     vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(8);
     vi.spyOn(editor.view, 'focus').mockImplementation(() => {});
     rightClick(editor);

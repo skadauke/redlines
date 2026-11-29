@@ -12,7 +12,9 @@
 //   mac    what the setup has done about Tailscale, for the waits: installing | app-store |
 //          install-failed | waiting | allow | signing-in | hung | still-hung
 //   probe  found (default) | silent | none
-//   node   connecting | pairing (default) | connected | code-used | not-approved | tools | newer
+//   node   connecting | pairing (default) | pairing-chat | pairing-node | connected | code-used |
+//          not-approved | tools | newer (pairing-chat and pairing-node: a new Mac's two requests,
+//          the chat's for a few seconds, then the node's, #1338)
 //   test   1: the test screen can run (otherwise the app's own, which can't yet)
 
 import {
@@ -104,10 +106,20 @@ function nodeFor(kind: string): NodeStatus {
       return { state: 'failed', why: 'tools-refused', message: 'plugin tools are off' };
     case 'newer':
       return { state: 'failed', why: 'too-new', protocol: 4 };
+    case 'pairing-chat':
+      return { state: 'pairing', request_id: 'req-6', code: '7QF-2K9', chat: true };
+    case 'pairing-node':
+      // The chat's request for three seconds, then the node's.
+      return Date.now() - opened < 3000
+        ? { state: 'pairing', request_id: 'req-6', code: '7QF-2K9', chat: true }
+        : { state: 'pairing', request_id: 'req-7', code: '7QF-2K9', chat: false };
     default:
       return { state: 'pairing', request_id: 'req-7', code: '7QF-2K9' };
   }
 }
+
+/** When the page opened, for a scripted pairing that moves on from the chat's request. */
+const opened = Date.now();
 
 /**
  * What the setup has already done about Tailscale on this Mac, for a look at the screens that

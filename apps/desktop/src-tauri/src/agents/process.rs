@@ -253,6 +253,11 @@ pub(super) fn group_of(child: &Child) -> i32 {
 }
 
 pub(super) fn signal_group(group: i32, signal: i32) {
+    #[cfg(test)]
+    tests::SENT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((group, signal));
     // SAFETY: `kill` has no memory effects. `group` is a group this module or `setup.rs` made, with
     // `command_for`, so the negative id reaches that group and no other, and never every process,
     // which is what -1 would mean.
@@ -446,9 +451,11 @@ impl Runs {
             finished: Arc::new(AtomicBool::new(false)),
             stderr: Arc::default(),
         };
+        let ended = Arc::new(AtomicBool::new(false));
         let input = child.stdin.take().map(|stdin| Input {
             way: Way::Stdin(Mutex::new(stdin)),
             log: Arc::clone(&following.log),
+            ended: Arc::clone(&ended),
         });
         let (reader_ended, readers) = mpsc::channel::<()>();
         following.read_stdout(
@@ -459,6 +466,7 @@ impl Runs {
         let running = Arc::clone(&self.running);
         thread::spawn(move || {
             let status = child.wait().ok();
+            ended.store(true, Ordering::SeqCst);
             remove_what_is_left(group, &readers);
             following.finish(status, run.stopping.load(Ordering::SeqCst));
             running
@@ -513,6 +521,8 @@ impl Runs {
         let input = Input {
             way: Way::Thread(Mutex::new(lines_in)),
             log: Arc::clone(&log),
+            // A thread's lines go nowhere once it has returned, which the channel says.
+            ended: Arc::new(AtomicBool::new(false)),
         };
         let ours = ThreadRun {
             log: Arc::clone(&log),
@@ -582,6 +592,9 @@ impl Runs {
 pub struct Input {
     way: Way,
     log: Arc<RunLog>,
+    /// The program has ended: a line for it is an error, whoever else still holds its stdin's pipe
+    /// (a program started at the same moment can inherit it before it is marked close-on-exec).
+    ended: Arc<AtomicBool>,
 }
 
 /// Where a line goes: a program's stdin, or the thread that is the run.
@@ -593,6 +606,9 @@ enum Way {
 impl Input {
     /// Writes a line to the program, and to its log.
     pub fn send(&self, line: &str) -> Result<(), String> {
+        if self.ended.load(Ordering::SeqCst) {
+            return Err("That agent has stopped.".to_owned());
+        }
         match &self.way {
             Way::Stdin(stdin) => {
                 let mut stdin = stdin.lock().unwrap_or_else(PoisonError::into_inner);
@@ -748,6 +764,10 @@ mod tests {
     use crate::agents::test_support::TempFolder;
 
     const WAIT: Duration = Duration::from_secs(20);
+
+    /// Every signal `signal_group` has sent, to which group, in order: what a stop sends doesn't
+    /// depend on how fast the program gets to run its traps.
+    pub(super) static SENT: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
 
     /// A program for tests: `/bin/sh` with a script, so nothing has to run a file just written.
     /// `$1` in the script is `arg`.
@@ -1043,7 +1063,16 @@ mod tests {
             panic!("no end");
         };
         assert_eq!(*code, None, "killed by a signal");
-        assert_eq!(fs::read_to_string(&marks).unwrap(), "INT\nTERM\n");
+        // What the stop sent the group, in order (#1469). The traps' lines in `marks` showed it only
+        // as fast as the shell got to run them, which under load was after the next signal.
+        let sent: Vec<i32> = SENT
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(to, _)| *to == group)
+            .map(|(_, signal)| *signal)
+            .collect();
+        assert_eq!(sent[..3], [libc::SIGINT, libc::SIGTERM, libc::SIGKILL]);
         // SIGKILL is sent, not waited for: the child goes a moment later, under load later still.
         assert_gone(child);
         // SAFETY: signal 0 only asks whether the group has anyone in it.

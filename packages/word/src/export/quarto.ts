@@ -9,8 +9,8 @@
 //   caption of a table (`: Who owns what {#tbl-owners}`) is a paragraph, "Table 1: Who owns what";
 // - a reference (`@fig-sketch`) is its label, as Quarto prints it ("Figure 1"), numbered in the
 //   order the targets are written;
-// - a display formula (`$$ E = mc^2 $$ {#eq-mass}`) is a paragraph of its TeX, numbered. It is not
-//   typeset: Word's own equations are not written by the export;
+// - a formula is a Word equation (math.ts), and a display formula (`$$ E = mc^2 $$ {#eq-mass}`)
+//   has its number at the right; with no `Formulas` to hold them, a formula is its TeX as code;
 // - `x^2^` and `H~2~O` are a superscript and a subscript.
 //
 // Code (a fence, a code span), the front matter and the ledger are never touched. A document with
@@ -21,12 +21,15 @@ import {
   bibliographyRefs,
   formatBracket,
   formatNarrative,
+  listOptions,
   makeContext,
   parseBibliography,
   parseBracket,
+  referenceList,
   styleOfCsl,
 } from '@redlines/citations';
 import type { Bibliography, StyleName } from '@redlines/citations';
+import { type Formulas, INLINE_MATH } from './math.ts';
 import { Boxes, type CalloutType } from './boxes.ts';
 
 /** The bibliography of a document and the style its citations are printed in. */
@@ -57,8 +60,8 @@ export function codeSpan(text: string): string {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
-/** `$x^2$`, as pandoc reads it: no space inside the dollars, no digit after the closing one. */
-const INLINE_MATH = /(?<![\\$])\$(?![\s$])((?:\\.|[^$\\\n])*?)(?<![\s\\])\$(?![\d$])/g;
+/** A display formula on one line, and the attributes after it (`{#eq-mass}`). */
+const DISPLAY_IN_LINE = /(?<!\\)\$\$((?:\\.|[^$\\]|\$(?!\$))+?)\$\$(?:[ \t]*(\{[^{}]*\}))?/g;
 const CALLOUT = /\.callout-(note|tip|warning|important|caution)\b/;
 const REFERENCE = /(?<![\w@/.\\])@((?:sec|fig|tbl|eq|lst)-[\w:.-]*\w)/g;
 
@@ -76,6 +79,7 @@ export function isQuarto(text: string): boolean {
     // A callout, or columns, in a quote or an item and after a change's markers too (#1458).
     /^[ \t>]*(?:<!--[^>]*?-->)*:{3,}\s*\{[^}]*\.(?:callout-|columns?\b)/m.test(text) ||
     /\{[^{}]*#(?:sec|fig|tbl|eq|lst)-[\w:.-]+[^{}]*\}/.test(text) ||
+    /^[ \t]*\{\{<\s*include\s/m.test(text) ||
     /^ {0,3}(?:`{3,}|~{3,})\{[a-z]+/m.test(text) ||
     // Citations that a bibliography prints.
     (bibliographyRefs(text) !== undefined && /\[[^\]\n]*@\w/.test(text))
@@ -106,6 +110,15 @@ function outsideSpans(text: string, change: (plain: string) => string): string {
     .split(/(`+[^`]*`+)/)
     .map((part, i) => (i % 2 === 1 ? part : change(part)))
     .join('');
+}
+
+/** Text as Markdown reads it back: its syntax escaped. */
+function escapeMarkdown(text: string): string {
+  return text.replace(/[\\`*_[\]<>~|#$@^]/g, (c) => `\\${c}`);
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** A line that may be a div's fence: in a quote or an item, between the markers of a change. */
@@ -145,6 +158,7 @@ export function quartoToMarkdown(
   text: string,
   citations?: Citations,
   boxes: Boxes = new Boxes(text),
+  formulas?: Formulas,
 ): string {
   const ledger = LEDGER.exec(text)?.[0] ?? '';
   const body = ledger ? text.slice(0, text.length - ledger.length) : text;
@@ -210,7 +224,20 @@ export function quartoToMarkdown(
   /** The prose of a line: references, superscripts and subscripts, outside code spans. */
   const prose = (line: string) =>
     outsideSpans(line, (plain) =>
-      cite(plain.replace(INLINE_MATH, (_all, tex: string) => codeSpan(tex)))
+      cite(
+        plain
+          // A display in a quote or an item, with the number of its label.
+          .replace(DISPLAY_IN_LINE, (all, tex: string, attributes: string | undefined) => {
+            const id = ID.exec(attributes ?? '')?.[1];
+            const number = id ? numbers.get(id)?.replace(/^\D+/, '') : undefined;
+            const token = formulas?.token({ tex: tex.trim(), display: true, number });
+            return token ?? `${codeSpan(tex.trim())}${number ? `    (${number})` : ''}`;
+          })
+          .replace(
+            INLINE_MATH,
+            (_all, tex: string) => formulas?.token({ tex, display: false }) ?? codeSpan(tex),
+          ),
+      )
         .replace(REFERENCE, (_all, id: string) => label(id))
         .replace(/(?<![\\^])\^([^\s^]+)\^/g, '<sup>$1</sup>')
         .replace(/(?<![\\~])~([^\s~]+)~(?!~)/g, '<sub>$1</sub>'),
@@ -219,7 +246,28 @@ export function quartoToMarkdown(
   const out: string[] = [];
   // The open divs: a callout, a row of columns and a column are boxes in Word (boxes.ts), and the
   // fences of any other are dropped.
-  const divs: ({ kind: 'callout' | 'columns' | 'column'; at: FenceLine } | null)[] = [];
+  const divs: ({ kind: 'callout' | 'columns' | 'column' | 'refs'; at: FenceLine } | null)[] = [];
+  // The list of works cited (#1363), as the editor draws it: where `::: {#refs}` stands, or else at
+  // the end under its heading. None without a bibliography read, or with `suppress-bibliography`.
+  const list = listOptions(text);
+  const works = context && !list.suppress ? referenceList(context, cited, list.nocite) : [];
+  let listed = false;
+  const putList = (title: string | undefined) => {
+    listed = true;
+    if (works.length === 0) return;
+    put('');
+    if (title) {
+      put(`# ${escapeMarkdown(title)}`);
+      put('');
+    }
+    for (const work of works) {
+      const runs = work.runs
+        .map((run) => (run.italic ? `*${escapeMarkdown(run.text)}*` : escapeMarkdown(run.text)))
+        .join('');
+      put(`${work.label ? `\\[${work.label}\\] ` : ''}${runs}`.replace(/^(\d+)\./, '$1\\.'));
+      put('');
+    }
+  };
   const put = (line: string) => {
     out.push(line);
   };
@@ -248,7 +296,15 @@ export function quartoToMarkdown(
       const callout = CALLOUT.exec(attributes);
       const columns = /^\{[^}]*\.columns\b/.test(attributes);
       const column = !columns && /^\{[^}]*\.column\b/.test(attributes);
-      const kind = callout ? 'callout' : columns ? 'columns' : column ? 'column' : null;
+      const kind = callout
+        ? 'callout'
+        : columns
+          ? 'columns'
+          : column
+            ? 'column'
+            : /^\{\s*#refs\b/.test(attributes)
+              ? 'refs'
+              : null;
       divs.push(kind ? { kind, at } : null);
       if (columns) mark(boxes.columnsOpen(), at);
       else if (column) {
@@ -278,7 +334,8 @@ export function quartoToMarkdown(
     }
     if (CLOSE_DIV.test(at.core) && divs.length > 0) {
       const div = divs.pop();
-      if (div) mark(boxes.close(div.kind), at);
+      if (div?.kind === 'refs') putList(list.title);
+      else if (div) mark(boxes.close(div.kind), at);
       else drop(at);
       continue;
     }
@@ -306,8 +363,9 @@ export function quartoToMarkdown(
       }
       const id = ID.exec(attributes)?.[1];
       const number = id ? numbers.get(id)?.replace(/^\D+/, '') : undefined;
-      // The TeX is code, so that Markdown reads none of it (`\,` an escape, `_` and `*` emphasis).
-      put(`${codeSpan(tex.trim())}${number ? `    (${number})` : ''}`);
+      const token = formulas?.token({ tex: tex.trim(), display: true, number });
+      // Else the TeX is code, so that Markdown reads none of it (`\,` an escape, `_` emphasis).
+      put(token ?? `${codeSpan(tex.trim())}${number ? `    (${number})` : ''}`);
       continue;
     }
     // A table's caption, after its rows.
@@ -322,6 +380,13 @@ export function quartoToMarkdown(
       ? line.replace(ATTRIBUTES, '')
       : line.replace(/(\]\([^)]*\))\{[^{}]*\}/g, '$1');
     put(prose(stripped));
+  }
+  if (!listed && works.length > 0) {
+    // At the end, under its heading, unless the last heading already says it.
+    const title = list.title ?? 'References';
+    const last = [...out].reverse().find((line) => /^#{1,6}\s/.test(line)) ?? '';
+    const said = new RegExp(`^#{1,6}\\s+(?:${escapeRegExp(title)}|References)\\s*$`, 'i');
+    putList(said.test(last.trim()) ? undefined : title);
   }
   return out.join('\n') + ledger;
 }

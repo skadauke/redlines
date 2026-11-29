@@ -15,14 +15,26 @@
 name: Website
 
 on:
-  # A pull request runs it only when it changes the site or the embed itself; a change to the
-  # packages and plugins the embed bundles is checked on main (below) and in the Epic's sweep.
+  # A pull request runs it when it changes the site, the embed, or any workspace package or plugin
+  # the embed bundles, its dependencies and theirs (#1418: a change to the review panel broke the
+  # site and nothing ran). `apps/website-embed/src/workflows.test.ts` holds both lists, and
+  # deploy-website.yml's, to the embed's dependencies.
   pull_request:
     paths:
       - 'website/**'
       - 'apps/website-embed/**'
       - 'apps/desktop/src-tauri/icons/family/**'
       - 'docs/design.md'
+      - 'packages/agent-tools/**'
+      - 'packages/citations/**'
+      - 'packages/editor/**'
+      - 'packages/format/**'
+      - 'packages/plugin-api/**'
+      - 'packages/word/**'
+      - 'plugins/agents/**'
+      - 'plugins/formatting/**'
+      - 'plugins/review/**'
+      - 'plugins/themes/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/website.yml'
   push:
@@ -32,13 +44,15 @@ on:
       - 'apps/website-embed/**'
       - 'apps/desktop/src-tauri/icons/family/**'
       - 'docs/design.md'
+      - 'packages/agent-tools/**'
+      - 'packages/citations/**'
       - 'packages/editor/**'
       - 'packages/format/**'
       - 'packages/plugin-api/**'
-      - 'packages/agent-tools/**'
-      - 'plugins/review/**'
+      - 'packages/word/**'
       - 'plugins/agents/**'
       - 'plugins/formatting/**'
+      - 'plugins/review/**'
       - 'plugins/themes/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/website.yml'

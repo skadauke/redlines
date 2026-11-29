@@ -833,7 +833,8 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
         '- first\n- Title here\n\nEnd\n',
         indent(1),
         '- first\n  - <!--fmt m2bd was=indent=0-->\n    <!--ins k3x9-->\n    New <!--/k3x9-->Title here<!--/m2bd-->\n\nEnd\n',
-        STACKED,
+        // An indentation keeps the bullet: rejected first, Bo's opener comes up after it (#1444).
+        null,
       ],
     ] as const) {
       const label = `${JSON.stringify(base)} ${JSON.stringify(op)}`;
@@ -861,10 +862,16 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
         expect(then(first(typed, 'k3x9'), 'm2bd'), label).toBe(end);
         if (then === accepted) expect(first(accepted(typed, 'm2bd'), 'k3x9'), label).toBe(end);
       }
-      expect(
-        message(() => reject(typed, 'm2bd')),
-        label,
-      ).toBe(rejectFirst);
+      if (rejectFirst === null) {
+        const back = rejected(typed, 'm2bd');
+        expect(accepted(back, 'k3x9'), label).toBe(asTyped);
+        expect(rejected(back, 'k3x9'), label).toBe(base);
+      } else {
+        expect(
+          message(() => reject(typed, 'm2bd')),
+          label,
+        ).toBe(rejectFirst);
+      }
       expect(applyChanges(typed, rejectAll(typed)), label).toBe(base);
       expect(applyChanges(typed, acceptAll(typed)), label).toBe(newestView(typed).text);
     }
@@ -2115,6 +2122,46 @@ describe('indenting and outdenting an item of a list in a quote (#171, #172)', (
       const said = message(() => changed(text, rangeOf(text, word), indent(by)));
       expect(said, text).not.toMatch(/Only a list item/);
       expect(said, text).not.toBe('no error');
+    }
+  });
+});
+
+describe('an indent change of an item your own new text starts (#1444)', () => {
+  const OWN = '- one\n- <!--ins k3x9-->\n  an<!--/k3x9-->two\n- three';
+  const own = (body: string) => file(body, { k3x9: 'ada' });
+
+  it('writes the change in front of your text, which moves with the item, and back again', () => {
+    const text = own(OWN);
+    const tabbed = changed(text, rangeOf(text, 'two'), indent(1));
+    expect(bodyOf(tabbed).trimEnd()).toBe(
+      '- one\n  - <!--fmt m2bd was=indent=0-->\n    <!--ins k3x9-->\n    an<!--/k3x9-->two<!--/m2bd-->\n- three',
+    );
+    expectEveryOrderAlike('tabbed', tabbed);
+    const back = changed(tabbed, rangeOf(tabbed, 'two'), indent(-1));
+    expect(bodyOf(back).trimEnd()).toBe(OWN);
+  });
+
+  it('keeps a CRLF file CRLF', () => {
+    const text = own(OWN).replaceAll(/\r?\n/g, '\r\n');
+    const tabbed = changed(text, rangeOf(text, 'two'), indent(1));
+    expect(tabbed).toContain('<!--fmt m2bd');
+    expect(/(^|[^\r])\n/.test(tabbed)).toBe(false);
+  });
+
+  it('is decided first where your text is all the item, or the item is numbered or a task', () => {
+    const AT_START_OWN =
+      'Your new text starts this block, and would have to move. Accept or reject your new text and its line breaks first.';
+    for (const body of [
+      '- one\n- <!--ins k3x9-->\n  new<!--/k3x9-->\n- three',
+      '1. one\n2. <!--ins k3x9-->\n   an<!--/k3x9-->two\n3. three',
+      '- [ ] one\n- [ ] <!--ins k3x9-->\n  an<!--/k3x9-->two',
+    ]) {
+      const text = own(body);
+      const at = text.indexOf('<!--/k3x9-->');
+      expect(
+        message(() => changed(text, { from: at, to: at }, indent(1))),
+        body,
+      ).toBe(AT_START_OWN);
     }
   });
 });

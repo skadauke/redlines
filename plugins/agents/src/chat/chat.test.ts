@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeProvider, fakeRelay, type FakeScript } from '../fake-provider.ts';
 import { createMacAgents } from '../mac-agents.ts';
 import { createChat } from './index.ts';
+import { TAB_HINT } from '../field.ts';
 import { memoryStore, parseRecord, recordText } from './history.ts';
 import { renderMarkdown } from './markdown.ts';
 
@@ -89,7 +90,8 @@ describe('the chat of a document', () => {
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
     chat.el.querySelector<HTMLElement>('.rl-chat-who')!.click();
-    expect(chat.el.querySelector('.rl-chat-menu-note')?.textContent).toBe(reason);
+    // The agent menu hangs in the page's body (#1379).
+    expect(document.querySelector('.rl-agent-note')?.textContent).toBe(reason);
     expect(claude.requests).toHaveLength(0);
   });
 
@@ -172,19 +174,41 @@ describe('the chat of a document', () => {
     await vi.waitFor(() => expect(store.kept.has('/repo/new.md')).toBe(true));
   });
 
+  it('suggests a first question, then the one the agent suggests, and Tab takes it (#1380)', async () => {
+    const { chat, store } = setup(answers('It ships in April.\n\n<<next: Who signs off on it?>>'));
+    chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    const box = field(chat);
+    expect(box.placeholder).toBe(`Summarize this document in a few lines${TAB_HINT}`);
+    box.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+    );
+    expect(box.value).toBe('Summarize this document in a few lines');
+    send(chat, box.value);
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    // The suggestion is the field's, never the answer's, and it is kept with the chat.
+    expect(theirs(chat)[0]?.textContent).not.toContain('<<next');
+    expect(box.placeholder).toBe(`Who signs off on it?${TAB_HINT}`);
+    expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns[0]?.next).toBe(
+      'Who signs off on it?',
+    );
+  });
+
   it('lists the agent and its models in the picker, and keeps the pick with the chat', async () => {
     const { chat, claude, store } = setup();
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() =>
-      expect(chat.el.querySelector('.rl-chat-who-name')?.textContent).toBe('Claude'),
+      expect(chat.el.querySelector('.rl-chat-who .rl-agent-name')?.textContent).toBe('Claude'),
     );
     chat.el.querySelector<HTMLElement>('.rl-chat-who')!.click();
-    const names = () =>
-      [...chat.el.querySelectorAll('.rl-chat-item-name')].map((e) => e.textContent);
-    // The agent's models open under it.
-    expect(names()).toEqual(['Claude', 'Default', 'Opus', 'Sonnet']);
-    [...chat.el.querySelectorAll<HTMLElement>('.rl-chat-sub')][2]!.click();
-    expect(chat.el.querySelector('.rl-chat-who-model')?.textContent).toBe('· Sonnet');
+    const names = (selector: string) =>
+      [...document.querySelectorAll(`${selector} .rl-agent-item-name`)].map((e) => e.textContent);
+    // The agents, and the agent's models in a submenu on hover (#1379).
+    expect(names('.rl-agent-menu:not(.rl-agent-submenu)')).toEqual(['Claude']);
+    document.querySelector('.rl-agent-row')!.dispatchEvent(new Event('pointerenter'));
+    expect(names('.rl-agent-submenu')).toEqual(['Default', 'Opus', 'Sonnet']);
+    [...document.querySelectorAll<HTMLElement>('.rl-agent-model-row')][2]!.click();
+    expect(chat.el.querySelector('.rl-chat-who .rl-agent-model')?.textContent).toBe('· Sonnet');
     send(chat, 'Q');
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     expect(claude.requests.at(-1)?.model).toBe('sonnet');

@@ -10,6 +10,8 @@ import { syntaxTree } from '@codemirror/language';
 import { type EditorState, type Extension, type TransactionSpec } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { EditorTyping } from '../api.ts';
+import { mathOf } from '../preview/math.ts';
+import { citationsOf } from '../preview/quarto-cites.ts';
 import { bodyEnd, parsedField, viewModeField } from './field.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
@@ -68,12 +70,15 @@ function inUncorrected(state: EditorState, pos: number): boolean {
 /**
  * Whether the Mac may correct `from`–`to` on its own as you type (autocorrection, text
  * replacements, smart quotes and dashes): in prose, and not where the characters mean themselves,
- * in code, a URL, the leading front matter, the ledger or an HTML comment, or in Plain. The hidden
- * markers of tracked changes inside the stretch don't count.
+ * in code, a URL, math, a citation's key, the leading front matter, the ledger or an HTML comment,
+ * or in Plain. The hidden markers of tracked changes inside the stretch don't count.
  */
 export function autocorrects(state: EditorState, from: number, to: number): boolean {
   if (state.field(viewModeField) === 'raw') return false;
   if (inUncorrected(state, from) || inUncorrected(state, to)) return false;
+  // Math, inline or a display, and a citation's key (`@smith2020`): the parser leaves both as text.
+  const within = (range: { from: number; to: number }) => range.from <= from && to <= range.to;
+  if (mathOf(state.doc).some(within) || citationsOf(state.doc).some(within)) return false;
   const front = syntaxTree(state).topNode.firstChild;
   if (front?.name === 'FrontMatter' && from <= front.to) return false;
   const ledger = bodyEnd(state.field(parsedField));
@@ -183,11 +188,16 @@ const autocorrection = EditorView.contentAttributes.compute(
   },
 );
 
-/** The input handlers and attributes for the typing the person asked for. */
-export function typingExtensions(typing: EditorTyping): Extension {
+/**
+ * The input handlers and attributes for the typing the person asked for. With `ownSpelling`, the
+ * editor draws the spell checker's verdicts itself (spelling/spelling.ts), and the browser checks
+ * nothing.
+ */
+export function typingExtensions(typing: EditorTyping, ownSpelling = false): Extension {
+  const browserChecks = typing.spellCheck && !ownSpelling;
   return [
-    EditorView.contentAttributes.of({ spellcheck: typing.spellCheck ? 'true' : 'false' }),
-    typing.spellCheck ? autocorrection : [],
+    EditorView.contentAttributes.of({ spellcheck: browserChecks ? 'true' : 'false' }),
+    browserChecks ? autocorrection : [],
     EditorView.inputHandler.of((view, from, to, text) => {
       const typed = typedAs(view.state, typing, from, to, text);
       if (!typed) return false;

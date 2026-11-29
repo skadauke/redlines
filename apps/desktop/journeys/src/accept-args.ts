@@ -4,6 +4,8 @@
 // journey. So a leading `--` is dropped, and a run that names no journeys accepts nothing unless it
 // says `--all`: rewriting every baseline is never what a typo should do.
 
+import { runArgs } from './run-args.ts';
+
 /** Playwright's options that take a value as the next argument, which is no filter of journeys. */
 const TAKES_VALUE = new Set([
   '--project',
@@ -30,7 +32,7 @@ export type AcceptPlan = { args: string[] } | { refuse: string };
 
 /** Playwright's arguments for an accept run given `argv`, or why it accepts nothing. */
 export function acceptPlan(argv: readonly string[]): AcceptPlan {
-  const given = argv[0] === '--' ? argv.slice(1) : [...argv];
+  const given = runArgs(argv);
   const all = given.includes('--all');
   const rest = given.filter((arg) => arg !== '--all');
   if (rest.includes('--')) {

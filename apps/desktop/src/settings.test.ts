@@ -341,12 +341,12 @@ describe('settings', () => {
     expect(loadSettings().showWordCount).toBe(true);
   });
 
-  it('keeps a text size of any whole percent from 80 to 400, and takes the default for any other', () => {
-    for (const kept of [1.5, 1.37, 2.01, 2.5, 3, 4]) {
+  it('keeps a text size of any whole percent from 25 to 400, and takes the default for any other', () => {
+    for (const kept of [1.5, 1.37, 2.01, 2.5, 3, 4, 0.79, 0.5, 0.33, 0.25]) {
       localStorage.setItem(SETTINGS_KEY, `{"textSize":${kept}}`);
       expect(loadSettings().textSize).toBe(kept);
     }
-    for (const stored of ['"1.5"', '4.01', '5', '0', 'null', '1.375', '0.79', '3.999']) {
+    for (const stored of ['"1.5"', '4.01', '5', '0', 'null', '1.375', '0.24', '0.1', '3.999']) {
       localStorage.setItem(SETTINGS_KEY, `{"textSize":${stored}}`);
       expect(loadSettings().textSize).toBe(1);
     }

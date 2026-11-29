@@ -128,16 +128,23 @@ export const LIVE_LINE_STYLE = `
   white-space: nowrap;
 }
 
-/* Running: one line, which the status never makes taller, with Stop on hover. */
+/*
+ * Running: a line, with Stop on hover. A status is at most 40 characters, and is never cut where it
+ * would fit: beside the name and Stop, in a note as narrow as the rail's at any text size, it goes
+ * on to a second line, and only a longer one than two lines hold ends in an ellipsis.
+ */
 .rl-live-line-running { align-items: center; min-height: calc(22px * var(--rl-note-scale, 1)); }
 .rl-live-line-running .rl-live-line-dot {
   margin-top: 0;
   animation: rl-live-line-pulse 1.8s ease-in-out infinite;
 }
 .rl-live-line-running .rl-live-line-text {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: normal;
 }
 /*
  * Out of sight until then, but still in the keyboard's way: Tab reaches it from any note, and it
