@@ -78,42 +78,68 @@ const NAMES: Record<string, string> = {
   lst: 'Listing',
 };
 
-/** Whether a text has Quarto's own syntax: a callout, a cross-reference target or a code chunk. */
+/**
+ * Whether a text has Quarto's own syntax: a callout, a cross-reference target or a code chunk.
+ * Only the text itself counts (#1537): what a fence or a code span shows, an HTML comment (and so
+ * the text a change deleted), the front matter and the ledger are no part of it.
+ */
 export function isQuarto(text: string): boolean {
+  const ledger = LEDGER.exec(text)?.[0] ?? '';
+  const lines = (ledger ? text.slice(0, text.length - ledger.length) : text).split('\n');
+  const { code, opens } = codeLines(lines);
+  const first = frontMatterEnd(lines);
+  // A code chunk is the one piece of Quarto's syntax that is code: the line that opens it.
+  if (opens.some((i) => i >= first && /^ {0,3}(?:`{3,}|~{3,})\{[a-z]+/.test(lines[i]!))) {
+    return true;
+  }
+  const prose = lines
+    .map((line, i) => (i < first || code[i] ? '' : outsideSpans(line, (plain) => plain, '')))
+    .join('\n')
+    .replace(/<!--[\s\S]*?-->/g, '');
   return (
-    // A callout, or columns, in a quote or an item and after a change's markers too (#1458).
-    /^[ \t>]*(?:<!--[^>]*?-->)*:{3,}\s*\{[^}]*\.(?:callout-|columns?\b)/m.test(text) ||
-    /\{[^{}]*#(?:sec|fig|tbl|eq|lst)-[\w:.-]+[^{}]*\}/.test(text) ||
-    /^[ \t]*\{\{<\s*include\s/m.test(text) ||
-    /^ {0,3}(?:`{3,}|~{3,})\{[a-z]+/m.test(text) ||
+    // A callout, or columns, in a quote or an item, and after a change's markers (#1458), which
+    // are comments and gone from the prose.
+    /^[ \t>]*:{3,}\s*\{[^}]*\.(?:callout-|columns?\b)/m.test(prose) ||
+    /\{[^{}]*#(?:sec|fig|tbl|eq|lst)-[\w:.-]+[^{}]*\}/.test(prose) ||
+    /^[ \t]*\{\{<\s*include\s/m.test(prose) ||
     // Citations that a bibliography prints.
-    (bibliographyRefs(text) !== undefined && /\[[^\]\n]*@\w/.test(text))
+    (/\[[^\]\n]*@\w/.test(prose) && bibliographyRefs(text) !== undefined)
   );
 }
 
-/** A text's lines that are code (inside a fence), as a flag for each. */
-function codeFlags(lines: string[]): boolean[] {
-  const flags: boolean[] = [];
+/** The index of a text's first line after its front matter: 0 when it has none. */
+function frontMatterEnd(lines: string[]): number {
+  if (lines[0] !== '---') return 0;
+  const end = lines.indexOf('---', 1);
+  return end > 0 ? end + 1 : 0;
+}
+
+/** A text's lines that are code (inside a fence, the fences too), and the lines that open one. */
+function codeLines(lines: string[]): { code: boolean[]; opens: number[] } {
+  const code: boolean[] = [];
+  const opens: number[] = [];
   let fence: { char: string; length: number } | null = null;
-  for (const line of lines) {
+  lines.forEach((line, i) => {
     const found = FENCE.exec(line);
     if (fence) {
-      flags.push(true);
+      code.push(true);
       const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
       if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = null;
     } else if (found) {
-      flags.push(true);
+      code.push(true);
+      opens.push(i);
       fence = { char: found[2]![0]!, length: found[2]!.length };
-    } else flags.push(false);
-  }
-  return flags;
+    } else code.push(false);
+  });
+  return { code, opens };
 }
 
-/** `text` with `change` applied to the stretches outside code spans. */
-function outsideSpans(text: string, change: (plain: string) => string): string {
+/** `text` with `change` applied to the stretches outside code spans; the spans are kept, or each
+ * is `span` when it is given. */
+function outsideSpans(text: string, change: (plain: string) => string, span?: string): string {
   return text
     .split(/(`+[^`]*`+)/)
-    .map((part, i) => (i % 2 === 1 ? part : change(part)))
+    .map((part, i) => (i % 2 === 1 ? (span ?? part) : change(part)))
     .join('');
 }
 
@@ -185,13 +211,9 @@ export function quartoToMarkdown(
   const ledger = LEDGER.exec(text)?.[0] ?? '';
   const body = ledger ? text.slice(0, text.length - ledger.length) : text;
   const lines = body.split('\n');
-  const code = codeFlags(lines);
+  const { code } = codeLines(lines);
   // The front matter is YAML, whatever is in it.
-  let first = 0;
-  if (lines[0] === '---') {
-    const end = lines.indexOf('---', 1);
-    if (end > 0) first = end + 1;
-  }
+  const first = frontMatterEnd(lines);
 
   // The targets, in the order they are written, and each one's number among those of its kind.
   const numbers = new Map<string, string>();
