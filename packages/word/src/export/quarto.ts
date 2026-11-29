@@ -8,8 +8,8 @@
 //   caption of a table (`: Who owns what {#tbl-owners}`) is a paragraph, "Table 1: Who owns what";
 // - a reference (`@fig-sketch`) is its label, as Quarto prints it ("Figure 1"), numbered in the
 //   order the targets are written;
-// - a display formula (`$$ E = mc^2 $$ {#eq-mass}`) is a paragraph of its TeX, numbered. It is not
-//   typeset: Word's own equations are not written by the export;
+// - a formula is a Word equation (math.ts), and a display formula (`$$ E = mc^2 $$ {#eq-mass}`)
+//   has its number at the right; with no `Formulas` to hold them, a formula is its TeX as code;
 // - `x^2^` and `H~2~O` are a superscript and a subscript.
 //
 // Code (a fence, a code span), the front matter and the ledger are never touched. A document with
@@ -26,6 +26,7 @@ import {
   styleOfCsl,
 } from '@redlines/citations';
 import type { Bibliography, StyleName } from '@redlines/citations';
+import { type Formulas, INLINE_MATH } from './math.ts';
 
 /** The bibliography of a document and the style its citations are printed in. */
 interface Citations {
@@ -55,8 +56,6 @@ export function codeSpan(text: string): string {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
-/** `$x^2$`, as pandoc reads it: no space inside the dollars, no digit after the closing one. */
-const INLINE_MATH = /(?<![\\$])\$(?![\s$])((?:\\.|[^$\\\n])*?)(?<![\s\\])\$(?![\d$])/g;
 const CALLOUT = /\.callout-(note|tip|warning|important|caution)\b/;
 const REFERENCE = /(?<![\w@/.\\])@((?:sec|fig|tbl|eq|lst)-[\w:.-]*\w)/g;
 
@@ -109,7 +108,7 @@ function outsideSpans(text: string, change: (plain: string) => string): string {
 const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
 
 /** The text of a Quarto document as the Markdown the Word export reads. */
-export function quartoToMarkdown(text: string, citations?: Citations): string {
+export function quartoToMarkdown(text: string, citations?: Citations, formulas?: Formulas): string {
   const ledger = LEDGER.exec(text)?.[0] ?? '';
   const body = ledger ? text.slice(0, text.length - ledger.length) : text;
   const lines = body.split('\n');
@@ -174,7 +173,12 @@ export function quartoToMarkdown(text: string, citations?: Citations): string {
   /** The prose of a line: references, superscripts and subscripts, outside code spans. */
   const prose = (line: string) =>
     outsideSpans(line, (plain) =>
-      cite(plain.replace(INLINE_MATH, (_all, tex: string) => codeSpan(tex)))
+      cite(
+        plain.replace(
+          INLINE_MATH,
+          (_all, tex: string) => formulas?.token({ tex, display: false }) ?? codeSpan(tex),
+        ),
+      )
         .replace(REFERENCE, (_all, id: string) => label(id))
         .replace(/(?<![\\^])\^([^\s^]+)\^/g, '<sup>$1</sup>')
         .replace(/(?<![\\~])~([^\s~]+)~(?!~)/g, '<sub>$1</sub>'),
@@ -248,8 +252,9 @@ export function quartoToMarkdown(text: string, citations?: Citations): string {
       }
       const id = ID.exec(attributes)?.[1];
       const number = id ? numbers.get(id)?.replace(/^\D+/, '') : undefined;
-      // The TeX is code, so that Markdown reads none of it (`\,` an escape, `_` and `*` emphasis).
-      put(`${codeSpan(tex.trim())}${number ? `    (${number})` : ''}`);
+      const token = formulas?.token({ tex: tex.trim(), display: true, number });
+      // Else the TeX is code, so that Markdown reads none of it (`\,` an escape, `_` emphasis).
+      put(token ?? `${codeSpan(tex.trim())}${number ? `    (${number})` : ''}`);
       continue;
     }
     // A table's caption, after its rows.

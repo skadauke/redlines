@@ -47,6 +47,7 @@ import { alignsOf, blockWas, completeChanges, oldFormat, opsOf } from './changes
 import { drawnSize, loadImage } from './images.ts';
 import type { ImageSource, LoadedImage } from './images.ts';
 import { movesOf, patchMoves } from './moves.ts';
+import { Formulas, mathTokens, writeEquations } from './math.ts';
 import { isQuarto, quartoToMarkdown, readBibliography } from './quarto.ts';
 import { openClean } from './open-clean.ts';
 import type { MoveHalf, MoveRevision } from './moves.ts';
@@ -341,7 +342,11 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   // file's, so a round trip's carriers, which hold the file's text and its blocks, are left out.
   const quarto = isQuarto(source);
   const { citations, unread } = quarto ? await readBibliography(source, given) : { unread: [] };
-  const text = quarto ? quartoToMarkdown(source, citations) : source;
+  // Formulas are Word equations (math.ts): each stands as a token until the document is written.
+  const formulas = new Formulas();
+  const text = quarto
+    ? quartoToMarkdown(source, citations, formulas)
+    : mathTokens(source, formulas);
   const options: ExportOptions = quarto ? { ...given, carriers: false } : given;
   const parsed = parse(text);
   const ledger: Ledger = parsed.ledger;
@@ -358,7 +363,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     report.push({
       kind: 'quarto',
       message:
-        'Quarto’s callouts, references and formulas are written as Word’s own (a quote, a label, a line of TeX); editing them in Word and bringing them back does not restore Quarto’s syntax.',
+        'Quarto’s callouts, references and formulas are written as Word’s own (a quote, a label, an equation); editing them in Word and bringing them back does not restore Quarto’s syntax.',
     });
   }
   const moves = movesOf(parsed.marks, text);
@@ -1186,7 +1191,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const xml = partText(parts, 'word/document.xml');
   if (xml !== undefined) {
     const moved = moveRevisions.length > 0 ? patchMoves(xml, moveRevisions) : xml;
-    const patched = completeChanges(moved);
+    const patched = writeEquations(completeChanges(moved), formulas, report);
     if (patched !== xml) {
       setPartText(parts, 'word/document.xml', patched);
     }
@@ -1211,6 +1216,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     from: block.from,
     to: block.to,
   }));
-  addCarriers(parts, { markdown: text, ledger, blocks: sourceBlocks, comments: carried });
+  // The tokens of formulas are as long as the formulas: the blocks' offsets are the file's.
+  addCarriers(parts, { markdown: source, ledger, blocks: sourceBlocks, comments: carried });
   return writeParts(parts);
 }
