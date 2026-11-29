@@ -12,7 +12,7 @@
 // front, so that an include changed elsewhere is drawn again; an include of an include is read too,
 // a few deep (`INCLUDE_DEPTH`).
 
-import { type EditorState, type Extension, Facet, type Range, StateField } from '@codemirror/state';
+import { type EditorState, type Extension, type Range, StateField } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -27,6 +27,7 @@ import { dialectFacet } from '../dialect.ts';
 import { isChange, markupViewFacet, parsedField, viewModeField } from '../tracked/field.ts';
 import {
   INCLUDE_DEPTH,
+  includeFacet,
   includeLinesOf,
   includeLinesOfText,
   includePath,
@@ -35,6 +36,7 @@ import {
   sameTexts,
   setIncludeTexts,
 } from './include-texts.ts';
+import { citationsStamp, listMayChange } from './quarto-cites.ts';
 import {
   mountReading,
   outerFacet,
@@ -43,12 +45,7 @@ import {
   rootState,
 } from './reading.ts';
 
-export { includePath };
-
-/** The host's way to reach included files; without it the block names the file and does no more. */
-export const includeFacet = Facet.define<IncludeHost, IncludeHost | null>({
-  combine: (values) => values[0] ?? null,
-});
+export { includeFacet, includePath };
 
 /** How many changes are pending in a file's text, and the text of its newest view. */
 export function summaryOf(text: string): { pending: number; newest: string } {
@@ -258,8 +255,11 @@ export function includeDecorations(state: EditorState): DecorationSet {
     const spans = state.selection.ranges.some((r) => r.from < line.from && r.to > line.to);
     const touches = state.selection.ranges.some((r) => r.from <= line.to && r.to >= line.from);
     if (touches && !spans) continue;
-    // (The drawing follows the texts of the includes inside it too.)
-    const key = `${look} ${nestedTexts(line.path, texts)}`;
+    // (The drawing follows the texts of the includes inside it too, and what their citations print
+    // with, which is the whole document's.)
+    const nested = nestedTexts(line.path, texts);
+    const cites = citationsStamp(state, `${texts?.get(line.path) ?? ''}${nested}`);
+    const key = `${look} ${nested} ${cites}`;
     const widget = new IncludeWidget(line.path, host, texts?.get(line.path), key);
     ranges.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
   }
@@ -271,6 +271,8 @@ const field = StateField.define<DecorationSet>({
   update: (value, tr) =>
     tr.docChanged ||
     tr.selection !== undefined ||
+    // The bibliography read, which the include's citations print with.
+    listMayChange(tr) ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
     tr.startState.facet(includeFacet) !== tr.state.facet(includeFacet) ||
     tr.startState.field(includeTextsField, false) !== tr.state.field(includeTextsField, false) ||

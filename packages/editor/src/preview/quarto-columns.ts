@@ -35,7 +35,7 @@ import { switchLookAt } from '../tracked/bar-switch.ts';
 import { markupViewFacet, parsedField, viewModeField } from '../tracked/field.ts';
 import { dialectFacet } from '../dialect.ts';
 import { divsOf, type Div } from './divs.ts';
-import { bibliographyStamp } from './quarto-cites.ts';
+import { citationsStamp } from './quarto-cites.ts';
 import { targetsOf } from './quarto-refs.ts';
 import { mountReading, outerDoc, readingImages, rootState } from './reading.ts';
 
@@ -409,7 +409,7 @@ export function columnsWidget(state: EditorState, drawn: DrawnColumns): ColumnsW
     comments,
     parsed?.ledger.people ?? null,
     outer,
-    text.includes('@') ? bibliographyStamp(state) : '',
+    citationsStamp(state, text),
   ]);
   return new ColumnsWidget(drawn, key);
 }
