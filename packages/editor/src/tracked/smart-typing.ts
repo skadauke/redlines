@@ -183,11 +183,16 @@ const autocorrection = EditorView.contentAttributes.compute(
   },
 );
 
-/** The input handlers and attributes for the typing the person asked for. */
-export function typingExtensions(typing: EditorTyping): Extension {
+/**
+ * The input handlers and attributes for the typing the person asked for. With `ownSpelling`, the
+ * editor draws the spell checker's verdicts itself (spelling/spelling.ts), and the browser checks
+ * nothing.
+ */
+export function typingExtensions(typing: EditorTyping, ownSpelling = false): Extension {
+  const browserChecks = typing.spellCheck && !ownSpelling;
   return [
-    EditorView.contentAttributes.of({ spellcheck: typing.spellCheck ? 'true' : 'false' }),
-    typing.spellCheck ? autocorrection : [],
+    EditorView.contentAttributes.of({ spellcheck: browserChecks ? 'true' : 'false' }),
+    browserChecks ? autocorrection : [],
     EditorView.inputHandler.of((view, from, to, text) => {
       const typed = typedAs(view.state, typing, from, to, text);
       if (!typed) return false;

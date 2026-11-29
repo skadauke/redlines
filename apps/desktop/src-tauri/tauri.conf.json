@@ -115,7 +115,10 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": { "icons/family/*.png": "icons/family/" },
+    "resources": {
+      "icons/family/*.png": "icons/family/",
+      "notices/third-party-notices.txt": "notices/third-party-notices.txt"
+    },
     "externalBin": ["binaries/redlines"],
     "macOS": {
       "infoPlist": "document-types.plist",
