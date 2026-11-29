@@ -101,6 +101,7 @@ import { quartoRefs } from './preview/quarto-refs.ts';
 import { quartoScripts } from './preview/quarto-script.ts';
 import { quartoTableCaptions } from './preview/quarto-table-caption.ts';
 import { includeFacet, quartoIncludes } from './preview/quarto-include.ts';
+import { linkCardsOnHover } from './preview/quarto-hover.ts';
 import { quartoOutputs } from './preview/quarto-output.ts';
 import { readingFacet } from './preview/reading.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
@@ -181,8 +182,10 @@ export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
   imageInSelection,
+  imageSources,
   setImageAlt,
   setImageSrc,
+  setImageSrcs,
   type ImageElement,
 } from './image-size.ts';
 /** Whether the parse has a node at `pos` other than the document: what the journeys ask of a far jump. */
@@ -526,6 +529,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableReach(),
     tableWidths(),
     quartoRefs(),
+    linkCardsOnHover(),
     quartoDivs(),
     quartoScripts(),
     quartoHeadingAttributes(),
