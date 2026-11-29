@@ -44,6 +44,27 @@ describe('the local images of a document', () => {
     expect(mount('Only words.\n').localImages()).toEqual([]);
   });
 
+  it('are none of the ledger’s, which is never drawn', () => {
+    const editor = mount(
+      [
+        'A ![picture](shown.png) in the text.',
+        '',
+        '<!-- redlines',
+        'version: 1',
+        'comments:',
+        '  cbcd: {by: ada, at: 2026-11-01T10:00Z, text: "![not drawn](ledger.png) <img src=\\"z.png\\">"}',
+        '-->',
+        '',
+      ].join('\n'),
+    );
+    expect(editor.localImages()).toEqual(['shown.png']);
+  });
+
+  it('are of the lines in view only, when asked so', () => {
+    const editor = mount('![Near](near.png)\n\nWords.\n');
+    expect(editor.localImages(true)).toEqual(['near.png']);
+  });
+
   it('follow the text as it changes', () => {
     const editor = mount('Words.\n');
     editor.view.dispatch({ changes: { from: 0, insert: '![New](new.png)\n\n' } });

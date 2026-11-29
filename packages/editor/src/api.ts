@@ -735,9 +735,10 @@ export interface Editor {
   refreshImages(): void;
   /**
    * The local images the document shows, as its text writes their paths (decoded), each once: what
-   * a host asks the sizes of before it draws them (`imageSize`, #1367).
+   * a host asks the sizes of before it draws them (`imageSize`, #1367). With `inView`, those of the
+   * lines drawn now and near them only, which costs nothing in a long document.
    */
-  localImages(): string[];
+  localImages(inView?: boolean): string[];
   focus(): void;
   /** Removes the editor from the page. */
   destroy(): void;
