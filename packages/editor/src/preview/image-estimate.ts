@@ -117,6 +117,9 @@ function knownSize(state: EditorState, path: string): { width: number; height: n
   }
 }
 
+/** The most redraws of the page a second, when its drawn height and CodeMirror's count differ. */
+const REDRAWS_A_SECOND = 2;
+
 /** How long a count may parse the text further, in ms; past it, what is parsed is counted. */
 const PARSE_MS = 50;
 
@@ -280,6 +283,11 @@ const roomsPlugin = ViewPlugin.fromClass(
         read: (view) => Math.abs(view.dom.getBoundingClientRect().height - view.contentHeight),
         write: (off) => {
           if (off <= 1 || this.redraw) return;
+          // At most a few a second, whatever keeps the two apart: a redraw never runs in a loop.
+          const now = Date.now();
+          this.redraws = this.redraws.filter((at) => now - at < 1000);
+          if (this.redraws.length >= REDRAWS_A_SECOND) return;
+          this.redraws.push(now);
           this.redraw = setTimeout(() => {
             this.redraw = undefined;
             this.view.dispatch({});
@@ -290,6 +298,8 @@ const roomsPlugin = ViewPlugin.fromClass(
 
     private readonly checkKey = {};
     private redraw: ReturnType<typeof setTimeout> | undefined;
+    /** When the last redraws were asked for, in ms. */
+    private redraws: number[] = [];
 
     destroy() {
       clearTimeout(this.redraw);
