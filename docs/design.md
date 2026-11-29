@@ -240,6 +240,10 @@ The window, on the desktop:
   window opened for text (Ask's Open in New Window) can't be asked in its first moment, before its
   page has said what it holds: a quit or a restart is refused then, as a Cancel would be, with a
   notice to try again (§8.5).
+- **The close button shows unsaved edits.** On the Mac, a window whose document has unsaved edits
+  has a dot in its red close button, as every Mac document window does, and it goes when the
+  document is saved, in every window of the document (`NSWindow.documentEdited`, set from what the
+  window reports, `src-tauri/src/windows.rs`). Windows and Linux have no such dot.
 - **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -569,6 +573,9 @@ Redlines covers everything in the Markdown Guide's
     included files.
 - **Heading attributes:** in `.qmd` and `.Rmd`, the `{#sec-intro}` after a heading's text is a small gray chip
   (the interface's small size, never the heading's), with its source shown while the caret is in it.
+  A click on a drawn piece of source (this chip, a div's chip, a typeset formula) puts the caret at
+  the start of the source's own text (inside the braces, after the fence's colons, after the
+  dollars), which then shows; a drag from it selects from there (#1356).
 - **Symbols:** HTML entities, shown as the character, with a symbol palette and `&` autocomplete.
 - **Emoji:** the character itself in every file type, because shortcodes don't render in pandoc,
   Quarto or VS Code. Typing `:` and two letters lists the emoji whose names (gemoji's, GitHub's
