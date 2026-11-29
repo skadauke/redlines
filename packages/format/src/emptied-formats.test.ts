@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptiedFormats } from './emptied-formats.ts';
+import { emptiedFormats, standsWhole } from './emptied-formats.ts';
 
 const del = (text: string, word: string) => {
   const from = text.indexOf(word);
@@ -29,5 +29,17 @@ describe('a deletion that empties a format', () => {
     const from = text.indexOf(inside);
     const edit = { from, to: from + inside.length, insert: '' };
     expect(emptiedFormats(text, [edit])).toEqual([{ ...edit, from: from - 2, to: edit.to + 2 }]);
+  });
+
+  it('takes them over a plain HTML comment, and keeps them over a pending deletion (hot/274/11)', () => {
+    const comment = 'x **a <!-- note --> b** y\n';
+    expect(emptiedFormats(comment, [del(comment, 'a <!-- note --> b')])).toEqual([
+      del(comment, '**a <!-- note --> b**'),
+    ]);
+    expect(standsWhole(comment, 4, 21)).toBe(true);
+    const held = 'x **a<!--del k3x9  c--> b** y\n';
+    expect(emptiedFormats(held, [del(held, 'a<!--del k3x9  c--> b')])).toEqual([
+      del(held, 'a<!--del k3x9  c--> b'),
+    ]);
   });
 });

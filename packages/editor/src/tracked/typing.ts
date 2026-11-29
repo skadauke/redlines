@@ -66,6 +66,8 @@ import {
   widenedFirstEdits,
   DIV_IN_ITEM,
   DIV_IN_ITEM_ASK,
+  newestView,
+  standsWhole,
 } from '@redlines/format';
 import type { SyntaxNode } from '@lezer/common';
 import { dialectFacet } from '../dialect.ts';
@@ -278,29 +280,21 @@ function inBody(edits: Edit[], end: number | null): Edit[] {
 }
 
 /**
- * Whether the text between a format's delimiters stands whole in the file, but for the markers of
- * insertions inside it: as the format library's `emptiedFormats` takes it, so that the two write the
- * same (`collab-sim` real-cases, hot/274/11). Where other marks stand in it, a pending deletion's
- * old text, say, the format isn't empty in every reading, and its delimiters stay.
- */
-function standsWhole(text: string): boolean {
-  let out = text;
-  for (const [marker, id] of text.matchAll(/<!--ins ([a-z0-9]{4})-->/g)) {
-    if (id !== undefined && out.includes(`<!--/${id}-->`)) {
-      out = out.replace(marker, '').replace(`<!--/${id}-->`, '');
-    }
-  }
-  return !out.includes('<!--');
-}
-
-/**
  * A deletion of all the text between the markers of an inline format (`**a**`, `~~a~~`, a code
  * span) takes the markers too, from the outermost format it empties: what is left, `****`, is no
  * format and no text, and read again it would be something else (#584). Only where that text stands
- * whole in the file (`standsWhole`).
+ * whole in the file (`standsWhole`, the library's test).
  */
 function emptiedFormats(state: EditorState, edits: Edit[]): Edit[] {
   const tree = syntaxTree(state);
+  // The doc and its newest view, read only when a format is emptied: a keystroke pays nothing.
+  let doc: string | undefined;
+  let view: ReturnType<typeof newestView> | undefined;
+  const whole = (from: number, to: number) => {
+    doc ??= state.doc.toString();
+    view ??= newestView(doc);
+    return standsWhole(doc, from, to, view);
+  };
   const widened = edits.map((edit) => {
     if (edit.insert || edit.from >= edit.to) return edit;
     let { from, to } = edit;
@@ -318,7 +312,7 @@ function emptiedFormats(state: EditorState, edits: Edit[]): Edit[] {
           first.to === from &&
           last.from === to &&
           /^(StrongEmphasis|Emphasis|Strikethrough|InlineCode)$/.test(node.name) &&
-          standsWhole(state.sliceDoc(from, to))
+          whole(from, to)
         ) {
           from = node.from;
           to = node.to;
