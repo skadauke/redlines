@@ -527,6 +527,7 @@ pub fn run() {
             default_app::make_default_app,
             quick_look::open_quick_look_settings,
             quick_look::quick_look_available,
+            quick_look::quarto_quick_look,
             install::answer_install,
             project::project_root,
             project::list_folder,
@@ -539,6 +540,7 @@ pub fn run() {
             remote_image::fetch_remote_image,
             images::image_sizes,
             project::allow_document,
+            project::read_named_file,
             image_files::pick_images,
             image_files::add_images,
             image_files::add_pasted_image,
@@ -604,24 +606,42 @@ pub fn run() {
             agents::relay::relay_answer,
             #[cfg(unix)]
             agents::relay::relay_close,
+            #[cfg(unix)]
             agents::gateway::gateway_probe,
+            #[cfg(unix)]
             agents::openclaw_connection_add,
+            #[cfg(unix)]
             agents::openclaw_connection_change,
+            #[cfg(unix)]
             agents::openclaw_connection_remove,
+            #[cfg(unix)]
             agents::openclaw_connections,
+            #[cfg(unix)]
             agents::openclaw_node_connect,
+            #[cfg(unix)]
             agents::openclaw_node_status,
+            #[cfg(unix)]
             agents::openclaw_node_stop,
+            #[cfg(unix)]
             agents::openclaw_this_mac,
+            #[cfg(unix)]
             agents::openclaw_use_token,
+            #[cfg(unix)]
             agents::tailscale::tailscale_open_app,
+            #[cfg(unix)]
             agents::tailscale::tailscale_open_https_settings,
+            #[cfg(unix)]
             agents::tailscale::tailscale_status,
+            #[cfg(unix)]
             agents::tailscale_setup::tailscale_install,
+            #[cfg(unix)]
             agents::tailscale_setup::tailscale_install_state,
+            #[cfg(unix)]
             agents::tailscale_setup::tailscale_open_app_store,
+            #[cfg(unix)]
             agents::tailscale_setup::tailscale_restart_app,
-            agents::tailscale_setup::tailscale_sign_in
+            #[cfg(unix)]
+            agents::tailscale_setup::tailscale_sign_in,
         ])
         .on_page_load(|webview, payload| {
             // A window's page that loads again, as a reload does, watches what it needs itself.
