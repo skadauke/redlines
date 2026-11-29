@@ -5,6 +5,7 @@ import {
   EditError,
   accept,
   addComment,
+  attachThread,
   emptiedFormats,
   newestView,
   parse,
@@ -34,6 +35,8 @@ export type IntentBody =
   /** `note` is the unique text of the thread; the thread's id is only known once it is written. */
   | { kind: 'comment'; tokens: string[]; anchors: Anchor[]; note: string }
   | { kind: 'reply'; note: string; body: string }
+  /** A detached thread, `note`, anchored again on the tokens (#1376). */
+  | { kind: 'attach'; note: string; tokens: string[] }
   /** `seen` is the mark as the person saw it. */
   | { kind: 'decide'; mark: string; decision: 'accept' | 'reject'; seen: string };
 
@@ -96,6 +99,8 @@ export interface Writers {
   format(text: string, runs: Range[], op: FormatOp, ctx: EditContext): TextChange[];
   comment(text: string, range: Range, note: string, ctx: EditContext): TextChange[];
   reply(text: string, thread: string, body: string, ctx: EditContext): TextChange[];
+  /** A detached thread anchored again on `range`. */
+  attach(text: string, thread: string, range: Range, ctx: EditContext): TextChange[];
   /** The changes of a decision, or null when the mark is not as it was seen (the guard). */
   decide(
     text: string,
@@ -120,6 +125,7 @@ export const formatWriters: Writers = {
     ).changes,
   comment: (text, range, note, ctx) => addComment(text, range, note, ctx).changes,
   reply: (text, thread, body, ctx) => reply(text, thread, body, ctx),
+  attach: (text, thread, range, ctx) => attachThread(text, thread, range, ctx),
   decide: (text, decision, mark, seen, guard) => {
     if (guard && defaultSignature(text, mark) !== seen) return null;
     return decision === 'accept' ? accept(text, mark.id) : reject(text, mark.id);
@@ -298,6 +304,17 @@ function deriveUnsafe(text: string, intent: Intent, guard: boolean): Derived {
         changes,
         summary: summaryOf(intent, { note: body.note, replyBody: body.body }),
       };
+    }
+    case 'attach': {
+      const thread = parse(text).ledger.comments.find((c) => c.text === body.note);
+      if (!thread) return skip('thread-gone');
+      const runs = runsOf(see(text), body.tokens);
+      const first = runs[0];
+      const last = runs[runs.length - 1];
+      if (!first || !last) return skip('nothing-left');
+      const changes = writers.attach(text, thread.id, { from: first.from, to: last.to }, ctx);
+      if (changes.length === 0) return skip('not-detached');
+      return { ok: true, changes, summary: summaryOf(intent, { note: body.note }) };
     }
     case 'decide': {
       const parsed = parse(text);

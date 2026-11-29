@@ -33,7 +33,8 @@ export type Atom =
       /** The `[ ]` or `[x]` of a task item. */
       task?: boolean;
     }
-  /** An image: its alt text and the address that stood in its parentheses. */
+  /** An image: its alt text and the address that stood in its parentheses, or the `src` and the
+   * `width` (in pixels) of an `<img>` tag, as a picture resized in Redlines is written (#1322). */
   | {
       kind: 'image';
       alt: string;
@@ -41,6 +42,9 @@ export type Atom =
       title: string | null;
       from: number;
       to: number;
+      width?: number;
+      /** An `<img>` whose size the export can't draw (a percent, a style, a height alone). */
+      unsized?: boolean;
     }
   /** `para`: the break between two blocks of a deleted text, not a line break in one. */
   | { kind: 'break'; from: number; to: number; para?: boolean };
@@ -171,6 +175,58 @@ function imageParts(
     }
   }
   return { alt, src, title, end: text.length };
+}
+
+/** An `<img>` tag's attributes by name, its values unquoted and unescaped. */
+function imgAttributes(tag: string): Map<string, string> | null {
+  const body = /^<img(\s[^>]*?)?\s*\/?>$/i.exec(tag.trim());
+  if (!body) return null;
+  const found = new Map<string, string>();
+  const entity = (value: string) =>
+    value
+      .replace(/&#(\d+);|&#x([0-9a-f]+);/gi, (whole, decimal?: string, hex?: string) => {
+        const code = decimal ? Number(decimal) : parseInt(hex ?? '', 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      })
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+  for (const attribute of (body[1] ?? '').matchAll(
+    /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g,
+  )) {
+    found.set(
+      attribute[1]!.toLowerCase(),
+      entity(attribute[2] ?? attribute[3] ?? attribute[4] ?? ''),
+    );
+  }
+  return found;
+}
+
+/** The image an `<img>` tag is, as an atom; null for any other HTML. */
+function imgAtom(tag: string, from: number, to: number): Atom | null {
+  const attributes = imgAttributes(tag);
+  const src = attributes?.get('src');
+  if (!attributes || !src) return null;
+  const width = Number(
+    /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(attributes.get('width') ?? '')?.[1],
+  );
+  // A size the export can't draw: a width that isn't pixels, one in a style, a height alone.
+  const unsized =
+    (attributes.has('width') && !(width > 0)) ||
+    /(?:^|;)\s*(?:max-)?width\s*:/i.test(attributes.get('style') ?? '') ||
+    (attributes.has('height') && !attributes.has('width'));
+  return {
+    kind: 'image',
+    alt: attributes.get('alt') ?? '',
+    src,
+    title: attributes.get('title') ?? null,
+    from,
+    to,
+    ...(width > 0 ? { width } : {}),
+    ...(unsized ? { unsized: true } : {}),
+  };
 }
 
 /** The HTML comments in a piece of raw HTML take no text; what is between them does (a line that
@@ -329,6 +385,23 @@ export function markdownBlocks(text: string): Block[] {
           if (words.length > 0) {
             const para = startLeaf('paragraph', token);
             for (const piece of words) {
+              // A picture written as a tag, on a line of its own, is the picture.
+              const tags = [...piece.text.matchAll(/<img\b[^>]*>/gi)];
+              const pictures = tags.map((found) =>
+                imgAtom(
+                  found[0],
+                  piece.from + found.index,
+                  piece.from + found.index + found[0].length,
+                ),
+              );
+              if (
+                tags.length > 0 &&
+                pictures.every((atom) => atom !== null) &&
+                piece.text.replace(/<img\b[^>]*>/gi, '').trim() === ''
+              ) {
+                para.atoms.push(...pictures);
+                continue;
+              }
               para.atoms.push({
                 kind: 'text',
                 text: piece.text,
@@ -408,6 +481,11 @@ export function markdownBlocks(text: string): Block[] {
           break;
         }
         case 'htmlText': {
+          const picture = sink ? imgAtom(slice(), token.start.offset, token.end.offset) : null;
+          if (picture && sink) {
+            sink.push(picture);
+            break;
+          }
           const tag = /^<(\/?)(sub|sup)>$/.exec(slice());
           if (tag) {
             const step = tag[1] ? -1 : 1;

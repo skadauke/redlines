@@ -606,30 +606,33 @@ export function setImageAlt(view: EditorView, alt: string, at?: number): boolean
 }
 
 /**
- * The change that points `image` at the file `src` (a path relative to the document, decoded), or null where it points there already. Only the address changes: the alt
- * text, the title, the width and the alignment stay as they are written (Crop, #624).
+ * The change that points `image` at the file `src` (a path relative to the document, decoded), or
+ * null where it points there already. Only the address changes, and the change covers the address
+ * alone: the alt text, the title, the width and the alignment stay as they are written (Crop,
+ * #624), and an image inside another person's pending change stays in it. The editing rules then
+ * do with it what they do with any edit there (#1350): with Track Changes on, the substitution of
+ * the image (an image is atomic content), nested in their change; with it off, the question before
+ * an edit in their change is written untracked, never their change dropped unasked.
  */
 function srcEdit(state: EditorState, image: ImageElement, src: string): TextEdit | null {
   // The address as a link writes it, so that a path with a space is not written twice over.
   const address = destination(src);
   if (image.src === address) return null;
-  let insert: string;
   if (image.form === 'tag') {
     const own = image.attributes.find((attribute) => attribute.name === 'src');
     const written = `src="${escapeAttribute(address, image.inTable)}"`;
     const tag = state.sliceDoc(image.from, image.to);
-    if (!own || !tag.includes(own.source)) return null;
-    insert = tag.replace(own.source, () => written);
-  } else {
-    let node: SyntaxNode | null = syntaxTree(state).resolveInner(image.from + 1, 1);
-    while (node && node.name !== 'Image') node = node.parent;
-    const url = node?.getChild('URL');
-    if (!node || !url) return null;
-    insert = state.sliceDoc(image.from, url.from) + address + state.sliceDoc(url.to, image.to);
+    const at = own ? tag.indexOf(own.source) : -1;
+    if (!own || at < 0 || own.source === written) return null;
+    return { from: image.from + at, to: image.from + at + own.source.length, insert: written };
   }
-  return insert === state.sliceDoc(image.from, image.to)
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(image.from + 1, 1);
+  while (node && node.name !== 'Image') node = node.parent;
+  const url = node?.getChild('URL');
+  if (!node || !url) return null;
+  return state.sliceDoc(url.from, url.to) === address
     ? null
-    : { from: image.from, to: image.to, insert };
+    : { from: url.from, to: url.to, insert: address };
 }
 
 /**
@@ -650,4 +653,115 @@ export function setImageSrc(view: EditorView, src: string, at?: number): boolean
     annotations: isolateHistory.of('full'),
   });
   return view.state.doc !== before;
+}
+
+/** Every image of the document, in order, with its address as written (decoded). */
+function imagesOf(state: EditorState): ImageElement[] {
+  const tree = ensureSyntaxTree(state, state.doc.length, 2000) ?? syntaxTree(state);
+  const found: ImageElement[] = [];
+  tree.iterate({
+    enter: (node) => {
+      if (!IMAGE_NODES.has(node.name)) return;
+      const image = imageOfNode(state, node.node);
+      // An image inside one already found (a tag in a block) is the same image.
+      if (image && !found.some((one) => one.from <= image.from && image.to <= one.to)) {
+        found.push(image);
+      }
+    },
+  });
+  return found;
+}
+
+/** A link definition (`[r]: path`) that a reference-style image (`![a][r]`) takes its address from. */
+interface ImageDefinition {
+  /** The address, as written (decoded). */
+  src: string;
+  /** Where the address is written. */
+  from: number;
+  to: number;
+}
+
+/** A label as references match it: case and runs of space don't count (CommonMark). */
+const labelKey = (label: string): string => label.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The link definitions the document's reference-style images use, in order. */
+function imageDefinitions(state: EditorState): ImageDefinition[] {
+  const tree = ensureSyntaxTree(state, state.doc.length, 2000) ?? syntaxTree(state);
+  const used = new Set<string>();
+  const definitions: (ImageDefinition & { key: string })[] = [];
+  tree.iterate({
+    enter: (node) => {
+      if (node.name === 'Image' && !node.node.getChild('URL')) {
+        // `![a][r]` names `r`; `![r][]` and `![r]` name their own text.
+        const label = node.node.getChild('LinkLabel');
+        const [open, close] = node.node.getChildren('LinkMark');
+        const named = label ? state.sliceDoc(label.from + 1, label.to - 1) : '';
+        if (named.trim() !== '') used.add(labelKey(named));
+        else if (open && close) used.add(labelKey(state.sliceDoc(open.to, close.from)));
+      } else if (node.name === 'LinkReference') {
+        const label = node.node.getChild('LinkLabel');
+        const url = node.node.getChild('URL');
+        if (!label || !url) return;
+        const written = state.sliceDoc(url.from, url.to).trim();
+        const unwrapped =
+          written.startsWith('<') && written.endsWith('>') ? written.slice(1, -1) : written;
+        definitions.push({
+          key: labelKey(state.sliceDoc(label.from + 1, label.to - 1)),
+          src: readMarkdown(unwrapped),
+          from: url.from,
+          to: url.to,
+        });
+      }
+    },
+  });
+  return definitions.filter((definition) => used.has(definition.key));
+}
+
+/**
+ * The addresses of the document's images, as written, each once (the pictures of a Save As,
+ * #1350): those written in the images, and those of the link definitions that reference-style
+ * images use.
+ */
+export function imageSources(state: EditorState): string[] {
+  return [
+    ...new Set([
+      ...imagesOf(state).map((image) => image.src),
+      ...imageDefinitions(state).map((definition) => definition.src),
+    ]),
+  ];
+}
+
+/**
+ * Points every image whose address is a key of `to` at its value (a path relative to the
+ * document, decoded), and every link definition a reference-style image uses, as one change and
+ * one Undo. Each change covers the address alone (`srcEdit`): with Track Changes on, each is the
+ * tracked substitution of its image, as `setImageSrc` writes it; with it off, one inside another
+ * person's pending change is asked about first, as any edit there is. Says how many addresses
+ * changed: none while that question is up, or when it was answered Cancel.
+ */
+export function setImageSrcs(view: EditorView, to: ReadonlyMap<string, string>): number {
+  const { state } = view;
+  const edits: TextEdit[] = [];
+  for (const image of imagesOf(state)) {
+    const src = to.get(image.src);
+    const edit = src === undefined ? null : srcEdit(state, image, src);
+    if (edit) edits.push(edit);
+  }
+  for (const definition of imageDefinitions(state)) {
+    const src = to.get(definition.src);
+    if (src === undefined) continue;
+    const address = destination(src);
+    if (state.sliceDoc(definition.from, definition.to) !== address) {
+      edits.push({ from: definition.from, to: definition.to, insert: address });
+    }
+  }
+  if (edits.length === 0) return 0;
+  edits.sort((a, b) => a.from - b.from);
+  const before = view.state.doc;
+  view.dispatch({
+    changes: edits,
+    userEvent: 'input.image.src',
+    annotations: isolateHistory.of('full'),
+  });
+  return view.state.doc === before ? 0 : edits.length;
 }

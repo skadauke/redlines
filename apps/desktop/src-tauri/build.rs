@@ -38,6 +38,7 @@ const COMMANDS: &[&str] = &[
     "answer_install",
     "app_icon_mark",
     "beep",
+    "carry_images",
     "choose_folder",
     "correct_word",
     "crash_environment",
@@ -82,6 +83,7 @@ const COMMANDS: &[&str] = &[
     "quick_look_available",
     "quarto_quick_look",
     "quit_all",
+    "read_named_file",
     "read_office_picture",
     "real_path",
     "relaunch",
@@ -178,10 +180,14 @@ fn main() {
 
 /// tauri-build copies the `redlines` program of this target into the app's build (`externalBin` in
 /// `tauri.conf.json`), and without it says only that the path doesn't exist. The file isn't in git,
-/// so this says what to run.
+/// so this says what to run. A Windows program's name ends in `.exe`, as tauri-build looks for it.
 fn nested_program_is_there() -> bool {
     let target = std::env::var("TARGET").unwrap_or_default();
-    let program = format!("binaries/redlines-{target}");
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
+    let program = format!(
+        "binaries/redlines-{target}{}",
+        if windows { ".exe" } else { "" }
+    );
     let there = Path::new(&program).exists();
     if !there {
         println!(

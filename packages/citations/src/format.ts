@@ -115,49 +115,102 @@ function locator(suffix: string, style: StyleName): string {
   return value;
 }
 
+/** A piece of a printed citation; a key the bibliography lacks is `missing`, which Quarto prints in
+ * bold with a question mark, "**knuth1984?**". */
+export interface Piece {
+  text: string;
+  missing?: boolean;
+}
+
+/** The pieces of a printed piece list joined into as few as they can be. */
+function joinPieces(pieces: Piece[]): Piece[] {
+  const out: Piece[] = [];
+  for (const piece of pieces) {
+    if (piece.text === '') continue;
+    const last = out.at(-1);
+    if (last && !last.missing && !piece.missing) last.text += piece.text;
+    else out.push({ ...piece });
+  }
+  return out;
+}
+
+/**
+ * A citation in brackets as Quarto prints it, `(Knuth 1984)`, in pieces: a key the bibliography
+ * lacks is a piece of its own, `missing`, printed as the key and a question mark.
+ */
+export function bracketPieces(items: Item[], ctx: Context): Piece[] {
+  const entries = items.map((item) => ctx.bib.get(item.key));
+  const missing = (key: string): Piece => ({ text: `${key}?`, missing: true });
+  if (ctx.style === 'numeric') {
+    const known = items.filter((_, i) => entries[i] !== undefined);
+    const numbers = known.map((item) => ctx.numbers.get(item.key) ?? 0).sort((a, b) => a - b);
+    const pieces: Piece[] = [{ text: '[' }];
+    if (numbers.length > 0) pieces.push({ text: numbers.join(', ') });
+    items.forEach((item, i) => {
+      if (entries[i] !== undefined) return;
+      if (pieces.length > 1) pieces.push({ text: ', ' });
+      pieces.push(missing(item.key));
+    });
+    pieces.push({ text: ']' });
+    return joinPieces(pieces);
+  }
+  const comma = ctx.style === 'apa' ? ', ' : ' ';
+  const parts: Piece[][] = [];
+  items.forEach((item, i) => {
+    const entry = entries[i];
+    const prefix = item.prefix ? `${item.prefix} ` : '';
+    const where = locator(item.suffix, ctx.style);
+    const tail = where ? `, ${where}` : '';
+    if (!entry) {
+      parts.push([{ text: prefix }, missing(item.key), { text: tail }]);
+      return;
+    }
+    const author = authorsOf(entry, ctx.style);
+    const last = items[i - 1];
+    const lastEntry = entries[i - 1];
+    const lastPart = parts.at(-1);
+    // The same author again, with nothing before it: the year only (`Knuth 1984, 1986`).
+    if (
+      last &&
+      lastEntry &&
+      lastPart &&
+      !item.suppress &&
+      !item.prefix &&
+      !last.suppress &&
+      authorsOf(lastEntry, ctx.style) === author
+    ) {
+      const same = lastEntry.year === entry.year;
+      lastPart.push({
+        text: `, ${same ? (ctx.suffixes.get(entry.key) ?? year(entry, ctx)) : year(entry, ctx)}${tail}`,
+      });
+      return;
+    }
+    parts.push([
+      {
+        text: item.suppress
+          ? `${prefix}${year(entry, ctx)}${tail}`
+          : `${prefix}${author}${comma}${year(entry, ctx)}${tail}`,
+      },
+    ]);
+  });
+  const pieces: Piece[] = [{ text: '(' }];
+  parts.forEach((part, i) => {
+    if (i > 0) pieces.push({ text: '; ' });
+    pieces.push(...part);
+  });
+  pieces.push({ text: ')' });
+  return joinPieces(pieces);
+}
+
 /**
  * A citation in brackets as printed, `(Knuth 1984)`; undefined where a key is not in the
  * bibliography, which the caller shows as the key.
  */
 export function formatBracket(items: Item[], ctx: Context): string | undefined {
-  const entries = items.map((item) => ctx.bib.get(item.key));
-  if (entries.some((entry) => entry === undefined)) return undefined;
-  if (ctx.style === 'numeric') {
-    const numbers = items.map((item) => ctx.numbers.get(item.key) ?? 0).sort((a, b) => a - b);
-    return `[${numbers.join(', ')}]`;
-  }
-  const comma = ctx.style === 'apa' ? ', ' : ' ';
-  const parts: string[] = [];
-  items.forEach((item, i) => {
-    const entry = entries[i] as Entry;
-    const prefix = item.prefix ? `${item.prefix} ` : '';
-    const where = locator(item.suffix, ctx.style);
-    const tail = where ? `, ${where}` : '';
-    const author = authorsOf(entry, ctx.style);
-    const last = items[i - 1];
-    const lastEntry = entries[i - 1];
-    // The same author again, with nothing before it: the year only (`Knuth 1984, 1986`).
-    if (
-      last &&
-      lastEntry &&
-      !item.suppress &&
-      !item.prefix &&
-      !last.suppress &&
-      authorsOf(lastEntry, ctx.style) === author &&
-      parts.length > 0
-    ) {
-      const same = lastEntry.year === entry.year;
-      parts[parts.length - 1] +=
-        `, ${same ? (ctx.suffixes.get(entry.key) ?? year(entry, ctx)) : year(entry, ctx)}${tail}`;
-      return;
-    }
-    parts.push(
-      item.suppress
-        ? `${prefix}${year(entry, ctx)}${tail}`
-        : `${prefix}${author}${comma}${year(entry, ctx)}${tail}`,
-    );
-  });
-  return `(${parts.join('; ')})`;
+  const pieces = bracketPieces(items, ctx);
+  return pieces.some((piece) => piece.missing)
+    ? undefined
+    : pieces.map((piece) => piece.text).join('');
 }
 
 /** A citation that is part of the sentence, `Knuth (1984)`; undefined where the key isn't known. */
