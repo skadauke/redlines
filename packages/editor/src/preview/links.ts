@@ -210,8 +210,13 @@ interface LinkOpeningOptions {
 /** The farthest the pointer may move between pressing and releasing for the press to be a click. */
 const CLICK_SLOP = 4;
 
-/** How the key that opens is named in the hint: "⌘-click" or "Ctrl-click". */
-const clickName = Facet.define<string, string>({ combine: (values) => values[0] ?? '⌘-click' });
+const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** How the key that opens is named in a hint: "⌘-click" or "Ctrl-click" (`linkOpening`'s
+ * `command`, else the system's). The cards of references and citations name it the same way. */
+export const clickName = Facet.define<string, string>({
+  combine: (values) => values[0] ?? (isMac() ? '⌘-click' : 'Ctrl-click'),
+});
 
 const setHint = StateEffect.define<Hovered | null>();
 
@@ -282,8 +287,6 @@ const hintField = StateField.define<Hint | null>({
       };
     }),
 });
-
-const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /**
  * ⌘-click on a link opens it, and a pointer at rest on one shows a hint, in the interface's hint
