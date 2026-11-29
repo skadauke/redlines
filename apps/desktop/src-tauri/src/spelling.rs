@@ -17,11 +17,14 @@
 //! A word ended with Return gets the system's correction, which WebKit never makes (the editor
 //! handles the key itself): `correct_word` asks `NSSpellChecker` for it, for the editor to make.
 //!
-//! A right-click on a misspelled word opens the formatting palette, not WebKit's menu, whose
-//! suggestions the palette has to show itself: `spelling_suggestions` asks `NSSpellChecker` for the
-//! word's guesses, and `spelling_learn` adds a word to the person's dictionary, as the menu's Learn
-//! Spelling does. (Ignore Spelling is not offered: it belongs to WebKit's own spell document for
-//! the page, which can't be reached from here.)
+//! The document is checked by the editor, not by WebKit (#1391): the page sends the prose of the
+//! blocks in view to `spelling_check`, which asks `NSSpellChecker` for the misspelled words, with
+//! their guesses, and the grammar mistakes, with what is wrong and the corrections, and the editor
+//! underlines them itself, so that the underlines move with the text. The document's own
+//! `spellcheck` attribute is off, so WebKit checks only the other fields (a comment box, the find
+//! bar), as the switch above lets it. `spelling_learn` adds a word to the person's dictionary, as
+//! Learn Spelling does; Ignore Spelling is the editor's own. Off the Mac, `spelling_check` answers
+//! nothing, and the page uses its bundled dictionary instead (docs/platforms.md).
 
 // The query and the choice are the same everywhere and tested everywhere, but only the Mac's
 // checker uses them: elsewhere the command answers nothing.
@@ -149,40 +152,104 @@ pub fn correction(
     choose(&query, check(&query), suggest)
 }
 
-/// The most suggestions a right-click offers: a handful, as the Mac's own menu shows.
+/// The most suggestions offered for a word: a handful, as the Mac's own menu shows.
 const MAX_SUGGESTIONS: usize = 5;
 
-/// Whether the checker found the query's word, exactly, misspelled.
-fn misspelled(query: &Query, found: impl IntoIterator<Item = Found>) -> bool {
-    found.into_iter().any(|item| {
-        matches!(item, Found::Misspelled { start, len } if start == query.start && len == query.len)
-    })
+/// The most texts one check reads, and the longest text it reads, in UTF-16 units: a page can't
+/// keep the checker, which runs on the main thread, busy for long.
+const MAX_TEXTS: usize = 100;
+const MAX_TEXT_UNITS: usize = 20_000;
+
+/// What the checker found over a text, in UTF-16 units: a misspelled word, or a grammar mistake.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Checked {
+    Misspelled {
+        start: usize,
+        len: usize,
+    },
+    Grammar {
+        start: usize,
+        len: usize,
+        message: String,
+        corrections: Vec<String>,
+    },
 }
 
-/// What a right-click on `word` offers: None when it is no word or the checker finds it spelled
-/// right, and otherwise the checker's guesses for it, best first, without the word itself, without
-/// an empty or repeated one, and at most `MAX_SUGGESTIONS`. A misspelled word the checker has no
-/// guess for is `Some` of nothing: the palette still offers to learn it.
-pub fn suggestions(
-    word: &str,
-    before: &str,
-    check: impl FnOnce(&Query) -> Vec<Found>,
-    guess: impl FnOnce(&Query) -> Vec<String>,
-) -> Option<Vec<String>> {
-    let query = query(word, before)?;
-    if !misspelled(&query, check(&query)) {
-        return None;
-    }
-    let mut offered: Vec<String> = Vec::new();
-    for text in guess(&query) {
-        if offered.len() == MAX_SUGGESTIONS {
+/// A word or a stretch to underline, as the page reads it (`SpellingIssue` in the editor).
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Issue {
+    pub from: usize,
+    pub to: usize,
+    pub kind: &'static str,
+    pub suggestions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// The text of `start`–`start + len` in UTF-16 units of `text`, or None outside it.
+fn units_of(text: &[u16], start: usize, len: usize) -> Option<String> {
+    let end = start.checked_add(len)?;
+    String::from_utf16(text.get(start..end)?).ok()
+}
+
+/// What `offered` keeps: not the flagged text itself, nothing empty or repeated, and a handful.
+fn kept(flagged: &str, offered: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for text in offered {
+        if kept.len() == MAX_SUGGESTIONS {
             break;
         }
-        if !text.is_empty() && text != word && !offered.contains(&text) {
-            offered.push(text);
+        if !text.is_empty() && text != flagged && !kept.contains(&text) {
+            kept.push(text);
         }
     }
-    Some(offered)
+    kept
+}
+
+/// The issues of `text` from what the checker found in it: each misspelled word with the guesses
+/// `guess` gives for its range, each grammar mistake with its corrections. Ranges outside the
+/// text, or empty, are left out.
+pub fn issues_of(
+    text: &str,
+    found: Vec<Checked>,
+    guess: impl Fn(usize, usize) -> Vec<String>,
+) -> Vec<Issue> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut issues = Vec::new();
+    for item in found {
+        match item {
+            Checked::Misspelled { start, len } => {
+                let Some(word) = units_of(&units, start, len).filter(|w| !w.is_empty()) else {
+                    continue;
+                };
+                issues.push(Issue {
+                    from: start,
+                    to: start + len,
+                    kind: "spelling",
+                    suggestions: kept(&word, guess(start, len)),
+                    message: None,
+                });
+            }
+            Checked::Grammar {
+                start,
+                len,
+                message,
+                corrections,
+            } => {
+                let Some(flagged) = units_of(&units, start, len).filter(|w| !w.is_empty()) else {
+                    continue;
+                };
+                issues.push(Issue {
+                    from: start,
+                    to: start + len,
+                    kind: "grammar",
+                    suggestions: kept(&flagged, corrections),
+                    message: Some(message).filter(|m| !m.is_empty()),
+                });
+            }
+        }
+    }
+    issues
 }
 
 /// The spell document tags of the windows, one for each window's life: the checker keeps what it
@@ -246,34 +313,40 @@ fn correct_word_in(window: &str, word: &str, before: &str) -> Option<String> {
     }
 }
 
-/// What a right-click on `word` offers (`suggestions`): the system checker's guesses for a
-/// misspelled word, `before` being the block's text up to it, or nothing for a word that is spelled
-/// right or no word. A plain function command, which Tauri runs on the main thread, where AppKit's
-/// spell checker is meant to be used. Elsewhere it answers nothing.
+/// The misspelled words and grammar mistakes of each of `texts`, the prose of a block each, with
+/// their suggestions, from the system's checker: the editor underlines them (#1391). A plain
+/// function command, which Tauri runs on the main thread, where AppKit's spell checker is meant to
+/// be used. At most `MAX_TEXTS` are read, and a text longer than `MAX_TEXT_UNITS` has no issues.
+/// Elsewhere it answers nothing, and the page checks with its own dictionary.
 #[tauri::command]
-pub fn spelling_suggestions(
-    window: tauri::WebviewWindow,
-    word: String,
-    before: String,
-) -> Option<Vec<String>> {
-    suggestions_in(window.label(), &word, &before)
+pub fn spelling_check(window: tauri::WebviewWindow, texts: Vec<String>) -> Option<Vec<Vec<Issue>>> {
+    check_in(window.label(), &texts)
 }
 
-/// `spelling_suggestions` for the window labelled `window`, whose spell document it uses.
-fn suggestions_in(window: &str, word: &str, before: &str) -> Option<Vec<String>> {
+/// `spelling_check` for the window labelled `window`, whose spell document it uses.
+fn check_in(window: &str, texts: &[String]) -> Option<Vec<Vec<Issue>>> {
     #[cfg(target_os = "macos")]
     {
         let tag = macos::tag_of(window);
-        suggestions(
-            word,
-            before,
-            |query| macos::check(query, tag),
-            |query| macos::guesses(query, tag),
+        Some(
+            texts
+                .iter()
+                .take(MAX_TEXTS)
+                .map(|text| {
+                    if text.encode_utf16().count() > MAX_TEXT_UNITS {
+                        Vec::new()
+                    } else {
+                        issues_of(text, macos::find(text, tag), |start, len| {
+                            macos::guesses_at(text, start, len, tag)
+                        })
+                    }
+                })
+                .collect(),
         )
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (window, word, before);
+        let _ = (window, texts, MAX_TEXTS, MAX_TEXT_UNITS);
         None
     }
 }
@@ -398,19 +471,101 @@ mod macos {
         correction.map(|text| text.to_string())
     }
 
-    /// The checker's guesses for the query's word, best first.
-    pub fn guesses(query: &super::Query, tag: isize) -> Vec<String> {
+    /// The checker's guesses for the word at `start`–`start + len` of `text`, best first.
+    pub fn guesses_at(text: &str, start: usize, len: usize, tag: isize) -> Vec<String> {
         let checker = NSSpellChecker::sharedSpellChecker();
-        let text = NSString::from_str(&query.text);
+        let text = NSString::from_str(text);
         checker
             .guessesForWordRange_inString_language_inSpellDocumentWithTag(
-                NSRange::new(query.start, query.len),
+                NSRange::new(start, len),
                 &text,
                 Some(&checker.language()),
                 tag,
             )
             .map(|guesses| guesses.iter().map(|guess| guess.to_string()).collect())
             .unwrap_or_default()
+    }
+
+    /// The misspelled words and the grammar mistakes the shared spell checker finds in `text`. A
+    /// grammar result is a sentence, and each of its details a mistake in it, whose range is from
+    /// the sentence's start.
+    pub fn find(text: &str, tag: isize) -> Vec<super::Checked> {
+        use objc2_foundation::{
+            NSArray, NSGrammarCorrections, NSGrammarRange, NSGrammarUserDescription, NSValue,
+        };
+        let checker = NSSpellChecker::sharedSpellChecker();
+        let string = NSString::from_str(text);
+        let range = NSRange::new(0, string.length());
+        let types = NSTextCheckingType::Spelling.0 | NSTextCheckingType::Grammar.0;
+        // SAFETY: the options are none and the orthography and word count are none and null: the
+        // arguments the method documents as optional.
+        let results = unsafe {
+            checker.checkString_range_types_options_inSpellDocumentWithTag_orthography_wordCount(
+                &string,
+                range,
+                types,
+                None,
+                tag,
+                None,
+                std::ptr::null_mut(),
+            )
+        };
+        let mut found = Vec::new();
+        for result in results.iter() {
+            let at = result.range();
+            match result.resultType() {
+                NSTextCheckingType::Spelling => found.push(super::Checked::Misspelled {
+                    start: at.location,
+                    len: at.length,
+                }),
+                NSTextCheckingType::Grammar => {
+                    let Some(details) = result.grammarDetails() else {
+                        continue;
+                    };
+                    for detail in details.iter() {
+                        // SAFETY: constants of Foundation's, there before any code of the app's.
+                        let (range_key, said_key, fixes_key) = unsafe {
+                            (
+                                NSGrammarRange,
+                                NSGrammarUserDescription,
+                                NSGrammarCorrections,
+                            )
+                        };
+                        let Some(range) = detail
+                            .objectForKey(range_key)
+                            .and_then(|value| value.downcast::<NSValue>().ok())
+                            .and_then(|value| value.get_range())
+                        else {
+                            continue;
+                        };
+                        let message = detail
+                            .objectForKey(said_key)
+                            .and_then(|value| value.downcast::<NSString>().ok())
+                            .map(|said| said.to_string())
+                            .unwrap_or_default();
+                        let corrections = detail
+                            .objectForKey(fixes_key)
+                            .and_then(|value| value.downcast::<NSArray>().ok())
+                            .map(|fixes| {
+                                fixes
+                                    .iter()
+                                    .filter_map(|fix| fix.downcast::<NSString>().ok())
+                                    .map(|fix| fix.to_string())
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        found.push(super::Checked::Grammar {
+                            start: at.location + range.location,
+                            len: range.length,
+                            message,
+                            corrections,
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        found
     }
 
     /// Adds the word to the person's dictionary.
@@ -593,113 +748,121 @@ mod tests {
         assert_eq!(answer, Some("the".to_string()));
     }
 
-    fn misspelled_at(start: usize, len: usize) -> Found {
-        Found::Misspelled { start, len }
-    }
-
-    fn no_check(_: &Query) -> Vec<Found> {
-        panic!("the checker is asked about no word");
-    }
-
-    fn no_guess(_: &Query) -> Vec<String> {
-        panic!("the checker is asked for guesses of a word that is spelled right");
+    fn no_guess(_: usize, _: usize) -> Vec<String> {
+        Vec::new()
     }
 
     #[test]
-    fn a_misspelled_word_is_offered_the_checkers_guesses() {
-        let offered = suggestions(
-            "recieving",
-            "I am ",
-            |asked| vec![misspelled_at(asked.start, asked.len)],
-            |_| vec!["receiving".to_string(), "reviving".to_string()],
+    fn a_misspelled_word_is_flagged_with_the_checkers_guesses_for_its_range() {
+        let text = "I saw teh cat";
+        let issues = issues_of(
+            text,
+            vec![Checked::Misspelled { start: 6, len: 3 }],
+            |start, len| {
+                assert_eq!((start, len), (6, 3));
+                vec!["the".into(), "ten".into()]
+            },
         );
         assert_eq!(
-            offered,
-            Some(vec!["receiving".to_string(), "reviving".to_string()])
+            issues,
+            vec![Issue {
+                from: 6,
+                to: 9,
+                kind: "spelling",
+                suggestions: vec!["the".into(), "ten".into()],
+                message: None,
+            }]
         );
     }
 
     #[test]
-    fn a_word_spelled_right_is_offered_nothing() {
-        // The checker found other words misspelled, and not this one.
-        let offered = suggestions(
-            "world",
-            "Hello wrold and ",
-            |_| vec![misspelled_at(6, 5)],
-            no_guess,
-        );
-        assert_eq!(offered, None);
-        assert_eq!(suggestions("world", "", |_| vec![], no_guess), None);
-    }
-
-    #[test]
-    fn only_the_exact_word_counts_as_misspelled() {
-        let offered = suggestions(
-            "wrold",
-            "Hello ",
-            |_| {
-                vec![
-                    misspelled_at(0, 5),
-                    misspelled_at(6, 4),
-                    misspelled_at(7, 5),
-                ]
-            },
-            no_guess,
-        );
-        assert_eq!(offered, None);
-    }
-
-    #[test]
-    fn what_is_no_word_is_never_asked_about() {
-        for word in ["", "12", "teh1", "a b", "x.y", "(teh)"] {
-            assert_eq!(suggestions(word, "", no_check, no_guess), None, "{word:?}");
-        }
-    }
-
-    #[test]
-    fn the_word_itself_and_what_is_empty_or_repeated_are_left_out() {
-        let offered = suggestions(
+    fn the_word_itself_and_what_is_empty_or_repeated_are_left_out_of_a_handful() {
+        let issues = issues_of(
             "teh",
-            "",
-            |asked| vec![misspelled_at(asked.start, asked.len)],
-            |_| {
-                ["teh", "", "the", "tea", "the", "ten"]
+            vec![Checked::Misspelled { start: 0, len: 3 }],
+            |_, _| {
+                ["teh", "", "the", "the", "tea", "ten", "tech", "tee", "tel"]
                     .map(String::from)
                     .to_vec()
             },
         );
         assert_eq!(
-            offered,
-            Some(vec![
-                "the".to_string(),
-                "tea".to_string(),
-                "ten".to_string()
-            ])
+            issues[0].suggestions,
+            ["the", "tea", "ten", "tech", "tee"].map(String::from)
         );
     }
 
     #[test]
-    fn a_handful_of_guesses_is_the_most_offered() {
-        let offered = suggestions(
-            "teh",
-            "",
-            |asked| vec![misspelled_at(asked.start, asked.len)],
-            |_| (0..20).map(|n| format!("guess{n}")).collect(),
-        )
-        .unwrap();
-        assert_eq!(offered.len(), MAX_SUGGESTIONS);
-        assert_eq!(offered[0], "guess0");
+    fn a_misspelled_word_with_no_guess_is_still_flagged() {
+        let issues = issues_of(
+            "zxq",
+            vec![Checked::Misspelled { start: 0, len: 3 }],
+            no_guess,
+        );
+        assert_eq!(issues.len(), 1);
+        assert!(issues[0].suggestions.is_empty());
     }
 
     #[test]
-    fn a_misspelled_word_with_no_guess_is_still_misspelled() {
-        let offered = suggestions(
-            "zzzqx",
-            "",
-            |asked| vec![misspelled_at(asked.start, asked.len)],
-            |_| vec![],
+    fn a_grammar_mistake_has_its_message_and_corrections() {
+        let issues = issues_of(
+            "I ate a apple.",
+            vec![Checked::Grammar {
+                start: 6,
+                len: 7,
+                message: "Use “an” before a vowel.".into(),
+                corrections: vec!["an apple".into(), "a apple".into()],
+            }],
+            no_guess,
         );
-        assert_eq!(offered, Some(vec![]));
+        assert_eq!(
+            issues,
+            vec![Issue {
+                from: 6,
+                to: 13,
+                kind: "grammar",
+                suggestions: vec!["an apple".into()],
+                message: Some("Use “an” before a vowel.".into()),
+            }]
+        );
+    }
+
+    #[test]
+    fn ranges_are_in_utf16_units_and_never_past_the_text() {
+        // The emoji takes two units: "teh" starts at 3.
+        let text = "\u{1f600} teh";
+        let issues = issues_of(
+            text,
+            vec![
+                Checked::Misspelled { start: 3, len: 3 },
+                Checked::Misspelled { start: 5, len: 3 },
+                Checked::Misspelled { start: 2, len: 0 },
+                Checked::Misspelled {
+                    start: usize::MAX,
+                    len: 2,
+                },
+            ],
+            no_guess,
+        );
+        assert_eq!(
+            issues.iter().map(|i| (i.from, i.to)).collect::<Vec<_>>(),
+            vec![(3, 6)]
+        );
+    }
+
+    #[test]
+    fn an_issue_is_sent_as_the_editor_reads_it() {
+        let issue = Issue {
+            from: 1,
+            to: 4,
+            kind: "spelling",
+            suggestions: vec!["the".into()],
+            message: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&issue).unwrap(),
+            r#"{"from":1,"to":4,"kind":"spelling","suggestions":["the"]}"#
+        );
     }
 
     /// Asks the real checker, which answers by the Mac's settings and language: run by hand.
@@ -723,18 +886,30 @@ mod tests {
     #[test]
     fn elsewhere_the_command_answers_nothing() {
         assert_eq!(correct_word_in("main", "recieving", "Hello "), None);
-        assert_eq!(suggestions_in("main", "recieving", "Hello "), None);
+        assert_eq!(check_in("main", &["I recieve it".into()]), None);
     }
 
     /// Asks the real checker for guesses, which depend on the Mac's settings: run by hand.
     #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "asks the system's spell checker, whose answer depends on the Mac's settings"]
-    fn the_system_checker_guesses_a_typo() {
-        let guessed = suggestions_in("test-window", "recieving", "I am ").unwrap();
-        eprintln!("guesses: {guessed:?}");
-        assert!(guessed.contains(&"receiving".to_string()));
-        assert_eq!(suggestions_in("test-window", "receiving", "I am "), None);
+    fn the_system_checker_flags_a_typo_and_a_grammar_mistake() {
+        let texts = vec![
+            "I am recieving it.".to_string(),
+            "I am receiving it.".to_string(),
+            "This is a test. I have a apple.".to_string(),
+        ];
+        let checked = check_in("test-window", &texts).unwrap();
+        eprintln!("{checked:#?}");
+        let typo = &checked[0][0];
+        assert_eq!((typo.from, typo.to, typo.kind), (5, 14, "spelling"));
+        assert!(typo.suggestions.contains(&"receiving".to_string()));
+        assert!(checked[1].is_empty());
+        // "a" in the second sentence, by its place in the text, not in the sentence.
+        let grammar = &checked[2][0];
+        assert_eq!((grammar.from, grammar.to, grammar.kind), (23, 24, "grammar"));
+        assert_eq!(grammar.suggestions, vec!["an".to_string()]);
+        assert!(grammar.message.is_some());
     }
     #[test]
     fn run_registers_the_defaults_before_it_builds_the_app() {

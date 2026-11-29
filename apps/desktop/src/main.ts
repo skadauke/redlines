@@ -103,7 +103,8 @@ import {
   type Settings,
 } from './settings.ts';
 import { followScrollbar } from './scrollbar.ts';
-import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
+import { systemSpellChecker } from './system-spelling.ts';
+import { bundledSpellChecker } from '@redlines/spelling';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
@@ -576,6 +577,9 @@ const editor = createEditor(element('#editor'), {
   // Crop… (#624): a cropped copy of the picture goes in the project's folder for images.
   cropImage: isTauri || import.meta.env.DEV ? (src, crop) => cropLocalImage(src, crop) : undefined,
   typing: typingOf(settings),
+  // Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
+  // app, and the bundled dictionary where the app has none, and in a plain browser.
+  spelling: isTauri ? systemSpellChecker(() => bundledSpellChecker()) : bundledSpellChecker(),
   // A word ended with Return gets the system's correction, which only the app can ask for; a plain
   // browser has none. Asked only while Preferences' spell check is on (the editor sees to that).
   correctWord: isTauri
@@ -857,7 +861,7 @@ const review = createReview(editor, {
 // the pointer, in place of WebKit's own menu), or at the bottom of the window by preference
 // (settings.toolbarAtBottom, below). Its items are commands of the registry, so it
 // registers after the plugins whose commands it shows, and, like them, before the menus are drawn.
-// A spelling suggestion comes from the system's checker (spelling.rs); a plain page has none.
+// A spelling suggestion comes with the editor's underline (system-spelling.ts).
 const toolbar = createToolbar(editor, {
   container: main,
   // A right-click on a change, a comment or a highlight, and ⇧⌘P there, stack its review card above
@@ -883,14 +887,6 @@ const toolbar = createToolbar(editor, {
       ? () => host.pasteInDocument?.() ?? Promise.resolve(false)
       : undefined,
   ),
-  ...(isTauri
-    ? {
-        spelling: systemSpelling({
-          enabled: () => settings.spellCheck,
-          learned: () => checkSpellingAgain(editor.view.contentDOM),
-        }),
-      }
-    : {}),
 });
 
 // The title bar's outline button is pressed while the outline shows as a window.

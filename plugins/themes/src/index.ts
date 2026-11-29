@@ -69,6 +69,7 @@ export const TOKENS: readonly string[] = [
   '--rl-shadow',
   '--rl-pressed',
   '--rl-red',
+  '--rl-grammar',
   '--rl-mixed',
   ...AUTHOR_TOKENS,
   ...CODE_TOKENS,

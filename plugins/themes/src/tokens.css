@@ -85,6 +85,8 @@
   --rl-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px -10px rgba(0, 0, 0, 0.18);
   --rl-pressed: #ececef;
   --rl-red: #d42a1e;
+  /* The underline of a grammar mistake (spelling has --rl-red). */
+  --rl-grammar: #1f6ad8;
   --rl-mixed: #aeaeb2;
   --rl-on: #8e8e93;
   --rl-on-fg: #ffffff;
@@ -170,6 +172,8 @@
   --rl-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -10px rgba(0, 0, 0, 0.6);
   --rl-pressed: #333336;
   --rl-red: #ff6a5c;
+  /* The underline of a grammar mistake (spelling has --rl-red). */
+  --rl-grammar: #5c9dff;
   --rl-mixed: #636366;
   --rl-on: #a1a1a8;
   --rl-on-fg: #1e1e1f;
@@ -255,6 +259,8 @@
   --rl-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px -10px rgba(0, 0, 0, 0.18);
   --rl-pressed: #eeebe4;
   --rl-red: #c8281d;
+  /* The underline of a grammar mistake (spelling has --rl-red). */
+  --rl-grammar: #1f6ad8;
   --rl-mixed: #b5afa4;
   --rl-on: #8e8e93;
   --rl-on-fg: #ffffff;
@@ -340,6 +346,8 @@
   --rl-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -10px rgba(0, 0, 0, 0.6);
   --rl-pressed: #33302b;
   --rl-red: #ff6e60;
+  /* The underline of a grammar mistake (spelling has --rl-red). */
+  --rl-grammar: #5c9dff;
   --rl-mixed: #6b655c;
   --rl-on: #a1a1a8;
   --rl-on-fg: #1e1e1f;
@@ -425,6 +433,8 @@
   --rl-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px -10px rgba(0, 0, 0, 0.18);
   --rl-pressed: #eaedf1;
   --rl-red: #d42a1e;
+  /* The underline of a grammar mistake (spelling has --rl-red). */
+  --rl-grammar: #1f6ad8;
   --rl-mixed: #aab0ba;
   --rl-on: #8e8e93;
   --rl-on-fg: #ffffff;
@@ -510,6 +520,8 @@
   --rl-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -10px rgba(0, 0, 0, 0.6);
   --rl-pressed: #2a2e36;
   --rl-red: #ff6a5c;
+  /* The underline of a grammar mistake (spelling has --rl-red). */
+  --rl-grammar: #5c9dff;
   --rl-mixed: #5a606b;
   --rl-on: #a1a1a8;
   --rl-on-fg: #1e1e1f;

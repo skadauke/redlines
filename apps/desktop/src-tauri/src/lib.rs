@@ -468,7 +468,7 @@ pub fn run() {
             dev_log::dev_log_write,
             dev_log::dev_log_reveal,
             spelling::correct_word,
-            spelling::spelling_suggestions,
+            spelling::spelling_check,
             spelling::spelling_learn,
             edit_menu::undo_in_field,
             edit_menu::paste_in_field,
