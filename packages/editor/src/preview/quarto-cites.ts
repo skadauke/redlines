@@ -43,8 +43,8 @@ import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { type Div, divsOf } from './divs.ts';
 import { blanked, pressLink } from './quarto-refs.ts';
+import { includeFacet, includeTextsField } from './include-texts.ts';
 import { outerDoc, outerFacet, rootState } from './reading.ts';
-import { includeFacet } from './quarto-include.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
 
 /** The kinds of label that Quarto numbers: a key that starts with one is a cross-reference. */
@@ -54,6 +54,16 @@ const BRACKET = /\[(?=[^\][\n]*-?@)[^\][\n]*\]/g;
 /** A citation key: pandoc's characters, as quarto-refs.ts and the format's rule 9 have them. */
 const KEY = /(?<![\w@])-?@([\w][\w:.#$%&+?<>~/-]*)(?<![:.#$%&+?<>~/-])/g;
 const NARRATIVE = /(?<![\w@\]])@([\w][\w:.#$%&+?<>~/-]*)(?<![:.#$%&+?<>~/-])/g;
+/**
+ * The brackets right after a citation that is part of the sentence, which pandoc reads as its
+ * locator (`@knuth1984 [p. 97]`): no key in them, and no link or span made of them.
+ */
+const AFTER = /^[ \t]*\[(?!\^)([^\][\n@]*)\](?![[({])/;
+/** A locator, as `isLocator` in @redlines/citations reads one: a number, or a label and a number. */
+const LOCATOR =
+  /^(?:\d|(?:pp?|pages?|ch(?:ap(?:ter)?)?s?|sec(?:tion)?s?|§§?|vol(?:ume)?s?|nos?|numbers?|figs?|figures?|para(?:graph)?s?|¶¶?|ll?|lines?|nn?|notes?|pts?|parts?|cols?|columns?|vv?|verses?|bks?|books?|fols?|folios?|op|opus)(?:\.\s*|\s+|(?=\d))(?:\d|[ivxlcdm]+\b))/i;
+/** A citation that is part of the sentence, and the brackets after it (`AFTER`), if any. */
+const LOCATED = new RegExp(`${NARRATIVE.source}(?:${AFTER.source.slice(1)})?`, 'g');
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 
 /** A citation in the text: where it is, and the keys it cites. */
@@ -63,7 +73,8 @@ interface Citation {
   keys: string[];
   /** What the chip says: the keys, with a locator after the key it belongs to. */
   text: string;
-  /** The works cited and how, for the bibliography to print; none for a narrative one's. */
+  /** The works cited and how, for the bibliography to print; for a narrative one, only where a
+   * locator follows it, which is its item's suffix. */
   items?: Item[];
   /** A citation that is part of the sentence (`@smith2020`). */
   narrative?: boolean;
@@ -163,11 +174,26 @@ function read(doc: Text): Citation[] {
           .split(/\s/)
           .at(-1) ?? '';
       if (/[/<]$/.test(word) || /:\/\/|\]\(/.test(word)) continue;
+      const cited = key[1] ?? '';
+      // A locator in brackets after it is its own (`@knuth1984 [p. 97]`), as pandoc reads it.
+      const after = AFTER.exec(whole.slice(to));
+      const where = after?.[1]?.trim() ?? '';
+      if (after && LOCATOR.test(where) && plain(from, to + after[0].length)) {
+        found.push({
+          from: line.from + from,
+          to: line.from + to + after[0].length,
+          keys: [cited],
+          text: `${cited} ${where}`,
+          items: [{ key: cited, prefix: '', suffix: where, suppress: false }],
+          narrative: true,
+        });
+        continue;
+      }
       found.push({
         from: line.from + from,
         to: line.from + to,
-        keys: [key[1] ?? ''],
-        text: key[1] ?? '',
+        keys: [cited],
+        text: cited,
         narrative: true,
       });
     }
@@ -182,8 +208,8 @@ function read(doc: Text): Citation[] {
  * their keys without a bibliography: for a card that shows a passage of the text (quarto-hover.ts).
  */
 export function printedCitations(state: EditorState, text: string): string {
-  const loaded = state.field(loadedField, false) ?? null;
-  const context = loaded?.context(read(state.doc).flatMap((citation) => citation.keys));
+  const loaded = rootState(state).field(loadedField, false) ?? null;
+  const context = loaded ? contextOf(loaded, state) : undefined;
   const piecesOf = (items: Item[]) =>
     loaded && context ? piecesText(loaded.api.bracketPieces(items, context)) : undefined;
   const brackets = text.replace(BRACKET, (bracket) => {
@@ -191,11 +217,37 @@ export function printedCitations(state: EditorState, text: string): string {
     if (!said) return bracket;
     return piecesOf(said.items) ?? said.text;
   });
-  return brackets.replace(NARRATIVE, (whole, key: string) => {
+  return brackets.replace(LOCATED, (whole, key: string, bracket: string | undefined) => {
     if (XREF.test(key)) return whole;
-    if (!loaded || !context) return key;
-    return loaded.api.formatNarrative(key, context) ?? `${key}?`;
+    // The brackets after it are its locator, or else text that stays.
+    const where = bracket?.trim() ?? '';
+    const located = LOCATOR.test(where);
+    const rest = bracket === undefined || located ? '' : whole.slice(key.length + 1);
+    if (!loaded || !context) return `${located ? `${key} ${where}` : key}${rest}`;
+    return piecesText(loaded.api.narrativePieces(key, context, located ? where : '')) + rest;
   });
+}
+
+/**
+ * The keys a document cites, in order: the whole document's, with its includes in it, so that the
+ * years of an include's citations are told apart and its works numbered with the document's.
+ */
+function citedKeys(state: EditorState): string[] {
+  return read(outerDoc(state)).flatMap((citation) => citation.keys);
+}
+
+/**
+ * What a part of the document's citations print with, for the drawing of the part (an include, a
+ * column) to follow: the bibliography read and the works the whole document cites that it holds, in
+ * order, which give the letters after the years and the numbers. '' for a text with no citation.
+ */
+export function citationsStamp(state: EditorState, text: string): string {
+  if (!text.includes('@')) return '';
+  const loaded = rootState(state).field(loadedField, false) ?? null;
+  if (!loaded) return '';
+  const { bib } = loaded.context([]);
+  const known = [...new Set(citedKeys(state))].filter((key) => bib.has(key));
+  return `${loaded.stamp} ${known.join(' ')}`;
 }
 
 /** The citations of a document, in order. */
@@ -212,7 +264,7 @@ interface Loaded {
   options: ListOptions;
   api: Pick<
     typeof import('@redlines/citations'),
-    'bracketPieces' | 'formatNarrative' | 'formatReference' | 'referenceList'
+    'bracketPieces' | 'formatReference' | 'narrativePieces' | 'referenceList'
   >;
 }
 
@@ -265,12 +317,13 @@ function missingHint(keys: string[]): string {
 
 const contexts = new WeakMap<Text, { loaded: Loaded; context: Context }>();
 
-/** The context the citations of `doc` are printed in, made once for each text and bibliography:
- * every chip's card and description asks for it. */
-function contextOf(loaded: Loaded, doc: Text): Context {
+/** The context the citations of `state` are printed in, the whole document's (`citedKeys`), made
+ * once for each text and bibliography: every chip's card and description asks for it. */
+function contextOf(loaded: Loaded, state: EditorState): Context {
+  const doc = outerDoc(state);
   const kept = contexts.get(doc);
   if (kept?.loaded === loaded) return kept.context;
-  const context = loaded.context(read(doc).flatMap((citation) => citation.keys));
+  const context = loaded.context(citedKeys(state));
   contexts.set(doc, { loaded, context });
   return context;
 }
@@ -278,9 +331,9 @@ function contextOf(loaded: Loaded, doc: Text): Context {
 /** The card of a citation (quarto-hover.ts): the full reference of each work it cites, as the list
  * prints it, and for a key the bibliography lacks, that it lacks it. None without a bibliography. */
 function citationCard(view: EditorView, keys: readonly string[]): LinkCard | null {
-  const loaded = view.state.field(loadedField, false) ?? null;
+  const loaded = rootState(view.state).field(loadedField, false) ?? null;
   if (!loaded) return null;
-  const context = contextOf(loaded, view.state.doc);
+  const context = contextOf(loaded, view.state);
   const body = document.createElement('div');
   const missing: string[] = [];
   let known = false;
@@ -414,16 +467,16 @@ function citeDecorations(state: EditorState): DecorationSet {
   const citations = read(state.doc);
   if (citations.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
-  // A reading view prints with the document's bibliography, read once there.
+  // A reading view prints with the document's bibliography, read once there, and the works the
+  // whole document cites: an include's years are told apart with the document's (#1540).
   const loaded = rootState(state).field(loadedField, false) ?? null;
-  const context = loaded?.context(citations.flatMap((citation) => citation.keys));
+  const context = loaded ? contextOf(loaded, state) : undefined;
   /** What the bibliography prints of a citation; undefined without one. */
   const printed = (citation: Citation): Piece[] | undefined => {
     if (!loaded || !context) return undefined;
     if (citation.narrative) {
-      const key = citation.keys[0] ?? '';
-      const text = loaded.api.formatNarrative(key, context);
-      return text === undefined ? [{ text: `${key}?`, missing: true }] : [{ text }];
+      const suffix = citation.items?.[0]?.suffix ?? '';
+      return loaded.api.narrativePieces(citation.keys[0] ?? '', context, suffix);
     }
     return citation.items ? loaded.api.bracketPieces(citation.items, context) : undefined;
   };
@@ -443,12 +496,16 @@ function citeDecorations(state: EditorState): DecorationSet {
   return Decoration.set(ranges, true);
 }
 
+/** Whether the included files were read again: the works the document cites may have changed. */
+const includesChanged = (tr: Transaction) =>
+  tr.startState.field(includeTextsField, false) !== tr.state.field(includeTextsField, false);
+
 const field = StateField.define<DecorationSet>({
   create: (state) => citeDecorations(state),
   update: (value, tr) =>
     tr.docChanged ||
     tr.selection !== undefined ||
-    tr.effects.some((effect) => effect.is(setBibliography)) ||
+    listMayChange(tr) ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
     tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
       ? citeDecorations(tr.state)
@@ -587,11 +644,6 @@ const bibliographyLoader = ViewPlugin.fromClass(
   },
 );
 
-/** What the document's bibliography was read from, which a drawing of its parts follows: '' for none. */
-export function bibliographyStamp(state: EditorState): string {
-  return rootState(state).field(loadedField, false)?.stamp ?? '';
-}
-
 /** An empty `::: {#refs}` div: its fences, with nothing but blank lines between them. */
 function emptyRefsDiv(doc: Text): Div | null {
   for (const div of divsOf(doc)) {
@@ -630,9 +682,10 @@ export function refsDivDrawn(state: EditorState): Div | null {
   return div && !touchesLines(state, div.open, div.close) ? div : null;
 }
 
-/** Whether a transaction may change where or whether the list is drawn. */
+/** Whether a transaction may change where or whether the list is drawn, or what the citations
+ * print: the bibliography read, or the included files, whose works it lists too. */
 export function listMayChange(tr: Transaction): boolean {
-  return tr.effects.some((effect) => effect.is(setBibliography));
+  return tr.effects.some((effect) => effect.is(setBibliography)) || includesChanged(tr);
 }
 
 /** The list of works cited, as Quarto prints it: an entry a paragraph, with a hanging indent. */
@@ -737,12 +790,13 @@ function listState(state: EditorState, previous: ListState): ListState {
   const loaded = listDrawn(state);
   if (!loaded) return NO_LIST;
   const { doc } = state;
-  const keys = read(doc).flatMap((citation) => citation.keys);
+  // The works its includes cite are listed with its own, as Quarto lists them.
+  const keys = citedKeys(state);
   const cited = keys.join(' ');
   const references =
     previous.loaded === loaded && previous.cited === cited
       ? previous.references
-      : loaded.api.referenceList(loaded.context(keys), keys, loaded.options.nocite);
+      : loaded.api.referenceList(contextOf(loaded, state), keys, loaded.options.nocite);
   const inside = caretOnRefs(state);
   const made = { loaded, cited, references, inside };
   if (references.length === 0) return { ...made, deco: Decoration.none };

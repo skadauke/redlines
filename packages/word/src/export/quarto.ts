@@ -19,16 +19,17 @@
 
 import {
   bibliographyRefs,
-  formatBracket,
-  formatNarrative,
+  bracketPieces,
+  isLocator,
   listOptions,
   makeContext,
+  narrativePieces,
   parseBibliography,
   parseBracket,
   referenceList,
   styleOfCsl,
 } from '@redlines/citations';
-import type { Bibliography, StyleName } from '@redlines/citations';
+import type { Bibliography, Piece, StyleName } from '@redlines/citations';
 import { type Formulas, INLINE_MATH } from './math.ts';
 import { Boxes, type CalloutType } from './boxes.ts';
 
@@ -39,9 +40,13 @@ interface Citations {
 }
 
 const XREF = /^(?:fig|tbl|sec|eq|lst|thm|lem|cor|prp|cnj|def|exm|exr|nte|tip|wrn|cau|imp)-/;
-/** A citation in brackets, or one that is part of the sentence (`@smith2020`). */
+/**
+ * A citation in brackets, or one that is part of the sentence (`@smith2020`) with the brackets
+ * after it, which are its locator when they hold one (`@smith2020 [p. 4]`), as the editor reads
+ * them (quarto-cites.ts).
+ */
 const CITATION =
-  /\[(?=[^\][\n]*-?@)[^\][\n]*\]|(?<![\w@\]])@([\w][\w:.#$%&+?<>~/-]*)(?<![:.#$%&+?<>~/-])/g;
+  /\[(?=[^\][\n]*-?@)[^\][\n]*\]|(?<![\w@\]])@([\w][\w:.#$%&+?<>~/-]*)(?<![:.#$%&+?<>~/-])(?:[ \t]*\[(?!\^)([^\][\n@]*)\](?![[({]))?/g;
 
 const LEDGER = /\n<!-- redlines\n[\s\S]*$/;
 const FENCE = /^( {0,3})(`{3,}|~{3,})/;
@@ -179,12 +184,29 @@ function fenceLine(line: string): FenceLine {
 /** A heading's text, to put a callout's title from. */
 const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
 
-/** The text of a Quarto document as the Markdown the Word export reads. */
+/**
+ * Whether the `@` at `at` of a text is in an address or an autolink (`https://x.com/@ada`), where it
+ * cites nothing, as the editor reads it (quarto-cites.ts).
+ */
+function inAddress(text: string, at: number): boolean {
+  const word =
+    text
+      .slice(Math.max(0, at - 120), at)
+      .split(/\s/)
+      .at(-1) ?? '';
+  return /[/<]$/.test(word) || /:\/\/|\]\(/.test(word);
+}
+
+/**
+ * The text of a Quarto document as the Markdown the Word export reads. The keys its citations name
+ * that the bibliography lacks are added to `missing`.
+ */
 export function quartoToMarkdown(
   text: string,
   citations?: Citations,
   boxes: Boxes = new Boxes(text),
   formulas?: Formulas,
+  missing?: Set<string>,
 ): string {
   const ledger = LEDGER.exec(text)?.[0] ?? '';
   const body = ledger ? text.slice(0, text.length - ledger.length) : text;
@@ -219,6 +241,7 @@ export function quartoToMarkdown(
       if (i < first || code[i]) return;
       outsideSpans(line, (plain) => {
         for (const found of plain.matchAll(CITATION)) {
+          if (found[1] && inAddress(plain, found.index)) continue;
           const keys = found[1]
             ? [found[1]]
             : (parseBracket(found[0])?.map((item) => item.key) ?? []);
@@ -229,18 +252,34 @@ export function quartoToMarkdown(
     });
   }
   const context = citations ? makeContext(citations.bib, citations.style, cited) : undefined;
+  /** Printed pieces as Markdown: a key the bibliography lacks in bold, as the editor draws it. */
+  const written = (pieces: Piece[]) =>
+    pieces
+      .map((piece) => {
+        if (!piece.missing) return piece.text;
+        missing?.add(piece.text.replace(/\?$/, ''));
+        return `**${escapeMarkdown(piece.text)}**`;
+      })
+      .join('');
   const cite = (plain: string) =>
     context
-      ? plain.replace(CITATION, (found: string, key: string | undefined, at: number) => {
-          if (key !== undefined) {
-            return XREF.test(key) ? found : (formatNarrative(key, context) ?? found);
-          }
-          // A bracket that a `(`, `{` or `[` follows is a link or a span.
-          if (/^[({[]/.test(plain.slice(at + found.length, at + found.length + 1))) return found;
-          const items = parseBracket(found);
-          if (!items || items.some((item) => XREF.test(item.key))) return found;
-          return formatBracket(items, context) ?? found;
-        })
+      ? plain.replace(
+          CITATION,
+          (found: string, key: string | undefined, bracket: string | undefined, at: number) => {
+            if (key !== undefined) {
+              if (XREF.test(key) || inAddress(plain, at)) return found;
+              const where = bracket?.trim() ?? '';
+              if (isLocator(where)) return written(narrativePieces(key, context, where));
+              // Brackets that are no locator stay text.
+              return written(narrativePieces(key, context)) + found.slice(key.length + 1);
+            }
+            // A bracket that a `(`, `{` or `[` follows is a link or a span.
+            if (/^[({[]/.test(plain.slice(at + found.length, at + found.length + 1))) return found;
+            const items = parseBracket(found);
+            if (!items || items.some((item) => XREF.test(item.key))) return found;
+            return written(bracketPieces(items, context));
+          },
+        )
       : plain;
   const label = (id: string) => numbers.get(id) ?? `${NAMES[id.slice(0, id.indexOf('-'))]} ?`;
   /** The prose of a line: references, superscripts and subscripts, outside code spans. */

@@ -155,7 +155,46 @@ describe('citations in the Word export (#1171)', () => {
       style: 'chicago-author-date',
     });
     expect(out).toContain(
-      'As Knuth (1984) shows (Lamport 1994, 4; Knuth 1984), and (1984) and [@nobody]. `[@knuth1984]`',
+      'As Knuth (1984) shows (Lamport 1994, 4; Knuth 1984), and (1984) and (**nobody?**). `[@knuth1984]`',
+    );
+  });
+
+  it('writes a locator in brackets after a citation that is part of the sentence as its own (#1540)', () => {
+    const citations = { bib: parseBibtex(BIB), style: 'chicago-author-date' as const };
+    const doc = (body: string) => DOC.replace(/^As .*$/m, body);
+    expect(quartoToMarkdown(doc('As @knuth1984 [p. 97] says.'), citations)).toContain(
+      'As Knuth (1984, 97) says.',
+    );
+    expect(quartoToMarkdown(doc('@knuth1984 [pp. 3-5, and elsewhere].'), citations)).toContain(
+      'Knuth (1984, 3–5, and elsewhere).',
+    );
+    // Brackets that are no locator stay text, and a link stays a link.
+    expect(
+      quartoToMarkdown(doc('@knuth1984 [emphasis mine] and @knuth1984 [x](u).'), citations),
+    ).toContain('Knuth (1984) [emphasis mine] and Knuth (1984) [x](u).');
+  });
+
+  it('writes a key the bibliography lacks as the editor draws it, and names it (#1540)', async () => {
+    const missing = new Set<string>();
+    const citations = { bib: parseBibtex(BIB), style: 'chicago-author-date' as const };
+    const body = 'See [@nobody2001, p. 4], @no_body [p. 2] and <https://x.org/@handle>.';
+    const out = quartoToMarkdown(
+      DOC.replace(/^As .*$/m, body),
+      citations,
+      undefined,
+      undefined,
+      missing,
+    );
+    expect(out).toContain(
+      'See (**nobody2001?**, 4), **no\\_body?** (2) and <https://x.org/@handle>.',
+    );
+    expect([...missing]).toEqual(['nobody2001', 'no_body']);
+    const report: { kind: string; message: string }[] = [];
+    const parts = readParts(await exportDocx(DOC, { report, images: files({ 'refs.bib': BIB }) }));
+    const xml = partText(parts, 'word/document.xml') ?? '';
+    expect(xml).toMatch(/<w:b\/>[\s\S]*?nobody\?/);
+    expect(report.find((r) => r.kind === 'citation')?.message).toBe(
+      'The bibliography has no entry “nobody”, so it is written as Quarto prints it: the key in bold, with a question mark.',
     );
   });
 

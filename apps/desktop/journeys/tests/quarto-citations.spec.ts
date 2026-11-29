@@ -149,6 +149,55 @@ test.describe('quarto citations @blocks', () => {
     await j.shot('quarto-references-source');
   });
 
+  test('an include’s citations are lettered with the document’s, a locator after an in-text citation is its own (#1540)', async ({
+    start,
+    page,
+  }) => {
+    const bib = `${BIB}\n\n@article{knuth1984lp,\n  author = {Knuth, Donald E.},\n  title = {Literate Programming},\n  journal = {The Computer Journal},\n  year = {1984}\n}\n`;
+    const part = [
+      'This paragraph comes from _part.qmd, an include. It points back to @sec-methods and @knuth1984.',
+      '',
+    ].join('\n');
+    const doc = [
+      '---',
+      'title: "Citations"',
+      'bibliography: refs.bib',
+      '---',
+      '',
+      '# Methods {#sec-methods}',
+      '',
+      'As @knuth1984 shows, the text and the program are one, and @knuth1984lp [p. 97] says so in as many words. One key is missing from the bibliography [@nobody2001, p. 4], and a bracket that is no locator stays text: @lamport1994 [emphasis mine].',
+      '',
+      '{{< include _part.qmd >}}',
+      '',
+      'After the include.',
+      '',
+    ].join('\n');
+    const j = await start({ tracking: false, view: 'clean' });
+    await page.evaluate(
+      async ([bib, part, doc]) => {
+        window.__redlinesFiles!.write('refs.bib', bib as string);
+        window.__redlinesFiles!.write('_part.qmd', part as string);
+        await window.__redlines!.openFile('cites.qmd', doc as string);
+      },
+      [bib, part, doc],
+    );
+    await j.caretAfter('After the include.');
+    const include = page.locator('.rl-include .rl-cite');
+    await expect(include).toHaveCount(1);
+    await expect.poll(() => cites(page)).toContain('Knuth (1984b)');
+    await j.settle();
+    await j.shot('quarto-citations-include');
+    expect(await cites(page)).toEqual([
+      'Knuth (1984b)',
+      'Knuth (1984a, 97)',
+      '(nobody2001?, 4)',
+      'Lamport (1994)',
+      'Knuth (1984b)',
+    ]);
+    await expect(page.locator('.cm-content').first()).toContainText('[emphasis mine]');
+  });
+
   test('a citation and a cross-reference show where they go on hover, and ⌘-click goes there', async ({
     start,
     page,
