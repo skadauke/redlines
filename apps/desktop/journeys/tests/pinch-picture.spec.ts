@@ -15,6 +15,8 @@ interface Frame {
   scale: number;
   img: number;
   sideways: boolean;
+  /** The text size, as a multiple of the theme's. */
+  text: number;
   /** The widest note in the rail, in px (0 when none is drawn). */
   note: number;
 }
@@ -69,7 +71,16 @@ test.describe('pinching with a picture @blocks', () => {
           out.push({
             scale,
             img: img ? img.getBoundingClientRect().width : -1,
-            sideways: scroller.scrollWidth > scroller.clientWidth,
+            // A box that scrolls sideways and has more than it shows: the editor's own (clipped,
+            // it never does, #1366) or the page's.
+            sideways: [scroller, document.querySelector<HTMLElement>('.rl-scroller')!].some(
+              (box) =>
+                /auto|scroll/.test(getComputedStyle(box).overflowX) &&
+                box.scrollWidth > box.clientWidth,
+            ),
+            text: parseFloat(
+              getComputedStyle(document.documentElement).getPropertyValue('--rl-text-scale'),
+            ),
             note: Math.max(
               0,
               ...Array.from(document.querySelectorAll<HTMLElement>('.rl-note')).map(
@@ -112,7 +123,10 @@ test.describe('pinching with a picture @blocks', () => {
       if (width >= 2600) {
         // Room for the notes and the text: the notes grow with the fingers, as they always did.
         const widest = Math.max(...out.map((f) => f.note));
-        expect(widest, 'the notes grow with the text').toBeGreaterThan(out[0]!.note * 1.5);
+        // From 200% the notes are near their widest already (501 of 630 px at 2600 px): they
+        // grow less.
+        const growth = out[0]!.text >= 2 ? 1.2 : 1.5;
+        expect(widest, 'the notes grow with the text').toBeGreaterThan(out[0]!.note * growth);
       }
       expect(
         frames.filter((f) => f.sideways),

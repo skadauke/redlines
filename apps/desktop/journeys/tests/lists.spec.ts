@@ -135,6 +135,48 @@ test.describe('lists @lists', () => {
     expect(await j.cmText()).toContain('<!--ins ');
   });
 
+  // #1371: two sub-items copied, then Return and Tab at the end of the item above them, and ⌘V:
+  // they become that item's sub-items, and one Undo takes the paste back.
+  for (const tracking of [false, true]) {
+    test(`items pasted into the sub-item Return and Tab just made are its sub-items, Track Changes ${tracking ? 'on' : 'off'}`, async ({
+      start,
+    }) => {
+      const doc =
+        '- Import of .docx files\n- Import of Google Docs through .docx\n  - Suggestions kept as tracked changes\n  - Comments kept as comments\n- A sample file to try it on\n';
+      const j = await start({ doc, tracking, view: tracking ? 'redlines' : 'clean' });
+      // The editor's own copy of the two sub-items, as ⌘C makes it.
+      await j.place(
+        (await j.offsetAfter('Suggestions kept')) - 'Suggestions kept'.length,
+        await j.offsetAfter('Comments kept as comments'),
+      );
+      const copied = await j.page.evaluate(() => {
+        const { view } = window.__redlines!.editor;
+        const data = new DataTransfer();
+        const event = new ClipboardEvent('copy', {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        });
+        view.contentDOM.dispatchEvent(event);
+        return { text: data.getData('text/plain'), html: data.getData('text/html') };
+      });
+      expect(copied.text, 'the copy holds the two items').toContain('Comments kept as comments');
+      await j.caretAfter('Import of .docx files');
+      await j.press('Enter', 'Tab');
+      const before = await j.cmText();
+      await j.paste(copied.text, copied.html || undefined);
+      await j.shot(`paste-into-new-sub-item-${tracking ? 'tracked' : 'plain'}`);
+      const body = (await j.cmText()).split('<!-- redlines')[0]!.replace(/<!--[^]*?-->/g, '');
+      expect(body.split('\n').slice(0, 3), 'the pasted items are sub-items').toEqual([
+        '- Import of .docx files',
+        '  - Suggestions kept as tracked changes',
+        '  - Comments kept as comments',
+      ]);
+      await j.press('ControlOrMeta+z');
+      expect(await j.cmText(), 'one Undo takes the paste back').toBe(before);
+    });
+  }
+
   // Stephan saw the checklist stay open (#513); in the page it ends, with Track Changes off and
   // on, so this guards it. If it fails in the app and not here, the app's own path differs.
   for (const tracking of [false, true]) {
