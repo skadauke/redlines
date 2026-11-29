@@ -66,6 +66,9 @@ test.describe('small text @views', () => {
     }
     // The rungs below 80%, in order, and it holds at 25%.
     expect(sizes.slice(-5)).toEqual([0.8, 0.67, 0.5, 0.33, 0.25]);
+    // The menu knows the size at once: Smaller Text is off at 25%, Larger Text on.
+    expect(await j.menuEnabled('Smaller Text')).toBe(false);
+    expect(await j.menuEnabled('Larger Text')).toBe(true);
     // The table fits its column again at the new size: it doesn't scroll (#1389).
     await expect
       .poll(() =>
