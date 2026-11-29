@@ -157,6 +157,23 @@ describe('citations in the Word export (#1171)', () => {
     expect(report.map((r) => r.kind)).not.toContain('bibliography');
   });
 
+  it('reads the bibliography through the reader of named files, where the picture reader refuses it (#1353)', async () => {
+    const report: { kind: string; message: string }[] = [];
+    const known: Record<string, string> = { 'refs.bib': BIB };
+    const parts = readParts(
+      await exportDocx(DOC, {
+        report,
+        // The app's picture reader gives nothing that isn't a picture.
+        images: () => Promise.reject(new Error('not a picture')),
+        files: (path) => Promise.resolve(known[path]),
+      }),
+    );
+    const xml = partText(parts, 'word/document.xml') ?? '';
+    const text = [...xml.matchAll(/<w:t\b[^>]*>([^<]*)</g)].map((m) => m[1]).join('');
+    expect(text).toContain('Knuth (1984) shows (Lamport 1994, 4; Knuth 1984)');
+    expect(report.map((r) => r.kind)).not.toContain('bibliography');
+  });
+
   it('writes the citations as typed, and says so, where the bibliography can’t be read', async () => {
     const report: { kind: string; message: string }[] = [];
     const parts = readParts(await exportDocx(DOC, { report, images: files({}) }));
