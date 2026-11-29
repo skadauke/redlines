@@ -317,6 +317,10 @@ const roomsPlugin = ViewPlugin.fromClass(
       // A block that keeps its kind keeps its room as it is, though the space measured since
       // differs a little: a new room for a line CodeMirror measured would be counted beside the
       // space its line holds now, until the line is drawn again. Only the text size changes them.
+      // In a long document, whose blocks share rooms (`MOST_ROOMS`), a room is kept by its first
+      // block alone: blocks added to or taken from its group after it was set leave its sum stale,
+      // a block's space or two too much or too little, until the text size changes or the group's
+      // first block does. Its lines are measured as they are drawn, so the error never grows.
       const kept = new Map<number, Decoration>();
       field.between(0, this.view.state.doc.length, (at, _to, deco) => {
         kept.set(at, deco);
