@@ -10,6 +10,7 @@
 
 import type { AgentScope } from '@redlines/plugin-api';
 import { icon } from '@redlines/review';
+import { attachSuggestion, fitField } from '../field.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
@@ -95,6 +96,9 @@ export interface Bubble {
 
 let count = 0;
 
+/** The lines the question field grows to before it scrolls. */
+const FIELD_LINES = 8;
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
@@ -147,7 +151,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   });
   who.append(whoName, whoSelect);
   row.append(who, askButton);
-  composer.append(field, row);
+  // The row comes first, and the field is drawn above it (`order` in the styles): Tab never leaves
+  // the field (below), and Shift-Tab reaches Ask and then the agent's menu, from the keyboard.
+  composer.append(row, field);
   // The bubble stays until it is closed, here or by Esc (#1378): a press elsewhere leaves it.
   const closeButton = el('button', 'rl-note-icon rl-qa-close');
   closeButton.type = 'button';
@@ -237,10 +243,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     size();
     handlers.submit(text);
   };
-  /** As high as the text, with the borders that `scrollHeight` leaves out. */
+  /** As high as the text, up to its most lines, and no scroll bar until it passes them (#1380). */
   const size = () => {
-    field.style.height = 'auto';
-    field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+    fitField(field, FIELD_LINES);
     handlers.resized();
   };
   field.addEventListener('input', () => {
@@ -255,6 +260,19 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       submit();
     }
     // Escape is the whole bubble's: the document hears it (ask.ts), unless the @ picker took it.
+  });
+  // The next question the agent suggests, in gray in the empty field; Tab takes it (#1380). It
+  // hears its keys before the @ picker, which only opens on text the field holds.
+  let placeholder = 'Ask about this, or press Return';
+  const suggestion = attachSuggestion(field, {
+    placeholder: () => placeholder,
+    changed: () => size(),
+  });
+  // Tab stays in the question's field, as Stephan asked (#1380): it takes a suggestion when one
+  // shows, and does nothing otherwise. It never moves on to the agent's menu; Shift-Tab does.
+  field.addEventListener('keydown', (event) => {
+    const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
+    if (event.key === 'Tab' && plain && !event.isComposing) event.preventDefault();
   });
   const detachField = handlers.attachToField?.(field) ?? null;
 
@@ -454,7 +472,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       const composing = !working && next?.kind !== 'asking';
       composer.hidden = !composing;
       composer.classList.toggle('rl-qa-composer-follow', answered);
-      field.placeholder = answered ? 'Ask a follow-up' : 'Ask about this, or press Return';
+      placeholder = answered ? 'Ask a follow-up' : 'Ask about this, or press Return';
+      // The last answer's suggestion; before one, an empty Return already explains the text.
+      suggestion.set(view.turns.at(-1)?.next ?? null);
       field.setAttribute('aria-label', answered ? 'Follow-up question' : 'Question');
       if (composing && !wasComposing && field.value === '' && view.draft !== '') {
         field.value = view.draft;
@@ -476,6 +496,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       applySize();
     },
     destroy() {
+      suggestion.destroy();
       detachField?.();
       root.remove();
     },

@@ -635,6 +635,39 @@ describe('the setup sheet', () => {
     expect(changed).toBeGreaterThan(0);
   });
 
+  it('shows a new Mac’s two requests in turn, the chat’s then the tools’, with one code (#1338)', async () => {
+    const w = world();
+    w.node.current = { state: 'pairing', request_id: 'req-op', code: '7QF-2K9', chat: true };
+    const root = open(w, {
+      start: { step: 'approve', agent: 'Moby', computer: 'studio-mini.yak-bebop.ts.net' },
+    });
+    await tick(60);
+    expect(root.querySelector('h1')?.textContent).toBe(
+      'Waiting for your agent to approve this Mac (1 of 2)',
+    );
+    expect(text(root)).toContain('A second request, for the Redlines tools, follows it');
+    expect(text(root)).toContain('within 10 minutes');
+    expect(root.querySelector('.rl-oc-code')?.textContent).toBe('7QF-2K9');
+    // Cancel would leave nothing at the Gateway yet but a request, which goes by itself.
+    expect(text(root)).toContain('Nothing to type here. Waiting…');
+    // The chat's request is asked again by itself: Ask again, which has no code, isn't offered.
+    expect([...root.querySelectorAll('button')].some((b) => b.textContent === 'Ask again')).toBe(
+      false,
+    );
+    w.node.current = { state: 'pairing', request_id: 'req-node', code: '7QF-2K9', chat: false };
+    await tick(80);
+    expect(root.querySelector('h1')?.textContent).toBe(
+      'Waiting for your agent to approve this Mac (2 of 2)',
+    );
+    expect(text(root)).toContain('the second request');
+    expect(text(root)).toContain('The request lasts 5 minutes.');
+    // Now the Gateway keeps this Mac as a device: Cancel says so.
+    expect(text(root)).toContain('the Gateway keeps');
+    w.node.current = { state: 'connected', tools: 6 };
+    await tick(80);
+    expect(step(root)).toBe('test');
+  });
+
   it('with a test to run, the test screen runs it and reports the two checks', async () => {
     const w = world();
     w.deps.test = {

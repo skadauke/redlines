@@ -177,6 +177,7 @@ export async function openWindow(doc: string): Promise<Window> {
       return Promise.resolve('cancel');
     },
     askToDiscardDraft: () => Promise.resolve(false),
+    tellSaveFailed: () => Promise.resolve('ok'),
     askToSaveForImage: () => Promise.resolve(false),
     chooseImages: () => Promise.resolve(null),
     addImages: () => Promise.resolve({ paths: [], refused: [] }),

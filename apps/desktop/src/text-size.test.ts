@@ -13,9 +13,11 @@ import {
 } from './text-size.ts';
 
 describe('the ladders', () => {
-  it('give the text twice the window zoom’s reach, from 80% to 400%', () => {
-    expect(LADDER).toEqual([0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4]);
-    expect([TEXT_LEAST, TEXT_MOST]).toEqual([0.8, 4]);
+  it('give the text the window zoom’s rungs and more, from 25% to 400% (#1389)', () => {
+    expect(LADDER).toEqual([
+      0.25, 0.33, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4,
+    ]);
+    expect([TEXT_LEAST, TEXT_MOST]).toEqual([0.25, 4]);
     expect(LADDER.at(0)).toBe(TEXT_LEAST);
     expect(LADDER.at(-1)).toBe(TEXT_MOST);
   });
@@ -60,9 +62,21 @@ describe('stepSize', () => {
 
   it('stays at the ends', () => {
     expect(stepSize(4, 1)).toBe(4);
-    expect(stepSize(0.8, -1)).toBe(0.8);
+    expect(stepSize(0.25, -1)).toBe(0.25);
     expect(stepSize(1, 99)).toBe(4);
-    expect(stepSize(1, -99)).toBe(0.8);
+    expect(stepSize(1, -99)).toBe(0.25);
+  });
+
+  it('goes below 80% for the text, by 67%, 50%, 33% and 25% (#1389)', () => {
+    expect(stepSize(0.8, -1)).toBe(0.67);
+    expect(stepSize(0.67, -1)).toBe(0.5);
+    expect(stepSize(0.5, -1)).toBe(0.33);
+    expect(stepSize(0.33, -1)).toBe(0.25);
+    expect(stepSize(0.25, 1)).toBe(0.33);
+    expect(stepSize(0.67, 1)).toBe(0.8);
+    // A pinch's size between two rungs steps to the next.
+    expect(stepSize(0.6, -1)).toBe(0.5);
+    expect(stepSize(0.6, 1)).toBe(0.67);
   });
 
   it('steps from a size between two rungs to the next one above or below', () => {
@@ -128,7 +142,7 @@ describe('watchPinch', () => {
     stop();
   });
 
-  it('holds at 80% and 400%, and moves back at once when the fingers turn', () => {
+  it('holds at 25% and 400%, and moves back at once when the fingers turn', () => {
     const made = handlers(3.5);
     const { stop, send } = pinch(made);
     send(gesture('gesturestart'));
@@ -138,14 +152,14 @@ describe('watchPinch', () => {
     expect(made.change).toHaveBeenLastCalledWith(Math.round((4 / 1.2) * 1.1 * 100) / 100);
     // The other end.
     send(gesture('gestureend'));
-    const low = handlers(0.9);
+    const low = handlers(0.4);
     stop();
     const second = pinch(low);
     second.send(gesture('gesturestart'));
     second.send(gesture('gesturechange', 0.5));
-    expect(low.change).toHaveBeenLastCalledWith(0.8);
+    expect(low.change).toHaveBeenLastCalledWith(0.25);
     second.send(gesture('gesturechange', 0.6));
-    expect(low.change).toHaveBeenLastCalledWith(Math.round((0.8 / 0.5) * 0.6 * 100) / 100);
+    expect(low.change).toHaveBeenLastCalledWith(Math.round((0.25 / 0.5) * 0.6 * 100) / 100);
     second.stop();
   });
 

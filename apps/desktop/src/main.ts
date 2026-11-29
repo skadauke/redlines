@@ -845,7 +845,8 @@ createEmoji(editor, { enabled: () => settings.emojiSuggestions });
 const imageAdding: ImageAdding = {
   document: () => ({ path: controller.state.path, name: controller.state.name }),
   folderName: () => loadSettings().imageFolderName,
-  saveFirst: async () => (await host.askToSaveForImage()) && (await controller.saveAs()),
+  saveFirst: async () =>
+    (await host.askToSaveForImage()) && (await controller.saveAs({ tell: true })),
   addImages: (path, folder, source) => host.addImages(path, folder, source),
   // Their sizes are known before their links are written, so that each is drawn with its box.
   beforeInsert: (srcs) => knowImageSizes(srcs),
@@ -1833,6 +1834,12 @@ const textZoom = followTextZoom(window, {
   // This window's own: a zoom never changes the default that new windows open at.
   save: (textSize) => {
     settings = { ...settings, textSize };
+    // The menu's Larger and Smaller Text are enabled by the size: told of it now, not at the next
+    // render, which a change of the text size isn't (#1389).
+    if (menuState) {
+      menuState = { ...menuState, textSize };
+      nativeMenu?.update(menuState);
+    }
   },
   holdRail: (held) => review.holdRail(held),
   say: (text) => notice.flash(text),
@@ -1886,7 +1893,7 @@ const toggleResolved = () => {
  */
 function renameDocument(): void {
   if (doc?.path) titleBar.beginRename();
-  else void controller.saveAs();
+  else void controller.saveAs({ tell: true });
 }
 
 installTitleHints();
@@ -2040,8 +2047,9 @@ const commands: MenuCommands = {
       console.error('Could not forget the recent documents', error);
     });
   },
-  save: () => void controller.save(),
-  saveAs: () => void controller.saveAs(),
+  // The person asked: a failure is said in a sheet too (#1443).
+  save: () => void controller.save({ tell: true }),
+  saveAs: () => void controller.saveAs({ tell: true }),
   rename: renameDocument,
   openAnotherWindow: () => void openAnotherWindow(),
   revealInFinder: () => {
