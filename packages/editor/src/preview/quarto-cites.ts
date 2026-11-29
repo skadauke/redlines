@@ -36,6 +36,7 @@ import type {
   ListOptions,
   Piece,
   Reference,
+  Run,
 } from '@redlines/citations';
 import type { BibliographyTrouble } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
@@ -43,6 +44,7 @@ import { parsedField, viewModeField } from '../tracked/field.ts';
 import { type Div, divsOf } from './divs.ts';
 import { blanked, pressLink } from './quarto-refs.ts';
 import { includeFacet } from './quarto-include.ts';
+import { type LinkCard, linkCards } from './quarto-hover.ts';
 
 /** The kinds of label that Quarto numbers: a key that starts with one is a cross-reference. */
 const XREF = /^(?:fig|tbl|sec|eq|lst|thm|lem|cor|prp|cnj|def|exm|exr|nte|tip|wrn|cau|imp)-/;
@@ -174,6 +176,27 @@ function read(doc: Text): Citation[] {
   return found;
 }
 
+/**
+ * A line of the document's text with its citations as the chips print them, "(Knuth 1984)", or as
+ * their keys without a bibliography: for a card that shows a passage of the text (quarto-hover.ts).
+ */
+export function printedCitations(state: EditorState, text: string): string {
+  const loaded = state.field(loadedField, false) ?? null;
+  const context = loaded?.context(read(state.doc).flatMap((citation) => citation.keys));
+  const piecesOf = (items: Item[]) =>
+    loaded && context ? piecesText(loaded.api.bracketPieces(items, context)) : undefined;
+  const brackets = text.replace(BRACKET, (bracket) => {
+    const said = bracketText(bracket);
+    if (!said) return bracket;
+    return piecesOf(said.items) ?? said.text;
+  });
+  return brackets.replace(NARRATIVE, (whole, key: string) => {
+    if (XREF.test(key)) return whole;
+    if (!loaded || !context) return key;
+    return loaded.api.formatNarrative(key, context) ?? `${key}?`;
+  });
+}
+
 /** The citations of a document, in order. */
 export function citationsOf(doc: Text): readonly Citation[] {
   return read(doc);
@@ -188,7 +211,7 @@ interface Loaded {
   options: ListOptions;
   api: Pick<
     typeof import('@redlines/citations'),
-    'bracketPieces' | 'formatNarrative' | 'referenceList'
+    'bracketPieces' | 'formatNarrative' | 'formatReference' | 'referenceList'
   >;
 }
 
@@ -239,12 +262,92 @@ function missingHint(keys: string[]): string {
   return `The bibliography has no entries ${named.slice(0, -1).join(', ')} and ${named.at(-1)}.`;
 }
 
+const contexts = new WeakMap<Text, { loaded: Loaded; context: Context }>();
+
+/** The context the citations of `doc` are printed in, made once for each text and bibliography:
+ * every chip's card and description asks for it. */
+function contextOf(loaded: Loaded, doc: Text): Context {
+  const kept = contexts.get(doc);
+  if (kept?.loaded === loaded) return kept.context;
+  const context = loaded.context(read(doc).flatMap((citation) => citation.keys));
+  contexts.set(doc, { loaded, context });
+  return context;
+}
+
+/** The card of a citation (quarto-hover.ts): the full reference of each work it cites, as the list
+ * prints it, and for a key the bibliography lacks, that it lacks it. None without a bibliography. */
+function citationCard(view: EditorView, keys: readonly string[]): LinkCard | null {
+  const loaded = view.state.field(loadedField, false) ?? null;
+  if (!loaded) return null;
+  const context = contextOf(loaded, view.state.doc);
+  const body = document.createElement('div');
+  const missing: string[] = [];
+  let known = false;
+  for (const key of new Set(keys)) {
+    const entry = context.bib.get(key);
+    if (!entry) {
+      missing.push(key);
+      continue;
+    }
+    known = true;
+    const line = document.createElement('div');
+    line.className = 'rl-xref-card-entry';
+    appendRuns(line, loaded.api.formatReference(entry, context));
+    body.append(line);
+  }
+  if (missing.length > 0) {
+    const line = document.createElement('div');
+    line.className = 'rl-xref-card-entry rl-xref-card-text';
+    line.textContent = missingHint(missing);
+    body.append(line);
+  }
+  return { body, goes: known && listPosition(view.state) !== null };
+}
+
+/** Runs of an entry's text into `parent`, the italic ones in `<i>`. */
+function appendRuns(parent: HTMLElement, runs: readonly Run[]): void {
+  for (const run of runs) {
+    if (!run.italic) {
+      parent.append(run.text);
+      continue;
+    }
+    const italic = document.createElement('i');
+    italic.textContent = run.text;
+    parent.append(italic);
+  }
+}
+
+/**
+ * Goes to the entry of the first of `keys` that the list of works cited holds: scrolls the list into
+ * view and the entry to the middle of the window, which it marks for a moment. The caret stays where
+ * it is: on the list, it would show the div's source instead. Nothing without a list drawn.
+ */
+function goToEntry(view: EditorView, keys: readonly string[]): void {
+  const pos = listPosition(view.state);
+  const loaded = view.state.field(loadedField, false) ?? null;
+  const key = keys.find((each) => loaded?.context([]).bib.has(each));
+  if (pos === null || key === undefined) return;
+  view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+  view.requestMeasure({
+    read: () => null,
+    write: () => {
+      const entry = [...view.dom.querySelectorAll<HTMLElement>('.rl-ref')].find(
+        (each) => each.dataset['key'] === key,
+      );
+      if (!entry) return;
+      entry.scrollIntoView({ block: 'center' });
+      entry.classList.add('rl-ref-found');
+      setTimeout(() => entry.classList.remove('rl-ref-found'), 1500);
+    },
+  });
+}
+
 class CiteWidget extends WidgetType {
   readonly pieces: readonly Piece[];
   readonly length: number;
-  readonly keys: string;
+  readonly keys: readonly string[];
 
-  constructor(pieces: readonly Piece[], length: number, keys: string) {
+  constructor(pieces: readonly Piece[], length: number, keys: readonly string[]) {
     super();
     this.pieces = pieces;
     this.length = length;
@@ -254,7 +357,7 @@ class CiteWidget extends WidgetType {
   override eq(other: CiteWidget): boolean {
     return (
       other.length === this.length &&
-      other.keys === this.keys &&
+      other.keys.join(' ') === this.keys.join(' ') &&
       other.pieces.length === this.pieces.length &&
       other.pieces.every(
         (piece, i) =>
@@ -269,7 +372,6 @@ class CiteWidget extends WidgetType {
     // A key is no word to check the spelling of.
     link.spellcheck = false;
     const text = piecesText(this.pieces);
-    const missing: string[] = [];
     for (const piece of this.pieces) {
       if (!piece.missing) {
         link.append(piece.text);
@@ -279,15 +381,21 @@ class CiteWidget extends WidgetType {
       const strong = document.createElement('strong');
       strong.textContent = piece.text;
       link.append(strong);
-      missing.push(piece.text.replace(/\?$/, ''));
     }
+    // What the card shows is the chip's description, for a screen reader, and Command-click is
+    // offered only where it goes somewhere.
+    const card = citationCard(view, this.keys);
+    const goes = card?.goes ? ', Command-click to go to its reference' : '';
     link.setAttribute('role', 'link');
-    link.setAttribute('aria-label', `Citation: ${text}. Click to edit`);
-    // The keys, where the chip says the authors; what is missing, where it lacks a work.
-    if (missing.length > 0) link.title = missingHint(missing);
-    else if (this.keys !== text) link.title = this.keys;
-    // (No bibliography entry to go to yet: ⌘-click does nothing more than a click's caret.)
-    link.addEventListener('mousedown', (event) => pressLink(view, event, link, this.length, null));
+    link.setAttribute('aria-label', `Citation: ${text}. Click to edit${goes}`);
+    const described = card?.body.textContent?.trim();
+    if (described) link.setAttribute('aria-description', described);
+    // The full reference shows on hover, and ⌘-click goes to its entry in the list.
+    const keys = this.keys;
+    linkCards.set(link, (shown) => citationCard(shown, keys));
+    link.addEventListener('mousedown', (event) =>
+      pressLink(view, event, link, this.length, () => goToEntry(view, keys)),
+    );
     return link;
   }
 
@@ -327,7 +435,7 @@ function citeDecorations(state: EditorState): DecorationSet {
       continue;
     }
     const pieces = printed(citation) ?? [{ text: citation.text }];
-    const widget = new CiteWidget(pieces, to - from, citation.text);
+    const widget = new CiteWidget(pieces, to - from, citation.keys);
     ranges.push(Decoration.replace({ widget }).range(from, to));
   }
   return Decoration.set(ranges, true);
@@ -559,15 +667,7 @@ class ListWidget extends WidgetType {
       }
       const body = document.createElement('span');
       body.className = 'rl-ref-body';
-      for (const run of reference.runs) {
-        if (!run.italic) {
-          body.append(run.text);
-          continue;
-        }
-        const italic = document.createElement('i');
-        italic.textContent = run.text;
-        body.append(italic);
-      }
+      appendRuns(body, reference.runs);
       entry.append(body);
       list.append(entry);
     }
@@ -663,7 +763,15 @@ function listState(state: EditorState, previous: ListState): ListState {
   return { ...made, deco };
 }
 
-const listField = StateField.define<ListState>({
+/** Where the list of works cited is drawn, or null where it isn't. */
+function listPosition(state: EditorState): number | null {
+  const list = state.field(listField, false);
+  if (!list) return null;
+  const range = list.deco.iter();
+  return range.value ? range.from : null;
+}
+
+const listField: StateField<ListState> = StateField.define<ListState>({
   create: (state) => listState(state, NO_LIST),
   update(value, tr) {
     if (
@@ -693,6 +801,8 @@ const listTheme = EditorView.baseTheme({
   '.rl-refs-title': { padding: '0.8em 0 0.4em' },
   '.rl-ref': { paddingLeft: '1.5em', textIndent: '-1.5em', margin: '0 0 0.5em' },
   '.rl-ref-numbered': { display: 'flex', gap: '0.5em', paddingLeft: '0', textIndent: '0' },
+  // The entry a citation's ⌘-click went to, marked for a moment.
+  '.rl-ref-found': { backgroundColor: 'var(--rl-tint)', borderRadius: '4px' },
   '.rl-ref-label': { flex: '0 0 2.2em', color: 'var(--rl-ink-2)' },
 });
 

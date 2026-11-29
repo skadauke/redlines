@@ -123,7 +123,11 @@ test.describe('quarto citations @blocks', () => {
     const missing = page.locator('.rl-cite', { hasText: 'nobody2001?' });
     await expect(missing).toHaveText('(Lamport 1994; nobody2001?)');
     await expect(missing.locator('strong')).toHaveText('nobody2001?');
-    await expect(missing).toHaveAttribute('title', 'The bibliography has no entry “nobody2001”.');
+    // Its card says why, with nowhere to go.
+    await j.hover(missing);
+    await expect(page.locator('.rl-xref-card')).toHaveText(
+      'Lamport, Leslie. 1994. LaTeX: A Document Preparation System. Addison-Wesley.The bibliography has no entry “nobody2001”.⌘-click to go',
+    );
     await j.settle();
     await page.locator('.rl-refs').scrollIntoViewIfNeeded();
     await j.shot('quarto-references');
@@ -143,5 +147,53 @@ test.describe('quarto citations @blocks', () => {
     await entries.first().click();
     await expect(page.locator('.cm-content')).toContainText('::: {#refs}');
     await j.shot('quarto-references-source');
+  });
+
+  test('a citation and a cross-reference show where they go on hover, and ⌘-click goes there', async ({
+    start,
+    page,
+  }) => {
+    const doc = [
+      DOC.trimEnd().replace(
+        'It follows the work',
+        'The method is in @sec-methods and the sketch is @fig-sketch. It follows the work',
+      ),
+      '',
+      '![A pencil sketch of the red caret](sketch.png){#fig-sketch}',
+      '',
+      ...Array.from({ length: 30 }, (_, i) => `Filler paragraph ${i + 1}, to scroll past.\n`),
+      '# References',
+      '',
+      '::: {#refs}',
+      ':::',
+      '',
+    ].join('\n');
+    const j = await start({ doc, file: 'cites.qmd', tracking: false, view: 'clean' });
+    await page.evaluate((bib) => window.__redlinesFiles!.write('refs.bib', bib), BIB);
+    await page.evaluate(() =>
+      window.__redlines!.editor.view.contentDOM.dispatchEvent(
+        new FocusEvent('focusin', { bubbles: true }),
+      ),
+    );
+    await expect(page.locator('.rl-cite', { hasText: '(Knuth 1984)' })).toHaveCount(1);
+    const card = page.locator('.rl-xref-card');
+
+    // A citation: the full reference, as the list prints it.
+    await j.hover(page.locator('.rl-cite', { hasText: '(Knuth 1984)' }));
+    await expect(card).toContainText('Knuth, Donald E. 1984. The TeXbook. Addison-Wesley.');
+    await expect(card).toContainText('-click to go');
+    await j.shot('quarto-hover-citation');
+
+    // A cross-reference: the section's heading and its first lines.
+    await j.hover(page.locator('.rl-xref', { hasText: 'Methods' }));
+    await expect(card).toContainText('Methods');
+    await j.shot('quarto-hover-section');
+
+    // ⌘-click on the citation goes to its entry in the list, which is marked for a moment.
+    await page.locator('.rl-cite', { hasText: '(Knuth 1984)' }).click({ modifiers: ['Meta'] });
+    const found = page.locator('.rl-ref-found');
+    await expect(found).toHaveAttribute('data-key', 'knuth1984');
+    await expect(found).toBeInViewport();
+    await j.shot('quarto-hover-went');
   });
 });

@@ -27,9 +27,11 @@ import {
   edgeScroll,
   type EdgeScroll,
   editorDocumentHtml,
+  imageSources,
   leaveProjectImage,
   overProjectImage,
   PLAIN_ONLY_TRACKING,
+  setImageSrcs,
   type Author,
   type CropRect,
   type EditorTyping,
@@ -92,6 +94,12 @@ import {
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
 import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
+import {
+  carriedText,
+  localPictureLinks,
+  PICTURES_NOT_CARRIED,
+  type Carried,
+} from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage } from './print.ts';
 import { exportToWord } from './word-export.ts';
 import { openWord } from './word-import.ts';
@@ -111,6 +119,8 @@ import {
   type Settings,
 } from './settings.ts';
 import { followScrollbar } from './scrollbar.ts';
+import { bubbleSizeIn, chatHint, SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
+import { showChatTip } from './ui/chat-tip.ts';
 import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
@@ -125,7 +135,7 @@ import sampleDocument from './sample.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
 import { createUntrackedSheet } from './ui/untracked-sheet.ts';
-import { createNotifications } from './ui/notifications.ts';
+import { createNotifications, PASSING_MS } from './ui/notifications.ts';
 import { namedFileReader, unreadMessage } from './named-files.ts';
 import { tooBroadNotice } from './project-notice.ts';
 import { createRecovery, tauriRecoveryLink, type Recovery } from './recovery.ts';
@@ -276,7 +286,8 @@ function sessionStatus(): string | undefined {
   if (!session) return undefined;
   if (sessionState === 'offline') return 'Offline: your edits are kept';
   if (sessionState === 'ended') return 'No longer in the session';
-  // Which window this is, as Word numbers the windows of one document ("Window 2").
+  // Which window this is, as Word numbers the windows of one document ("Window 2"): 1 to N, the
+  // highest the number of windows open.
   if (sessionPeers === 0) return undefined;
   return session.number === null ? `In ${sessionPeers + 1} windows` : `Window ${session.number}`;
 }
@@ -308,6 +319,8 @@ async function beginSession(path: string, follow = false): Promise<void> {
       sessionPeers = peers.length;
       render();
     },
+    // The windows were numbered again: one before this one closed (#1349).
+    onNumber: () => render(),
     tracking: () => editor.getUiState().tracking,
     onTracking: (on) => {
       if (editor.getUiState().kind === 'plain-only' || on === editor.getUiState().tracking) return;
@@ -998,7 +1011,45 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
   author: () => author.handle,
   // Save for a document with no file opens its dialog in the folder Preferences name, if any.
   newDocumentFolder: () => loadSettings().newDocumentFolder,
+  // Save As into another folder takes the pictures along (#1350), in the app, which copies them.
+  ...(isTauri ? { carryPictures } : {}),
 });
+
+/**
+ * Copies the document's local pictures to where the document saved at `to` finds them, and points
+ * the links that had to change at the copies (an edit, tracked as any is). A notification says what
+ * was copied. Resolves to whether a link changed.
+ */
+async function carryPictures(from: string, to: string): Promise<boolean> {
+  const links = localPictureLinks(imageSources(editor.view.state));
+  if (links.length === 0) return false;
+  let carried: Carried;
+  try {
+    carried = await invoke<Carried>('carry_images', {
+      from,
+      to,
+      links,
+      folder: loadSettings().imageFolderName,
+    });
+  } catch (error) {
+    // Said, and stays: the new file's pictures are missing until they are copied by hand.
+    console.error('Could not take the pictures along', error);
+    notifications.show({ text: PICTURES_NOT_CARRIED, key: 'pictures-along' });
+    return false;
+  }
+  const relink = new Map(carried.relinked.map(({ from: was, to: now }) => [was, now]));
+  const changed = relink.size > 0 ? setImageSrcs(editor.view, relink) : 0;
+  const text = carriedText(carried, changed);
+  if (text) {
+    notifications.show({
+      text,
+      key: 'pictures-along',
+      // A picture left behind stays said until it is read.
+      ...(carried.refused.length === 0 ? { timeout: PASSING_MS } : {}),
+    });
+  }
+  return changed > 0;
+}
 
 /** The document the runs were last told of. */
 let shownGeneration = controller.generation;
@@ -1389,6 +1440,33 @@ const ask = createAsk(editor, {
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
   openInChat: () => openChat(),
+  // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
+  keepInChat: (text) => {
+    chat.keepDraft(text);
+    notice.flash('The text you asked about is gone. Your question is in Chat.');
+  },
+  // The bubble's size, and the hint, once, that every ask is kept in Chat (#1378).
+  bubbleSize: bubbleSizeIn(localStorage),
+  closed: chatHint({
+    store: localStorage,
+    // A tip on the sidebar's Chat tab, in the tour's look; a closed sidebar opens first, and the
+    // tip comes once it has slid in.
+    show: (text) => {
+      const wasOpen = settings.sidebarOpen;
+      if (!wasOpen) {
+        changeSettings({ sidebarOpen: true });
+        render();
+      }
+      const put = () =>
+        showChatTip({
+          anchor: () => document.getElementById('rl-sidebar-tab-chat'),
+          container: app,
+          text,
+        });
+      if (wasOpen) put();
+      else setTimeout(put, SIDEBAR_SLIDE_MS);
+    },
+  }),
   notice: (message) => notice.flash(message),
   // Only agents: an @ of a person means nothing in a question to an agent.
   attachToField: (field) => attachAgentPicker(field, true),
