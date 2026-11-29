@@ -75,6 +75,86 @@ describe('the shapes the first review found (#1482)', () => {
   });
 });
 
+describe('the shapes the second review found (#1482)', () => {
+  const QUOTED = [
+    '> 1. alpha',
+    '>    - one',
+    '>    - two',
+    '>',
+    '>          code here',
+    '> 2. next',
+    '',
+  ];
+
+  it('reads a quote’s blank line with a CRLF break as blank', () => {
+    const text = QUOTED.join('\r\n');
+    const changes = outdent(text, 'two').changes;
+    expect(applyChanges(text, changes)).not.toMatch(/code here<!--\//);
+    expectWidened('outdent in a quote, CRLF', text, changes, 'ada');
+  });
+
+  it('writes no list that a closer at the margin would split (seed 2925)', () => {
+    const text = [
+      '* note note',
+      'plan beta',
+      '',
+      '        code note',
+      '        beta',
+      '+ ship alpha',
+      '  1. plan beta',
+      '  code code',
+      '',
+      '        ship plan',
+      '          note',
+      '2. beta note',
+      '',
+    ].join('\n');
+    // At each "plan beta", the lazy line's and the nested item's.
+    for (const at of [text.indexOf('plan beta'), text.lastIndexOf('plan beta')]) {
+      let changes: ReturnType<typeof outdent>['changes'] | undefined;
+      try {
+        changes = trackedFormat(
+          text,
+          { from: at, to: at },
+          { kind: 'indent', by: -1 },
+          context(ada, IDS),
+        ).changes;
+      } catch (error) {
+        if (!(error instanceof EditError)) throw error;
+      }
+      if (changes !== undefined) expectWidened(`seed 2925 at ${at}`, text, changes, 'ada');
+    }
+  });
+
+  it('reads a thematic break in an item as no marker: the moved item’s code is still code', () => {
+    const text = [
+      '1. alpha',
+      '   - one',
+      '   - * * *',
+      '',
+      '         code here',
+      '2. next',
+      '',
+    ].join('\n');
+    const at = text.indexOf('* * *');
+    let changes: ReturnType<typeof outdent>['changes'] | undefined;
+    try {
+      changes = trackedFormat(
+        text,
+        { from: at, to: at },
+        { kind: 'indent', by: -1 },
+        context(ada, IDS),
+      ).changes;
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+    if (changes !== undefined) {
+      expect(applyChanges(text, changes)).not.toMatch(/code here<!--\//);
+      expectWidened('thematic break item', text, changes, 'ada');
+    }
+  });
+});
+
 describe('random lists whose nested item ends in indented code (#1482)', () => {
   const WORDS = ['alpha', 'beta', 'plan', 'ship', 'note', 'code'];
 

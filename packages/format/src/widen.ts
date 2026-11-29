@@ -289,10 +289,12 @@ function widenIn(
     // after the code without it (#601). The item is outside the paragraph that the change is in, so
     // the whole file is read.
     const codeAboveItem = boundary && closed.kind === 'code';
+    // A list that may become several lists (#1482) is read too: a closer that stands alone at the
+    // margin in front of the next item of its list would start a new list there.
     const kept =
       done &&
       !(
-        (fromSpare || fenced || broken || codeAboveItem) &&
+        (fromSpare || fenced || broken || codeAboveItem || listOfBlocks(closed)) &&
         readsOtherMicromark(text, done.changes, codeAboveItem)
       )
         ? done
@@ -871,6 +873,23 @@ function lastLineOf(text: string, prefix: string): string {
 /** A list item's line: its indent, then its markers, each with the spaces after it, before content
  * (`- - x` is two items, the inner one's content after both markers). */
 const ITEM_LINE = /^( *)((?:(?:[-*+]|\d{1,9}[.)]) {1,4})+)(?=\S)/;
+/** A thematic break: three or more of one of `-`, `*`, `_`, with spaces between. */
+const BREAK_LINE = /^([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+/** The column a line of items' innermost content starts at (`ITEM_LINE`), or null for no item. The
+ * markers end where the rest of the line is a thematic break (`- * * *` is one item, with a rule). */
+function itemContent(line: string): number | null {
+  const found = ITEM_LINE.exec(line);
+  if (!found) return null;
+  let column = (found[1] ?? '').length;
+  const markers = found[2] ?? '';
+  for (const marker of markers.matchAll(/(?:[-*+]|\d{1,9}[.)]) {1,4}/g)) {
+    if (column > (found[1] ?? '').length && BREAK_LINE.test(line.slice(column))) break;
+    column += marker[0].length;
+  }
+  return BREAK_LINE.test(line.slice((found[1] ?? '').length)) ? null : column;
+}
+
 /** The quote markers at the start of a line, `> > `, each with the space that may follow it. */
 const QUOTE_LEAD = /^(?: {0,3}>(?: |(?=\S)|$))+/;
 
@@ -889,7 +908,7 @@ function codeUnderItem(
   text: string,
   prefix: string,
 ): { column: number; plain: boolean; quote: string } | null {
-  const raw = text.split('\n');
+  const raw = text.split(/\r?\n/);
   if (raw.length < 3) return null;
   raw[0] = `${prefix}${raw[0] ?? ''}`;
   const last = raw.length - 1;
@@ -913,9 +932,8 @@ function codeUnderItem(
     // its code nor an item that holds the line: it stands for a line of text at the margin.
     const above = inner(raw[n] ?? '') ?? 'x';
     lines[n] = above;
-    const found = ITEM_LINE.exec(above);
-    if (!found) continue;
-    const column = found[0].length;
+    const column = itemContent(above);
+    if (column === null) continue;
     if (column > indent) continue;
     item = n;
     content = column;
