@@ -143,7 +143,7 @@ test.describe('many comments @review', () => {
 test.describe('a run under way @review', () => {
   test('at 200%, where the rail is dots, its card shows until the run ends', async ({ start }) => {
     const j = await start({
-      doc: 'The importer reads each file in turn.\n\nA second paragraph of text.\n',
+      doc: 'The reader takes each file in turn.\n\nA second paragraph of text.\n',
       tracking: false,
       view: 'redlines',
       textSize: 2,
