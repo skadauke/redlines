@@ -1581,7 +1581,10 @@ front of it, as it does at the end of a list: `- Alpha`, `  - Gamma`, `- Beta` w
 view, whether `Gamma` went at once or one character at a time. The editor does the same with Track
 Changes off. An item that holds more than the deleted text keeps it: more lines of its text, or a block
 after a blank line, which comes up to its marker as above (#1510). A list right under its line goes
-up with it. Under a heading, a rule or a fence an empty item is an item, and stays. A deletion
+up with it. Nor where the line break in front of it is in a change (another person's split made
+the item: it is theirs to decide), or where the next item of its own list follows right under it
+(the deletion joins the two items, as anywhere in a list, since that item would else stand right
+under the text). Under a heading, a rule or a fence an empty item is an item, and stays. A deletion
 whose write leaves a decision of a mark beside it that empties such an item (Tab on `two`, `new `
 typed, then `two` deleted: rejecting the insertion alone leaves the item empty under `one`), where
 the file reads an item and the newest view none, is written as a replacement of its unit (§3.12),

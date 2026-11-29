@@ -105,6 +105,19 @@ export function takingEmptiedItem(text: string, edit: TextChange): TextChange | 
   if (holdsMore(text, end, continuationPrefix(lead))) return undefined;
   const breakStart = text[start - 2] === '\r' ? start - 2 : start - 1;
   if (!firstItemUnderText(text, { start: breakStart, end: start }, lead)) return undefined;
+  // Not where the line break is in a change: a split's (another person's split made the item), or
+  // in a change whose opener is the last marker on the line above. It is the change's to decide.
+  const above = text.slice(lineStart(text, breakStart), breakStart);
+  const last = /^<!--(split|ins|sub|fmt) ([a-z0-9]+)/.exec(above.slice(above.lastIndexOf('<!--')));
+  if (last && (last[1] === 'split' || !above.includes(`<!--/${last[2]}-->`))) return undefined;
+  // Not where the next item of its own list follows right under it: that item would then stand
+  // right under the text, where a number other than 1 or an empty item is no item. The deletion
+  // joins the two items, as it does anywhere in a list.
+  const next = nextLineStart(text, end);
+  if (next <= text.length) {
+    const below = PREFIX.exec(shown(text.slice(next, lineEnd(text, next))))![0];
+    if (ITEM_LINE.test(`\n${below}`) && shape(below) === shape(lead)) return undefined;
+  }
   return { from: breakStart, to: end, insert: '' };
 }
 
