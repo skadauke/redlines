@@ -1993,6 +1993,9 @@ class NoteView {
     this.drawn = drawn;
     for (const menu of this.menus.values()) menu.close(false);
     this.menus.clear();
+    // A box editing your comment is in the items, which are drawn anew: it keeps the keyboard and
+    // its caret if it had them, so that typing goes on (#1375).
+    const kept = this.editing?.box.keyboard() ?? null;
     this.items.replaceChildren(
       ...items.map(({ id, by, who, color, at, edited, text, yours }) => {
         const item = element('div', `rl-note-item ${color}`);
@@ -2040,7 +2043,10 @@ class NoteView {
     const own = this.menus.get(note.id);
     if (own) this.actions.append(own.dom);
     // A box editing your comment stays open, with what is typed in it, as the note is drawn again.
-    if (this.editing) this.placeEditBox();
+    if (this.editing) {
+      this.placeEditBox();
+      if (kept) this.editing?.box.restoreKeyboard(kept);
+    }
     if (note.thread) this.setFooter(this.rail.options.extras?.footer?.(note.id) ?? null);
     else this.setFooter(null);
   }

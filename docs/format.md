@@ -3899,8 +3899,14 @@ A comment thread is anchored in the body and stored in the ledger under the same
   never go in the body: in pandoc files, `@key` in the body is a citation.
 - **Edits** to a comment or a reply are allowed only to its author and are not tracked. `edited`
   holds the time of the last one, on the thread for its first comment and on the reply for a
-  reply. An edit changes the text and `edited`, and nothing else in the file. A reply is deleted
-  by its author on its own; deleting a thread's first comment deletes the thread.
+  reply. An edit changes the text and `edited`, and nothing else in the file.
+- **Deleting** is its author's too, and is not tracked. A reply is deleted on its own. The author
+  of a thread's first comment deletes the thread: its replies, whoever wrote them, and its anchor,
+  whose text stays.
+- **In a merge** (§7.3), a comment's or a reply's `text` and `edited` are taken together, from
+  the side whose `edited` is later (with no edit on one side, from the side that edited). An edit
+  against a deletion keeps the comment with its edit, as any change against a removal does; a
+  thread kept so whose anchor the other side's deletion took is detached.
 - **A thread leaves the file** only when someone deletes it. A thread whose anchor is gone, for
   example after a hand edit, is kept and shown as detached until someone deletes it.
 

@@ -103,6 +103,20 @@ export class Oracle {
     if (summary.kind === 'reply' && summary.note && summary.replyBody) {
       this.threads.get(summary.note)?.replies.set(summary.replyBody, summary.author);
     }
+    // An author's edits and deletions of their own comments (#1375): the record follows them.
+    if (summary.kind === 'editComment' && summary.note && summary.noteNow) {
+      const thread = this.threads.get(summary.note);
+      this.threads.delete(summary.note);
+      if (thread) this.threads.set(summary.noteNow, thread);
+    }
+    if ((summary.kind === 'editReply' || summary.kind === 'deleteReply') && summary.note) {
+      const replies = this.threads.get(summary.note)?.replies;
+      if (replies && summary.replyWas) {
+        replies.delete(summary.replyWas);
+        if (summary.replyBody) replies.set(summary.replyBody, summary.author);
+      }
+    }
+    if (summary.kind === 'deleteThread' && summary.note) this.threads.delete(summary.note);
     if (summary.mark) this.decided.add(summary.mark.id);
 
     const preN = keys(newestTokens(before));

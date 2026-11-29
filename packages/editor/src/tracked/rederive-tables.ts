@@ -406,6 +406,25 @@ export function anchorReview(text: string, intent: ReviewIntent): AnchoredReview
   };
 }
 
+/** What the person is told when the comment their action names is gone, or null when it is there. */
+function goneComment(text: string, op: ReviewOp): string | null {
+  if (op.op === 'comment' || op.op === 'highlight' || op.op === 'decide') return null;
+  const thread = parse(text).ledger.comments.find((each) => each.id === op.thread);
+  const reply = op.op === 'edit' || op.op === 'delete' ? op.reply : undefined;
+  const there = thread && (reply === undefined || thread.replies.some((r) => r.id === reply));
+  if (there) return null;
+  switch (op.op) {
+    case 'edit':
+      return 'The comment you edited was deleted.';
+    case 'delete':
+      return 'The comment you deleted was deleted already.';
+    case 'reply':
+      return 'The comment you replied to was deleted.';
+    default:
+      return 'The comment was deleted.';
+  }
+}
+
 /**
  * The review action on `state`'s text. A comment or highlight goes on the words it was made on; a
  * reply, resolve or reopen names its thread; a decision is judged by the guard of §4.4: a mark that
@@ -431,6 +450,10 @@ export function rederiveReview(state: EditorState, anchored: AnchoredReview): Re
     };
     op = { ...op, range };
   }
+  // A thread, or a reply of it, that someone else deleted meanwhile: said in plain words, not by
+  // its id (#1375).
+  const gone = goneComment(text, op);
+  if (gone) return none(text.length, gone);
   try {
     // A decision in a file with line breaks of more than one kind is written on the file's own
     // text, so that a break it restores has the kind its payload names, and brings that kind back

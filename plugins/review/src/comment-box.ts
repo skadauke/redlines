@@ -146,6 +146,27 @@ export class CommentBox {
     this.actions.resize();
   }
 
+  /** Where the caret is in the box, when the box has the keyboard; null when it hasn't. */
+  keyboard(): { start: number; end: number; direction: 'forward' | 'backward' | 'none' } | null {
+    const { field } = this;
+    if (field.ownerDocument.activeElement !== field) return null;
+    return {
+      start: field.selectionStart,
+      end: field.selectionEnd,
+      direction: field.selectionDirection ?? 'none',
+    };
+  }
+
+  /** Gives the box the keyboard back, with the caret where `keyboard()` said it was. */
+  restoreKeyboard(at: {
+    start: number;
+    end: number;
+    direction: 'forward' | 'backward' | 'none';
+  }): void {
+    this.field.focus({ preventScroll: true });
+    this.field.setSelectionRange(at.start, at.end, at.direction);
+  }
+
   /** Puts the keyboard in the box, where the caret was, without scrolling to it. */
   focus(): void {
     this.field.focus({ preventScroll: true });

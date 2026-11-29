@@ -27,6 +27,10 @@ const WEIGHTS: Record<Kind, number> = {
   comment: 8,
   reply: 6,
   decide: 6,
+  editComment: 2,
+  editReply: 2,
+  deleteReply: 1,
+  deleteThread: 1,
 };
 
 const OWNER_REVIEW: Record<Kind, number> = {
@@ -37,6 +41,10 @@ const OWNER_REVIEW: Record<Kind, number> = {
   comment: 5,
   reply: 5,
   decide: 64,
+  editComment: 1,
+  editReply: 1,
+  deleteReply: 1,
+  deleteThread: 1,
 };
 
 /** What a client needs to know to decide what to do. */
@@ -199,6 +207,27 @@ export function makeIntent(scene: Scene): Intent | null {
       const thread = rng.pick(threads);
       const body = `r${person.letter}${String(scene.counter.replies++).padStart(3, '0')}`;
       return make({ kind: 'reply', note: thread.text, body });
+    }
+    // Your own comments and replies, as the confirmed text has them (#1375).
+    case 'editComment':
+    case 'deleteThread': {
+      const mine = parse(scene.confirmed).ledger.comments.filter((c) => c.by === person.handle);
+      if (mine.length === 0) return typing();
+      const thread = rng.pick(mine);
+      if (kind === 'deleteThread') return make({ kind: 'deleteThread', note: thread.text });
+      const body = `n${person.letter}${String(scene.counter.notes++).padStart(3, '0')}`;
+      return make({ kind: 'editComment', note: thread.text, body });
+    }
+    case 'editReply':
+    case 'deleteReply': {
+      const mine = parse(scene.confirmed)
+        .ledger.comments.flatMap((c) => c.replies)
+        .filter((r) => r.by === person.handle);
+      if (mine.length === 0) return typing();
+      const reply = rng.pick(mine);
+      if (kind === 'deleteReply') return make({ kind: 'deleteReply', reply: reply.text });
+      const body = `r${person.letter}${String(scene.counter.replies++).padStart(3, '0')}`;
+      return make({ kind: 'editReply', reply: reply.text, body });
     }
     case 'decide': {
       const parsed = parse(scene.confirmed);

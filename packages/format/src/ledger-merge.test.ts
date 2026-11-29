@@ -136,6 +136,51 @@ describe('mergeLedgers', () => {
     }
   });
 
+  it('takes a comment’s text and `edited` together, from the later edit (#1375)', () => {
+    const edit = (map: LedgerMap, text: string, minute: number) =>
+      more(map, { op: 'setThread', thread: { ...thread('c8d2'), text, edited: T(minute) } });
+    const ours = edit(base, 'Zebra, the first edit.', 10);
+    const theirs = edit(base, 'A second edit.', 20);
+    for (const merged of [
+      mergeLedgers(base, ours, theirs).ledger,
+      mergeLedgers(base, theirs, ours).ledger,
+    ]) {
+      const t = merged.threads.get('c8d2');
+      expect([t?.text, t?.edited]).toEqual(['A second edit.', T(20)]);
+    }
+    // One side edited, the other changed something else: the edit stands, with its time.
+    const liked = more(base, { op: 'like', thread: 'c8d2', by: 'bo', at: T(30) });
+    const t = mergeLedgers(base, liked, ours).ledger.threads.get('c8d2');
+    expect([t?.text, t?.edited, t?.likes.length]).toEqual(['Zebra, the first edit.', T(10), 1]);
+  });
+
+  it('takes a reply’s text and `edited` together, and keeps an edited reply the other side deleted', () => {
+    const replied = more(base, { op: 'reply', thread: 'c8d2', reply: reply('r5tw', 'bo', 5) });
+    const edit = (text: string, minute: number) =>
+      more(replied, {
+        op: 'setReply',
+        thread: 'c8d2',
+        reply: { ...reply('r5tw', 'bo', 5), text, edited: T(minute) },
+      });
+    const ours = edit('Zed, earlier.', 10);
+    const theirs = edit('A later one.', 20);
+    for (const merged of [
+      mergeLedgers(replied, ours, theirs).ledger,
+      mergeLedgers(replied, theirs, ours).ledger,
+    ]) {
+      const r = merged.threads.get('c8d2')?.replies[0];
+      expect([r?.text, r?.edited]).toEqual(['A later one.', T(20)]);
+    }
+    // An edit against a deletion: the reply stays, with its edit (format §4).
+    const deleted = more(replied, { op: 'removeReply', thread: 'c8d2', id: 'r5tw' });
+    for (const merged of [
+      mergeLedgers(replied, deleted, ours).ledger,
+      mergeLedgers(replied, ours, deleted).ledger,
+    ]) {
+      expect(merged.threads.get('c8d2')?.replies.map((r) => r.text)).toEqual(['Zed, earlier.']);
+    }
+  });
+
   it('merges the same entry field by field', () => {
     const ours = more(base, { op: 'addMark', id: 'k3x9', entry: entry('ada', 1, { note: 'why' }) });
     const theirs = more(base, {

@@ -120,6 +120,8 @@ function mergeList<V extends object>(
   theirs: readonly V[],
   keyOf: (value: V) => string,
   atOf: (value: V) => string,
+  /** How an item both sides changed is merged; field by field by default. */
+  merge: (base: V | undefined, ours: V, theirs: V) => V = (b, o, t) => mergeFields(b, o, t),
 ): V[] {
   const b = new Map(base.map((v) => [keyOf(v), v]));
   const o = new Map(ours.map((v) => [keyOf(v), v]));
@@ -129,7 +131,7 @@ function mergeList<V extends object>(
     const key = keyOf(mine);
     const other = t.get(key);
     const was = b.get(key);
-    if (other) result.push(same(mine, other) ? mine : mergeFields(was, mine, other));
+    if (other) result.push(same(mine, other) ? mine : merge(was, mine, other));
     else if (was === undefined || !same(was, mine)) result.push(mine);
   }
   const after = (item: V, than: V) =>
@@ -187,7 +189,41 @@ function mergeResolved(base: Resolved, ours: Resolved, theirs: Resolved): Resolv
 
 type Like = { by: string; at: string };
 
+type Edited = { text: string; edited?: string };
+
+/**
+ * The side whose text a merge keeps (format §4, #1375): the one that changed it, and of two that
+ * did, the later edit by `edited` (then the greater text, so that every merge picks the same). The
+ * text and `edited` are taken together from it: never one side's words with the other's time.
+ */
+function editSide<T extends Edited>(base: T | undefined, ours: T, theirs: T): T {
+  const changed = (side: T) =>
+    base === undefined || side.text !== base.text || side.edited !== base.edited;
+  const [o, t] = [changed(ours), changed(theirs)];
+  if (o !== t) return o ? ours : theirs;
+  const [a, b] = [ours.edited ?? '', theirs.edited ?? ''];
+  if (a !== b) return a > b ? ours : theirs;
+  return ours.text >= theirs.text ? ours : theirs;
+}
+
+/** `merged`, with the text and `edited` of the side `editSide` picks. */
+function withEdit<T extends Edited>(base: T | undefined, ours: T, theirs: T, merged: T): T {
+  const side = editSide(base, ours, theirs);
+  const out: T = { ...merged, text: side.text };
+  if (side.edited === undefined) delete out.edited;
+  else out.edited = side.edited;
+  return out;
+}
+
+function mergeReply(base: Reply | undefined, ours: Reply, theirs: Reply): Reply {
+  return withEdit(base, ours, theirs, mergeFields(base, ours, theirs));
+}
+
 function mergeThread(base: Thread | undefined, ours: Thread, theirs: Thread): Thread {
+  return withEdit(base, ours, theirs, mergeThreadFields(base, ours, theirs));
+}
+
+function mergeThreadFields(base: Thread | undefined, ours: Thread, theirs: Thread): Thread {
   return mergeFields(base, ours, theirs, {
     resolved: (b, o, t) => mergeResolved(b as Resolved, o as Resolved, t as Resolved),
     likes: (b, o, t) =>
@@ -205,6 +241,7 @@ function mergeThread(base: Thread | undefined, ours: Thread, theirs: Thread): Th
         (t ?? []) as Reply[],
         (reply) => reply.id,
         (reply) => reply.at,
+        mergeReply,
       ),
   });
 }

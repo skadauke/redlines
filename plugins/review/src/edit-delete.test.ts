@@ -3,7 +3,7 @@
 // else's, with Edit (in place, Save writes the text and `edited`) and Delete (a reply; or the
 // thread, asking first when others replied). Neither is tracked, and each is one step to undo.
 import { type Editor, redo, undo } from '@redlines/editor';
-import { parse } from '@redlines/format';
+import { applyChanges, parse, reply } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PostedComment } from './index.ts';
 import { button, file, mount, PEOPLE, press, thread, unmountAll } from './test-helpers.ts';
@@ -147,6 +147,32 @@ describe('your own comments and replies', () => {
     expect(item(notes(editor)[0]!, 'c2dk').querySelector('.rl-note-edited')).toBeNull();
     undo(editor.view);
     expect(editor.getDoc()).toBe(before);
+  });
+
+  it('keep the keyboard and the caret in an edit box when a reply arrives meanwhile', () => {
+    const { editor } = mount(doc);
+    choose(item(notes(editor)[0]!, 'r6tw'), 'Edit');
+    const box = () => item(notes(editor)[0]!, 'r6tw').querySelector('textarea')!;
+    box().focus();
+    box().value = 'Thanks. X';
+    box().dispatchEvent(new Event('input', { bubbles: true }));
+    box().setSelectionRange(6, 6);
+    // Bo replies in another window: the note is drawn again.
+    const text = editor.getDoc();
+    const later = applyChanges(
+      text,
+      reply(text, 'c2dk', 'One more thing.', {
+        author: { handle: 'bo', name: 'Bo Chen' },
+        time: '2026-11-02T10:00Z',
+        random: () => Uint8Array.from([7, 7, 7, 7, 7, 7, 7, 7]),
+      }),
+    );
+    editor.view.dispatch({ changes: { from: 0, to: text.length, insert: later } });
+    expect(texts(notes(editor)[0]!)).toContain('One more thing.');
+    // The same box, with what was typed, the keyboard and the caret where they were.
+    expect(box().value).toBe('Thanks. X');
+    expect(document.activeElement).toBe(box());
+    expect([box().selectionStart, box().selectionEnd]).toEqual([6, 6]);
   });
 
   it('delete a reply at once, as one step to undo', () => {
