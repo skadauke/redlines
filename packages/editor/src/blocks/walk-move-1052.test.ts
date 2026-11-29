@@ -78,8 +78,9 @@ describe('walk seed 159: ⌥↓, Return, then Tab on an item with a sublist', ()
   // Tab, which no fine form writes there, is widened to the items it changes, with the move's marks
   // in its old text (where only the copy is, the link is dropped). Before, Tab edited the copy's
   // text as the mover's own insertion (#1202, which was a refusal), and rejecting the move took the
-  // Tab away with it. The task list and the plain list below, whose Tab the fine form writes, are as
-  // they were.
+  // Tab away with it. The caret stays where it was typed, in the item's text (`caretKeptInLine`,
+  // #1441). The task list and the plain list below, whose Tab the fine form writes, are as they
+  // were.
   scriptRows([
     {
       name: 'the seed’s lists, cut to the items around it',
@@ -88,7 +89,7 @@ describe('walk seed 159: ⌥↓, Return, then Tab on an item with a sublist', ()
       tc: true,
       expect: {
         caret:
-          '1. delta plan<del ⏎+ alpha review⏎  - plan ship>⏎⏎+ ‸<sub text alpha⏎  1) beta review⏎⏎  1) review plan>⏎  text alpha⏎  1) beta review⏎⏎  1) review plan⏎⏎+ ⏎⏎  + alpha review⏎    - plan ship</sub>',
+          '1. delta plan<del ⏎+ alpha review⏎  - plan ship>⏎⏎+ <sub text alpha⏎  1) beta review⏎⏎  1) review plan>⏎  text alpha⏎  1) beta review⏎⏎  1) review plan⏎⏎+ ⏎⏎  + ‸alpha review⏎    - plan ship</sub>',
       },
     },
     {
@@ -98,7 +99,7 @@ describe('walk seed 159: ⌥↓, Return, then Tab on an item with a sublist', ()
       tc: true,
       expect: {
         caret:
-          '+ ‸<sub alpha review⏎  - plan ship⏎⏎+ text alpha>⏎  text alpha⏎⏎+ ⏎⏎  + alpha review⏎    - plan ship</sub>',
+          '+ <sub alpha review⏎  - plan ship⏎⏎+ text alpha>⏎  text alpha⏎⏎+ ⏎⏎  + ‸alpha review⏎    - plan ship</sub>',
       },
     },
     {
