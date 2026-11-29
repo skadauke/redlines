@@ -2122,6 +2122,7 @@ const commands: MenuCommands = {
   // The person asked: a failure is said in a sheet too (#1443).
   save: () => void controller.save({ tell: true }),
   saveAs: () => void controller.saveAs({ tell: true }),
+  moveTo: () => void controller.moveTo(),
   rename: renameDocument,
   openAnotherWindow: () => void openAnotherWindow(),
   revealInFinder: () => {

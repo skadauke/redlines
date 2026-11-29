@@ -476,6 +476,7 @@ pub fn run() {
             identity,
             real_path,
             files::rename_file,
+            files::move_file,
             files::reveal_in_finder,
             files::print_window,
             files::export_pdf,

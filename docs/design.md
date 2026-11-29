@@ -1548,7 +1548,19 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   alone. A notification says how many pictures were copied and how many links changed. When the
   pictures can't be copied at all, a notification that stays says the new file's pictures will
   show as missing; when the links pointed at the copies can't be written, the document's notice
-  says so, and Save writes them. Move To… and mending a move made in Finder are to come (#1350).
+  says so, and Save writes them.
+- **File › Move To…** (#1350) moves the document's file to the place the save panel chooses, in
+  any folder, as Finder would (across volumes, a copy and then the original removed), and never
+  over a file that is there. Its pictures go along as for Save As. When links had to change and
+  the document had no unsaved edits, the move writes them too, so the moved file shows its
+  pictures; with unsaved edits nothing else is written unasked, and the document's notice says
+  Save writes the links. Rename keeps to the file's folder; Move To… is the way to another.
+  Across volumes the copy is checked whole (its length, synced to the disk with its folder, its
+  mode and time kept) before the original is removed, and an original that can't be removed is
+  said ("Copied to …, but the original at … couldn't be removed."), the document being the copy.
+  While the document is open in another window too, Move To… and Rename say "Close the
+  document's other windows to move it" (or rename it): the other window would go on at the old
+  place.
 - **Where images go** (#523) is one folder for the project, Preferences › Editor › Images: `images`
   (the name can be changed) in the project folder the sidebar shows, which is the repository's root,
   or the document's own folder where it is in no repository. Every document of the project saves
