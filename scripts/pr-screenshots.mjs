@@ -13,8 +13,11 @@
 //
 // `fold` folds the old branches, one per lane (`screenshots/<x>`, `screenshots-<x>`), into
 // `pr-screenshots`, as `<x>/` and `screenshots-<x>/`. Each fold is a commit whose second parent is
-// the old branch, so nothing in it is lost. It then rewrites the links in every issue, PR and
-// comment to the folded branch's files, and deletes the old branches. An open Epic's lanes may
+// the old branch, so nothing in it is lost. It then rewrites the links to the folded branches'
+// files in every issue and PR, comment, review comment and review. Each body is read again right
+// before its write and skipped when it changed since; writes go a second apart, and wait when
+// GitHub asks. Only when a fresh read finds no body anywhere that still links a folded branch does
+// it delete the old branches, each only while its tip is the one folded. An open Epic's lanes may
 // still be pushing to theirs (`screenshots/e<n>-…` while `epic/<n>` exists): those wait for
 // `--all`, which the Epic's close runs. `--dry-run` says what it would do and changes nothing.
 // The bodies as they were are written to a file first (`fold` prints where), for an undo.
@@ -61,7 +64,8 @@ const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * A body with every link to a file on the folded branches pointed at `pr-screenshots` instead:
  * `github.com/<repo>/blob|raw|tree/<branch>/<path>` and
- * `raw.githubusercontent.com/<repo>/[refs/heads/]<branch>/<path>`. The changed body, or null.
+ * `raw.githubusercontent.com/<repo>/[refs/heads/]<branch>/<path>`, in any case, and with the
+ * branch's slash written `%2F` too. The changed body, or null.
  * @param {string} body @param {string} repo @param {string[]} branches
  */
 export function rewriteLinks(body, repo, branches) {
@@ -70,11 +74,12 @@ export function rewriteLinks(body, repo, branches) {
   for (const branch of [...branches].sort((a, b) => b.length - a.length)) {
     const folder = folderOf(branch);
     if (!folder) continue;
-    const name = literal(branch);
-    const site = new RegExp(`(github\\.com/${literal(repo)}/(?:blob|raw|tree)/)${name}/`, 'g');
+    // A slash in the branch's name may be written `%2F`; GitHub's names ignore case.
+    const name = branch.split('/').map(literal).join('(?:/|%2F)');
+    const site = new RegExp(`(github\\.com/${literal(repo)}/(?:blob|raw|tree)/)${name}/`, 'gi');
     const raw = new RegExp(
       `(raw\\.githubusercontent\\.com/${literal(repo)}/)(?:refs/heads/)?${name}/`,
-      'g',
+      'gi',
     );
     out = out.replace(site, `$1${BRANCH}/${folder}/`).replace(raw, `$1${BRANCH}/${folder}/`);
   }
@@ -183,21 +188,54 @@ function token() {
  */
 async function api(url, init = {}) {
   const full = url.startsWith('https://') ? url : `https://api.github.com${url}`;
-  const res = await globalThis.fetch(full, {
-    ...init,
-    headers: {
-      authorization: `Bearer ${token()}`,
-      accept: 'application/vnd.github+json',
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'pr-screenshots',
-      ...(init.body ? { 'content-type': 'application/json' } : {}),
-    },
-  });
+  /** @type {Response} */
+  let res;
+  for (let attempt = 0; ; attempt++) {
+    res = await globalThis.fetch(full, {
+      ...init,
+      headers: {
+        authorization: `Bearer ${token()}`,
+        accept: 'application/vnd.github+json',
+        'x-github-api-version': '2022-11-28',
+        'user-agent': 'pr-screenshots',
+        ...(init.body ? { 'content-type': 'application/json' } : {}),
+      },
+    });
+    // A secondary rate limit: wait as long as GitHub says, and try again.
+    if ((res.status === 403 || res.status === 429) && attempt < 5) {
+      const after = Number(res.headers.get('retry-after') ?? '');
+      const reset = Number(res.headers.get('x-ratelimit-reset') ?? '') * 1000 - Date.now();
+      const wait = after > 0 ? after * 1000 : reset > 0 ? reset : 60_000;
+      if (res.status === 429 || after > 0 || res.headers.get('x-ratelimit-remaining') === '0') {
+        process.stderr.write(`GitHub asks to wait ${Math.ceil(wait / 1000)} s\n`);
+        await sleep(Math.min(wait, 15 * 60_000));
+        continue;
+      }
+    }
+    break;
+  }
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${full}\n${await res.text()}`);
   return {
     body: res.status === 204 ? null : /** @type {unknown} */ (await res.json()),
     link: res.headers.get('link') ?? '',
   };
+}
+
+/** @param {number} ms */
+const sleep = (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+
+/** Writes go at most one a second, under GitHub's secondary limit on content. */
+const WRITE_GAP = 1_000;
+
+/** @param {string} query @param {Record<string, unknown>} variables @returns {Promise<unknown>} */
+async function graphql(query, variables) {
+  const { body } = await api('/graphql', {
+    method: 'POST',
+    body: JSON.stringify({ query, variables }),
+  });
+  const result = /** @type {{ data?: unknown, errors?: unknown }} */ (body);
+  if (result.errors) throw new Error(JSON.stringify(result.errors));
+  return result.data;
 }
 
 /** @param {string} path @returns {Promise<{ id: number, number?: number, body: string | null, html_url: string }[]>} */
@@ -237,6 +275,72 @@ function add(files, folder, repo) {
     }
   }
   throw new Error(`${BRANCH} kept moving: try again`);
+}
+
+/**
+ * @typedef {{ kind: string, url: string, path: string, method: 'PATCH' | 'PUT', before: string,
+ *   after: string }} BodyEdit
+ */
+
+/**
+ * Every body in the repository that links a file on these branches, with the body it should
+ * have: issues and PRs, their comments, review comments, and reviews.
+ * @param {string} repo @param {string[]} names @returns {Promise<BodyEdit[]>}
+ */
+async function bodiesLinking(repo, names) {
+  /** @type {BodyEdit[]} */
+  const out = [];
+  /** @param {string} kind @param {string} url @param {string} path @param {'PATCH' | 'PUT'} method @param {string | null} body */
+  const consider = (kind, url, path, method, body) => {
+    const after = body ? rewriteLinks(body, repo, names) : null;
+    if (body && after !== null) out.push({ kind, url, path, method, before: body, after });
+  };
+  const rest = [
+    { kind: 'issue', list: 'issues?state=all&per_page=100', edit: 'issues', key: 'number' },
+    { kind: 'comment', list: 'issues/comments?per_page=100', edit: 'issues/comments', key: 'id' },
+    {
+      kind: 'review comment',
+      list: 'pulls/comments?per_page=100',
+      edit: 'pulls/comments',
+      key: 'id',
+    },
+  ];
+  for (const source of rest) {
+    for (const item of await every(`/repos/${repo}/${source.list}`)) {
+      const id = source.key === 'number' ? item.number : item.id;
+      consider(
+        source.kind,
+        item.html_url,
+        `/repos/${repo}/${source.edit}/${id}`,
+        'PATCH',
+        item.body,
+      );
+    }
+  }
+  // Reviews have no listing for the whole repository: GraphQL reads them 50 PRs at a time.
+  const [owner, name] = repo.split('/');
+  const query = `query($owner: String!, $name: String!, $after: String) {
+    repository(owner: $owner, name: $name) {
+      pullRequests(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
+        nodes { number reviews(first: 100) { nodes { databaseId body url } } } } } }`;
+  /** @type {string | null} */
+  let after = null;
+  for (;;) {
+    /**
+     * @type {{ repository: { pullRequests: { pageInfo: { hasNextPage: boolean,
+     *   endCursor: string | null }, nodes: { number: number, reviews: { nodes: {
+     *   databaseId: number, body: string, url: string }[] } }[] } } }}
+     */
+    const data = /** @type {any} */ (await graphql(query, { owner, name, after }));
+    for (const pr of data.repository.pullRequests.nodes) {
+      for (const review of pr.reviews.nodes) {
+        const path = `/repos/${repo}/pulls/${pr.number}/reviews/${review.databaseId}`;
+        consider('review', review.url, path, 'PUT', review.body);
+      }
+    }
+    if (!data.repository.pullRequests.pageInfo.hasNextPage) return out;
+    after = data.repository.pullRequests.pageInfo.endCursor;
+  }
 }
 
 /** @param {{ all: boolean, dryRun: boolean, repo: string }} options */
@@ -284,55 +388,45 @@ async function fold({ all, dryRun, repo }) {
     if (attempt === 4) throw new Error(`${BRANCH} kept moving: try again`);
   }
 
-  // 2. The links, in every issue, PR and comment.
+  // 2. The links, in every issue, PR, comment and review.
   const names = folding.map((b) => b.name);
-  const sources = [
-    { kind: 'issue', list: `/repos/${repo}/issues?state=all&per_page=100`, edit: 'issues' },
-    {
-      kind: 'comment',
-      list: `/repos/${repo}/issues/comments?per_page=100`,
-      edit: 'issues/comments',
-    },
-    {
-      kind: 'review comment',
-      list: `/repos/${repo}/pulls/comments?per_page=100`,
-      edit: 'pulls/comments',
-    },
-  ];
-  /** @type {{ kind: string, url: string, path: string, before: string, after: string }[]} */
-  const edits = [];
-  for (const source of sources) {
-    for (const item of await every(source.list)) {
-      const after = item.body ? rewriteLinks(item.body, repo, names) : null;
-      if (after === null || item.body === null) continue;
-      const id = source.kind === 'issue' ? item.number : item.id;
-      edits.push({
-        kind: source.kind,
-        url: item.html_url,
-        path: `/repos/${repo}/${source.edit}/${id}`,
-        before: item.body,
-        after,
-      });
-    }
-  }
+  const edits = await bodiesLinking(repo, names);
   const backup = join(tmpdir(), `pr-screenshots-bodies-${Date.now()}.json`);
   writeFileSync(backup, JSON.stringify(edits, null, 2));
   process.stderr.write(
     `${edits.length} bodies link the folded branches; as they were: ${backup}\n`,
   );
+  let skipped = 0;
   for (const edit of edits) {
-    process.stderr.write(`${dryRun ? 'would rewrite' : 'rewrite'} ${edit.kind} ${edit.url}\n`);
-    if (!dryRun) {
-      await api(edit.path, { method: 'PATCH', body: JSON.stringify({ body: edit.after }) });
+    if (dryRun) {
+      process.stderr.write(`would rewrite ${edit.kind} ${edit.url}\n`);
+      continue;
     }
+    // Read again right before the write: a body someone changed since is left for the next run.
+    const { body: now } = await api(edit.path);
+    if (/** @type {{ body: string | null }} */ (now).body !== edit.before) {
+      process.stderr.write(`skipped ${edit.kind} ${edit.url}: it changed since it was read\n`);
+      skipped++;
+      continue;
+    }
+    await api(edit.path, { method: edit.method, body: JSON.stringify({ body: edit.after }) });
+    process.stderr.write(`rewrote ${edit.kind} ${edit.url}\n`);
+    await sleep(WRITE_GAP);
+  }
+  if (dryRun) {
+    for (const branch of folding) process.stderr.write(`would delete ${branch.name}\n`);
+    return;
+  }
+
+  // Nothing is deleted while any body anywhere still links a folded branch.
+  const left = await bodiesLinking(repo, names);
+  if (skipped || left.length) {
+    for (const edit of left) process.stderr.write(`still links a folded branch: ${edit.url}\n`);
+    throw new Error('the old branches are kept: run fold again once every link is rewritten');
   }
 
   // 3. The old branches, each only if it is still the tip that was folded.
   for (const branch of folding) {
-    if (dryRun) {
-      process.stderr.write(`would delete ${branch.name}\n`);
-      continue;
-    }
     const ref = `/repos/${repo}/git/ref/heads/${branch.name.split('/').map(encodeURIComponent).join('/')}`;
     const { body } = await api(ref);
     const now = /** @type {{ object: { sha: string } }} */ (body).object.sha;
@@ -342,6 +436,7 @@ async function fold({ all, dryRun, repo }) {
     }
     await api(ref.replace('/git/ref/', '/git/refs/'), { method: 'DELETE' });
     process.stderr.write(`deleted ${branch.name}\n`);
+    await sleep(WRITE_GAP);
   }
 }
 

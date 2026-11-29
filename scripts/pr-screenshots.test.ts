@@ -55,6 +55,21 @@ describe('links', () => {
     expect(rewriteLinks('no links', REPO, ['screenshots/B'])).toBeNull();
   });
 
+  it('match the repository and branch in any case, and a slash written %2F', () => {
+    const body = [
+      'https://github.com/Skadauke/Redlines/blob/screenshots/e1155-a/one.png',
+      `https://github.com/${REPO}/blob/screenshots%2Fe1155-a/two.png`,
+      `https://github.com/${REPO}/blob/Screenshots/E1155-A/three.png`,
+    ].join('\n');
+    expect(rewriteLinks(body, REPO, ['screenshots/e1155-a'])).toBe(
+      [
+        'https://github.com/Skadauke/Redlines/blob/pr-screenshots/e1155-a/one.png',
+        `https://github.com/${REPO}/blob/pr-screenshots/e1155-a/two.png`,
+        `https://github.com/${REPO}/blob/pr-screenshots/e1155-a/three.png`,
+      ].join('\n'),
+    );
+  });
+
   it('link a new file in its PR folder, escaped', () => {
     expect(linkOf(REPO, 'e1339-l1-screenshots', 'after dark.png')).toBe(
       `https://github.com/${REPO}/blob/pr-screenshots/e1339-l1-screenshots/after%20dark.png?raw=true`,
