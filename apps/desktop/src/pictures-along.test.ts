@@ -4,6 +4,7 @@ import {
   foundText,
   localPictureLinks,
   missingText,
+  outsideText,
   type Found,
 } from './pictures-along.ts';
 
@@ -15,6 +16,9 @@ describe('Find Pictures… after a move made elsewhere (#1350)', () => {
     found: 0,
     missing: 2,
     stopped: false,
+    ambiguous: 0,
+    from: [],
+    outside: [],
     ...over,
   });
 
@@ -23,15 +27,28 @@ describe('Find Pictures… after a move made elsewhere (#1350)', () => {
     expect(missingText(3)).toBe('3 pictures in this document aren’t where their links say.');
   });
 
-  it('says what it found, copied and relinked, and when it stopped looking', () => {
-    expect(foundText(found({ found: 2, copied: 2 }), 0)).toBe(
-      'Found 2 pictures. Copied 2 beside the document.',
+  it('asks before copying what it found outside the project, saying where', () => {
+    expect(outsideText([{ folder: '~/old/project', count: 2 }])).toBe(
+      'Found 2 in ~/old/project. Copy them here?',
     );
+    expect(
+      outsideText([
+        { folder: '~/a', count: 1 },
+        { folder: '~/b', count: 2 },
+      ]),
+    ).toBe('Found 1 in ~/a and 2 in ~/b. Copy them here?');
+    expect(outsideText([])).toBeNull();
+  });
+
+  it('says what it found and where, what it copied and relinked, and why some stay missing', () => {
+    expect(
+      foundText(found({ found: 2, copied: 2, from: [{ folder: '~/old', count: 2 }] }), 0),
+    ).toBe('Found 2 pictures in ~/old. Copied 2 beside the document.');
     expect(foundText(found({ found: 1, missing: 3 }), 1)).toBe(
       'Found 1 of 3 pictures. One link now points to it.',
     );
-    expect(foundText(found({ stopped: true }), 0)).toBe(
-      'Couldn’t find them in the folders this document was in, or in its project. It stopped looking after 20,000 files.',
+    expect(foundText(found({ ambiguous: 2, stopped: true }), 0)).toBe(
+      'Couldn’t find them in the folders this document was in, or in its project. 2 have copies that differ, so they stay missing. It stopped looking before it had looked everywhere.',
     );
   });
 });

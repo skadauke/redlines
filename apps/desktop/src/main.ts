@@ -97,6 +97,7 @@ import {
   foundText,
   localPictureLinks,
   missingText,
+  outsideText,
   PICTURES_NOT_CARRIED,
   type Carried,
   type Found,
@@ -1028,7 +1029,7 @@ async function lookForMissingPictures(path: string): Promise<void> {
  * changed are pointed at them as one edit, one Undo, tracked as any edit is. A notification says
  * what was found.
  */
-async function findPictures(path: string): Promise<void> {
+async function findPictures(path: string, copy = false): Promise<void> {
   const links = localPictureLinks(imageSources(editor.view.state));
   let found: Found;
   try {
@@ -1036,6 +1037,7 @@ async function findPictures(path: string): Promise<void> {
       document: path,
       links,
       folder: loadSettings().imageFolderName,
+      copy,
     });
   } catch (error) {
     console.error('Could not find the pictures', error);
@@ -1050,6 +1052,22 @@ async function findPictures(path: string): Promise<void> {
     imageWatch.forget();
     imageSizes.forget();
     editor.refreshImages();
+  }
+  // Found outside the project: copying them beside the document is asked first, naming where.
+  const ask = copy ? null : outsideText(found.outside);
+  if (ask) {
+    notifications.show({
+      text: found.found > 0 ? `${foundText(found, changed)} ${ask}` : ask,
+      key: 'pictures-missing',
+      action: {
+        label: 'Copy',
+        run: (card) => {
+          card.setBusy(true);
+          void findPictures(path, true).finally(() => card.close());
+        },
+      },
+    });
+    return;
   }
   notifications.show({
     text: foundText(found, changed),

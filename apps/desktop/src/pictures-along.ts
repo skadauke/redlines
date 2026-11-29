@@ -55,14 +55,47 @@ export function carriedText(carried: Carried, changed: number): string | null {
   return parts.length === 0 ? null : parts.join(' ');
 }
 
+/** A folder pictures were found in, and how many (`FoundIn` in image_files.rs). */
+export interface FoundIn {
+  /** Written from the home folder (`~/old/project`) where it is in it. */
+  folder: string;
+  count: number;
+}
+
 /** What Find Pictures… did (`Found` in image_files.rs). */
 export interface Found extends Carried {
-  /** How many of the missing pictures it found. */
+  /** How many of the missing pictures it found, and linked or copied. */
   found: number;
   /** How many pictures were missing. */
   missing: number;
   /** It stopped looking before it had looked everywhere. */
   stopped: boolean;
+  /** Missing pictures whose name it found more than once, in files that differ. */
+  ambiguous: number;
+  /** Where the pictures it found came from. */
+  from: FoundIn[];
+  /** Pictures found outside the project and not copied yet: copying them is asked first. */
+  outside: FoundIn[];
+}
+
+/** The folders of `places`, with how many in each when there is more than one folder. */
+function placesText(places: readonly FoundIn[]): string {
+  if (places.length === 1) return places[0]!.folder;
+  const each = places.map(({ folder, count: n }) => `${n} in ${folder}`);
+  return each.length === 2
+    ? each.join(' and ')
+    : `${each.slice(0, -1).join(', ')} and ${each.at(-1)}`;
+}
+
+/**
+ * What the notification asks before pictures found outside the project are copied beside the
+ * document: "Found 2 in ~/old/project. Copy them here?". Null when there are none.
+ */
+export function outsideText(outside: readonly FoundIn[]): string | null {
+  const total = outside.reduce((sum, { count: n }) => sum + n, 0);
+  if (total === 0) return null;
+  const where = outside.length === 1 ? `${total} in ${outside[0]!.folder}` : placesText(outside);
+  return `Found ${where}. Copy ${total === 1 ? 'it' : 'them'} here?`;
 }
 
 /** What the notification says of a document opened with `missing` pictures not where they were. */
@@ -78,11 +111,12 @@ export function foundText(found: Found, changed: number): string {
   if (found.found === 0) {
     parts.push('Couldn’t find them in the folders this document was in, or in its project.');
   } else {
-    parts.push(
+    const how =
       found.found === found.missing
-        ? `Found ${count(found.found, 'picture', 'pictures')}.`
-        : `Found ${found.found} of ${count(found.missing, 'picture', 'pictures')}.`,
-    );
+        ? count(found.found, 'picture', 'pictures')
+        : `${found.found} of ${count(found.missing, 'picture', 'pictures')}`;
+    const where = found.from.length > 0 ? ` in ${placesText(found.from)}` : '';
+    parts.push(`Found ${how}${where}.`);
     if (found.copied > 0) parts.push(`Copied ${found.copied} beside the document.`);
     if (changed > 0) {
       parts.push(
@@ -90,7 +124,14 @@ export function foundText(found: Found, changed: number): string {
       );
     }
   }
-  if (found.stopped) parts.push('It stopped looking after 20,000 files.');
+  if (found.ambiguous > 0) {
+    parts.push(
+      found.ambiguous === 1
+        ? 'One has copies that differ, so it stays missing.'
+        : `${found.ambiguous} have copies that differ, so they stay missing.`,
+    );
+  }
+  if (found.stopped) parts.push('It stopped looking before it had looked everywhere.');
   parts.push(...found.refused);
   return parts.join(' ');
 }

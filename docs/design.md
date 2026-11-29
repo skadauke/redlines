@@ -1499,14 +1499,20 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 - **Find Pictures… mends a move made elsewhere** (#1350). When a document opens with local
   pictures that aren't where its links say, as after a move in Finder, a notification says how
   many and offers Find Pictures…. It looks first at each link's own path from the folders the
-  document was in before (the app remembers the documents its windows held: one of the same name
-  elsewhere), then for each picture's name in those folders and in the document's project, at
-  most 20,000 files and folders in all, and says when it stopped. A name found more than once is
-  taken only when the files are the same, byte for byte; otherwise the picture stays missing. A
-  picture found inside the project is linked where it is; one found outside it is copied beside
-  the document, at the link's own path when the link stays inside the document's folder, or else
-  into the project's folder for images. The links that changed are pointed at the pictures as one
-  edit and one Undo, tracked as any edit is, and a notification says what was found.
+  document was in before, then for each picture's name in those folders and in the document's
+  project, in one walk for every name. The folders before are those of the documents the app
+  remembers its windows held, of the same name elsewhere, but not one too broad to look through
+  (the home folder, the disk's root) or whose document the window may no longer use. It passes
+  over hidden folders and `node_modules`, looks at no more than 20,000 files and folders and for
+  no more than five seconds, stops when the window closes, and says when it stopped. Only
+  pictures count, by name and by bytes. A name found more than once is taken only when the files
+  are the same, byte for byte; otherwise the picture stays missing, and the notification says
+  they have copies that differ. A picture found inside the project is linked where it is. One
+  found outside it is copied only once the person says so: the notification asks "Found 2 in
+  ~/old/project. Copy them here?", and Copy puts each beside the document, at the link's own path
+  when the link stays inside the document's folder, or else into the project's folder for images.
+  The links that changed are pointed at the pictures as one edit and one Undo, tracked as any edit
+  is, and a notification says what was found and where.
 - **Where images go** (#523) is one folder for the project, Preferences › Editor › Images: `images`
   (the name can be changed) in the project folder the sidebar shows, which is the repository's root,
   or the document's own folder where it is in no repository. Every document of the project saves

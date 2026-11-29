@@ -431,6 +431,7 @@ pub fn run() {
         .manage(zoom::WindowZooms::default())
         .manage(project::Projects::default())
         .manage(image_files::ImageSources::default())
+        .manage(image_files::Searches::default())
         .manage(watch::Watches::default())
         .manage(crash::Crashes::default())
         .setup(|app| {
