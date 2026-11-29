@@ -4,8 +4,23 @@
  * button of the title bar. The grays and sizes are the theme's.
  */
 
-.rl-onb {
+/* Higher than the alert's, and never taller than the Preferences window it is in: its words scroll
+   when they must, and the buttons stay in view (#1323). */
+.rl-sheet.rl-onb {
+  display: flex;
+  flex-direction: column;
   width: min(460px, calc(100% - 32px));
+  max-height: calc(100vh - 36px - 12px);
+  margin-top: 36px;
+}
+
+.rl-onb-content {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.rl-onb .rl-sheet-buttons {
+  flex: none;
 }
 
 .rl-onb-step {
@@ -78,19 +93,7 @@
 }
 
 .rl-onb-skip-all {
-  display: block;
-  height: auto;
-  margin: 10px 0 0 auto;
-  padding: 0;
-  border: 0;
-  color: var(--rl-ink-2);
-  font-size: var(--rl-size-ui-small);
-  text-decoration: underline;
-}
-
-.rl-onb-skip-all:hover {
-  background: transparent;
-  color: var(--rl-ink-2);
+  margin-right: auto;
 }
 
 .rl-tour-target {

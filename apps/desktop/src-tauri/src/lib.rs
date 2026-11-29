@@ -121,23 +121,64 @@ fn drop_is_offered(windows: &windows::Windows, label: &str, dropped: &[PathBuf])
 }
 
 /// The person using the app: the author of their changes and comments.
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 struct Identity {
     name: String,
     email: Option<String>,
+    /// The account's short name (`ada`), when the name is not git's: the handle is made from it,
+    /// and the name is the account's full name (#1323).
+    login: Option<String>,
 }
 
-/// Reads the user's name and email from git's global config. Without a git name, the login name
-/// stands in.
+/// Reads the user's name and email from git's global config. Without a git name, the account's
+/// full name stands in, and its short name gives the handle.
 #[tauri::command(async)]
 fn identity() -> Identity {
-    let name = git_config("user.name")
-        .or_else(login_name)
-        .unwrap_or_else(|| "Me".to_owned());
-    Identity {
-        name,
-        email: git_config("user.email"),
+    identity_from(
+        git_config("user.name"),
+        git_config("user.email"),
+        full_name(),
+        login_name(),
+    )
+}
+
+/// The identity from what was found: git's name first, then the account's full name, then its
+/// short name. The short name is passed on for the handle only when git has no name.
+fn identity_from(
+    git_name: Option<String>,
+    email: Option<String>,
+    full_name: Option<String>,
+    login: Option<String>,
+) -> Identity {
+    match git_name {
+        Some(name) => Identity {
+            name,
+            email,
+            login: None,
+        },
+        None => Identity {
+            name: full_name
+                .or_else(|| login.clone())
+                .unwrap_or_else(|| "Me".to_owned()),
+            email,
+            login,
+        },
     }
+}
+
+/// The account's full name, as macOS keeps it (`id -F`): "Ada Lovelace" for the account `ada`.
+#[cfg(target_os = "macos")]
+fn full_name() -> Option<String> {
+    let output = Command::new("/usr/bin/id").arg("-F").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    non_empty(String::from_utf8(output.stdout).ok()?)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn full_name() -> Option<String> {
+    None
 }
 
 /// One value from git's global config, or `None` when it is unset or git can't run.
@@ -486,6 +527,7 @@ pub fn run() {
             default_app::make_default_app,
             quick_look::open_quick_look_settings,
             quick_look::quick_look_available,
+            quick_look::quarto_quick_look,
             install::answer_install,
             project::project_root,
             project::list_folder,
@@ -676,6 +718,37 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identity_without_a_git_name_is_the_full_name_with_the_short_name_for_the_handle() {
+        let some = |text: &str| Some(text.to_owned());
+        // No git name: the account's full name, and its short name for the handle (#1323).
+        assert_eq!(
+            identity_from(None, None, some("Ada Lovelace"), some("ada")),
+            Identity {
+                name: "Ada Lovelace".to_owned(),
+                email: None,
+                login: some("ada"),
+            }
+        );
+        // No full name either: the short name is the name.
+        assert_eq!(identity_from(None, None, None, some("ada")).name, "ada");
+        assert_eq!(identity_from(None, None, None, None).name, "Me");
+        // Git's name wins, and the handle is made from the email or that name, as before.
+        assert_eq!(
+            identity_from(
+                some("Ada L."),
+                some("ada@example.org"),
+                some("Ada Lovelace"),
+                some("ada")
+            ),
+            Identity {
+                name: "Ada L.".to_owned(),
+                email: some("ada@example.org"),
+                login: None,
+            }
+        );
+    }
 
     #[test]
     fn the_app_is_built_with_its_build_tag() {
