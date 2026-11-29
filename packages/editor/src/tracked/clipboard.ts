@@ -140,7 +140,11 @@ function copiedText(text: string, state: EditorState): string {
   if (written !== text) return plainText(text);
   const { text: shown, map } = newestView(state.doc.toString());
   const newestText = ranges
-    .map(({ from, to }) => shown.slice(map.fromSource(from), map.fromSource(to)))
+    .map(({ from, to }) => {
+      const start = map.fromSource(from);
+      const end = map.fromSource(to);
+      return shown.slice(inCode(state, from) ? start : withMarkers(shown, start, end), end);
+    })
     .join(state.lineBreak);
   // A selection of nothing but pending deleted text copies what is seen: the struck text, as plain
   // text, with no marks (#35). Clean shows no deletion, and copies nothing.
@@ -148,6 +152,29 @@ function copiedText(text: string, state: EditorState): string {
     return struckText(state, ranges) ?? newestText;
   }
   return newestText;
+}
+
+/**
+ * The markers that open a line's blocks, before its text, after any indentation: a quote's `>`, a
+ * list item's bullet or number with a task's box, and a heading's `#`s.
+ */
+const BLOCK_MARKERS =
+  /^([ \t]*)((?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)*(?:#{1,6}[ \t]+)?)$/;
+
+/**
+ * Where a copy of `text` from `start` to `end` begins: at the markers of the blocks it starts in,
+ * when it starts at the first letter of a heading, a list item, a task or a quote and goes on past
+ * that line, so that the paste keeps the blocks' style (#1360), as a copy that holds a paragraph's
+ * end does in Word. A copy within the line, or one that starts inside the text, is the text alone.
+ * An indentation deeper than three spaces is left out: it would make the first line code.
+ */
+function withMarkers(text: string, start: number, end: number): number {
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  if (lineStart === start || !text.slice(start, end).includes('\n')) return start;
+  const found = BLOCK_MARKERS.exec(text.slice(lineStart, start));
+  if (!found?.[2]) return start;
+  const indent = found[1]!.length;
+  return indent <= 3 ? lineStart : lineStart + indent;
 }
 
 /**

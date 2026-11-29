@@ -60,7 +60,7 @@ test.describe('the toolbar @views', () => {
     await expect(toolbar(j)).toBeHidden();
   });
 
-  test('a menu opens on a click, opaque, with the bar in the order Ask | Insert · Review · Format · Edit', async ({
+  test('a menu opens on a click, opaque, with the bar in the order Ask · Comment | Insert · Review · Format · Edit', async ({
     start,
   }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'clean' });
@@ -69,6 +69,7 @@ test.describe('the toolbar @views', () => {
     const names = await toolbar(j).locator('.rl-toolbar-top').allTextContents();
     expect(names.map((name) => name.trim())).toEqual([
       'Ask',
+      'Comment',
       'Insert',
       'Review',
       'List',
@@ -76,6 +77,10 @@ test.describe('the toolbar @views', () => {
       'Edit',
     ]);
     await j.shot('bar');
+    // Comment's hint gives its shortcut, as the menus' rows do theirs (#1374).
+    await toolbar(j).locator('.rl-toolbar-comment').hover();
+    await expect(j.page.locator('.rl-toolbar-tip')).toHaveText('Add Comment⌥⌘M');
+    await j.shot('comment-hint');
     const insert = toolbar(j).locator('.rl-toolbar-top', { hasText: 'Insert' });
     await insert.click();
     const menu = toolbar(j).locator('.rl-toolbar-menu:not([hidden])');
@@ -95,6 +100,28 @@ test.describe('the toolbar @views', () => {
     await j.press('Escape');
     await expect(menu).toBeHidden();
     await expect(toolbar(j)).toBeVisible();
+  });
+
+  test('a right-click on a selection has Comment beside Ask, which opens a comment on it', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'clean' });
+    await j.selectText('lazy dog');
+    // On the selection, which a right-click keeps.
+    await j.click('dog', { button: 'right' });
+    await expect(toolbar(j)).toBeVisible();
+    const lead = toolbar(j).locator('.rl-toolbar-bar > .rl-toolbar-top');
+    expect((await lead.allTextContents()).slice(0, 2).map((name) => name.trim())).toEqual([
+      'Ask',
+      'Comment',
+    ]);
+    await j.shot('comment-beside-ask');
+    await toolbar(j).locator('.rl-toolbar-comment').click();
+    await expect(toolbar(j)).toBeHidden();
+    await expect(j.page.locator('.rl-note-box textarea')).toBeVisible();
+    // On the words that were selected.
+    expect(await j.selectedText()).toBe('lazy dog');
+    await j.shot('comment-from-the-toolbar');
   });
 
   test('a grayed item says why, and Review holds Accept and Reject on one line', async ({
