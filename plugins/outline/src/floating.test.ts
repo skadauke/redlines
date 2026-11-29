@@ -132,3 +132,132 @@ describe('the outline as a window', () => {
     expect(nav().dataset['floating']).toBeUndefined();
   });
 });
+
+describe('the window shown by the pointer resting on its button (#1392)', () => {
+  /** The title bar's button, which the outline knows by its mark. */
+  function control() {
+    const button = document.createElement('button');
+    button.dataset['outlineControl'] = '';
+    button.append(document.createElement('span'));
+    document.body.append(button);
+    return button;
+  }
+  const outside = () => document.body;
+  /** The pointer moves from `from` onto `to`, as the browser says it: out of one, over the other. */
+  const move = (from: Element, to: Element, pointerType = 'mouse') => {
+    from.dispatchEvent(
+      new PointerEvent('pointerout', { bubbles: true, relatedTarget: to, pointerType }),
+    );
+    from.dispatchEvent(new PointerEvent('pointerleave', { relatedTarget: to, pointerType }));
+    to.dispatchEvent(
+      new PointerEvent('pointerover', { bubbles: true, relatedTarget: from, pointerType }),
+    );
+    to.dispatchEvent(new PointerEvent('pointerenter', { relatedTarget: from, pointerType }));
+  };
+
+  it('shows after the menus’ pause, and leaves the focus in the text', () => {
+    mount();
+    const button = control();
+    const focused = document.activeElement;
+    move(outside(), button);
+    vi.advanceTimersByTime(119);
+    expect(nav().dataset['floating']).toBeUndefined();
+    vi.advanceTimersByTime(1);
+    expect(nav().dataset['floating']).toBe('true');
+    expect(nav().dataset['open']).toBe('true');
+    expect(document.activeElement).toBe(focused);
+  });
+
+  it('stays while the pointer is on the button or the window, and goes soon after it leaves both', () => {
+    mount();
+    const button = control();
+    move(outside(), button);
+    vi.advanceTimersByTime(120);
+    // Across the gap and onto the window.
+    move(button, outside());
+    vi.advanceTimersByTime(100);
+    move(outside(), nav());
+    vi.advanceTimersByTime(1000);
+    expect(nav().dataset['floating']).toBe('true');
+    // Onto a heading in it, and back to the button.
+    move(nav(), button);
+    vi.advanceTimersByTime(1000);
+    expect(nav().dataset['floating']).toBe('true');
+    move(button, outside());
+    vi.advanceTimersByTime(199);
+    expect(nav().dataset['floating']).toBe('true');
+    vi.advanceTimersByTime(1);
+    expect(nav().dataset['floating']).toBeUndefined();
+  });
+
+  it('is pinned by a click, which puts the keyboard in it, and put away by the next', () => {
+    const { editor } = mount();
+    const button = control();
+    move(outside(), button);
+    vi.advanceTimersByTime(120);
+    expect(editor.commands.run('outline.toggle')).toBe(true);
+    expect(document.activeElement).toBe(items()[0]);
+    move(button, outside());
+    vi.advanceTimersByTime(1000);
+    expect(nav().dataset['floating']).toBe('true');
+    move(outside(), button);
+    editor.commands.run('outline.toggle');
+    expect(nav().dataset['floating']).toBeUndefined();
+    // The pointer that stays shows nothing again until it comes back.
+    vi.advanceTimersByTime(1000);
+    expect(nav().dataset['floating']).toBeUndefined();
+  });
+
+  it('opens pinned on a click before the pause, and the pause shows nothing after', () => {
+    const { editor } = mount();
+    const button = control();
+    move(outside(), button);
+    vi.advanceTimersByTime(50);
+    editor.commands.run('outline.toggle');
+    expect(nav().dataset['floating']).toBe('true');
+    vi.advanceTimersByTime(100);
+    move(button, outside());
+    vi.advanceTimersByTime(1000);
+    expect(nav().dataset['floating']).toBe('true');
+  });
+
+  it('shows nothing for a pointer that only passes over the button', () => {
+    mount();
+    const button = control();
+    move(outside(), button);
+    vi.advanceTimersByTime(60);
+    move(button, outside());
+    vi.advanceTimersByTime(1000);
+    expect(nav().dataset['floating']).toBeUndefined();
+  });
+
+  it('shows nothing, and says nothing, where there are too few headings', () => {
+    const { notice } = mount('# Only one\n\nText.\n');
+    move(outside(), control());
+    vi.advanceTimersByTime(1000);
+    expect(nav().dataset['floating']).toBeUndefined();
+    expect(notice).not.toHaveBeenCalled();
+  });
+
+  it('leaves a finger’s tap to the click', () => {
+    mount();
+    move(outside(), control(), 'touch');
+    vi.advanceTimersByTime(1000);
+    expect(nav().dataset['floating']).toBeUndefined();
+  });
+
+  it('is put away by Esc and by a press elsewhere, as the pinned window is', () => {
+    mount();
+    const button = control();
+    move(outside(), button);
+    vi.advanceTimersByTime(120);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(nav().dataset['floating']).toBeUndefined();
+    move(button, outside());
+    move(outside(), button);
+    vi.advanceTimersByTime(120);
+    expect(nav().dataset['floating']).toBe('true');
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(nav().dataset['floating']).toBeUndefined();
+  });
+});
