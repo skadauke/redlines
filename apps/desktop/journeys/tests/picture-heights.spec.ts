@@ -4,7 +4,7 @@
 // development page reads the sizes from the images it holds, as the app reads a file's header.
 
 import type { Page } from '@playwright/test';
-import { expect, known, test, type Journey } from '../src/journey.ts';
+import { expect, test, type Journey } from '../src/journey.ts';
 
 declare global {
   interface Window {
@@ -72,10 +72,28 @@ async function pictures(page: Page): Promise<void> {
   }, PICTURES);
 }
 
+/** Sixty pictures in a row, of each shape, with a line of text before and after them: more than
+ * CodeMirror draws at first. */
+const ALBUM = [
+  '# Album',
+  'Sixty pictures follow.',
+  ...Array.from(
+    { length: 60 },
+    (_, i) =>
+      [
+        '![A wide one](wide.png)',
+        '<img src="tall.png" alt="A tall one" width="200">',
+        '![A square one](images/square.png)',
+      ][i % 3]!,
+  ),
+  'The end.',
+  '',
+].join('\n\n');
+
 /** Opens the document as a file, as the app opens one: its pictures are found in its folder. */
-async function open(j: Journey): Promise<void> {
+async function open(j: Journey, doc = DOC): Promise<void> {
   await pictures(j.page);
-  await j.page.evaluate((text) => window.__redlines!.openFile('pictures.md', text), DOC);
+  await j.page.evaluate((text) => window.__redlines!.openFile('pictures.md', text), doc);
   await expect.poll(() => j.page.locator('.rl-image img').count()).toBeGreaterThan(0);
   await j.settle();
 }
@@ -136,33 +154,33 @@ test.describe('pictures keep their boxes @blocks', () => {
     expect(moves, 'the top line stays put as pictures come into view').toEqual([]);
   });
 
-  known(
-    1431,
-    'the page is as tall at the end of a scroll through its pictures as it was at first',
-    /the page is as tall as it was at first/,
-    async ({ start }) => {
-      const j = await start({ tracking: false, view: 'redlines' });
-      await open(j);
-      const scroller = j.page.locator('.rl-scroller');
-      const height = await scroller.evaluate((el) => el.scrollHeight);
-      for (let i = 0; i < 60; i++) {
-        const done = await scroller.evaluate(
-          (el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
-        );
-        if (done) break;
-        await scroller.evaluate((el) => {
-          el.scrollTop += 160;
-        });
-        await frames(j.page, 12);
+  test('the page is as tall at the end of a scroll through pictures as it was at first, so its scrollbar holds still (#1431)', async ({
+    start,
+  }) => {
+    const j = await start({ tracking: false, view: 'redlines' });
+    await open(j, ALBUM);
+    // Down to the end, a screenful at a time, each drawn and its pictures loaded.
+    const { height, heights } = await j.page.evaluate(async () => {
+      const scroller = document.querySelector<HTMLElement>('.rl-scroller')!;
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      const height = scroller.scrollHeight;
+      const heights: number[] = [];
+      for (let step = 0; step < 300; step++) {
+        if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1) break;
+        scroller.scrollTop += 400;
+        for (let i = 0; i < 8; i++) await frame();
+        heights.push(scroller.scrollHeight);
       }
-      const end = await scroller.evaluate((el) => el.scrollHeight);
-      // CodeMirror counts a line it hasn't drawn yet as lines of text, a picture's too, and the
-      // page grows as each picture is first drawn: the scrollbar's thumb shrinks and moves.
-      expect(Math.abs(end - height), 'the page is as tall as it was at first').toBeLessThan(
-        height * 0.02,
-      );
-    },
-  );
+      return { height, heights };
+    });
+    // CodeMirror counts a line it hasn't drawn by its text: each picture is counted at its height
+    // before it is drawn, so the page doesn't grow as each one comes into view.
+    const most = Math.max(...heights.map((h) => Math.abs(h - height)));
+    expect(
+      most,
+      `the page is as tall as it was at first (${height}: ${heights.join(',')})`,
+    ).toBeLessThan(height * 0.02);
+  });
 
   test('a picture keeps its shape when the window narrows (#1367)', async ({ start }) => {
     const j = await start({ tracking: false, view: 'redlines' });
