@@ -1418,6 +1418,8 @@ function openPreferencesPane(pane: RequestedPane): void {
 /** Opens the folder of agent logs in Finder (Help ▸ Show Agent Logs, and a failed run's line). */
 function showAgentLogs(): void {
   if (!isTauri) return notice.flash('The agent logs are in the app.');
+  // On Windows there are no agents, and no logs of theirs.
+  if (noAgentsHere) return notice.flash(noAgentsHere);
   invoke('agent_logs_open').catch((error: unknown) => {
     console.error('Could not open the agent logs', error);
     notice.flash('Couldn’t open the agent logs.');

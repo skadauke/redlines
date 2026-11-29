@@ -283,6 +283,7 @@ const deps: PaneDeps = {
       update: (change) => deps.update(change),
       openLogs: async () => {
         if (!isTauri) throw new Error('The logs are opened from the app.');
+        if (noAgentsHere) throw new Error(noAgentsHere);
         await invoke('agent_logs_open');
       },
     }),
