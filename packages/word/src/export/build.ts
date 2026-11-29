@@ -387,8 +387,10 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const formulas = TOKEN_CHARACTERS.test(whole) ? undefined : new Formulas();
   // Callouts and columns are boxes, which are written once the document is (boxes.ts).
   const boxes = new Boxes(whole);
+  // The keys the bibliography lacks, which are written as the editor draws them.
+  const missing = new Set<string>();
   const text = quarto
-    ? quartoToMarkdown(whole, citations, boxes, formulas)
+    ? quartoToMarkdown(whole, citations, boxes, formulas, missing)
     : formulas
       ? mathTokens(source, formulas)
       : source;
@@ -401,6 +403,17 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     report.push({
       kind: 'bibliography',
       message: `The bibliography ${path} couldn’t be read, so the citations that name it are written as typed.`,
+    });
+  }
+  if (missing.size > 0) {
+    const named = [...missing].map((key) => `“${key}”`);
+    const list =
+      named.length < 2
+        ? `no entry ${named[0]}`
+        : `no entries ${named.slice(0, -1).join(', ')} and ${named.at(-1)}`;
+    report.push({
+      kind: 'citation',
+      message: `The bibliography has ${list}, so ${named.length < 2 ? 'it is' : 'they are'} written as Quarto prints ${named.length < 2 ? 'it' : 'them'}: the key in bold, with a question mark.`,
     });
   }
   if (quarto) {

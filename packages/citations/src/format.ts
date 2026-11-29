@@ -213,10 +213,41 @@ export function formatBracket(items: Item[], ctx: Context): string | undefined {
     : pieces.map((piece) => piece.text).join('');
 }
 
-/** A citation that is part of the sentence, `Knuth (1984)`; undefined where the key isn't known. */
-export function formatNarrative(key: string, ctx: Context): string | undefined {
+/**
+ * A citation that is part of the sentence, `Knuth (1984)`, or `Knuth (1984, 97)` with the locator
+ * in brackets after it (`@knuth1984 [p. 97]`, whose `suffix` is `p. 97`); undefined where the key
+ * isn't known. Numbers leave the locator out, as they do in brackets.
+ */
+export function formatNarrative(key: string, ctx: Context, suffix = ''): string | undefined {
   const entry = ctx.bib.get(key);
   if (!entry) return undefined;
   if (ctx.style === 'numeric') return `[${ctx.numbers.get(key) ?? 0}]`;
-  return `${authorsOf(entry, ctx.style)} (${year(entry, ctx)})`;
+  const where = locator(suffix, ctx.style);
+  return `${authorsOf(entry, ctx.style)} (${year(entry, ctx)}${where ? `, ${where}` : ''})`;
+}
+
+/**
+ * A citation that is part of the sentence in pieces, as `bracketPieces` gives a bracket's: a key
+ * the bibliography lacks is printed as the key and a question mark, `missing`, with its locator
+ * after it in parentheses, "**knuth1984?** (97)".
+ */
+export function narrativePieces(key: string, ctx: Context, suffix = ''): Piece[] {
+  const text = formatNarrative(key, ctx, suffix);
+  if (text !== undefined) return [{ text }];
+  const where = ctx.style === 'numeric' ? '' : locator(suffix, ctx.style);
+  return [{ text: `${key}?`, missing: true }, ...(where ? [{ text: ` (${where})` }] : [])];
+}
+
+/** A locator: a number, or one of CSL's locator terms, written out or short, and a number. */
+const LOCATOR =
+  /^(?:\d|(?:pp?|pages?|ch(?:ap(?:ter)?)?s?|sec(?:tion)?s?|§§?|vol(?:ume)?s?|nos?|numbers?|figs?|figures?|para(?:graph)?s?|¶¶?|ll?|lines?|nn?|notes?|pts?|parts?|cols?|columns?|vv?|verses?|bks?|books?|fols?|folios?|op|opus)(?:\.\s*|\s+|(?=\d))(?:\d|[ivxlcdm]+\b))/i;
+
+/**
+ * Whether the text in the brackets right after a citation that is part of the sentence is its
+ * locator, which pandoc reads as the citation's own (`@knuth1984 [p. 33]`, `@knuth1984 [chap. 2,
+ * and elsewhere]`): a number, or a locator's label and a number. Any other bracket there is text.
+ * The editor reads the same (`LOCATOR` in quarto-cites.ts).
+ */
+export function isLocator(text: string): boolean {
+  return LOCATOR.test(text.trim());
 }

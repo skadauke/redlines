@@ -4,7 +4,7 @@
 // cross-reference chips, and code, front matter and a `.md` file are text.
 
 import { forceParsing } from '@codemirror/language';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { citationsOf } from './quarto-cites.ts';
 
@@ -173,6 +173,75 @@ describe('citations from the bibliography (#1171)', () => {
       el.textContent?.includes('@nobody1999'),
     );
     expect(source).toBeDefined();
+  });
+
+  it('takes a locator in brackets after a citation that is part of the sentence as its own (#1540)', async () => {
+    const doc = `${FRONT}As @knuth1984 [p. 97] says, @lamport1994 [emphasis mine] and @knuth1984 [see](u) and @nobody1999 [p. 4].\n`;
+    const editor = withHost(doc, { 'refs.bib': BIB });
+    await settled(editor, (text) => text.includes('Knuth (1984, 97)'));
+    expect(chips(editor)).toEqual([
+      'Knuth (1984, 97)',
+      'Lamport (1994)',
+      'Knuth (1984)',
+      'nobody1999? (4)',
+    ]);
+    // The bracket that isn't a locator stays text, and so does a link.
+    expect(editor.view.dom.textContent).toContain('[emphasis mine]');
+    expect(editor.view.dom.textContent).not.toContain('[p. 97]');
+    const missing = [...editor.view.dom.querySelectorAll('.rl-cite')].at(-1)!;
+    expect(missing.querySelector('strong')?.textContent).toBe('nobody1999?');
+    // Without a bibliography the chip says the key and its locator.
+    const { doc: text } = editorAt(doc, 0).view.state;
+    expect(citationsOf(text).map((each) => each.text)).toEqual([
+      'knuth1984 p. 97',
+      'lamport1994',
+      'knuth1984',
+      'nobody1999 p. 4',
+    ]);
+  });
+
+  it('takes as a locator what the bibliography’s formatter takes, and nothing else (#1540)', async () => {
+    const { isLocator } = await import('@redlines/citations');
+    const cases = ['p. 97', 'pp. 33-35', '97', 'chap. 2, and elsewhere', 'vol. II', 'see also'];
+    for (const where of cases) {
+      const { doc } = editorAt(`${FRONT}As @knuth1984 [${where}] says.\n`, 0).view.state;
+      const taken = citationsOf(doc)[0]?.text !== 'knuth1984';
+      expect(taken, where).toBe(isLocator(where));
+    }
+  });
+
+  it('letters an include’s citations with the document’s, and lists its works (#1540)', async () => {
+    const bib = `${BIB}\n@article{knuth1984lp, author = {Knuth, Donald E.}, title = {Literate Programming}, year = {1984}}`;
+    const doc = `${FRONT}Main @knuth1984lp and @knuth1984.\n\n{{< include _part.qmd >}}\n`;
+    const part = 'The part cites @knuth1984 and [@lamport1994].\n';
+    const editor = withHost(doc, { 'refs.bib': bib, '_part.qmd': part });
+    const inPart = () =>
+      [...editor.view.dom.querySelectorAll('.rl-include .rl-cite')].map((chip) => chip.textContent);
+    await vi.waitFor(() => expect(inPart()).toEqual(['Knuth (1984b)', '(Lamport 1994)']));
+    expect(chips(editor).slice(0, 2)).toEqual(['Knuth (1984a)', 'Knuth (1984b)']);
+    // The list holds the include's work too.
+    await vi.waitFor(() =>
+      expect([...editor.view.dom.querySelectorAll('.rl-ref')].map((e) => e.textContent)).toEqual([
+        expect.stringContaining('Knuth, Donald E. 1984a.'),
+        expect.stringContaining('———. 1984b.'),
+        expect.stringContaining('Lamport, Leslie. 1994.'),
+      ]),
+    );
+  });
+
+  it('letters the main text by the include’s citations too, and draws the include again when they change (#1540)', async () => {
+    const bib = `${BIB}\n@article{knuth1984lp, author = {Knuth, Donald E.}, title = {Literate Programming}, year = {1984}}`;
+    const doc = `${FRONT}Main @knuth1984.\n\n{{< include _part.qmd >}}\n\nEnd.\n`;
+    const part = 'The part cites @knuth1984lp.\n';
+    const editor = withHost(doc, { 'refs.bib': bib, '_part.qmd': part });
+    const inPart = () =>
+      [...editor.view.dom.querySelectorAll('.rl-include .rl-cite')].map((chip) => chip.textContent);
+    await vi.waitFor(() => expect(inPart()).toEqual(['Knuth (1984a)']));
+    expect(chips(editor)[0]).toBe('Knuth (1984b)');
+    // The main text's citation taken out: the include's work is the only Knuth of 1984.
+    const at = doc.indexOf(' @knuth1984');
+    editor.view.dispatch({ changes: { from: at, to: at + ' @knuth1984'.length } });
+    await vi.waitFor(() => expect(inPart()).toEqual(['Knuth (1984)']));
   });
 
   it('takes the style from the csl file the front matter names', async () => {
