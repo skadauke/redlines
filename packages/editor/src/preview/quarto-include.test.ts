@@ -115,8 +115,12 @@ describe('the include block', () => {
     const editor = editorAt(DOC, 0, { read: () => Promise.resolve(PART), open: vi.fn() });
     await drawn(editor);
     const block = editor.view.contentDOM.querySelector<HTMLElement>('.rl-include')!;
-    block.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
-    block.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }));
+    block.dispatchEvent(
+      new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }),
+    );
+    block.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }),
+    );
     expect(block.querySelector('.rl-include-note')?.textContent).toBe(
       'is a file of its own: open it to edit it.',
     );

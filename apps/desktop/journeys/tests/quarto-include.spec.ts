@@ -54,6 +54,9 @@ test.describe('quarto includes @blocks', () => {
   test('are drawn in place, with references working both ways', async ({ start }) => {
     const j = await start({ tracking: false });
     await withInclude(j);
+    // In Redlines, so that the include's own change shows as a change, as the document's would.
+    await j.page.evaluate(() => window.__redlines!.editor.setViewMode('redlines'));
+    await expect(j.page.locator('.rl-include-body .cm-editor.rl-view-redlines')).toHaveCount(1);
     const include = j.page.locator('.rl-include');
     await expect(include.locator('.rl-include-name')).toHaveText('_part.qmd');
     await expect(include.locator('.rl-include-open')).toHaveText('Open');
