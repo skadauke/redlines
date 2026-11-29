@@ -84,7 +84,7 @@ import {
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
 import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
-import { fillPrintPage, plainPageHtml, printPage } from './print.ts';
+import { fillPrintPage, plainPageHtml, printPage, printTitle } from './print.ts';
 import { exportToWord } from './word-export.ts';
 import { openWord } from './word-import.ts';
 import { addRecent, dropRecent, shownRecent } from './recent.ts';
@@ -1859,7 +1859,7 @@ const commands: MenuCommands = {
   print: () =>
     void printPage({
       print: () => host.print(),
-      prepare: () => fillPrintPage(printableHtml()),
+      prepare: () => fillPrintPage(printableHtml(), document, printTitle(controller.state.name)),
       back: [editor.view.dom, element('#titlebar')],
     }).catch((error: unknown) => {
       console.error('Could not print', error);
@@ -1868,7 +1868,11 @@ const commands: MenuCommands = {
   exportPdf: () => {
     const path = controller.state.path;
     void (async () => {
-      const release = await fillPrintPage(printableHtml());
+      const release = await fillPrintPage(
+        printableHtml(),
+        document,
+        printTitle(controller.state.name),
+      );
       try {
         const folder = path === null ? null : path.slice(0, Math.max(0, path.lastIndexOf('/')));
         const written = await host.exportPdf(controller.state.name, folder);
