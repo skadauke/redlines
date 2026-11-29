@@ -178,7 +178,7 @@ export async function openWindow(doc: string): Promise<Window> {
     },
     askToDiscardDraft: () => Promise.resolve(false),
     chooseMoveTarget: () => Promise.resolve(null),
-    moveFile: () => Promise.resolve(),
+    moveFile: () => Promise.resolve(null),
     askToSaveForImage: () => Promise.resolve(false),
     chooseImages: () => Promise.resolve(null),
     addImages: () => Promise.resolve({ paths: [], refused: [] }),

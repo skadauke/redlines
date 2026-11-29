@@ -122,6 +122,8 @@ class FakeHost implements Host {
   }
   /** Where the Move To panel says to move to, or null for Cancel. */
   moveTarget: string | null = null;
+  /** What a move says when the original couldn't be removed, or null. */
+  moveLeft: string | null = null;
   chooseMoveTarget() {
     return Promise.resolve(this.moveTarget);
   }
@@ -130,7 +132,7 @@ class FakeHost implements Host {
     this.files.set(to, this.files.get(from) ?? '');
     this.files.delete(from);
     this.renames.push({ from, to });
-    return Promise.resolve();
+    return Promise.resolve(this.moveLeft);
   }
   exists(path: string) {
     return Promise.resolve(this.files.has(path));
@@ -500,6 +502,48 @@ describe('DocumentController', () => {
     expect(host.files.get('/elsewhere/plan.md')).toBe('One ![](../images/a.png)\n');
     expect(state()?.dirty).toBe(true);
     expect(state()?.notice).toBe(PICTURE_LINKS_NOT_SAVED);
+  });
+
+  it('moves or renames nothing while the document is open in another window too (#1350)', async () => {
+    const session = (leading: boolean, members: number): DocumentSession => ({
+      leading,
+      confirmed: true,
+      members,
+      save: () => Promise.resolve(null),
+    });
+    for (const [leading, members] of [
+      [true, 2],
+      [false, 1],
+    ] as const) {
+      const { host, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+      await controller.open('/docs/plan.md');
+      controller.enterSession(session(leading, members));
+      host.moveTarget = '/elsewhere/plan.md';
+      expect(await controller.moveTo()).toBe(false);
+      expect(state()?.notice).toBe('Close the document’s other windows to move it.');
+      expect(await controller.rename('notes')).toBe(false);
+      expect(state()?.notice).toBe('Close the document’s other windows to rename it.');
+      expect(host.renames).toEqual([]);
+      expect(state()?.path).toBe('/docs/plan.md');
+    }
+    // The leader alone in its session moves as a window alone does.
+    const { host, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    controller.enterSession(session(true, 1));
+    host.moveTarget = '/elsewhere/plan.md';
+    expect(await controller.moveTo()).toBe(true);
+    expect(state()?.path).toBe('/elsewhere/plan.md');
+  });
+
+  it('is at the copy, and says so, when the original couldn’t be removed (#1350)', async () => {
+    const { host, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    host.moveTarget = '/Volumes/Other/plan.md';
+    host.moveLeft =
+      'Copied to /Volumes/Other/plan.md, but the original at /docs/plan.md couldn’t be removed.';
+    expect(await controller.moveTo()).toBe(true);
+    expect(state()?.path).toBe('/Volumes/Other/plan.md');
+    expect(state()?.notice).toBe(host.moveLeft);
   });
 
   it('moves nothing on Cancel, to the same place, or over a file that is there (#1350)', async () => {

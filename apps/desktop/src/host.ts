@@ -97,9 +97,11 @@ export interface Host {
   chooseMoveTarget(path: string): Promise<string | null>;
   /**
    * Moves the window's document from `from` to `to`, in any folder, which keeps the window's
-   * permission to use it. Rejects with FileExistsError rather than replace a file.
+   * permission to use it. Rejects with FileExistsError rather than replace a file. Resolves to a
+   * sentence when the document was copied to `to` and the original couldn't be removed (across
+   * volumes), else null.
    */
-  moveFile(from: string, to: string): Promise<void>;
+  moveFile(from: string, to: string): Promise<string | null>;
   /** Whether a file is there; false also for one the app may not ask about. */
   exists(path: string): Promise<boolean>;
   /** Shows the file in Finder. */
@@ -512,7 +514,7 @@ function createTauriHost(): Host {
     },
     async moveFile(from, to) {
       try {
-        await invoke('move_file', { from, to });
+        return await invoke<string | null>('move_file', { from, to });
       } catch (error) {
         throw error === 'exists' ? new FileExistsError(to) : new Error(String(error));
       }
@@ -776,7 +778,7 @@ function createBrowserHost(): Host {
       if (files.has(to)) return Promise.reject(new FileExistsError(to));
       files.set(to, text);
       files.delete(from);
-      return Promise.resolve();
+      return Promise.resolve(null);
     },
     exists: (path) => Promise.resolve(files.has(path)),
     // There is no Finder in a tab.

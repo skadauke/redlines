@@ -410,6 +410,11 @@ export class DocumentController {
     }
     const wanted = withExtension(typed, this.#state.name);
     if (wanted === this.#state.name) return true;
+    // The other windows of the document would go on with the old name (#1350).
+    if (this.#inOtherWindows()) {
+      this.#update({ notice: 'Close the document’s other windows to rename it.' });
+      return false;
+    }
     const folder = dirname(path);
     const target = `${folder}${folder.endsWith('/') ? '' : '/'}${wanted}`;
     try {
@@ -441,6 +446,11 @@ export class DocumentController {
   async moveTo(): Promise<boolean> {
     const path = this.#state.path;
     if (path === null) return this.saveAs();
+    // The other windows of the document would go on at the old place (#1350).
+    if (this.#inOtherWindows()) {
+      this.#update({ notice: 'Close the document’s other windows to move it.' });
+      return false;
+    }
     let target: string | null;
     try {
       target = await this.#host.chooseMoveTarget(path);
@@ -455,8 +465,9 @@ export class DocumentController {
     }
     // An agent's edit being written goes to the file where it is now.
     await this.#agentWrites;
+    let left: string | null;
     try {
-      await this.#host.moveFile(path, target);
+      left = await this.#host.moveFile(path, target);
     } catch (error) {
       if (error instanceof FileExistsError) {
         this.#update({ notice: `There is already a file called ${basename(target)} there.` });
@@ -467,7 +478,8 @@ export class DocumentController {
     }
     if (this.#state.path !== path) return true;
     const clean = !this.#state.dirty;
-    this.#update({ path: target, name: basename(target) });
+    // Copied across volumes with the original left behind: the document is the copy, and says so.
+    this.#update({ path: target, name: basename(target), ...(left ? { notice: left } : {}) });
     this.#editor.setKind(documentKind(target) ?? 'markdown', markdownDialect(target) ?? 'gfm');
     this.#watch(target);
     if (dirname(path) === dirname(target) || !this.#carryPictures) return true;
@@ -691,6 +703,15 @@ export class DocumentController {
     this.#disk = saved;
     this.#editor.reloadDoc(saved);
     this.#update({ dirty: false, notice: null });
+  }
+
+  /**
+   * The document is open in another window too: a window that doesn't lead its session always is,
+   * and the leader is while it has other members.
+   */
+  #inOtherWindows(): boolean {
+    const session = this.#session;
+    return session !== null && (!session.leading || session.members > 1);
   }
 
   /** Dismisses the notice, or only the one that says `only`, so that another one stays. */

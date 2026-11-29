@@ -63,7 +63,7 @@ pub fn move_file(
     window: WebviewWindow,
     from: String,
     to: String,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let scope = app.fs_scope();
     let windows = app.state::<Windows>();
     let (from, to) = (Path::new(&from), Path::new(&to));
@@ -71,15 +71,31 @@ pub fn move_file(
     check_own_file(&windows, window.label(), from, true, may_use)?;
     check_move(to, may_use)?;
     let remembered_as = file_scope::real(from);
-    move_without_replacing(from, to).map_err(|error| match error.kind() {
+    let moved = move_without_replacing(from, to).map_err(|error| match error.kind() {
         io::ErrorKind::AlreadyExists => EXISTS.to_owned(),
         _ => format!("{}: {error}", from.display()),
     })?;
+    // The document is at `to` now, whether or not the original could be removed.
     scope.allow_file(to).map_err(|error| error.to_string())?;
     windows.renamed(window.label(), &to.to_string_lossy());
     app.state::<Remembered>()
         .forget(&remembered_as.to_string_lossy());
-    Ok(())
+    Ok(match moved {
+        Moved::Whole => None,
+        Moved::OriginalLeft => Some(format!(
+            "Copied to {}, but the original at {} couldn’t be removed.",
+            to.display(),
+            from.display()
+        )),
+    })
+}
+
+/// How a move went: whole, or copied with the original left where it was (across volumes, when
+/// it couldn't be removed).
+#[derive(Debug, PartialEq)]
+enum Moved {
+    Whole,
+    OriginalLeft,
 }
 
 /// Whether `to` is a place to move a document to: a document's name that isn't hidden, in a
@@ -103,21 +119,49 @@ fn check_move(to: &Path, may_use: impl Fn(&Path) -> bool) -> Result<(), String> 
 
 /// Moves `from` to `to` without replacing a file: a rename, or across volumes a copy into a new
 /// file, and then the original removed.
-fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+fn move_without_replacing(from: &Path, to: &Path) -> io::Result<Moved> {
     match rename_without_replacing(from, to) {
-        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-            let mut source = std::fs::File::open(from)?;
-            let mut copy = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(to)?;
-            if let Err(error) = io::copy(&mut source, &mut copy).and_then(|_| copy.sync_all()) {
-                let _ = std::fs::remove_file(to);
-                return Err(error);
-            }
-            std::fs::remove_file(from)
+        Ok(()) => Ok(Moved::Whole),
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => copy_then_remove(from, to),
+        Err(error) => Err(error),
+    }
+}
+
+/// A move across volumes: `from` copied into a new file at `to`, whole (its length checked, its
+/// bytes and its folder synced to the disk, its mode and time kept), and only then removed. A copy
+/// that fails is taken away again, and the original stays. An original that can't be removed stays
+/// too, and says so (`Moved::OriginalLeft`): the document is at `to` all the same.
+fn copy_then_remove(from: &Path, to: &Path) -> io::Result<Moved> {
+    let mut source = std::fs::File::open(from)?;
+    let meta = source.metadata()?;
+    let mut copy = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
+    let copied = io::copy(&mut source, &mut copy).and_then(|written| {
+        if written != meta.len() {
+            return Err(io::Error::other("the copy is not as long as the file"));
         }
-        other => other,
+        // The mode and the time the file was changed, as a move keeps them; neither is worth
+        // failing the move for.
+        let _ = copy.set_permissions(meta.permissions());
+        if let Ok(changed) = meta.modified() {
+            let _ = copy.set_modified(changed);
+        }
+        copy.sync_all()?;
+        if let Some(folder) = to.parent() {
+            std::fs::File::open(folder)?.sync_all()?;
+        }
+        Ok(())
+    });
+    if let Err(error) = copied {
+        drop(copy);
+        let _ = std::fs::remove_file(to);
+        return Err(error);
+    }
+    match std::fs::remove_file(from) {
+        Ok(()) => Ok(Moved::Whole),
+        Err(_) => Ok(Moved::OriginalLeft),
     }
 }
 
@@ -621,7 +665,7 @@ mod tests {
         let (from, to) = (from_dir.join("plan.md"), to_dir.join("plan.md"));
         std::fs::write(&from, "mine").unwrap();
         assert!(check_move(&to, |_| true).is_ok());
-        move_without_replacing(&from, &to).unwrap();
+        assert_eq!(move_without_replacing(&from, &to).unwrap(), Moved::Whole);
         assert!(!from.exists());
         assert_eq!(std::fs::read(&to).unwrap(), b"mine");
         // A name that is taken is refused, and both files stay as they were.
@@ -636,6 +680,39 @@ mod tests {
         assert!(check_move(&to_dir.join(".plan.md"), |_| true).is_err());
         assert!(check_move(&to_dir.join("gone/plan.md"), |_| true).is_err());
         assert!(check_move(&to, |_| false).is_err());
+    }
+
+    #[test]
+    fn a_copy_across_volumes_keeps_the_file_and_removes_the_original_only_once_whole() {
+        let (from_dir, to_dir) = (folder("copy-from"), folder("copy-to"));
+        let (from, to) = (from_dir.join("plan.md"), to_dir.join("plan.md"));
+        std::fs::write(&from, "mine").unwrap();
+        assert_eq!(copy_then_remove(&from, &to).unwrap(), Moved::Whole);
+        assert_eq!(std::fs::read(&to).unwrap(), b"mine");
+        assert!(!from.exists());
+        // A copy that fails (a folder can't be read as a file) is taken away again.
+        let not_a_file = from_dir.join("folder.md");
+        std::fs::create_dir_all(&not_a_file).unwrap();
+        let target = to_dir.join("folder.md");
+        assert!(copy_then_remove(&not_a_file, &target).is_err());
+        assert!(!target.exists());
+        assert!(not_a_file.is_dir());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn says_so_when_the_original_cant_be_removed_after_a_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let (from_dir, to_dir) = (folder("copy-locked-from"), folder("copy-locked-to"));
+        let (from, to) = (from_dir.join("plan.md"), to_dir.join("plan.md"));
+        std::fs::write(&from, "mine").unwrap();
+        // Its folder can't be changed: the original can't be removed from it.
+        std::fs::set_permissions(&from_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let moved = copy_then_remove(&from, &to);
+        std::fs::set_permissions(&from_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(moved.unwrap(), Moved::OriginalLeft);
+        assert_eq!(std::fs::read(&to).unwrap(), b"mine");
+        assert!(from.exists());
     }
 
     #[test]
