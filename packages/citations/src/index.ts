@@ -4,7 +4,9 @@ export {
   bracketPieces,
   formatBracket,
   formatNarrative,
+  isLocator,
   makeContext,
+  narrativePieces,
   parseBracket,
   styleOfCsl,
 } from './format.ts';

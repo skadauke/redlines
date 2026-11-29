@@ -3,7 +3,9 @@ import {
   bibliographyRefs,
   formatBracket,
   formatNarrative,
+  isLocator,
   makeContext,
+  narrativePieces,
   parseBibliography,
   parseBibtex,
   parseBracket,
@@ -150,6 +152,45 @@ describe('Chicago author-date, pandoc’s default', () => {
 
   it('puts the year in brackets after the name of a citation that is part of the sentence', () => {
     expect(formatNarrative('knuth1984', ctx(['knuth1984']))).toBe('Knuth (1984)');
+  });
+
+  it('puts the locator in brackets after a citation that is part of the sentence with the year (#1540)', () => {
+    const c = ctx(['knuth1984']);
+    expect(formatNarrative('knuth1984', c, 'p. 97')).toBe('Knuth (1984, 97)');
+    expect(formatNarrative('knuth1984', c, 'pp. 33-35, and elsewhere')).toBe(
+      'Knuth (1984, 33–35, and elsewhere)',
+    );
+    expect(formatNarrative('knuth1984', c, 'chap. 2')).toBe('Knuth (1984, chap. 2)');
+    expect(formatNarrative('knuth1984', ctx(['knuth1984'], 'apa'), 'p. 97')).toBe(
+      'Knuth (1984, p. 97)',
+    );
+  });
+
+  it('prints a missing key of a citation that is part of the sentence in bold, with its locator (#1540)', () => {
+    expect(narrativePieces('knuth1984', ctx(['knuth1984']), 'p. 4')).toEqual([
+      { text: 'Knuth (1984, 4)' },
+    ]);
+    expect(narrativePieces('nobody', ctx([]))).toEqual([{ text: 'nobody?', missing: true }]);
+    expect(narrativePieces('nobody', ctx([]), 'p. 4')).toEqual([
+      { text: 'nobody?', missing: true },
+      { text: ' (4)' },
+    ]);
+  });
+
+  it('takes a locator, and no other text, as the brackets after such a citation (#1540)', () => {
+    for (const text of [
+      'p. 97',
+      'pp. 33-35',
+      '97',
+      'chap. 2, and elsewhere',
+      'vol. II',
+      'sec. 3',
+    ]) {
+      expect(isLocator(text), text).toBe(true);
+    }
+    for (const text of ['emphasis mine', 'see also', 'v. infra', 'in press', 'now 3', '']) {
+      expect(isLocator(text), text).toBe(false);
+    }
   });
 
   it('leaves a citation of a work that is not there to the caller', () => {

@@ -7,9 +7,15 @@
 // that can't be read, stays a line. The texts come from the host (`includeFacet`), read by
 // quarto-include.ts; this module only keeps them and reads them.
 
-import { type EditorState, StateEffect, StateField, Text } from '@codemirror/state';
+import { type EditorState, Facet, StateEffect, StateField, Text } from '@codemirror/state';
 import { newestView } from '@redlines/format';
+import type { IncludeHost } from '../api.ts';
 import { parsedField } from '../tracked/field.ts';
+
+/** The host's way to reach included files; without it the block names the file and does no more. */
+export const includeFacet = Facet.define<IncludeHost, IncludeHost | null>({
+  combine: (values) => values[0] ?? null,
+});
 
 /** A line that is an include shortcode alone: `{{< include path >}}`, any spacing, either quotes. */
 const INCLUDE =

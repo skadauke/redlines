@@ -45,11 +45,11 @@ describe('a picture resized in Redlines, written as an <img> (#1322)', () => {
       files,
     );
     expect(document.match(/<w:drawing>/g)).toHaveLength(3);
-    // 680 is wider than the page, so it is the page's 624; the Markdown one is its own size, shrunk
-    // to the page as before; the inline one is 100.
+    // 680 is wider than the page, so it is the page's 601 (#1545); the Markdown one is its own size,
+    // shrunk to the page as before; the inline one is 100.
     expect(sizes(document)).toEqual([
-      [624, 416],
-      [624, 416],
+      [601, 401],
+      [601, 401],
       [100, 67],
     ]);
     expect(document).toContain('descr="A sketch"');
@@ -72,7 +72,7 @@ describe('a picture resized in Redlines, written as an <img> (#1322)', () => {
       '<img src="images/sketch.png" alt="Tall" height="300">',
     ]) {
       const { document, report } = await exported(`${tag}\n`, files);
-      expect(sizes(document)).toEqual([[624, 416]]);
+      expect(sizes(document)).toEqual([[601, 401]]);
       expect(report.map((entry) => entry.message)).toEqual([
         'A picture’s size is not a width in pixels, so it is drawn at its own size (images/sketch.png).',
       ]);
