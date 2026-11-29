@@ -3,16 +3,34 @@
 // browser, as the WebKit checks do. It answers an Ask with a canned answer that cites the first
 // sentence of the document, Alt Text's "Describe with Claude" with a canned description of the one picture
 // it is shown, and a comment's run with a canned reply. Never in a release build.
+//
+// With `?demo` it also has a scripted Codex, and both answer the beta demo's question
+// (docs/demo/README.md, step 4) as the real agents would: a status line, a short reply that cites
+// the file and line where the importer handles CRLF, and a tracked change to §3 of the demo
+// document (`demo-answers.ts`).
 
 import { fakeProvider, fakeRelay, type FakeScript } from '@redlines/agents/fake-provider';
 import { createMacAgents, type MacAgents, type MacAgentsOptions } from '@redlines/agents';
 import { newestView } from '@redlines/format';
+import { DEMO_ANSWERS, isDemoQuestion } from './demo-answers.ts';
 import { loadSettings } from './settings.ts';
 
 /** The first sentence of the document as a reader sees it, which the canned answer cites. */
 function firstSentence(text: string): string {
   const plain = newestView(text).text.replace(/^#+\s.*\n+/, '');
   return /^[^\n]*?[.!?](?=\s|$)/.exec(plain)?.[0] ?? plain.split('\n')[0] ?? '';
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A moment on a status line, so that it can be seen. A journey that must see each line (the
+ * demo's) puts a hold on the page, and the run waits until it is let go, not for a time that a busy
+ * machine might miss.
+ */
+function linger(ms: number): Promise<unknown> {
+  const hold = (window as { __redlinesDemoHold?: () => Promise<void> }).__redlinesDemoHold;
+  return hold ? hold() : pause(ms);
 }
 
 export function createDevAgents(
@@ -87,6 +105,33 @@ export function createDevAgents(
     await tools.call('reply', { text: 'Scripted reply, for development.' });
     yield { type: 'done' };
   };
+  // The demo's question, in a comment (not an Ask): answered as docs/demo/README.md says.
+  const demo = (id: 'claude' | 'codex'): FakeScript =>
+    async function* (run) {
+      const { request, tools } = run;
+      if (request.thread.startsWith('ask-') || request.thread.startsWith('alt-')) {
+        yield* script(run);
+        return;
+      }
+      if (!isDemoQuestion(request.prompt)) {
+        yield* script(run);
+        return;
+      }
+      const answer = DEMO_ANSWERS[id];
+      await tools.initialize();
+      await tools.call('status', { text: answer.status[0] });
+      await tools.call('view', {});
+      // Moments, so that each line can be seen, as a real agent's are.
+      await linger(900);
+      await tools.call('status', { text: answer.status[1] });
+      await linger(600);
+      const edit = await tools.call('str_replace', { old_str: answer.old, new_str: answer.new });
+      await tools.call('reply', {
+        text: edit.isError ? `I couldn’t edit §3: ${edit.text}` : answer.reply,
+      });
+      yield { type: 'done' };
+    };
+  const demoPage = new URLSearchParams(location.search).has('demo');
   // The handle Preferences gave it, read at every look, as the app's agents are.
   // `?models` lists Claude's models, so that the chat's picker shows its submenu; without it the
   // agent lists none, and Ask's bubble has no model list, as its checks expect.
@@ -98,7 +143,17 @@ export function createDevAgents(
       ]
     : undefined;
   return createMacAgents(
-    [fakeProvider({ relay, script, seesImages: true, ...(models ? { models } : {}) })],
+    [
+      fakeProvider({
+        relay,
+        script: demoPage ? demo('claude') : script,
+        seesImages: true,
+        ...(models ? { models } : {}),
+      }),
+      ...(demoPage
+        ? [fakeProvider({ relay, id: 'codex', name: 'Codex', script: demo('codex') })]
+        : []),
+    ],
     relay,
     {
       handles: () => loadSettings().agentHandles,
