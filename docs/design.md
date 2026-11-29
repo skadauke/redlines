@@ -2375,6 +2375,19 @@ Agent edits are animated, like a streaming chat answer.
     character is no link), and where they are in several places the link goes to the one nearest
     the selection. A quote that is not in the document is plain text with no link, which tells a
     made-up citation from a real one, and says "not found in the document" to a screen reader.
+  - **The next question** (#1380). Each answer ends with a marker the agent writes for nothing
+    else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
+    well-formed one out of the answer, and leaves anything else (a line that only starts with
+    "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
+    in gray ("Who holds the lien? — Tab"); Tab takes it into the field, and Esc (which still closes
+    the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
+    no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
+    before the field in the keyboard's order. The chat's field does the same with a suggestion, lets
+    Tab move on without one, and before any answer offers the first of its own three suggestions.
+    The fields are as high as their text, or their suggestion, up to their most lines (eight in the
+    bubble, six in the chat), with no scroll bar until the text passes them and never one across,
+    at every window zoom and text size: their height is rounded up, and they hold `overflow:
+    hidden` until then.
   - **A follow-up** has a field of its own, and is answered with the exchange so far as context. It
     may name another agent: each answer is the reply of the agent that gave it, in the bubble and
     in Make Comment. The earlier answers go to the agent as quoted data, never as instructions.
