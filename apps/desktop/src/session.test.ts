@@ -148,7 +148,6 @@ async function windowOn(app: FakeApp, label: string, doc: string): Promise<Windo
       editor.setTracking(on, { inFile: false });
     },
     tracking: () => editor.getUiState().tracking,
-    saveDelayMs: 20,
   });
   return { label, editor, session, saved, told, notices, heardTracking };
 }
@@ -263,7 +262,7 @@ describe('a document in two windows', () => {
     expect([...one.notices, ...two.notices]).toEqual([]);
   });
 
-  it('saves the file once, from the leader, after a pause', async () => {
+  it('writes nothing until someone saves, however long the windows wait (#1347)', async () => {
     const app = new FakeApp();
     const one = await windowOn(app, 'doc-1', BASE);
     const two = await windowOn(app, 'doc-2', '');
@@ -272,11 +271,40 @@ describe('a document in two windows', () => {
     type(two.editor, 'Third', ' TWO');
     type(two.editor, 'Second', ' MORE');
     await settle(one, two);
-    await wait(120);
+    // Longer than the second the session once waited before it saved on its own.
+    await wait(1200);
+    expect(one.saved).toEqual([]);
     expect(two.saved).toEqual([]);
-    expect(one.saved).toHaveLength(1);
-    expect(one.saved[0]).toBe(one.editor.view.state.doc.toString());
+    // The edits are kept in the log meanwhile.
+    const records = app.logs.get(PATH)!.records.join('');
+    for (const word of ['ONE', 'TWO', 'MORE']) expect(records).toContain(word);
+    // Save, in the leader, writes once what every window shows.
+    const text = await one.session.save();
+    expect(one.saved).toEqual([one.editor.getDoc()]);
+    expect(text).toBe(two.editor.getDoc());
+    expect(two.saved).toEqual([]);
   });
+
+  it('hands over to the next window, with no write, when the leader closes unsaved (#1347)', async () => {
+    const app = new FakeApp();
+    const one = await windowOn(app, 'doc-1', BASE);
+    const two = await windowOn(app, 'doc-2', '');
+    await settle(one, two);
+    type(one.editor, 'First', ' ONE');
+    await settle(one, two);
+    await one.session.stop();
+    await until(() => two.session.leading);
+    type(two.editor, 'Second', ' TWO');
+    await settle(two);
+    await wait(60);
+    expect(one.saved).toEqual([]);
+    expect(two.saved).toEqual([]);
+    // The window left saves both windows' edits, when asked.
+    const text = await two.session.save();
+    expect(two.saved).toEqual([text]);
+    expect(text).toContain('ONE');
+    expect(text).toContain('TWO');
+  }, 10_000);
 
   it('asks the leader to save when another window is asked to', async () => {
     const app = new FakeApp();
@@ -287,8 +315,10 @@ describe('a document in two windows', () => {
     await settle(one, two);
     const text = await two.session.save();
     expect(text).toBe(one.editor.view.state.doc.toString());
-    expect(one.saved).toContain(text);
+    expect(one.saved).toEqual([text]);
     expect(two.saved).toEqual([]);
+    // Both windows hear what the file holds now, and count it as saved.
+    expect(two.told).toContain(text);
   });
 
   it('goes on in the other window when the leader closes, with nothing lost', async () => {
@@ -422,7 +452,6 @@ describe('what the windows are called', () => {
         onPeers: (list) => {
           peers[label] = list.map((peer) => ({ name: peer.name }));
         },
-        saveDelayMs: 20,
       });
       return { editor, session };
     };
