@@ -67,6 +67,7 @@ const COMMANDS: &[&str] = &[
     "keep_running",
     "list_folder",
     "make_default_app",
+    "move_file",
     "open_about",
     "open_default",
     "open_files_and_folders_settings",

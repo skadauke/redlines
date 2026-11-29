@@ -53,6 +53,74 @@ pub fn rename_file(
     Ok(())
 }
 
+/// File › Move To… (#1350): moves the window's own document to `to`, in any folder, as Finder
+/// would, and lets the window go on using it there. `to` is the place the save panel chose, which
+/// the window may use since. Never replaces a file: a name that is taken is refused with "exists".
+/// Across volumes, where a rename can't go, the file is copied and the original then removed.
+#[tauri::command(async)]
+pub fn move_file(
+    app: AppHandle,
+    window: WebviewWindow,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    let scope = app.fs_scope();
+    let windows = app.state::<Windows>();
+    let (from, to) = (Path::new(&from), Path::new(&to));
+    let may_use = |path: &Path| file_scope::allowed(&scope, path);
+    check_own_file(&windows, window.label(), from, true, may_use)?;
+    check_move(to, may_use)?;
+    let remembered_as = file_scope::real(from);
+    move_without_replacing(from, to).map_err(|error| match error.kind() {
+        io::ErrorKind::AlreadyExists => EXISTS.to_owned(),
+        _ => format!("{}: {error}", from.display()),
+    })?;
+    scope.allow_file(to).map_err(|error| error.to_string())?;
+    windows.renamed(window.label(), &to.to_string_lossy());
+    app.state::<Remembered>()
+        .forget(&remembered_as.to_string_lossy());
+    Ok(())
+}
+
+/// Whether `to` is a place to move a document to: a document's name that isn't hidden, in a
+/// folder that is there, which the window `may_use` (the save panel's leave).
+fn check_move(to: &Path, may_use: impl Fn(&Path) -> bool) -> Result<(), String> {
+    match to.file_name().and_then(|name| name.to_str()) {
+        None => return Err("the new place is not a file name".to_owned()),
+        Some(name) if name.starts_with('.') => {
+            return Err("a file can't be moved to a hidden name".to_owned());
+        }
+        Some(_) => {}
+    }
+    if !crate::project::is_document(to) {
+        return Err(crate::project::NOT_A_DOCUMENT.to_owned());
+    }
+    if !to.parent().is_some_and(Path::is_dir) || !may_use(to) {
+        return Err(format!("{}: not a place this window may use", to.display()));
+    }
+    Ok(())
+}
+
+/// Moves `from` to `to` without replacing a file: a rename, or across volumes a copy into a new
+/// file, and then the original removed.
+fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+    match rename_without_replacing(from, to) {
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+            let mut source = std::fs::File::open(from)?;
+            let mut copy = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(to)?;
+            if let Err(error) = io::copy(&mut source, &mut copy).and_then(|_| copy.sync_all()) {
+                let _ = std::fs::remove_file(to);
+                return Err(error);
+            }
+            std::fs::remove_file(from)
+        }
+        other => other,
+    }
+}
+
 /// Whether `path` is the document of the window `label`, a file the window `may_use`, and, for
 /// `plain`, a plain file: not a folder, and not a link, whose own name a rename would change and not
 /// the file's. A window's document is what it says it is (`window_document`), or the file it was
@@ -545,6 +613,29 @@ mod tests {
         std::fs::create_dir_all(dir.join("folder.docx")).unwrap();
         assert!(may_reveal(&windows, "doc-1", &dir.join("folder.docx"), |_| true).is_err());
         assert!(may_reveal(&windows, "doc-1", &other, |_| true).is_err());
+    }
+
+    #[test]
+    fn moves_a_document_to_another_folder_and_never_over_a_file() {
+        let (from_dir, to_dir) = (folder("move-from"), folder("move-to"));
+        let (from, to) = (from_dir.join("plan.md"), to_dir.join("plan.md"));
+        std::fs::write(&from, "mine").unwrap();
+        assert!(check_move(&to, |_| true).is_ok());
+        move_without_replacing(&from, &to).unwrap();
+        assert!(!from.exists());
+        assert_eq!(std::fs::read(&to).unwrap(), b"mine");
+        // A name that is taken is refused, and both files stay as they were.
+        std::fs::write(&from, "again").unwrap();
+        let refused = move_without_replacing(&from, &to).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&to).unwrap(), b"mine");
+        assert_eq!(std::fs::read(&from).unwrap(), b"again");
+        // Not to a name that isn't a document's, a hidden one, a folder that isn't there, or a
+        // place the window may not use.
+        assert!(check_move(&to_dir.join("plan.png"), |_| true).is_err());
+        assert!(check_move(&to_dir.join(".plan.md"), |_| true).is_err());
+        assert!(check_move(&to_dir.join("gone/plan.md"), |_| true).is_err());
+        assert!(check_move(&to, |_| false).is_err());
     }
 
     #[test]

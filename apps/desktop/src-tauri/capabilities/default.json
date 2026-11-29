@@ -54,6 +54,7 @@
     "allow-image-stamps",
     "allow-keep-running",
     "allow-list-folder",
+    "allow-move-file",
     "allow-open-about",
     "allow-open-default",
     "allow-open-files-and-folders-settings",

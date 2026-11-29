@@ -65,7 +65,13 @@ export const NOT_WATCHED =
 export const TRACKING_FOR_EVERYONE =
   'Track Changes is on, because this file asks everyone to track their changes.';
 const CHANGED_NOT_UTF8 = 'This file changed on disk and is no longer UTF-8 text.';
-/** Save As copied the pictures, and the links pointed at the copies couldn't be written (#1350). */
+/** Why Move To… moved nothing: the name chosen isn't a document's. */
+const SAVES_DOCUMENTS_ONLY_TO_MOVE =
+  'Redlines moves a document only to a name a document can have, such as one ending in .md.';
+/**
+ * Save As or Move To… copied the pictures, and the links pointed at the copies aren't written yet
+ * (#1350).
+ */
 export const PICTURE_LINKS_NOT_SAVED =
   'The pictures were copied, but the new file’s links to them couldn’t be saved. Save to write them.';
 const UNTITLED = 'Untitled';
@@ -421,6 +427,57 @@ export class DocumentController {
     this.#update({ path: target, name: wanted });
     this.#editor.setKind(documentKind(target) ?? 'markdown', markdownDialect(target) ?? 'gfm');
     this.#watch(target);
+    return true;
+  }
+
+  /**
+   * File › Move To… (#1350): moves the document's file to the place chosen in the save panel, in
+   * any folder, as Finder would. Its pictures go along, copied (`carryPictures`): when links had to
+   * change and the document had no unsaved edits, the move writes them too, so the moved file shows
+   * its pictures; with unsaved edits, nothing else is written unasked, and the notice says Save
+   * writes the links. A document with no file has nothing to move, so Save As asks where to put it.
+   * Resolves to whether the document is at the place chosen.
+   */
+  async moveTo(): Promise<boolean> {
+    const path = this.#state.path;
+    if (path === null) return this.saveAs();
+    let target: string | null;
+    try {
+      target = await this.#host.chooseMoveTarget(path);
+    } catch (error) {
+      this.#fail(`Couldn’t move ${this.#state.name}.`, error);
+      return false;
+    }
+    if (target === null || target === path || this.#state.path !== path) return false;
+    if (!isDocument(target)) {
+      this.#update({ notice: SAVES_DOCUMENTS_ONLY_TO_MOVE });
+      return false;
+    }
+    // An agent's edit being written goes to the file where it is now.
+    await this.#agentWrites;
+    try {
+      await this.#host.moveFile(path, target);
+    } catch (error) {
+      if (error instanceof FileExistsError) {
+        this.#update({ notice: `There is already a file called ${basename(target)} there.` });
+      } else {
+        this.#fail(`Couldn’t move ${this.#state.name}.`, error);
+      }
+      return false;
+    }
+    if (this.#state.path !== path) return true;
+    const clean = !this.#state.dirty;
+    this.#update({ path: target, name: basename(target) });
+    this.#editor.setKind(documentKind(target) ?? 'markdown', markdownDialect(target) ?? 'gfm');
+    this.#watch(target);
+    if (dirname(path) === dirname(target) || !this.#carryPictures) return true;
+    const relinked = await this.#carryPictures(path, target).catch((error: unknown) => {
+      console.error('Could not take the pictures along', error);
+      return false;
+    });
+    if (!relinked || this.#state.path !== target) return true;
+    if (clean && (await this.save())) return true;
+    this.#update({ notice: PICTURE_LINKS_NOT_SAVED });
     return true;
   }
 

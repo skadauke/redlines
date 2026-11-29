@@ -1913,6 +1913,7 @@ const commands: MenuCommands = {
   },
   save: () => void controller.save(),
   saveAs: () => void controller.saveAs(),
+  moveTo: () => void controller.moveTo(),
   rename: renameDocument,
   openAnotherWindow: () => void openAnotherWindow(),
   revealInFinder: () => {
