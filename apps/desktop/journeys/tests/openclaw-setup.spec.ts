@@ -64,6 +64,19 @@ test.describe('the OpenClaw setup window @views', () => {
     await expect(page.locator('.rl-oc-sheet')).toContainText('Step 3 of 5');
     await shot('setup-window-prompt');
 
+    // A new Mac's two requests with one code, the chat's and then the tools' (#1338).
+    await page.goto('/openclaw-setup.html?oc=approve&node=pairing-node');
+    await expect(page.getByRole('heading', { name: /^Waiting for your agent/ })).toHaveText(
+      'Waiting for your agent to approve this Mac (1 of 2)',
+    );
+    await shot('setup-window-approve-chat');
+    await expect(page.getByRole('heading', { name: /^Waiting for your agent/ })).toHaveText(
+      'Waiting for your agent to approve this Mac (2 of 2)',
+      { timeout: 8000 },
+    );
+    await expect(page.locator('.rl-oc-sheet')).toContainText('the Gateway keeps');
+    await shot('setup-window-approve-tools');
+
     await page.goto('/openclaw-setup.html?oc=approve&node=not-approved');
     await expect(page.locator('.rl-oc-fail')).toBeVisible();
     await shot('setup-window-approval-failed');

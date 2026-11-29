@@ -508,7 +508,7 @@ function isAppearanceChoice(value: unknown): value is AppearanceChoice {
   return value === 'system' || value === 'light' || value === 'dark';
 }
 
-/** A text size: any whole percent from 80 to 400, where a pinch may leave it (text-size.ts). */
+/** A text size: any whole percent from 25 to 400, where a pinch may leave it (text-size.ts). */
 function isTextSize(value: unknown): value is number {
   if (typeof value !== 'number') return false;
   const percent = value * 100;

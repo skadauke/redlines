@@ -291,7 +291,7 @@ describe('the menu model', () => {
       ['Report a Problem…', undefined],
       ['Reveal Log', undefined],
       '---',
-      ['Write to Log…', undefined],
+      ['Write to Log…', 'Alt+Shift+CmdOrCtrl+L'],
       ['Reveal Dev Log', undefined],
       '---',
       ['Show Agent Logs', undefined],
@@ -438,7 +438,10 @@ describe('the menu model', () => {
     expect(enabledAt('Larger Text', { textSize: 4 })).toBe(false);
     // Past 200%, where the window zoom stops: the text goes on to 400%.
     for (const size of [2, 2.5, 3]) expect(enabledAt('Larger Text', { textSize: size })).toBe(true);
-    expect(enabledAt('Smaller Text', { textSize: 0.8 })).toBe(false);
+    // Below the window zoom's 80%, to 25% (#1389): the text goes on where the zoom stops.
+    for (const size of [0.8, 0.5, 0.33])
+      expect(enabledAt('Smaller Text', { textSize: size })).toBe(true);
+    expect(enabledAt('Smaller Text', { textSize: 0.25 })).toBe(false);
     for (const text of ['Actual Text Size', 'Larger Text', 'Smaller Text']) {
       expect(enabledAt(text, { textSize: 1.37 }), text).toBe(true);
     }
