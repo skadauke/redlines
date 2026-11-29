@@ -101,6 +101,7 @@ import { quartoRefs } from './preview/quarto-refs.ts';
 import { quartoScripts } from './preview/quarto-script.ts';
 import { quartoTableCaptions } from './preview/quarto-table-caption.ts';
 import { includeFacet, quartoIncludes } from './preview/quarto-include.ts';
+import { linkCardsOnHover } from './preview/quarto-hover.ts';
 import { quartoOutputs } from './preview/quarto-output.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
 import { linkOpening } from './preview/links.ts';
@@ -130,6 +131,7 @@ import {
   refreshImagesEffect,
 } from './preview/image.ts';
 import { emojiCodes } from './preview/emoji.ts';
+import { localImageSources } from './image-sources.ts';
 import { htmlInline } from './preview/html-inline.ts';
 import { scriptTags } from './preview/script.ts';
 import { baseTheme } from './preview/theme.ts';
@@ -179,8 +181,10 @@ export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
   imageInSelection,
+  imageSources,
   setImageAlt,
   setImageSrc,
+  setImageSrcs,
   type ImageElement,
 } from './image-size.ts';
 /** Whether the parse has a node at `pos` other than the document: what the journeys ask of a far jump. */
@@ -490,6 +494,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableReach(),
     tableWidths(),
     quartoRefs(),
+    linkCardsOnHover(),
     quartoDivs(),
     quartoScripts(),
     quartoHeadingAttributes(),
@@ -1105,6 +1110,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     wordAt: (pos) => wordAt(view, pos),
     pickCorrection: (at, replaced, text) => correctText(view, at, replaced, text, true),
     refreshImages: () => view.dispatch({ effects: refreshImagesEffect.of(null) }),
+    localImages: (inView) => localImageSources(view.state, inView ? view.viewport : undefined),
     imageSpot: (at) => imageSpot(view, at, options.onNotice),
     focus: () => view.focus(),
     destroy: () => {
