@@ -61,8 +61,16 @@ export async function exportToWord(parts: WordExportParts): Promise<string | nul
           action: {
             label: 'Show in Finder',
             run: (card) => {
-              void parts.host.reveal(saved);
               card.close();
+              // A file Finder can't show (moved since) is said, never an error in the page.
+              parts.host.reveal(saved).catch((error: unknown) => {
+                console.error('Could not show the exported file in Finder', error);
+                parts.show({
+                  key: 'word-export',
+                  text: `Couldn’t show “${basename(saved)}” in Finder.`,
+                  timeout: PASSING_MS,
+                });
+              });
             },
           },
         }
