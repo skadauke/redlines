@@ -57,11 +57,9 @@ It runs on every Epic's branch and before every Test Drive, in all four looks. F
 checkout, the demo alone (it is tagged `@demo`):
 
 ```sh
-pnpm journeys -- -g @demo                         # the light look
-JOURNEYS_PROJECTS=all pnpm journeys -- -g @demo   # all four looks
+pnpm journeys -g @demo                         # the light look
+JOURNEYS_PROJECTS=all pnpm journeys -g @demo   # all four looks
 ```
-
-(The `--` keeps pnpm from reading `-g` as its own option.)
 
 The scripted agents hold each status line until the journey has seen it, so a busy machine can't
 make it miss one; every wait is for the page's state, never for a time.
