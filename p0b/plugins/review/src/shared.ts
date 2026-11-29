@@ -1,0 +1,460 @@
+// What the parts of the review interface share: the editor they work on and its changes, how they
+// write to the ledger, and how a refused action shows.
+
+import type { EditorView, Rect } from '@codemirror/view';
+import { calloutName, type Author, type Editor } from '@redlines/editor';
+import {
+  type BlockType,
+  EditError,
+  type EditContext,
+  type FormatOp,
+  alignLabel,
+  deletedTable,
+  formatChange,
+  type InlineFormat,
+  type MarkRange,
+  type Parsed,
+  type Person,
+  type Range,
+  type Segment,
+  suggestions,
+  type TextChange,
+  type Time,
+} from '@redlines/format';
+
+/** The editor that the review interface works on, and the person using it. */
+export interface ReviewContext {
+  readonly editor: Editor;
+  readonly author: Author;
+}
+
+/**
+ * The pending changes in document order, as the editor draws and decides them
+ * (`EditorUiState.changes`): the one list that the bar, the cards and the notes go by.
+ */
+export function changesOf(ctx: ReviewContext): readonly MarkRange[] {
+  return ctx.editor.getUiState().changes;
+}
+
+/**
+ * The pending changes as suggestions (format §6, `group`): the marks of one agent edit that share a
+ * group and a note are one, and the cards, the bar and the decisions treat them as one. In
+ * document order, by each suggestion's first mark.
+ */
+export function suggestionsOf(ctx: ReviewContext): MarkRange[][] {
+  return suggestions(changesOf(ctx));
+}
+
+/** The marks of the suggestion that change `id` is in: itself alone when it has no group. */
+export function suggestionIn(ctx: ReviewContext, id: string): MarkRange[] {
+  const found = suggestionsOf(ctx).find((marks) => marks.some((mark) => mark.id === id));
+  return found ?? changesOf(ctx).filter((mark) => mark.id === id);
+}
+
+/**
+ * Accepts or rejects the whole suggestion that change `id` is in, in one step to undo, or none of
+ * it when one mark is refused. A mark alone is decided by its id, as always. It decides in any
+ * view and changes none: in the simple look, where the page doesn't show the old text, the note
+ * says what it decides before the click (#326), and the selection and the scroll stay where they
+ * were. This is the one place that decides, for the notes, the cards and the review bar alike.
+ *
+ * @throws EditError when the editor refuses.
+ */
+export function decideSuggestion(ctx: ReviewContext, how: 'accept' | 'reject', id: string): void {
+  const ids = suggestionIn(ctx, id).map((mark) => mark.id);
+  ctx.editor[how](ids.length > 1 ? ids : id);
+}
+
+/**
+ * Where a segment's opener ends: after its marker, and when the opener stands on a line of its own
+ * before a block (format §3.3), after the line break and prefix that carry it.
+ */
+export function openerEnd(segment: Segment): number {
+  return segment.carrier?.to ?? segment.open.to;
+}
+
+/**
+ * Where a segment's text starts on screen: after an opener on a line of its own, else at the
+ * opener, where deleted text is drawn.
+ */
+export function visibleStart(segment: Segment): number {
+  return segment.carrier ? segment.carrier.to : segment.open.from;
+}
+
+/** Where a segment is in the text, its markers included. */
+export function segmentSpan(segment: Segment): Range {
+  return { from: segment.open.from, to: segment.close?.to ?? openerEnd(segment) };
+}
+
+/** Where a mark is in the text, markers included: from its first opener to its last closer. */
+export function spanOf(mark: MarkRange): Range {
+  const first = mark.segments[0];
+  const last = mark.segments.at(-1);
+  if (!first || !last) return { from: 0, to: 0 };
+  return { from: first.open.from, to: segmentSpan(last).to };
+}
+
+/**
+ * The text of `ranges` as it reads, without the markers of any marks inside them, or what carries
+ * an opener on a line of its own.
+ */
+export function textOf(parsed: Parsed, ranges: readonly Range[]): string {
+  const markers = parsed.marks
+    .flatMap(({ segments }) =>
+      segments.flatMap((segment) => {
+        const opener = { from: segment.open.from, to: openerEnd(segment) };
+        return segment.close ? [opener, segment.close] : [opener];
+      }),
+    )
+    .sort((a, b) => a.from - b.from);
+  return ranges
+    .map(({ from, to }) => {
+      let text = '';
+      let pos = from;
+      for (const marker of markers) {
+        if (marker.to <= pos || marker.from >= to) continue;
+        text += parsed.text.slice(pos, marker.from);
+        pos = marker.to;
+      }
+      return text + parsed.text.slice(pos, to);
+    })
+    .join(' ');
+}
+
+/** The text a change put in, as it reads: an insertion's, or a substitution's new text. */
+export function insertedText(parsed: Parsed, change: MarkRange): string {
+  return textOf(
+    parsed,
+    change.segments.map(({ content }) => content),
+  );
+}
+
+/** The most characters of changed text that a card or a note quotes. */
+const QUOTE_LIMIT = 40;
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/**
+ * Text on one line, and at most 40 characters, the last an ellipsis when it was longer.
+ * Characters are what a reader sees as one, so an emoji is never cut in half. Empty for white
+ * space alone.
+ */
+export function shorten(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const chars = [...graphemes.segment(flat)].map(({ segment }) => segment);
+  if (chars.length <= QUOTE_LIMIT) return flat;
+  return `${chars
+    .slice(0, QUOTE_LIMIT - 1)
+    .join('')
+    .trimEnd()}…`;
+}
+
+/**
+ * Text as a card or a note quotes it: on one line, and at most 40 characters (see `shorten`). White
+ * space alone, which would read as nothing, shows its characters as Word's formatting marks do: a
+ * space as ·, a tab as → and a line break as ¶.
+ */
+export function readable(text: string): string {
+  const short = shorten(text);
+  if (short || !text) return short;
+  return shorten(
+    text
+      .replace(/\r\n?|\n/g, '¶')
+      .replace(/\t/g, '→')
+      .replace(/\s/g, '·'),
+  );
+}
+
+/** What a change took out and what it put in. */
+export interface ChangeTexts {
+  /** A deletion's text, or the text a substitution replaced; empty for the other kinds. */
+  old: string;
+  /** An insertion's text, or a substitution's new text; a split's line break; else empty. */
+  added: string;
+  /** What a format change did, as `formatLabel` names it; absent for the other kinds. */
+  label?: string;
+}
+
+/** Whether a change is an inserted table row (format §3.7). */
+export const isRowInsertion = (change: MarkRange) =>
+  change.kind === 'ins' && change.payload === 'row';
+
+/** What rows inserted together did, in the words of a card and a note: `Inserted 2 rows`. */
+export const insertedRows = (count: number) =>
+  count === 1 ? 'Inserted row' : `Inserted ${count} rows`;
+
+/** Whether a change is a deleted table row (format §3.7). */
+export const isRowDeletion = (change: MarkRange) =>
+  change.kind === 'del' && /^row=/.test(change.payload ?? '');
+
+/** Whether a change is a row moved: the row at its new place. */
+export const isRowMove = (change: MarkRange) =>
+  isRowInsertion(change) && change.entry.move !== undefined;
+
+/** Whether a change is an inserted table column (format §3.7). */
+export const isColInsertion = (change: MarkRange) =>
+  change.kind === 'ins' && change.payload === 'col';
+
+/** Whether a change is a deleted table column (format §3.7). */
+export const isColDeletion = (change: MarkRange) =>
+  change.kind === 'del' && /^col=/.test(change.payload ?? '');
+
+/** Whether a change is a column moved: the column at its new place. */
+export const isColMove = (change: MarkRange) =>
+  isColInsertion(change) && change.entry.move !== undefined;
+
+/**
+ * What changes of rows or columns did, in the words of a card and a note: `Inserted row`,
+ * `Deleted 3 rows`, `Moved column`, `Inserted 2 columns`; null when a change is not of a row or a
+ * column, or they are not all one kind.
+ */
+export function rowsDone(changes: readonly MarkRange[]): string | null {
+  if (changes.length === 0) return null;
+  const kind = (change: MarkRange) => {
+    if (isRowMove(change)) return 'Moved row';
+    if (isRowInsertion(change)) return 'Inserted row';
+    if (isRowDeletion(change)) return 'Deleted row';
+    if (isColMove(change)) return 'Moved column';
+    if (isColInsertion(change)) return 'Inserted column';
+    return isColDeletion(change) ? 'Deleted column' : null;
+  };
+  const first = kind(changes[0] as MarkRange);
+  if (first === null || !changes.every((change) => kind(change) === first)) return null;
+  return changes.length === 1
+    ? first
+    : `${first.replace(/ (row|column)$/, ` ${changes.length} $1s`)}`;
+}
+
+/**
+ * What a table deleted whole did, in the words of a card and a note: `Deleted table (3 columns, 20
+ * rows)`, its rows the header's and the body's. Null for any other change, a deletion of more than
+ * the table included.
+ */
+export function tableDeleted(change: MarkRange): string | null {
+  const table = change.kind === 'del' && change.payload ? deletedTable(change.payload) : null;
+  if (!table) return null;
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+  return `Deleted table (${count(table.columns, 'column')}, ${count(table.rows, 'row')})`;
+}
+
+/** What a change took out and what it put in: the one reading of a change's kind. A format change
+ * changed no text, and has its label instead. */
+export function changeTexts(parsed: Parsed, change: MarkRange): ChangeTexts {
+  if (change.kind === 'fmt') {
+    return { old: '', added: '', label: formatLabel(formatChange(parsed, change)) };
+  }
+  const old = change.kind === 'del' || change.kind === 'sub' ? (change.payload ?? '') : '';
+  const added =
+    change.kind === 'split' ? '\n' : change.kind === 'del' ? '' : insertedText(parsed, change);
+  return { old, added };
+}
+
+/** Text as a card or a note quotes it, in quotation marks (see `readable`). */
+const quote = (text: string) => `“${readable(text)}”`;
+
+/**
+ * Whether deleted text is a break alone: a block break with the next block's prefix (`## `, `- `,
+ * `> `), or a hard line break, which joins what it separated (format §3.4).
+ */
+function isBreak(text: string): boolean {
+  return text.includes('\n') && /^(?:[\s>\\]|#{1,6} |[-*+] |\d{1,9}[.)] )*$/.test(text);
+}
+
+/**
+ * What a change did, in Word's words: `Inserted “new”`, `Deleted “…”`,
+ * `Replaced “March” with “April”`, `Inserted paragraph break`, `Joined paragraphs`,
+ * `Deleted table (3 columns, 20 rows)` or `Formatted: Bold`: on the card, and in the simple look on
+ * the note. A substitution with no old text, such as the second part of one that untracked typing
+ * split (format §3.10), inserted its text.
+ */
+export function describeChange(parsed: Parsed, change: MarkRange): string {
+  const row = rowsDone([change]) ?? tableDeleted(change);
+  if (row !== null) return row;
+  const { old, added, label } = changeTexts(parsed, change);
+  if (label !== undefined) return `Formatted: ${label}`;
+  if (change.kind === 'split') return 'Inserted paragraph break';
+  if (change.kind === 'ins' || (change.kind === 'sub' && old === '')) {
+    return `Inserted ${quote(added)}`;
+  }
+  if (change.kind === 'del') return isBreak(old) ? 'Joined paragraphs' : `Deleted ${quote(old)}`;
+  return `Replaced ${quote(old)} with ${quote(added)}`;
+}
+
+/** What the changes of one suggestion did: `Inserted 2 rows` for rows inserted together, else each
+ * change's words. */
+export function describeChanges(parsed: Parsed, changes: readonly MarkRange[]): string {
+  const rows = changes.length > 1 ? rowsDone(changes) : null;
+  if (rows !== null) return rows;
+  return changes.map((change) => describeChange(parsed, change)).join(' · ');
+}
+
+const INLINE_NAMES: Record<InlineFormat, string> = {
+  bold: 'Bold',
+  italic: 'Italic',
+  strike: 'Strikethrough',
+  code: 'Code',
+  sub: 'Subscript',
+  sup: 'Superscript',
+};
+
+const BLOCK_NAMES: Record<BlockType, string> = {
+  p: 'Paragraph',
+  h1: 'Heading 1',
+  h2: 'Heading 2',
+  h3: 'Heading 3',
+  h4: 'Heading 4',
+  h5: 'Heading 5',
+  h6: 'Heading 6',
+  ul: 'Bulleted list',
+  ol: 'Numbered list',
+  task: 'Task list',
+  quote: 'Quote',
+};
+
+/** A format change's operations as a person reads them: `Bold`, `Not italic`, `Heading 2`, `Link`,
+ * `Indent`, `Checked`, joined in one phrase when a change has several: `Not bold, not italic`. */
+export function formatLabel(ops: readonly FormatOp[]): string {
+  const names = ops.map((op) => {
+    switch (op.kind) {
+      case 'inline':
+        return op.on ? INLINE_NAMES[op.format] : `Not ${INLINE_NAMES[op.format].toLowerCase()}`;
+      case 'clear':
+        return 'Plain text';
+      case 'link':
+        return op.url === null ? 'No link' : 'Link';
+      case 'block':
+        return BLOCK_NAMES[op.to];
+      case 'callout':
+        return `Alert: ${calloutName(op.type)}`;
+      case 'indent':
+        return op.by > 0 ? 'Indent' : 'Outdent';
+      case 'check':
+        return op.checked ? 'Checked' : 'Unchecked';
+      case 'align':
+        return alignLabel(op.columns);
+    }
+  });
+  if (names.length === 0) return 'Formatted';
+  // One phrase: `Not bold, not italic, not code`.
+  return names
+    .map((name, i) => (i === 0 ? name : name[0]!.toLowerCase() + name.slice(1)))
+    .join(', ');
+}
+
+/** A time as the ledger writes it: UTC, to the minute (`2026-10-31T09:41Z`). */
+function ledgerTime(date: Date): Time {
+  return `${date.toISOString().slice(0, 16)}Z`;
+}
+
+/** An edit by `author`, now. Only the fields `author` has are written to the ledger's people. */
+export function editContext(author: Author): EditContext {
+  const person: Person = { handle: author.handle, name: author.name };
+  if (author.email !== undefined) person.email = author.email;
+  if (author.agent !== undefined) person.agent = author.agent;
+  if (author.for !== undefined) person.for = author.for;
+  return { author: person, time: ledgerTime(new Date()) };
+}
+
+/**
+ * Applies a ledger edit made by @redlines/format, such as a reply. It isn't typing, so Track
+ * Changes leaves it alone, and Undo takes it back.
+ */
+export function applyEdit(view: EditorView, changes: TextChange[], userEvent: string): void {
+  if (changes.length) view.dispatch({ changes, userEvent });
+}
+
+/** How long the message of a refused action shows. */
+const FLASH_MS = 4000;
+const flashes = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+
+/** Shows `message` in `line` for a few seconds. */
+export function flash(line: HTMLElement, message: string): void {
+  clearTimeout(flashes.get(line));
+  line.textContent = message;
+  line.hidden = false;
+  flashes.set(
+    line,
+    setTimeout(() => (line.hidden = true), FLASH_MS),
+  );
+}
+
+/**
+ * Runs an action that may be refused, such as a decision in a file whose ledger can't be read. A
+ * refusal (`EditError`) changes nothing, and its message shows in `line` for a few seconds.
+ * Returns whether the action ran.
+ */
+export function attempt(line: HTMLElement, run: () => void): boolean {
+  try {
+    run();
+    return true;
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    flash(line, error.message);
+    return false;
+  }
+}
+
+/** A line for the message of a refused action, hidden until there is one. */
+export function errorLine(className: string): HTMLElement {
+  const line = element('div', className);
+  line.setAttribute('role', 'status');
+  line.hidden = true;
+  return line;
+}
+
+/**
+ * The part of the window where the editor can be seen: the window, less what its scrolling
+ * ancestors hide, such as a title bar above the scrolling page, or one floating over it, whose
+ * room the page keeps as its top padding: the text starts below the bar and passes under it. The
+ * editor's own scroller computes `overflow-y: auto` beside its `overflow-x`, while the page may
+ * scroll in an ancestor instead, so it counts only while it really scrolls.
+ */
+export function visibleSpace(view: EditorView): Rect {
+  const win = view.dom.ownerDocument.defaultView ?? window;
+  const space = { left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight };
+  for (let el: HTMLElement | null = view.scrollDOM; el; el = el.parentElement) {
+    const style = win.getComputedStyle(el);
+    if (!/auto|scroll/.test(style.overflowY)) continue;
+    if (el === view.scrollDOM && el.scrollHeight <= el.clientHeight) continue;
+    const rect = el.getBoundingClientRect();
+    space.top = Math.max(space.top, rect.top + (Number.parseFloat(style.paddingTop) || 0));
+    space.bottom = Math.min(space.bottom, rect.bottom);
+  }
+  return space;
+}
+
+/** An element with a class, and text if given. */
+export function element<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+/**
+ * A button with a label, or an icon labeled for assistive technology. Clicking it keeps the
+ * keyboard focus where it is, in the document, so that the selection stays visible and typing goes
+ * on where it was.
+ */
+export function button(
+  className: string,
+  label: string,
+  run: () => void,
+  icon?: SVGSVGElement,
+): HTMLButtonElement {
+  const el = element('button', className);
+  el.type = 'button';
+  if (icon) {
+    el.append(icon);
+    el.setAttribute('aria-label', label);
+  } else {
+    el.textContent = label;
+  }
+  el.addEventListener('mousedown', (event) => event.preventDefault());
+  el.addEventListener('click', () => run());
+  return el;
+}

@@ -1,0 +1,8 @@
+{
+  // Two programs, so that Node's types apply only to the code that runs in Node:
+  // tsconfig.app.json for the app, tsconfig.node.json for Vite's configuration and the tests that
+  // use real files. This file ties them together for editors and ESLint. `tsc` doesn't follow it,
+  // so `pnpm typecheck` runs each.
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
+}

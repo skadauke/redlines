@@ -1,0 +1,638 @@
+#!/usr/bin/env python3
+"""Builds the Redlines disk image from the app that `pnpm tauri build --bundles app` built.
+
+The image's window shows Redlines.app and nothing else: the app's icon, centered on a white page,
+circled in red pen like an editor circling "this one", with "Double-click to install" under the
+circle. There is no Applications folder to drag the app to: opened from the image, the app offers
+to install itself. The window is its title bar and the page, with no toolbar, sidebar, status bar
+or path bar. The image holds the app, the window's background picture (.background/background.tiff)
+and the Finder layout (.DS_Store); Finder shows neither of the last two, even when it shows hidden
+files, so the window needs no scroll bar for files below it:
+
+- the window's background picture, the circle and the line, is .background/background.tiff at
+  the volume's root, where every disk image tool puts it, and the layout points at it there, as
+  an alias and as a bookmark; it is not in the app, because some Finders don't read a picture
+  from inside an app bundle;
+- the app has no Finder flags of its own: Finder reads "Redlines" under the icon, as it names any
+  app, unless the person has it show every extension, and a flag on the app, such as a hidden
+  extension, would fail the strict check of its signature that Gatekeeper makes;
+- the volume has no icon of its own, because a .VolumeIcon.icns would be a file Finder shows;
+- the system's .fseventsd, .Trashes and .Spotlight-V100 are kept off the image.
+
+The script writes the image with hdiutil, and the layout with ds_store and mac_alias, without
+Finder or AppleScript, so it also runs on a build server. It checks the image it built for all of
+the above before it says it is done.
+
+    scripts/make-dmg [--debug] [--target TRIPLE]
+    scripts/make-dmg --background
+    scripts/make-dmg --setup
+
+Run it in apps/desktop. The first writes
+src-tauri/target/[TRIPLE/]{release,debug}/bundle/dmg/Redlines_<version>_<arch>.dmg. The second
+draws src-tauri/dmg/background.tiff again, at 1x and 2x, after a change to the circle, the line or
+the layout; build the image again after it. The first run sets up ds_store, mac_alias and Pillow, at
+the exact versions below and nothing else, in a Python environment of their own, in
+src-tauri/target/dmg-tools; the third only does that, as the release workflow does before it
+unpacks any credential.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import math
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+DESKTOP = Path(__file__).resolve().parent.parent
+TARGET = DESKTOP / "src-tauri" / "target"
+TOOLS = TARGET / "dmg-tools"
+# Exact versions, and all there is: ds_store's one dependency is mac_alias, and pip installs nothing
+# else (--no-deps). These releases still run on the Python 3.9 of the Xcode command line tools.
+# Each comes as a wheel, so nothing is built, and no setup script runs (--only-binary).
+REQUIREMENTS = ["ds_store==1.3.1", "mac_alias==2.2.2", "Pillow==11.3.0"]
+
+VOLUME_NAME = "Redlines"
+# The background, and where it goes on the image: in a folder Finder doesn't show.
+BACKGROUND = DESKTOP / "src-tauri" / "dmg" / "background.tiff"
+BACKGROUND_ON_IMAGE = ".background/background.tiff"
+# The font of the app's interface, which the themes bundle.
+FONT = (
+    DESKTOP
+    / "node_modules/@redlines/themes/node_modules/@fontsource/carlito/files"
+    / "carlito-latin-400-normal.woff"
+)
+
+# The window, in points: the area under the title bar, and the title bar, which Finder counts in
+# the window's height (32 points on macOS 27). Finder places the window from the bottom left of
+# the screen. Title bars differ a little between versions of macOS, and a Finder set to show the
+# path bar shows it here too (it takes 28 points off the bottom of the page), so the background
+# runs on below the window (a background adds no scroll extent), and the circle and its line sit a
+# little above the middle.
+WIDTH, HEIGHT = 380, 300
+TITLE_BAR = 32
+WINDOW_RECT = ((400, 400), (WIDTH, HEIGHT + TITLE_BAR))
+BACKGROUND_HEIGHT = HEIGHT + 80
+ICON_SIZE, TEXT_SIZE = 128, 13
+# The center of the app's icon. Finder draws it there when nothing else is in the window.
+APP_POSITION = (WIDTH // 2, 110)
+
+# What Finder draws around that center, in points, measured on macOS 27: the icon's tile, a
+# rounded square of 104 of the icon's 128 points, and its name under it (left, top, right and
+# bottom of its box), which is 77 points wide for "Redlines.app", what Finder reads where it shows
+# every extension, and shorter for "Redlines". The pen must go around both, and clear of each by
+# at least the distance beside it.
+TILE_HALF_SIZE, TILE_RADIUS, TILE_CLEARANCE = 52, 23, 6
+NAME_BOX, NAME_CLEARANCE = (-39, 78, 38, 90), 10
+
+# The background: white paper, the app's icon and name circled in red pen, and one quiet line
+# centered under the circle.
+BACKGROUND_COLOR = "#ffffff"
+INSTRUCTION = "Double-click to install"
+INSTRUCTION_COLOR = "#8e8e93"
+INSTRUCTION_SIZE = 14
+INSTRUCTION_CENTER = APP_POSITION[0]
+INSTRUCTION_BASELINE = APP_POSITION[1] + 142
+# How far above the baseline the line's tallest letters reach, in the font's own proportions, and
+# the least room between the circle and the line.
+INSTRUCTION_ASCENT = 0.74
+INSTRUCTION_CLEARANCE = 16
+
+# The circle is a pen stroke: brand red, thickest in the middle and thinner toward its ends, with
+# the slight roughness of the icon family's pen. Its curves are cubic Béziers in points from the
+# center of the app's icon, with y down: it starts at the top right, goes over the top and down the
+# left side, along the bottom and up the right side, then overshoots its start and curls in, as a
+# hand does.
+PEN_COLOR = "#d42a1e"
+PEN_WIDTH, PEN_TAPER = 4.0, 0.45
+CIRCLE = (
+    ((70, -34), (52, -74), (-72, -92), (-98, 8)),
+    ((-98, 8), (-114, 70), (-52, 112), (4, 112)),
+    ((4, 112), (60, 112), (102, 62), (100, 14)),
+    ((100, 14), (98, -22), (84, -60), (56, -72)),
+)
+# The roughness is smooth noise that moves the pen's edge: this many cycles to the point, over
+# this many points of reach (the edge moves by up to half of it), as an SVG feTurbulence and
+# feDisplacementMap would do. The pen is drawn at PEN_SUPERSAMPLE times the page's resolution and
+# scaled down, for smooth edges.
+PEN_NOISE_FREQUENCY, PEN_NOISE_REACH = 0.02, 3.0
+PEN_STEPS, PEN_SUPERSAMPLE = 64, 8
+
+# Files a volume mounted writable can gain, which the read-only image must not hold.
+SYSTEM_FILES = (".fseventsd", ".Trashes", ".Spotlight-V100", ".TemporaryItems")
+
+
+def fail(message: str) -> None:
+    sys.exit(f"make-dmg: {message}")
+
+
+def run(*command: str) -> bytes:
+    """Runs a command and returns what it printed; stops with what it said if it fails."""
+    done = subprocess.run(command, capture_output=True)
+    if done.returncode != 0:
+        said = (done.stderr or done.stdout).decode(errors="replace").strip()
+        fail(f"{' '.join(command)} failed: {said}")
+    return done.stdout
+
+
+def use_tools() -> None:
+    """Runs this script again in its Python environment, after setting that up if needed."""
+    if Path(sys.prefix).resolve() == TOOLS.resolve():
+        return
+    python = TOOLS / "bin" / "python"
+    stamp = TOOLS / "requirements.txt"
+    wanted = "\n".join([sys.version.split()[0], *REQUIREMENTS]) + "\n"
+    if not python.exists() or not stamp.exists() or stamp.read_text() != wanted:
+        # Flushed, or exec would lose it.
+        print(f"Setting up {', '.join(REQUIREMENTS)} in {TOOLS.relative_to(DESKTOP)}", flush=True)
+        shutil.rmtree(TOOLS, ignore_errors=True)
+        run(sys.executable, "-m", "venv", str(TOOLS))
+        run(
+            str(python),
+            *("-m", "pip", "install", "--quiet", "--disable-pip-version-check"),
+            *("--no-deps", "--only-binary", ":all:"),
+            *REQUIREMENTS,
+        )
+        # Nothing else came with them: a changed dependency set would be a build that isn't the
+        # one pinned above.
+        frozen = run(str(python), "-m", "pip", "freeze", "--disable-pip-version-check")
+        installed = sorted(line.lower().replace("-", "_") for line in frozen.decode().split())
+        pinned = sorted(pin.lower().replace("-", "_") for pin in REQUIREMENTS)
+        if installed != pinned:
+            shutil.rmtree(TOOLS, ignore_errors=True)
+            fail(f"pip installed {installed}, not only {pinned}")
+        stamp.write_text(wanted)
+    os.execv(str(python), [str(python), "-I", str(Path(__file__).resolve()), *sys.argv[1:]])
+
+
+class App:
+    """The app bundle to put on the image, and what the image needs to know about it."""
+
+    def __init__(self, path: Path) -> None:
+        plist = path / "Contents" / "Info.plist"
+        if not plist.is_file():
+            fail(f"there is no app at {path}; build it first: pnpm tauri build --bundles app")
+        info = plistlib.loads(plist.read_bytes())
+        self.path = path
+        self.version = info["CFBundleShortVersionString"]
+        check_background_file()
+        executable = path / "Contents" / "MacOS" / info["CFBundleExecutable"]
+        archs = set(run("/usr/bin/lipo", "-archs", str(executable)).decode().split())
+        # Named as Tauri names its own disk images.
+        names = {
+            frozenset({"arm64"}): "aarch64",
+            frozenset({"x86_64"}): "x64",
+            frozenset({"arm64", "x86_64"}): "universal",
+        }
+        if frozenset(archs) not in names:
+            fail(f"{executable} is for {' '.join(sorted(archs))}, which make-dmg can't name")
+        self.arch = names[frozenset(archs)]
+
+    def size_kb(self) -> int:
+        """What the app takes on disk, in kilobytes, counting whole 4 KB blocks."""
+        total = 0
+        for folder, _, files in os.walk(self.path):
+            for name in files:
+                size = os.lstat(os.path.join(folder, name)).st_size
+                total += -(-size // 4096) * 4096
+        return total // 1024
+
+
+Point = tuple[float, float]
+
+
+def noise(x: float, y: float, seed: int) -> float:
+    """Smooth gradient noise (Perlin's), between about -0.7 and 0.7: nothing at whole numbers."""
+
+    def gradient(ix: int, iy: int) -> Point:
+        # A fixed hash of the lattice point, so that the same circle is drawn every time.
+        h = (ix * 374761393 + iy * 668265263 + seed * 1274126177) & 0xFFFFFFFF
+        h = ((h ^ (h >> 13)) * 1103515245) & 0xFFFFFFFF
+        angle = (h ^ (h >> 16)) / 0x100000000 * math.tau
+        return math.cos(angle), math.sin(angle)
+
+    def corner(ix: int, iy: int) -> float:
+        gx, gy = gradient(ix, iy)
+        return gx * (x - ix) + gy * (y - iy)
+
+    def fade(t: float) -> float:
+        return t * t * t * (t * (t * 6 - 15) + 10)
+
+    x0, y0 = math.floor(x), math.floor(y)
+    u, v = fade(x - x0), fade(y - y0)
+    top = corner(x0, y0) + u * (corner(x0 + 1, y0) - corner(x0, y0))
+    bottom = corner(x0, y0 + 1) + u * (corner(x0 + 1, y0 + 1) - corner(x0, y0 + 1))
+    return top + v * (bottom - top)
+
+
+def roughen(point: Point) -> Point:
+    """Moves a point of the pen by the noise, in two octaves, a little differently in x and y."""
+    # An offset keeps the whole numbers, where noise is nothing, off the circle's middle.
+    x = point[0] * PEN_NOISE_FREQUENCY + 0.37
+    y = point[1] * PEN_NOISE_FREQUENCY + 0.21
+
+    def octaves(seed: int) -> float:
+        return noise(x, y, seed) + noise(x * 2, y * 2, seed) / 2
+
+    return (
+        point[0] + PEN_NOISE_REACH / 2 * octaves(5),
+        point[1] + PEN_NOISE_REACH / 2 * octaves(11),
+    )
+
+
+def bezier(curve: tuple[Point, Point, Point, Point], t: float) -> Point:
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = curve
+    u = 1 - t
+    return (
+        u**3 * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t**3 * x3,
+        u**3 * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t**3 * y3,
+    )
+
+
+def pen_path() -> list[Point]:
+    """The circle's path, from its start to its end, as points a point or two apart."""
+    path: list[Point] = []
+    for index, curve in enumerate(CIRCLE):
+        for step in range(1 if index else 0, PEN_STEPS + 1):
+            path.append(bezier(curve, step / PEN_STEPS))
+    return path
+
+
+def pen_shapes() -> list[list[Point]]:
+    """The circle's ink, in points from the center of the app's icon: a four-sided piece of the
+    stroke between each two points of its path, and a disc at each end. Together they fill the
+    stroke, even where it crosses itself."""
+    path = pen_path()
+    # How far along the stroke each point is, to taper the pen toward both ends.
+    along = [0.0]
+    for before, after in zip(path, path[1:]):
+        along.append(along[-1] + math.dist(before, after))
+    left: list[Point] = []
+    right: list[Point] = []
+    halves: list[float] = []
+    for index, (x, y) in enumerate(path):
+        (ax, ay), (bx, by) = path[max(index - 2, 0)], path[min(index + 2, len(path) - 1)]
+        length = math.hypot(bx - ax, by - ay) or 1.0
+        nx, ny = -(by - ay) / length, (bx - ax) / length
+        fullness = math.sin(math.pi * along[index] / along[-1]) ** 0.35
+        half = PEN_WIDTH / 2 * (PEN_TAPER + (1 - PEN_TAPER) * fullness)
+        left.append(roughen((x + nx * half, y + ny * half)))
+        right.append(roughen((x - nx * half, y - ny * half)))
+        halves.append(half)
+    shapes = [[a, b, d, c] for a, b, c, d in zip(left, left[1:], right, right[1:])]
+    for end in (0, -1):
+        cx, cy = roughen(path[end])
+        radius = halves[end]
+        angles = [math.tau * n / 16 for n in range(16)]
+        shapes.append([(cx + radius * math.cos(a), cy + radius * math.sin(a)) for a in angles])
+    return shapes
+
+
+def check_layout() -> None:
+    """Fails unless the circle goes around the icon's tile and name without coming near either,
+    and the line under it is clear of the circle."""
+    ink = [point for shape in pen_shapes() for point in shape]
+    path = pen_path()
+    inner = TILE_HALF_SIZE - TILE_RADIUS
+    left, top, right, bottom = NAME_BOX
+
+    def tile_distance(x: float, y: float) -> float:
+        # From a point to the tile's edge: positive outside the tile.
+        return math.hypot(max(abs(x) - inner, 0), max(abs(y) - inner, 0)) - TILE_RADIUS
+
+    def name_distance(x: float, y: float) -> float:
+        # From a point outside the name's box to the box.
+        return math.hypot(max(left - x, 0, x - right), max(top - y, 0, y - bottom))
+
+    def goes_around(x: float, y: float) -> bool:
+        # A ray to the right of the point crosses the path an odd number of times if the circle
+        # goes around it, the path being closed from its end back to its start.
+        crossings = 0
+        for (x0, y0), (x1, y1) in zip(path, path[1:] + path[:1]):
+            if (y0 > y) != (y1 > y) and x < x0 + (y - y0) / (y1 - y0) * (x1 - x0):
+                crossings += 1
+        return crossings % 2 == 1
+
+    # The points the circle must go around: the middle of each of the tile's sides and of its
+    # rounded corners, and the corners of the name's box.
+    side, corner = TILE_HALF_SIZE, inner + TILE_RADIUS * math.sqrt(0.5)
+    tile_points = [(sx * side, 0) for sx in (-1, 1)] + [(0, sy * side) for sy in (-1, 1)]
+    tile_points += [(sx * corner, sy * corner) for sx in (-1, 1) for sy in (-1, 1)]
+    name_points = [(x, y) for x in (left, right) for y in (top, bottom)]
+    for what, distance, points, clearance in (
+        ("the icon", tile_distance, tile_points, TILE_CLEARANCE),
+        ("its name", name_distance, name_points, NAME_CLEARANCE),
+    ):
+        if any(distance(x, y) < clearance for x, y in ink):
+            fail(f"the circle comes within {clearance} points of {what}")
+        if not all(goes_around(x, y) for x, y in points):
+            fail(f"the circle doesn't go around {what}")
+    lowest = max(y for _, y in ink) + APP_POSITION[1]
+    highest_letter = INSTRUCTION_BASELINE - INSTRUCTION_SIZE * INSTRUCTION_ASCENT
+    if highest_letter - lowest < INSTRUCTION_CLEARANCE:
+        room = highest_letter - lowest
+        fail(f"the line is {room:.0f} points under the circle, not {INSTRUCTION_CLEARANCE}")
+
+
+def render_background(scale: int):
+    """Draws the background: a page of WIDTH by BACKGROUND_HEIGHT points, at `scale` pixels to the
+    point."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (WIDTH * scale, BACKGROUND_HEIGHT * scale), BACKGROUND_COLOR)
+
+    # The pen is filled at a finer scale, and scaled down for smooth edges.
+    shapes = [
+        [(APP_POSITION[0] + x, APP_POSITION[1] + y) for x, y in shape] for shape in pen_shapes()
+    ]
+    xs = [x for shape in shapes for x, _ in shape]
+    ys = [y for shape in shapes for _, y in shape]
+    left, top = math.floor(min(xs)) - 2, math.floor(min(ys)) - 2
+    right, bottom = math.ceil(max(xs)) + 2, math.ceil(max(ys)) + 2
+    fine = scale * PEN_SUPERSAMPLE
+    ink = Image.new("L", ((right - left) * fine, (bottom - top) * fine), 0)
+    drawing = ImageDraw.Draw(ink)
+    for shape in shapes:
+        drawing.polygon([((x - left) * fine, (y - top) * fine) for x, y in shape], fill=255)
+    ink = ink.resize(((right - left) * scale, (bottom - top) * scale), Image.Resampling.BOX)
+    image.paste(PEN_COLOR, (left * scale, top * scale), ink)
+
+    ImageDraw.Draw(image).text(
+        (INSTRUCTION_CENTER * scale, INSTRUCTION_BASELINE * scale),
+        INSTRUCTION,
+        font=ImageFont.truetype(str(FONT), INSTRUCTION_SIZE * scale),
+        fill=INSTRUCTION_COLOR,
+        anchor="ms",
+    )
+    return image
+
+
+def check_background_file() -> None:
+    """Fails unless src-tauri/dmg/background.tiff is a picture of the window's page at 1x and 2x,
+    which it isn't after a change to the window that it doesn't show yet."""
+    from PIL import Image
+
+    pages = []
+    with Image.open(BACKGROUND) as picture:
+        for frame in range(getattr(picture, "n_frames", 1)):
+            picture.seek(frame)
+            dpi = tuple(round(float(d)) for d in picture.info.get("dpi", (0, 0)))
+            pages.append((picture.size, dpi))
+    expected = [((WIDTH * scale, BACKGROUND_HEIGHT * scale), (72 * scale,) * 2) for scale in (1, 2)]
+    if pages != expected:
+        fail(
+            f"src-tauri/dmg/background.tiff has pages of (size, dpi) {pages}, not {expected}; "
+            "draw it again: scripts/make-dmg --background"
+        )
+
+
+def draw_background() -> None:
+    """Draws the background at 1x and 2x into one TIFF, src-tauri/dmg/background.tiff."""
+    if not FONT.is_file():
+        fail(f"the interface font isn't at {FONT}; run pnpm install")
+    check_layout()
+    # Written by Pillow, which can tag each page with its own resolution: tiffutil -cathidpicheck
+    # tags both pages 72 dpi, and Finder then takes the 2x page for a picture twice the window's.
+    from PIL import ImageCms
+
+    # Tagged sRGB, as the pages were when tiffutil took them from PNG files, so the red is the same.
+    srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    first, second = render_background(1), render_background(2)
+    second.encoderinfo = {"dpi": (144, 144), "icc_profile": srgb}
+    BACKGROUND.parent.mkdir(parents=True, exist_ok=True)
+    first.save(
+        BACKGROUND,
+        save_all=True,
+        append_images=[second],
+        dpi=(72, 72),
+        icc_profile=srgb,
+        compression="tiff_lzw",
+    )
+
+
+def detach(device: str) -> None:
+    """Detaches a disk image, trying again while the system still has it in use."""
+    for attempt in range(6):
+        done = subprocess.run(["/usr/bin/hdiutil", "detach", device], capture_output=True)
+        if done.returncode == 0:
+            return
+        time.sleep(1 + attempt)
+    run("/usr/bin/hdiutil", "detach", "-force", device)
+
+
+@contextlib.contextmanager
+def detaching(detach_it: Callable[[], object]) -> Iterator[None]:
+    """Runs the block, then detaches. If the block failed, a failed detach is reported after that
+    failure and doesn't replace it: the block's error is the one that explains what went wrong."""
+    try:
+        yield
+    except BaseException as error:
+        try:
+            detach_it()
+        except SystemExit as also:
+            # Said here, in this order, because an error that is raised is said last.
+            if isinstance(error, SystemExit):
+                print(error.code, file=sys.stderr)
+            else:
+                traceback.print_exception(type(error), error, error.__traceback__)
+            print(f"make-dmg: detaching it failed too: {also.code}", file=sys.stderr)
+            sys.exit(1)
+        raise
+    else:
+        detach_it()
+
+
+def build(app: App, output: Path) -> None:
+    """Writes the image: the app and the Finder layout on a volume, compressed and read-only."""
+    from ds_store import DSStore
+    from mac_alias import Alias, Bookmark
+
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        writable = Path(folder) / "writable.dmg"
+        size = f"{app.size_kb() + 16 * 1024}k"
+        run(
+            "/usr/bin/hdiutil",
+            *("create", "-volname", VOLUME_NAME, "-fs", "HFS+", "-size", size, str(writable)),
+        )
+        attach = ("attach", "-nobrowse", "-noautoopen", "-owners", "off", "-plist", str(writable))
+        attached = plistlib.loads(run("/usr/bin/hdiutil", *attach))
+        entity = next(e for e in attached["system-entities"] if e.get("mount-point"))
+        mount, device = Path(entity["mount-point"]), entity["dev-entry"]
+        with detaching(lambda: detach(device)):
+            on_image = mount / app.path.name
+            run("/usr/bin/ditto", str(app.path), str(on_image))
+            background = mount / BACKGROUND_ON_IMAGE
+            background.parent.mkdir()
+            shutil.copyfile(BACKGROUND, background)
+            background = str(background)
+            with DSStore.open(str(mount / ".DS_Store"), "w+") as store:
+                store["."]["vSrn"] = ("long", 1)
+                store["."]["bwsp"] = {
+                    "WindowBounds": "{{%d, %d}, {%d, %d}}" % (*WINDOW_RECT[0], *WINDOW_RECT[1]),
+                    "ShowToolbar": False,
+                    "ShowSidebar": False,
+                    "ShowStatusBar": False,
+                    "ShowPathbar": False,
+                    "ShowTabView": False,
+                    "ContainerShowSidebar": False,
+                    "PreviewPaneVisibility": False,
+                    "SidebarWidth": 180,
+                }
+                store["."]["icvp"] = {
+                    "viewOptionsVersion": 1,
+                    "arrangeBy": "none",
+                    "iconSize": float(ICON_SIZE),
+                    "textSize": float(TEXT_SIZE),
+                    "labelOnBottom": True,
+                    "showIconPreview": False,
+                    "showItemInfo": False,
+                    "gridOffsetX": 0.0,
+                    "gridOffsetY": 0.0,
+                    "gridSpacing": 100.0,
+                    "scrollPositionX": 0.0,
+                    "scrollPositionY": 0.0,
+                    # A picture, found through an alias, or else through the bookmark below.
+                    "backgroundType": 2,
+                    "backgroundImageAlias": Alias.for_file(background).to_bytes(),
+                    "backgroundColorRed": 1.0,
+                    "backgroundColorGreen": 1.0,
+                    "backgroundColorBlue": 1.0,
+                }
+                store["."]["pBBk"] = Bookmark.for_file(background)
+                store["."]["icvl"] = (b"type", b"icnv")
+                store[app.path.name]["Iloc"] = APP_POSITION
+            for name in SYSTEM_FILES:
+                shutil.rmtree(mount / name, ignore_errors=True)
+            run("/bin/sync")
+        run(
+            "/usr/bin/hdiutil",
+            *("convert", str(writable), "-format", "UDZO", "-imagekey", "zlib-level=9"),
+            *("-ov", "-o", str(output)),
+        )
+
+
+def check(output: Path, app: App) -> None:
+    """Mounts the image out of sight and checks that its window can show only the app and its picture."""
+    image = plistlib.loads(run("/usr/bin/hdiutil", "imageinfo", "-plist", str(output)))
+    if image.get("Format") != "UDZO":
+        fail(f"{output.name} is {image.get('Format')}, not a compressed read-only image")
+    with tempfile.TemporaryDirectory() as folder:
+        mount = Path(folder) / "mount"
+        mount.mkdir()
+        run(
+            "/usr/bin/hdiutil",
+            *("attach", "-readonly", "-nobrowse", "-noautoopen"),
+            *("-mountpoint", str(mount), str(output)),
+        )
+        with detaching(lambda: run("/usr/bin/hdiutil", "detach", str(mount))):
+            check_volume(mount, app)
+
+
+def check_volume(mount: Path, app: App) -> None:
+    from ds_store import DSStore
+    from mac_alias import Alias, Bookmark, kBookmarkPath, kBookmarkVolumeName
+
+    volume = plistlib.loads(run("/usr/sbin/diskutil", "info", "-plist", str(mount)))
+    if volume.get("VolumeName") != VOLUME_NAME:
+        fail(f"the volume is called {volume.get('VolumeName')!r}, not {VOLUME_NAME!r}")
+
+    # The app, and .background and .DS_Store, which Finder never shows: nothing else for the
+    # window to show.
+    wanted = {app.path.name, ".background", ".DS_Store"}
+    names = set(os.listdir(mount))
+    if names != wanted:
+        fail(f"the image holds {sorted(names)}, not {sorted(wanted)}")
+    on_image = mount / app.path.name
+    if sorted(os.listdir(mount / ".background")) != [Path(BACKGROUND_ON_IMAGE).name]:
+        fail(f"the image's .background holds {sorted(os.listdir(mount / '.background'))}")
+    if (mount / BACKGROUND_ON_IMAGE).read_bytes() != BACKGROUND.read_bytes():
+        fail(f"the image doesn't hold src-tauri/dmg/background.tiff as {BACKGROUND_ON_IMAGE}")
+    # Finder flags: no custom volume icon, and none on the app, where they would fail the strict
+    # check of its signature (codesign calls them detritus), which Gatekeeper makes.
+    if run("/usr/bin/GetFileInfo", "-aC", str(mount)).strip() != b"0":
+        fail("the volume has an icon of its own")
+    finder_info = ("/usr/bin/xattr", "-p", "com.apple.FinderInfo", str(on_image))
+    if subprocess.run(finder_info, capture_output=True).returncode == 0:
+        fail(f"{app.path.name} on the image has Finder flags, which would break its signature")
+    # A signed app's signature holds on the image. (An app built without an identity is signed by
+    # the linker alone, and has no seal to check.)
+    if (on_image / "Contents" / "_CodeSignature" / "CodeResources").is_file():
+        run("/usr/bin/codesign", "--verify", "--deep", "--strict", str(on_image))
+
+    window, icons, positions, bookmark = {}, {}, {}, None
+    with DSStore.open(str(mount / ".DS_Store"), "r") as store:
+        for entry in store:
+            if entry.filename == "." and entry.code == b"bwsp":
+                window = entry.value
+            elif entry.filename == "." and entry.code == b"pBBk":
+                bookmark = entry.value
+            elif entry.filename == "." and entry.code == b"icvp":
+                icons = entry.value
+            elif entry.code == b"Iloc":
+                positions[entry.filename] = tuple(entry.value)
+    bounds = "{{%d, %d}, {%d, %d}}" % (*WINDOW_RECT[0], *WINDOW_RECT[1])
+    if window.get("WindowBounds") != bounds:
+        fail(f"the window is {window.get('WindowBounds')}, not {bounds}")
+    bars = ("ShowToolbar", "ShowSidebar", "ShowStatusBar", "ShowPathbar", "ShowTabView")
+    if any(window.get(bar) for bar in bars):
+        fail(f"the window shows more than its icons: {window}")
+    if icons.get("iconSize") != ICON_SIZE or icons.get("arrangeBy") != "none":
+        fail(f"the icons aren't laid out as set: {icons}")
+    if icons.get("backgroundType") != 2 or "backgroundImageAlias" not in icons:
+        fail("the window has no background picture")
+    alias = Alias.from_bytes(icons["backgroundImageAlias"])
+    expected = "/" + BACKGROUND_ON_IMAGE
+    if alias.volume.name != VOLUME_NAME or alias.target.posix_path != expected:
+        fail(f"the background is {alias.volume.name}:{alias.target.posix_path}, not {expected}")
+    # The bookmark, which Finder reads first, names the same file on the same volume.
+    if isinstance(bookmark, (bytes, bytearray)):
+        bookmark = Bookmark.from_bytes(bytes(bookmark))
+    if bookmark is None:
+        fail("the window has no bookmark of its background picture")
+    path = "/" + "/".join(bookmark.get(kBookmarkPath, []))
+    volume = bookmark.get(kBookmarkVolumeName)
+    if volume != VOLUME_NAME or path != expected:
+        fail(f"the background's bookmark is {volume}:{path}, not {expected}")
+    if positions != {app.path.name: APP_POSITION}:
+        fail(f"the icons are at {positions}, not only {app.path.name} at {APP_POSITION}")
+
+
+def main() -> None:
+    use_tools()
+    parser = argparse.ArgumentParser(description="Builds the Redlines disk image.")
+    parser.add_argument("--debug", action="store_true", help="package the debug build")
+    parser.add_argument("--target", help="the Rust target triple the app was built for, if any")
+    parser.add_argument(
+        "--background", action="store_true", help="draw src-tauri/dmg/background.tiff again"
+    )
+    parser.add_argument(
+        "--setup", action="store_true", help="only set up the script's Python environment"
+    )
+    options = parser.parse_args()
+    if options.setup:
+        print(f"{', '.join(REQUIREMENTS)} are ready in {TOOLS.relative_to(DESKTOP)}")
+        return
+    if options.background:
+        draw_background()
+        print(f"Drew {BACKGROUND.relative_to(DESKTOP)}; build the image again to use it")
+        return
+
+    profile = TARGET / (options.target or "") / ("debug" if options.debug else "release")
+    app = App(profile / "bundle" / "macos" / f"{VOLUME_NAME}.app")
+    output = profile / "bundle" / "dmg" / f"{VOLUME_NAME}_{app.version}_{app.arch}.dmg"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    build(app, output)
+    check(output, app)
+    print(f"Built {output.relative_to(DESKTOP)}")
+
+
+if __name__ == "__main__":
+    main()

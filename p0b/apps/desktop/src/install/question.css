@@ -1,0 +1,114 @@
+/*
+ * The install question (install.html): the app's icon, one line and two buttons, centered, in the
+ * theme's grays and interface font. Its window has no buttons and draws no title, so the page is
+ * all of it. The buttons are the app's own kind (plugins/review/src/styles.ts): quiet, with the
+ * theme's pressed gray for hover, and no color but the grays; red is the Track Changes pen's.
+ */
+
+:root {
+  color-scheme: light dark;
+}
+
+:root[data-rl-appearance='light'] {
+  color-scheme: light;
+}
+
+:root[data-rl-appearance='dark'] {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--rl-page, Canvas);
+  color: var(--rl-ink, CanvasText);
+  font-family: var(--rl-font-ui);
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rl-question {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  padding: 26px 24px 0;
+  text-align: center;
+}
+
+.rl-question-icon {
+  display: block;
+  width: 72px;
+  height: 72px;
+}
+
+/* One line: the window is wide enough for it, and it never wraps. */
+.rl-question-text {
+  margin: 20px 0 26px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.rl-question-buttons {
+  display: flex;
+  gap: 14px;
+}
+
+/* The two are the same size; what sets them apart is below. */
+.rl-question-buttons button {
+  box-sizing: border-box;
+  width: 140px;
+  height: 36px;
+  padding: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 15px;
+  cursor: default;
+}
+
+/* Not Now keeps the app running from the image: an outline, as quiet as a button gets. */
+.rl-question-buttons .rl-question-not-now {
+  border: 1px solid var(--rl-rule);
+  background: transparent;
+  color: var(--rl-ink-2);
+}
+
+.rl-question-buttons .rl-question-not-now:hover:enabled,
+.rl-question-buttons .rl-question-not-now:active:enabled {
+  background: var(--rl-pressed);
+  color: var(--rl-ink);
+}
+
+/* Install is the default, the one Return presses: the pressed gray as its fill, the ink color and
+   bold for its text, and an edge a step darker. */
+.rl-question-buttons .rl-question-install {
+  border: 1px solid var(--rl-syntax);
+  background: var(--rl-pressed);
+  color: var(--rl-ink);
+  font-weight: 700;
+}
+
+.rl-question-buttons .rl-question-install:hover:enabled,
+.rl-question-buttons .rl-question-install:active:enabled {
+  border-color: var(--rl-ink-3);
+  background: var(--rl-rule);
+}
+
+.rl-question-buttons button:focus-visible {
+  outline: 2px solid var(--rl-ink-3);
+  outline-offset: 2px;
+}
+
+.rl-question-buttons button:disabled {
+  opacity: 0.6;
+}

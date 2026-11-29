@@ -1,0 +1,22 @@
+{
+  "name": "@redlines/format",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Redlines file format: tracked changes and comments stored in Markdown.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "micromark": "4.0.2",
+    "micromark-extension-gfm-strikethrough": "2.1.0",
+    "micromark-extension-gfm-table": "2.1.1"
+  }
+}

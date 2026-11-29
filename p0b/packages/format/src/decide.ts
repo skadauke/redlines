@@ -1,0 +1,630 @@
+// Accepting and rejecting changes (format §2.2, §2.6, §3.6, §4). A decision is a list of text
+// changes: the markers go, rejecting a deletion or a substitution puts the old text back, and
+// rejecting a format change undoes its operations. The ledger loses the entry of every mark that is
+// gone. This decides insertions, deletions, substitutions, splits, highlights and inline format
+// changes; block format changes, table marks and moves are kept as they are.
+
+import { breakEnd, lineEnd, lineStart, openerRange, splitEnd } from './blocks.ts';
+import { applyChanges } from './changes.ts';
+import {
+  commitEdit,
+  eolOf,
+  hiddenError,
+  inEol,
+  markerRanges,
+  paragraphBreaks,
+  spliceRepairs,
+  workingLedger,
+} from './edit-support.ts';
+import type { Eol } from './edit-support.ts';
+import { EditError } from './errors.ts';
+import { formatReader } from './format-reader.ts';
+import type { FormatReader } from './format-reader.ts';
+import {
+  decidesFormat,
+  formatDecision,
+  rejectionWorks,
+  underscoreRewrites,
+} from './format-undo.ts';
+import { parse } from './parse.ts';
+import { tablesOfText } from './table.ts';
+import { colMarkIds, decideCols } from './table-cols.ts';
+import { isAlignMark, isAlignPoint } from './table-align.ts';
+import { decideRows, rowMarkIds } from './table-ops.ts';
+import type { MarkRange, Parsed, Range, Segment, TextChange } from './types.ts';
+import { newestView, originalView, syntaxOnly } from './views.ts';
+
+type Action = 'accept' | 'reject';
+
+const NOT_SUPPORTED = 'not supported in v0.1';
+
+const FENCE_LEFT_OPEN =
+  'This decision would leave a code block open to the end of the file. Decide the changes next to it first.';
+
+const UNFINISHED =
+  "The comments and highlights on this text can't be worked out, so nothing is changed.";
+
+/** A deletion whose payload starts with `row=` or `col=` belongs to a table (format §3.7). */
+const TABLE_DELETION = /^(?:row|col)=/;
+
+function isTableMark(mark: MarkRange): boolean {
+  return (
+    (mark.kind === 'ins' && (mark.payload === 'row' || mark.payload === 'col')) ||
+    (mark.kind === 'del' && TABLE_DELETION.test(mark.payload ?? ''))
+  );
+}
+
+/** An inserted row or a deleted row (format §3.7), which accept and reject decide, the two halves of
+ * a move together. */
+const isRowMark = (mark: MarkRange) =>
+  (mark.kind === 'ins' && mark.payload === 'row') ||
+  (mark.kind === 'del' && /^row=/.test(mark.payload ?? ''));
+
+/** An inserted column or a deleted column (format §3.7), the two halves of a move together. */
+const isColMark = (mark: MarkRange) =>
+  (mark.kind === 'ins' && mark.payload === 'col') ||
+  (mark.kind === 'del' && /^col=/.test(mark.payload ?? ''));
+
+/**
+ * Whether a person can be offered to reject the mark: false for a format change whose text no
+ * longer has the formatting it undoes, or has no text left in its syntax (`****`, `[](url)`), with
+ * no change in it that could bring some back, and for a split whose break comes before a fence,
+ * which rejecting would join to the text in front of it, so that the fence no longer opens its
+ * code block and its closing fence opens one that never ends (format §3.3). It can only be
+ * accepted, or go with the insertion that holds it. Other refusals say what to decide first.
+ */
+export function canReject(parsed: Parsed, mark: MarkRange): boolean {
+  if (mark.kind === 'split') return !beforeFence(parsed.text, mark);
+  if (mark.kind !== 'fmt') return true;
+  const { text } = parsed;
+  if (mark.segments.some((s) => s.close && text.slice(s.open.to, s.close.from).includes('<!--'))) {
+    return true;
+  }
+  // Nothing is left for the change to have formatted: `****`, two backticks, `[](url)`.
+  const ranges = mark.segments.filter((segment) => segment.close);
+  if (ranges.length > 0 && ranges.every((segment) => syntaxOnly(text, mark, segment))) return false;
+  return rejectionWorks(formatReader(text, parsed), mark);
+}
+
+/** Whether the break of a split is followed by a line that opens a fenced code block. */
+function beforeFence(text: string, mark: MarkRange): boolean {
+  return mark.segments.some(({ open }) => {
+    const end = breakEnd(text, open.to);
+    if (end === open.to) return false;
+    // Quote markers and list markers may stand in front of the fence on its line.
+    return /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:`{3,}|~{3,})/.test(
+      text.slice(lineStart(text, end), lineEnd(text, end)),
+    );
+  });
+}
+
+/** Whether accept and reject decide the mark: not a table mark or a half of a move, nor a format
+ * change with operations they can't undo. Comments are resolved instead. */
+export function isDecidable(mark: MarkRange): boolean {
+  if (isTableMark(mark)) return isRowMark(mark) || isColMark(mark);
+  if (mark.entry.move !== undefined) return false;
+  if (mark.kind === 'fmt') return decidesFormat(mark);
+  return (
+    mark.kind === 'ins' ||
+    mark.kind === 'del' ||
+    mark.kind === 'sub' ||
+    mark.kind === 'split' ||
+    mark.kind === 'hl'
+  );
+}
+
+/** Whether accept all and reject all decide the mark: a tracked change, not an annotation. */
+function isChange(mark: MarkRange): boolean {
+  return mark.kind !== 'hl' && isDecidable(mark);
+}
+
+function markToDecide(parsed: Parsed, id: string): MarkRange {
+  const mark = parsed.marks.find((candidate) => candidate.id === id);
+  if (!mark) throw new EditError(`There is no change with the id ${id}.`, 'unknown-id');
+  if (mark.kind === 'cmt') {
+    throw new EditError(
+      'A comment is resolved or deleted, not accepted or rejected.',
+      'not-supported',
+    );
+  }
+  if (!isDecidable(mark)) throw new EditError(NOT_SUPPORTED, 'not-supported');
+  return mark;
+}
+
+/** The changes that decide one mark: all its segments. Marks inside a rejected insertion or
+ * substitution go with it. Rejecting a split takes the break it stands for away. */
+function decisionChanges(
+  text: string,
+  limit: number | undefined,
+  deletions: readonly Segment[],
+  mark: MarkRange,
+  action: Action,
+  eol: Eol,
+  reader: FormatReader | undefined,
+): TextChange[] {
+  const changes: TextChange[] = [];
+  const remove = (range: Range) => changes.push({ from: range.from, to: range.to, insert: '' });
+  for (const segment of mark.segments) {
+    if (mark.kind === 'fmt' && reader) {
+      changes.push(...formatDecision(reader, mark, segment, action));
+      continue;
+    }
+    // The opener goes with its carrier, if it has one.
+    const open = openerRange(segment);
+    const { close, payload } = segment;
+    const whole = { from: open.from, to: (close ?? open).to };
+    const restored = inEol(payload ?? '', eol);
+    if (mark.kind === 'split') {
+      // Rejecting it takes the break with it, or the deletion of the break that someone recorded.
+      const to = action === 'accept' ? open.to : splitEnd(text, segment.open, deletions, limit);
+      changes.push({ from: open.from, to, insert: '' });
+    } else if (mark.kind === 'del') {
+      changes.push({ from: open.from, to: open.to, insert: action === 'accept' ? '' : restored });
+    } else if (action === 'reject' && mark.kind === 'ins') {
+      changes.push({ ...whole, insert: '' });
+    } else if (action === 'reject' && mark.kind === 'sub') {
+      changes.push({ ...whole, insert: restored });
+    } else {
+      // Accepting keeps the text and drops the markers; a highlight is dismissed either way.
+      remove(open);
+      if (close) remove(close);
+    }
+  }
+  return changes;
+}
+
+/** Changes that do not overlap: where one lies inside another, the outer one wins. Text written
+ * right in front of a change is not inside it. */
+function outermost(changes: readonly TextChange[]): TextChange[] {
+  const kept: TextChange[] = [];
+  let start = -1;
+  let end = -1;
+  for (const change of changes.toSorted((a, b) => a.from - b.from || b.to - a.to)) {
+    const inFront = change.from === change.to && change.from === start;
+    if (change.from < end && !inFront) continue;
+    kept.push(change);
+    if (inFront) continue;
+    start = change.from;
+    end = change.to;
+  }
+  return kept.toSorted((a, b) => a.from - b.from || a.to - b.to);
+}
+
+/** A comment or a highlight: an annotation that a decision about the text under it leaves. */
+function isAnnotation(mark: MarkRange): boolean {
+  return mark.kind === 'cmt' || mark.kind === 'hl';
+}
+
+/**
+ * Splits the changes around the markers of comments and highlights, which stay where they are,
+ * unless the highlight is the one being decided. Text that goes takes the markers of other kinds
+ * with it, but the thread of a comment on it stays (format §4), and a comment or highlight that
+ * started or ended in it keeps its other end.
+ */
+function keepAnnotations(
+  changes: readonly TextChange[],
+  parsed: Parsed,
+  decided: ReadonlySet<string>,
+): TextChange[] {
+  const anchors = markerRanges(parsed).filter(
+    (marker) => marker.mark && isAnnotation(marker.mark) && !decided.has(marker.mark.id),
+  );
+  const result: TextChange[] = [];
+  for (const change of changes) {
+    let cursor = change.from;
+    let insert = change.insert;
+    for (const anchor of anchors) {
+      if (anchor.from < change.from || anchor.to > change.to) continue;
+      // The text that comes back goes in front of the markers that stay.
+      if (anchor.from > cursor || insert !== '') {
+        result.push({ from: cursor, to: anchor.from, insert });
+        insert = '';
+      }
+      cursor = anchor.to;
+    }
+    if (cursor < change.to || insert !== '') result.push({ from: cursor, to: change.to, insert });
+  }
+  return result;
+}
+
+/** Whether the changes remove all of `range`, which holds something, and put nothing in it. */
+function isEmptied(changes: readonly TextChange[], range: Range): boolean {
+  if (range.to <= range.from) return false;
+  let position = range.from;
+  for (const change of changes) {
+    if (change.insert !== '' && change.from <= range.to && change.to >= range.from) return false;
+    if (change.to <= position) continue;
+    if (change.from > position) break;
+    position = change.to;
+  }
+  return position >= range.to;
+}
+
+function isRemoved(changes: readonly TextChange[], range: Range): boolean {
+  return changes.some((c) => c.insert === '' && c.from <= range.from && range.to <= c.to);
+}
+
+/**
+ * Whether a range that covers no text, only markers or nothing, stood in text that the changes
+ * remove on both sides of it: it was in the removed text, as a range is that the removal empties.
+ */
+function inRemovedText(
+  text: string,
+  changes: readonly TextChange[],
+  segment: Segment,
+  covered: Range,
+): boolean {
+  if (!segment.close) return false;
+  if (text.slice(covered.from, covered.to).replace(/<!--[^]*?-->/g, '') !== '') return false;
+  const opener = openerRange(segment);
+  const removes = (change: TextChange) => change.insert === '' && change.from < change.to;
+  return (
+    changes.some((change) => removes(change) && change.to === opener.from) &&
+    changes.some((change) => removes(change) && change.from === segment.close!.to)
+  );
+}
+
+/** The markers of comments and highlights whose text a decision removed, which are removed too. */
+function emptiedAnnotations(
+  text: string,
+  changes: readonly TextChange[],
+  parsed: Parsed,
+): TextChange[] {
+  const extra: TextChange[] = [];
+  const remove = (range: Range) => extra.push({ from: range.from, to: range.to, insert: '' });
+  for (const mark of parsed.marks) {
+    if (!isAnnotation(mark)) continue;
+    const live: Segment[] = [];
+    const emptied: Segment[] = [];
+    for (const segment of mark.segments) {
+      if (isRemoved(changes, openerRange(segment))) continue;
+      const isPoint = !segment.close || isRemoved(changes, segment.close);
+      // What the segment covers starts after the carrier of its opener, which is no text.
+      const covered = { from: segment.carrier?.to ?? segment.content.from, to: segment.content.to };
+      // A range over no text in removed text is emptied with it (walk seed 197): its closer would
+      // otherwise stay behind the opener, where the removal can leave them a line each.
+      const over = !isPoint && inRemovedText(text, changes, segment, covered);
+      if (!isPoint && (isEmptied(changes, covered) || over)) emptied.push(segment);
+      else live.push(segment);
+    }
+    // A thread stays: when no part of a comment covers anything, it becomes a point comment at
+    // the first of them (format §4). A highlight has no point form and goes.
+    const [point] = live.length === 0 && mark.kind === 'cmt' ? emptied : [];
+    for (const segment of emptied) {
+      if (segment === point && segment.close) remove(segment.close);
+      else {
+        remove(openerRange(segment));
+        if (segment.close) remove(segment.close);
+      }
+    }
+  }
+  return extra;
+}
+
+/** Whether a mark is a half of a move of a row. */
+const isRowMove = (mark: MarkRange) => isRowMark(mark) && mark.entry.move !== undefined;
+
+/**
+ * The changes that decide `marks`, with the ledger that goes with them. The columns are decided after
+ * the other marks, and a move of a row after those, each on the text the ones before leave: a column is
+ * taken out or written in every line of the table, and a row goes back or stays with whatever is
+ * pending in it decided already, which a decision over the same lines could not do together.
+ */
+function decide(
+  text: string,
+  parsed: Parsed,
+  marks: readonly MarkRange[],
+  action: Action,
+): TextChange[] {
+  const tiers = [
+    marks.filter((mark) => !isRowMove(mark) && !isColMark(mark) && !isAlignMark(mark)),
+    marks.filter(isColMark),
+    marks.filter(isRowMove),
+    marks.filter(isAlignMark),
+  ].filter((tier) => tier.length > 0);
+  if (tiers.length <= 1) return decideNow(text, parsed, marks, action);
+  let changes: TextChange[] = [];
+  let current = text;
+  let read = parsed;
+  for (const tier of tiers) {
+    const ids = new Set(tier.map((mark) => mark.id));
+    const later = changes.length === 0 ? tier : read.marks.filter((mark) => ids.has(mark.id));
+    const step = decideNow(current, read, later, action);
+    changes = changes.length === 0 ? step : spliceRepairs(text, changes, current, step);
+    current = applyChanges(current, step);
+    read = parse(current);
+  }
+  return changes;
+}
+
+/** The text with every pending move of a row accepted, or undefined where one can't be. */
+function movesAccepted(text: string, parsed: Parsed): string | undefined {
+  const moves = parsed.marks.filter(isRowMove);
+  if (moves.length === 0) return undefined;
+  try {
+    return applyChanges(text, decide(text, parsed, moves, 'accept'));
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Throws when a decision lets the text of a row that a pending move writes be read otherwise once the
+ * move is accepted. The view of the decision leaves a moved row out as the original view does, or in
+ * its new place, and a mark inside the row can hold text that the decision cannot see (a substitution
+ * in a format change holds the closing `**` of the format as its old text): the decision is checked
+ * in the other order of the move too. (Format §3.7.)
+ */
+function assertMovesKept(
+  text: string,
+  parsed: Parsed,
+  changes: readonly TextChange[],
+  keeps: 'newest' | 'original' | 'both',
+): void {
+  const before = movesAccepted(text, parsed);
+  if (before === undefined) return;
+  const afterText = applyChanges(text, changes);
+  const after = movesAccepted(afterText, parse(afterText));
+  if (after === undefined) return;
+  const view = keeps === 'newest' ? newestView : originalView;
+  if (paragraphBreaks(view(after).text) !== paragraphBreaks(view(before).text)) {
+    throw new EditError(
+      `This decision would change the ${keeps} text of a row that is moved, because a marker that goes lets the text next to it be read otherwise. Decide the changes next to it first.`,
+      'no-legal-placement',
+    );
+  }
+}
+
+function decideNow(
+  text: string,
+  parsed: Parsed,
+  marks: readonly MarkRange[],
+  action: Action,
+): TextChange[] {
+  if (marks.length === 0) return [];
+  const eol = eolOf(text, parsed.ledgerRange);
+  const limit = parsed.ledgerRange?.from;
+  const deletions = parsed.marks.flatMap((mark) => (mark.kind === 'del' ? mark.segments : []));
+  const formats = marks.filter((mark) => mark.kind === 'fmt');
+  const reader = formats.length > 0 ? formatReader(text, parsed) : undefined;
+  const rowMarks = marks.filter(isRowMark);
+  const colMarks = marks.filter(isColMark);
+  const decidedIds = new Set(marks.map((mark) => mark.id));
+  const travelling = new Set<string>();
+  const raw = marks
+    .filter((mark) => !isRowMark(mark) && !isColMark(mark))
+    .flatMap((mark) => decisionChanges(text, limit, deletions, mark, action, eol, reader));
+  if (rowMarks.length > 0) {
+    // The rows of a table are decided together, a move's two halves with each other.
+    const wanted = new Set(rowMarks.map((mark) => mark.id));
+    const found = new Set<string>();
+    for (const table of tablesOfText(text, parsed)) {
+      const here = rowMarkIds(table);
+      const mine = new Set([...wanted].filter((id) => here.has(id)));
+      if (mine.size === 0) continue;
+      const done = decideRows(text, parsed, table, mine, action, eol);
+      raw.push(...done.changes);
+      for (const id of done.decided) {
+        found.add(id);
+        decidedIds.add(id);
+      }
+      for (const id of done.anchored) decidedIds.add(id);
+      for (const id of done.travelling) travelling.add(id);
+    }
+    if (rowMarks.some((mark) => !found.has(mark.id))) {
+      throw new EditError(NOT_SUPPORTED, 'not-supported');
+    }
+  }
+  if (colMarks.length > 0) {
+    // The columns of a table are decided together, a move's two halves with each other.
+    const wanted = new Set(colMarks.map((mark) => mark.id));
+    const found = new Set<string>();
+    for (const table of tablesOfText(text, parsed)) {
+      const here = colMarkIds(table);
+      const mine = new Set([...wanted].filter((id) => here.has(id)));
+      if (mine.size === 0) continue;
+      const done = decideCols(text, parsed, table, mine, action);
+      raw.push(...done.changes);
+      for (const id of done.decided) {
+        found.add(id);
+        decidedIds.add(id);
+      }
+      for (const id of done.anchored) decidedIds.add(id);
+      for (const id of done.travelling) travelling.add(id);
+    }
+    if (colMarks.some((mark) => !found.has(mark.id))) {
+      throw new EditError(NOT_SUPPORTED, 'not-supported');
+    }
+  }
+  let changes = keepAnnotations(outermost(raw), parsed, new Set([...decidedIds, ...travelling]));
+  // Removing an annotation can empty another that held it, so go on until nothing is left to do.
+  // Every round removes markers that were not removed before, so the markers are the most rounds.
+  const markers = parsed.marks.reduce((sum, mark) => sum + 2 * mark.segments.length, 0);
+  for (let round = 0; ; round++) {
+    const extra = emptiedAnnotations(text, changes, parsed);
+    if (extra.length === 0) break;
+    if (round > markers) throw new EditError(UNFINISHED, 'no-legal-placement');
+    changes = [...changes, ...extra].sort((a, b) => a.from - b.from || a.to - b.to);
+  }
+  if (reader) {
+    const segments = formats.flatMap((mark) => mark.segments);
+    changes = [...changes, ...underscoreRewrites(reader, segments, changes)];
+    changes.sort((a, b) => a.from - b.from || a.to - b.to);
+  }
+  const ledger = workingLedger(parsed.ledger);
+  for (const id of decidedIds) delete ledger.marks[id];
+  // A highlight is no change: neither view is different once it is dismissed.
+  const keeps = marks.every(isAnnotation) ? 'both' : action === 'accept' ? 'newest' : 'original';
+  // The alignment changes that this decision leaves pending are read after it: a column that comes back carries the
+  // mark of the change to the end of the cell that is the header's last, where a backtick or the half of a comment
+  // in the column that returns and another in the table could pair across the cells and hide it. The mark is written
+  // again by the decision, which `commitEdit` takes for a removal and does not look at, and its entry would be lost
+  // with it, and nothing said.
+  const pointed = parsed.marks.filter((mark) => isAlignPoint(mark) && !decidedIds.has(mark.id));
+  try {
+    const done = commitEdit(text, changes, ledger, {
+      parsed,
+      removes: true,
+      keeps,
+      ...(pointed.length > 0
+        ? {
+            verify: (_after: string, read: Parsed) => {
+              if (pointed.some((mark) => !read.marks.some((other) => other.id === mark.id))) {
+                throw hiddenError(true);
+              }
+            },
+          }
+        : {}),
+    });
+    if (keeps !== 'both' && !marks.some((mark) => isRowMove(mark) || isColMark(mark))) {
+      assertMovesKept(text, parsed, done, keeps);
+    }
+    return done;
+  } catch (error) {
+    // The ledger would be code: the decision would leave a fence open to the end of the file.
+    if (error instanceof EditError && error.code === 'unclosed-end') {
+      throw new EditError(FENCE_LEFT_OPEN, 'no-legal-placement');
+    }
+    throw error;
+  }
+}
+
+/**
+ * Accepts a change: the markers go and the new text stays, so a deleted text is gone for good. An
+ * insertion that holds other people's changes leaves them pending. A highlight is dismissed.
+ *
+ * @throws EditError when there is no such change, when it is a comment, when its kind is not decided
+ *   yet (`not supported in v0.1`), or when the ledger can't be read.
+ */
+export function accept(text: string, id: string): TextChange[] {
+  const parsed = parse(text);
+  return decide(text, parsed, [markToDecide(parsed, id)], 'accept');
+}
+
+/**
+ * Rejects a change: an insertion goes with everything inside it, a deletion's text comes back as
+ * plain text, a substitution gives the old text back and a format change undoes its operations. A
+ * comment on text that goes becomes a point comment where the text was.
+ *
+ * @throws EditError as `accept` does, and when the text of a format change no longer has the
+ *   formatting that rejecting takes away (`no-legal-placement`).
+ */
+export function reject(text: string, id: string): TextChange[] {
+  const parsed = parse(text);
+  return decide(text, parsed, [markToDecide(parsed, id)], 'reject');
+}
+
+/**
+ * Decides several marks in one list of changes, all or none: the first one that can't be decided
+ * is thrown for, and nothing is written.
+ */
+function marksToDecide(parsed: Parsed, ids: readonly string[]): MarkRange[] {
+  return ids.map((id) => markToDecide(parsed, id));
+}
+
+/**
+ * Accepts the marks `ids` as one decision, as for a suggestion that is several marks. The result
+ * is the same as accepting each, but the text is changed once.
+ *
+ * @throws EditError as `accept` does for any one of them, and then nothing is decided.
+ */
+export function acceptMarks(text: string, ids: readonly string[]): TextChange[] {
+  const parsed = parse(text);
+  return decide(text, parsed, marksToDecide(parsed, ids), 'accept');
+}
+
+/**
+ * Rejects the marks `ids` as one decision. See `acceptMarks`. A format change among them that
+ * can't be rejected is an error here, where `rejectAll` leaves it pending.
+ *
+ * @throws EditError as `reject` does for any one of them, and then nothing is decided.
+ */
+export function rejectMarks(text: string, ids: readonly string[]): TextChange[] {
+  const parsed = parse(text);
+  const marks = marksToDecide(parsed, ids);
+  for (const mark of marks) {
+    if (!canReject(parsed, mark)) {
+      throw new EditError('A format change here can only be accepted.', 'no-legal-placement');
+    }
+  }
+  const changes = rejectTogether(text, parsed, marks);
+  // A format change that `rejectTogether` could not undo stays pending, and that is not all.
+  const left = new Set(parse(applyChanges(text, changes)).marks.map((mark) => mark.id));
+  if (ids.some((id) => left.has(id))) {
+    throw new EditError('A format change here can only be accepted.', 'no-legal-placement');
+  }
+  return changes;
+}
+
+function selected(parsed: Parsed, filter?: (mark: MarkRange) => boolean): MarkRange[] {
+  // A row mark that is in no table (a text merge can leave one) is left pending.
+  const inTable = new Set<string>();
+  if (parsed.marks.some((mark) => isRowMark(mark) || isColMark(mark))) {
+    for (const table of tablesOfText(parsed.text, parsed)) {
+      for (const id of rowMarkIds(table)) inTable.add(id);
+      for (const id of colMarkIds(table)) inTable.add(id);
+    }
+  }
+  return parsed.marks.filter(
+    (mark) =>
+      isChange(mark) &&
+      (!(isRowMark(mark) || isColMark(mark)) || inTable.has(mark.id)) &&
+      (!filter || filter(mark)),
+  );
+}
+
+/**
+ * Rejects `marks` in one list of changes: format changes after the others, because rejecting a
+ * deletion can bring back the syntax that a format change undoes. A format change that can't be
+ * rejected, as when the changes inside it are not among `marks`, stays pending, and does not stop
+ * the others.
+ */
+function rejectTogether(text: string, parsed: Parsed, marks: readonly MarkRange[]): TextChange[] {
+  const isFormat = (mark: MarkRange) => mark.kind === 'fmt';
+  const formats = new Set(marks.filter(isFormat).map((mark) => mark.id));
+  if (formats.size === 0) return decide(text, parsed, marks, 'reject');
+  const others = marks.filter((mark) => !isFormat(mark));
+  let changes = decide(text, parsed, others, 'reject');
+  let current = applyChanges(text, changes);
+  let read = parse(current);
+  const reader = formatReader(current, read);
+  const left = read.marks.filter((mark) => formats.has(mark.id) && rejectionWorks(reader, mark));
+  try {
+    return spliceRepairs(text, changes, current, decide(current, read, left, 'reject'));
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+  }
+  // One of them has no form to leave behind. The others are decided one by one.
+  for (const { id } of left) {
+    try {
+      const mark = read.marks.find((candidate) => candidate.id === id);
+      const step = mark ? decide(current, read, [mark], 'reject') : [];
+      changes = spliceRepairs(text, changes, current, step);
+      current = applyChanges(current, step);
+      read = parse(current);
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+  }
+  return changes;
+}
+
+/**
+ * Accepts every tracked change that passes `filter` (all by default), as one list of changes.
+ * Highlights, comments and what v0.1 does not decide stay. Nothing is written when there is
+ * nothing to accept.
+ *
+ * @throws EditError when the ledger can't be read.
+ */
+export function acceptAll(text: string, filter?: (mark: MarkRange) => boolean): TextChange[] {
+  const parsed = parse(text);
+  return decide(text, parsed, selected(parsed, filter), 'accept');
+}
+
+/** Rejects every tracked change that passes `filter` (all by default). See `acceptAll`. A format
+ * change that can't be undone stays pending. */
+export function rejectAll(text: string, filter?: (mark: MarkRange) => boolean): TextChange[] {
+  const parsed = parse(text);
+  return rejectTogether(text, parsed, selected(parsed, filter));
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@redlines/agents",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Agents in the comment box: the @ picker, the runs a posted mention starts, and Ask, a question about a selection answered in a bubble.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fake-provider": "./src/fake-provider.ts",
+    "./tool-client": "./src/tool-client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.14",
+    "@redlines/agent-tools": "workspace:*",
+    "@redlines/editor": "workspace:*",
+    "@redlines/format": "workspace:*",
+    "@redlines/plugin-api": "workspace:*",
+    "@redlines/review": "workspace:*"
+  }
+}
