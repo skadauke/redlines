@@ -1183,11 +1183,11 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   insertion adds as many rows as the selection touches, with the caret in the first new cell;
   deletion takes the rows the selection touches and puts the caret in the row that is then there;
   moving takes them one place, and they stay selected. A handle shows in the left margin beside
-  the row under the pointer, while the pointer is over the table: a small pill (5 × 16 px) at the
-  table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which grows
-  a little (8 × 22 px) when the pointer is over it, to say it can be dragged, in a
+  the row under the pointer, while the pointer is over the table: a small pill (6 × 22 px) at the
+  table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
+  its size and turns a light gray when the pointer is over it, in a
   layer over the editor that assistive technology does not see (the menu bar has every command); a
-  click selects the row (⇧ extends) when it is released, and a right-click selects it and opens its
+  click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens its
   menu (Insert Above and Below, Delete, Delete Table, Move Up and Down, Clear Contents), Esc closes
   it and keeps the selection; a drag moves the rows, and the others selected with it, to any
   boundary, the last included: nothing is highlighted while it lasts, the rows dim, a copy follows
@@ -2050,9 +2050,16 @@ one session on one Mac, with no network, no account and no invitation.
   counts the epochs and keeps the authority's write-ahead log. When the leading window closes,
   the next one takes over from the log, in a new epoch, with what was confirmed. A leader that was
   replaced and is slow to learn it can't write the log: its appends name its epoch.
-- **Save is once, after a pause.** The leader saves when the log has been quiet for a second and
-  its own edits are confirmed. Save in another window asks the leader. A window closes without a
-  question when the authority has everything it made; the leader that closes writes the file first.
+- **Nothing saves on its own** (#1347). The windows talk to each other as sessions on two
+  computers would, and the file is written only when someone saves. Until then the unsaved edits
+  live in the authority's log, in the app's support folder, and every window of the document shows
+  "Edited". Save in any window saves for all of them: a window that doesn't lead asks the leader,
+  which writes the file once and tells every window what it holds, so that "Edited" clears in each.
+- **Closing asks once, at the last window.** A window closes without a question while another
+  window of the document stays open, and the authority has everything it made: the leader too,
+  which writes nothing and hands the log to the next window. The last window with unsaved edits
+  asks Save, Don't Save or Cancel, as a window alone does. Quit asks once per document, in the
+  window that leads.
 - **Each window is a person to the others.** It has a name ("Ada (window 2)"); its color is its
   person's author color in the document (§5.5), the color their changes are drawn in, the same in
   every window of that person and never one that another person has in that document (a person
