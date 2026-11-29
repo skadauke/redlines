@@ -1833,6 +1833,12 @@ const textZoom = followTextZoom(window, {
   // This window's own: a zoom never changes the default that new windows open at.
   save: (textSize) => {
     settings = { ...settings, textSize };
+    // The menu's Larger and Smaller Text are enabled by the size: told of it now, not at the next
+    // render, which a change of the text size isn't (#1389).
+    if (menuState) {
+      menuState = { ...menuState, textSize };
+      nativeMenu?.update(menuState);
+    }
   },
   holdRail: (held) => review.holdRail(held),
   say: (text) => notice.flash(text),
