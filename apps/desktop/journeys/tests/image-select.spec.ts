@@ -63,7 +63,7 @@ test.describe('selecting an image @blocks', () => {
     for (const scheme of ['light', 'dark'] as const) {
       test(`a click selects ${name}, its source stays hidden (${scheme})`, async ({ start }) => {
         const j = await open(start, image, scheme);
-        await j.page.locator('.rl-image img').click();
+        await j.page.locator('.rl-image img').click({ force: true });
         await expect(j.page.locator('.rl-image-selected'), 'the image is selected').toHaveCount(1);
         await expect(j.page.locator('.rl-image img'), 'and still drawn').toHaveCount(1);
         expect(await j.selectedText(), 'the selection is the image').toBe(image);
@@ -83,7 +83,7 @@ test.describe('selecting an image @blocks', () => {
     const text = await j.text();
     const from = text.indexOf(MARKDOWN);
     const to = from + MARKDOWN.length;
-    await j.page.locator('.rl-image img').click();
+    await j.page.locator('.rl-image img').click({ force: true });
     await j.press('ArrowRight');
     expect((await j.caret()).head, 'Right ends the selection after the image').toBe(to);
     await expect(j.page.locator('.rl-image img')).toHaveCount(1);
@@ -116,7 +116,7 @@ test.describe('selecting an image @blocks', () => {
 
   test('Backspace on a selected image takes it out, and Undo brings it back', async ({ start }) => {
     const j = await open(start, MARKDOWN);
-    await j.page.locator('.rl-image img').click();
+    await j.page.locator('.rl-image img').click({ force: true });
     await j.press('Backspace');
     expect(await j.text(), 'the image is gone from the file').not.toContain('red.png');
     await expect(j.page.locator('.rl-image img')).toHaveCount(0);

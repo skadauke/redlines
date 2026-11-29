@@ -107,6 +107,7 @@ import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
+import { blockSelection } from './block-selection.ts';
 import { tableReach } from './table/reach.ts';
 import { tableWidths } from './table/widths.ts';
 import { tableGhosts } from './table/ghosts.ts';
@@ -485,6 +486,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableFill(),
     tableMouse(),
     longSelection,
+    blockSelection(),
     tableReach(),
     tableWidths(),
     quartoRefs(),

@@ -462,6 +462,13 @@ export const baseThemeSpec: ThemeSpec = {
   // Images: no frame. One on a line of its own is centered, at most as wide as the text column;
   // inline, it sits in the text. A missing one is its alt text, quietly.
   '.rl-image': { position: 'relative' },
+  // The pointer is the frame's, never the picture's: WebKit's Live Text finds the text in a picture
+  // the pointer rests on and lays selectable lines over it, which a click on the picture then drew
+  // as bands of selection over each line of its text (#1365). The frame is as big as the picture,
+  // so a click, a double-click and the handles' hover are the same.
+  '.cm-content img': { pointerEvents: 'none', WebkitUserDrag: 'none' },
+  // A picture a click selected is drawn with its outline alone: none of its own selection tint.
+  '.rl-image-selected img': { userSelect: 'none', WebkitUserSelect: 'none' },
   '.rl-image img': { maxWidth: '100%', height: 'auto', verticalAlign: 'middle' },
   '.rl-image-own': { display: 'block', textAlign: 'center', padding: `${s(6)} 0`, textIndent: '0' },
   '.rl-image-own.rl-image-left': { textAlign: 'left' },

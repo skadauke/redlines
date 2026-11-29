@@ -109,7 +109,7 @@ test.describe('table handles @tables', () => {
       await expect
         .poll(() => image.evaluate((img) => img.getBoundingClientRect().width))
         .toBeGreaterThan(100);
-      await image.click();
+      await image.click({ force: true });
       await j.hover('1');
       await expect(j.page.locator('.rl-grip').first()).toBeVisible();
       await expect(j.page.locator('.rl-image-handle').first()).toBeVisible();
