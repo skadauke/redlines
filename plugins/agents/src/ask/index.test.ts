@@ -56,6 +56,7 @@ interface Options {
   chat?: boolean;
   closed?: AskOptions['closed'];
   bubbleSize?: AskOptions['bubbleSize'];
+  keepInChat?: AskOptions['keepInChat'];
 }
 
 function mount(options: Options = {}) {
@@ -124,6 +125,7 @@ function mount(options: Options = {}) {
     ...(options.pinToRail ? { pinToRail: options.pinToRail } : {}),
     ...(options.closed ? { closed: options.closed } : {}),
     ...(options.bubbleSize ? { bubbleSize: options.bubbleSize } : {}),
+    ...(options.keepInChat ? { keepInChat: options.keepInChat } : {}),
     ...(options.chat === true
       ? {
           onTurn: (turn: AskTurn) => {
@@ -712,6 +714,64 @@ describe('putting it away', () => {
     const at = editor.view.state.doc.toString().indexOf('first lien');
     editor.view.dispatch({ changes: { from: at, to: at + 'first lien'.length } });
     expect(asking.isOpen()).toBe(false);
+  });
+
+  describe('never drops a question that was typed and not sent (#1378)', () => {
+    const type = (text: string) => {
+      const box = field()!;
+      box.value = text;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    it('on Esc: the next Ask on the same text starts with it', () => {
+      const { editor } = mount();
+      start(editor);
+      type('What is a lien?');
+      key('Escape');
+      expect(bubble()).toBeNull();
+      // Another text has its own, empty field.
+      start(editor, 'Borrower');
+      expect(field()?.value).toBe('');
+      key('Escape');
+      start(editor);
+      expect(field()?.value).toBe('What is a lien?');
+    });
+
+    it('on the close button, and once sent it is not kept', async () => {
+      const { editor } = mount();
+      start(editor);
+      type('What is a lien?');
+      label('Close')!.click();
+      start(editor);
+      expect(field()?.value).toBe('What is a lien?');
+      ask('What is a lien?');
+      await answered();
+      label('Close')!.click();
+      start(editor);
+      expect(field()?.value).toBe('');
+    });
+
+    it('when the text it is about is deleted: it waits in the chat', () => {
+      const kept: string[] = [];
+      const { editor } = mount({ keepInChat: (text) => kept.push(text) });
+      start(editor);
+      type('What is a lien?');
+      const at = editor.view.state.doc.toString().indexOf('first lien');
+      editor.view.dispatch({ changes: { from: at, to: at + 'first lien'.length } });
+      expect(bubble()).toBeNull();
+      expect(kept).toEqual(['What is a lien?']);
+    });
+
+    it('when the text is deleted and there is no chat: it waits for an Ask on the same text', () => {
+      const { editor } = mount();
+      start(editor);
+      type('What is a lien?');
+      const at = editor.view.state.doc.toString().indexOf('first lien');
+      editor.view.dispatch({ changes: { from: at, to: at + 'first lien'.length } });
+      editor.view.dispatch({ changes: { from: at, insert: 'first lien' } });
+      start(editor);
+      expect(field()?.value).toBe('What is a lien?');
+    });
   });
 
   it('keeps the text tinted where the text moves', () => {

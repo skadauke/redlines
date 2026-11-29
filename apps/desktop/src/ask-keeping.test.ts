@@ -13,24 +13,15 @@ function store(seed: Record<string, string> = {}) {
 describe('the chat’s hint (#1378)', () => {
   function hint(kept = store()) {
     const shown: string[] = [];
-    let opened = 0;
-    const closed = chatHint({
-      store: kept,
-      show: (text, open) => {
-        shown.push(text);
-        open();
-      },
-      openChat: () => opened++,
-    });
-    return { closed, shown, opened: () => opened, kept };
+    const closed = chatHint({ store: kept, show: (text) => shown.push(text) });
+    return { closed, shown, kept };
   }
 
-  it('is said the first time a bubble with an answer is closed, with the way to the chat', () => {
-    const { closed, shown, opened } = hint();
+  it('is said the first time a bubble with an answer is closed', () => {
+    const { closed, shown } = hint();
     closed({ kept: true });
     expect(shown).toEqual([CHAT_HINT]);
     expect(CHAT_HINT).toBe('Every ask is kept in Chat.');
-    expect(opened()).toBe(1);
   });
 
   it('is said once, in this window and the next', () => {
@@ -63,7 +54,6 @@ describe('the chat’s hint (#1378)', () => {
         },
       },
       show: (text) => shown.push(text),
-      openChat: () => {},
     });
     closed({ kept: true });
     closed({ kept: true });

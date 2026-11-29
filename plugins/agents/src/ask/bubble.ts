@@ -86,6 +86,8 @@ export interface Bubble {
   focusField(options?: FocusOptions): void;
   /** Whether the field has text the person typed. */
   readonly written: boolean;
+  /** What the field holds, unsent. */
+  readonly draft: string;
   /** Gives the bubble the size the person chose before, or its own (null). */
   setSize(size: BubbleSize | null): void;
   destroy(): void;
@@ -374,6 +376,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     el: root,
     get written() {
       return field.value.trim() !== '';
+    },
+    get draft() {
+      return field.value;
     },
     render(view) {
       // The keyboard was in the bubble, or was lost when the field went away to make room for the

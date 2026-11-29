@@ -31,16 +31,39 @@ test.describe('Ask and the chat', () => {
     await expect(bubble).toBeVisible();
     await bubble.getByRole('button', { name: 'Close' }).click();
     await expect(bubble).toBeHidden();
-    const hint = j.page.locator('.rl-notification[data-key="ask-chat-hint"]');
-    await expect(hint).toContainText('Every ask is kept in Chat.');
-    await j.shot('ask-chat-hint');
-    await hint.getByRole('button', { name: 'Show Chat' }).click();
-    await expect(j.page.locator('.rl-chat')).toBeVisible();
-    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(1);
-    await j.press('Control+Meta+c');
+    // The sidebar was closed: it opens, and the tip points at its Chat tab, which it rings.
+    const tip = j.page.locator('.rl-chat-tip');
+    await expect(tip).toContainText('Every ask is kept in Chat.');
+    await expect(j.page.locator('.rl-sidebar')).toBeVisible();
+    const tab = j.page.getByRole('tab', { name: 'Chat' });
+    await expect(tab).toHaveClass(/rl-tour-target/);
+    const tipBox = (await tip.boundingBox())!;
+    const tabBox = (await tab.boundingBox())!;
+    expect(tipBox.y).toBeGreaterThan(tabBox.y + tabBox.height);
+    expect(tipBox.y).toBeLessThan(tabBox.y + tabBox.height + 24);
+    await j.shot('ask-chat-tip');
+    // The keyboard stayed in the text.
+    expect(await j.page.evaluate(() => document.activeElement?.className)).toContain('cm-content');
+    await tip.getByRole('button', { name: 'OK' }).click();
+    await expect(tip).toBeHidden();
+    await expect(tab).not.toHaveClass(/rl-tour-target/);
+    // Once: the next bubble closed says nothing.
+    await j.page
+      .locator('.cm-content')
+      .getByText('The importer ships in April.')
+      .click({ clickCount: 3 });
+    await j.press('Alt+Meta+a');
+    await j.press('Enter');
+    await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
+    await j.press('Escape');
+    await expect(bubble).toBeHidden();
+    await j.page.waitForTimeout(400);
+    await expect(tip).toBeHidden();
+    await j.press('Control+Meta+s');
+    await expect(j.page.locator('.rl-sidebar')).toBeHidden();
 
     // The chat was not open: Open in Chat is the way to it, from a second Ask.
-    await j.page.getByText('The tests run in CI.').click({ clickCount: 3 });
+    await j.page.locator('.cm-content').getByText('The tests run in CI.').click({ clickCount: 3 });
     await j.press('Alt+Meta+a');
     await j.press('Enter');
     await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
@@ -48,7 +71,7 @@ test.describe('Ask and the chat', () => {
     await expect(bubble).toBeHidden();
     const chat = j.page.locator('.rl-chat');
     await expect(chat).toBeVisible();
-    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(2);
+    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(3);
     await expect(j.page.locator('.rl-chat-about-label').first()).toHaveText('Asked about');
     expect(await j.page.locator('.rl-chat-log').innerText()).not.toMatch(/\*\*|##|Sources:/);
     await j.shot('chat-with-asks');

@@ -136,6 +136,16 @@ describe('the chat of a document', () => {
     expect(theirs(chat)).toHaveLength(1);
   });
 
+  it('keeps a question an Ask could not send in its field, unsent, after what is there (#1378)', () => {
+    const { chat } = setup();
+    const field = chat.el.querySelector<HTMLTextAreaElement>('.rl-chat-field')!;
+    chat.keepDraft('What is a lien?');
+    expect(field.value).toBe('What is a lien?');
+    chat.keepDraft('And the Borrower?');
+    expect(field.value).toBe('What is a lien?\n\nAnd the Borrower?');
+    expect(theirs(chat)).toHaveLength(0);
+  });
+
   it('keeps nothing for a document with no file until it is saved', async () => {
     const { chat, store } = setup();
     chat.follow(null, 1, 'Untitled');

@@ -359,10 +359,7 @@ async function checks(
         document.activeElement === content &&
         editor.getDoc() === written,
     );
-    report(
-      'a-bubble-with-no-answer-says-nothing-of-the-chat',
-      !query('.rl-notification[data-key="ask-chat-hint"]'),
-    );
+    report('a-bubble-with-no-answer-says-nothing-of-the-chat', !query('.rl-chat-tip'));
 
     // A long answer scrolls in a bubble of about half the window, with a scroll bar drawn (#1378).
     getSelection()?.removeAllRanges();
@@ -429,8 +426,8 @@ async function checks(
       { before: tallBox?.height, after: lower?.height },
     );
     query<HTMLButtonElement>('.rl-qa [aria-label="Close"]')?.click();
-    await sleep(150);
-    const hint = query<HTMLElement>('.rl-notification[data-key="ask-chat-hint"]');
+    // The sidebar slides open first, then the tip points at its Chat tab.
+    const hint = await waitFor(() => query<HTMLElement>('.rl-chat-tip'), 1500);
     report(
       'its-close-button-closes-it-and-says-once-that-every-ask-is-kept-in-chat',
       !query('.rl-qa') && /Every ask is kept in Chat\./.test(hint?.textContent ?? ''),
