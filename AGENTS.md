@@ -253,6 +253,9 @@ repo root.
   (every journey in the light look, the smoke journeys in the other three). It skips docs, the website and Markdown, as `ci.yml` does (but for the sample document). Every run uploads
   `journeys-test-results` (screenshots, and the picture got, the approved one and the diff for a
   failed comparison) and `look-review` (the pictures in order, with INDEX.md).
+- The `windows` job of `ci.yml` runs `cargo check` on the app and the `redlines` program for
+  Windows, when the Rust job runs: what is the Mac's alone, and what is shared, is listed in
+  [docs/platforms.md](docs/platforms.md). Code for one system adds its row there.
 - The `quicklook` job of `ci.yml` runs on macOS, only in a dispatch with `-f mac=true` and when its
   flag is set: it builds the Quick Look extension and checks it (`scripts/build-quicklook --check`).
   The release build compiles the Swift too, so a break is caught there at the latest.
@@ -277,6 +280,14 @@ repo root.
   build without them says loudly what it lacks. Dependencies are installed and the app compiled
   before any credential is unpacked, and third-party actions are pinned to commits. It checks that
   the `redlines` program in the signed app runs with an empty environment.
+- An Epic's final PR closes only what its lane PRs fixed: `node scripts/epic-fixes.mjs <n>` (Node
+  24, no install) prints the `Fixes #N` lines for it, one for each issue a PR merged into
+  `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close
+  nothing). It names as problems, and exits 1 for, an issue in the milestone labelled
+  `fixed-on-epic` that no lane PR fixes, and a final PR (from `epic/<n>` into main, or
+  `--final <pr>`) that closes more or fewer than that. It also lists each fixed issue whose
+  newest comment says it isn't done ("still open", "is left", "not started"), to read before
+  the merge.
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.
