@@ -565,6 +565,9 @@ Redlines covers everything in the Markdown Guide's
     included files.
 - **Heading attributes:** in `.qmd` and `.Rmd`, the `{#sec-intro}` after a heading's text is a small gray chip
   (the interface's small size, never the heading's), with its source shown while the caret is in it.
+  A click on a drawn piece of source (this chip, a div's chip, a typeset formula) puts the caret at
+  the start of the source's own text (inside the braces, after the fence's colons, after the
+  dollars), which then shows; a drag from it selects from there (#1356).
 - **Symbols:** HTML entities, shown as the character, with a symbol palette and `&` autocomplete.
 - **Emoji:** the character itself in every file type, because shortcodes don't render in pandoc,
   Quarto or VS Code. Typing `:` and two letters lists the emoji whose names (gemoji's, GitHub's

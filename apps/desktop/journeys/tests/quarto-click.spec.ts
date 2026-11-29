@@ -70,6 +70,30 @@ test.describe('a click on Quarto syntax that is drawn @blocks', () => {
     });
   }
 
+  test('a drag from one selects from its source into the next paragraph', async ({ start }) => {
+    const j = await start({ doc: QMD, file: 'clicks.qmd', tracking: false });
+    const drags = [
+      { from: '.rl-attr-chip', at: QMD.indexOf('#sec-intro'), to: 'Energy is' },
+      { from: '.rl-math >> nth=0', at: QMD.indexOf('E = mc^2'), to: 'Left.' },
+      { from: '.rl-div-chip >> nth=0', at: QMD.indexOf('columns}'), to: 'Left.' },
+    ];
+    for (const { from, at, to } of drags) {
+      await j.caretAfter('The end.');
+      const box = (await j.page.locator(from).boundingBox())!;
+      await j.page.mouse.move(box.x + 4, box.y + box.height / 2);
+      await j.page.mouse.down();
+      // The source shows as the press lands; the drag then reaches into the next paragraph.
+      const target = await j.pointOf(to, 'end');
+      await j.page.mouse.move(target.x, target.y, { steps: 8 });
+      await j.page.mouse.up();
+      const caret = await j.caret();
+      expect(caret.anchor, from).toBe(at);
+      expect(caret.head, from).toBe(QMD.indexOf(to) + to.length);
+      if (from === '.rl-attr-chip') await j.shot('quarto-drag-heading');
+    }
+    expect(await j.cmText()).toBe(QMD);
+  });
+
   test('inline math in a Markdown file takes the click too', async ({ start }) => {
     const doc = 'Euler: $e^{i\\pi}+1=0$, the identity.\n\nAfter.\n';
     const j = await start({ doc, file: 'euler.md', tracking: false });

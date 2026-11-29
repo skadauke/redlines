@@ -9,7 +9,7 @@ import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemir
 import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { divsOf, QUARTO_CALLOUTS, type Div } from './divs.ts';
-import { leadAt, plainPress, pressToSource } from './press-source.ts';
+import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 
 /** What the chip says: the classes, then the other attributes, without the braces. */
 function chipText(div: Div): string {
@@ -32,7 +32,7 @@ class DivChip extends WidgetType {
     return other.text === this.text;
   }
 
-  override toDOM(view: EditorView): HTMLElement {
+  override toDOM(): HTMLElement {
     const chip = document.createElement('span');
     chip.className = 'rl-div-chip';
     chip.textContent = this.text;
@@ -40,14 +40,13 @@ class DivChip extends WidgetType {
     chip.setAttribute('aria-label', `Start of a block: ${this.text}`);
     // A click puts the caret at the start of the chip's text in the fence: after the colons, the
     // brace and a class's dot.
-    pressToSource(view, chip, (state, from) =>
-      leadAt(state, from, /^[ \t]*:{3,}[ \t]*\{?[ \t]*\.?/),
-    );
+    pressToSource(chip, (state, from) => leadAt(state, from, /^[ \t]*:{3,}[ \t]*\{?[ \t]*\.?/));
     return chip;
   }
 
-  override ignoreEvent(event: Event): boolean {
-    return plainPress(event);
+  // The editor takes the presses: `sourcePresses` puts the caret in the source.
+  override ignoreEvent(): boolean {
+    return false;
   }
 }
 
@@ -122,5 +121,5 @@ const theme = EditorView.baseTheme({
 
 /** The divs that are not callouts, drawn as a quiet chip and no fences. */
 export function quartoDivs(): Extension {
-  return [field, theme];
+  return [field, theme, sourcePresses];
 }
