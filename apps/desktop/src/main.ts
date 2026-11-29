@@ -287,7 +287,11 @@ async function beginSession(path: string, follow = false): Promise<void> {
     diskText: () => controller.diskText,
     save: async () => ((await controller.save()) ? controller.diskText : null),
     onSaved: (text) => controller.savedBySession(text),
-    onLoaded: () => controller.sessionLoaded(),
+    onLoaded: () => {
+      controller.sessionLoaded();
+      // The session's text replaced the editor's whole, which is no edit to count after (#1324).
+      wordCount.refresh();
+    },
     onLead: () => {
       controller.becameLeader();
       if (import.meta.env.DEV) document.documentElement.dataset['session'] = 'leading';
