@@ -33,12 +33,14 @@ run leaves the picture it got, the approved one and a diff in `test-results/<jou
   (`light`, `dark`, `light-200`, `dark-200`; or a list of them separated by commas).
 - `JOURNEYS_OTHER_GREP=@smoke` limits the looks other than the light one to the journeys matching it
   (what main runs in dark and at 200%).
-- **Accepting a change on purpose:** `pnpm journeys:accept` (with the arguments of a run:
-  `pnpm journeys:accept tests/lists.spec.ts`) rewrites the baselines that changed, and writes the
-  ones that don't exist yet. A plain run never writes one: a missing baseline fails it. It rewrites
+- **Accepting a change on purpose:** `pnpm journeys:accept` with the journeys to accept (a spec
+  file or `-g`, as for a run: `pnpm journeys:accept tests/lists.spec.ts`; a `--` before them is
+  dropped) rewrites the baselines that changed, and writes the ones that don't exist yet. It
+  accepts every journey only with `--all`, and with nothing named it accepts nothing
+  (`scripts/accept.ts`). A plain run never writes one: a missing baseline fails it. It rewrites
   only the looks that are run, so after a change to dark or 200% use
-  `JOURNEYS_PROJECTS=all pnpm journeys:accept`; and a difference of 15 pixels or fewer is no change
-  to it (the run passes with it). Look at each image git shows changed before you commit it: a
+  `JOURNEYS_PROJECTS=all pnpm journeys:accept tests/lists.spec.ts`; and a difference of 15 pixels
+  or fewer is no change to it (the run passes with it). Look at each image git shows changed before you commit it: a
   baseline is approved by the person who reads the PR.
 - **Where baselines are drawn:** by WebKit on macOS, as the app is, and CI runs the journeys on a
   macOS runner for that reason; baselines drawn on another system differ in the text's pixels.
@@ -155,5 +157,5 @@ only when someone asks:
 
 A CI run uploads `journeys-test-results` (the pictures, and for a failed comparison the picture
 got, the approved one and the diff) and `look-review` (the pictures in order, with INDEX.md; see
-[look-review.md](look-review.md)). To approve a changed baseline, run `pnpm journeys:accept` on the
-dev Mac, look at each image, and commit them.
+[look-review.md](look-review.md)). To approve a changed baseline, run `pnpm journeys:accept <spec>`
+on the dev Mac, look at each image, and commit them.
