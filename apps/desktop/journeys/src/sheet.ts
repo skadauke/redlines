@@ -93,6 +93,8 @@ export async function release(page: Page): Promise<void> {
   await page.mouse.up();
 }
 
+// The picture takes no pointer (#1365): its frame does, and a press where the picture is reaches it,
+// as a person's does. Playwright is told to press there all the same (`force`).
 const img = (j: Journey) => j.page.locator('.rl-image img').first();
 
 const imageHover = async (j: Journey) => {
@@ -101,7 +103,7 @@ const imageHover = async (j: Journey) => {
 };
 const imageSelected = async (j: Journey) => {
   await rest(j);
-  await img(j).click();
+  await img(j).click({ force: true });
   await j.page.mouse.move(AWAY.x, AWAY.y);
   await j.settle();
 };
@@ -375,7 +377,7 @@ export const SPECIMENS: readonly Specimen[] = [
       selected: imageSelected,
       dragged: async (j) => {
         await imageSelected(j);
-        await img(j).hover();
+        await img(j).hover({ force: true });
         await dragFrom(j, j.page.locator('.rl-image-handle-right'), { x: -30, y: 0 });
       },
     },
