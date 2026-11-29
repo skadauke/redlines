@@ -29,6 +29,7 @@ import {
 } from '@codemirror/view';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { blanked, targetsOf } from './quarto-refs.ts';
+import { outerDoc } from './reading.ts';
 
 /** What the host gives to draw math: TeX in, MathML out. */
 interface MathEngine {
@@ -257,7 +258,7 @@ function mathDecorations(state: EditorState): DecorationSet {
   const formulas = read(state.doc);
   if (formulas.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
-  const targets = formulas.some((formula) => formula.label) ? targetsOf(state.doc) : null;
+  const targets = formulas.some((formula) => formula.label) ? targetsOf(outerDoc(state)) : null;
   const ranges: Range<Decoration>[] = [];
   for (const formula of formulas) {
     if (ledger && formula.from >= ledger.from) break;

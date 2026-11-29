@@ -29,6 +29,7 @@ import type { Context, Entry, Item } from '@redlines/citations';
 import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { blanked, pressLink } from './quarto-refs.ts';
+import { outerDoc } from './reading.ts';
 import { includeFacet } from './quarto-include.ts';
 
 /** The kinds of label that Quarto numbers: a key that starts with one is a cross-reference. */
@@ -319,7 +320,8 @@ const bibliographyLoader = ViewPlugin.fromClass(
 
     async load() {
       const view = this.view;
-      const front = view.state.facet(dialectFacet) === 'pandoc' ? frontMatter(view.state.doc) : '';
+      const front =
+        view.state.facet(dialectFacet) === 'pandoc' ? frontMatter(outerDoc(view.state)) : '';
       const host = view.state.facet(includeFacet);
       const token = ++this.token;
       const load = view.state.facet(citationsFacet);

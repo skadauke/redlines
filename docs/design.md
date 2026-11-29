@@ -511,6 +511,16 @@ Redlines covers everything in the Markdown Guide's
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
   between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title; Quick Look
   draws a `.callout-*` div as a quiet labelled box and any other div as its text.
+- **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
+  the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
+  none is given, each drawn as the rest of the document is (paragraphs, lists, pictures, math,
+  references, tracked changes and their bars, comments and their cards), in a read-only reading
+  view of its own (#1357). In a narrow window they stack, as Quarto's HTML does on a phone. A click
+  in a column puts the caret there, and the div opens to its source: its fences as small gray chips
+  and the columns one under the other, for editing; it is drawn again when the caret leaves. Any
+  other div is a chip for its opening fence and its text. A columns div whose fence a change or a
+  comment reaches (a whole div inserted or deleted, a mark from one column into the next) stays
+  open, so that the change shows where it is. Drawing never changes the file.
 - **Image size:** while the pointer is over an image or it is selected, a handle on its left edge and
   one on its right edge, standing just outside it (inside it, where the image is as wide as the
   column), resize it, with its aspect kept; an aligned image has no handle on the edge it is

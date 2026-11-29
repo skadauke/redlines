@@ -46,6 +46,8 @@ function editorOf(dialect: 'gfm' | 'pandoc' = 'pandoc'): Editor {
 describe('a div that is not a callout', () => {
   it('is a chip, with no fence drawn, in each look', () => {
     const editor = editorOf();
+    // (In the columns, which are drawn side by side while the caret is outside them, #1357.)
+    editor.view.dispatch({ selection: { anchor: DOC.indexOf('Left.') } });
     for (const mode of ['redlines', 'simple', 'clean'] as const) {
       editor.view.dispatch({ effects: setViewModeEffect.of(mode) });
       const chips = [...editor.view.contentDOM.querySelectorAll('.rl-div-chip')].map(
