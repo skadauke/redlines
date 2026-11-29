@@ -25,7 +25,8 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
-import type { Context, Entry, Item } from '@redlines/citations';
+import type { Bibliography, Context, Entry, Item } from '@redlines/citations';
+import type { BibliographyTrouble } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { blanked, pressLink } from './quarto-refs.ts';
@@ -181,6 +182,12 @@ export const citationsFacet = Facet.define<
   (() => Promise<typeof import('@redlines/citations')>) | null
 >({ combine: (values) => values[0] ?? null });
 
+/** Told of the files a document names for its citations that it can't use (`onBibliographyUnread`). */
+export const bibliographyUnreadFacet = Facet.define<
+  (files: BibliographyTrouble[]) => void,
+  ((files: BibliographyTrouble[]) => void) | null
+>({ combine: (values) => values[0] ?? null });
+
 const setBibliography = StateEffect.define<Loaded | null>();
 
 const loadedField = StateField.define<Loaded | null>({
@@ -283,16 +290,32 @@ const field = StateField.define<DecorationSet>({
 });
 
 /**
+ * The front matter a state's bibliography is read by: '' outside a pandoc file or without one. In a
+ * reading view (reading.ts), the document's, which it is part of.
+ */
+const frontOf = (state: EditorState) =>
+  state.facet(dialectFacet) === 'pandoc' ? frontMatter(outerDoc(state)) : '';
+
+/**
  * Reads the bibliography and the style that the front matter names, through the host that reads a
- * document's includes (the files beside the document), when the front matter says so or the window
- * comes back to the front (the files may have changed). `@redlines/citations` is loaded only then, so
- * a document with no bibliography never holds it.
+ * document's includes (the files beside the document), when the front matter changes or the window
+ * comes back to the front (the files may have changed), and never for typing elsewhere: a large
+ * bibliography would be read and parsed at every keystroke. A file read again with the same text is
+ * not parsed again. `@redlines/citations` is loaded only then, so a document with no bibliography
+ * never holds it.
  */
 const bibliographyLoader = ViewPlugin.fromClass(
   class {
     view: EditorView;
     token = 0;
-    stamp = '';
+    /** The front matter last read by. */
+    front: string | null = null;
+    /** What was last loaded from: the files and style named, and each one's text. */
+    stamp: { refs: string; texts: (string | null)[] } | null = null;
+    /** Each bibliography file's text and its entries, by path, so the same text isn't parsed twice. */
+    parsed = new Map<string, { text: string; entries: Bibliography }>();
+    /** The files last told of, so that the same are told of once. */
+    told = '[]';
     readonly focus = () => void this.load();
 
     constructor(view: EditorView) {
@@ -303,7 +326,7 @@ const bibliographyLoader = ViewPlugin.fromClass(
 
     update(update: ViewUpdate) {
       const moved = update.startState.facet(dialectFacet) !== update.state.facet(dialectFacet);
-      if (update.docChanged || moved) void this.load();
+      if (moved || (update.docChanged && frontOf(update.state) !== this.front)) void this.load();
     }
 
     destroy() {
@@ -311,8 +334,18 @@ const bibliographyLoader = ViewPlugin.fromClass(
       this.view.dom.removeEventListener('focusin', this.focus);
     }
 
+    /** Tells the host of the files it can't use when they differ from those told of last (none,
+     * once they are used or no longer named). */
+    tell(files: BibliographyTrouble[]) {
+      const told = JSON.stringify(files);
+      if (told === this.told) return;
+      this.told = told;
+      this.view.state.facet(bibliographyUnreadFacet)?.(files);
+    }
+
     clear() {
-      this.stamp = '';
+      this.tell([]);
+      this.stamp = null;
       if (this.view.state.field(loadedField, false)) {
         this.view.dispatch({ effects: setBibliography.of(null) });
       }
@@ -320,8 +353,8 @@ const bibliographyLoader = ViewPlugin.fromClass(
 
     async load() {
       const view = this.view;
-      const front =
-        view.state.facet(dialectFacet) === 'pandoc' ? frontMatter(outerDoc(view.state)) : '';
+      const front = frontOf(view.state);
+      this.front = front;
       const host = view.state.facet(includeFacet);
       const token = ++this.token;
       const load = view.state.facet(citationsFacet);
@@ -337,23 +370,36 @@ const bibliographyLoader = ViewPlugin.fromClass(
           return;
         }
         const paths = [...refs.files, ...(refs.csl ? [refs.csl] : [])];
-        const texts = await Promise.all(paths.map((path) => host.read(path)));
+        const texts = await Promise.all(paths.map((path) => host.read(path).catch(() => null)));
         if (token !== this.token) return;
-        const stamp = JSON.stringify([refs, texts]);
-        if (stamp === this.stamp) return;
-        this.stamp = stamp;
+        const named = JSON.stringify(refs);
+        const last = this.stamp;
+        if (last?.refs === named && texts.every((text, i) => text === last.texts[i])) return;
+        this.stamp = { refs: named, texts };
         const bib = new Map<string, Entry>();
+        // A file that can't be read, or holds no entry that can be, is said once, never passed over
+        // in silence: the chips would show keys for no reason the person can see.
+        const trouble: BibliographyTrouble[] = [];
         refs.files.forEach((path, i) => {
           const text = texts[i];
-          if (!text) return;
-          for (const [key, entry] of api.parseBibliography(path, text)) bib.set(key, entry);
+          if (text === null || text === undefined) {
+            trouble.push({ path, problem: 'unread' });
+            return;
+          }
+          const kept = this.parsed.get(path);
+          const entries = kept?.text === text ? kept.entries : api.parseBibliography(path, text);
+          this.parsed.set(path, { text, entries });
+          if (entries.size === 0) trouble.push({ path, problem: 'empty' });
+          for (const [key, entry] of entries) bib.set(key, entry);
         });
         const cslText = refs.csl ? texts[refs.files.length] : undefined;
+        if (refs.csl && cslText === null) trouble.push({ path: refs.csl, problem: 'unread' });
+        this.tell(trouble);
         const style = (cslText ? api.styleOfCsl(cslText) : undefined) ?? 'chicago-author-date';
         const loaded: Loaded | null =
           bib.size === 0
             ? null
-            : { stamp, api, context: (cited) => api.makeContext(bib, style, cited) };
+            : { stamp: named, api, context: (cited) => api.makeContext(bib, style, cited) };
         view.dispatch({ effects: setBibliography.of(loaded) });
       } catch {
         if (token === this.token) this.clear();
