@@ -442,6 +442,41 @@ function withCarriedGroups(
   return more.length === 0 ? marks : [...marks, ...more];
 }
 
+/**
+ * An insertion that stands between two pieces of a carried move's insertion (format §3.6), decided
+ * either way: the move's closer in front of it and its opener after it go in the same decision, so
+ * that the pieces are one again around what the decision leaves, and no marker of the move is left
+ * at the start of a line where the insertion's opener stood (walk seed 265: an insertion at the start
+ * of an item's text, its opener on the line before).
+ */
+function piecesJoined(text: string, parsed: Parsed, marks: readonly MarkRange[]): TextChange[] {
+  const decided = new Set(marks.map((mark) => mark.id));
+  const moves = carriedOf(text, parsed, true).filter(
+    (move) => !move.members.some((mark) => decided.has(mark.id)),
+  );
+  const joins: TextChange[] = [];
+  for (const move of moves) {
+    const id = move.insertion.id;
+    const closer = `<!--/${id}-->`;
+    const opener = `<!--ins ${id}-->`;
+    for (const mark of marks) {
+      if (mark.kind !== 'ins' || mark.entry.group === move.group) continue;
+      const first = mark.segments[0];
+      const last = mark.segments.at(-1);
+      if (!first || !last?.close) continue;
+      const before = first.open.from - closer.length;
+      const after = last.close.to;
+      if (text.slice(before, first.open.from) !== closer) continue;
+      if (text.slice(after, after + opener.length) !== opener) continue;
+      joins.push(
+        { from: before, to: first.open.from, insert: '' },
+        { from: after, to: after + opener.length, insert: '' },
+      );
+    }
+  }
+  return joins;
+}
+
 /** Whether a mark is a half of a move of a row. */
 const isRowMove = (mark: MarkRange) => isRowMark(mark) && mark.entry.move !== undefined;
 
@@ -736,6 +771,7 @@ function decideNow(
     raw.push(...rejectCarried(text, move));
     for (const mark of move.inner) travelling.add(mark.id);
   }
+  raw.push(...piecesJoined(text, parsed, marks));
   if (rowMarks.length > 0) {
     // The rows of a table are decided together, a move's two halves with each other.
     const wanted = new Set(rowMarks.map((mark) => mark.id));
