@@ -125,6 +125,12 @@ interface Note {
   by: Handle;
   /** A reply being written whose thread is gone: its note keeps it, at the end of the document. */
   orphan?: true;
+  /**
+   * Where a thread is when its text is gone (format §4, #1376): `deleted`, a point comment whose
+   * words were deleted (the deletion accepted, or the insertion rejected); `detached`, a thread
+   * with no anchor in the text at all, as a hand edit leaves it.
+   */
+  place?: 'deleted' | 'detached';
   /** An element the host has the rail lay out (`Rail.pinElement`), which the rail doesn't draw. */
   host?: true;
 }
@@ -184,17 +190,44 @@ export function notesIn(
 ): Note[] {
   const anchors = new Map<string, MarkRange>();
   for (const mark of parsed.marks) if (mark.kind === 'cmt') anchors.set(mark.id, mark);
+  // A thread with no anchor at all: the parser says so. One anchored in the old text of a pending
+  // replacement is not detached (format §3.12): its note is at the replacement.
+  const orphans = new Set(
+    parsed.warnings.flatMap((warning) =>
+      warning.code === 'orphan-thread' && warning.id ? [warning.id] : [],
+    ),
+  );
   const end = parsed.ledgerRange?.from ?? parsed.text.length;
   const notes: Note[] = [];
   for (const thread of parsed.ledger.comments) {
     if (thread.resolved && !showResolved && !keep.has(thread.id)) continue;
     // The commented text, after any opener on a line of its own.
+    const holder = anchors.has(thread.id)
+      ? undefined
+      : parsed.marks.find((mark) => mark.payload?.includes(`<!--cmt ${thread.id}-->`));
     const ranges =
       anchors.get(thread.id)?.segments.map((segment) => {
         const from = openerEnd(segment);
         return { from, to: Math.max(from, segment.content.to) };
-      }) ?? [];
-    notes.push({ id: thread.id, thread, pos: ranges[0]?.from ?? end, ranges, by: thread.by });
+      }) ??
+      holder?.segments.map(segmentSpan) ??
+      [];
+    const note: Note = {
+      id: thread.id,
+      thread,
+      pos: ranges[0]?.from ?? end,
+      ranges,
+      by: thread.by,
+    };
+    const anchor = anchors.get(thread.id);
+    if (!anchor) {
+      if (orphans.has(thread.id)) note.place = 'detached';
+    }
+    // A comment made on words has a quote of them; a point comment made as one has none.
+    else if (thread.quote && anchor.segments.every((segment) => !segment.close)) {
+      note.place = 'deleted';
+    }
+    notes.push(note);
   }
   for (const marks of suggestions(changes)) {
     const [change] = marks;
@@ -350,6 +383,9 @@ export function pinnedNote(
 
 /** The id of the note a new comment is written in. No mark's id has a space (format §2.3). */
 const NEW_COMMENT = 'new comment';
+
+/** Why a detached thread's Attach to Selection is grayed. */
+const NOTHING_SELECTED = 'Select the text to attach this comment to.';
 
 /** The start of the id of the note of an element the host has the rail lay out, and a number. */
 const HOSTED = 'hosted';
@@ -1681,6 +1717,21 @@ class Rail {
     applyReview(this.view, this.ctx.author, { op: 'resolve', thread: id }, 'review.resolve');
   }
 
+  /**
+   * Anchors a detached thread on the selection (format §4, #1376), as one step to undo. Nothing
+   * happens with nothing selected: the note's button is grayed then, with its reason.
+   */
+  attach(id: string): void {
+    const { from, to } = this.view.state.selection.main;
+    if (from === to) return;
+    applyReview(
+      this.view,
+      this.ctx.author,
+      { op: 'attach', thread: id, range: { from, to } },
+      'review.attach',
+    );
+  }
+
   /** Reopens a resolved thread. */
   reopen(id: string): void {
     applyReview(this.view, this.ctx.author, { op: 'reopen', thread: id }, 'review.reopen');
@@ -1789,6 +1840,8 @@ class NoteView {
   private reject: HTMLButtonElement | null = null;
   /** A thread's Resolve and Reopen: a resolved thread has the second in place of the first. */
   private resolveAction: HTMLElement | null = null;
+  /** A detached thread's Attach to Selection, grayed while nothing is selected. */
+  private attachButton: HTMLButtonElement | null = null;
   private reopenAction: HTMLElement | null = null;
   private drawn = '';
   /** Whether the thread was resolved when the note was last drawn. */
@@ -1948,7 +2001,13 @@ class NoteView {
     const first = items[0];
     const label = settled ? 'Resolved note' : 'Note';
     this.dot.setAttribute('aria-label', first ? `${label} by ${first.who.name}` : label);
-    const drawn = JSON.stringify([items, change, sentence, resolver, resolvedBy]);
+    if (this.attachButton) {
+      const { from, to } = this.rail.view.state.selection.main;
+      setReason(this.attachButton, from === to ? NOTHING_SELECTED : undefined);
+    }
+    const place = note.place ?? null;
+    const quote = note.thread?.quote ?? '';
+    const drawn = JSON.stringify([items, change, sentence, resolver, resolvedBy, place, quote]);
     if (drawn === this.drawn) return;
     this.drawn = drawn;
     this.items.replaceChildren(
@@ -1979,9 +2038,51 @@ class NoteView {
       }
       this.items.append(line);
     }
+    if (place) this.items.prepend(this.placeLine(note.id, place, quote));
+    else this.attachButton = null;
     this.items.querySelector('.rl-note-head')?.append(this.actions);
     if (note.thread) this.setFooter(this.rail.options.extras?.footer?.(note.id) ?? null);
     else this.setFooter(null);
+  }
+
+  /**
+   * The line over a thread whose text is gone (#1376): "On deleted text" and the words it was on,
+   * struck through, from its quote; or "Detached", its quote, and Attach to Selection.
+   */
+  private placeLine(id: string, place: 'deleted' | 'detached', quote: string): HTMLElement {
+    const line = element('div', `rl-note-place rl-note-place-${place}`);
+    // The label and the quote, cut after two lines.
+    const words = element('div', 'rl-note-place-text');
+    line.append(words);
+    words.append(
+      element('span', 'rl-note-place-label', place === 'deleted' ? 'On deleted text' : 'Detached'),
+    );
+    if (quote) {
+      // All of it, on one line's worth of spaces: the two lines show what fits, and the hint has
+      // the rest.
+      const flat = quote.replace(/\s+/g, ' ').trim();
+      const shown =
+        place === 'deleted'
+          ? element('del', 'rl-note-quote', flat)
+          : element('span', 'rl-note-quote', `“${flat}”`);
+      shown.title = quote;
+      words.append(shown);
+    }
+    if (place === 'detached') {
+      const attach = button('rl-note-button rl-note-attach', 'Attach to Selection', () => {
+        if (attach.getAttribute('aria-disabled') === 'true') return;
+        attempt(this.error, () => this.rail.attach(id));
+      });
+      const { from, to } = this.rail.view.state.selection.main;
+      setReason(attach, from === to ? NOTHING_SELECTED : undefined);
+      this.attachButton = attach;
+      const row = element('div', 'rl-note-place-row');
+      row.append(attach);
+      line.append(row);
+    } else {
+      this.attachButton = null;
+    }
+    return line;
   }
 
   /** What the note shows of a comment or a reply. */
