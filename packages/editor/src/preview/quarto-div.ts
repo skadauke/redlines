@@ -10,6 +10,7 @@ import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { divsOf, QUARTO_CALLOUTS, type Div } from './divs.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
+import { listMayChange, refsDivDrawn } from './quarto-cites.ts';
 import {
   columnsFrom,
   columnsOfDiv,
@@ -86,11 +87,13 @@ function divDecorations(state: EditorState): DecorationSet {
   const { doc } = state;
   const ranges: Range<Decoration>[] = [];
   const divs = divsOf(doc);
+  // An empty `::: {#refs}` is drawn as the list of works cited (quarto-cites.ts).
+  const refs = refsDivDrawn(state);
   /** The last line of the columns div drawn last, whose divs are its drawing's. */
   let drawnTo = 0;
   for (const div of divs) {
     if (div.open <= drawnTo) continue;
-    if (div.close === 0) continue;
+    if (div.close === 0 || div.open === refs?.open) continue;
     // Drawn while no selection is in it, and while a press that began with it drawn goes on.
     const from = doc.line(div.open).from;
     const open = caretIn(state, div.open, div.close) && !heldAt(state, from);
@@ -133,6 +136,7 @@ const field = StateField.define<DecorationSet>({
   update: (value, tr) =>
     tr.docChanged ||
     tr.selection !== undefined ||
+    listMayChange(tr) ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
     tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false) ||
     tr.startState.field(heldField, false) !== tr.state.field(heldField, false)

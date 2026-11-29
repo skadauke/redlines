@@ -24,6 +24,8 @@ import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
   createEditor,
   dropProjectImage,
+  edgeScroll,
+  type EdgeScroll,
   editorDocumentHtml,
   leaveProjectImage,
   overProjectImage,
@@ -109,10 +111,13 @@ import {
   type Settings,
 } from './settings.ts';
 import { followScrollbar } from './scrollbar.ts';
+import { bubbleSizeIn, chatHint, SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
+import { showChatTip } from './ui/chat-tip.ts';
 import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
+import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import { createDevLog, tauriDevLogLink } from './dev-log.ts';
 import { runTour } from './onboarding.ts';
@@ -222,6 +227,7 @@ if (devLog.enabled) {
   devLog.watchKeys(document);
 }
 const notifications = createNotifications(app);
+const documentNotice = createDocumentNotice(notifications);
 
 let doc: DocumentState | null = null;
 /** Tells the runs that the document changed; set once they are made. */
@@ -272,7 +278,8 @@ function sessionStatus(): string | undefined {
   if (!session) return undefined;
   if (sessionState === 'offline') return 'Offline: your edits are kept';
   if (sessionState === 'ended') return 'No longer in the session';
-  // Which window this is, as Word numbers the windows of one document ("Window 2").
+  // Which window this is, as Word numbers the windows of one document ("Window 2"): 1 to N, the
+  // highest the number of windows open.
   if (sessionPeers === 0) return undefined;
   return session.number === null ? `In ${sessionPeers + 1} windows` : `Window ${session.number}`;
 }
@@ -304,6 +311,8 @@ async function beginSession(path: string, follow = false): Promise<void> {
       sessionPeers = peers.length;
       render();
     },
+    // The windows were numbered again: one before this one closed (#1349).
+    onNumber: () => render(),
     tracking: () => editor.getUiState().tracking,
     onTracking: (on) => {
       if (editor.getUiState().kind === 'plain-only' || on === editor.getUiState().tracking) return;
@@ -385,6 +394,51 @@ let unreadCard: { close(): void } | null = null;
 
 /** The size of each local image file, read from its header once and kept until it is saved again. */
 const imageSizes = createImageSizes((paths) => host.imageSizes(paths));
+
+/** How long the images wait for their sizes before they are drawn anyway, in ms. */
+const SIZES_WAIT_MS = 400;
+
+/**
+ * Asks the sizes of the local images `srcs`, as the document at `document` writes them, found in
+ * `root`, and waits for the answers (a moment at most), so that each picture is drawn with its box
+ * the first time and the page doesn't move as it loads (#1367). The sizes are kept: a later draw
+ * has them at once.
+ */
+function knowImageSizes(
+  srcs: readonly string[],
+  document: string | null = imageDocument,
+  root: string | null = imageFolder,
+): Promise<void> {
+  if (document === null || root === null) return Promise.resolve();
+  const files = srcs
+    .map((src) => localImagePath(src, document, root))
+    .filter((file): file is string => file !== null);
+  if (files.length === 0) return Promise.resolve();
+  // A size known already is an answer at once.
+  const answered = Promise.all(files.map((file) => Promise.resolve(imageSizes.of(file)))).then(
+    () => {},
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<void>((done) => {
+    timer = setTimeout(done, SIZES_WAIT_MS);
+  });
+  return Promise.race([answered, waited]).finally(() => clearTimeout(timer));
+}
+
+/** How long typing pauses before the images of the lines in view are asked their sizes, in ms. */
+const SIZES_PAUSE_MS = 250;
+let sizesTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * After an edit, once typing pauses: the sizes of the images in view that the text has newly
+ * written (a path typed or changed, an agent's edit), asked before the caret leaves the path and
+ * the picture is drawn. Only the lines in view are read, so a long document costs nothing.
+ */
+function askImageSizesSoon(): void {
+  clearTimeout(sizesTimer);
+  sizesTimer = setTimeout(() => void knowImageSizes(editor.localImages(true)), SIZES_PAUSE_MS);
+}
+
 /** The images the preview has drawn, which are looked at again when the window regains the focus. */
 const imageWatch = createImageWatch((paths) => host.imageStamps(paths));
 
@@ -455,6 +509,8 @@ async function refreshSavedImages(): Promise<void> {
   const changed = await imageWatch.check();
   if (changed.length) {
     imageSizes.forget(changed);
+    // Drawn again with their new sizes, not first without one.
+    await knowImageSizes(editor.localImages());
     editor.refreshImages();
   }
 }
@@ -599,8 +655,9 @@ const editor = createEditor(element('#editor'), {
     controller.markEdited(text);
     crashes?.documentChanged();
     recovery?.changed();
-    // Images the text shows now are watched once the typing pauses.
+    // Images the text shows now are watched once the typing pauses, and new ones asked their sizes.
     imageWatch.settle();
+    askImageSizesSoon();
     // A run whose comment is gone, taken back with Undo or however, stops.
     runsSawChange();
   },
@@ -782,6 +839,8 @@ const imageAdding: ImageAdding = {
   folderName: () => loadSettings().imageFolderName,
   saveFirst: async () => (await host.askToSaveForImage()) && (await controller.saveAs()),
   addImages: (path, folder, source) => host.addImages(path, folder, source),
+  // Their sizes are known before their links are written, so that each is drawn with its box.
+  beforeInsert: (srcs) => knowImageSizes(srcs),
   notice: (message) => notice.flash(message),
 };
 
@@ -1008,7 +1067,8 @@ function showDocument(state: DocumentState): void {
     void refreshRecent();
   }
   recovery?.follow(state);
-  notice.setStanding(state.notice, () => controller.dismissNotice());
+  // What the document says of itself is a notification in the corner, as all news is (#1325).
+  documentNotice.set(state.notice, () => controller.dismissNotice());
   // The plugins' data is the document's: another document, or the same at another path.
   documentData.follow(controller.generation, state.path);
   reportWindow();
@@ -1056,6 +1116,31 @@ function insidePage(at: { x: number; y: number }): boolean {
   return at.x >= box.left && at.x <= box.right && at.y >= box.top && at.y <= box.bottom;
 }
 
+/**
+ * The page's scroll while an image is dragged out of the sidebar and held at its edge, as every
+ * drag's is (#1364), and where the pointer was last.
+ */
+let imageScroll: { scroll: EdgeScroll; at: { x: number; y: number } } | null = null;
+
+function imageDragAt(at: { x: number; y: number }): void {
+  if (!imageScroll) {
+    const scroll = edgeScroll(editor.view, {
+      onScroll: () => {
+        const last = imageScroll?.at;
+        if (last && insidePage(last)) overProjectImage(editor.view, last.y);
+      },
+    });
+    imageScroll = { scroll, at };
+  }
+  imageScroll.at = at;
+  imageScroll.scroll.move(at.x, at.y);
+}
+
+function imageDragEnd(): void {
+  imageScroll?.scroll.stop();
+  imageScroll = null;
+}
+
 const sidebar = createSidebar(app, {
   host,
   chat: chat.el,
@@ -1093,14 +1178,19 @@ const sidebar = createSidebar(app, {
     over: (at) => {
       if (insidePage(at)) overProjectImage(editor.view, at.y);
       else leaveProjectImage(editor.view);
+      imageDragAt(at);
     },
     drop: (at, path) => {
+      imageDragEnd();
       if (insidePage(at)) {
         dropProjectImage(editor.view, at.y, path);
         editor.view.focus();
       } else leaveProjectImage(editor.view);
     },
-    leave: () => leaveProjectImage(editor.view),
+    leave: () => {
+      imageDragEnd();
+      leaveProjectImage(editor.view);
+    },
   },
   onResize: (sidebarWidth) => changeSettings({ sidebarWidth }),
   onClose: () => {
@@ -1140,7 +1230,12 @@ async function findProject(path: string): Promise<void> {
     if (!allowed || doc?.path !== path) return;
     // The home folder and what is above it is no project: only the document's own folder loads
     // its images, which paste and crop write there (#451).
-    imageFolder = root.tooBroad ? dirname(path) : root.folder;
+    const folder = root.tooBroad ? dirname(path) : root.folder;
+    // Drawn once, each with its box: not first without a size, and again when it comes. The folder
+    // is the preview's only after the wait, so that nothing drawn meanwhile is drawn without one.
+    await knowImageSizes(editor.localImages(), path, folder);
+    if (doc?.path !== path) return;
+    imageFolder = folder;
     editor.refreshImages();
     imageWatch.settle();
   } catch (error) {
@@ -1299,6 +1394,33 @@ const ask = createAsk(editor, {
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
   openInChat: () => openChat(),
+  // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
+  keepInChat: (text) => {
+    chat.keepDraft(text);
+    notice.flash('The text you asked about is gone. Your question is in Chat.');
+  },
+  // The bubble's size, and the hint, once, that every ask is kept in Chat (#1378).
+  bubbleSize: bubbleSizeIn(localStorage),
+  closed: chatHint({
+    store: localStorage,
+    // A tip on the sidebar's Chat tab, in the tour's look; a closed sidebar opens first, and the
+    // tip comes once it has slid in.
+    show: (text) => {
+      const wasOpen = settings.sidebarOpen;
+      if (!wasOpen) {
+        changeSettings({ sidebarOpen: true });
+        render();
+      }
+      const put = () =>
+        showChatTip({
+          anchor: () => document.getElementById('rl-sidebar-tab-chat'),
+          container: app,
+          text,
+        });
+      if (wasOpen) put();
+      else setTimeout(put, SIDEBAR_SLIDE_MS);
+    },
+  }),
   notice: (message) => notice.flash(message),
   // Only agents: an @ of a person means nothing in a question to an agent.
   attachToField: (field) => attachAgentPicker(field, true),
