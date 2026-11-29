@@ -542,13 +542,13 @@ const editor = createEditor(element('#editor'), {
   // The formatter of citations is loaded only when a document names a bibliography.
   citations: () => import('@redlines/citations'),
   // A bibliography or style that can't be read is said once, in a card that a read closes.
-  onBibliographyUnread: (paths) => {
-    if (paths.length === 0) {
+  onBibliographyUnread: (files) => {
+    if (files.length === 0) {
       unreadCard?.close();
       unreadCard = null;
       return;
     }
-    unreadCard = notifications.show({ key: 'bibliography-unread', text: unreadMessage(paths) });
+    unreadCard = notifications.show({ key: 'bibliography-unread', text: unreadMessage(files) });
   },
   // Math is drawn as MathML by Temml, loaded when a document has a formula.
   math: () => import('temml').then((module) => module.default),

@@ -4,7 +4,7 @@
 // `allow_document`, and the citations print as Quarto prints them.
 
 import { forceParsing } from '@codemirror/language';
-import { createEditor, type Editor } from '@redlines/editor';
+import { type BibliographyTrouble, createEditor, type Editor } from '@redlines/editor';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isDocument } from './host.ts';
 import { namedFileReader, unreadMessage } from './named-files.ts';
@@ -55,16 +55,22 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function editorWith(read: (path: string) => Promise<string | null>, unread?: string[][]): Editor {
+function editorWith(
+  read: (path: string) => Promise<string | null>,
+  unread?: BibliographyTrouble[][],
+  doc = DOC,
+): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, {
-    doc: DOC,
+    doc,
     author: { handle: 'ada', name: 'Ada' },
     dialect: 'pandoc',
     includes: { read, open: () => {} },
     citations: () => import('@redlines/citations'),
-    ...(unread ? { onBibliographyUnread: (paths: string[]) => void unread.push(paths) } : {}),
+    ...(unread
+      ? { onBibliographyUnread: (files: BibliographyTrouble[]) => void unread.push(files) }
+      : {}),
   });
   forceParsing(editor.view, editor.view.state.doc.length, 10_000);
   open.push(editor);
@@ -102,15 +108,42 @@ describe('the files a document names', () => {
   it('says once that a bibliography can’t be read, and the citations keep their keys', async () => {
     const host = appHost({});
     const read = namedFileReader({ ready: () => Promise.resolve(), resolve, host });
-    const unread: string[][] = [];
+    const unread: BibliographyTrouble[][] = [];
     const editor = editorWith(read, unread);
     await until(() => unread.length > 0);
-    expect(unread).toEqual([['refs.bib']]);
-    // Typing elsewhere reads it again, and says nothing new.
+    expect(unread).toEqual([[{ path: 'refs.bib', problem: 'unread' }]]);
+    // Typing elsewhere says nothing new.
     editor.view.dispatch({ changes: { from: editor.view.state.doc.length, insert: 'More.' } });
     await new Promise((r) => setTimeout(r, 50));
-    expect(unread).toEqual([['refs.bib']]);
+    expect(unread).toEqual([[{ path: 'refs.bib', problem: 'unread' }]]);
     expect(chips(editor)).toEqual(['knuth1984', 'lamport1994 p. 4; knuth1984', 'knuth1984']);
+  });
+
+  it('reads the bibliography once while the body is typed in, and again when the front matter changes', async () => {
+    const host = appHost({ '/project/refs.bib': BIB, '/project/more.bib': BIB });
+    const read = namedFileReader({ ready: () => Promise.resolve(), resolve, host });
+    const editor = editorWith(read);
+    await until(() => chips(editor).includes('(Knuth 1984)'));
+    const reads = host.readNamed.mock.calls.length;
+    for (const char of 'More words.') {
+      editor.view.dispatch({ changes: { from: editor.view.state.doc.length, insert: char } });
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    expect(host.readNamed.mock.calls.length).toBe(reads);
+    const at = DOC.indexOf('refs.bib');
+    editor.view.dispatch({ changes: { from: at, to: at + 4, insert: 'more' } });
+    await until(() => host.readNamed.mock.calls.length > reads);
+    expect(host.readNamed).toHaveBeenLastCalledWith('/project/more.bib');
+  });
+
+  it('says so when a bibliography reads but holds no entry', async () => {
+    const host = appHost({ '/project/refs.bib': '% nothing but a comment\n' });
+    const read = namedFileReader({ ready: () => Promise.resolve(), resolve, host });
+    const unread: BibliographyTrouble[][] = [];
+    const editor = editorWith(read, unread);
+    await until(() => unread.length > 0);
+    expect(unread).toEqual([[{ path: 'refs.bib', problem: 'empty' }]]);
+    expect(chips(editor)[0]).toBe('knuth1984');
   });
 
   it('waits for the project, and reads nothing the document names outside it', async () => {
@@ -130,12 +163,21 @@ describe('the files a document names', () => {
   });
 
   it('says which files it couldn’t read, and what the citations do without them', () => {
-    expect(unreadMessage(['refs.bib'])).toBe(
+    expect(unreadMessage([{ path: 'refs.bib', problem: 'unread' }])).toBe(
       'Couldn’t read the bibliography “refs.bib”, so citations show their keys.',
     );
-    expect(unreadMessage(['a.bib', 'refs/b.json', 'apa.csl'])).toBe(
+    expect(
+      unreadMessage([
+        { path: 'a.bib', problem: 'unread' },
+        { path: 'refs/b.json', problem: 'unread' },
+        { path: 'apa.csl', problem: 'unread' },
+      ]),
+    ).toBe(
       'Couldn’t read the bibliographies “a.bib” and “b.json”, so citations show their keys. ' +
         'Couldn’t read the style “apa.csl”, so citations use Chicago author-date.',
+    );
+    expect(unreadMessage([{ path: 'refs.bib', problem: 'empty' }])).toBe(
+      '“refs.bib” has no entries Redlines can read, so citations show their keys.',
     );
   });
 });

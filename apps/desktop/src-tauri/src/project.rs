@@ -687,10 +687,13 @@ pub fn allow_document(app: AppHandle, path: String) -> Result<(), String> {
         .map_err(|_| cannot_open(path))
 }
 
-/// The extensions, lowercase, of the files besides documents that a document names to be read with
-/// it: a BibTeX bibliography and a CSL style. Includes, and a CSL JSON bibliography, are documents
-/// (`document_extensions`).
-const NAMED_EXTENSIONS: &[&str] = &["bib", "bibtex", "csl"];
+/// The extensions, lowercase, of the files a document names to be read with it, and of no others:
+/// a bibliography (BibTeX, or CSL JSON, which is also what Quarto's freeze file is), a CSL style,
+/// and an include, a Markdown or Quarto document. Not every document: a `config.toml` or a
+/// `prod.env` beside the document is no file it names.
+const NAMED_EXTENSIONS: &[&str] = &[
+    "bib", "bibtex", "json", "csl", "qmd", "rmd", "md", "markdown",
+];
 
 /// The most bytes of a named file a window is given: more than any bibliography or style.
 const MAX_NAMED_BYTES: u64 = 16 * 1024 * 1024;
@@ -705,7 +708,7 @@ fn cannot_read(path: &Path) -> String {
 
 /// The text of a file that a document names, inside a project a sidebar shows (`shown_in`: below
 /// the folder, neither hidden nor ignored by git, and inside it as it really is, through any link),
-/// by the extension of the file it really is: a document (an include), a bibliography or a style
+/// by the extension of the file it really is: a bibliography, a style or an include
 /// (`NAMED_EXTENSIONS`). It must be UTF-8 text with no NUL in it, no larger than
 /// `MAX_NAMED_BYTES`. Otherwise the line to show the person.
 fn named_text(folders: &[PathBuf], path: &Path) -> Result<String, String> {
@@ -716,7 +719,7 @@ fn named_text(folders: &[PathBuf], path: &Path) -> Result<String, String> {
         let own = extension.to_string_lossy().to_lowercase();
         NAMED_EXTENSIONS.contains(&own.as_str())
     });
-    if !named && !is_document(&real) {
+    if !named {
         return Err(cannot());
     }
     let file = crate::images::open(&real).map_err(|_| cannot())?;
@@ -2049,6 +2052,9 @@ mod tests {
         fs::write(repo.join("latin1.bib"), b"@book{caf\xe9}").unwrap();
         fs::write(repo.join("notes.docx"), "PK").unwrap();
         fs::write(repo.join("agent.bin"), "text").unwrap();
+        fs::write(repo.join("config.toml"), "key = 1").unwrap();
+        fs::write(repo.join("prod.env"), "TOKEN=1").unwrap();
+        fs::write(repo.join("notes.txt"), "notes").unwrap();
         let read = |name: &str| named_text(std::slice::from_ref(&repo), &repo.join(name));
         for name in [
             "sketch.png",
@@ -2057,6 +2063,10 @@ mod tests {
             "notes.docx",
             "agent.bin",
             "folder.bib",
+            // Documents, but none a document names to be read with it.
+            "config.toml",
+            "prod.env",
+            "notes.txt",
         ] {
             assert!(read(name).is_err(), "{name}");
         }

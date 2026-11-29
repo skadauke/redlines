@@ -4,6 +4,7 @@
 // (`read_named_file`), for the editor and for Export to Word alike. A bibliography isn't a
 // document, which is all the window may open (`allow_document`), so it was never read (#1353).
 
+import type { BibliographyTrouble } from '@redlines/editor';
 import type { Host } from './host.ts';
 import { basename } from './host.ts';
 
@@ -41,17 +42,26 @@ function names(paths: string[]): string {
 }
 
 /**
- * What the window says of the files named for a document's citations that couldn't be read
- * (`onBibliographyUnread`): a bibliography's citations show their keys, and without its style they
- * are printed in the default one.
+ * What the window says of the files named for a document's citations that it can't use
+ * (`onBibliographyUnread`): without a bibliography, or with one that holds no entry that can be
+ * read, citations show their keys, and without its style they are printed in the default one.
  */
-export function unreadMessage(paths: string[]): string {
-  const styles = paths.filter((path) => /\.csl$/i.test(path));
-  const bibliographies = paths.filter((path) => !/\.csl$/i.test(path));
+export function unreadMessage(files: BibliographyTrouble[]): string {
+  const style = (path: string) => /\.csl$/i.test(path);
+  const unread = files.filter((file) => file.problem === 'unread').map((file) => file.path);
+  const empty = files.filter((file) => file.problem === 'empty').map((file) => file.path);
+  const bibliographies = unread.filter((path) => !style(path));
+  const styles = unread.filter(style);
   const lines: string[] = [];
   if (bibliographies.length > 0) {
     const what = bibliographies.length === 1 ? 'the bibliography' : 'the bibliographies';
     lines.push(`Couldn’t read ${what} ${names(bibliographies)}, so citations show their keys.`);
+  }
+  if (empty.length > 0) {
+    const has = empty.length === 1 ? 'has' : 'have';
+    lines.push(
+      `${names(empty)} ${has} no entries Redlines can read, so citations show their keys.`,
+    );
   }
   if (styles.length > 0) {
     lines.push(`Couldn’t read the style ${names(styles)}, so citations use Chicago author-date.`);
