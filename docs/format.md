@@ -3830,20 +3830,23 @@ deletion.
 
   A copy with no marks in it is decided as an insertion and a deletion, which reads the same. So is a
   copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
-  builds wrote it), and one whose marks can't stand at the old place as they are (the decision would
-  change the original view): there the marks in the copy go with its insertion, as in any insertion.
-  A copy that holds a mark reaching out of it (a comment or a deletion across its edge) is decided as
-  an insertion and a deletion too, but either half still decides the whole move, and accepting a
-  change in the copy still writes the kept copy again, so that every order reads alike. A replacement
-  whose old text takes in one half of a move and not the other (§3.12) drops the move's link: the two
-  are an insertion and a deletion from then on, since no decision in the old text could reach the
-  kept copy. What another person writes so is not carried back by rejecting the move, and is listed
-  in #1517: an insertion at the copy's first or last character, which stands beside the move's
-  insertion and not in it; an edit widened over the copy (deleting the whole copy, a format change in
-  it, deleting or moving a row or a column of a moved table); a mark across the copy's edge. Tested:
-  `block-move-carried.test.ts` (another person's insertion, deletion and substitution in a moved
-  table, up and down; their insertion, deletion, substitution and comment in a moved paragraph, and
-  the mover's own; a comment, a highlight, a third person's insertion and deletion on and in their
+  builds wrote it, and as typing at the copy's very start or end still joins it until #1517), and one
+  whose marks can't stand at the old place as they are (the decision would change the original view):
+  there the marks in the copy go with its insertion, as in any insertion. A copy that holds a mark
+  reaching out of it (a comment or a deletion across its edge) is decided as an insertion and a
+  deletion too. Where the mark runs out across the copy's end, either half still decides the whole
+  move, and accepting a change in the copy still writes the kept copy again, so that every order
+  reads alike; where it runs in across the copy's start, the copy can't be read on its own, and each
+  half is decided alone, as in any move with no marks in its copy. A replacement whose old text takes
+  in one half of a move and not the other (§3.12) drops the move's link: the two are an insertion and
+  a deletion from then on, since no decision in the old text could reach the kept copy. What another
+  person writes so is not carried back by rejecting the move, and is listed in #1517: an insertion at
+  the copy's first or last character, which stands beside the move's insertion and not in it; an edit
+  widened over the copy (deleting the whole copy, a format change in it, deleting or moving a row or a
+  column of a moved table); a mark across the copy's edge. Tested: `block-move-carried.test.ts`
+  (another person's insertion, deletion and substitution in a moved table, up and down; their
+  insertion, deletion, substitution and comment in a moved paragraph, and the mover's own, inside the
+  copy and at its edges; a comment, a highlight, a third person's insertion and deletion on and in their
   insertion; a list item; the file's last block, moved up; a paragraph and a table in a CRLF file; in
   every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
   tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,
