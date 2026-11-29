@@ -253,7 +253,8 @@ jobs:
             pnpm exec vitest run packages/format/src/refusals.node.test.ts \
               apps/desktop/src/text-contrast.node.test.ts apps/desktop/src/interface-text.node.test.ts \
               apps/desktop/src/command-permissions.node.test.ts apps/desktop/src/hints.node.test.ts \
-              apps/desktop/src/styles.node.test.ts apps/desktop/src/skills.node.test.ts
+              apps/desktop/src/styles.node.test.ts apps/desktop/src/skills.node.test.ts \
+              apps/website-embed/src/workflows.test.ts
           else
             pnpm test
           fi

@@ -120,7 +120,7 @@ export interface MenuState {
   showWordCount: boolean;
   /** The window zoom (zoom.ts), a rung of its ladder (`ZOOM_LADDER`); none until the page follows the app's. */
   zoom: number | null;
-  /** The text size, any whole percent from 80 to 400 as a multiple of the theme's own. */
+  /** The text size, any whole percent from 25 to 400 as a multiple of the theme's own. */
   textSize: number;
   /** Whether the document is a file, which can be shown in Finder. */
   hasFile: boolean;
@@ -629,7 +629,11 @@ export function appMenuModel(
         ...(commands.writeToLog && commands.revealDevLog
           ? [
               SEPARATOR,
-              { text: 'Write to Log…', action: () => commands.writeToLog?.() },
+              {
+                text: 'Write to Log…',
+                accelerator: 'Alt+Shift+CmdOrCtrl+L',
+                action: () => commands.writeToLog?.(),
+              },
               { text: 'Reveal Dev Log', action: () => commands.revealDevLog?.() },
             ]
           : []),

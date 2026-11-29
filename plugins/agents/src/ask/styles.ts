@@ -145,6 +145,9 @@ export const ASK_STYLE = `
 }
 .rl-qa-actions .rl-note-icon { flex: none; }
 .rl-qa-live { margin-top: ${px(2)}; }
+.rl-qa-composer { display: flex; flex-direction: column; }
+/* The field is drawn first, over its row, which comes first in the keyboard's order. */
+.rl-qa-composer > textarea { order: -1; }
 .rl-qa-composer[hidden] { display: none; }
 .rl-qa .rl-qa-who.rl-agent-button { height: ${px(22)}; margin: 0 auto 0 ${px(-4)}; padding: 0 ${px(5)} 0 ${px(4)}; border-radius: ${px(6)}; font-size: var(--rl-size-ui-small-scaled); }
 .rl-qa .rl-qa-who[hidden] { display: none; }

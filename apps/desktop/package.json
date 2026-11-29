@@ -29,6 +29,7 @@
     "@redlines/outline": "workspace:*",
     "@redlines/plugin-api": "workspace:*",
     "@redlines/review": "workspace:*",
+    "@redlines/spelling": "workspace:*",
     "@redlines/sync": "workspace:*",
     "@redlines/tables": "workspace:*",
     "@redlines/themes": "workspace:*",

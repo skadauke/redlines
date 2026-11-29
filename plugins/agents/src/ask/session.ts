@@ -28,6 +28,7 @@ import type {
 import { mentionedAgents } from '../mentions.ts';
 import { decideReach } from '../reach.ts';
 import { agentHandle, type LiveLine, type RunDeps } from '../runs.ts';
+import { splitNext } from './answer.ts';
 
 /** What the question is when the person asks nothing: the selected text, explained. */
 export const EXPLAIN = 'Explain this in the context of the document.';
@@ -85,6 +86,11 @@ export interface AskTurn {
    * `answer` is the failure's one line. It is kept in the history and never sent to an agent.
    */
   ended?: 'stopped' | 'failed';
+  /**
+   * The question the agent suggested the person ask next (#1380), which the field offers; taken out
+   * of `answer`, which never holds it.
+   */
+  next?: string;
 }
 
 /** The agent that answers the next question, and the models it can be told to run (#507). */
@@ -541,7 +547,8 @@ export function createAskSession(
         } else if (event.type === 'error') {
           return fail(mine, agent, event.message, logPath, event.setup === true);
         } else {
-          const answer = event.finalText?.trim() ?? '';
+          // The suggested next question is the field's, not the answer's (#1380).
+          const { answer, next } = splitNext(event.finalText ?? '');
           if (answer === '') {
             return fail(mine, agent, `${agent.name} ended with nothing to say.`, logPath);
           }
@@ -550,6 +557,7 @@ export function createAskSession(
             question,
             answer,
             agent: { id: agent.id, name: agent.name },
+            ...(next === undefined ? {} : { next }),
             ...(event.web === true ? { web: true as const } : {}),
             // A chat's history is dated and says which model wrote each answer.
             ...(about.chat === true ? { at: Date.now() } : {}),

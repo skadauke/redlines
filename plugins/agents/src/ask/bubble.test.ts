@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LiveLine } from '../runs.ts';
+import { TAB_HINT } from '../field.ts';
 import { type Bubble, type BubbleView, createBubble } from './bubble.ts';
 import type { AskTurn } from './session.ts';
 
@@ -219,6 +220,64 @@ describe('the bubble’s exchange', () => {
     bubble.render(view({ turns: [turn('What?', '<img src=x onerror=alert(1)> and <b>bold</b>')] }));
     expect(exchangeOf(bubble).querySelector('img, b')).toBeNull();
     expect(exchangeOf(bubble).textContent).toContain('<img src=x onerror=alert(1)>');
+  });
+});
+
+describe('the bubble’s suggested next question (#1380)', () => {
+  it('shows the last answer’s suggestion in the empty follow-up field, and Tab takes it', () => {
+    const bubble = make();
+    document.body.append(bubble.el);
+    // Before an answer the field explains on Return, and suggests nothing.
+    bubble.render(view());
+    const field = bubble.el.querySelector('textarea')!;
+    expect(field.placeholder).toBe('Ask about this, or press Return');
+    bubble.render(view({ turns: [{ ...turn('Q', 'A lien is a claim.'), next: 'Who holds it?' }] }));
+    expect(field.placeholder).toBe(`Who holds it?${TAB_HINT}`);
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    field.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(field.value).toBe('Who holds it?');
+    expect(bubble.written).toBe(true);
+  });
+
+  it('keeps Tab in the field with no suggestion, and leaves Shift-Tab to reach the agent’s menu', () => {
+    // "Tab should not switch the focus to the model selector": Stephan, on #1380.
+    const bubble = make();
+    document.body.append(bubble.el);
+    bubble.render(view({ turns: [turn('Q', 'A lien is a claim.')] }));
+    const field = bubble.el.querySelector('textarea')!;
+    expect(field.placeholder).toBe('Ask a follow-up');
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    field.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(field.value).toBe('');
+    const back = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    field.dispatchEvent(back);
+    expect(back.defaultPrevented).toBe(false);
+    // The row, with the agent's menu and Ask, comes before the field in the keyboard's order, so
+    // that Shift-Tab reaches them; the field is drawn above it.
+    const composer = bubble.el.querySelector('.rl-qa-composer')!;
+    expect(composer.firstElementChild?.classList).toContain('rl-note-box-row');
+    expect(composer.lastElementChild).toBe(field);
+    expect(document.getElementById('rl-qa-style')?.textContent).toMatch(
+      /\.rl-qa-composer > textarea \{ order: -1; \}/,
+    );
+  });
+
+  it('puts the suggestion away on Esc, which still closes the bubble at one press', () => {
+    const bubble = make();
+    document.body.append(bubble.el);
+    bubble.render(view({ turns: [{ ...turn('Q', 'A.'), next: 'And then?' }] }));
+    const field = bubble.el.querySelector('textarea')!;
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    field.dispatchEvent(esc);
+    expect(esc.defaultPrevented).toBe(false);
+    expect(field.placeholder).toBe('Ask a follow-up');
   });
 });
 
