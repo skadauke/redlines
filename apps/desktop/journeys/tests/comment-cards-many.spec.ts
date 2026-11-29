@@ -1,0 +1,118 @@
+// Many comments (#1377): 30 comments in 10 paragraphs, some with replies. Cards are compact at rest
+// (the first two lines and "N replies"), so that they stay near their text; the selected card is
+// whole. The journey measures how far below its text each card on screen sits, and prints it.
+
+import { expect, test, type Journey } from '../src/journey.ts';
+
+const WORDS =
+  'The importer reads each file in turn and writes what it finds to the log before the exporter takes over, which keeps the two apart and lets either be replaced without the other noticing much at all.';
+
+const PEOPLE = ['ada', 'bo', 'claude-ada'];
+const SAYS = [
+  'Is this still true?',
+  'This sentence carries two ideas; could we split it so that each one gets its own line and its own example, as the section above does?',
+  'Which log? We have three of them now, and the one the importer writes to moved last month when the service was split, so a reader following this would look in the wrong place.',
+];
+
+/** Paragraph `p`'s comment `k`: its id, and where it is. */
+const id = (p: number, k: number) => `c${'bcdfghjkmn'[p]}${'pqr'[k]}z`;
+
+function documentWithComments(): string {
+  const paragraphs: string[] = [];
+  const threads: string[] = [];
+  for (let p = 0; p < 10; p++) {
+    const words = WORDS.split(' ');
+    // Three comments on words near the start, the middle and the end of the paragraph.
+    for (const [k, at] of [3, 14, 28].entries()) {
+      words[at] = `<!--cmt ${id(p, k)}-->${words[at]}<!--/${id(p, k)}-->`;
+    }
+    paragraphs.push(words.join(' '));
+    for (let k = 0; k < 3; k++) {
+      const replies = (p + k) % 3;
+      threads.push(
+        `  ${id(p, k)}:`,
+        `    by: ${PEOPLE[(p + k) % 3]}`,
+        '    at: 2026-11-27T09:41Z',
+        ...(replies
+          ? [
+              '    replies:',
+              ...Array.from({ length: replies }, (_, r) => [
+                `      - id: r${'bcdfghjkmn'[p]}${'pqr'[k]}${'stv'[r]}`,
+                `        by: ${PEOPLE[(p + k + r + 1) % 3]}`,
+                '        at: 2026-11-27T10:00Z',
+                '        text: |-',
+                '          Agreed, and the same holds for the paragraph after this one.',
+              ]).flat(),
+            ]
+          : []),
+        '    text: |-',
+        `      Note ${p * 3 + k + 1}. ${SAYS[(p * 3 + k) % 3]}`,
+      );
+    }
+  }
+  return `${paragraphs.join('\n\n')}\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n  claude-ada: {name: Claude, agent: true, for: ada}\ncomments:\n${threads.join('\n')}\n-->\n`;
+}
+
+const DOC = documentWithComments();
+
+/**
+ * How far below the first line of its text each card on screen sits, in pixels, by its paragraph:
+ * found by the note's number ("Note 7."), so that it reads any build, with or without compact cards.
+ */
+async function drift(j: Journey): Promise<{ paragraph: number; drift: number }[]> {
+  return j.page.evaluate((doc) => {
+    const view = window.__redlines!.editor.view;
+    const out: { paragraph: number; drift: number }[] = [];
+    for (const note of document.querySelectorAll<HTMLElement>('.rl-note')) {
+      const box = note.getBoundingClientRect();
+      if (box.bottom < 0 || box.top > window.innerHeight || box.height === 0) continue;
+      const n = /Note (\d+)\./.exec(note.textContent ?? '')?.[1];
+      if (!n) continue;
+      const index = Number(n) - 1;
+      const p = Math.floor(index / 3);
+      const k = index % 3;
+      const tag = `<!--cmt c${'bcdfghjkmn'[p]}${'pqr'[k]}z-->`;
+      const at = view.coordsAtPos(doc.indexOf(tag) + tag.length);
+      if (!at) continue;
+      out.push({ paragraph: p + 1, drift: Math.round(box.top - at.top) });
+    }
+    return out;
+  }, DOC);
+}
+
+test.describe('many comments @review', () => {
+  test('cards stay near their text: compact at rest, whole when selected', async ({ start }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
+    await j.settle();
+    const compactRail = (await j.page.locator('.rl-rail-compact').count()) > 0;
+    const measured = await drift(j);
+    console.log(`#1377 drift (${j.info.project.name}): ${JSON.stringify(measured)}`);
+    await j.shot('many-at-rest');
+    if (compactRail) {
+      // At 200% the rail is dots: a dot shows its card whole.
+      await j.page.locator('.rl-note-dot').nth(4).click();
+      await expect(j.page.locator('.rl-note-open')).toBeVisible();
+      await j.shot('many-dot-open');
+      return;
+    }
+    // Compact, with the replies counted.
+    const cards = j.page.locator('.rl-note');
+    expect(await j.page.locator('.rl-note.rl-note-compact').count()).toBeGreaterThan(0);
+    await expect(j.page.locator('.rl-note-replies').first()).toBeVisible();
+    // Hovered, a card opens over the one below, which stays where it was.
+    const second = cards.nth(1);
+    const third = cards.nth(2);
+    const before = await third.boundingBox();
+    await second.hover();
+    await j.page.waitForTimeout(200);
+    expect((await third.boundingBox())?.y).toBe(before?.y);
+    await j.shot('many-hover');
+    // Selected (a click in its text), the card is whole and the others make room.
+    await j.page.mouse.move(5, 5);
+    await j.click('each');
+    await j.settle();
+    await expect(j.page.locator('.rl-note-selected')).toHaveCount(1);
+    await expect(j.page.locator('.rl-note-selected')).not.toHaveClass(/rl-note-compact/);
+    await j.shot('many-selected');
+  });
+});

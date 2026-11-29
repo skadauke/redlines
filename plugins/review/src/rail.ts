@@ -351,6 +351,18 @@ export function pinnedNote(
 /** The id of the note a new comment is written in. No mark's id has a space (format §2.3). */
 const NEW_COMMENT = 'new comment';
 
+/** A card at rest that shows only its first lines and how many replies it has (#1377). */
+const COMPACT = 'rl-note-compact';
+
+/** Whether the pointer is over `el`; never, where the page can't say. */
+function hovered(el: HTMLElement): boolean {
+  try {
+    return el.matches(':hover');
+  } catch {
+    return false;
+  }
+}
+
 /** The start of the id of the note of an element the host has the rail lay out, and a number. */
 const HOSTED = 'hosted';
 
@@ -1775,6 +1787,8 @@ class NoteView {
   private resolveAction: HTMLElement | null = null;
   private reopenAction: HTMLElement | null = null;
   private drawn = '';
+  /** The height of the compact card at rest, which the rail keeps while the pointer opens it. */
+  private restingHeight = 0;
   /** Whether the thread was resolved when the note was last drawn. */
   private settled = false;
   /** Whether the note was last drawn for a reply whose thread is gone. */
@@ -1868,17 +1882,32 @@ class NoteView {
     return !!this.box?.refused;
   }
 
-  /** The height the rail lays the note out with. Its actions, in its head, add none. */
+  /**
+   * The height the rail lays the note out with. Its actions, in its head, add none. A compact card
+   * opened by the pointer opens over its neighbors (#1377): the rail keeps laying it out at the
+   * height it has at rest, so that nothing moves under the pointer.
+   */
   height(): number {
-    return this.dom.offsetHeight;
+    const resting = this.dom.classList.contains(COMPACT) && !this.writing;
+    if (resting && this.restingHeight > 0 && hovered(this.dom)) return this.restingHeight;
+    const height = this.dom.offsetHeight;
+    if (resting) this.restingHeight = height;
+    return height;
   }
 
   render(note: Note, parsed: Parsed, selected: boolean, open: boolean): void {
     const me = this.rail.ctx.author;
     const color = (handle: Handle) => colorClass(this.rail.ctx.editor.view.state, handle);
     this.dom.className = `rl-note ${color(note.by)}`;
+    this.dom.dataset['note'] = note.id;
     this.dom.classList.toggle('rl-note-selected', selected);
     this.dom.classList.toggle('rl-note-writing', this.writing);
+    // Compact until selected (#1377): the first lines of the comment and how many replies it has.
+    // The selected card is whole, and so are a card being written in, one shown from its dot, a
+    // new comment, and one whose thread has a footer, such as a run's live line.
+    const whole = selected || open || this.writing || note.id === NEW_COMMENT || !!note.orphan;
+    // The footer is asked for only when the note is drawn: the one it has now counts until then.
+    this.dom.classList.toggle(COMPACT, !whole && !this.footer);
     this.dot.className = `rl-note-dot ${color(note.by)}`;
     this.dot.classList.toggle('rl-note-dot-selected', selected);
     this.setOpen(open);
@@ -1951,6 +1980,13 @@ class NoteView {
         return item;
       }),
     );
+    // What a compact card says of the replies it doesn't show.
+    const replies = note.thread?.replies.length ?? 0;
+    if (replies > 0) {
+      this.items.firstElementChild?.after(
+        element('div', 'rl-note-replies', replies === 1 ? '1 reply' : `${replies} replies`),
+      );
+    }
     if (resolver) {
       const line = element('div', 'rl-note-resolved-line');
       line.append(icon('resolve', 12), `Resolved by ${resolvedBy}`);
@@ -1966,6 +2002,7 @@ class NoteView {
     this.items.querySelector('.rl-note-head')?.append(this.actions);
     if (note.thread) this.setFooter(this.rail.options.extras?.footer?.(note.id) ?? null);
     else this.setFooter(null);
+    this.dom.classList.toggle(COMPACT, !whole && !this.footer);
   }
 
   /** What the note shows of a comment or a reply. */

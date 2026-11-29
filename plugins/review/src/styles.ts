@@ -68,7 +68,9 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   '.rl-note:hover': { zIndex: '1', backgroundColor: 'var(--rl-page)' },
   '.rl-note-selected': { borderColor: 'var(--rl-color)' },
   // Replies sit a little in from the comment they answer.
-  '.rl-note-item + .rl-note-item': { margin: `${notePx(8)} 0 0 ${notePx(12)}` },
+  '.rl-note-item + .rl-note-item, .rl-note-replies + .rl-note-item': {
+    margin: `${notePx(8)} 0 0 ${notePx(12)}`,
+  },
 
   // Who wrote it: a 6px dot in their color, the name, whom an agent acts for, and in a note the
   // time and the actions, which show on hover or while the note is selected.
@@ -140,6 +142,29 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   },
   '.rl-note-old': { color: 'var(--rl-ink-2)', textDecoration: 'line-through' },
   '.rl-note-change + .rl-note-text': { marginTop: notePx(2), color: 'var(--rl-ink-2)' },
+
+  // A compact card (#1377): the comment's first two lines, no replies but a line that counts them.
+  // The pointer opens it over its neighbors, which stay where they are; selecting it opens it in
+  // the rail, and the others move.
+  '.rl-note-replies': { display: 'none' },
+  '.rl-note-compact:not(:hover):not(.rl-note-writing) .rl-note-text': {
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: '2',
+    overflow: 'hidden',
+  },
+  '.rl-note-compact:not(:hover):not(.rl-note-writing) .rl-note-replies ~ .rl-note-item': {
+    display: 'none',
+  },
+  '.rl-note-compact:not(:hover):not(.rl-note-writing) .rl-note-replies': {
+    display: 'block',
+    marginTop: notePx(3),
+    color: 'var(--rl-ink-2)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+  },
+  // Open over its neighbors: in front of them, on the page's color (`.rl-note:hover`), and lifted
+  // off them with the shadow of what floats, as a card opened from its dot is.
+  '.rl-note-compact:hover': { zIndex: '2', boxShadow: 'var(--rl-shadow)' },
 
   // The actions: icons at the end of the first line, on hover or while the note is selected.
   '.rl-note-actions': {
