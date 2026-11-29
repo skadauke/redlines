@@ -136,11 +136,18 @@ otherwise.
   document. Markdown syntax appears only around the caret, while you edit that spot.
 - **Speed.** Large documents open quickly, typing never lags, and long documents scroll smoothly.
 - **Native text behavior.** Each platform's text conventions work as they do in its other apps: on
-  the Mac, spell checking and autocorrection while typing, text replacements, smart quotes,
-  dictation and input methods. A right-click opens the toolbar (below) in place of the
-  system's context menu, with the spelling suggestions of a misspelled word at its top and Learn
-  Spelling; ⇧ with the right-click shows the system's own menu, which has Look Up, Services and
-  Writing Tools. A correction is part of your typing, as in
+  the Mac, dictation and input methods through WebKit, and the system's autocorrection and text
+  replacements through the editor, which asks the system for them as a word ends (#1440); smart
+  quotes and dashes are the editor's own (Preferences › Editor). Spelling and grammar are
+  checked by the system's checker (macOS's, with grammar and your learned words) or, where the
+  system has none to ask, by a bundled English dictionary, and Redlines draws the underlines
+  itself (#1391): a red dotted line under a misspelled word and a blue one under a grammar mistake,
+  which move with the text as it is edited and scrolled. Only prose is checked: never code, URLs,
+  HTML, citation keys, math, the front matter or the markers. A right-click opens the toolbar
+  (below) in place of the system's context menu, with the suggestions of the word at its top at
+  once (they come with the underline), then Ignore Spelling, for this document, and Learn
+  Spelling; a grammar mistake says what is wrong above its suggestions. ⇧ with the right-click
+  shows the system's own menu, which has Look Up, Services and Writing Tools. A correction is part of your typing, as in
   Word: with Track Changes on, the word you just typed is your own pending insertion, so correcting
   it changes the insertion's text, and no other change appears. Only the part of a correction that
   reaches into other text becomes a tracked change of that text; with Track Changes off it is a
@@ -1887,7 +1894,8 @@ the same identity and the sandbox entitlement that an app extension must have
 - the tracked-change layer: showing marks, editing with Track Changes on, accepting and
   rejecting, the views and Track Changes;
 - comment anchors and the ledger;
-- undo, find and replace, and the platform's spellcheck, on by default in the app;
+- undo, find and replace, and spell check (the platform's checker, drawn by the editor), on by
+  default in the app;
 - the command registry and palette, shortcuts, settings, theme tokens (§6.6) and the plugin host.
 
 **First-party plugins** ship with the app, use the public API, and can each be turned off. The
@@ -2993,7 +3001,8 @@ format operations run as a small Node service next to Syrus's Ruby backend.
 - **Desktop: Tauri v2** on macOS (the system's WebKit), Windows (WebView2, which is Chromium) and
   Linux (WebKitGTK), with an Electron build in reserve for Linux if the prototype needs it. Tauri
   keeps the download small, and on the Mac the system WebKit gives text editing the platform's own
-  services: spell checking, autocorrection, text replacements, smart quotes and dictation.
+  services, dictation and input methods among them. Spelling, grammar and autocorrection are the
+  system's checker's, which the editor asks and draws itself (#1391, #1440), not WebKit's.
 - **Web:** the embeddable component, tested in Chromium, WebKit and Firefox.
 - **Mobile:** iOS is undecided. Editing by touch would need its own work.
 - **Quick Look (macOS).** Space on a Markdown, R Markdown or Quarto file in Finder, Mail, Spotlight
