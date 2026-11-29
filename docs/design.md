@@ -1526,6 +1526,10 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   when the link stays inside the document's folder, or else into the project's folder for images.
   The links that changed are pointed at the pictures as one edit and one Undo, tracked as any edit
   is, and a notification says what was found and where.
+- **A missing picture is a box** (#1350). A local picture whose file isn't where its link says,
+  as after a move made elsewhere, is drawn as a box with its file's name, in the grays of an
+  include's block, with Find…, which is Find Pictures…, beside the name; a remote picture that
+  fails is its alt text, as before. Find… takes the press: the caret stays where it was.
 - **Where images go** (#523) is one folder for the project, Preferences › Editor › Images: `images`
   (the name can be changed) in the project folder the sidebar shows, which is the repository's root,
   or the document's own folder where it is in no repository. Every document of the project saves
