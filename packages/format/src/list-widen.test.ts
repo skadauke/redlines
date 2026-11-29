@@ -110,3 +110,26 @@ describe('a refused edit in a list, written as a replacement of its item or list
     expect(widened, 'changes written as replacements').toBeGreaterThan(0);
   }, 600_000);
 });
+
+describe('a list replaced beside a place that reads wrongly already (#1372)', () => {
+  // Build 22's Outdent section: Bo's pending deletion empties an item, which a reader takes as no
+  // item, so the file's lists are not the newest view's. A replacement elsewhere leaves that as it is.
+  const outdent =
+    '## Outdent\n\n- Alpha\n  - Beta\n  - <!--del c8hx Gamma-->\n\n## Owners\n\nLast.\n';
+  const ledger = `\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  zbb9: {by: ada, at: 2026-11-01T10:00Z}\n  zcb9: {by: ada, at: 2026-11-01T10:00Z}\n  c8hx: {by: bo, at: 2026-11-19T14:06Z}\n-->\n`;
+  // Ada's own Tab, then a letter at the start of the item's text: her insertion starts the block,
+  // which a Shift-Tab can't write fine.
+  const list =
+    '- one\n  - <!--fmt zbb9 was=indent=0-->\n    <!--ins zcb9-->\n    a<!--/zcb9-->two<!--/zbb9-->\n- three\n';
+
+  it('outdents the item as a replacement of its list, with the Outdent section before or after', () => {
+    for (const text of [`${list}\n${outdent}${ledger}`, `${outdent}\n${list}${ledger}`]) {
+      const at = text.indexOf('two');
+      const op: FormatOp = { kind: 'indent', by: -1 };
+      const done = trackedFormat(text, { from: at, to: at }, op, context(ada, IDS));
+      const after = applyChanges(text, done.changes);
+      expect(newestView(after).text).toContain('- one\n- atwo\n- three');
+      expect(after, 'Bo’s deletion is as it was').toContain('  - <!--del c8hx Gamma-->\n');
+    }
+  });
+});

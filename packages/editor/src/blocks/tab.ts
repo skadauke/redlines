@@ -242,12 +242,15 @@ export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
   const kept = from === to ? { caretAt: head } : { range: { anchor, head } };
   if (widened && from === to) {
     // The caret stays in the new text of the replacement, not in the old text it holds.
+    // The write is final, so the caret is placed after it (`keyCaret`), at the same distance from
+    // the end of the new text as it was in the old (#1372).
     return {
       changes,
       selection: EditorSelection.single(caretKeptFromEnd(state, changes, head)),
       userEvent: 'indent',
       final: true,
       intent,
+      caretAt: head,
     };
   }
   return {

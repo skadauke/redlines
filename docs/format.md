@@ -3536,7 +3536,10 @@ after a blank line (#597, #588, part of #601; a shape of #601 is not covered).
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
 smallest of them that holds it and for which the file reads as its newest view with the replacement
 pending, the original view is what it was, no marker stands at the start of a line that it didn't,
-the lists are as tight as they were, and both decisions of the replacement can be made; otherwise of
+the lists are as tight as they were, and both decisions of the replacement can be made. A file that
+already reads otherwise than its newest view somewhere else (another person's pending deletion that
+empties an item, which a reader takes as no item) is held to that only where the replacement
+touches it: the replacement may leave that difference as it is, and must add none (#1372). Otherwise of
 the next larger one: a block, then its list item, its list, and the quote that holds it. A unit holds
 every mark it touches whole: a comment, a highlight or a change that starts in the unit and ends
 outside it takes the blocks it spans into the unit. A unit of more than eight top-level blocks

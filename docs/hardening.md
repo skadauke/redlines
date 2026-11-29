@@ -330,7 +330,14 @@ it, setext headings in a container; HTML blocks of types 1 to 5 in `widen-units.
 micromark reads otherwise, the random suites are what does (`widen-random.test.ts`,
 `widen-pairs.test.ts`, `payload-marks.test.ts`, and `list-widen.test.ts`, `block-widen.test.ts` and
 the table suites through `expectWidened` in `oracle.ts`: every edit that the fine form refuses is
-written, reads alike in every order, and rejects back).
+written, reads alike in every order, and rejects back). A file that already reads otherwise than its
+newest view somewhere (another person's pending deletion that empties an item) is held to its gate
+only where an edit touches it: the shape of the lists is compared as the stretch where the file and
+the view differ, which a replacement elsewhere must leave as it was (`shapeDifference` in
+`widen.ts`), and the editor's check of a key's plain write (`readsWorse` in
+`packages/editor/src/blocks/read-check.ts`) compares, stretch by stretch, where each reading differs
+from its view. Before #1372 one such difference refused every Tab, and every widening, in the whole
+file. `tab-tracked.test.ts` holds it, with a walk of Tab, Shift-Tab and typing over lists beside one.
 
 **What the spec names.** [format.md](format.md) §13 lists what is not yet tested, among it Word
 import into full history and live sessions with several authors in full history. §7 says what

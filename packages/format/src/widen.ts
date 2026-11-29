@@ -890,8 +890,16 @@ function failure(
   ].find(grew);
   if (bad) return `warning ${bad}`;
   if (paragraphBreaks(newestView(after).text) !== paragraphBreaks(intended)) return 'newest';
-  if (shapeOf(unitsOf(after, read)) !== shapeOf(unitsOf(intended, parse(intended)))) {
-    return 'shape';
+  const shape = shapeOf(unitsOf(after, read));
+  const meant = shapeOf(unitsOf(intended, parse(intended)));
+  if (shape !== meant) {
+    // A file whose structure already differs from its newest view's somewhere (another person's
+    // pending deletion that empties an item) is no reason to refuse a replacement elsewhere: the
+    // replacement may leave that difference as it is, and add none (#1372).
+    const view = newestView(text).text;
+    const had = shapeOf(unitsOf(text, before));
+    const was = shapeOf(unitsOf(view, parse(view)));
+    if (had === was || shapeDifference(shape, meant) !== shapeDifference(had, was)) return 'shape';
   }
   if (paragraphBreaks(originalView(after).text) !== paragraphBreaks(originalView(text).text)) {
     return 'original';
@@ -906,6 +914,42 @@ function failure(
     throw error;
   }
   return undefined;
+}
+
+/** The top-level parts of a shape (`shapeOf`): its units, split at the commas outside brackets. */
+function topLevel(shape: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < shape.length; i++) {
+    const c = shape[i];
+    if (c === '(') depth++;
+    else if (c === ')') depth--;
+    else if (c === ',' && depth === 0) {
+      parts.push(shape.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(shape.slice(start));
+  return parts;
+}
+
+/**
+ * Where two shapes differ, as the top-level units of each between what they share at the start
+ * and at the end: the same for two pairs of files only where the one difference is the same one.
+ */
+function shapeDifference(a: string, b: string): string {
+  const left = topLevel(a);
+  const right = topLevel(b);
+  let first = 0;
+  while (first < left.length && first < right.length && left[first] === right[first]) first++;
+  let l = left.length;
+  let r = right.length;
+  while (l > first && r > first && left[l - 1] === right[r - 1]) {
+    l--;
+    r--;
+  }
+  return `${left.slice(first, l).join(',')}|${right.slice(first, r).join(',')}`;
 }
 
 /** The syntax of a block's first line, up to where an edit starts. */
