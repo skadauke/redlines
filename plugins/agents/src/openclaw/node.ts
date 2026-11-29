@@ -6,7 +6,17 @@ import type { FailureId } from './failures.ts';
 /** What `openclaw_node_status` returns; nothing (null) when no connection runs. */
 export type NodeStatus =
   | { state: 'connecting' }
-  | { state: 'pairing'; request_id: string | null; code: string; again?: boolean }
+  | {
+      state: 'pairing';
+      request_id: string | null;
+      code: string;
+      again?: boolean;
+      /**
+       * The request is the chat's, the first of a new Mac's two (#1338): the node's own follows
+       * it once it is approved.
+       */
+      chat?: boolean;
+    }
   | { state: 'connected'; tools: number }
   | { state: 'reconnecting'; detail: string }
   | { state: 'stopped' }
