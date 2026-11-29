@@ -3,7 +3,8 @@
 // in the Clean view, every one rejected in the Original, and in both no marker, no comment, no
 // ledger and no deleted text. The same Markdown renderer as the clipboard's does the drawing
 // (copy-html.ts), with the parts of the language that a selection leaves as text: footnotes,
-// alerts, task items and HTML blocks.
+// alerts, task items, HTML blocks and inline HTML. The editor's page draws formulas as the editor
+// does (document-math.ts, #1536); a copy leaves them as text.
 //
 // YAML front matter is the file's own data, not part of the text, and is left out (the Quick Look
 // preview shows it as a table of its own; a printed page does not).
@@ -17,7 +18,9 @@ import { frontMatterEnd, newestView, originalView } from '@redlines/format';
 import { type EmojiLookup, emojiLookup } from '../preview/emoji.ts';
 import { renderHtml } from '../preview/html-block.ts';
 import { imageResolver, sourceOf } from '../preview/image.ts';
+import { loadedMathEngine } from '../preview/math.ts';
 import { type DocumentParts, type FontStacks, markdownToDocumentHtml } from './copy-html.ts';
+import { type PageFormulas, pageFormulas } from './document-math.ts';
 
 /** Which text of a file is drawn: every change accepted, or every change rejected. */
 export type DocumentViewKind = 'clean' | 'original';
@@ -43,6 +46,9 @@ export interface DocumentHtmlOptions {
   altOnly?: (href: string) => boolean;
   /** An image as a `data:` address, which a program that pastes can't fail to load; else null. */
   embedImage?: (shown: string) => string | null;
+  /** How a page's formulas are drawn (`pageFormulas`, document-math.ts); without it, a formula is
+   * text to the Markdown renderer, as in a copy. */
+  formulas?: PageFormulas;
 }
 
 /** The fonts of the page the HTML goes in, by its CSS variables. */
@@ -102,23 +108,27 @@ export function documentHtml(
     altOnly: options.altOnly,
     html: options.htmlBlocks === false ? undefined : (source) => drawnHtml(source, imageUrl),
   };
-  return markdownToDocumentHtml(
-    options.clip ? source : documentText(source, view),
+  const text = options.clip ? source : documentText(source, view);
+  const taken = options.formulas?.(text);
+  const html = markdownToDocumentHtml(
+    taken?.text ?? text,
     options.fonts ?? PAGE_FONTS,
     options.emoji,
     parts,
   );
+  return taken ? taken.put(html) : html;
 }
 
 /**
  * The HTML of the document that `view` holds, as the window shows it: the Original when the window
  * shows that, the Clean text for every other view, and what the host gave the editor to draw
- * emoji and local images.
+ * emoji, local images and formulas.
  */
 export function editorDocumentHtml(view: EditorView, original = false): string {
   const state = view.state;
   return documentHtml(state.doc.toString(), original ? 'original' : 'clean', {
     emoji: state.facet(emojiLookup),
     resolveImage: state.facet(imageResolver) ?? undefined,
+    formulas: pageFormulas(loadedMathEngine(state)),
   });
 }

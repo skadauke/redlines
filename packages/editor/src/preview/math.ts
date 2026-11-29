@@ -34,7 +34,7 @@ import { includeTextsField } from './include-texts.ts';
 import { outerDoc } from './reading.ts';
 
 /** What the host gives to draw math: TeX in, MathML out. */
-interface MathEngine {
+export interface MathEngine {
   renderToString(tex: string, options?: { displayMode?: boolean; throwOnError?: boolean }): string;
 }
 
@@ -45,7 +45,7 @@ export const mathFacet = Facet.define<
 >({ combine: (values) => values[0] ?? null });
 
 /** A formula in the text. */
-interface MathRange {
+export interface MathRange {
   from: number;
   to: number;
   tex: string;
@@ -198,6 +198,11 @@ const engineField = StateField.define<MathEngine | null>({
     return value;
   },
 });
+
+/** The engine the host has loaded for `state`, or null until it has (or when it has none). */
+export function loadedMathEngine(state: EditorState): MathEngine | null {
+  return state.field(engineField, false) ?? null;
+}
 
 class MathWidget extends WidgetType {
   readonly range: MathRange;
