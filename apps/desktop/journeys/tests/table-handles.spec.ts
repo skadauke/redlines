@@ -48,6 +48,41 @@ test.describe('table handles @tables', () => {
   }
 
   for (const scheme of ['light', 'dark'] as const) {
+    test(`a grip keeps its size under the pointer, and only turns gray (#1369) (${scheme})`, async ({
+      start,
+    }) => {
+      const j = await open(start, scheme);
+      const size = (selector: string) =>
+        j.page
+          .locator(selector)
+          .first()
+          .evaluate((el) => {
+            const style = getComputedStyle(el, '::before');
+            return { width: style.width, height: style.height, ground: style.backgroundColor };
+          });
+      for (const [selector, width, height] of [
+        ['.rl-grip', '6px', '22px'],
+        ['.rl-col-grip', '22px', '6px'],
+      ] as const) {
+        await j.hover(selector === '.rl-grip' ? '1' : 'A');
+        expect(await size(selector), `${selector} away from the pointer`).toEqual({
+          width,
+          height,
+          ground: 'rgb(255, 255, 255)',
+        });
+        await j.shot(`grip-rest-${selector.slice(4)}-${scheme}`);
+        await j.page.locator(selector).first().hover();
+        expect(await size(selector), `${selector} under the pointer`).toEqual({
+          width,
+          height,
+          ground: 'rgb(240, 240, 240)',
+        });
+        await j.shot(`grip-hover-${selector.slice(4)}-${scheme}`);
+      }
+    });
+  }
+
+  for (const scheme of ['light', 'dark'] as const) {
     test(`beside a picture's handles, for the look review (${scheme})`, async ({ start }) => {
       const j = await start({
         tracking: false,
