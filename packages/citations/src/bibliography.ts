@@ -79,7 +79,7 @@ function facts(given: Partial<Record<keyof Entry, string | undefined>>): Partial
   for (const [name, value] of Object.entries(given)) {
     if (typeof value === 'string' && value.trim() !== '') out[name] = value.trim();
   }
-  return out as Partial<Entry>;
+  return out;
 }
 
 export type Bibliography = Map<string, Entry>;
