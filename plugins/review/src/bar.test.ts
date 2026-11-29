@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { barClickHandlers, currentChange, type Editor } from '@redlines/editor';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditError } from '@redlines/format';
 import { panelPlace } from './bar.ts';
 import { button, file, mount, PEOPLE, press, REFUSAL, thread, unmountAll } from './test-helpers.ts';
@@ -735,6 +735,38 @@ describe('the review panel', () => {
     expect(text).toContain('Change 1 of 3');
     expect(panelOf(editor).querySelector('.rl-rp-name')?.textContent).toBe('Ada Lovelace');
     expect(panelOf(editor).querySelector('.rl-rp-what')?.textContent).toBe('Inserted “new”');
+  });
+
+  it('is hidden until it is placed, and takes the keyboard then (#1418)', () => {
+    const { editor, review } = mount(doc);
+    // The placement is a measure of the editor's, which a browser makes in the next frame.
+    const waiting: Parameters<typeof editor.view.requestMeasure>[0][] = [];
+    const measure = vi
+      .spyOn(editor.view, 'requestMeasure')
+      .mockImplementation((request) => void waiting.push(request));
+    review.startReview();
+    // Drawn where CSS alone puts it, it would show wider than a narrow sheet, and below it.
+    expect(panelOf(editor).style.visibility).toBe('hidden');
+    measure.mockRestore();
+    // A browser gives a hidden element no focus: it is given again once the panel shows.
+    editor.view.focus();
+    // happy-dom lays nothing out: the measure is the one a browser takes of a window 800 px wide.
+    const measured = {
+      visible: { left: 0, top: 0, right: 800, bottom: 600 },
+      notes: [],
+      column: { left: 100, right: 500 },
+      change: { left: 120, right: 140, top: 100, bottom: 118 },
+      width: 328,
+      height: 200,
+      win: { width: 800, height: 600 },
+    };
+    // Only the panel's measure is given it: the editor's others read their own.
+    const placing = waiting.filter((request) => request?.read.toString().includes('clippedSpace'));
+    expect(placing).toHaveLength(1);
+    placing[0]?.write?.(measured, editor.view);
+    expect(panelOf(editor).style.visibility).toBe('');
+    expect(panelOf(editor).style.left).not.toBe('');
+    expect(document.activeElement).toBe(panelOf(editor));
   });
 
   it('takes the keyboard when it opens and after each change', () => {

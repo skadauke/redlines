@@ -50,8 +50,17 @@ export interface SessionPorts {
   walStart(path: string, epoch: number, base: string): Promise<void>;
   walAppend(path: string, epoch: number, lines: string[]): Promise<void>;
   walRead(path: string): Promise<{ base: string; records: string[] } | null>;
-  /** The windows of the session, which only a member may ask. */
+  /**
+   * The windows of the session, which only a member may ask. With `joinOrder`, in the order they
+   * joined, which numbers them.
+   */
   members(path: string): Promise<string[]>;
+  /**
+   * `members` lists the windows in the order they joined, as the app does: a window's number is its
+   * place there, 1 to N, and the numbers close up when one leaves (#1349). Without it, as for tabs
+   * of a browser, a window is numbered by its label (`windowNumberOf`).
+   */
+  readonly joinOrder?: boolean;
   leave(path: string): Promise<void>;
   /** Sends an event to one window. */
   send(label: string, event: string, payload: unknown): Promise<void>;
@@ -91,6 +100,8 @@ interface SessionOptions {
   onState?(state: SyncState): void;
   /** The other windows of the session changed. */
   onPeers?(peers: readonly Peer[]): void;
+  /** This window's number among the document's windows changed (`Session.number`). */
+  onNumber?(number: number | null): void;
   /** Another window of the document turned Track Changes on or off: it is the document's. */
   onTracking?(on: boolean): void;
   /** Whether Track Changes is on in this window now: the leader tells it to a window that joins. */
@@ -106,7 +117,11 @@ interface SessionOptions {
 export interface Session {
   readonly path: string;
   readonly binding: SyncBinding;
-  /** The number this window is known by among the document's windows: 1 for the first; none for a tab with no number of its own. */
+  /**
+   * The number this window is known by among the document's windows: 1 to N in the order they
+   * opened, closing up when one closes, as Word numbers them (#1349); none for a tab with no number
+   * of its own.
+   */
   readonly number: number | null;
   /** Whether this window leads: it runs the authority and writes the file. */
   readonly leading: boolean;
@@ -295,15 +310,18 @@ export function windowNumberOf(label: string): number | null {
 
 /**
  * Anyone in a session of this app's windows may be in it: they are the person's own. Each window is
- * named for its number. Its color is not chosen here: the others draw a window in its person's author
- * color of the document, the same in every window of theirs (#1168).
+ * named for its number when it joins, `numberOf`. Its color is not chosen here: the others draw a
+ * window in its person's author color of the document, the same in every window of theirs (#1168).
  */
-function authenticateFor(person: { handle: string; name: string }) {
+function authenticateFor(
+  person: { handle: string; name: string },
+  numberOf: (label: string) => number,
+) {
   return (credential: unknown): AuthResult => {
     if (typeof credential !== 'object' || credential === null || !('key' in credential)) {
       return { error: 'forbidden' };
     }
-    const n = ordinalOf(String(credential.key));
+    const n = numberOf(String(credential.key));
     return {
       handle: person.handle,
       name: `${person.name} (window ${n})`,
@@ -339,7 +357,40 @@ export async function joinSession(
     for (const stop of off) stop();
     throw new Error('The window that showed this document has closed.');
   }
-  const authenticate = authenticateFor(options.person);
+  /** The session's windows in the order they joined, as last heard (`joinOrder`). */
+  let order: string[] = [];
+  const numberOf = (label: string): number => {
+    const at = order.indexOf(label);
+    return ports.joinOrder && at >= 0 ? at + 1 : ordinalOf(label);
+  };
+  let number: number | null = ports.joinOrder ? 1 : windowNumberOf(ports.label);
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Asks the app for the windows again, and says when this one's number changed, but `quietly`.
+   * The other windows' carets are drawn again with their numbers now. An answer that doesn't come
+   * is asked for again in a moment, so that no window keeps a number it no longer has.
+   */
+  const renumber = async (quietly = false): Promise<void> => {
+    if (!ports.joinOrder || stopped) return;
+    const members = await ports.members(path).catch(() => null);
+    if (stopped) return;
+    if (!members) {
+      retry ??= setTimeout(() => {
+        retry = null;
+        void renumber();
+      }, 500);
+      return;
+    }
+    const moved = members.join('\n') !== order.join('\n');
+    order = members;
+    if (moved) bound?.redrawPeers();
+    const at = members.indexOf(ports.label);
+    const next = at < 0 ? null : at + 1;
+    if (next === number) return;
+    number = next;
+    if (!quietly) options.onNumber?.(next);
+  };
+  const authenticate = authenticateFor(options.person, numberOf);
   let hub: Hub | null = null;
   let leading = joined.leading;
   let leader = joined.leader;
@@ -351,6 +402,9 @@ export async function joinSession(
   const waitingSaves = new Map<number, (text: string | null) => void>();
   let saveIds = 0;
   let stopped = false;
+  /** The binding, once made: `renumber` draws the carets again through it. */
+  let bound: SyncBinding | null = null;
+  await renumber(true);
 
   /** Starts the authority in this window, from `log` when there is one to begin from. */
   const host = async (
@@ -435,6 +489,8 @@ export async function joinSession(
           // Only a window the app counts in the session may join it.
           const members = await ports.members(path).catch(() => [] as string[]);
           if (!members.includes(from)) return refuse();
+          // The window is named for its place among them (`numberOf`).
+          if (ports.joinOrder) order = members;
           windowOf.set(call.request.clientID, from);
         } else if (windowOf.get(call.clientID) !== from) {
           // A client is its window's: no window speaks for another's.
@@ -520,16 +576,25 @@ export async function joinSession(
       }
       knownPeers = peers.length;
       options.onPeers?.(peers);
+      // A window joined or left: the numbers may have moved up.
+      void renumber();
     },
     onLoaded: () => options.onLoaded?.(),
+    // A window is drawn with its number among the windows open now, not the one it joined with.
+    nameOf: (peer) =>
+      ports.joinOrder && order.includes(peer.clientID)
+        ? `${options.person.name} (window ${numberOf(peer.clientID)})`
+        : peer.name,
     retryMs: 500,
   });
+  bound = binding;
 
   // The app says who leads. A window that is now the leader takes the log over, and the others
   // look for the new leader.
   const moved = (change: Moved): void => {
     epoch = change.epoch;
     leader = change.leader;
+    void renumber();
     if (change.leader === ports.label) {
       if (!leading) takeOver();
     } else if (leading) demote(change.leader);
@@ -584,7 +649,9 @@ export async function joinSession(
   const session: Session = {
     path,
     binding,
-    number: windowNumberOf(ports.label),
+    get number() {
+      return number;
+    },
     get leading() {
       return leading;
     },
@@ -619,6 +686,7 @@ export async function joinSession(
     },
     stop: async () => {
       stopped = true;
+      if (retry) clearTimeout(retry);
       await binding.stop();
       for (const stop of off) stop();
       await ports.leave(path).catch(() => {});
