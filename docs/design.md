@@ -2103,7 +2103,11 @@ one session on one Mac, with no network, no account and no invitation.
   while text moves; nothing of it is stored. Beside the document's name, set apart from it in
   regular italic where the name is bold, the title bar says which window this is, "Window 2", as
   Word numbers the windows of one document (a tab with no number of its own says "In 2 windows"),
-  or that edits are kept while the session can't be reached.
+  or that edits are kept while the session can't be reached. The windows of a document are
+  numbered 1 to N in the order they opened, so the highest number is how many are open: when one
+  closes the numbers close up (closing window 2 of three leaves 1 and 2), and the last one left
+  shows none (#1349). The name on a window's caret flag in the others carries the same number,
+  taken from the windows open when the flag is drawn.
 - **Track Changes is the document's.** Turning it on or off in one window turns it on or off in
   every window of the document, with the toggle and the "Track Changes on" notice in each. A window
   that joins takes the leader's setting. The window says it to the others as an event between

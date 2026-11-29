@@ -82,6 +82,12 @@ export interface SyncOptions {
   onPeers?: (peers: readonly Peer[]) => void;
   /** Called when the authority's text replaced the editor's (a joining window). */
   onLoaded?: () => void;
+  /**
+   * What a window is called where it is drawn or named, asked each time: the authority's name for
+   * it when this is not given. The app's windows are numbered by their place among the open ones,
+   * which changes as windows close, while the authority names a window once, when it joins.
+   */
+  nameOf?: (peer: Peer) => string;
   retryMs?: number;
 }
 
@@ -92,6 +98,8 @@ export interface SyncBinding {
   settled(): Promise<void>;
   /** The other windows, as the authority last said them. */
   readonly peers: readonly Peer[];
+  /** Draws the other windows' carets again, with what `SyncOptions.nameOf` says now. */
+  redrawPeers(): void;
   /** Leaves the session; the editor keeps its text and is the window's alone again. */
   stop(): Promise<void>;
 }
@@ -159,9 +167,13 @@ export function syncEditor(editor: Editor, options: SyncOptions): SyncBinding {
     }
   };
 
-  /** What a window is called: its name from the authority, or the author's handle. */
-  const nameOf = (clientID: string, by: string): string =>
-    peers.find((peer) => peer.clientID === clientID)?.name ?? `${by} (another window)`;
+  /** What a window is called now (`SyncOptions.nameOf`), or its name from the authority. */
+  const called = (peer: Peer): string => options.nameOf?.(peer) ?? peer.name;
+  /** What a window is called: its name, or the author's handle. */
+  const nameOf = (clientID: string, by: string): string => {
+    const peer = peers.find((one) => one.clientID === clientID);
+    return peer ? called(peer) : `${by} (another window)`;
+  };
 
   /** The other windows' carets and selections, placed in what this window shows. */
   const placePeers = () => {
@@ -196,7 +208,7 @@ export function syncEditor(editor: Editor, options: SyncOptions): SyncBinding {
           : Date.now();
       views.push({
         clientID: peer.clientID,
-        name: peer.name,
+        name: called(peer),
         color: colors.get(peer.handle) ?? 0,
         ...placed,
         stamp,
@@ -302,6 +314,7 @@ export function syncEditor(editor: Editor, options: SyncOptions): SyncBinding {
     get peers() {
       return peers;
     },
+    redrawPeers: () => placePeers(),
     stop: async () => {
       removeListener();
       clearInterval(heartbeat);
