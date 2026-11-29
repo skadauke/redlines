@@ -833,7 +833,8 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
         '- first\n- Title here\n\nEnd\n',
         indent(1),
         '- first\n  - <!--fmt m2bd was=indent=0-->\n    <!--ins k3x9-->\n    New <!--/k3x9-->Title here<!--/m2bd-->\n\nEnd\n',
-        STACKED,
+        // An indentation keeps the bullet: rejected first, Bo's opener comes up after it (#1444).
+        null,
       ],
     ] as const) {
       const label = `${JSON.stringify(base)} ${JSON.stringify(op)}`;
@@ -861,10 +862,16 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
         expect(then(first(typed, 'k3x9'), 'm2bd'), label).toBe(end);
         if (then === accepted) expect(first(accepted(typed, 'm2bd'), 'k3x9'), label).toBe(end);
       }
-      expect(
-        message(() => reject(typed, 'm2bd')),
-        label,
-      ).toBe(rejectFirst);
+      if (rejectFirst === null) {
+        const back = rejected(typed, 'm2bd');
+        expect(accepted(back, 'k3x9'), label).toBe(asTyped);
+        expect(rejected(back, 'k3x9'), label).toBe(base);
+      } else {
+        expect(
+          message(() => reject(typed, 'm2bd')),
+          label,
+        ).toBe(rejectFirst);
+      }
       expect(applyChanges(typed, rejectAll(typed)), label).toBe(base);
       expect(applyChanges(typed, acceptAll(typed)), label).toBe(newestView(typed).text);
     }

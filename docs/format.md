@@ -411,7 +411,18 @@ Your own pending changes don't count:
     that was there (its `#`s, bullet or `> ` are older), is a block change with a mark, below; and
     where your insertion starts it, its opener would have to move, so it is refused: "Your new text
     starts this block, and would have to move. Accept or reject your new text and its line breaks
-    first." Where the block can't change for its own sake, whatever its marks (a heading is one line;
+    first." Except for an indent change of a list item outside a quote whose text your insertion
+    starts, right after the bullet or after your own pending indent change there (#1444): the
+    indentation keeps the bullet, so the opener need not move. Its change's opener stands at the end
+    of the item's line and your insertion's alone on the line under it, at the column of the item's
+    text, as typing after an indent change writes them (§3.3), and the item's lines, theirs
+    included, move together. Indented back to where it was, the change goes with its line break,
+    and your insertion's opener comes up after the bullet, its own line break kept; rejecting an
+    indent change does the same, whoever's insertion stands after it (other block changes are still
+    rejected after it is decided: "This change of a block's type can't be rejected while another
+    change starts the block"). So Tab, a letter, Shift-Tab, a letter and Tab at an item's start leave
+    one indent change and your insertion, never a replacement of the list. Where the block can't
+    change for its own sake, whatever its marks (a heading is one line;
     a line of it would start a block of its own; it is in a list item or a quote), the refusal says
     that, as it does for any block.
   - *Marks near the block.* The marks that stand in its lines, and in the lines between it and the

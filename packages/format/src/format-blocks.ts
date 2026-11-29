@@ -236,6 +236,11 @@ interface Block {
   top: number;
   /** The author's pending block change on it. */
   own?: { mark: MarkRange; segment: Segment; ops: ParsedFormatOp[] };
+  /**
+   * The author's own insertions that start its text right after that change's opener, read only
+   * for an indent change (#1444): they stay where they are, and move with the item's lines.
+   */
+  ownText?: { mark: MarkRange; segment: Segment }[];
 }
 
 /** The text of a line, without its line break. */
@@ -324,34 +329,73 @@ function containerAt(
 }
 
 /** The block of `paragraph`, as the lines of a paragraph range it. */
-function readBlock(reader: BlockReader, paragraph: Range, items = false): Block {
+function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText = false): Block {
   const { text, parsed } = reader;
   let line = lineStart(text, paragraph.from);
   let container = containerAt(text, line, items);
   // A mark that starts the block: after its container syntax, or alone on the line before it, which
   // has the container's syntax then (format §3.3).
   let own: Block['own'];
+  const texts: NonNullable<Block['ownText']> = [];
   let head = line + container.lead + container.syntax.length;
-  for (const mark of parsed.marks) {
-    for (const segment of mark.segments) {
-      const opener = segment.open.from;
-      const after = segment.carrier?.to ?? segment.open.to;
-      const starts = opener === head || (segment.carrier !== undefined && after === head);
-      if (!starts) continue;
-      const ops = mark.kind === 'fmt' ? opsOf(mark, segment) : [];
-      if (!ops.some((op) => op.name === 'was') || mark.entry.by !== reader.owner) {
-        throw refused(
-          mark.kind === 'ins' && mark.entry.by === reader.owner ? AT_START_OWN : AT_START,
-        );
+  /** Where the text starts after your own new text's markers, where there are any. */
+  let textAt = head;
+  // Read again while a mark is found: the marks are in the order of their ids' first markers, not
+  // of where they start, and one may start where the one after it in the list ends.
+  const read = new Set<Segment>();
+  for (let found = true; found;) {
+    found = false;
+    for (const mark of parsed.marks) {
+      for (const segment of mark.segments) {
+        if (read.has(segment)) continue;
+        const opener = segment.open.from;
+        const after = segment.carrier?.to ?? segment.open.to;
+        const starts = opener === head || (segment.carrier !== undefined && after === head);
+        if (!starts) continue;
+        read.add(segment);
+        found = true;
+        const ops = mark.kind === 'fmt' ? opsOf(mark, segment) : [];
+        // An indent change of an item whose own indent change is pending, and whose text starts with
+        // your new text (its opener alone on the line under the change's, format §3.3), moves that
+        // text with the item's lines (#1444). The marks are read from the text back: the reading
+        // goes on from the insertion's opener, and the text starts after its carrier.
+        if (ownText && mark.kind === 'ins' && mark.entry.by === reader.owner) {
+          texts.push({ mark, segment });
+          if (opener < line) {
+            line = lineStart(text, opener);
+            container = containerAt(text, line, items);
+            if (line + container.lead + container.syntax.length !== opener) {
+              throw refused(AT_START_OWN);
+            }
+          }
+          textAt = Math.max(textAt, after);
+          head = opener;
+          continue;
+        }
+        if (!ops.some((op) => op.name === 'was') || mark.entry.by !== reader.owner) {
+          throw refused(
+            mark.kind === 'ins' && mark.entry.by === reader.owner ? AT_START_OWN : AT_START,
+          );
+        }
+        own = { mark, segment, ops };
+        if (opener < line) {
+          line = lineStart(text, opener);
+          container = containerAt(text, line, items);
+          if (line + container.lead + container.syntax.length !== opener) throw refused(AT_START);
+        }
+        head = after;
       }
-      own = { mark, segment, ops };
-      if (opener < line) {
-        line = lineStart(text, opener);
-        container = containerAt(text, line, items);
-        if (line + container.lead + container.syntax.length !== opener) throw refused(AT_START);
-      }
-      head = after;
     }
+  }
+  // Your own new text starts the block right after the item's syntax, or after your own pending
+  // indent change there: anything else is decided first, as before.
+  if (texts.length) {
+    const first = texts[0]!.segment.open.from;
+    const after = own
+      ? own.segment.open.from < first
+      : first === line + container.lead + container.syntax.length;
+    if (!after) throw refused(AT_START_OWN);
+    head = Math.max(head, textAt);
   }
   if (text.startsWith('<!--', head)) throw refused(AT_START);
   let { type, syntax } = container;
@@ -382,7 +426,9 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false): Block 
     }
   }
   const lines: number[] = [];
-  for (let at = nextLine(reader, head); at !== undefined && at <= end;) {
+  // Where your own new text starts the block, every line after the first is the block's, the lines
+  // of the markers' carriers among them, which move with it.
+  for (let at = nextLine(reader, texts.length ? line : head); at !== undefined && at <= end;) {
     lines.push(at);
     at = nextLine(reader, at);
   }
@@ -399,6 +445,7 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false): Block 
     top,
   };
   if (own) block.own = own;
+  if (texts.length) block.ownText = texts;
   return block;
 }
 
@@ -976,6 +1023,9 @@ function planIndent(
     throw refused(QUOTE_TIGHT);
   }
   const { own } = block;
+  // Your own new text starting an item in a quote is decided first: its markers' lines would need
+  // the quote's markers too.
+  if (block.ownText && depth > 0) throw refused(AT_START_OWN);
   if (own) {
     if (!tracked) throw refused(OWN_FIRST);
     if (!own.ops[0]?.value?.startsWith('indent=') || !isIndentOps(own.ops)) {
@@ -1074,7 +1124,7 @@ function planIndent(
   if (own) {
     n = Number(own.ops[0]?.value?.slice('indent='.length));
     id = own.mark.id;
-    if (target === n) {
+    if (target === n && !block.ownText) {
       const changes = blockUndo(reader, own.segment, own.ops);
       return {
         kind: 'edit',
@@ -1088,16 +1138,42 @@ function planIndent(
   }
   const write = (open: string, close: string): TextChange[] => {
     const changes: TextChange[] = [];
+    // Back where it was, with your own new text starting it: the change's opener goes with its
+    // carrier, and your text's opener stands after the item's syntax, its own carrier kept.
+    const gone =
+      own && block.ownText && open === ''
+        ? { from: own.segment.open.from, to: own.segment.carrier?.to ?? own.segment.open.to }
+        : undefined;
     for (const at of [block.line, ...lines]) {
       const from = inner(at);
-      changes.push(
-        delta > 0
-          ? { from, to: from, insert: ' '.repeat(delta) }
-          : { from, to: from - delta, insert: '' },
-      );
-      if (at === block.line) {
+      if (!gone || at <= gone.from || at > gone.to) {
+        changes.push(
+          delta > 0
+            ? { from, to: from, insert: ' '.repeat(delta) }
+            : { from, to: from - delta, insert: '' },
+        );
+      }
+      if (at === block.line && gone) {
+        changes.push({ ...gone, insert: '' });
+      } else if (at === block.line && own && block.ownText) {
+        // Your own new text stays where it starts, after the opener, which is written again in its
+        // place, its carrier kept.
+        changes.push({ from: own.segment.open.from, to: own.segment.open.to, insert: open });
+      } else if (at === block.line) {
         if (own) changes.push({ from: own.segment.open.from, to: block.head, insert: '' });
-        changes.push({ from: block.head, to: block.head, insert: open });
+        // In front of your own new text where it starts the item, as the change's opener stands
+        // in front of it once your text is typed after the change (#1444).
+        const first = block.ownText?.[0]?.segment;
+        if (first && open !== '') {
+          // On the item's line, alone, with your text's opener alone on the line under it at the
+          // column of the item's text, as typing after the change writes them (format §3.3).
+          const column = ' '.repeat(target + block.syntax.length);
+          changes.push({
+            from: first.open.from,
+            to: first.open.from,
+            insert: `${open}\n${column}`,
+          });
+        } else changes.push({ from: block.head, to: block.head, insert: open });
         // The number of a first item of a sublist is 1.
         if (renumber !== undefined) {
           const digits = /^\d+/.exec(renumber)?.[0].length ?? 0;
@@ -1115,6 +1191,10 @@ function planIndent(
     ...(renumber === undefined ? [] : [`was=ol=${encodeValue(renumber)}`]),
   ].join(' ');
   const extent = { from: block.top, to: last };
+  if (id !== undefined && target === n) {
+    // Back where it was, with your own new text starting it: the change goes, the text stays.
+    return { kind: 'edit', at: block.line, extent, id, kept: false, changes: write('', '') };
+  }
   if (id !== undefined) {
     return {
       kind: 'edit',
@@ -1544,7 +1624,12 @@ export function planBlock(
     if (op.kind === 'callout-title') throw refused(NOT_AN_ALERT);
     return planCallout(reader, paragraph, op.type, tracked);
   }
-  const block = readBlock(reader, paragraph, op.kind === 'indent' || op.kind === 'check');
+  const block = readBlock(
+    reader,
+    paragraph,
+    op.kind === 'indent' || op.kind === 'check',
+    op.kind === 'indent' && tracked,
+  );
   switch (op.kind) {
     case 'block':
       return planType(reader, block, op.to, tracked, range);
@@ -1584,8 +1669,9 @@ export function blockUndo(
   }
   const head = segment.carrier?.to ?? opener.to;
   // Another opener alone on its line after this one takes its carrier from the line's syntax, which
-  // the old syntax would change: that change is decided first.
-  if (text.startsWith('<!--', head)) throw refused(STACKED);
+  // the old syntax would change: that change is decided first. An indentation taken back keeps the
+  // syntax: the opener after it comes up to the item's line, its own carrier kept (#1444).
+  if (text.startsWith('<!--', head) && !op.value?.startsWith('indent=')) throw refused(STACKED);
   const end = segment.content.to;
   const close = segment.close ?? { from: end, to: end };
   // The lines of the block after the line its text starts on.
