@@ -3488,6 +3488,17 @@ already, so that no blank line is added to the file. A text that ends in two or 
 delimiter, a risky line or an atomic block, or that is only line breaks, keeps the closer rule below
 (`widen.ts`, `tryRung`).
 
+Whether a new text ends in indented code is read from the new text itself, not only from the
+unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the
+unit's container: its last line is code when it stands four columns or more past the content of
+the nearest item of the new text that holds it, after a blank line. A closer at the end of that
+line would be code, so it stands alone on the next line, at that item's content column, as after a
+fence. That line is then a line of the newest view, so the closer has a place there only where a
+blank line follows the unit already; with text right after the code, the unit is not written at
+that rung, and the next one, or the fine form's refusal, decides. The opener's scaffold, a blank
+line or none, follows the tightness that the new text gives what is left of the container, which
+the outdent may change: the gate reads it both ways and keeps the one that reads as intended.
+
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of
 three things holds: the fine write reads otherwise in some order (a run pasted with an HTML tag beside

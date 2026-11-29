@@ -629,6 +629,13 @@ function tryRung(
   // a text that needs one there (it ends in a delimiter) goes to a unit that is not in a container.
   // A new text that ends in one line break (an Enter typed at the end of the unit) keeps the
   // break after the closer, as a plain line break: the closer then ends the line before it.
+  // A new text that ends in indented code under one of its own items (an outdent moved it less deep
+  // than the unit's prefix says, #1482): the closer stands alone on the next line, at the column
+  // of that item's content, as after a fence (format §3.12), where a blank line follows the unit
+  // to take the line it adds. With text right after the unit, that line would be a blank line of
+  // the newest view that the person never typed: no closer has a place at this rung.
+  const codeEnd = codeUnderItem(now, rung.prefix);
+  const codeColumn = codeEnd !== null && /^\r?\n[ \t]*\r?\n/.test(next) ? codeEnd : null;
   const trail =
     rung.prefix !== '' && !rung.atomic && !endsInDelimiter(now) && !riskyEnd(now, rung.prefix)
       ? (/(?<![\r\n])\r?\n$/.exec(now)?.[0] ?? '')
@@ -638,7 +645,9 @@ function tryRung(
   } else if (
     rung.prefix !== '' &&
     !rung.atomic &&
-    (endsInDelimiter(now) || riskyEnd(now, rung.prefix) || /\n[ \t>]*$/.test(now))
+    (endsInDelimiter(now) ||
+      (riskyEnd(now, rung.prefix) && codeColumn === null) ||
+      /\n[ \t>]*$/.test(now))
   ) {
     return giveUp('delimiter');
   }
@@ -677,25 +686,38 @@ function tryRung(
   // The lines before and after the unit stand in its container, whose tightness is the item's: a
   // list's own tightness (it holds a blank line) says nothing of the blank line before it.
   const tight = rung.kind === 'list' && rung.parent ? rung.parent.tight : rung.tight;
-  const lead = scaffold(rung.prefix, eol, tight);
   const body = now.replaceAll('\r\n', '\n').replaceAll('\n', eol);
   // Where a blank line follows the unit already, the break it would write is that blank line.
   const trailBreak = /^\r?\n[ \t>]*\r?\n/.test(next)
     ? ''
     : trail.replaceAll('\r\n', '\n').replaceAll('\n', eol);
-  let written: string;
-  let end = to;
-  if (atomic) {
-    const line = `${continuationPrefix(rung.prefix)}${closer}`;
-    written = `${opener}${lead}${body}${html || (bare && rung.prefix === '') ? eol : ''}${eol}${line}`;
-    if (blankAfter) end = to + eol.length;
-  } else {
-    written = `${opener}${lead}${body}${closer}${trailBreak}`;
-  }
-  const result = applyChanges(before, [{ from, to: end, insert: written }]);
-  const done = withLedger(result, ledger);
+  /** The file with the unit written, its opener standing in a container as tight as `asTight`. */
+  const writeAs = (asTight: boolean): string | undefined => {
+    const lead = scaffold(rung.prefix, eol, asTight);
+    let written: string;
+    let end = to;
+    if (atomic) {
+      const line =
+        codeColumn !== null && rung.prefix !== '' && !rung.atomic
+          ? `${' '.repeat(codeColumn)}${closer}`
+          : `${continuationPrefix(rung.prefix)}${closer}`;
+      written = `${opener}${lead}${body}${html || (bare && rung.prefix === '') ? eol : ''}${eol}${line}`;
+      if (blankAfter) end = to + eol.length;
+    } else {
+      written = `${opener}${lead}${body}${closer}${trailBreak}`;
+    }
+    return withLedger(applyChanges(before, [{ from, to: end, insert: written }]), ledger);
+  };
+  let done = writeAs(tight);
   if (!done) return giveUp('ledger');
-  if (!passes(text, parsed, done, intended, id)) return undefined;
+  if (!passes(text, parsed, done, intended, id)) {
+    // An outdent that ends in code under its own item splits the list it leaves, and the part
+    // that stays is as tight as the new text makes it, not as the old one was (#1482): the
+    // opener's scaffold is tried that way too, and the gate decides.
+    const other = codeColumn !== null ? writeAs(!tight) : undefined;
+    if (!other || !passes(text, parsed, other, intended, id)) return undefined;
+    done = other;
+  }
   const read = parse(done);
   const holder = read.marks.find((mark) => mark.id === id);
   const held = holder ? payloadIdsOf(read, holder) : [];
@@ -824,7 +846,53 @@ function lastLineOf(text: string, prefix: string): string {
   return last.replace(/^(?: {0,3}(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$))[ \t]?)+/, '');
 }
 
+/** A list item's line: its indent, its marker, and the spaces before its content. */
+const ITEM_LINE = /^( *)([-*+]|\d{1,9}[.)])( {1,4})(?=\S)/;
+
+/**
+ * Whether the last line of `text`, a unit's new text whose first line stands after `prefix`, is
+ * indented code under an item of the new text itself (#1482), and if so the column the item's content
+ * starts at, which a line after the code stands at to be in the item: four columns or more past the
+ * content of the nearest item above it that holds it, after a blank line. An outdent moves an item
+ * and the lines under it to less deep a column than the unit's old prefix says, so `lastLineOf`
+ * with that prefix reads the code as a line of text. Lines in quotes, or indented by tabs, are left
+ * to `lastLineOf`'s reading.
+ */
+function codeUnderItem(text: string, prefix: string): number | null {
+  const lines = text.split('\n');
+  if (lines.length < 3) return null;
+  lines[0] = `${prefix}${lines[0] ?? ''}`;
+  const last = lines.length - 1;
+  const line = lines[last] ?? '';
+  if (line.trim() === '' || /^[ \t]*>/.test(line) || /^ *\t/.test(line)) return null;
+  const indent = /^ */.exec(line)?.[0].length ?? 0;
+  // The item that holds the line: the nearest above whose content starts at its indent or before.
+  let item = -1;
+  let content = 0;
+  for (let n = last - 1; n >= 0; n--) {
+    const found = ITEM_LINE.exec(lines[n] ?? '');
+    if (!found) continue;
+    const column = (found[1] ?? '').length + (found[2] ?? '').length + (found[3] ?? '').length;
+    if (column > indent) continue;
+    item = n;
+    content = column;
+    break;
+  }
+  if (item < 0 || indent - content < 4) return null;
+  // Code starts after a blank line: the nearest line above that is no code of the item ends a
+  // paragraph, which code can't interrupt, unless a blank line stands between them.
+  for (let n = last - 1; n >= item; n--) {
+    const above = lines[n] ?? '';
+    if (above.trim() === '') return content;
+    if (/^[ \t]*>/.test(above) || /^ *\t/.test(above)) return null;
+    const lead = /^ */.exec(above)?.[0].length ?? 0;
+    if (lead < content + 4) return null;
+  }
+  return null;
+}
+
 function riskyEnd(text: string, prefix: string): boolean {
+  if (codeUnderItem(text, prefix) !== null) return true;
   const line = lastLineOf(text, prefix);
   // The fence of a pandoc div: nothing but the fence may be on its line (format §3.1, rule 9).
   if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return true;
