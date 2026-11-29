@@ -242,6 +242,30 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   },
   '.rl-note-button:disabled': { color: 'var(--rl-ink-3)', backgroundColor: 'transparent' },
 
+  // A thread whose text is gone (#1376): "On deleted text" and the old words struck through, or
+  // "Detached", its quote and Attach to Selection, in a line over the comment, in grays.
+  '.rl-note-place': {
+    marginBottom: notePx(4),
+    color: 'var(--rl-ink-2)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    overflowWrap: 'anywhere',
+  },
+  '.rl-note-place-label': { marginRight: notePx(6), color: 'var(--rl-ink-2)' },
+  // The label and the quote: two lines at most, the rest cut with an ellipsis.
+  '.rl-note-place-text': {
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: '2',
+    overflow: 'hidden',
+  },
+  '.rl-note-quote': { color: 'var(--rl-ink-2)' },
+  'del.rl-note-quote': { textDecorationColor: 'var(--rl-ink-3)' },
+  '.rl-note-place-row': {
+    display: 'flex',
+    justifyContent: 'flex-end',
+    margin: `${notePx(2)} ${notePx(-6)} 0 0`,
+  },
+
   // A comment or a reply being written: private until it is posted with ⌘↩.
   '.rl-note-box': { marginTop: notePx(8) },
   '.rl-note-box textarea': {
