@@ -126,15 +126,23 @@ async function checks(
   const items = [...(palette?.querySelectorAll<HTMLElement>('.rl-toolbar-item') ?? [])];
   const commands = items.map((item) => item.dataset['command']);
   // The items are menu rows with a word beside the icon (the toolbar, cf142aaf, #504), so each has
-  // its label as text and as its aria-label; Ask is the bar's own button, not a menu row.
+  // its label as text and as its aria-label; Ask and Comment are the bar's own buttons, first and in
+  // that order, not menu rows (#1374).
+  const leads = [
+    ...(palette?.querySelectorAll<HTMLElement>('.rl-toolbar-bar > .rl-toolbar-top') ?? []),
+  ]
+    .slice(0, 2)
+    .map((button) => button.dataset['command']);
   report(
     'items-are-the-registry-commands',
-    ['comment.add', 'block.table', 'format.bold', 'format.italic', 'edit.paste'].every((id) =>
+    ['block.table', 'format.bold', 'format.italic', 'edit.paste'].every((id) =>
       commands.includes(id),
     ) &&
+      !commands.includes('comment.add') &&
+      leads.join() === 'ask.start,comment.add' &&
       !!palette?.querySelector('.rl-toolbar-ask[data-command="ask.start"]') &&
       items.every((item) => !!item.textContent && !!item.getAttribute('aria-label')),
-    commands,
+    { commands, leads },
   );
 
   // The place's review card is stacked above the bar, as one widget, and no card of its own shows

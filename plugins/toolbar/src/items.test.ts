@@ -1,7 +1,7 @@
 import { EditorState } from '@codemirror/state';
 import type { EditorCommand } from '@redlines/editor';
 import { describe, expect, it } from 'vitest';
-import { MENUS, shownBar } from './items.ts';
+import { LEADS, MENUS, shownBar } from './items.ts';
 
 const command = (id: string, fields: Partial<EditorCommand> = {}): EditorCommand => ({
   id,
@@ -19,8 +19,8 @@ const ids = (commands: readonly EditorCommand[], at: EditorState = state) =>
     rows: menu.rows.map((row) => row.map((item) => item.id)),
   }));
 
-const everything = [{ command: 'ask.start' }, ...MENUS.flatMap((menu) => menu.rows.flat())].map(
-  ({ command: id }) => command(id, { isActive: () => true }),
+const everything = [...LEADS, ...MENUS.flatMap((menu) => menu.rows.flat())].map(({ command: id }) =>
+  command(id, { isActive: () => true }),
 );
 const PARAGRAPH = { paragraph: true, item: false };
 
@@ -40,9 +40,9 @@ describe('the toolbar menus', () => {
     ]);
   });
 
-  it('orders the bar Ask | Insert · Review · List · Format · Edit', () => {
+  it('orders the bar Ask Comment | Insert · Review · List · Format · Edit', () => {
     const bar = shownBar(everything, state, PARAGRAPH);
-    expect(bar.ask?.id).toBe('ask.start');
+    expect(bar.leads.map((item) => item.id)).toEqual(['ask.start', 'comment.add']);
     expect(bar.menus.map((menu) => menu.id)).toEqual([
       'insert',
       'review',
@@ -55,14 +55,36 @@ describe('the toolbar menus', () => {
   });
 
   it('keeps Ask out of the menus and leaves it out when the agents are not there', () => {
-    expect(shownBar([command('format.bold')], state).ask).toBeNull();
+    expect(shownBar([command('format.bold')], state).leads).toEqual([]);
     expect(ids([command('ask.start')])).toEqual([]);
+  });
+
+  it('puts Comment right after Ask, and in no menu, so that it is in the bar once (#1374)', () => {
+    const bar = shownBar(everything, state, PARAGRAPH);
+    const inMenus = bar.menus.flatMap((menu) => menu.rows.flat().map((item) => item.id));
+    expect(inMenus).not.toContain('comment.add');
+    // Without the agents, Comment leads alone.
+    const alone = shownBar([command('comment.add'), command('format.bold')], state);
+    expect(alone.leads.map((item) => item.id)).toEqual(['comment.add']);
+  });
+
+  it('gives Comment its word and its shortcut, as its hint says them', () => {
+    const bar = shownBar(
+      [
+        command('ask.start', { title: 'Ask…', shortcut: 'Mod-Alt-a' }),
+        command('comment.add', { title: 'Add Comment', shortcut: 'Mod-Alt-m' }),
+      ],
+      state,
+    );
+    expect(bar.leads.map((item) => [item.label, item.name, item.keys])).toEqual([
+      ['Ask', 'Ask', '⌥⌘A'],
+      ['Comment', 'Add Comment', '⌥⌘M'],
+    ]);
   });
 
   it('puts Accept and Reject in one line of the Review menu', () => {
     const review = shownBar(everything, state).menus.find((menu) => menu.id === 'review');
     expect(review?.rows.map((row) => row.map((item) => item.id))).toEqual([
-      ['comment.add'],
       ['highlight.toggle'],
       ['change.accept', 'change.reject'],
       ['review.start'],
@@ -81,7 +103,7 @@ describe('the toolbar menus', () => {
       [
         command('block.alert', { title: 'Alert' }),
         command('format.link', { title: 'Link…' }),
-        command('comment.add', { title: 'Add Comment' }),
+        command('review.start', { title: 'Review Changes…' }),
       ],
       state,
     );
@@ -89,7 +111,7 @@ describe('the toolbar menus', () => {
     expect(items.map((item) => [item.label, item.name])).toEqual([
       ['Link…', 'Link'],
       ['Callout', 'Alert'],
-      ['Comment', 'Add Comment'],
+      ['Review Changes…', 'Review Changes'],
     ]);
   });
 
@@ -177,7 +199,7 @@ describe('the List menu', () => {
 
   it('sits after Review and before Format in the bar', () => {
     const bar = shownBar(
-      [...lists, command('comment.add'), command('format.bold')],
+      [...lists, command('highlight.toggle'), command('format.bold')],
       state,
       PARAGRAPH,
     );
