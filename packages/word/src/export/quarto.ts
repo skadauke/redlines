@@ -27,7 +27,7 @@ import {
   styleOfCsl,
 } from '@redlines/citations';
 import type { Bibliography, StyleName } from '@redlines/citations';
-import { boxClose, type CalloutType, calloutOpen, columnOpen, columnsOpen } from './boxes.ts';
+import { Boxes, type CalloutType } from './boxes.ts';
 
 /** The bibliography of a document and the style its citations are printed in. */
 interface Citations {
@@ -111,7 +111,11 @@ function outsideSpans(text: string, change: (plain: string) => string): string {
 const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
 
 /** The text of a Quarto document as the Markdown the Word export reads. */
-export function quartoToMarkdown(text: string, citations?: Citations): string {
+export function quartoToMarkdown(
+  text: string,
+  citations?: Citations,
+  boxes: Boxes = new Boxes(text),
+): string {
   const ledger = LEDGER.exec(text)?.[0] ?? '';
   const body = ledger ? text.slice(0, text.length - ledger.length) : text;
   const lines = body.split('\n');
@@ -209,14 +213,14 @@ export function quartoToMarkdown(text: string, citations?: Citations): string {
       const column = !columns && /^\{[^}]*\.column\b/.test(attributes);
       const kind = callout ? 'callout' : columns ? 'columns' : column ? 'column' : null;
       divs.push(kind);
-      if (columns) mark(columnsOpen());
+      if (columns) mark(boxes.columnsOpen());
       else if (column) {
         const width = /\bwidth="?(\d+(?:\.\d+)?)%"?/.exec(attributes)?.[1];
-        mark(columnOpen(width === undefined ? null : Number(width)));
+        mark(boxes.columnOpen(width === undefined ? null : Number(width)));
       } else if (!callout) put('');
       if (callout) {
         const type = callout[1]! as CalloutType;
-        mark(calloutOpen(type));
+        mark(boxes.calloutOpen(type));
         let title = /\btitle="([^"]*)"/.exec(attributes)?.[1] ?? null;
         if (title === null) {
           // A title is the first heading of the callout.
@@ -236,7 +240,7 @@ export function quartoToMarkdown(text: string, citations?: Citations): string {
     }
     if (CLOSE_DIV.test(line) && divs.length > 0) {
       const kind = divs.pop();
-      if (kind) mark(boxClose(kind));
+      if (kind) mark(boxes.close(kind));
       else put('');
       continue;
     }

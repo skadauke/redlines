@@ -88,4 +88,27 @@ describe('Quarto columns in Word (#1363)', () => {
     expect(row).toMatch(/<w:tc><w:tcPr>[^]*?<w:tbl>[^]*?Noted\.[^]*?<\/w:tbl><w:p>/);
     expect(() => parseXml(xml)).not.toThrow();
   });
+
+  it('give a box inside a column the column’s width, not the page’s', async () => {
+    const xml = await documentOf(
+      '::: {.columns}\n::: {.column width="40%"}\n::: {.callout-tip}\nIn a column.\n:::\n:::\n::: {.column width="60%"}\nBeside.\n:::\n:::\n',
+    );
+    const grids = [...xml.matchAll(/<w:tblGrid>(.*?)<\/w:tblGrid>/g)].map((m) =>
+      [...m[1]!.matchAll(/w:w="(\d+)"/g)].map((w) => Number(w[1])),
+    );
+    // The row of columns, then the callout in its first cell, less that cell's margins.
+    expect(grids).toEqual([[3610, 5416], [3610 - 240]]);
+  });
+});
+
+describe('the person’s own private characters (#1363)', () => {
+  it('stay text in a Markdown file, and in a Quarto one, and make no box', async () => {
+    const md = await documentOf('hello  and  end\n\nnext\n');
+    expect(texts(md)).toBe('hello  and  endnext');
+    const qmd = await documentOf(
+      '::: {.callout-note}\nA note.\n:::\n\ncallout tip and /callout here.\n',
+    );
+    expect(tables(qmd)).toHaveLength(1);
+    expect(texts(qmd)).toContain('callout tip and /callout here.');
+  });
 });

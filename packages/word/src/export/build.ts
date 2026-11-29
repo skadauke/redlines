@@ -47,7 +47,7 @@ import { alignsOf, blockWas, completeChanges, oldFormat, opsOf } from './changes
 import { drawnSize, loadImage } from './images.ts';
 import type { ImageSource, LoadedImage } from './images.ts';
 import { movesOf, patchMoves } from './moves.ts';
-import { writeBoxes } from './boxes.ts';
+import { Boxes } from './boxes.ts';
 import { isQuarto, quartoToMarkdown, readBibliography } from './quarto.ts';
 import { openClean } from './open-clean.ts';
 import type { MoveHalf, MoveRevision } from './moves.ts';
@@ -342,7 +342,9 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   // file's, so a round trip's carriers, which hold the file's text and its blocks, are left out.
   const quarto = isQuarto(source);
   const { citations, unread } = quarto ? await readBibliography(source, given) : { unread: [] };
-  const text = quarto ? quartoToMarkdown(source, citations) : source;
+  // Callouts and columns are boxes, which are written once the document is (boxes.ts).
+  const boxes = new Boxes(source);
+  const text = quarto ? quartoToMarkdown(source, citations, boxes) : source;
   const options: ExportOptions = quarto ? { ...given, carriers: false } : given;
   const parsed = parse(text);
   const ledger: Ledger = parsed.ledger;
@@ -1187,7 +1189,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const xml = partText(parts, 'word/document.xml');
   if (xml !== undefined) {
     const moved = moveRevisions.length > 0 ? patchMoves(xml, moveRevisions) : xml;
-    const patched = writeBoxes(completeChanges(moved));
+    const patched = boxes.write(completeChanges(moved));
     if (patched !== xml) {
       setPartText(parts, 'word/document.xml', patched);
     }

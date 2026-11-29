@@ -3,10 +3,11 @@
 // no borders, a cell to a column at the column's width.
 //
 // The Markdown that the export reads has no form for either, so `quartoToMarkdown` writes a
-// paragraph of private characters where each one opens and closes (`boxOpen` and the rest below),
-// the export writes those as the paragraphs they are, and `writeBoxes` then puts what stands between
-// them into a table, in the written document, and takes the paragraphs out. A box inside a box is
-// done first, so that the outer one holds a table.
+// paragraph where each one opens and closes (`Boxes`), the export writes those as the paragraphs
+// they are, and `Boxes.write` then puts what stands between them into a table, in the written
+// document, and takes the paragraphs out. A marker holds a nonce that the document's text doesn't,
+// so no text of the person's is ever taken for one. An outer box is done first, so that the boxes
+// inside it take the width of the cell they stand in.
 
 const OPEN = '';
 const CLOSE = '';
@@ -22,15 +23,7 @@ export const CALLOUT_COLORS = {
 
 export type CalloutType = keyof typeof CALLOUT_COLORS;
 
-/** The paragraph that opens a callout of a type. */
-export const calloutOpen = (type: CalloutType) => `${OPEN}callout ${type}${CLOSE}`;
-/** The paragraph that opens a row of columns. */
-export const columnsOpen = () => `${OPEN}columns${CLOSE}`;
-/** The paragraph that opens a column, with its width in percent of the row's when it has one. */
-export const columnOpen = (width: number | null) =>
-  `${OPEN}column${width === null ? '' : ` ${width}`}${CLOSE}`;
-/** The paragraph that ends what the last of these opened. */
-export const boxClose = (what: 'callout' | 'columns' | 'column') => `${OPEN}/${what}${CLOSE}`;
+type Kind = 'callout' | 'columns' | 'column';
 
 /**
  * The paragraph after a box: two tables side by side would be one in Word, and the block after a
@@ -39,14 +32,12 @@ export const boxClose = (what: 'callout' | 'columns' | 'column') => `${OPEN}/${w
 const AFTER_BOX =
   '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>';
 
-/** A paragraph of the written document that is one of these, with what it says. */
-const MARKER = new RegExp(
-  `<w:p(?: [^>]*)?>(?:(?!</w:p>)[\\s\\S])*?${OPEN}([^${CLOSE}<]*)${CLOSE}(?:(?!</w:p>)[\\s\\S])*?</w:p>`,
-  'g',
-);
-
 /** Twips, from points. */
 const tw = (points: number) => Math.round(points * 20);
+/** A callout's cell margins at the sides, and its rule. */
+const CALLOUT_SIDES = tw(8) * 2 + tw(3);
+/** A column's cell margins at the sides. */
+const COLUMN_SIDES = tw(6) * 2;
 
 /** The body of a cell: what stands in it, ending with a paragraph, as Word wants a cell to. */
 function cellBody(xml: string): string {
@@ -71,36 +62,40 @@ function calloutTable(type: CalloutType, body: string, width: number): string {
     border('insideV', 'nil');
   const margins = `<w:tblCellMar><w:top w:w="${tw(6)}" w:type="dxa"/><w:left w:w="${tw(8)}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${tw(8)}" w:type="dxa"/></w:tblCellMar>`;
   return (
-    `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${borders}</w:tblBorders>` +
+    `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders>` +
     `<w:tblLayout w:type="fixed"/>${margins}<w:tblLook w:val="0000"/></w:tblPr>` +
     `<w:tblGrid><w:gridCol w:w="${width}"/></w:tblGrid>` +
-    `<w:tr><w:tc><w:tcPr><w:tcW w:w="5000" w:type="pct"/></w:tcPr>${cellBody(body)}</w:tc></w:tr></w:tbl>`
+    `<w:tr><w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${cellBody(body)}</w:tc></w:tr></w:tbl>`
   );
 }
 
-/** A row of columns: a table with no borders, a cell to a column at its width. */
-function columnsTable(columns: { width: number | null; body: string }[], width: number): string {
-  const given = columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
-  const unsized = columns.filter((column) => column.width === null).length;
-  // Columns with no width share what the others leave, as Quarto's do.
-  const rest = unsized > 0 ? Math.max(0, 100 - given) / unsized : 0;
-  const percents = columns.map((column) => column.width ?? rest);
+/** The widths of columns, in twips of `width`: those with none share what the others leave. */
+function columnWidths(given: (number | null)[], width: number): number[] {
+  const sized = given.reduce<number>((sum, percent) => sum + (percent ?? 0), 0);
+  const unsized = given.filter((percent) => percent === null).length;
+  const rest = unsized > 0 ? Math.max(0, 100 - sized) / unsized : 0;
+  const percents = given.map((percent) => percent ?? rest);
   const total = percents.reduce((sum, percent) => sum + percent, 0) || 100;
-  const twips = percents.map((percent) => Math.round((width * percent) / Math.max(100, total)));
+  return percents.map((percent) => Math.round((width * percent) / Math.max(100, total)));
+}
+
+/** A row of columns: a table with no borders, a cell to a column at its width. */
+function columnsTable(columns: { width: number; body: string }[]): string {
   const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
     .map((side) => border(side, 'nil'))
     .join('');
   const margins = `<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="${tw(6)}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${tw(6)}" w:type="dxa"/></w:tblCellMar>`;
   const cells = columns
     .map(
-      (column, i) =>
-        `<w:tc><w:tcPr><w:tcW w:w="${twips[i]}" w:type="dxa"/></w:tcPr>${cellBody(column.body)}</w:tc>`,
+      (column) =>
+        `<w:tc><w:tcPr><w:tcW w:w="${column.width}" w:type="dxa"/></w:tcPr>${cellBody(column.body)}</w:tc>`,
     )
     .join('');
+  const total = columns.reduce((sum, column) => sum + column.width, 0);
   return (
-    `<w:tbl><w:tblPr><w:tblW w:w="${twips.reduce((a, b) => a + b, 0)}" w:type="dxa"/>` +
+    `<w:tbl><w:tblPr><w:tblW w:w="${total}" w:type="dxa"/>` +
     `<w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/>${margins}<w:tblLook w:val="0000"/></w:tblPr>` +
-    `<w:tblGrid>${twips.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>` +
+    `<w:tblGrid>${columns.map((column) => `<w:gridCol w:w="${column.width}"/>`).join('')}</w:tblGrid>` +
     `<w:tr>${cells}</w:tr></w:tbl>`
   );
 }
@@ -116,67 +111,157 @@ function textWidth(xml: string): number {
 interface Marker {
   from: number;
   to: number;
-  what: string;
+  kind: Kind;
+  close: boolean;
+  /** A callout's type, or a column's width in percent. */
+  detail: string;
 }
 
-function markers(xml: string): Marker[] {
-  return [...xml.matchAll(MARKER)].map((found) => ({
-    from: found.index,
-    to: found.index + found[0].length,
-    what: found[1]!,
-  }));
+/** A box: its opening marker, its closing one (null when it was never closed), and those inside. */
+interface Box {
+  open: Marker;
+  end: Marker | null;
+  inner: Box[];
 }
 
-/**
- * `xml`, the written document, with every callout and row of columns made a table, and their
- * paragraphs taken out. A marker left without its other half (a callout never closed) is taken out
- * and what it held stays where it is.
- */
-export function writeBoxes(xml: string): string {
-  if (!xml.includes(OPEN)) return xml;
-  const width = textWidth(xml);
-  let out = xml;
-  for (let round = 0; round < 1000; round++) {
-    const found = markers(out);
-    // The last callout or row of columns to open holds no other: it is done first.
-    let at = -1;
-    for (let i = found.length - 1; i >= 0; i--) {
-      if (/^(?:callout|columns)\b/.test(found[i]!.what)) {
-        at = i;
-        break;
-      }
-    }
-    if (at < 0) break;
-    const open = found[at]!;
-    const kind = open.what.startsWith('callout') ? 'callout' : 'columns';
-    const end = found.slice(at + 1).find((marker) => marker.what === `/${kind}`);
-    if (!end) {
-      out = out.slice(0, open.from) + out.slice(open.to);
-      continue;
-    }
-    const inner = out.slice(open.to, end.from);
-    let table: string;
-    if (kind === 'callout') {
-      const type = open.what.split(' ')[1] as CalloutType;
-      table = calloutTable(CALLOUT_COLORS[type] ? type : 'note', inner, width);
-    } else {
-      // The columns, between their own markers; what stands outside any is no column's.
-      const parts = markers(inner);
-      const columns: { width: number | null; body: string }[] = [];
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i]!;
-        if (!part.what.startsWith('column')) continue;
-        const close = parts.slice(i + 1).find((marker) => marker.what === '/column');
-        const size = Number(part.what.split(' ')[1]);
-        columns.push({
-          width: Number.isFinite(size) && size > 0 ? size : null,
-          body: inner.slice(part.to, close ? close.from : inner.length),
-        });
-      }
-      table = columns.length > 0 ? columnsTable(columns, width) : inner;
-    }
-    out = out.slice(0, open.from) + table + AFTER_BOX + out.slice(end.to);
+/** The markers of an export's boxes: written by `quartoToMarkdown`, read back by `write`. */
+export class Boxes {
+  /** Letters that the document's text doesn't hold, which every marker of this export holds. */
+  readonly nonce: string;
+  private written = 0;
+
+  constructor(text: string) {
+    const draw = () =>
+      Array.from({ length: 10 }, () =>
+        String.fromCharCode(97 + Math.floor(Math.random() * 26)),
+      ).join('');
+    let nonce = draw();
+    while (text.includes(nonce)) nonce = draw();
+    this.nonce = nonce;
   }
-  // Any marker that is left (a column outside a row of columns) is no paragraph of the document.
-  return out.replace(MARKER, '');
+
+  private marker(what: string): string {
+    this.written++;
+    return `${OPEN}${this.nonce} ${what}${CLOSE}`;
+  }
+
+  /** The paragraph that opens a callout of a type. */
+  calloutOpen(type: CalloutType): string {
+    return this.marker(`callout ${type}`);
+  }
+
+  /** The paragraph that opens a row of columns. */
+  columnsOpen(): string {
+    return this.marker('columns');
+  }
+
+  /** The paragraph that opens a column, with its width in percent of the row's when it has one. */
+  columnOpen(width: number | null): string {
+    return this.marker(`column${width === null ? '' : ` ${width}`}`);
+  }
+
+  /** The paragraph that ends what the last of these opened. */
+  close(what: Kind): string {
+    return this.marker(`/${what}`);
+  }
+
+  /** The paragraphs of the written document that are this export's markers. */
+  private markers(xml: string): Marker[] {
+    const pattern = new RegExp(
+      `<w:p(?: [^>]*)?>(?:(?!</w:p>)[\\s\\S])*?${OPEN}${this.nonce} (/?)(callout|columns|column)(?: ([^${CLOSE}<]*))?${CLOSE}(?:(?!</w:p>)[\\s\\S])*?</w:p>`,
+      'g',
+    );
+    return [...xml.matchAll(pattern)].map((found) => ({
+      from: found.index,
+      to: found.index + found[0].length,
+      close: found[1] === '/',
+      kind: found[2] as Kind,
+      detail: found[3] ?? '',
+    }));
+  }
+
+  /** The boxes of a stretch, outermost first, each with those inside it. */
+  private tree(markers: Marker[]): Box[] {
+    const top: Box[] = [];
+    const open: Box[] = [];
+    for (const marker of markers) {
+      if (!marker.close) {
+        const box: Box = { open: marker, end: null, inner: [] };
+        (open.at(-1)?.inner ?? top).push(box);
+        open.push(box);
+        continue;
+      }
+      // The innermost box of its kind closes; any inside it that never closed stay unclosed.
+      const at = open.findLastIndex((box) => box.open.kind === marker.kind);
+      if (at < 0) continue;
+      open[at]!.end = marker;
+      open.length = at;
+    }
+    return top;
+  }
+
+  /** A stretch of the document with its boxes written, at `width` twips wide. */
+  private render(xml: string, offset: number, boxes: Box[], width: number): string {
+    let out = '';
+    let at = offset;
+    for (const [i, box] of boxes.entries()) {
+      out += xml.slice(at, box.open.from);
+      if (!box.end) {
+        // A marker left without its other half is taken out; what it held stays where it is.
+        const next = boxes[i + 1]?.open.from ?? xml.length;
+        out += this.render(xml.slice(0, next), box.open.to, box.inner, width);
+        at = next;
+        continue;
+      }
+      const inside = (inner: Box[], from: number, to: number, w: number) =>
+        this.render(xml.slice(0, to), from, inner, w);
+      if (box.open.kind === 'callout') {
+        const type = (box.open.detail in CALLOUT_COLORS ? box.open.detail : 'note') as CalloutType;
+        const body = inside(box.inner, box.open.to, box.end.from, width - CALLOUT_SIDES);
+        out += calloutTable(type, body, width) + AFTER_BOX;
+      } else if (box.open.kind === 'columns') {
+        const columns = box.inner.filter((inner) => inner.open.kind === 'column');
+        const widths = columnWidths(
+          columns.map((column) => {
+            const size = Number(column.open.detail);
+            return column.open.detail !== '' && Number.isFinite(size) && size > 0 ? size : null;
+          }),
+          width,
+        );
+        out += columns.length
+          ? columnsTable(
+              columns.map((column, i) => ({
+                width: widths[i]!,
+                body: inside(
+                  column.inner,
+                  column.open.to,
+                  column.end?.from ?? box.end!.from,
+                  widths[i]! - COLUMN_SIDES,
+                ),
+              })),
+            ) + AFTER_BOX
+          : inside(box.inner, box.open.to, box.end.from, width);
+      } else {
+        // A column outside a row of columns: its text, without its markers.
+        out += inside(box.inner, box.open.to, box.end.from, width);
+      }
+      at = box.end.to;
+    }
+    return out + xml.slice(at);
+  }
+
+  /** The written document with every box made a table, and its markers taken out. */
+  write(xml: string): string {
+    if (this.written === 0) return xml;
+    const boxes = this.tree(this.markers(xml));
+    // A closing marker that matched no opening one is no paragraph of the document either.
+    const out = this.render(xml, 0, boxes, textWidth(xml));
+    return out.replace(
+      new RegExp(
+        `<w:p(?: [^>]*)?>(?:(?!</w:p>)[\\s\\S])*?${OPEN}${this.nonce} [^${CLOSE}<]*${CLOSE}(?:(?!</w:p>)[\\s\\S])*?</w:p>`,
+        'g',
+      ),
+      '',
+    );
+  }
 }
