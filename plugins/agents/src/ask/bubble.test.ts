@@ -244,7 +244,7 @@ describe('the bubble’s agent menu (#507, #1379)', () => {
   });
 
   it('picks the agent and its model in one menu, and gives the keyboard back to the field', () => {
-    const picked: [string, string | undefined][] = [];
+    const picked: [string, string | undefined | null][] = [];
     let listed = 0;
     const bubble = createBubble({
       submit: noop,
@@ -276,7 +276,7 @@ describe('the bubble’s agent menu (#507, #1379)', () => {
     rows[1]!.click();
     expect(picked).toEqual([
       ['claude', 'opus'],
-      ['codex', undefined],
+      ['codex', null],
     ]);
     expect(document.activeElement).toBe(bubble.el.querySelector('textarea'));
     bubble.destroy();

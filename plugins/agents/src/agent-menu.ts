@@ -21,8 +21,11 @@ export interface AgentMenuView {
 }
 
 export interface AgentMenuHandlers {
-  /** An agent was picked, with a model it lists (undefined: its default). */
-  pick(agent: string, model: string | undefined): void;
+  /**
+   * An agent was picked: with a model it lists, with its own default (undefined, the submenu's
+   * Default), or with Preferences' model for it (null, a click on the agent itself).
+   */
+  pick(agent: string, model: string | undefined | null): void;
   /** The menu is opening: the host may list the agents again. */
   opening?: () => void;
   /** The menu closed by Esc or a pick: the keyboard goes where the host wants it. */
@@ -41,24 +44,34 @@ export interface AgentMenu {
 
 const STYLE_ID = 'rl-agent-menu-style';
 
+/**
+ * The menu's look is the View menu's (`.rl-menu` in the app's styles): its card, radius and padding,
+ * rows 32 px high with a 7 px radius, the one hover fill (the pressed gray at 55%) for the pointer
+ * and the keys alike, and the checked row filled with the pressed gray. While the keys move the
+ * menu holds `rl-agent-keyed`, which puts the pointer's fill away, so that one row is lit at a time.
+ */
 const STYLE = `
 .rl-agent-button { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 24px; padding: 0 6px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--rl-ink-2); font: inherit; cursor: default; }
-.rl-agent-button:hover:not(:disabled), .rl-agent-button[aria-expanded='true'] { background: var(--rl-pressed); color: var(--rl-ink); }
+.rl-agent-button:enabled:hover, .rl-agent-button:focus-visible { outline: none; background: color-mix(in srgb, var(--rl-pressed) 55%, transparent); color: var(--rl-ink); }
+.rl-agent-button[aria-expanded='true'] { background: var(--rl-pressed); color: var(--rl-ink); }
 .rl-agent-button:disabled { opacity: 0.6; }
-.rl-agent-button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--rl-ink-3); }
 .rl-agent-button svg { flex: none; }
 .rl-agent-name { font-weight: 700; white-space: nowrap; }
 .rl-agent-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rl-agent-menu { position: fixed; z-index: 50; box-sizing: border-box; min-width: 168px; max-width: 280px; max-height: calc(100vh - 16px); padding: 4px; overflow-y: auto; border: 1px solid var(--rl-rule); border-radius: var(--rl-radius-menu); background: var(--rl-page); box-shadow: var(--rl-shadow); color: var(--rl-ink); font-family: var(--rl-font-ui); font-size: var(--rl-size-ui); line-height: 1.3; }
+.rl-agent-menu { position: fixed; z-index: 50; box-sizing: border-box; min-width: 180px; max-width: 280px; max-height: calc(100vh - 16px); padding: 6px; overflow-y: auto; border: 1px solid var(--rl-rule); border-radius: 12px; background: var(--rl-card, Canvas); box-shadow: var(--rl-shadow); color: var(--rl-ink); font-family: var(--rl-font-ui); font-size: var(--rl-size-ui); line-height: 1; }
 .rl-agent-menu[hidden] { display: none; }
-.rl-agent-note { padding: 6px 8px; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
-.rl-agent-item { display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: 100%; height: 28px; padding: 0 6px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--rl-ink); font: inherit; text-align: left; white-space: nowrap; cursor: default; }
-.rl-agent-item:hover:not(:disabled), .rl-agent-item:focus-visible, .rl-agent-item[aria-expanded='true'] { outline: none; background: var(--rl-pressed); }
-.rl-agent-item:disabled { color: var(--rl-ink-3); }
+.rl-agent-note { padding: 8px; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); line-height: 1.3; }
+.rl-agent-item { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; height: 32px; padding: 0 10px 0 8px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: default; }
+.rl-agent-menu:not(.rl-agent-keyed) .rl-agent-item:hover,
+.rl-agent-item:focus-visible,
+.rl-agent-item[aria-expanded='true'] { outline: none; background: color-mix(in srgb, var(--rl-pressed) 55%, transparent); }
+.rl-agent-item[aria-checked='true'], .rl-agent-item.rl-agent-current { background: var(--rl-pressed); }
+.rl-agent-menu .rl-agent-item[aria-disabled='true']:hover { background: transparent; }
+.rl-agent-item[aria-disabled='true'] { color: var(--rl-ink-3); }
 .rl-agent-check { display: inline-flex; flex: none; width: 14px; }
 .rl-agent-item-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .rl-agent-item-note { color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
-.rl-agent-item:disabled .rl-agent-item-note { color: inherit; }
+.rl-agent-item[aria-disabled='true'] .rl-agent-item-note { color: inherit; }
 .rl-agent-more { display: inline-flex; flex: none; color: var(--rl-ink-2); }
 `;
 
@@ -94,6 +107,8 @@ function glyph(doc: Document, path: string, size = 12): SVGSVGElement {
 
 /** How long the pointer rests on another agent before its models replace the open ones. */
 export const HOVER_MS = 120;
+/** As long, while the pointer is on its way to the open submenu, crossing other agents' rows. */
+export const AIMING_MS = 500;
 /** The room kept between a list and the window's edge, and between the button and the list. */
 const EDGE = 8;
 const GAP = 4;
@@ -143,6 +158,16 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
   for (const menu of [list, sub]) {
     menu.addEventListener('mousedown', (event) => event.preventDefault());
   }
+  for (const menu of [list, sub]) {
+    menu.addEventListener('pointermove', (event) => {
+      list.classList.remove('rl-agent-keyed');
+      sub.classList.remove('rl-agent-keyed');
+      if (menu === list) onMove(event);
+    });
+  }
+  // The pointer reached the submenu: what waited to change it is let go.
+  sub.addEventListener('pointerenter', () => clearTimeout(hoverTimer));
+  sub.addEventListener('pointermove', () => clearTimeout(hoverTimer));
 
   let view: AgentMenuView = { choice: null, agents: [] };
   /** The agent whose models the submenu shows, and its row. */
@@ -152,7 +177,7 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
   const usable = (agent: AgentInfo) => reasonOf(agent) === null;
   const ready = () => view.agents.filter((agent) => agent.toolbox !== false);
   const enabled = (menu: HTMLElement) => [
-    ...menu.querySelectorAll<HTMLButtonElement>('.rl-agent-item:not(:disabled)'),
+    ...menu.querySelectorAll<HTMLButtonElement>('.rl-agent-item:not([aria-disabled="true"])'),
   ];
 
   function paintButton(): void {
@@ -198,12 +223,15 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
       const models = agent.models ?? [];
       const item = row('rl-agent-row', agent.name, current);
       item.dataset['agent'] = agent.id;
+      item.classList.toggle('rl-agent-current', current);
       if (agent.id === view.defaultAgent) {
         item.append(make('span', 'rl-agent-item-note', 'Default'));
       }
       const why = reasonOf(agent);
       if (why !== null) {
-        item.disabled = true;
+        // Gray, with its reason, and still read out; the keys pass over it and a click does nothing.
+        item.setAttribute('role', 'menuitem');
+        item.setAttribute('aria-disabled', 'true');
         item.append(make('span', 'rl-agent-item-note', why));
       } else if (models.length > 0) {
         item.setAttribute('role', 'menuitem');
@@ -218,7 +246,7 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
       }
       if (why === null) {
         // A click on the agent picks it, with Preferences' model; its models are in the submenu.
-        item.addEventListener('click', () => choose(agent.id, undefined));
+        item.addEventListener('click', () => choose(agent.id, null));
         item.addEventListener('pointerenter', () => hovered(agent, item));
         item.addEventListener('focus', () => {
           if (shown && shown.agent.id !== agent.id) hideModels();
@@ -230,20 +258,56 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
     }
   }
 
-  /** The pointer came to an agent's row: its models open, after a moment if others are open. */
+  /**
+   * The pointer came to an agent's row: its models open, after a moment if others are open, and
+   * the row takes the keyboard, so that one row is lit, the pointer's and the keys' alike. While
+   * the pointer is on its way to the open submenu, crossing other rows (a diagonal down to a lower
+   * model, as macOS's menus allow), those rows wait longer, and change nothing if the pointer gets
+   * there.
+   */
   function hovered(agent: AgentInfo | null, item: HTMLButtonElement): void {
     clearTimeout(hoverTimer);
-    const has = agent !== null && (agent.models ?? []).length > 0;
+    list.classList.remove('rl-agent-keyed');
     if (shown?.row === item) return;
+    const has = agent !== null && (agent.models ?? []).length > 0;
     const go = () => {
       if (list.hidden) return;
       if (has) showModels(agent, item);
       else hideModels();
+      if (item.getAttribute('aria-disabled') !== 'true') item.focus({ preventScroll: true });
     };
-    // Nothing open yet opens at once; another's models wait, so that a pointer on its way across
-    // the rows to the submenu doesn't change it.
-    if (shown === null) go();
-    else hoverTimer = setTimeout(go, HOVER_MS);
+    if (shown === null) return go();
+    hoverTimer = setTimeout(go, headingToSubmenu() ? AIMING_MS : HOVER_MS);
+  }
+
+  /** The pointer's last two places over the list, for `headingToSubmenu`. */
+  let trail: { x: number; y: number }[] = [];
+  const onMove = (event: PointerEvent) => {
+    trail = [...trail.slice(-1), { x: event.clientX, y: event.clientY }];
+  };
+
+  /**
+   * Whether the pointer, from where it was a move ago to where it is, is inside the triangle that
+   * reaches from where it was to the submenu's near edge: on its way to the submenu.
+   */
+  function headingToSubmenu(): boolean {
+    if (sub.hidden || trail.length < 2) return false;
+    const [from, to] = trail as [{ x: number; y: number }, { x: number; y: number }];
+    const box = sub.getBoundingClientRect();
+    const edge = box.left >= from.x ? box.left : box.right;
+    const a = { x: edge, y: box.top - 8 };
+    const b = { x: edge, y: box.bottom + 8 };
+    const side = (
+      p: { x: number; y: number },
+      q: { x: number; y: number },
+      r: { x: number; y: number },
+    ) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    const d1 = side(from, a, to);
+    const d2 = side(a, b, to);
+    const d3 = side(b, from, to);
+    const negative = d1 < 0 || d2 < 0 || d3 < 0;
+    const positive = d1 > 0 || d2 > 0 || d3 > 0;
+    return !(negative && positive);
   }
 
   function showModels(agent: AgentInfo, item: HTMLButtonElement): void {
@@ -268,7 +332,10 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
         made.setAttribute('role', 'menuitemradio');
         made.setAttribute('aria-checked', String(picked));
         made.addEventListener('click', () => choose(agent.id, entry.id));
-        made.addEventListener('pointerenter', () => clearTimeout(hoverTimer));
+        made.addEventListener('pointerenter', () => {
+          clearTimeout(hoverTimer);
+          made.focus({ preventScroll: true });
+        });
         return made;
       }),
     );
@@ -315,7 +382,7 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
     sub.style.top = `${Math.max(EDGE, Math.min(top, innerHeight - EDGE - height))}px`;
   }
 
-  function choose(agent: string, picked: string | undefined): void {
+  function choose(agent: string, picked: string | undefined | null): void {
     close();
     handlers.pick(agent, picked);
     handlers.done?.();
@@ -365,6 +432,9 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
     const at = items.indexOf(active as HTMLButtonElement);
     const move = (to: number) => {
       event.preventDefault();
+      // The keys light their row, and the pointer's fill goes until the pointer moves.
+      list.classList.add('rl-agent-keyed');
+      sub.classList.add('rl-agent-keyed');
       items[(to + items.length) % items.length]?.focus();
     };
     switch (event.key) {

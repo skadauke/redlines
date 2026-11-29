@@ -45,7 +45,7 @@ interface BubbleHandlers {
   close(): void;
   stop(): void;
   /** An agent and its model were picked in the menu; undefined is the agent's default model. */
-  pick?: (agent: string, model: string | undefined) => void;
+  pick?: (agent: string, model: string | undefined | null) => void;
   /** The agent menu is opening: the host may list the agents again. */
   listAgents?: () => void;
   /** The field's text changed: the picker follows the agent it names (#837). */

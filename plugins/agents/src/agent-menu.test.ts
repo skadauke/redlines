@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import type { AgentInfo } from '@redlines/plugin-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type AgentMenu, type AgentMenuView, createAgentMenu, HOVER_MS } from './agent-menu.ts';
+import {
+  AIMING_MS,
+  type AgentMenu,
+  type AgentMenuView,
+  createAgentMenu,
+  HOVER_MS,
+} from './agent-menu.ts';
 
 const ready = { found: true, signedIn: true } as AgentInfo['state'];
 const CLAUDE: AgentInfo = {
@@ -35,7 +41,7 @@ afterEach(() => {
 });
 
 function setup(view: Partial<AgentMenuView> = {}) {
-  const picks: [string, string | undefined][] = [];
+  const picks: [string, string | undefined | null][] = [];
   let opened = 0;
   let done = 0;
   const menu = createAgentMenu({
@@ -90,7 +96,8 @@ describe('the agent menu (#1379)', () => {
     expect(names).toEqual(['Claude', 'Codex', 'Moby', 'Gemini']);
     expect(rowOf('Claude').querySelector('.rl-agent-check svg')).not.toBeNull();
     expect(rowOf('Claude').textContent).toContain('Default');
-    expect(rowOf('Gemini').disabled).toBe(true);
+    expect(rowOf('Gemini').getAttribute('aria-disabled')).toBe('true');
+    expect(rowOf('Gemini').getAttribute('role')).toBe('menuitem');
     expect(rowOf('Gemini').textContent).toContain('Signed out');
     // An agent with models opens a submenu; one with none is a plain choice.
     expect(rowOf('Codex').getAttribute('aria-haspopup')).toBe('menu');
@@ -138,15 +145,68 @@ describe('the agent menu (#1379)', () => {
     expect(modelsShown()).toEqual([]);
   });
 
-  it('picks an agent with no models, or an agent’s default model, by a click on its row', () => {
+  it('keeps the open models while the pointer heads for them across another agent’s row', () => {
+    vi.useFakeTimers();
+    const { menu } = setup();
+    menu.button.click();
+    rowOf('Claude').dispatchEvent(new Event('pointerenter'));
+    // The list's left at 0, its rows 32 high; the submenu beside it, from 200 across, 0 to 140 down.
+    vi.spyOn(sub(), 'getBoundingClientRect').mockReturnValue({
+      left: 200,
+      right: 360,
+      top: 0,
+      bottom: 140,
+      width: 160,
+      height: 140,
+    } as DOMRect);
+    const at = (x: number, y: number) =>
+      list().dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y }));
+    // A diagonal from Claude's row down and right toward the submenu's lower rows, over Codex's.
+    at(100, 16);
+    at(140, 44);
+    rowOf('Codex').dispatchEvent(new Event('pointerenter'));
+    vi.advanceTimersByTime(HOVER_MS * 2);
+    expect(modelsShown()).toEqual(['Default', 'Opus', 'Sonnet']);
+    // It got there: nothing changes.
+    sub().dispatchEvent(new Event('pointerenter'));
+    vi.advanceTimersByTime(AIMING_MS);
+    expect(modelsShown()).toEqual(['Default', 'Opus', 'Sonnet']);
+    // Straight down onto Codex's row, away from the submenu: its models, after the short wait.
+    rowOf('Claude').dispatchEvent(new Event('pointerenter'));
+    at(100, 20);
+    at(100, 44);
+    rowOf('Codex').dispatchEvent(new Event('pointerenter'));
+    vi.advanceTimersByTime(HOVER_MS);
+    expect(modelsShown()).toEqual(['Default', 'GPT-6.2 Sol']);
+  });
+
+  it('lights one row at a time: the pointer’s row takes the keyboard, and the keys put the pointer’s fill away', () => {
+    const { menu } = setup();
+    menu.button.click();
+    rowOf('Moby').dispatchEvent(new Event('pointerenter'));
+    expect(document.activeElement).toBe(rowOf('Moby'));
+    key('ArrowUp');
+    expect(document.activeElement).toBe(rowOf('Codex'));
+    expect(list().classList).toContain('rl-agent-keyed');
+    list().dispatchEvent(new PointerEvent('pointermove', { clientX: 5, clientY: 5 }));
+    expect(list().classList).not.toContain('rl-agent-keyed');
+    // The fill is the View menu's: the one hover gray, and the checked row filled.
+    const style = document.getElementById('rl-agent-menu-style')?.textContent ?? '';
+    expect(style).toContain('.rl-agent-menu:not(.rl-agent-keyed) .rl-agent-item:hover');
+    expect(style).toMatch(
+      /\.rl-agent-item\[aria-checked='true'\][^{]*\{ background: var\(--rl-pressed\); \}/,
+    );
+  });
+
+  it('picks an agent with no models, or an agent with Preferences’ model, by a click on its row', () => {
     const { menu, picks } = setup();
     menu.button.click();
     rowOf('Moby').click();
     menu.button.click();
     rowOf('Codex').click();
     expect(picks).toEqual([
-      ['moby', undefined],
-      ['codex', undefined],
+      ['moby', null],
+      ['codex', null],
     ]);
   });
 

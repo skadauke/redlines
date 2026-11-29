@@ -34,7 +34,7 @@ interface ChatHandlers {
   send(text: string): void;
   stop(): void;
   /** An agent was picked, with a model it lists (undefined: its default). */
-  pick(agent: string, model: string | undefined): void;
+  pick(agent: string, model: string | undefined | null): void;
   consent(answer: AgentScope | 'no'): void;
   dismiss(): void;
   showLog?: (path: string) => void;
