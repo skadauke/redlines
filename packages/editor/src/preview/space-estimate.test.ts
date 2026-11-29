@@ -38,7 +38,7 @@ describe('the blocks that keep a space above them', () => {
     ]);
   });
 
-  it('are none inside code fences or front matter, nor tables, quotes, pictures or comments', () => {
+  it('are none inside code fences or front matter, nor tables, quotes, pictures, comments or includes', () => {
     expect(
       starts([
         '---',
@@ -61,6 +61,9 @@ describe('the blocks that keep a space above them', () => {
         '![A](a.png)',
         '',
         '<!--del bcdf Struck.-->',
+        '',
+        // An include is a box of its own: a widget beside it would draw it, and read it, again.
+        '{{< include _part.qmd >}}',
         '',
         'Last.',
       ]),

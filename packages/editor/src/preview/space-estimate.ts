@@ -76,10 +76,12 @@ const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]/;
 const FENCE = /^[ \t]{0,3}(?:```|~~~)/;
 /**
  * Lines whose block draws its space another way, or is no line of text: a table, a quote, a code
- * fence, HTML or a comment, a picture (counted with its own room), a div, math, a rule or front
- * matter. They are left as they are counted today.
+ * fence, HTML or a comment, a picture (counted with its own room), a div, math, a rule, front
+ * matter, or a Quarto shortcode such as an include, which is drawn as a box of its own (a widget
+ * beside it would draw the box again, and the include read its file again). They are left as they
+ * are counted today.
  */
-const OTHER = /^[ \t]*(?:\||>|```|~~~|<|!\[|:::|\$\$|---|\*\*\*|___)/;
+const OTHER = /^[ \t]*(?:\||>|```|~~~|<|!\[|:::|\$\$|---|\*\*\*|___|\{\{<)/;
 
 /**
  * The first line of each block of the text that keeps a space above it, and its kind, as
