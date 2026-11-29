@@ -43,6 +43,16 @@ export interface DocumentState {
   writing: boolean;
 }
 
+/**
+ * Whether the window shows the document as edited: the title bar's "Edited", the dot in the close
+ * button (#1348) and the question on quitting all read this one state. A window writing an agent's
+ * edits counts, and so does one with comments waiting to be kept (`draftsPending`): the file is
+ * behind what the window holds until they are done.
+ */
+export function isEdited(state: DocumentState, draftsPending = false): boolean {
+  return state.dirty || state.writing || draftsPending;
+}
+
 export const CHANGED_ON_DISK = 'This file changed on disk. Your unsaved edits are kept.';
 export const DELETED_ON_DISK = 'This file was moved or deleted. Save to keep it.';
 export const NOT_WATCHED =
@@ -623,42 +633,46 @@ export class DocumentController {
    * all who ask while it is up share its answer: the app quitting while the close button's question
    * is up doesn't stack a second, which closing the window would leave unanswered.
    */
-  async confirmDiscard(): Promise<boolean> {
-    // An agent's edit being written looks saved already: it is only once it is on disk.
-    if (this.#agentPending > 0) await this.#agentEditsWritten();
-    if (!this.#state.dirty) return true;
-    // In a session what is unsaved is the session's, not this window's: the authority has what this
-    // window made, and the leader saves it. A leader that closes writes the file first, and the
-    // next window leads on; a window with edits the authority doesn't have yet asks as ever.
-    if (this.#session) {
-      if (!this.#session.leading && this.#session.confirmed) return true;
-      // A save that did not happen (the person said no to overwriting, the write failed) is not one:
-      // the question is asked, and closing waits for the answer.
-      if (this.#session.leading && this.#session.members > 1) {
-        if (await this.save().catch(() => false)) return true;
-      }
-    }
-    this.#question ??= this.#askAboutEdits().finally(() => {
-      this.#question = null;
-    });
-    return this.#question;
+  confirmDiscard(): Promise<boolean> {
+    return this.#confirm(false);
   }
 
   /**
    * Before the app quits: waits for agent edits being written, and if unsaved edits are left, brings
    * the window forward with `toFront` and asks about them. Resolves to whether to go on. A window
-   * writing an agent's edits reports itself busy (`writing`), so quitting asks it this.
+   * writing an agent's edits reports itself busy (`writing`), so quitting asks it this. A document
+   * in several windows is asked about once, in the window that leads: every window closes.
    */
   async confirmQuit(toFront: () => Promise<void>): Promise<boolean> {
     if (this.#agentPending > 0) await this.#agentEditsWritten();
     if (!this.#state.dirty) return true;
+    if (this.#session && !this.#session.leading && this.#session.confirmed) return true;
     try {
       await toFront();
     } catch (error) {
       // The question is what matters, and it shows on the window wherever that is.
       console.warn('Could not bring the window to the front', error);
     }
-    return this.confirmDiscard();
+    return this.#confirm(true);
+  }
+
+  /**
+   * In a session what is unsaved is the session's, not this window's (#1347): the authority has
+   * what this window made, in its log, and nothing is written until someone saves. A window that
+   * closes while another of the document stays open asks nothing, the leader too, which hands the
+   * log to the next; the last one asks, as a window alone does. A window with edits the authority
+   * doesn't have yet asks as ever, and so does every leader when the app quits (`quitting`).
+   */
+  async #confirm(quitting: boolean): Promise<boolean> {
+    // An agent's edit being written looks saved already: it is only once it is on disk.
+    if (this.#agentPending > 0) await this.#agentEditsWritten();
+    if (!this.#state.dirty) return true;
+    const session = this.#session;
+    if (session?.confirmed && !quitting && (!session.leading || session.members > 1)) return true;
+    this.#question ??= this.#askAboutEdits().finally(() => {
+      this.#question = null;
+    });
+    return this.#question;
   }
 
   async #askAboutEdits(): Promise<boolean> {

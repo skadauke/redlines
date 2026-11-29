@@ -461,8 +461,9 @@ Shared folders and iCloud Drive stay the slow, file-based path of §4.8.
 
 ### 4.11 Saving
 
-- The authority is the only writer of the file and of git. It writes the file atomically after a
-  pause, and a Save is a commit with `Co-authored-by` lines.
+- The authority is the only writer of the file and of git. It writes the file atomically when
+  someone saves, never on its own: until then the unsaved edits live in its log (#1347). A Save is
+  a commit with `Co-authored-by` lines.
 - Guests' replicas live in the app's support folder, and a guest can save a copy.
 - In S2 the website stores the text through a callback, and the server keeps the log.
 - A change on disk during a session (a git pull, an agent using the command line, another editor) is

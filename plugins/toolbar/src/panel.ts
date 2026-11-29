@@ -1,4 +1,4 @@
-// The toolbar's parts as page elements: one row with Ask, a rule and a button for each menu, and
+// The toolbar's parts as page elements: one row with Ask, Comment, a rule and a button for each menu, and
 // under or over a button its menu (a header, then a line for each item: icon, name, keys), and for
 // a right-click on a misspelled word, the system's suggestions above it all, in the same card. The
 // elements are drawn from what the registry holds now (`shownBar`) and kept up to date as the
@@ -84,11 +84,24 @@ function update(button: HTMLButtonElement, item: ShownItem, paired: boolean): vo
   }
 }
 
-/** Ask's button: grayed with its reason as the hint, when the agents can't be asked here. */
-function syncAsk(button: HTMLButtonElement, item: ShownItem): void {
+/**
+ * A button of the bar's own, Ask's or Comment's: its hint is its name and shortcut, or, grayed, the
+ * reason it can't be used here.
+ */
+function syncLead(button: HTMLButtonElement, item: ShownItem): void {
   button.setAttribute('aria-disabled', String(!item.enabled));
-  if (item.reason !== null) button.dataset['name'] = item.reason;
-  else delete button.dataset['name'];
+  if (item.aria) button.setAttribute('aria-keyshortcuts', item.aria);
+  else button.removeAttribute('aria-keyshortcuts');
+  if (item.reason !== null) {
+    button.dataset['name'] = item.reason;
+    button.dataset['reason'] = '';
+    delete button.dataset['keys'];
+    return;
+  }
+  delete button.dataset['reason'];
+  button.dataset['name'] = item.name;
+  if (item.keys) button.dataset['keys'] = item.keys;
+  else delete button.dataset['keys'];
 }
 
 function hints(button: HTMLButtonElement, handlers: PanelHandlers): void {
@@ -151,7 +164,7 @@ function spellingBlock(rows: SpellingRows, handlers: PanelHandlers): HTMLElement
 
 /** The ids of the items, which say whether `refresh` can keep what is drawn. */
 const signature = (bar: ShownBar) =>
-  `${bar.ask?.id ?? ''}|${bar.menus
+  `${bar.leads.map((item) => item.id).join('+')}|${bar.menus
     .map(
       (menu) =>
         `${menu.id}:${menu.rows.map((row) => row.map((item) => item.id).join('+')).join(',')}`,
@@ -165,7 +178,7 @@ export interface DrawnPanel {
   openMenu(id: MenuId | null): void;
   /** The menu that is open. */
   openId(): MenuId | null;
-  /** The button the keyboard comes to first: the first suggestion, else Ask, else the first menu. */
+  /** The button the keyboard comes to first: the first suggestion, else Ask, else the bar's first. */
   entry(): HTMLButtonElement | undefined;
   /** Moves the keyboard as the arrow keys say; false when the key is not one of the toolbar's. */
   key(event: KeyboardEvent): boolean;
@@ -203,7 +216,7 @@ export function drawPanel(
   const row = element('div', 'rl-toolbar-bar');
   panel.append(row);
 
-  /** The bar's buttons, in order: Ask, then a button for each menu. */
+  /** The bar's buttons, in order: Ask and Comment, then a button for each menu. */
   const tops: HTMLButtonElement[] = [];
   const boxes: { id: MenuId; box: HTMLElement; menu: HTMLElement; top: HTMLButtonElement }[] = [];
   /** The items of each menu, by line. */
@@ -245,24 +258,25 @@ export function drawPanel(
     onMenu(next === null ? null : (boxes[next]?.id ?? null));
   };
 
-  if (bar.ask) {
-    const ask = keepsFocus(element('button', 'rl-toolbar-top rl-toolbar-ask'));
-    ask.dataset['command'] = bar.ask.id;
+  for (const lead of bar.leads) {
+    // `rl-toolbar-ask`, `rl-toolbar-comment`: by the icon, which names the button.
+    const button = keepsFocus(element('button', `rl-toolbar-top rl-toolbar-${lead.icon}`));
+    button.dataset['command'] = lead.id;
     const label = element('span', 'rl-toolbar-label');
-    label.textContent = bar.ask.label;
-    ask.append(toolbarIcon(bar.ask.icon), label);
-    const id = bar.ask.id;
-    ask.addEventListener('click', () => {
-      if (ask.getAttribute('aria-disabled') !== 'true') handlers.run(id);
+    label.textContent = lead.label;
+    button.append(toolbarIcon(lead.icon), label);
+    const id = lead.id;
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-disabled') !== 'true') handlers.run(id);
     });
-    syncAsk(ask, bar.ask);
-    hints(ask, handlers);
-    ask.addEventListener('pointerenter', () => setOpen(null));
-    items.set(bar.ask.id, { button: ask, paired: false });
-    tops.push(ask);
-    row.append(ask);
-    if (bar.menus.length) row.append(rule());
+    syncLead(button, lead);
+    hints(button, handlers);
+    button.addEventListener('pointerenter', () => setOpen(null));
+    items.set(lead.id, { button, paired: false });
+    tops.push(button);
+    row.append(button);
   }
+  if (bar.leads.length && bar.menus.length) row.append(rule());
 
   bar.menus.forEach((menu, index) => {
     const box = element('div', 'rl-toolbar-menubox');
@@ -359,11 +373,9 @@ export function drawPanel(
   return {
     refresh(next) {
       if (signature(next) !== drawn) return false;
-      if (next.ask) {
-        const entry = items.get(next.ask.id);
-        if (entry) {
-          syncAsk(entry.button, next.ask);
-        }
+      for (const lead of next.leads) {
+        const entry = items.get(lead.id);
+        if (entry) syncLead(entry.button, lead);
       }
       for (const menu of next.menus) {
         const head = heads.get(menu.id);

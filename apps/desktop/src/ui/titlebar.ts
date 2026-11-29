@@ -1,11 +1,11 @@
 // The title bar (design §5.1): part of the page, with the file name centered and four icons and
-// no labels. Files, next to the window buttons, explains itself on hover; the outline button shows and
-// hides the toolbar (#685); View and Review open their menus on hover, and a click on either does
-// what it does most often: the View button, a page that shows the view, switches between Clean and
-// Redlines, the pen turns Track Changes on and off. Each says what a click will
-// do, with its key, in a hint. The file name says how many words the document has, and when it was
-// last saved, on hover, and a double-click on it renames the document. A small document icon beside
-// it drags the file, as a native title bar's proxy icon does.
+// no labels. Files, next to the window buttons, explains itself on hover; the outline button shows
+// the outline as a window on hover, and a click pins it (#1392); View and Review open their menus
+// on hover, and a click on either does what it does most often: the View button, a page that shows
+// the view, switches between Clean and Redlines, the pen turns Track Changes on and off. Each says
+// what a click will do, with its key, in a hint. The file name says how many words the document
+// has, and when it was last saved, on hover, and a double-click on it renames the document. A small
+// document icon beside it drags the file, as a native title bar's proxy icon does.
 
 import { menuViewOf, PLAIN_ONLY_TRACKING, PLAIN_ONLY_VIEWS } from '@redlines/editor';
 import type { MenuView, ViewMode } from '@redlines/editor';
@@ -310,8 +310,10 @@ export function createTitleBar(
     input.setSelectionRange(0, dot > 0 ? dot : state.name.length);
   };
 
-  // The outline: a click shows it as a window under the button, or puts it away, and the button is
-  // pressed while it shows. It is reached at every text size, where the margin has no room for it.
+  // The outline: the pointer resting on the button shows it as a window under the button, as the
+  // menus beside it open, and a click pins it open or puts it away (the outline plugin does both,
+  // by the button's mark); the button is pressed while it shows. It is reached at every text size,
+  // where the margin has no room for it.
   const outlineControl = element('div', 'rl-control');
   const outlineButton = iconButton('Outline', icon('outline', 18));
   outlineButton.classList.add('rl-outline-button');
@@ -320,6 +322,8 @@ export function createTitleBar(
   outlineControl.append(outlineButton);
   const outlineTip = createTip(outlineControl, outlineButton, 'rl-outline-tip', {
     end: true,
+    // Not over the window, which hangs under the button.
+    suppressed: () => state.outlineShown,
     beforeShow: () => hideTips(),
   });
   // The press leaves the document's caret and selection where they were.
@@ -546,6 +550,7 @@ export function createTitleBar(
       viewButton.replaceChildren(icon(VIEW_ICONS[shownNow], 18));
     }
     outlineButton.setAttribute('aria-pressed', String(next.outlineShown));
+    if (next.outlineShown) outlineTip.hide();
     reviewButton.setAttribute('aria-pressed', String(next.tracking));
 
     if (penTracking !== next.tracking) {
