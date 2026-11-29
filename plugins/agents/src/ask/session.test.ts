@@ -33,6 +33,8 @@ interface Options {
   scope?: 'folder' | 'document';
   consent?: Record<string, AgentScope | 'no'>;
   noAgents?: boolean;
+  /** Why no agent can run on this system, as the host says on Windows. */
+  unavailable?: string;
   /** An agent with no toolbox is found too, as an OpenClaw agent the person added. */
   moby?: boolean;
   /** With `moby`, the agents with a toolbox aren't there. */
@@ -73,7 +75,8 @@ function setup(options: Options = {}) {
     },
   });
   const withToolbox = options.noAgents || options.onlyMoby ? [] : [claude, codex];
-  const agents = createMacAgents(options.moby ? [...withToolbox, moby] : withToolbox, relay);
+  const found = createMacAgents(options.moby ? [...withToolbox, moby] : withToolbox, relay);
+  const agents = options.unavailable ? { ...found, unavailable: options.unavailable } : found;
   const doc = { text: options.doc ?? PLAN, reads: 0 };
   const generation = options.generation ?? { value: 0 };
   const consent: Record<string, AgentScope | 'no'> = { ...options.consent };
@@ -155,6 +158,15 @@ describe('an Ask', () => {
       message: 'No agent is set up. Install Claude Code or Codex, and sign in, to ask.',
     });
     expect(moby.requests).toHaveLength(0);
+  });
+
+  it('says why where the system has no agents, and asks no one', async () => {
+    const reason = 'Agents aren’t available on Windows yet.';
+    const { session, claude, codex } = setup({ noAgents: true, unavailable: reason });
+    session.ask('What does this mean?');
+    await done(session);
+    expect(session.state.line).toMatchObject({ kind: 'failed', message: reason });
+    for (const provider of [claude, codex]) expect(provider.requests).toHaveLength(0);
   });
 
   it('asks the default agent, and holds the answer from its last message', async () => {

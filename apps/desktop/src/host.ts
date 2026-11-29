@@ -151,6 +151,13 @@ export interface Host {
    */
   allowDocument(path: string): Promise<void>;
   /**
+   * The text of a file that the document names and reads with it, given its path: its
+   * bibliography, its CSL style, or a file it includes. In the app, only a text file of those kinds
+   * inside a project folder a sidebar shows, and the window may read it but not open or write it.
+   * Rejects with a line to show the person.
+   */
+  readNamed(path: string): Promise<string>;
+  /**
    * Lets the page load the images in the project folder of the document at `path`, which the
    * window must hold: true once it may, false when it may not (and no image loads).
    */
@@ -541,6 +548,7 @@ function createTauriHost(): Host {
     allowDocument: async (path) => {
       await invoke('allow_document', { path });
     },
+    readNamed: (path) => invoke<string>('read_named_file', { path }),
     allowImages: (path) => invoke<boolean>('show_images', { path }),
     imageUrl: (path) => convertFileSrc(path),
     imageStamps: (paths) => invoke<(string | null)[]>('image_stamps', { paths }),
@@ -797,6 +805,7 @@ function createBrowserHost(): Host {
     },
     // Every file of the folder is the tab's own, and it remembers nothing.
     allowDocument: () => Promise.resolve(),
+    readNamed: read,
     // The images added in this tab are in its memory, in the folder of the document.
     allowImages: () => Promise.resolve(true),
     imageUrl: (path) => {
