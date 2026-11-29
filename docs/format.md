@@ -1400,7 +1400,11 @@ The importer ships in April.
   item that follows another item (`  - <!--del k3x9 Gamma-->` under `  - Beta`) leaves an empty
   item that ends there, in the file and in its newest view: the heading after the list stays a
   heading, with or without a blank line before it (#1445), and `- One⏎- <!--del k3x9 Two-->⏎- Three`
-  reads as three items, the second empty (#1508). (An emptied first child is #1509.) Text typed in
+  reads as three items, the second empty (#1508). Not for the first item of a list right under a
+  line of text (its parent's, or a paragraph's) with no blank line after it: Markdown has no empty
+  item there (an empty bullet is the setext underline of the text above, #1509), so the line after
+  the marker is the opener's carrier as it was, and a decision that would leave that item empty is
+  refused (a marker would be left alone on its line before a carrier). Text typed in
   front
   of the opener of another person's
   change of the block's type, quote or indent goes behind it, at the start of the block's text
