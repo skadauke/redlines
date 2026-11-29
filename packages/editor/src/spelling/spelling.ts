@@ -90,6 +90,11 @@ const ignoredField = StateField.define<ReadonlySet<string>>({
   },
 });
 
+/** The words the person ignored or learned in this editor: never flagged, nor corrected as typed. */
+export function ignoredWords(state: EditorState): ReadonlySet<string> {
+  return state.field(ignoredField, false) ?? new Set();
+}
+
 /** The flags drawn: mapped through edits, and dropped where an edit touches them. */
 const flagsField = StateField.define<DecorationSet>({
   create: () => Decoration.none,

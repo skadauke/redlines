@@ -5,13 +5,15 @@
 // (blocks/keys.ts). Here the editor asks the host for the correction of the word that the key
 // ended, and makes it as it makes WebKit's: corrections.ts.
 //
-// The break, or the character, goes in at once; the answer is awaited by no one. When it comes, the correction is made
-// only if the word is still exactly where it was, its position mapped through the changes since,
-// and the editor isn't in Plain. A key that ends no word asks nothing: Tab changes the block, not the
-// words, and moving away, with the arrows or a click, never corrects, nor does any ⌘ key. Only a
-// word asks (letters, with an apostrophe inside), so a Return after a number or a closing
-// parenthesis costs nothing, and where the Mac corrects nothing on its own, in code, a URL, front
-// matter or an HTML comment, no one is asked.
+// The break, or the character, goes in at once; the answer is awaited by no one. When it comes, the
+// correction is made only if the word is still exactly where it was, its position mapped through
+// the changes since, and the editor isn't in Plain. A key that ends no word asks nothing: Tab
+// changes the block, not the words, an apostrophe may be inside one (`don't`), and moving away,
+// with the arrows or a click, never corrects, nor does any ⌘ key. Only a word asks (letters, with
+// an apostrophe inside), so a Return after a number or a closing parenthesis costs nothing, and
+// where the Mac corrects nothing on its own, in code, a URL, math, a citation's key, front matter
+// or an HTML comment, no one is asked; nor about a name or an acronym (`iPhone`, `NASA`), or a word
+// the person ignored or learned.
 
 import { ChangeSet, type EditorState, type Extension, type Transaction } from '@codemirror/state';
 import { type EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
@@ -21,6 +23,7 @@ import { blockAt } from '../blocks/structure.ts';
 import { tablesField } from '../table/model.ts';
 import { correctText, pointAt, shownRuns, shownText } from './corrections.ts';
 import { autocorrects } from './smart-typing.ts';
+import { ignoredWords } from '../spelling/spelling.ts';
 
 /** What the host is asked: the correction of `word`, or null. `before` is the block up to it. */
 type CorrectWord = (word: string, before: string) => Promise<string | null>;
@@ -46,6 +49,9 @@ function typedWordEnd(tr: Transaction): boolean {
   // The first tracked change of a document also writes its ledger, at the end, after blank lines.
   return WORD_END.test(typed.replace(MARKERS, '').replace(/\n+$/, ''));
 }
+
+/** A capital after a word's first letter: a name or an acronym, which is left as it is. */
+const OWN_CASE = /\p{Lu}/u;
 
 /** What would make the word at the caret only the start of a longer one. */
 const AFTER_WORD = /^(?:[\p{L}\p{N}]|['’]\p{L})/u;
@@ -121,6 +127,10 @@ function wordBeforeCaret(
   const found = WORD_AT_END.exec(text);
   if (!found) return null;
   if (BEFORE_WORD.test(text.slice(0, found.index))) return null;
+  // A citation's key (`@smith2020`), and a name or an acronym (`iPhone`, `NASA`), are left as
+  // they are; so is a word the person ignored or learned.
+  if (text[found.index - 1] === '@' || OWN_CASE.test(found[0].slice(1))) return null;
+  if (ignoredWords(state).has(found[0])) return null;
   const after = shownText(state, shownRuns(state, head, cell?.to ?? line.to));
   if (AFTER_WORD.test(after)) return null;
   const from = pointAt(runs, found.index, 1);
@@ -238,6 +248,8 @@ export function breakCorrection(
       private answered(ask: Ask, text: string | null): void {
         if (this.destroyed || !this.asks.delete(ask)) return;
         if (!text || text === ask.word || /[\r\n]/.test(text) || !enabled()) return;
+        // Ignored or learned while the answer was on its way.
+        if (ignoredWords(this.view.state).has(ask.word)) return;
         // The Return was taken back: nothing is made that would cut the redo of it off.
         if (ask.broke.to <= ask.broke.from) return;
         if (!standsAlone(this.view.state, ask)) return;

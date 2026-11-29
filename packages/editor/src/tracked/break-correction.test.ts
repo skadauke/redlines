@@ -634,6 +634,13 @@ describe('a word ended with a space or punctuation', () => {
     expect(docText(editor)).toBe('Hello the ');
     undo(editor.view);
     expect(docText(editor)).toBe('Hello teh ');
+    // The caret stays after the space, as it was when the word was typed.
+    expect(editor.view.state.selection.main.head).toBe(10);
+    // The second Undo takes back the typing.
+    undo(editor.view);
+    expect(docText(editor)).toBe('Hello ');
+    redo(editor.view);
+    expect(docText(editor)).toBe('Hello teh ');
     redo(editor.view);
     expect(docText(editor)).toBe('Hello the ');
   });
@@ -679,5 +686,62 @@ describe('a word ended with a space or punctuation', () => {
     atEnd(editor);
     type(editor, 'teh ');
     expect(correctWord).not.toHaveBeenCalled();
+  });
+});
+
+describe('a word that is no word to correct', () => {
+  it('asks nothing for a citation’s key, a name or an acronym', () => {
+    const { editor, correctWord } = load('See ', { tracking: false });
+    atEnd(editor);
+    type(editor, '@teh iPhone NASA ');
+    expect(correctWord).not.toHaveBeenCalled();
+    type(editor, 'teh ');
+    expect(correctWord.mock.calls.map((call) => call[0])).toEqual(['teh']);
+  });
+
+  it('asks nothing in inline math, display math or the front matter', () => {
+    for (const [doc, at] of [
+      ['See $x teh$ now', 'teh'],
+      ['Before\n\n$$\nx teh\n$$\n\nAfter', 'teh'],
+      ['---\ntitle: teh\n---\n\nText', 'teh'],
+    ] as const) {
+      const { editor, correctWord } = load(doc, { tracking: false });
+      editor.view.dispatch({ selection: { anchor: doc.indexOf(at) + at.length } });
+      type(editor, ' ');
+      expect(correctWord, doc).not.toHaveBeenCalled();
+    }
+  });
+
+  it('corrects no word the person ignored, before the ask or while it was on its way', async () => {
+    const checker = { check: (texts: readonly string[]) => Promise.resolve(texts.map(() => [])) };
+    const { editor, questions, correctWord } = load('Hello ', {
+      tracking: false,
+      spelling: checker,
+    });
+    atEnd(editor);
+    editor.ignoreSpelling('teh');
+    type(editor, 'teh ');
+    expect(correctWord).not.toHaveBeenCalled();
+    type(editor, 'wrd ');
+    expect(questions.map((q) => q.word)).toEqual(['wrd']);
+    editor.ignoreSpelling('wrd');
+    await questions[0]!.answer('word');
+    expect(docText(editor)).toBe('Hello teh wrd ');
+  });
+
+  it('never corrects inside another person’s deleted text', () => {
+    // Bo deleted "teh" with Track Changes on.
+    const bo = { handle: 'bo', name: 'Bo Chen' };
+    const first = load('Hello teh world', { tracking: true, author: bo });
+    first.editor.view.dispatch({ changes: { from: 6, to: 9 }, userEvent: 'delete.backward' });
+    const doc = first.editor.getDoc();
+    // The deleted text is the marker's own (format §3), drawn struck, and the page's text has none.
+    const marker = '<!--del b2b2 teh-->';
+    expect(doc).toContain(marker);
+    const { editor, correctWord } = load(doc, { tracking: true });
+    // The caret right after Bo's deleted "teh", where the page shows it struck before it.
+    editor.view.dispatch({ selection: { anchor: doc.indexOf(marker) + marker.length } });
+    type(editor, ' ');
+    expect(correctWord.mock.calls.map((call) => call[0])).not.toContain('teh');
   });
 });
