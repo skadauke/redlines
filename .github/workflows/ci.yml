@@ -260,10 +260,11 @@ jobs:
         env:
           THIN: ${{ needs.changes.outputs.thin }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          # The timing tests (blocks/cost.test.ts, hidden.test.ts) run here on pushes to main and in the full runs. Thin
-          # runs skip them until the ten tests of #432 are re-bound and the timing files get a job
-          # of their own on pull requests.
-          REDLINES_COST: ${{ needs.changes.outputs.thin != 'true' && 'check' || '' }}
+          # The timing tests (every file that reads REDLINES_COST: blocks/cost.test.ts alone is 8 of
+          # the 48 minutes of tests) run in the full runs only, the schedule's and a dispatch's,
+          # which test the open Epic's branch every two hours (#1346). A push to main and the
+          # Epic's pull request to main skip them, as thin runs do (#432).
+          REDLINES_COST: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'check' || '' }}
 
       - name: Check formatting
         run: pnpm format:check
