@@ -1971,6 +1971,17 @@ item's, because a marker can't stand between two items:
 `- one`, `- two`, `- three` without `- two` is `- one`⏎`- <!--del k3x9 two\n- -->`⏎`  three`. The
 break that goes is the one after the blocks, or the one before them when that is the stronger of
 the two, so that the last item of a list and the paragraph after it stay a list and a paragraph.
+When the deleted block is the first block of an item and the block after it is the same item's
+next block (indented to the item's text, under a blank line), the item stays: its marker stays in
+front of the deletion, the deletion takes the blank line and the item's indentation, and the block
+after becomes the item's first. `- one`, `- two`, `  Three.` (a loose item with a second paragraph)
+without `two` is `- one`⏎⏎`- <!--del k3x9 two\n\n  -->`⏎`  Three.`, which reads as `- Three.` in
+the newest view. Where the first block is a heading (`- ## two`), whose `#`s the deletion of its
+text leaves, the change is widened to a replacement of the item's blocks, with the empty heading
+in the newest view, so that the block after doesn't become the heading. Before, the item's marker went with the text: the block after became the item above's,
+or left the list, and the marker's line, an HTML block, parted it from the item above in the file
+alone (#1510). An item whose text starts with a task box keeps the old form, since the box is text
+in front of the opener, whose payload can't then hold the blank line.
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
 in the file) is written after the marker, never before it: the newest view has nothing there, so

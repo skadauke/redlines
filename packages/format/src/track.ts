@@ -1597,6 +1597,10 @@ function visualLineStart(plan: Plan, position: number): number {
 /** A prefix with its numbers taken out, to tell whether two blocks are items of the same list. */
 const shape = (prefix: string): string => prefix.replace(/\d+/g, '#');
 
+/** A container prefix whose last part is a list marker, as an item's first line has it (a task
+ * item's box after the marker is no part of it). */
+const LIST_MARKER_END = /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/;
+
 /** What a block's first line has in front of its text: a container prefix, then the `#`s of a
  * heading. */
 const BLOCK_LEAD =
@@ -1691,6 +1695,25 @@ function coverBlocks(plan: Plan, from: number, to: number): Cover | undefined {
     const next = lineStart(text, after.end);
     const prefix = text.slice(next, after.end);
     const sibling = lead !== '' && CONTAINER_PREFIX.test(lead) && shape(lead) === shape(prefix);
+    // The block after is the next block of the same item, under a blank line and indented to the
+    // item's text: the item stays, and that block becomes its first, as the next item's text does
+    // after a sibling's (#1510). Taking the item's marker with the deleted block would give that
+    // block to the item above, or take it out of the list, and the marker's line between them, an
+    // HTML block, would part it from the item above in the file only. A heading's `#`s are taken
+    // with its text, which no fine form writes, so that the change is widened to the item with the
+    // empty heading kept, and the block after doesn't become the heading. A task item's box is
+    // text in front of the opener, which then can't hold the blank line: left as it was.
+    const container = lead.replace(/#{1,6}[ \t]+$/, '');
+    const own = continuationPrefix(container);
+    const hashes = lead.slice(container.length);
+    if (
+      LIST_MARKER_END.test(container) &&
+      CONTAINER_PREFIX.test(container) &&
+      text.startsWith(own, next) &&
+      text.slice(start - hashes.length, start) === hashes
+    ) {
+      return { from: start - hashes.length, to: next + own.length };
+    }
     // The blocks around the deleted ones stay as far apart as the break that is left between them
     // keeps them. When the one after the deleted blocks is the stronger, it stays, and the one in
     // front of them goes: the last item of a list and a paragraph after it. The blank lines at the
