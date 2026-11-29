@@ -113,6 +113,28 @@ export function divsOf(doc: Text): Div[] {
   return divs;
 }
 
+/** A heading's text: its marks, a closing sequence and an attribute block are not in it. */
+const HEADING = /^([ \t]*)#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*(?:\{[^}]*\})?$/d;
+
+/**
+ * The heading on the line after a div's opening fence, which titles a callout without `title=`:
+ * where its text is, and the text. It is indented as the fence is, give or take three columns, so
+ * that one in a list item counts (#1538); four more are code.
+ */
+export function titleHeading(
+  doc: Text,
+  div: Div,
+): { from: number; to: number; text: string } | null {
+  if (div.open + 1 >= div.close) return null;
+  const line = doc.line(div.open + 1);
+  const found = HEADING.exec(line.text);
+  const text = found?.indices?.[2];
+  // (A fence is indented by spaces alone; a tab is four columns.)
+  const indent = found?.[1]?.replace(/\t/g, '    ').length ?? 0;
+  if (!found?.[2] || !text || indent > doc.line(div.open).text.search(/\S/) + 3) return null;
+  return { from: line.from + text[0], to: line.from + text[1], text: found[2] };
+}
+
 /** The callouts among `divs`, with their titles read from `doc`. */
 export function calloutsOf(doc: Text, divs: readonly Div[]): QuartoCallout[] {
   const out: QuartoCallout[] = [];
@@ -121,12 +143,7 @@ export function calloutsOf(doc: Text, divs: readonly Div[]): QuartoCallout[] {
     if (!type || div.close === 0) continue;
     let title = div.attributes['title'] ?? '';
     // Without `title=`, the first heading of the body is the title (Quarto's own rule).
-    if (title === '' && div.open + 1 < div.close) {
-      const heading = /^#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*(?:\{[^}]*\})?$/.exec(
-        doc.line(div.open + 1).text,
-      );
-      if (heading?.[1]) title = heading[1];
-    }
+    if (title === '') title = titleHeading(doc, div)?.text ?? '';
     const collapse = div.attributes['collapse'];
     out.push({
       ...div,

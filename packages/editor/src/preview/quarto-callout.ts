@@ -17,7 +17,7 @@ import { dialectFacet } from '../dialect.ts';
 import { trackedText } from '../tracked/decorations.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { calloutMenuEffect, calloutName, drawChevron, drawIcon } from './callout.ts';
-import { calloutsOf, divsOf, type QuartoCallout } from './divs.ts';
+import { calloutsOf, divsOf, type QuartoCallout, titleHeading } from './divs.ts';
 
 /** A press of a callout's chevron: the position of its opening fence. */
 const toggleFold = StateEffect.define<number>();
@@ -59,16 +59,10 @@ interface TitlePart {
  * hidden, an insertion has its author's color (and in Redlines its underline), and in Redlines a
  * deletion is struck. Null when the title is no heading's, or no mark is in it.
  */
-function headingTitle(
-  state: EditorState,
-  heading: { from: number; text: string },
-): TitlePart[] | null {
-  if (!heading.text.includes('<!--')) return null;
-  const found = /^#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*(?:\{[^}]*\})?$/d.exec(heading.text)
-    ?.indices?.[1];
-  if (!found) return null;
-  const from = heading.from + found[0];
-  const to = heading.from + found[1];
+function headingTitle(state: EditorState, callout: QuartoCallout): TitlePart[] | null {
+  const heading = titleHeading(state.doc, callout);
+  if (!heading?.text.includes('<!--')) return null;
+  const { from, to } = heading;
   const pieces = trackedText(state, from, to)?.pieces(from, to);
   if (!pieces) return null;
   return pieces
@@ -83,12 +77,18 @@ class QuartoTitleWidget extends WidgetType {
   readonly callout: QuartoCallout;
   readonly folded: boolean;
   readonly parts: TitlePart[] | null;
+  /**
+   * Whether it has the type and title menu: a callout in a list item has none yet, since a format
+   * change reads only a fence at the line's start (format's callout-fence.ts).
+   */
+  readonly menu: boolean;
 
-  constructor(callout: QuartoCallout, folded: boolean, parts: TitlePart[] | null) {
+  constructor(callout: QuartoCallout, folded: boolean, parts: TitlePart[] | null, menu: boolean) {
     super();
     this.callout = callout;
     this.folded = folded;
     this.parts = parts;
+    this.menu = menu;
   }
 
   override eq(other: QuartoTitleWidget): boolean {
@@ -98,6 +98,7 @@ class QuartoTitleWidget extends WidgetType {
       other.callout.collapse === this.callout.collapse &&
       other.callout.attributes['title'] === this.callout.attributes['title'] &&
       other.folded === this.folded &&
+      other.menu === this.menu &&
       JSON.stringify(other.parts) === JSON.stringify(this.parts)
     );
   }
@@ -121,7 +122,7 @@ class QuartoTitleWidget extends WidgetType {
       }
     } else text.textContent = name;
     head.append(text);
-    head.append(this.menuButton(view, head));
+    if (this.menu) head.append(this.menuButton(view, head));
     if (callout.collapse !== null) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -289,9 +290,11 @@ export function quartoCalloutDecorations(state: EditorState): DecorationSet {
       if (n === visibleLast) mark(n, 'rl-callout-last');
     }
     if (!onOpen) {
-      const parts = heading ? headingTitle(state, heading) : null;
-      const widget = new QuartoTitleWidget(callout, folded, parts);
-      ranges.push(Decoration.replace({ widget }).range(first.from, first.to));
+      const parts = heading ? headingTitle(state, callout) : null;
+      // The fence's indent in a list item stays, drawn as the item's (decorations.ts).
+      const start = first.from + first.text.search(/\S/);
+      const widget = new QuartoTitleWidget(callout, folded, parts, start === first.from);
+      ranges.push(Decoration.replace({ widget }).range(start, first.to));
     }
     if (folded) {
       // The body and the closing fence go with their line breaks, so that the title stands alone.

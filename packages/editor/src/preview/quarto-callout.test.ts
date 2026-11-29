@@ -161,6 +161,76 @@ describe('a callout in the preview', () => {
   });
 });
 
+describe('a callout in a list item (#1538)', () => {
+  const ITEM = [
+    '- A list item that holds a callout:',
+    '',
+    '  ::: {.callout-important}',
+    '  ## Inside an item',
+    '',
+    '  The callout belongs to the item above it.',
+    '  :::',
+    '',
+    '1. A numbered item:',
+    '',
+    '   ::: {.callout-tip}',
+    '   ## In a numbered item',
+    '',
+    '   Its body.',
+    '   :::',
+    '',
+    'After.',
+    '',
+  ].join('\n');
+
+  it("takes the heading as the title, indented with the fence, and not code's", () => {
+    const editor = editorAt(ITEM, ITEM.length);
+    const { doc } = editor.view.state;
+    expect(calloutsOf(doc, divsOf(doc)).map((c) => [c.type, c.title])).toEqual([
+      ['important', 'Inside an item'],
+      ['tip', 'In a numbered item'],
+    ]);
+    // Four columns past the fence is code, which titles nothing.
+    const code = editorAt('::: {.callout-note}\n    ## Code\n:::\n', 0);
+    const [note] = calloutsOf(code.view.state.doc, divsOf(code.view.state.doc));
+    expect(note?.title).toBe('');
+  });
+
+  it('draws the title in the header row, after the indent, and hides the heading', () => {
+    const editor = editorAt(ITEM, ITEM.length);
+    const heads = [...editor.view.contentDOM.querySelectorAll('.rl-quarto-head')];
+    expect(heads.map((head) => head.querySelector('.rl-callout-name')?.textContent)).toEqual([
+      'Inside an item',
+      'In a numbered item',
+    ]);
+    expect(editor.view.contentDOM.querySelector('.rl-h2')).toBeNull();
+    // No type menu yet: a format change reads only a fence at the line's start.
+    expect(editor.view.contentDOM.querySelector('.rl-callout-menu')).toBeNull();
+    // The fence's indent is left to the list, which draws it as the item's.
+    const { state } = editor.view;
+    const fence = state.doc.line(3);
+    const replaced: [number, number][] = [];
+    quartoCalloutDecorations(state).between(fence.from, fence.to, (from, to, value) => {
+      if ((value.spec as { widget?: unknown }).widget) replaced.push([from, to]);
+    });
+    expect(replaced).toEqual([[fence.from + 2, fence.to]]);
+  });
+
+  it("starts the box where the item's text does", () => {
+    const editor = editorAt(ITEM, ITEM.length);
+    const boxed = [...editor.view.contentDOM.querySelectorAll<HTMLElement>('.rl-callout')];
+    expect(boxed.length).toBeGreaterThan(0);
+    for (const line of boxed) {
+      expect(line.classList.contains('rl-callout-in-item')).toBe(true);
+      // A bullet's text and a number's start three columns in.
+      expect(line.style.getPropertyValue('--rl-box')).toBe('3');
+    }
+    // A callout outside a list is not in one.
+    const outside = editorAt(DOC, DOC.length);
+    expect(outside.view.contentDOM.querySelector('.rl-callout-in-item')).toBeNull();
+  });
+});
+
 describe('a tracked change in the title of a callout (#1169)', () => {
   const TRACKED = [
     '# Intro',

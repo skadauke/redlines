@@ -403,6 +403,8 @@ export const baseThemeSpec: ThemeSpec = {
   },
   '.rl-callout-head': {
     display: 'inline-flex',
+    // A hanging line's indent is no indent of the title's (a callout in a list item, #1538).
+    textIndent: '0',
     alignItems: 'center',
     gap: '0.45em',
     fontWeight: '600',
@@ -579,6 +581,19 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-indent, .rl-list-source': { fontFamily: 'var(--rl-font-mono)', lineHeight: '0' },
   '.rl-hang': {
     paddingLeft: `calc(var(--rl-hang) * ${MONO})`,
+    textIndent: `calc(var(--rl-hang) * -${MONO})`,
+  },
+  // A Quarto callout in a list item (#1538): its box starts where the item's text does, `--rl-box`
+  // columns in at the text's size (a heading's columns are wider), and its lines start inside the
+  // box's padding. A line indented past the box hangs there as it would outside one: its leading
+  // whitespace, drawn `--rl-hang` columns wide, starts that far before the padding's end.
+  '.rl-callout-in-item': {
+    marginLeft: `calc(var(--rl-box) * 0.6 * var(--rl-size-body) * var(--rl-text-scale, 1))`,
+    paddingLeft: s(16),
+    textIndent: '0',
+  },
+  '.rl-callout-in-item.rl-hang': {
+    paddingLeft: `calc(${s(16)} + (var(--rl-hang) - var(--rl-box)) * ${MONO})`,
     textIndent: `calc(var(--rl-hang) * -${MONO})`,
   },
   // The marker ends a little before the item's text, so that numbers line up on their periods.
