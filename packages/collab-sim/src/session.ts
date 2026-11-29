@@ -2,7 +2,8 @@
 // with the real `trackedEdits` against the newest confirmed text; the authority orders pushes
 // (c1, c2 or naive); the oracle checks every confirmed state.
 
-import { applyChanges } from '@redlines/format';
+import { authorshipRefusal } from '@redlines/collab';
+import { applyChanges, parse } from '@redlines/format';
 import { Authority } from './authority.ts';
 import type { LogEntry, PushResult, Strategy } from './authority.ts';
 import { footprintOf } from './footprint.ts';
@@ -36,6 +37,12 @@ export interface SessionConfig {
   net?: NetConfig;
   /** Keep the log and every confirmed text in the result, for looking at a failure. */
   keep?: boolean;
+  /**
+   * Hold every update to the session's role guard for comments (`authorshipRefusal` in
+   * @redlines/collab), as an editor's push: one it refuses is a violation, since the clients only
+   * edit and delete their own comments and replies (default true).
+   */
+  roles?: boolean;
 }
 
 /** Violations that lose, move or invent text for good, as against markup that was invalid for a
@@ -325,6 +332,21 @@ export function runSession(config: SessionConfig): SessionResult {
       world.violations.push(...world.oracle.state(entry.version, after));
     } catch (error) {
       world.crash(`oracle: ${(error as Error).message}`);
+    }
+    // A decision's text is checked by the decision guard alone, as the session does.
+    if (config.roles !== false && !entry.summary.decision) {
+      const refused = authorshipRefusal(
+        parse(before).ledger.comments,
+        parse(after).ledger.comments,
+        entry.summary.author,
+      );
+      if (refused) {
+        world.violations.push({
+          version: entry.version,
+          code: 'refused',
+          detail: `${entry.summary.author}'s ${entry.summary.kind}: ${refused}`,
+        });
+      }
     }
     for (const client of clients) {
       client.link.send('down', () => client.onEntry(entry));

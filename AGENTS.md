@@ -16,6 +16,7 @@ and [docs/format.md](docs/format.md) (the file format).
 | ----------------------- | ------------------------------------------------------------------------- |
 | `packages/format`       | `@redlines/format`: types, ids and payload handling for the file format   |
 | `packages/citations`    | `@redlines/citations`: a Quarto document's citations, printed from its bibliography (BibTeX or CSL JSON) |
+| `packages/spelling`     | `@redlines/spelling`: the spell checker where the system has none: an English Hunspell dictionary, in a worker, loaded when first asked |
 | `packages/collab`       | `@redlines/collab`: the session authority for multiuser editing, its hub, window client and transports (live between windows of the app) |
 | `packages/editor`       | `@redlines/editor`: the editor core                                       |
 | `packages/plugin-api`   | `@redlines/plugin-api`: the API that plugins are written against          |
@@ -107,8 +108,9 @@ repo root.
   spec file, picks some; `JOURNEYS_PROJECTS=all` runs the four looks, light and dark at 100% and
   200% text). `j.baseline(name)` compares the window with the approved image in
   `journeys/baselines/` (at most 15 pixels differ; a failed run leaves the picture it got and a
-  diff in `test-results/`), and `pnpm journeys:accept` approves changes on purpose: look at each
-  changed image before you commit it. A bug that's still open is `known(issue, …)`: green while it
+  diff in `test-results/`), and `pnpm journeys:accept <spec file or -g …>` approves changes on
+  purpose, only in the journeys it names (`--all` for every one): look at each changed image before
+  you commit it. A bug that's still open is `known(issue, …)`: green while it
   stands, red when the fix lands, and `JOURNEYS_EVIDENCE=1` shows its failure. `pnpm journeys:look`
   collects a run's pictures into `journeys/look-review/INDEX.md` for the look review
   ([look-review.md](apps/desktop/journeys/look-review.md): the checklist, and how a lane uses it);

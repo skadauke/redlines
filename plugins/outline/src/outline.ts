@@ -13,7 +13,7 @@
 import { syntaxTree } from '@codemirror/language';
 import type { Text } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
-import type { Editor } from '@redlines/editor';
+import { type Editor, includedHeadings, includeTextsField } from '@redlines/editor';
 import { type Heading, headingsOf } from './headings.ts';
 import { STYLE, STYLE_ID } from './styles.ts';
 
@@ -243,8 +243,13 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
           from: update.changes.mapPos(heading.from),
         }));
         this.refreshSoon();
-      } else if (syntaxTree(update.startState) !== syntaxTree(update.state)) {
-        // A parse that went further brings headings the first did not reach.
+      } else if (
+        syntaxTree(update.startState) !== syntaxTree(update.state) ||
+        update.startState.field(includeTextsField, false) !==
+          update.state.field(includeTextsField, false)
+      ) {
+        // A parse that went further brings headings the first did not reach, and an included file
+        // read again brings its own (#1358).
         this.refreshSoon();
       }
       if (update.geometryChanged || update.heightChanged) this.locateSoon();
@@ -418,13 +423,21 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       const tree = syntaxTree(state);
       const before = this.readFrom;
       this.readFrom = { doc: state.doc, reach: tree.length };
-      if (!before || before.doc !== state.doc) return headingsOf(state);
-      const block = tree.topNode.childBefore(before.reach);
-      const from = block?.prevSibling?.from ?? block?.from ?? 0;
-      return [
-        ...this.headings.filter((heading) => heading.from < from),
-        ...headingsOf(state, from),
-      ];
+      const own = this.headings.filter((heading) => !heading.included);
+      let read: Heading[];
+      if (!before || before.doc !== state.doc) read = headingsOf(state);
+      else {
+        const block = tree.topNode.childBefore(before.reach);
+        const from = block?.prevSibling?.from ?? block?.from ?? 0;
+        read = [...own.filter((heading) => heading.from < from), ...headingsOf(state, from)];
+      }
+      // The included files' headings, where their include lines are (#1358).
+      const included: Heading[] = includedHeadings(state).map((heading) => ({
+        ...heading,
+        included: true,
+      }));
+      if (included.length === 0) return read;
+      return [...read, ...included].sort((a, b) => a.from - b.from);
     }
 
     private readFrom: { doc: Text; reach: number } | null = null;
@@ -611,11 +624,17 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       this.pinned = index;
       this.current = index;
       this.mark(index);
-      this.view.dispatch({
-        selection: { anchor: heading.from },
-        effects: EditorView.scrollIntoView(heading.from, { y: 'start', yMargin: READING_LINE - 8 }),
-        userEvent: 'select.outline',
+      const scroll = EditorView.scrollIntoView(heading.from, {
+        y: 'start',
+        yMargin: READING_LINE - 8,
       });
+      // An included file's heading is in its drawing: the page goes there, and the caret stays,
+      // which on the include line would show its source instead.
+      this.view.dispatch(
+        heading.included
+          ? { effects: scroll }
+          : { selection: { anchor: heading.from }, effects: scroll, userEvent: 'select.outline' },
+      );
       this.view.focus();
       // Out of the way at once: the pointer that stays over it opens nothing until it comes again.
       clearTimeout(this.openTimer);

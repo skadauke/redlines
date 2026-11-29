@@ -13,7 +13,7 @@ const QMD = [
   '',
   'Energy is $E = mc^2$ here.',
   '',
-  '::: {.columns}',
+  '::: {.wide}',
   '::: {.column width="50%"}',
   'Left.',
   ':::',
@@ -50,9 +50,9 @@ test.describe('a click on Quarto syntax that is drawn @blocks', () => {
       await expect(j.page.locator('.rl-attr-chip', { hasText: '#sec-intro' })).toBeVisible();
 
       // A div's chip: the start of its name in the fence.
-      await j.page.locator('.rl-div-chip', { hasText: /^columns$/ }).click();
-      expect((await j.caret()).head).toBe(QMD.indexOf('columns}'));
-      await expect(content).toContainText('::: {.columns}');
+      await j.page.locator('.rl-div-chip', { hasText: /^wide$/ }).click();
+      expect((await j.caret()).head).toBe(QMD.indexOf('wide}'));
+      await expect(content).toContainText('::: {.wide}');
       if (!tracking) await j.shotWithCaret('quarto-click-div');
 
       // A display formula across lines: the start of its TeX.
@@ -64,7 +64,7 @@ test.describe('a click on Quarto syntax that is drawn @blocks', () => {
       // A click away draws it all again, and the clicks changed nothing.
       await j.click('The end.');
       await expect(j.page.locator('.rl-math')).toHaveCount(2);
-      await expect(j.page.locator('.rl-div-chip', { hasText: /^columns$/ })).toBeVisible();
+      await expect(j.page.locator('.rl-div-chip', { hasText: /^wide$/ })).toBeVisible();
       expect(await j.cmText()).toBe(QMD);
       if (!tracking) await j.shot('quarto-click-away');
     });
@@ -75,7 +75,7 @@ test.describe('a click on Quarto syntax that is drawn @blocks', () => {
     const drags = [
       { from: '.rl-attr-chip', at: QMD.indexOf('#sec-intro'), to: 'Energy is' },
       { from: '.rl-math >> nth=0', at: QMD.indexOf('E = mc^2'), to: 'Left.' },
-      { from: '.rl-div-chip >> nth=0', at: QMD.indexOf('columns}'), to: 'Left.' },
+      { from: '.rl-div-chip >> nth=0', at: QMD.indexOf('wide}'), to: 'Left.' },
     ];
     for (const { from, at, to } of drags) {
       await j.caretAfter('The end.');

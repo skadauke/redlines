@@ -1,0 +1,150 @@
+// The deletion of the whole first block of a list item that has more blocks under it (#1510): the
+// item stays, and the block under it becomes its first, as the next item's text does when a
+// sibling's text is deleted. The deletion takes the deleted block, the blank line and the item's
+// indentation, and its opener stands after the item's marker, alone on the line (format §3.4).
+// Before, the item's marker went with the text: the block under it became the item above's, or
+// left the list, and the marker's line, an HTML block, parted it from the item above in the file
+// alone.
+
+import { describe, expect, it } from 'vitest';
+import { applyChanges } from './changes.ts';
+import { expectSound } from './oracle.ts';
+import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
+import { trackedEdits } from './track.ts';
+import { newestView } from './views.ts';
+
+/** The file after Ada deletes `word`, the first match in the body (`nth` for a later one). */
+function deleted(text: string, word: string): string {
+  const at = text.indexOf(word);
+  expect(at, word).toBeGreaterThanOrEqual(0);
+  const edit = { from: at, to: at + word.length, insert: '' };
+  return applyChanges(text, trackedEdits(text, [edit], context(ada, ['k3x9'])).changes);
+}
+
+describe('deleting the first block of an item with more blocks (#1510)', () => {
+  const rows: [label: string, body: string, word: string, written: string, newest: string][] = [
+    [
+      'a loose item',
+      '- One\n\n- Two\n\n  Three.',
+      'Two',
+      '- One\n\n- <!--del k3x9 Two\\n\\n  -->\n  Three.',
+      '- One\n\n- Three.',
+    ],
+    [
+      'an item with a sibling after it',
+      '- One\n\n- Two\n\n  Three.\n\n- Four',
+      'Two',
+      '- One\n\n- <!--del k3x9 Two\\n\\n  -->\n  Three.\n\n- Four',
+      '- One\n\n- Three.\n\n- Four',
+    ],
+    [
+      'a tight item above',
+      '- One\n- Two\n\n  Three.',
+      'Two',
+      '- One\n- <!--del k3x9 Two\\n\\n  -->\n  Three.',
+      '- One\n- Three.',
+    ],
+    [
+      'the first item of the file',
+      '- Two\n\n  Three.',
+      'Two',
+      '- <!--del k3x9 Two\\n\\n  -->\n  Three.',
+      '- Three.',
+    ],
+    [
+      'a numbered list',
+      '1. One\n\n2. Two\n\n   Three.',
+      'Two',
+      '1. One\n\n2. <!--del k3x9 Two\\n\\n   -->\n   Three.',
+      '1. One\n\n2. Three.',
+    ],
+    [
+      'a nested item',
+      '- One\n\n  - Two\n\n    Three.\n\n- Five',
+      'Two',
+      '- One\n\n  - <!--del k3x9 Two\\n\\n    -->\n    Three.\n\n- Five',
+      '- One\n\n  - Three.\n\n- Five',
+    ],
+    [
+      'an item in a quote',
+      '> - One\n>\n> - Two\n>\n>   Three.',
+      'Two',
+      '> - One\n>\n> - <!--del k3x9 Two\\n>\\n>   -->\n>   Three.',
+      '> - One\n>\n> - Three.',
+    ],
+    [
+      'a quote under the deleted block',
+      '- One\n\n- Two\n\n  > Three.',
+      'Two',
+      '- One\n\n- <!--del k3x9 Two\\n\\n  -->\n  > Three.',
+      '- One\n\n- > Three.',
+    ],
+    [
+      'a list under the deleted block',
+      '- One\n\n- Two\n\n  - Three.',
+      'Two',
+      '- One\n\n- <!--del k3x9 Two\\n\\n  -->\n  - Three.',
+      '- One\n\n- - Three.',
+    ],
+    [
+      'a paragraph of two lines deleted',
+      '- One\n\n- Two\n  more\n\n  Three.',
+      'Two\n  more',
+      '- One\n\n- <!--del k3x9 Two\\n  more\\n\\n  -->\n  Three.',
+      '- One\n\n- Three.',
+    ],
+  ];
+  for (const [label, body, word, written, newest] of rows) {
+    it(label, () => {
+      const out = deleted(file(body), word);
+      expect(bodyOf(out).trimEnd()).toBe(written);
+      expect(newestView(out).text.trimEnd()).toBe(newest);
+      expectSound(label, out);
+    });
+  }
+
+  it('a CRLF file', () => {
+    const out = deleted(file('- One\r\n\r\n- Two\r\n\r\n  Three.'), 'Two');
+    expect(bodyOf(out).trimEnd()).toBe('- One\r\n\r\n- <!--del k3x9 Two\\n\\n  -->\r\n  Three.');
+    expectSound('crlf', out);
+  });
+
+  it("another person's changes beside it", () => {
+    for (const [find, insert] of [
+      ['ree', 'xree'],
+      ['One', 'One x'],
+    ] as const) {
+      let text = file('- One\n\n- Two\n\n  Three.');
+      const at = text.indexOf(find);
+      const edit = { from: at, to: at + find.length, insert };
+      text = applyChanges(text, trackedEdits(text, [edit], context(bo, ['bbbb'])).changes);
+      const out = deleted(text, 'Two');
+      expect(bodyOf(out)).toContain('- <!--del k3x9 Two\\n\\n  -->\n  ');
+      expectSound(find, out);
+    }
+  });
+
+  // The review of #1516 (a random differential against the base): shapes where the form would
+  // read otherwise or could not be written. Each is written, and reads alike in every order, as it
+  // did before the form: a thematic break that would come up to the marker, a block that no fine
+  // form of the new cover writes (the change is written as it was before, or widened), a heading
+  // or a range that takes the item's marker.
+  const kept: [label: string, body: string, word: string][] = [
+    ['a rule under a tight item', '* One\n* Two\n\n  ***', 'Two'],
+    ['a rule under a loose item', '- Two\n\n  ---', 'Two'],
+    ['a rule of stars in a quote', '> * Two\n>\n>   * * *', 'Two'],
+    ['a rule with no blank line', '* Two\n  ***', 'Two'],
+    ['a numbered list under the outer item', '- Zero\n\n  1. One\n  2. Two', 'Zero'],
+    ['a numbered list under the item', '- Two\n\n  1. Three.', 'Two'],
+    ['a numbered list under the item, in a quote', '> - Two\n>\n>   1. Three.', 'Two'],
+    ['a numbered list under the item, after a paragraph', 'Intro.\n\n- Two\n\n  1. Three.', 'Two'],
+    ['code under a wide marker', '-   Two\n\n        code', 'Two'],
+    ['a heading with its #s', '- ## Two\n\n  Three.', '## Two'],
+    ['a heading over a rule', '* ## Two\n\n  ***', '## Two'],
+    ['a heading over code', '- ## Two\n\n      Three.', '## Two'],
+    ['from the start of the line', '-   One\n-   Two\n    more\n\n    Three.', '-   Two\n    more'],
+  ];
+  for (const [label, body, word] of kept) {
+    it(label, () => expectSound(label, deleted(file(body), word)), 60_000);
+  }
+});

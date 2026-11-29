@@ -50,6 +50,8 @@ function editorOf(dialect: 'gfm' | 'pandoc' = 'pandoc'): Editor {
 describe('a div that is not a callout', () => {
   it('is a chip, with no fence drawn, in each look', () => {
     const editor = editorOf();
+    // (In the columns, which are drawn side by side while the caret is outside them, #1357.)
+    editor.view.dispatch({ selection: { anchor: DOC.indexOf('Left.') } });
     for (const mode of ['redlines', 'simple', 'clean'] as const) {
       editor.view.dispatch({ effects: setViewModeEffect.of(mode) });
       const chips = [...editor.view.contentDOM.querySelectorAll('.rl-div-chip')].map(
@@ -89,6 +91,8 @@ describe('a click on a div’s chip (#1356)', () => {
     it(`puts the caret at the start of the chip’s text in the fence (tracking ${tracking ? 'on' : 'off'})`, () => {
       const editor = editorOf();
       editor.setTracking(tracking);
+      // (In the columns, whose fences are chips while the caret is inside them, #1357.)
+      editor.view.dispatch({ selection: { anchor: DOC.indexOf('Left.') } });
       press(chipNamed(editor, 'columns'));
       expect(editor.view.state.selection.main.head).toBe(DOC.indexOf('columns}'));
       // The fence shows as source, and the others stay chips.

@@ -21,9 +21,11 @@ import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemir
 import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { imageResolver } from './image.ts';
+import { expansionOf, includeTextsField } from './include-texts.ts';
 import { mathFacet, mathOf } from './math.ts';
 import { printedCitations } from './quarto-cites.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
+import { outerDoc, outerFacet } from './reading.ts';
 
 /** The kinds of target whose chips are drawn, with the word before the number. */
 const KINDS: Readonly<Record<string, string>> = {
@@ -429,11 +431,38 @@ class RefWidget extends WidgetType {
   }
 }
 
+const mapped = new WeakMap<Text, Map<string, Target>>();
+
+/**
+ * The targets the references of `state` reach: the whole document's, its includes' among them,
+ * numbered as Quarto numbers them (include-texts.ts). In the document itself each is where it is
+ * in the document, an included one at its include line; in a reading view, places are the outer
+ * document's and only the label counts.
+ */
+function targetsIn(state: EditorState): Map<string, Target> {
+  if (state.facet(outerFacet)) return read(outerDoc(state)).targets;
+  const expansion = expansionOf(state);
+  if (!expansion) return read(state.doc).targets;
+  const known = mapped.get(expansion.doc);
+  if (known) return known;
+  const targets = new Map<string, Target>();
+  for (const [label, target] of read(expansion.doc).targets) {
+    targets.set(label, {
+      ...target,
+      pos: expansion.toDocument(target.pos),
+      end: expansion.toDocument(target.end),
+    });
+  }
+  mapped.set(expansion.doc, targets);
+  return targets;
+}
+
 /** The chips of the references in `state`; none outside a pandoc file or in Plain. */
 export function refDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
-  const { targets, references } = read(state.doc);
+  const { references } = read(state.doc);
+  const targets = targetsIn(state);
   if (targets.size === 0 || references.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
   const ranges: Range<Decoration>[] = [];
@@ -455,7 +484,8 @@ const field = StateField.define<DecorationSet>({
     tr.docChanged ||
     tr.selection !== undefined ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
-    tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
+    tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false) ||
+    tr.startState.field(includeTextsField, false) !== tr.state.field(includeTextsField, false)
       ? refDecorations(tr.state)
       : value,
   provide: (f) => [
