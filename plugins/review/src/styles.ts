@@ -148,16 +148,17 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   // The pointer opens it over its neighbors, which stay where they are; selecting it opens it in
   // the rail, and the others move.
   '.rl-note-replies': { display: 'none' },
-  '.rl-note-compact:not(:hover):not(.rl-note-writing) .rl-note-text': {
+  '.rl-note-compact:not(:hover):not(:focus-within):not(.rl-note-writing) .rl-note-text': {
     display: '-webkit-box',
     WebkitBoxOrient: 'vertical',
     WebkitLineClamp: '2',
     overflow: 'hidden',
   },
-  '.rl-note-compact:not(:hover):not(.rl-note-writing) .rl-note-replies ~ .rl-note-item': {
-    display: 'none',
-  },
-  '.rl-note-compact:not(:hover):not(.rl-note-writing) .rl-note-replies': {
+  '.rl-note-compact:not(:hover):not(:focus-within):not(.rl-note-writing) .rl-note-replies ~ .rl-note-item':
+    {
+      display: 'none',
+    },
+  '.rl-note-compact:not(:hover):not(:focus-within):not(.rl-note-writing) .rl-note-replies': {
     display: 'flex',
     marginTop: notePx(3),
     color: 'var(--rl-ink-2)',
@@ -172,10 +173,18 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     textOverflow: 'ellipsis',
   },
   '.rl-note-replies-name': { color: 'var(--rl-ink)' },
-  '.rl-note-replies-count': { flex: 'none' },
+  // `pre`: the space before the dot is the line's, which a flex item would drop.
+  '.rl-note-replies-count': { flex: 'none', whiteSpace: 'pre' },
   // Open over its neighbors: in front of them, on the page's color (`.rl-note:hover`), and lifted
   // off them with the shadow of what floats, as a card opened from its dot is.
-  '.rl-note-compact:hover': { zIndex: '2', boxShadow: 'var(--rl-shadow)' },
+  '.rl-note-compact:hover, .rl-note-compact:focus-within': {
+    zIndex: '2',
+    backgroundColor: 'var(--rl-page)',
+    boxShadow: 'var(--rl-shadow)',
+  },
+  // A card the keyboard is in shows its actions, as a hovered one does, and Tab goes on to them.
+  '.rl-note:focus-within:not(.rl-note-writing) .rl-note-actions': { display: 'flex' },
+  '.rl-note:focus-visible': { outline: '2px solid var(--rl-ink-3)', outlineOffset: '2px' },
 
   // The actions: icons at the end of the first line, on hover or while the note is selected.
   '.rl-note-actions': {

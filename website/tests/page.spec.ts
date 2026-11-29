@@ -16,7 +16,7 @@ test('reads the same with JavaScript off', async ({ browser }) => {
     .locator('figure.sheet');
   await expect(hero.getByText(QUESTION)).toBeVisible();
   const agent = page.locator('#changes figure.sheet');
-  await expect(agent.getByText(REPLY)).toBeVisible();
+  await expect(agent.getByText(REPLY).filter({ visible: true })).toBeVisible();
   // No sheet has a control that could be dead.
   await expect(page.locator('figure.sheet').getByRole('button')).toHaveCount(0);
   await context.close();
@@ -35,7 +35,7 @@ test('asks nothing of another origin, and keeps only redlines.mark', async ({ pa
   const agent = page.locator('#changes figure.sheet');
   await agent.getByRole('button', { name: 'Ask Claude' }).click();
   await page.keyboard.press('ControlOrMeta+Enter');
-  await expect(agent.locator('.rl-embed').getByText('Now 5, per uploader.ts:88. Fixed.')).toBeVisible(
+  await expect(agent.locator('.rl-embed').getByText(REPLY).filter({ visible: true })).toBeVisible(
     { timeout: 5000 },
   );
   await page.waitForLoadState('networkidle');

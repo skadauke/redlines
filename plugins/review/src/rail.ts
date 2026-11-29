@@ -50,6 +50,7 @@ import type { HostDocumentData } from '@redlines/plugin-api';
 import { type Anchor, anchorAgain, followAnchor } from './anchors.ts';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
 import { DraftKeeper, type DraftsNow, type KeptDrafts } from './drafts.ts';
+import { firstSentenceEnd, replyPreview } from './reply-preview.ts';
 import { icon, type IconName } from './icons.ts';
 import { authorLine, byline, colorClass, formatTime } from './people.ts';
 import {
@@ -354,14 +355,17 @@ const NEW_COMMENT = 'new comment';
 /** A card at rest that shows only its first lines and how many replies it has (#1377). */
 const COMPACT = 'rl-note-compact';
 
-/** Whether the pointer is over `el`; never, where the page can't say. */
-function hovered(el: HTMLElement): boolean {
+/** Whether the pointer is over `el`, or the keyboard in it; never, where the page can't say. */
+function opensOver(el: HTMLElement): boolean {
   try {
-    return el.matches(':hover');
+    return el.matches(':hover') || el.matches(':focus-within');
   } catch {
     return false;
   }
 }
+
+/** The room kept between a compact card opened over its neighbors and the foot of the window. */
+const SIGHT_MARGIN = 8;
 
 /** The start of the id of the note of an element the host has the rail lay out, and a number. */
 const HOSTED = 'hosted';
@@ -1851,6 +1855,19 @@ class NoteView {
     });
     this.dom.addEventListener('mouseenter', () => rail.peek(note.id));
     this.dom.addEventListener('mouseleave', () => rail.leave(note.id));
+    // Opened by the pointer or the keyboard, a compact card stays in sight; put away, in its place.
+    const sight = () =>
+      this.dom.ownerDocument.defaultView?.requestAnimationFrame(() => this.keepInSight());
+    for (const type of ['mouseenter', 'mouseleave', 'focusin', 'focusout']) {
+      this.dom.addEventListener(type, sight);
+    }
+    // Return on the card selects it, as a click does.
+    this.dom.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.target === this.dom) {
+        event.preventDefault();
+        rail.select(note.id);
+      }
+    });
 
     this.dot = element('button', 'rl-note-dot');
     this.dot.type = 'button';
@@ -1897,7 +1914,7 @@ class NoteView {
    */
   height(): number {
     const resting = this.dom.classList.contains(COMPACT) && !this.writing;
-    if (resting && this.restingHeight > 0 && hovered(this.dom)) return this.restingHeight;
+    if (resting && this.restingHeight > 0 && opensOver(this.dom)) return this.restingHeight;
     const height = this.dom.offsetHeight;
     if (resting) this.restingHeight = height;
     return height;
@@ -1996,10 +2013,13 @@ class NoteView {
     if (newest) {
       const line = element('div', 'rl-note-replies');
       const last = element('span', 'rl-note-replies-last');
-      const firstLine = newest.text.trim().split(/\r?\n/)[0]?.trim() ?? '';
+      // Plain text, never Markdown: the reply's first prose line (reply-preview.ts), cut to the
+      // line's width at a word, or at the end of its first sentence where that fits
+      // (`fitReplyLine`).
+      const words = element('span', 'rl-note-replies-words', ` ${replyPreview(newest.text)}`);
       last.append(
         element('span', 'rl-note-replies-name', `${byline(parsed, newest.by, me).name}:`),
-        ` ${firstLine}`,
+        words,
       );
       const count = replies.length === 1 ? '1 reply' : `${replies.length} replies`;
       line.append(last, element('span', 'rl-note-replies-count', ` · ${count}`));
@@ -2021,6 +2041,53 @@ class NoteView {
     if (note.thread) this.setFooter(this.rail.options.extras?.footer?.(note.id) ?? null);
     else this.setFooter(null);
     this.dom.classList.toggle(COMPACT, !whole && !this.footer);
+    // A compact card is a stop for Tab, which opens it over its neighbors as the pointer does.
+    if (note.thread) this.dom.tabIndex = 0;
+    const view = this.dom.ownerDocument.defaultView;
+    view?.requestAnimationFrame(() => this.fitReplyLine());
+  }
+
+  /**
+   * Cuts the reply line's words to the line's width (#1377): whole if they fit, else up to the
+   * end of the first sentence if that fits, else at a word, with an ellipsis. Only a line drawn,
+   * which a compact card at rest has, can be measured; the CSS's ellipsis stands in until then.
+   */
+  private fitReplyLine(): void {
+    const last = this.items.querySelector<HTMLElement>('.rl-note-replies-last');
+    const words = last?.querySelector<HTMLElement>('.rl-note-replies-words');
+    if (!last || !words) return;
+    const full = (words.dataset['full'] ??= words.textContent ?? '');
+    words.textContent = full;
+    const fits = () => last.scrollWidth <= last.clientWidth;
+    if (last.clientWidth === 0 || fits()) return;
+    const end = firstSentenceEnd(full);
+    if (end > 0 && end < full.trimEnd().length) {
+      words.textContent = full.slice(0, end);
+      if (fits()) return;
+    }
+    const parts = full.split(' ');
+    while (parts.length > 2) {
+      parts.pop();
+      words.textContent = `${parts.join(' ').replace(/[,;:]$/, '')}…`;
+      if (fits()) return;
+    }
+  }
+
+  /**
+   * Keeps a compact card the pointer or the keyboard opened inside the part of the page that can
+   * be seen (#1377): opened over its neighbors, it grows down, and near the foot of the window it is
+   * moved up by what it would run past it.
+   */
+  private keepInSight(): void {
+    this.dom.style.transform = '';
+    if (!this.dom.classList.contains(COMPACT) || !opensOver(this.dom)) return;
+    const box = this.dom.getBoundingClientRect();
+    const space = visibleSpace(this.rail.view);
+    const over = box.bottom - (space.bottom - SIGHT_MARGIN);
+    if (over <= 0) return;
+    const room = Math.max(0, box.top - (space.top + SIGHT_MARGIN));
+    const shift = Math.min(over, room);
+    if (shift > 0) this.dom.style.transform = `translateY(${-shift}px)`;
   }
 
   /** What the note shows of a comment or a reply. */

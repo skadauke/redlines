@@ -125,6 +125,54 @@ describe('compact cards', () => {
     expect(noteFor(editor, 'c3fm').classList).not.toContain('rl-note-open');
   });
 
+  it('shows a reply written in Markdown as plain text', () => {
+    const marked = file('The <!--cmt c2dk-->importer<!--/c2dk--> ships.', [
+      ...PEOPLE,
+      'comments:',
+      ...thread('c2dk', 'bo', 'Which importer?', [
+        {
+          id: 'r5tw',
+          by: 'claude-ada',
+          text: '- See [the docs](https://example.org) for **this**.',
+        },
+      ]),
+    ]);
+    const { editor } = mount(marked);
+    expect(noteFor(editor, 'c2dk').querySelector('.rl-note-replies')?.textContent).toBe(
+      'Claude: See the docs for this. · 1 reply',
+    );
+  });
+
+  it('is a stop for Tab, and Return selects it', () => {
+    const { editor } = mount(doc);
+    const note = noteFor(editor, 'c3fm');
+    expect(note.tabIndex).toBe(0);
+    note.focus();
+    note.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(compact(noteFor(editor, 'c3fm'))).toBe(false);
+  });
+
+  it('moves a card it opened over its neighbors up by what would run past the window', async () => {
+    const { editor } = mount(doc);
+    const note = noteFor(editor, 'c2dk');
+    const matches = note.matches.bind(note);
+    Object.defineProperty(note, 'matches', {
+      configurable: true,
+      value: (selector: string) => (selector === ':hover' ? true : matches(selector)),
+    });
+    const bottom = window.innerHeight + 40;
+    note.getBoundingClientRect = () =>
+      ({ top: bottom - 200, bottom, left: 0, right: 0, width: 0, height: 200 }) as DOMRect;
+    note.dispatchEvent(new MouseEvent('mouseenter'));
+    await frame();
+    expect(note.style.transform).toBe('translateY(-48px)');
+    note.getBoundingClientRect = () =>
+      ({ top: 100, bottom: 300, left: 0, right: 0, width: 0, height: 200 }) as DOMRect;
+    note.dispatchEvent(new MouseEvent('mouseleave'));
+    await frame();
+    expect(note.style.transform).toBe('');
+  });
+
   it('opens over its neighbors on hover: the rail keeps its height at rest', async () => {
     const restore = stubHeights({ 'rl-note': 60 });
     try {
@@ -138,7 +186,8 @@ describe('compact cards', () => {
       const matches = first!.matches.bind(first!);
       Object.defineProperty(first!, 'matches', {
         configurable: true,
-        value: (selector: string) => (selector === ':hover' ? hover : matches(selector)),
+        value: (selector: string) =>
+          selector === ':hover' || selector === ':focus-within' ? hover : matches(selector),
       });
       Object.defineProperty(first!, 'offsetHeight', { configurable: true, get: () => 140 });
       // Something asks the rail to lay out again: a caret that moves in text with no comment.

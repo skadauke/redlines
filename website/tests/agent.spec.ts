@@ -30,14 +30,14 @@ test('Ask Claude, then Post from the keyboard, brings a reply and a tracked edit
   await open(page);
   await ask(page);
   await expect(editor(page).locator('.rl-ins')).toContainText('5', { timeout: 5000 });
-  await expect(live(page).getByText(REPLY)).toBeVisible();
+  await expect(live(page).getByText(REPLY).filter({ visible: true })).toBeVisible();
 });
 
 test('shows the live line, Stop and the reply with no click on a dot', async ({ page }) => {
   await open(page);
   await ask(page);
   await expect(live(page).getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 3000 });
-  await expect(live(page).getByText(REPLY)).toBeVisible({ timeout: 5000 });
+  await expect(live(page).getByText(REPLY).filter({ visible: true })).toBeVisible({ timeout: 5000 });
 });
 
 test('Stop works from the keyboard', async ({ page }) => {
@@ -77,7 +77,7 @@ test('the agent panel fits 320 px', async ({ page }) => {
   await open(page);
   await ask(page);
   await expect(editor(page).locator('.rl-ins')).toContainText('5', { timeout: 5000 });
-  await expect(live(page).getByText(REPLY)).toBeVisible();
+  await expect(live(page).getByText(REPLY).filter({ visible: true })).toBeVisible();
   await sheet(page).getByRole('button', { name: 'Review' }).click();
   const bar = sheet(page).locator('.rl-review-panel');
   await expect(bar).toBeVisible();

@@ -107,6 +107,29 @@ test.describe('many comments @review', () => {
     await j.page.waitForTimeout(200);
     expect((await third.boundingBox())?.y).toBe(before?.y);
     await j.shot('many-hover');
+    // Hovering card after card, each in turn under the one opened before it: no other card moves,
+    // and the hovered one stays inside the window.
+    const tops = async () =>
+      j.page
+        .locator('.rl-note')
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().y));
+    const atRest = await tops();
+    const count = await cards.count();
+    for (let i = 0; i < Math.min(count, 8); i++) {
+      const card = cards.nth(i);
+      const box = await card.boundingBox();
+      if (!box || box.y + 10 > (j.page.viewportSize()?.height ?? 0)) continue;
+      await j.page.mouse.move(box.x + box.width / 2, box.y + 10);
+      await j.page.waitForTimeout(150);
+      const now = await tops();
+      const opened = await card.boundingBox();
+      expect(opened!.y + opened!.height, `card ${i} in the window`).toBeLessThanOrEqual(
+        j.page.viewportSize()!.height,
+      );
+      now.forEach((y, k) => {
+        if (k !== i) expect(y, `card ${k} while ${i} is hovered`).toBe(atRest[k]);
+      });
+    }
     // Selected (a click in its text), the card is whole and the others make room.
     await j.page.mouse.move(5, 5);
     await j.click('each');
