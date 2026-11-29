@@ -5,6 +5,7 @@
 // a format change); units with one state make one mark; a deletion followed by an insertion by
 // the same person is one substitution (import.md, "Mapping Word revisions to Redlines marks").
 
+import { imageInfo, MAX_IMAGE_WIDTH } from '../export/images.ts';
 import type { Ctx, ThreadState } from './context.ts';
 import { payload } from './context.ts';
 import type { Inline, ImageRun, NoteReference, Revision, Run, RunFormat } from './model.ts';
@@ -127,6 +128,8 @@ interface Piece {
 
 export class InlineWriter {
   private readonly ctx: Ctx;
+  /** Whether a table cell is being written, where a pipe would end the cell. */
+  inTable = false;
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
@@ -275,6 +278,19 @@ export class InlineWriter {
     }
     const bytes = this.ctx.model.media[image.path];
     if (bytes) this.ctx.media[name] = bytes;
+    // A picture drawn narrower than its file is (and than the page, which the export shrinks a
+    // Markdown picture to), is written as a resized picture is, an `<img>` with its width (#1322).
+    const natural = bytes ? imageInfo(bytes) : undefined;
+    const drawn = Math.round(image.width / 9525);
+    if (natural && drawn > 0 && drawn < Math.min(natural.width, MAX_IMAGE_WIDTH) - 1) {
+      // As the editor writes it: a pipe in a table cell as a character reference, and no empty alt.
+      const attribute = (value: string) => {
+        const escaped = value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+        return this.inTable ? escaped.replace(/\|/g, '&#124;') : escaped;
+      };
+      const alt = image.alt.replace(/\s+/g, ' ');
+      return `<img src="${attribute(name)}"${alt ? ` alt="${attribute(alt)}"` : ''} width="${drawn}">`;
+    }
     const alt = image.alt.replace(/[[\]\\]/g, (c) => `\\${c}`).replace(/\s+/g, ' ');
     return `![${alt}](${linkTarget(name)})`;
   }
