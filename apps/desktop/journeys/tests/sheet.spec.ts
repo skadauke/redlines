@@ -24,21 +24,38 @@ import {
 const VIEWS: ViewName[] = ['redlines', 'clean', 'simple'];
 
 /** The window around an element, for its picture. */
+/** How far `around` scrolled the page to an element, which the next state scrolls back. */
+let scrolled = 0;
+
 async function around(j: Journey, selector: string, pad = 60) {
-  const box = await j.page
-    .locator(selector)
-    .filter({ visible: true })
-    .first()
-    .boundingBox()
-    .catch(() => null);
+  const element = j.page.locator(selector).filter({ visible: true }).first();
+  let box = await element.boundingBox().catch(() => null);
+  const win = j.page.viewportSize() ?? { width: 1280, height: 800 };
+  // An element at rest below the window or above it (at 200% the callout's menu button is below
+  // it): scrolled to with the wheel, as a person does, which the text size's hold on the reading
+  // place gives way to (a script's scroll is put back), then measured again where it stands.
+  if (box && (box.y < 0 || box.y + box.height > win.height)) {
+    scrolled = box.y + box.height / 2 - win.height / 2;
+    await j.page.mouse.move(640, 400);
+    await j.page.mouse.wheel(0, scrolled);
+    await expect
+      .poll(async () => {
+        const at = await element.boundingBox().catch(() => null);
+        return !!at && at.y >= 0 && at.y + at.height <= win.height;
+      })
+      .toBe(true);
+    await j.page.mouse.move(5, 5);
+    await j.settle();
+    box = await element.boundingBox().catch(() => null);
+  }
   if (!box) return undefined;
   const x = Math.max(0, box.x - pad);
   const y = Math.max(0, box.y - pad);
   return {
     x,
     y,
-    width: Math.max(160, Math.min(1280 - x, box.width + pad * 2)),
-    height: Math.max(100, Math.min(800 - y, box.height + pad * 2)),
+    width: Math.max(160, Math.min(win.width - x, box.width + pad * 2)),
+    height: Math.max(100, Math.min(win.height - y, box.height + pad * 2)),
   };
 }
 
@@ -94,6 +111,9 @@ test.describe('the sheet of every interface element (#1208) @views @tables @bloc
     }, info) => {
       test.setTimeout(5 * 60_000);
       const j = await start({ scheme });
+      // At 200% the text is twice as big, and so is the window: the page is laid out as at 100%, its
+      // notes in the margin and every element in the window, each drawn at the larger size.
+      if (j.options.textSize === 2) await j.page.setViewportSize({ width: 2560, height: 1600 });
       j.page.setDefaultTimeout(3000);
       const lines: string[] = [];
       j.page.on('console', (message) => {
@@ -152,6 +172,14 @@ test.describe('the sheet of every interface element (#1208) @views @tables @bloc
                 ? await around(j, specimen.frame, 16)
                 : await around(j, specimen.selectorFor?.[state] ?? specimen.selector);
               row[state] = await j.shot(name, clip ? { clip } : {});
+              // The page as the next state expects it: where it stood before.
+              if (scrolled) {
+                await j.page.mouse.move(640, 400);
+                await j.page.mouse.wheel(0, -scrolled);
+                scrolled = 0;
+                await j.page.waitForTimeout(150);
+                await j.page.mouse.move(5, 5);
+              }
             }
             await release(j.page);
           }

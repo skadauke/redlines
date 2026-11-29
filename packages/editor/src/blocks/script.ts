@@ -907,10 +907,24 @@ function sampleDecisions(
   // The halves of a move of a row are one decision: either half decides both (format §3.7), so a
   // set that accepts one and rejects the other has no reading, and the first one decided wins.
   const partner = new Map<string, string>();
+  // So are the marks of a move of blocks, its splits with them, wherever either half decides the
+  // whole move (format §3.14, #1463): one decision, named by the group's first id.
+  const moveGroup = new Map<string, string>();
   for (const mark of parse(file).marks) {
     if (mark.entry.move !== undefined) partner.set(mark.id, mark.entry.move);
+    const group = mark.entry.group;
+    if (group === undefined || mark.entry.move === undefined) continue;
+    const first = moveGroup.get(group);
+    if (first === undefined || mark.id < first) moveGroup.set(group, mark.id);
+  }
+  const groupOf = new Map<string, string>();
+  for (const mark of parse(file).marks) {
+    const first = mark.entry.group === undefined ? undefined : moveGroup.get(mark.entry.group);
+    if (first !== undefined) groupOf.set(mark.id, first);
   }
   const canon = (id: string) => {
+    const first = groupOf.get(id);
+    if (first !== undefined) return first;
     const other = partner.get(id);
     return other !== undefined && other < id ? other : id;
   };

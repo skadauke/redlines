@@ -820,3 +820,40 @@ describe('walk seed 222 (#1117): Backspace at the first item of a nested list in
     },
   ]);
 });
+
+// The moves of #1512 (the mover's own edits in her copy are marks of their own, format §3.14) at
+// `REDLINES_FUZZ=300` (#1463). Seeds 186 and 24 set the move's halves and splits apart: the sampler
+// now takes them as one decision, as either half decides the whole move. Seed 265: Ada's insertion
+// at the start of an item's text in her copy, its opener on the line before, between two pieces of
+// the move's insertion: deciding it left the move's closer at the start of the item's text, and
+// acceptAll was refused. The move's closer and opener around it go in the same decision now.
+describe('walk seeds 186, 24 and 265 (fuzz 300): a moved copy edited by the mover', () => {
+  scriptRows([
+    {
+      name: 'seed 186, Tab and ⌥↑ ⌥↓ with the list keys',
+      doc: '> plan code review alpha⏎> ship plan code⏎text alpha⏎> - delta ship⏎>   - text code⏎⏎<div>⏎alpha alpha plan⏎</div>⏎⏎> text note code note‸⏎> delta gamma note⏎code delta⏎> - gamma ship⏎>   - delta review⏎⏎## delta gamma review⏎⏎> beta alpha text note⏎> beta alpha code⏎>⏎> - code delta⏎>   - code code⏎⏎```⏎code plan⏎    alpha text beta⏎```⏎⏎1. delta review review gamma plan note⏎2. plan gamma review gamma code⏎note text⏎  note delta gamma⏎   > beta note gamma beta⏎  + beta alpha beta⏎⏎    ```⏎        plan delta⏎    ```⏎    - gamma text review gamma⏎⏎          plan gamma review⏎          plan ship⏎  - review delta beta alpha⏎    code beta delta⏎        review note note delta note⏎⏎    ```⏎        note plan⏎    ```⏎⏎delta plan plan plan beta⏎      plan review gamma⏎      gamma code alpha alpha⏎',
+      // The seed's Tabs after it are refused (the first item of a list), and change nothing.
+      keys: ['Alt-ArrowDown', { type: 'x' }],
+      tc: true,
+      expect: {},
+    },
+    {
+      name: 'seed 24, lists side by side',
+      doc: '- beta gamma⏎- review delta⏎  plan review⏎⏎2. review beta⏎   note code⏎⏎2. gamma note⏎⏎note text plan⏎⏎* text note⏎* review beta⏎⏎code note text⏎* code review⏎  1) text beta⏎     * beta ship⏎       text plan⏎  1) alpha review⏎     note beta⏎⏎review gamma note⏎1. gamma review⏎   code ship⏎gamma review gamma⏎⏎1. alpha beta⏎1. review plan⏎⏎1) note gamma⏎   gamma gamma⏎1) review review⏎⏎2. note alpha⏎⏎- text delta⏎  code review⏎- beta gamma⏎  review plan⏎⏎- gamma beta⏎  code beta⏎- text delta⏎1. plan delta⏎1. plan ship⏎   ship plan⏎⏎1. plan ship⏎   code note⏎   - beta gamma⏎     delta ship⏎   - plan beta⏎     note delta⏎⏎alpha ship delta‸⏎',
+      keys: ['Alt-ArrowDown', { decide: 'reject' }, 'Alt-ArrowUp', 'Backspace', 'Tab'],
+      tc: true,
+      expect: {},
+    },
+    {
+      name: 'seed 265, Tab and ⌥↑ ⌥↓ over lists side by side',
+      doc: '> 1. text code⏎>    note alpha⏎> 1. beta review⏎> 1. code code⏎> 1. alpha alpha⏎>    review note⏎> 1. ship ship⏎>⏎> 1. gamma text⏎> 1. delta beta⏎>    plan note⏎> code code text⏎⏎note delta text⏎⏎1. delta gamma⏎1. gamma beta⏎   text ship⏎⏎⏎1) text text⏎1) ship note⏎   beta gamma⏎   1) alpha beta⏎⏎⏎code note text⏎⏎code code gamma⏎⏎- alpha text⏎  review delta⏎- gamma delta⏎⏎  * code beta⏎    - plan code⏎      note gamma⏎⏎- gamma plan⏎  alpha delta⏎⏎plan review ship⏎⏎- review alpha⏎- ship beta⏎⏎note plan beta⏎⏎> text delta plan⏎> 2. note delta⏎>    review alpha⏎>⏎> 2. code alpha⏎> 2. beta ship⏎⏎* delta code⏎  delta alpha⏎⏎gamma beta gamma⏎1. text code⏎⏎1. text gamma⏎   alpha text⏎1. alpha gamma⏎⏎   * delta plan⏎1) alpha beta⏎1) alpha review⏎   review plan‸⏎   1. ship plan⏎1) code code⏎   note plan⏎',
+      keys: ['Alt-ArrowDown', 'ArrowRight', 'Tab', { type: 'new words ' }, 'Alt-ArrowDown'],
+      tc: true,
+      // The walk's document has stray blank lines of its own, which the walk holds it to no more than.
+      skip: { 'stray-blank-line': 'the start document has them' },
+      expect: {
+        refusal: "The first item of a list can't be indented: there is no item to put it under.",
+      },
+    },
+  ]);
+});

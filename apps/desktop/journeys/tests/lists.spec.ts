@@ -63,7 +63,13 @@ test.describe('lists @lists', () => {
         'no refusal',
       ).toHaveCount(0);
       const typed = where === 'start' ? '- anbocpSecond item' : '- Secondanbocp item';
-      const newest = (await j.cmText()).split('<!-- redlines')[0]!.replace(/<!--[^]*?-->/g, '');
+      // The text without its markers. Your own insertion that starts an item's text may stand alone
+      // at the end of the bullet's line, the text on the line under it (format §2.6, #1503): the
+      // page draws them as one row, and so they are read here.
+      const newest = (await j.cmText())
+        .split('<!-- redlines')[0]!
+        .replace(/^( *(?:[-*+]|\d+[.)]) )((?:<!--[^]*?-->)+)\n *(?=\S)/gm, '$1$2')
+        .replace(/<!--[^]*?-->/g, '');
       expect(newest, 'every letter where it was typed').toContain(typed);
       await j.shot(`tab-tracked-quickly-${where}`);
     });
