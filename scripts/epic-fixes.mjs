@@ -14,6 +14,12 @@
 // And, to read before the merge: each fixed issue whose newest comment says it isn't done ("still
 // open", "not started", "is left", …), which is how #930's three were found afterwards.
 //
+// What it doesn't see:
+// - a lane PR reverted after it merged still counts as fixing its issues;
+// - a lane PR merged straight into main isn't read (its issues closed when it merged);
+// - an issue finished by PRs that only name it in a title, or say "Part of", isn't fixed here;
+// - the read list looks only at each issue's newest comment, and only for a few phrases.
+//
 // It exits 1 when there is a problem. No dependencies: plain Node 24, and the token from
 // GITHUB_TOKEN, GH_TOKEN or `gh auth token`.
 
@@ -25,19 +31,33 @@ import { pathToFileURL } from 'node:url';
 // Reading bodies: no network, so the tests feed them strings.
 
 /**
- * The issues a body closes, by GitHub's closing keywords: `#N`, or a link to an issue of this
- * repository. Sorted, without repeats.
+ * A body's prose: without fenced code, inline code and HTML comments, where an example of a
+ * closing word closes nothing.
+ * @param {string} body
+ */
+export function proseOf(body) {
+  // Code first: a body that writes `<!--sub id …-->` in backticks opens no comment.
+  return body
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, ' ')
+    .replace(/(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ');
+}
+
+/**
+ * The issues a body closes, by GitHub's closing keywords and an optional colon: `#N`,
+ * `owner/name#N` of this repository, or a link to one of its issues. Sorted, without repeats.
  * @param {string} body @param {string} repo
  */
 export function closedBy(body, repo) {
-  const ref = `(?:#|https://github\\.com/${repo.replace(/[.\\/]/g, '\\$&')}/(?:issues|pull)/)(\\d+)`;
+  const name = repo.replace(/[.\\/]/g, '\\$&');
+  const ref = `(?:#|${name}#|https://github\\.com/${name}/(?:issues|pull)/)(\\d+)`;
   const keyword = new RegExp(
     `\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\b:?[ \\t]+${ref}(?![\\w/])`,
     'gi',
   );
   /** @type {Set<number>} */
   const found = new Set();
-  for (const match of body.matchAll(keyword)) found.add(Number(match[1]));
+  for (const match of proseOf(body).matchAll(keyword)) found.add(Number(match[1]));
   return [...found].sort((a, b) => a - b);
 }
 
@@ -59,7 +79,11 @@ export function notDone(body) {
   const tail = /[.!?](?=\s|$)|\n/.exec(body.slice(match.index + match[0].length));
   const end = tail ? match.index + match[0].length + tail.index + 1 : body.length;
   const sentence = body.slice(start, end).trim();
-  return sentence.length > 160 ? `${sentence.slice(0, 157)}…` : sentence;
+  if (sentence.length <= 160) return sentence;
+  // A long sentence is cut to its end, where the words that matched are.
+  const to = end - start;
+  const from = Math.max(0, match.index - start - 100);
+  return `…${body.slice(start + from, start + Math.min(to, from + 159)).trim()}`;
 }
 
 /**

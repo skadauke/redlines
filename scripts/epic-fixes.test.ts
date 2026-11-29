@@ -17,6 +17,30 @@ describe('closedBy', () => {
     expect(closedBy(body, REPO)).toEqual([12, 13, 14, 370, 376]);
   });
 
+  it('reads this repository by name, in any case, and no other', () => {
+    const body = 'Fixes skadauke/redlines#21\nCloses: Skadauke/Redlines#22\nFixes someone/else#23';
+    expect(closedBy(body, REPO)).toEqual([21, 22]);
+  });
+
+  it('closes nothing in fenced code, inline code or an HTML comment', () => {
+    const body = [
+      'Fixes #31',
+      '```md',
+      'Fixes #32',
+      '```',
+      '~~~',
+      'Closes #33',
+      '~~~',
+      'Write `Fixes #34` in the footer.',
+      '<!-- Fixes #35 -->',
+      'Resolves #36',
+      // A marker in backticks opens no comment (#1255's body).
+      'A resize writes the picture after `<!--sub id ![alt](src)-->` and `<!--`.',
+      'Fixes #37',
+    ].join('\n');
+    expect(closedBy(body, REPO)).toEqual([31, 36, 37]);
+  });
+
   it('closes nothing for Part of, Refs, other repositories or other words', () => {
     const body = [
       'Part of #1339. Refs #1155.',
@@ -38,6 +62,13 @@ describe('notDone', () => {
       notDone('FX2 sweep. Still open (listed in docs/hardening.md). Same design question.'),
     ).toBe('Still open (listed in docs/hardening.md).');
     expect(notDone('Fixed in #1055, and the suite draws it.')).toBeNull();
+    expect(notDone('Item 2 is no longer a silent refusal.')).toBeNull();
+    // A long sentence is quoted up to where it says so.
+    const long = `Item 2 (${'a pasted break, '.repeat(12)}) is the chain check's territory and is left.`;
+    const quoted = notDone(long) ?? '';
+    expect(quoted.startsWith('…')).toBe(true);
+    expect(quoted.endsWith('territory and is left.')).toBe(true);
+    expect(quoted.length).toBeLessThanOrEqual(161);
   });
 });
 
