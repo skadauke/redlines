@@ -15,8 +15,13 @@ export interface LoadedImage {
 /** What the caller gives: the bytes of the image at an address, or nothing when it has none. */
 export type ImageSource = (src: string) => Uint8Array | undefined | Promise<Uint8Array | undefined>;
 
-/** The widest an image is drawn in a page's text, in pixels (6.5 inches at 96 per inch). */
-export const MAX_IMAGE_WIDTH = 624;
+/** The text width of the page the export writes, in twips: docx's A4 page, 11906 wide, less its
+ * margins of an inch (1440) at each side. */
+const TEXT_WIDTH = 11906 - 2 * 1440;
+
+/** The widest an image is drawn in the page's text, in whole pixels at 96 per inch: 601, 6.26 in
+ * (#1545). A wider picture would stand out past the right margin. */
+export const MAX_IMAGE_WIDTH = Math.floor((TEXT_WIDTH * 96) / 1440);
 
 /** The bytes of a `data:` address, or undefined when it is not one that holds base64 or plain text. */
 function dataUri(src: string): Uint8Array | undefined {

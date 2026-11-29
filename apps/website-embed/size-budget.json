@@ -1,7 +1,7 @@
 {
-  "jsGzipBytes": 666624,
+  "jsGzipBytes": 667648,
   "cssGzipBytes": 10240,
   "fontBytes": 107520,
   "jsEpicAllowanceBytes": 32768,
-  "note": "Set by Epic #1339's final sweep to what its finished code measured (c1af9cce, with #1521, #1523 and #1528): 666,141 bytes of JavaScript gzipped, rounded up to a KB (651 KB). The Epic's lanes added 36,381 bytes over the last Epic's budget (629,760): Quarto citations, references, columns and includes; spelling; the agent menu; comment editing and compact cards; and the review panel's fit. On an Epic's branch each PR may go jsEpicAllowanceBytes over this; the Epic's final sweep sets it to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
+  "note": "Raised for build 23's look-sweep fixes (#1544, #1546, #1547, #1549): measured together on main 276790a9, 667,092 bytes of JavaScript gzipped, rounded up to a KB (652 KB). They draw a callout in a list item and a column's pictures, letter an include's citations with the document's and read a locator after an in-text citation, and print formulas and inline HTML as the editor draws them. Before that, Epic #1339's final sweep set it to what its finished code measured (666,141 bytes, 651 KB). On an Epic's branch each PR may go jsEpicAllowanceBytes over this; the Epic's final sweep sets it to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
 }

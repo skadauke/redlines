@@ -38,6 +38,27 @@ const tw = (points: number) => Math.round(points * 20);
 const CALLOUT_SIDES = tw(8) * 2 + tw(3);
 /** A column's cell margins at the sides. */
 const COLUMN_SIDES = tw(6) * 2;
+/** EMUs, the unit of a picture's size, in a twip. */
+const EMU_PER_TWIP = 635;
+
+/**
+ * The pictures of a cell's body that are wider than the cell, `width` twips less its padding, made
+ * that wide, in their proportions (#1541): a picture is sized for the page's text before its cell
+ * is known, and Word cuts off what a fixed cell can't hold.
+ */
+function fitPictures(xml: string, width: number): string {
+  const most = Math.max(1, width) * EMU_PER_TWIP;
+  return xml.replace(/<w:drawing\b[\s\S]*?<\/w:drawing>/g, (drawing) => {
+    const extent = /<wp:extent cx="(\d+)" cy="(\d+)"\/>/.exec(drawing);
+    const cx = Number(extent?.[1]);
+    if (!extent || cx <= most) return drawing;
+    const cy = Math.max(1, Math.round((Number(extent[2]) * most) / cx));
+    return drawing.replace(
+      /(<(?:wp:extent|a:ext) )cx="\d+" cy="\d+"/g,
+      (_, open: string) => `${open}cx="${most}" cy="${cy}"`,
+    );
+  });
+}
 
 /** The body of a cell: what stands in it, ending with a paragraph, as Word wants a cell to. */
 function cellBody(xml: string): string {
@@ -217,7 +238,8 @@ export class Boxes {
         this.render(xml.slice(0, to), from, inner, w);
       if (box.open.kind === 'callout') {
         const type = (box.open.detail in CALLOUT_COLORS ? box.open.detail : 'note') as CalloutType;
-        const body = inside(box.inner, box.open.to, box.end.from, width - CALLOUT_SIDES);
+        const inner = width - CALLOUT_SIDES;
+        const body = fitPictures(inside(box.inner, box.open.to, box.end.from, inner), inner);
         out += calloutTable(type, body, width) + AFTER_BOX;
       } else if (box.open.kind === 'columns') {
         const columns = box.inner.filter((inner) => inner.open.kind === 'column');
@@ -230,15 +252,14 @@ export class Boxes {
         );
         out += columns.length
           ? columnsTable(
-              columns.map((column, i) => ({
-                width: widths[i]!,
-                body: inside(
-                  column.inner,
-                  column.open.to,
-                  column.end?.from ?? box.end!.from,
-                  widths[i]! - COLUMN_SIDES,
-                ),
-              })),
+              columns.map((column, i) => {
+                const inner = widths[i]! - COLUMN_SIDES;
+                const to = column.end?.from ?? box.end!.from;
+                return {
+                  width: widths[i]!,
+                  body: fitPictures(inside(column.inner, column.open.to, to, inner), inner),
+                };
+              }),
             ) + AFTER_BOX
           : inside(box.inner, box.open.to, box.end.from, width);
       } else {
