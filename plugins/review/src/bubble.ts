@@ -8,6 +8,8 @@
 import type { EditorView } from '@codemirror/view';
 import { parsedField } from '@redlines/editor';
 import { type MarkRange, type Thread, rejectReason } from '@redlines/format';
+import { type BoxOptions, CommentBox } from './comment-box.ts';
+import { deleteQuestion, editedMark, EntryMenu } from './entry-menu.ts';
 import { highlightsAt, toggleHighlight } from './highlight.ts';
 import { icon, type IconName } from './icons.ts';
 import { authorLine, byline, colorClass } from './people.ts';
@@ -28,7 +30,22 @@ interface BubbleHost {
   renderText?(thread: Thread): Node | string;
   /** Opens the thread's note with its reply box, as its Reply button does. */
   reply(thread: string): void;
+  /**
+   * Changes the text of your comment or reply, and deletes your reply or your comment's thread, as
+   * the note's ⋯ does (#1375). Without them the card has no ⋯.
+   */
+  editComment?: (thread: string, reply: string | undefined, body: string) => void;
+  deleteComment?: (thread: string, reply?: string) => void;
+  /** What the host adds to the boxes, for the box that edits a comment in the card. */
+  boxOptions?: BoxOptions;
 }
+
+/**
+ * Sent to the card by the toolbar when Escape is pressed, before the toolbar's own menus have it: a
+ * card with a menu or a question open closes that, gives the keyboard back to what opened it, and
+ * cancels the event, and the toolbar stays. Anything else leaves it to the toolbar.
+ */
+const BUBBLE_ESCAPE = 'rl-bubble-escape';
 
 /** Tells the toolbar that this card's work is done, so that it goes away. */
 function done(root: HTMLElement): void {
@@ -110,15 +127,95 @@ export function threadBubble(
   const card = frame(view, thread.by);
   card.setAttribute('aria-label', 'Comment');
   const error = errorLine('rl-bubble-error');
-  const text = element('div', 'rl-bubble-text');
-  text.append(host.renderText?.(thread) ?? thread.text);
+  const { editComment, deleteComment } = host;
+  /** Your own comment and replies have a ⋯ (Edit, Delete), as the note's do (#1375). */
+  const yours = (by: string) =>
+    by === ctx.author.handle && editComment !== undefined && deleteComment !== undefined;
+  /** The text of an entry, with "(edited)" after it once its author has changed it. */
+  const textOf = (shown: Node | string, edited: string | undefined) => {
+    const text = element('div', 'rl-bubble-text');
+    text.append(shown);
+    if (edited !== undefined) text.append(editedMark(edited));
+    return text;
+  };
+  const menus: EntryMenu[] = [];
+  /** The question before a thread that others replied to is deleted, while it is open. */
+  let asking: HTMLElement | null = null;
+  /** The card's ⋯ for your comment (`reply` undefined) or reply: Edit in place, Delete. */
+  const menuOf = (reply: string | undefined, text: HTMLElement, body: string) => {
+    const menu = new EntryMenu(
+      {
+        edit: () => editInPlace(reply, text, body),
+        delete: () => remove(reply),
+      },
+      (open) => card.classList.toggle('rl-bubble-menu-open', open),
+    );
+    // Reached by the toolbar's arrow keys, as the card's other buttons are.
+    menu.trigger.classList.add('rl-bubble-action', 'rl-bubble-more');
+    menus.push(menu);
+    return menu;
+  };
+  /** Opens your comment's or reply's text in a box in place of it, whose Save writes it. */
+  const editInPlace = (reply: string | undefined, text: HTMLElement, body: string) => {
+    const box = new CommentBox(
+      'Edit',
+      host.boxOptions ?? {},
+      {
+        post: (next) => {
+          editComment?.(thread.id, reply, next);
+          return { thread: thread.id, id: reply ?? thread.id };
+        },
+        edited: () => {},
+        close: () => {
+          box.detach();
+          box.dom.remove();
+          text.hidden = false;
+          // The card's work is done once the text is saved: the toolbar draws it again, or goes.
+          done(card.closest<HTMLElement>('.rl-toolbar') ?? card);
+          view.focus();
+        },
+        resize: () => {},
+        reveal: (el) => el.scrollIntoView({ block: 'nearest' }),
+      },
+      true,
+    );
+    text.hidden = true;
+    text.after(box.dom);
+    box.setDraft(body);
+    box.open({ preventScroll: true });
+  };
+  /** Deletes your reply, or your comment with its thread, asking first where others replied. */
+  const remove = (reply: string | undefined) => {
+    const root = card.closest<HTMLElement>('.rl-toolbar') ?? card;
+    const others = thread.replies.some((each) => each.by !== ctx.author.handle);
+    if (reply !== undefined || !others) {
+      if (attempt(error, () => deleteComment?.(thread.id, reply))) done(root);
+      return;
+    }
+    asking?.remove();
+    const question = deleteQuestion(thread.replies.length, (yes) => {
+      question.remove();
+      asking = null;
+      if (yes && attempt(error, () => deleteComment?.(thread.id))) done(root);
+      else view.focus();
+    });
+    asking = question;
+    error.before(question);
+    question.querySelector<HTMLButtonElement>('.rl-note-delete')?.focus({ preventScroll: true });
+  };
+
+  const text = textOf(host.renderText?.(thread) ?? thread.text, thread.edited);
   card.append(authorLine('rl-bubble', byline(parsed, thread.by, ctx.author), thread.at), text);
   for (const reply of thread.replies) {
     const item = element('div', 'rl-bubble-reply');
-    item.append(
-      authorLine('rl-bubble', byline(parsed, reply.by, ctx.author), reply.at, true),
-      element('div', 'rl-bubble-text', reply.text),
-    );
+    // Each reply's dot in its author's color, as in the note; the card's is the comment's author's.
+    const color = /\d+$/.exec(colorClass(view.state, reply.by))?.[0] ?? '0';
+    item.style.setProperty('--rl-color', `var(--rl-author-${color})`);
+    const head = authorLine('rl-bubble', byline(parsed, reply.by, ctx.author), reply.at, true);
+    const body = textOf(reply.text, reply.edited);
+    // A reply's ⋯ ends its own first line, as in the note.
+    if (yours(reply.by)) head.append(menuOf(reply.id, body, reply.text).dom);
+    item.append(head, body);
     card.append(item);
   }
   const actions = element('div', 'rl-bubble-actions');
@@ -134,7 +231,23 @@ export function threadBubble(
     done(card.closest<HTMLElement>('.rl-toolbar') ?? card);
     host.reply(thread.id);
   });
+  // The comment's ⋯ is the last of the card's actions, as it is of the note's.
+  if (yours(thread.by)) actions.append(menuOf(undefined, text, thread.text).dom);
   card.append(actions, error);
+  // Escape closes an open menu, with the keyboard back on its ⋯, or the question, with it on the
+  // comment's ⋯, and the card stays, as in the note.
+  card.addEventListener(BUBBLE_ESCAPE, (event) => {
+    const open = menus.find((menu) => menu.open);
+    if (open) {
+      open.close(true);
+      event.preventDefault();
+    } else if (asking) {
+      asking.remove();
+      asking = null;
+      menus.at(-1)?.trigger.focus({ preventScroll: true });
+      event.preventDefault();
+    }
+  });
   return card;
 }
 
@@ -247,6 +360,78 @@ const STYLE = `
 .rl-bubble-action:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--rl-ink-3); }
 .rl-bubble-action[aria-disabled='true'] { opacity: 0.5; }
 .rl-bubble-error { color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
+/* Your comment's and replies' ⋯ (#1375), as the note has them: an icon among the actions, and at
+   the end of a reply's first line. Its menu is a small card above it, as the toolbar's menus are.
+   The note's own styles are the editor's theme, which doesn't reach the toolbar: these are theirs,
+   in the card's sizes. */
+.rl-bubble-more { padding: 0 7px; }
+.rl-bubble .rl-note-more { position: relative; display: flex; }
+.rl-bubble-head .rl-note-more { margin-left: 4px; }
+.rl-bubble-head .rl-bubble-more { height: 22px; padding: 0 4px; }
+.rl-bubble .rl-note-more .rl-hint { display: none; }
+.rl-bubble .rl-note-menu {
+  position: absolute;
+  z-index: 3;
+  bottom: calc(100% + 4px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 120px;
+  padding: 4px;
+  border: 1px solid var(--rl-rule);
+  border-radius: var(--rl-radius-card, 10px);
+  background-color: var(--rl-card);
+  box-shadow: var(--rl-shadow);
+}
+.rl-bubble .rl-note-menu[hidden] { display: none; }
+.rl-bubble .rl-note-menu-item {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--rl-ink);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.rl-bubble .rl-note-menu-item:hover,
+.rl-bubble .rl-note-menu-item:focus { background-color: color-mix(in srgb, var(--rl-pressed) 55%, transparent); outline: none; }
+.rl-bubble-menu-open { overflow: visible; }
+.rl-bubble .rl-note-edited { margin-left: 4px; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); white-space: nowrap; }
+.rl-bubble .rl-note-box { margin-top: 4px; }
+.rl-bubble .rl-note-box textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 5px 7px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 6px;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+.rl-bubble .rl-note-box textarea:focus { border-color: var(--rl-ink-3); }
+.rl-bubble .rl-note-box-row { display: flex; justify-content: flex-end; gap: 2px; margin: 5px -6px 0 0; }
+.rl-bubble .rl-note-button {
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--rl-ink-2);
+  font: inherit;
+  cursor: default;
+}
+.rl-bubble .rl-note-button:hover,
+.rl-bubble .rl-note-button:focus-visible { background-color: color-mix(in srgb, var(--rl-pressed) 55%, transparent); color: var(--rl-ink); outline: none; }
+.rl-bubble .rl-note-button:disabled { color: var(--rl-ink-3); background-color: transparent; }
+.rl-bubble .rl-note-question { margin-top: 8px; }
+.rl-bubble .rl-note-question-text { color: var(--rl-ink); }
 .rl-bubble-error:empty { display: none; }
 `;
 
