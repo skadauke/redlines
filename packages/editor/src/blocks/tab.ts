@@ -169,20 +169,28 @@ function planEmptyItem(state: EditorState, item: Item, outdent: boolean): KeyEdi
 
 /** A mark's opener alone on the rest of a line: the marker that starts a block, with the block's
  * text on the next line (format §3.3). */
+/** What stands in front of an item's text on its marker's line: quote markers, indentation and a
+ * bullet or number, with nothing after it. */
+const MARKER_ONLY = /^(?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+$/;
+
 const OPENERS_ALONE = /^[ \t]*(?:<!--(?:ins|sub|fmt|cmt|hl) [a-z0-9]+(?: [^]*?)?-->[ \t]*)+$/;
 
 /**
- * Where the caret stands for the text it is at: past the openers alone on the rest of its line,
- * at the start of the text on the next line, which the view draws on the caret's line (the item's
- * text comes up to its bullet). A caret right after an item's marker, in front of a hidden opener
- * (where Backspace of the author's own insertion leaves it), is at the item's text, not in an
- * empty item (#1515).
+ * Where the caret stands for the text it is at. Right after an item's bullet or number (no task
+ * box), in front of openers alone on the rest of the line, it is at the start of the text on the
+ * next line, which the view draws on the caret's line (the item's text comes up to its bullet):
+ * where Backspace of the author's own insertion leaves it, it is at the item's text, not in an
+ * empty item (#1515). Anywhere else it stays.
  */
 function pastOpeners(state: EditorState, pos: number): number {
   const { doc } = state;
   let at = pos;
   for (let n = 0; n < 4; n++) {
     const line = doc.lineAt(at);
+    // Right after the item's marker on its own line (no task box, whose carrier line the editor
+    // reads apart from the item), or, past the first, at the start of an opener's line.
+    const lead = doc.sliceString(line.from, at);
+    if (!(n === 0 ? MARKER_ONLY : /^[ \t>]*$/).test(lead)) break;
     if (!OPENERS_ALONE.test(doc.sliceString(at, line.to)) || line.number >= doc.lines) break;
     const next = doc.line(line.number + 1);
     if (/^[ \t>]*$/.test(next.text)) break;
