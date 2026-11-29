@@ -329,8 +329,9 @@ The window, on the desktop:
   shows). As the menus beside it do, the window opens when the pointer rests on the button, without
   taking the focus from the text, and goes soon after the pointer has left both (#1392); a click
   pins it open and puts the keyboard in it, and a second click puts it away. It lists every
-  heading, goes to one on a click and then goes away, and goes away on Esc or a press elsewhere. It reaches the outline at every text size: the outline in
-  the left margin has no room at the largest sizes, and the window does not depend on the margin.
+  heading, goes to one on a click and then goes away, and goes away on Esc or a press elsewhere.
+  It reaches the outline at every text size: the outline in the left margin has no room at the
+  largest sizes, and the window does not depend on the margin.
   (It took the place of the wrench, which showed the toolbar docked: the toolbar is summoned as
   below, and Preferences keeps it docked.)
 - **A toolbar, shown only when summoned** (#504). It is summoned two ways, and Preferences can keep
