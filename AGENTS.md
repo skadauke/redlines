@@ -63,7 +63,7 @@ repo root.
 - `pnpm typecheck`: `tsc` at the root, then `pnpm -r typecheck`
 - `pnpm lint`: ESLint (`eslint.config.js`)
 - `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks` do) run only with `REDLINES_COST=check` (CI's check job sets it in full runs: pushes to main, the schedule, a dispatch and the one Epic-to-main pull request; other pull requests and pushes to an Epic branch skip them until #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
-  `plugins/*`, next to the code they test, run in Node. A test that needs a DOM starts with a
+  `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
   `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
 - `pnpm build`: `pnpm -r build` (builds the `redlines` program and the desktop frontend; needs
@@ -280,6 +280,21 @@ repo root.
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.
+- `epic-postmortem.yml`: when an Epic's branch (`epic/<n>`) merges into main, it opens an issue,
+  `Postmortem: Epic #<n>`, labelled `process` and `area:ci`, with the Epic's scorecard and the coordinator's
+  checklist (what went wrong and why, what went right, the rules and the scorecard's row written
+  into the Workflow doc, memory, main still green 24 hours on, the milestone emptied). The scorecard
+  is `scripts/epic-scorecard.mjs` (Node 24, no install; `node scripts/epic-scorecard.mjs <n>
+  --previous <m>|auto` prints it from anywhere `gh` is signed in): PRs and pace, CI minutes, the
+  failure rate and macOS minutes, send-backs (PRs made drafts again, or labelled `sent-back`: put
+  that label on a PR you send back), all of them by the lanes' model (from the commits'
+  `Co-Authored-By` lines), the issues review and the deep run filed, the milestone and the final
+  PR, beside the previous Epic's, and "n/a" where GitHub can't tell. Weekly usage isn't on GitHub,
+  so the coordinator fills it in. `gh workflow run epic-postmortem.yml -f epic=<n>` runs it by
+  hand, and adds the scorecard as a comment when the issue exists. Every hour, the workflow also
+  comments once on each open postmortem whose Epic merged a day ago, with every run on main in
+  that day and whether main stayed green (`--main-check`), and ticks the checklist's line when it
+  did. **An Epic isn't done until its postmortem issue is closed.**
 
 `.syrus.yml` mirrors the `check` job as graders (the full test run).
 
