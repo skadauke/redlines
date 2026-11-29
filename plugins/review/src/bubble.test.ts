@@ -243,6 +243,36 @@ describe('your own comment and replies in the toolbar’s card (#1465)', () => {
     expect(told()).toBe(1);
   });
 
+  it('closes its open menu or question on Escape, before the toolbar, and stays', () => {
+    const { card } = cardAt('importer');
+    /** What the toolbar sends the card on Escape: cancelled when the card had something open. */
+    const escape = () => !card.dispatchEvent(new Event('rl-bubble-escape', { cancelable: true }));
+    expect(escape(), 'nothing open: the toolbar has the key').toBe(false);
+    const more = commentMore(card);
+    more.click();
+    const menu = more.closest('.rl-note-more')!.querySelector<HTMLElement>('.rl-note-menu')!;
+    expect(menu.hidden).toBe(false);
+    expect(escape()).toBe(true);
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(more);
+    choose(more, 'Delete');
+    expect(card.querySelector('.rl-note-question')).not.toBeNull();
+    expect(escape()).toBe(true);
+    expect(card.querySelector('.rl-note-question')).toBeNull();
+    expect(document.activeElement).toBe(more);
+    expect(escape()).toBe(false);
+  });
+
+  it('draws each reply’s dot in its author’s color', () => {
+    const { card } = cardAt('importer');
+    const colors = [card, ...card.querySelectorAll<HTMLElement>('.rl-bubble-reply')].map((el) =>
+      el.style.getPropertyValue('--rl-color'),
+    );
+    // Mira's comment, Bo's reply, Mira's reply.
+    expect(colors[1]).not.toBe(colors[0]);
+    expect(colors[2]).toBe(colors[0]);
+  });
+
   it('deletes your reply at once, and asks before your comment that others replied to', async () => {
     const reply = cardAt('importer');
     choose(

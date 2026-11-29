@@ -54,9 +54,37 @@ test.describe('your own comment in the toolbar’s card @views', () => {
     await j.press('ArrowRight');
     await expect(bubble(j).locator('.rl-bubble-actions .rl-bubble-more')).toBeFocused();
 
-    // Its menu, above it inside the card.
-    await bubble(j).locator('.rl-bubble-actions .rl-bubble-more').click();
+    // Each reply's dot is its author's color: Bo's is not Ada's.
+    const dots = await bubble(j)
+      .locator('.rl-bubble-head .rl-dot')
+      .evaluateAll((all) => all.map((dot) => getComputedStyle(dot).backgroundColor));
+    expect(dots[1], 'Bo’s dot').not.toBe(dots[0]);
+    expect(dots[2], 'Ada’s reply').toBe(dots[0]);
+
+    // Its menu, above it inside the card; Escape puts the menu away, with the keyboard back on
+    // the ⋯, and the card stays.
+    const more = bubble(j).locator('.rl-bubble-actions .rl-bubble-more');
+    await j.press('Enter');
     const menu = bubble(j).locator('.rl-bubble-actions .rl-note-menu');
+    await expect(menu).toBeVisible();
+    await j.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(more).toBeFocused();
+    await expect(bubble(j)).toBeVisible();
+
+    // The question before a thread others replied to is deleted: Escape takes it away, not the card.
+    await more.click();
+    await menu.getByRole('menuitem', { name: 'Delete' }).click();
+    const question = bubble(j).locator('.rl-note-question');
+    await expect(question).toContainText('Delete this comment and its 2 replies?');
+    await j.shot('card-own-comment-question');
+    await j.press('Escape');
+    await expect(question).toHaveCount(0);
+    await expect(bubble(j)).toBeVisible();
+    await expect(more).toBeFocused();
+    expect(await j.text()).toContain('Which month do we ship?');
+
+    await more.click();
     await expect(menu).toBeVisible();
     await expect(menu.getByRole('menuitem')).toHaveText(['Edit', 'Delete']);
     await j.shot('card-own-comment-menu');

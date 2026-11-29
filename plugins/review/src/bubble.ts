@@ -40,6 +40,13 @@ interface BubbleHost {
   boxOptions?: BoxOptions;
 }
 
+/**
+ * Sent to the card by the toolbar when Escape is pressed, before the toolbar's own menus have it: a
+ * card with a menu or a question open closes that, gives the keyboard back to what opened it, and
+ * cancels the event, and the toolbar stays. Anything else leaves it to the toolbar.
+ */
+const BUBBLE_ESCAPE = 'rl-bubble-escape';
+
 /** Tells the toolbar that this card's work is done, so that it goes away. */
 function done(root: HTMLElement): void {
   root.dispatchEvent(new CustomEvent('rl-bubble-done', { bubbles: true }));
@@ -131,6 +138,9 @@ export function threadBubble(
     if (edited !== undefined) text.append(editedMark(edited));
     return text;
   };
+  const menus: EntryMenu[] = [];
+  /** The question before a thread that others replied to is deleted, while it is open. */
+  let asking: HTMLElement | null = null;
   /** The card's ⋯ for your comment (`reply` undefined) or reply: Edit in place, Delete. */
   const menuOf = (reply: string | undefined, text: HTMLElement, body: string) => {
     const menu = new EntryMenu(
@@ -142,6 +152,7 @@ export function threadBubble(
     );
     // Reached by the toolbar's arrow keys, as the card's other buttons are.
     menu.trigger.classList.add('rl-bubble-action', 'rl-bubble-more');
+    menus.push(menu);
     return menu;
   };
   /** Opens your comment's or reply's text in a box in place of it, whose Save writes it. */
@@ -181,12 +192,14 @@ export function threadBubble(
       if (attempt(error, () => deleteComment?.(thread.id, reply))) done(root);
       return;
     }
-    card.querySelector('.rl-note-question')?.remove();
+    asking?.remove();
     const question = deleteQuestion(thread.replies.length, (yes) => {
       question.remove();
+      asking = null;
       if (yes && attempt(error, () => deleteComment?.(thread.id))) done(root);
       else view.focus();
     });
+    asking = question;
     error.before(question);
     question.querySelector<HTMLButtonElement>('.rl-note-delete')?.focus({ preventScroll: true });
   };
@@ -195,6 +208,9 @@ export function threadBubble(
   card.append(authorLine('rl-bubble', byline(parsed, thread.by, ctx.author), thread.at), text);
   for (const reply of thread.replies) {
     const item = element('div', 'rl-bubble-reply');
+    // Each reply's dot in its author's color, as in the note; the card's is the comment's author's.
+    const color = /\d+$/.exec(colorClass(view.state, reply.by))?.[0] ?? '0';
+    item.style.setProperty('--rl-color', `var(--rl-author-${color})`);
     const head = authorLine('rl-bubble', byline(parsed, reply.by, ctx.author), reply.at, true);
     const body = textOf(reply.text, reply.edited);
     // A reply's ⋯ ends its own first line, as in the note.
@@ -218,6 +234,20 @@ export function threadBubble(
   // The comment's ⋯ is the last of the card's actions, as it is of the note's.
   if (yours(thread.by)) actions.append(menuOf(undefined, text, thread.text).dom);
   card.append(actions, error);
+  // Escape closes an open menu, with the keyboard back on its ⋯, or the question, with it on the
+  // comment's ⋯, and the card stays, as in the note.
+  card.addEventListener(BUBBLE_ESCAPE, (event) => {
+    const open = menus.find((menu) => menu.open);
+    if (open) {
+      open.close(true);
+      event.preventDefault();
+    } else if (asking) {
+      asking.remove();
+      asking = null;
+      menus.at(-1)?.trigger.focus({ preventScroll: true });
+      event.preventDefault();
+    }
+  });
   return card;
 }
 
