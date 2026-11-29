@@ -158,6 +158,8 @@ test.describe('pictures keep their boxes @blocks', () => {
     start,
   }) => {
     const j = await start({ tracking: false, view: 'redlines' });
+    // Sixty pictures to scroll through, each drawn: longer than a journey usually takes.
+    test.setTimeout(90_000);
     await open(j, ALBUM);
     // Down to the end, a screenful at a time, each drawn and its pictures loaded.
     const { height, heights } = await j.page.evaluate(async () => {

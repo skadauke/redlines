@@ -32,7 +32,7 @@ import { IMAGE_NODES, imageOfNode } from '../image-size.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { aloneInItsLine, imageSizer, refreshImagesEffect, sourceOf } from './image.ts';
 
-/** The space a picture on a line of its own keeps above and below it, in px at 100% (`.rl-image-own`). */
+/** The space a picture on its own line keeps above and below it, in px at 100% (`.rl-image-own`). */
 const OWN_PADDING = 6;
 
 /** The space between blocks where the theme names none, in px at 100% (`SPACE` in theme.ts). */
@@ -56,8 +56,8 @@ interface Column {
 
 /**
  * How much taller than a line of text a picture of `size` is drawn, in whole px: at the width the
- * document writes (in px at 100%) or its own, times the text size, at most the column's, with the
- * room a picture on a line of its own keeps and the space above its block.
+ * document writes (in px at 100%) or its own, times the text size, at most the column's, with what
+ * its line holds besides it.
  */
 export function pictureRoom(
   size: { width: number; height: number },
@@ -163,6 +163,7 @@ const roomsPlugin = ViewPlugin.fromClass(
 
     update(update: ViewUpdate) {
       if (update.geometryChanged) this.measure();
+      if (update.geometryChanged || update.viewportChanged) this.check();
       const refreshed = update.transactions.some((tr) =>
         tr.effects.some((effect) => effect.is(refreshImagesEffect)),
       );
@@ -258,7 +259,7 @@ const roomsPlugin = ViewPlugin.fromClass(
       const rooms = pictureRooms(this.view.state, this.column);
       const now: string[] = [];
       this.view.state.field(roomsField).between(0, this.view.state.doc.length, (at, _to, deco) => {
-        now.push(`${at}:${(deco.spec.widget as PictureRoom).room}`);
+        now.push(`${at}:${(deco.spec as { widget: PictureRoom }).widget.room}`);
       });
       if (rooms.map(([at, room]) => `${at}:${room}`).join(',') === now.join(',')) return;
       const decorations: Range<Decoration>[] = rooms.map(([at, room]) =>
@@ -267,7 +268,31 @@ const roomsPlugin = ViewPlugin.fromClass(
       this.view.dispatch({ effects: setRooms.of(Decoration.set(decorations)) });
     }
 
+    /**
+     * Whether the page is drawn as tall as CodeMirror counts it. When a measure brings a picture's
+     * line from its estimate to its height while the page is scrolled to its end, CodeMirror counts
+     * it but can leave the room it keeps for the lines above the window as it was, which made the
+     * page 900 px taller there than it is (#1431); an update draws that room again.
+     */
+    private check() {
+      this.view.requestMeasure({
+        key: this.checkKey,
+        read: (view) => Math.abs(view.dom.getBoundingClientRect().height - view.contentHeight),
+        write: (off) => {
+          if (off <= 1 || this.redraw) return;
+          this.redraw = setTimeout(() => {
+            this.redraw = undefined;
+            this.view.dispatch({});
+          }, 0);
+        },
+      });
+    }
+
+    private readonly checkKey = {};
+    private redraw: ReturnType<typeof setTimeout> | undefined;
+
     destroy() {
+      clearTimeout(this.redraw);
       clearTimeout(this.timer);
     }
   },
