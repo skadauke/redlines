@@ -193,11 +193,12 @@ The window, on the desktop:
   R Markdown and Quarto files, and text and code files (format §9.1), leaving out hidden files and
   what `.gitignore` ignores; text and code files are in the secondary ink, and Preferences › General
   can leave them out (all but the open one). The project's images are listed after the documents
-  and before the folders (#681): a row is dragged into the document, never opened (§5.10). No
-  other file is listed. A folder that is the home folder, a folder above it or the disk's root is
-  never taken as a project (#451): a document directly in it opens on its own, the sidebar has no
-  folder, and a notice says why. A repository at home is passed over the same way, and the
-  document's own folder is the project. A window never gets more of the disk than its sidebar
+  and before the folders (#681): a row is dragged into the document, never opened as one (§5.10),
+  and a double-click on it opens the picture in Preview to edit, as one on a picture in the text
+  does (#1393). No other file is listed. A folder that is the home folder, a folder above it or
+  the disk's root is never taken as a project (#451): a document directly in it opens on its own,
+  the sidebar has no folder, and a notice says why. A repository at home is passed over the same
+  way, and the document's own folder is the project. A window never gets more of the disk than its sidebar
   shows, so none of these is listed, read or opened through the project commands. The sidebar's
   edge resizes it, down to closed (#721). Choosing a document opens it in the same window, and ⌘-click
   opens it in a new one, as does a click while an agent is working in the window. A text or code
@@ -244,6 +245,10 @@ The window, on the desktop:
   window opened for text (Ask's Open in New Window) can't be asked in its first moment, before its
   page has said what it holds: a quit or a restart is refused then, as a Cancel would be, with a
   notice to try again (§8.5).
+- **The close button shows unsaved edits.** On the Mac, a window whose document has unsaved edits
+  has a dot in its red close button, as every Mac document window does, and it goes when the
+  document is saved, in every window of the document (`NSWindow.documentEdited`, set from what the
+  window reports, `src-tauri/src/windows.rs`). Windows and Linux have no such dot.
 - **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -573,6 +578,9 @@ Redlines covers everything in the Markdown Guide's
     included files.
 - **Heading attributes:** in `.qmd` and `.Rmd`, the `{#sec-intro}` after a heading's text is a small gray chip
   (the interface's small size, never the heading's), with its source shown while the caret is in it.
+  A click on a drawn piece of source (this chip, a div's chip, a typeset formula) puts the caret at
+  the start of the source's own text (inside the braces, after the fence's colons, after the
+  dollars), which then shows; a drag from it selects from there (#1356).
 - **Symbols:** HTML entities, shown as the character, with a symbol palette and `&` autocomplete.
 - **Emoji:** the character itself in every file type, because shortcodes don't render in pandoc,
   Quarto or VS Code. Typing `:` and two letters lists the emoji whose names (gemoji's, GitHub's
@@ -1519,7 +1527,7 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 - **A paste never creates marks from the clipboard's content.** Pasted text that holds Redlines
   markup is pasted as its newest text, without the markers or the ledger, so a paste can't forge
   someone else's change. Copy works the same way: Clean and Redlines, in either look, copy the newest text, and Plain
-  copies the source. With Track Changes on, the pasted text is the paster's own insertion.
+  copies the source. With Track Changes on, the pasted text is the paster's own insertion. A copy that starts at the first letter of a heading, a list item, a task or a quote and goes on past its line takes the block's hidden markers along, so that the paste keeps its style, as a copy that holds a paragraph's end does in Word; one within the line, or from inside the text, is the text alone (#1360).
 - **Fonts:** each of a theme's fonts has a twin with the same character widths that Word and
   Google Docs both have (§6.6). The PDF embeds Redlines' own fonts, and Copy for Word and exports
   name the twins, so a page breaks its lines in the same places in the PDF, Word and Google Docs.

@@ -56,7 +56,12 @@ import {
 import { openCitation, opensFromLink } from './citation-open.ts';
 import { reportIconRotation } from './dock-icon.ts';
 import { createDocumentData, createShelf, memoryStorage } from './document-data.ts';
-import { DocumentController, TRACKING_FOR_EVERYONE, type DocumentState } from './document.ts';
+import {
+  DocumentController,
+  isEdited,
+  TRACKING_FOR_EVERYONE,
+  type DocumentState,
+} from './document.ts';
 import { joinSession, type Session } from './session.ts';
 import type { SyncState } from '@redlines/sync';
 import { tauriSessionPorts } from './session-tauri.ts';
@@ -816,6 +821,7 @@ const review = createReview(editor, {
   onDraftsPending: (pending) => {
     draftsPending = pending;
     reportWindow();
+    render();
   },
   // The only way a run starts: a comment posted in this window's box.
   onPosted: (comment) => runs.posted(comment),
@@ -998,7 +1004,7 @@ function showDocument(state: DocumentState): void {
  * before it answers, with no question for a clean document.
  */
 function reportWindow(): void {
-  if (doc) windows?.reportDocument(doc.path, doc.dirty || doc.writing || draftsPending);
+  if (doc) windows?.reportDocument(doc.path, isEdited(doc, draftsPending));
 }
 
 // The document's chat (#1194): a column in the sidebar's second view, kept per document in the
@@ -2066,7 +2072,8 @@ function render(): void {
   sidebar.setOpen(settings.sidebarOpen);
   titleBar.update({
     name: doc.name,
-    dirty: doc.dirty,
+    // The same state the close button's dot and the quit read (`reportWindow`).
+    dirty: isEdited(doc, draftsPending),
     ...(sessionStatus() ? { sync: sessionStatus()! } : {}),
     fileDraggable: doc.path !== null && canDragFile,
     plainOnly: ui.kind === 'plain-only',
