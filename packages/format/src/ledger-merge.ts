@@ -120,6 +120,10 @@ function mergeList<V extends object>(
   theirs: readonly V[],
   keyOf: (value: V) => string,
   atOf: (value: V) => string,
+  /** How an item both sides changed is merged; field by field by default. */
+  merge: (base: V | undefined, ours: V, theirs: V) => V = (b, o, t) => mergeFields(b, o, t),
+  /** Whether an item one side changed stays though the other removed it; by default, it does. */
+  outlives: (was: V, changed: V) => boolean = (was, changed) => !same(was, changed),
 ): V[] {
   const b = new Map(base.map((v) => [keyOf(v), v]));
   const o = new Map(ours.map((v) => [keyOf(v), v]));
@@ -129,8 +133,8 @@ function mergeList<V extends object>(
     const key = keyOf(mine);
     const other = t.get(key);
     const was = b.get(key);
-    if (other) result.push(same(mine, other) ? mine : mergeFields(was, mine, other));
-    else if (was === undefined || !same(was, mine)) result.push(mine);
+    if (other) result.push(same(mine, other) ? mine : merge(was, mine, other));
+    else if (was === undefined || outlives(was, mine)) result.push(mine);
   }
   const after = (item: V, than: V) =>
     atOf(than) < atOf(item) || (atOf(than) === atOf(item) && keyOf(than) < keyOf(item));
@@ -138,7 +142,7 @@ function mergeList<V extends object>(
     const key = keyOf(other);
     if (o.has(key)) continue;
     const was = b.get(key);
-    if (was !== undefined && same(was, other)) continue;
+    if (was !== undefined && !outlives(was, other)) continue;
     let at = result.length;
     while (at > 0 && !after(other, result[at - 1] as V)) at--;
     result.splice(at, 0, other);
@@ -152,6 +156,8 @@ function mergeKeyed<V>(
   ours: ReadonlyMap<string, V>,
   theirs: ReadonlyMap<string, V>,
   merge: (base: V | undefined, ours: V, theirs: V) => V,
+  /** Whether an entry one side changed stays though the other removed it; by default, it does. */
+  outlives: (was: V, changed: V) => boolean = (was, changed) => !same(was, changed),
 ): Map<string, V> {
   const keys = [...new Set([...base.keys(), ...ours.keys(), ...theirs.keys()])].sort(compareText);
   const result = new Map<string, V>();
@@ -163,9 +169,9 @@ function mergeKeyed<V>(
       result.set(key, same(mine, other) ? mine : merge(was, mine, other));
     } else if (mine !== undefined) {
       // The other side removed it: that stands unless this side changed it.
-      if (was === undefined || !same(was, mine)) result.set(key, mine);
+      if (was === undefined || outlives(was, mine)) result.set(key, mine);
     } else if (other !== undefined) {
-      if (was === undefined || !same(was, other)) result.set(key, other);
+      if (was === undefined || outlives(was, other)) result.set(key, other);
     }
   }
   return result;
@@ -187,7 +193,58 @@ function mergeResolved(base: Resolved, ours: Resolved, theirs: Resolved): Resolv
 
 type Like = { by: string; at: string };
 
+type Edited = { text: string; edited?: string };
+
+/**
+ * The side whose text a merge keeps (format §4, #1375): the one that changed it, and of two that
+ * did, the later edit by `edited` (then the greater text, so that every merge picks the same). The
+ * text and `edited` are taken together from it: never one side's words with the other's time.
+ */
+function editSide<T extends Edited>(base: T | undefined, ours: T, theirs: T): T {
+  const changed = (side: T) =>
+    base === undefined || side.text !== base.text || side.edited !== base.edited;
+  const [o, t] = [changed(ours), changed(theirs)];
+  if (o !== t) return o ? ours : theirs;
+  const [a, b] = [ours.edited ?? '', theirs.edited ?? ''];
+  if (a !== b) return a > b ? ours : theirs;
+  return ours.text >= theirs.text ? ours : theirs;
+}
+
+/** `merged`, with the text and `edited` of the side `editSide` picks. */
+function withEdit<T extends Edited>(base: T | undefined, ours: T, theirs: T, merged: T): T {
+  const side = editSide(base, ours, theirs);
+  const out: T = { ...merged, text: side.text };
+  if (side.edited === undefined) delete out.edited;
+  else out.edited = side.edited;
+  return out;
+}
+
+/** A comment or a reply without what an edit changes, its text and `edited`; a thread's replies too. */
+function unedited(value: Thread | Reply): unknown {
+  const rest: Partial<Thread & Reply> = { ...value };
+  delete rest.text;
+  delete rest.edited;
+  if ('replies' in value) rest.replies = value.replies.map((r) => unedited(r) as Reply);
+  return rest;
+}
+
+/**
+ * Whether a comment or a reply that one side changed outlives the other side's deletion of it:
+ * not when the change is only edits (format §4, as a session decides it). A reply added to a
+ * thread, a like or a resolve keeps the thread, as any other change keeps what it changed.
+ */
+const outlivesDeletion = (was: Thread | Reply, changed: Thread | Reply): boolean =>
+  !same(unedited(was), unedited(changed));
+
+function mergeReply(base: Reply | undefined, ours: Reply, theirs: Reply): Reply {
+  return withEdit(base, ours, theirs, mergeFields(base, ours, theirs));
+}
+
 function mergeThread(base: Thread | undefined, ours: Thread, theirs: Thread): Thread {
+  return withEdit(base, ours, theirs, mergeThreadFields(base, ours, theirs));
+}
+
+function mergeThreadFields(base: Thread | undefined, ours: Thread, theirs: Thread): Thread {
   return mergeFields(base, ours, theirs, {
     resolved: (b, o, t) => mergeResolved(b as Resolved, o as Resolved, t as Resolved),
     likes: (b, o, t) =>
@@ -205,6 +262,8 @@ function mergeThread(base: Thread | undefined, ours: Thread, theirs: Thread): Th
         (t ?? []) as Reply[],
         (reply) => reply.id,
         (reply) => reply.at,
+        mergeReply,
+        outlivesDeletion,
       ),
   });
 }
@@ -414,7 +473,7 @@ export function mergeLedgers(
   }
   ledger.people = mergeKeyed(base.people, o.people, t.people, mergePerson);
   ledger.marks = mergeKeyed(base.marks, o.marks, t.marks, mergeEntry);
-  ledger.threads = mergeKeyed(base.threads, o.threads, t.threads, mergeThread);
+  ledger.threads = mergeKeyed(base.threads, o.threads, t.threads, mergeThread, outlivesDeletion);
   const names = new Set([...base.extra.keys(), ...o.extra.keys(), ...t.extra.keys()]);
   for (const name of [...names].sort(compareText)) {
     const merge =

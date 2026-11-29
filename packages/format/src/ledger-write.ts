@@ -207,6 +207,7 @@ function threadLines(thread: Thread): string[] {
         `      - id: ${scalar(reply.id)}`,
         `        by: ${scalar(reply.by)}`,
         `        at: ${scalar(reply.at)}`,
+        ...(reply.edited === undefined ? [] : [`        edited: ${scalar(reply.edited)}`]),
         ...block('        ', 'text', reply.text),
       );
       for (const [name, value] of Object.entries(reply.extra ?? {})) {

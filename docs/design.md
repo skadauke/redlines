@@ -1110,6 +1110,19 @@ mode has no counterpart in the desktop app.
     shown until that text is posted or cleared.
   - Filters: open, resolved, for you, assigned to me, people and agents, and search. Unread threads
     get a dot.
+- **Your own comments and replies can be edited and deleted** (#1375), as format §4 allows their
+  author alone. Each of yours has a ⋯ at the end of its first line (the comment's after Reply and
+  Resolve), shown with the note's other actions; nobody else's has one. Its menu has Edit and
+  Delete.
+  - **Edit** opens the text in place, in a box whose Save (⌘↩) writes the new text and the time in
+    `edited`; Escape and Cancel leave it as it was, and empty text can't be saved (Save is off: to
+    take a comment away is to delete it). The text then ends with "(edited)", whose hint says
+    when. A save is no new post: it starts no agent's run. The box keeps the keyboard and its
+    caret while the note is drawn again, as when a reply arrives from another window.
+  - **Delete** removes a reply at once. On a thread's first comment it removes the whole thread
+    and its anchor, the text staying; when others have replied, the note asks first ("Delete this
+    comment and its 2 replies?", Cancel and Delete).
+  - Neither is tracked, and each is one step to undo ("Edit Comment", "Delete Comment").
 - **A comment whose text is gone stays, and says so** (#1376, format §4). While a deletion of its
   words is pending, the note is as it was, and the comment's tint covers the struck words. Once the
   deletion is accepted (or the insertion it was on rejected), the comment is a point, a small dot
@@ -1128,9 +1141,10 @@ mode has no counterpart in the desktop app.
 - **Drafts.** A comment is private until it is posted with ⌘↩, as in Word. Several drafts can be
   open at once, and they survive a reload, of the document from disk and of the app.
   - **What is kept:** each new comment being written, with what it is on; the comment set aside
-    with Escape; and each reply being written, in its box or put away. (A comment can't be edited
-    yet, so there is no edit to keep.) A draft is kept once typing pauses for half a second, and
-    at the longest two seconds into typing that goes on, never at the keystroke; at once when its
+    with Escape; and each reply being written, in its box or put away. (An edit of a posted
+    comment, above, is not kept: Escape or a reload leaves the comment as it was.) A draft is
+    kept once typing pauses for half a second, and at the longest two seconds into typing that
+    goes on, never at the keystroke; at once when its
     window closes; and before the app quits, which asks a window with drafts waiting to be kept, as
     it asks one with unsaved edits, but with no question when nothing in its document is unsaved.
   - **Where:** on this Mac only, in the app's own storage, kept for the document's file, by its real

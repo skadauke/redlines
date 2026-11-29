@@ -148,11 +148,13 @@ describe('a table that holds another person’s pending change moves tracked (#1
     }
   });
 
-  it('two moves in a row: the second asks, where it would join the first one’s change', () => {
-    // ⌥↓ twice on a held table: the second move's paragraph would be written into the first
-    // move's insertion, so that neither card decides its own move (rejecting the first lost
-    // "P two.", and rejecting the second joined "P one.P two.", in the review of #1459). The card
-    // guard finds it, and the person is asked; the first move stays as it was.
+  it('two moves in a row: the second is a move of its own, or asks', () => {
+    // ⌥↓ twice on a held table: the second move's paragraph was written into the first move's
+    // insertion, so that neither card decided its own move (rejecting the first lost "P two.", and
+    // rejecting the second joined "P one.P two.", in the review of #1459), and the card guard asked.
+    // The first move's copy is no insertion of Ada's to join now (format §3.14, #1463), so the
+    // second move is written apart from it where a fine form holds: its card gives the first
+    // move's file back, and every order reads alike. Where none holds, the person is asked.
     const body = `## H\n\n${table(IN_TABLE['sub']!)}\n\nP one.\n\nP two.\n\nP three.\n\nLast.\n`;
     const text = file(body, { k3x9: 'bo' });
     const once = step(text, 'down', 7);
@@ -162,7 +164,30 @@ describe('a table that holds another person’s pending change moves tracked (#1
       bodyOf(text),
     );
     for (const second of ['down', 'up'] as const) {
-      expect(() => step(once, second, 11), `then ${second}`).toThrow(Untrackable);
+      let twice: string;
+      try {
+        twice = step(once, second, 11);
+      } catch (error) {
+        if (error instanceof Untrackable) continue;
+        throw error;
+      }
+      const card = cardOf(once, twice);
+      expect(card.length, `then ${second}: a card`).toBeGreaterThan(0);
+      expect(bodyOf(applyChanges(twice, rejectMarks(twice, card))), `then ${second}`).toBe(
+        bodyOf(once),
+      );
+      // The two cards in either order, rejected and accepted, read alike (every order of the seven
+      // marks, one by one, is more than a test can try here).
+      const first = cardOf(text, once);
+      const decide = (t: string, ids: string[], how: 'a' | 'r') =>
+        applyChanges(t, how === 'a' ? acceptMarks(t, ids) : rejectMarks(t, ids));
+      for (const how of ['a', 'r'] as const) {
+        for (const other of ['a', 'r'] as const) {
+          const one = decide(decide(twice, first, how), card, other);
+          const two = decide(decide(twice, card, other), first, how);
+          expect(newestView(one).text, `then ${second}: ${how}${other}`).toBe(newestView(two).text);
+        }
+      }
     }
   });
 

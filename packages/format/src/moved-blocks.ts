@@ -170,9 +170,9 @@ export function carriedMoves(
     // A mark that reaches out of the copy can't go back with it.
     if (!reaching && inner.some((mark) => !inside(extent(text, mark)))) continue;
     const { live, prefix } = copyOf(text, content, members);
-    // A copy with no marks of another person's in it is rejected as an insertion and a deletion are:
-    // what the mover wrote in it since is hers to take back with it.
-    if (!inner.some((mark) => mark.entry.by !== insertion.entry.by)) continue;
+    // A copy with no marks in it is rejected as an insertion and a deletion are, which reads the same.
+    // What the mover writes in it is a mark of its own too (`track.ts`), and goes back with it.
+    if (inner.length === 0) continue;
     const read = originalOfCopy(parsed, live, prefix, inner);
     const old = (deletion.payload ?? '').replace(/\r\n?/g, '\n');
     const around = read === undefined ? undefined : aroundCopy(old, read);
