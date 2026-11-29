@@ -230,9 +230,21 @@ The window, on the desktop:
   filled-in GitHub issue for the person to read and send (the build, the system, the trace and the
   document's shape, never its text), and Reveal Log; Help has both (Report a Problem…, Reveal Log).
   A build that isn't a release also keeps a dev log (`dev.log`, beside the crash log): a rolling line
-  for each refusal, alert, error, agent run and keystroke that took over 100 ms, never a document's
-  text or a secret, and Help › Write to Log… adds the person's note with a snapshot (the document's
-  hash, the selection, the last keys by name, never the letters). A release build has no dev log and
+  for each refusal, alert, error, agent run and keystroke that took over 100 ms, with secrets hidden.
+  Write to Log… (Help, the bug button's menu at the foot of the sidebar, the palette, ⌥⇧⌘L) takes a
+  note and screenshots (pasted, dropped, or the window's own) and writes a mark: a folder of its own
+  under `entries/` beside the log, with the note, the pictures, the whole document as the window holds
+  it, the caret and selection, the view, Track Changes, the text size and zoom, the window's size,
+  the open sheets, notices and notifications, the agents' runs and the last 50 keys (by name, never
+  the letters) and commands. Each refusal and each "Make edit?" question, with its answer, is an entry
+  too: its words, the last keys and commands, Track Changes, the selection, the document's hash and
+  the source of the blocks around it (up to about 2,000 characters each side) with their marks, and
+  the ledger cut to those marks and their threads, with every person. A test opens that text with
+  its ledger after it, puts the selection back and presses the key again: it rebuilds what a block
+  and its marks decide (a question about someone's pending change, a refusal inside a mark), and not
+  what depends on the rest of the document or the session (a reference or a footnote defined far
+  away, the undo history, an earlier answer to the same question). The newest 500 entries
+  are kept, 500 MB at most. A release build has no dev log and
   no such rows (`redlines_release`, as for the updater).
 - **Quitting never loses work.** However the app is asked to quit (the menu, the Dock, logging out)
   or to restart for an update, each window with unsaved edits comes forward in turn and asks whether
