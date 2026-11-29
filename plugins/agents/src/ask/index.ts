@@ -9,6 +9,7 @@ import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { type Editor, pastHidden, viewModeField } from '@redlines/editor';
 import { EditError } from '@redlines/format';
+import type { AgentInfo } from '@redlines/plugin-api';
 import type { PinnedElement } from '@redlines/review';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
@@ -170,6 +171,18 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     return word ? { from: word.from, to: word.to } : null;
   };
 
+  /** The agents the bubble's menu lists, as last listed. */
+  let listed: readonly AgentInfo[] = [];
+  const listAgents = () => {
+    void options.agents.list().then(
+      (agents) => {
+        listed = agents;
+        render();
+      },
+      () => {},
+    );
+  };
+
   /** What the open bubble shows: the session's state, drawn, and the bubble put in its place. */
   const render = () => {
     if (!open) return;
@@ -179,6 +192,8 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       pending: state.pending,
       line: state.line,
       choice: state.choice,
+      agents: listed,
+      defaultAgent: options.defaultAgent?.(),
       draft: state.turns.length > open.lastQuestion.answers ? '' : open.lastQuestion.text,
       canOpenWindow: options.openInNewWindow !== undefined,
       canOpenChat: options.openInChat !== undefined,
@@ -283,7 +298,12 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     if (target instanceof Element && target.closest('.rl-notification[data-key^="web-access"]'))
       return;
     // The person went back to the bubble: whatever waited for a click leaves it open.
-    if (open.bubble.el.contains(target)) return stopWaiting?.();
+    // The bubble's agent menu hangs in the page's body, and is the bubble's too (#1379).
+    if (
+      open.bubble.el.contains(target) ||
+      (target instanceof Element && target.closest('.rl-agent-menu'))
+    )
+      return stopWaiting?.();
     // In one of the rail's notes the bubble waits for the click, if the rail holds it: it is the
     // bubble's going that moves the notes. Not held, it moves none, and goes at once.
     if (open.pin && target instanceof Element && target.closest(RAIL_NOTE)) closeAfterClick(open);
@@ -389,7 +409,15 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       },
       close: () => close(true),
       stop: () => session.stop(),
-      chooseModel: (model) => session.setModel(model),
+      // One click picks the agent and its model (#1379).
+      pick: (agent, model) => {
+        session.setAgent(agent);
+        session.setModel(model);
+      },
+      listAgents: () => {
+        options.agents.forget?.();
+        listAgents();
+      },
       typing: (text) => session.draft(text),
       consent: (answer) => session.answerConsent(answer),
       dismiss: () => session.dismiss(),
@@ -475,6 +503,8 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     doc.addEventListener('pointerdown', onPress, true);
     win.addEventListener('resize', place);
     render();
+    // The agents the menu lists, which the session asks for too.
+    listAgents();
     // A bubble the rail lays out is placed a moment from now, and not where it is yet: the keyboard
     // goes to its field without scrolling there, and the rail scrolls once it has placed it.
     bubble.focusField(opened.pin ? { preventScroll: true } : undefined);

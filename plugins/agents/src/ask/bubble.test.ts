@@ -222,38 +222,36 @@ describe('the bubble’s exchange', () => {
   });
 });
 
-describe('the bubble’s model list (#507)', () => {
-  const choice = (model?: string) => ({
-    agent: CLAUDE,
-    models: [
-      { id: 'opus', name: 'Opus' },
-      { id: 'sonnet', name: 'Sonnet' },
-    ],
-    model,
-  });
+describe('the bubble’s agent menu (#507, #1379)', () => {
+  const MODELS = [
+    { id: 'opus', name: 'Opus' },
+    { id: 'sonnet', name: 'Sonnet' },
+  ];
+  const choice = (model?: string) => ({ agent: CLAUDE, models: MODELS, model });
+  const agents = [
+    { ...CLAUDE, state: { found: true, signedIn: true }, models: MODELS },
+    { ...CODEX, state: { found: true, signedIn: true } },
+  ] as unknown as BubbleView['agents'];
 
-  it('shows the agent and its model at the lower left, and says what is picked', () => {
+  it('shows the agent and its model at the lower left', () => {
     const bubble = make();
-    bubble.render(view({ choice: choice('sonnet') }));
+    bubble.render(view({ choice: choice('sonnet'), agents }));
     const row = bubble.el.querySelector('.rl-note-box-row');
-    expect(row?.firstElementChild?.className).toBe('rl-qa-who');
-    expect(row?.firstElementChild?.textContent).toContain('Claude');
-    const select = bubble.el.querySelector<HTMLSelectElement>('.rl-qa-model');
-    expect([...(select?.options ?? [])].map((option) => option.textContent)).toEqual([
-      'Default',
-      'Opus',
-      'Sonnet',
-    ]);
-    expect(select?.value).toBe('sonnet');
+    const who = row?.firstElementChild;
+    expect(who?.classList).toContain('rl-qa-who');
+    expect(who?.classList).toContain('rl-agent-button');
+    expect(who?.textContent).toBe('Claude· Sonnet');
   });
 
-  it('tells the host the model picked, and Default as undefined', () => {
-    const picked: (string | undefined)[] = [];
+  it('picks the agent and its model in one menu, and gives the keyboard back to the field', () => {
+    const picked: [string, string | undefined][] = [];
+    let listed = 0;
     const bubble = createBubble({
       submit: noop,
       close: noop,
       stop: noop,
-      chooseModel: (model) => picked.push(model),
+      pick: (agent, model) => picked.push([agent, model]),
+      listAgents: () => listed++,
       consent: noop,
       dismiss: noop,
       makeComment: noop,
@@ -265,21 +263,33 @@ describe('the bubble’s model list (#507)', () => {
       focusDocument: noop,
     });
     document.body.append(bubble.el);
-    bubble.render(view({ choice: choice() }));
-    const select = bubble.el.querySelector<HTMLSelectElement>('.rl-qa-model')!;
-    select.value = 'opus';
-    select.dispatchEvent(new Event('change'));
-    select.value = '';
-    select.dispatchEvent(new Event('change'));
-    expect(picked).toEqual(['opus', undefined]);
+    bubble.render(view({ choice: choice(), agents }));
+    bubble.el.querySelector<HTMLButtonElement>('.rl-qa-who')!.click();
+    expect(listed).toBe(1);
+    const rows = [...document.querySelectorAll<HTMLButtonElement>('.rl-agent-row')];
+    expect(rows.map((row) => row.querySelector('.rl-agent-item-name')?.textContent)).toEqual([
+      'Claude',
+      'Codex',
+    ]);
+    rows[0]!.dispatchEvent(new Event('pointerenter'));
+    [...document.querySelectorAll<HTMLButtonElement>('.rl-agent-model-row')][1]!.click();
+    rows[1]!.click();
+    expect(picked).toEqual([
+      ['claude', 'opus'],
+      ['codex', undefined],
+    ]);
+    expect(document.activeElement).toBe(bubble.el.querySelector('textarea'));
+    bubble.destroy();
+    expect(document.querySelector('.rl-agent-menu')).toBeNull();
   });
 
-  it('shows no list for an agent that lists no models, and nothing before the agent is known', () => {
+  it('shows nothing before the agent is known, and is off while the agent works', () => {
     const bubble = make();
     bubble.render(view());
     expect(bubble.el.querySelector<HTMLElement>('.rl-qa-who')?.hidden).toBe(true);
     bubble.render(view({ choice: { agent: CLAUDE, models: [], model: undefined } }));
     expect(bubble.el.querySelector<HTMLElement>('.rl-qa-who')?.hidden).toBe(false);
-    expect(bubble.el.querySelector<HTMLElement>('.rl-qa-model')?.hidden).toBe(true);
+    bubble.render(view({ choice: choice(), pending: 'Q' }));
+    expect(bubble.el.querySelector<HTMLButtonElement>('.rl-qa-who')?.disabled).toBe(true);
   });
 });
