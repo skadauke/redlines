@@ -53,6 +53,36 @@ pub struct QuartoType {
     pub identifier: String,
     pub description: Option<String>,
     pub app: Option<crate::default_app::Handler>,
+    /// The types it conforms to as it declares them, in its order: Quick Look looks for a
+    /// previewer along them, so one that names plain text before Markdown is shown as plain text.
+    /// Empty where macOS doesn't say.
+    pub conforms_to: Vec<String>,
+    /// Whether it conforms to Markdown at all, as macOS says (`conformsToType:`).
+    pub markdown: bool,
+}
+
+/// Markdown's types, and plain text's, among the types a type conforms to.
+const MARKDOWN_TYPES: [&str; 2] = ["net.daringfireball.markdown", "public.markdown"];
+const TEXT_TYPES: [&str; 3] = ["public.plain-text", "public.utf8-plain-text", "public.text"];
+
+/// Whether Quick Look shows files of `found`'s type as plain text: it isn't Markdown, or it names
+/// plain text before Markdown among the types it conforms to. None where macOS doesn't say.
+fn shown_as_text(found: &QuartoType) -> Option<bool> {
+    if !found.markdown {
+        return Some(true);
+    }
+    let first = |kinds: &[&str]| {
+        found
+            .conforms_to
+            .iter()
+            .position(|parent| kinds.contains(&parent.as_str()))
+    };
+    match (first(&TEXT_TYPES), first(&MARKDOWN_TYPES)) {
+        (Some(text), Some(markdown)) => Some(text < markdown),
+        (Some(_), None) => Some(true),
+        (None, Some(_)) => Some(false),
+        (None, None) => None,
+    }
 }
 
 /// What Preferences says of Quick Look and `.qmd` files. The window tells them by `status`.
@@ -83,6 +113,11 @@ pub fn quarto_state(found: Option<&QuartoType>, identifier: &str) -> QuartoQuick
     // which happens only while no copy of it is registered.
     if found.identifier.starts_with("dyn.") {
         return QuartoQuickLook::Unknown;
+    }
+    match shown_as_text(found) {
+        Some(true) => {}
+        Some(false) => return QuartoQuickLook::Previewed,
+        None => return QuartoQuickLook::Unknown,
     }
     let app = found
         .app
@@ -132,11 +167,70 @@ fn quarto_type() -> Option<QuartoType> {
     } else {
         None
     };
+    let markdown_type = AnyClass::get(c"UTType").and_then(|class| {
+        let markdown = NSString::from_str(crate::default_app::MARKDOWN);
+        // SAFETY: as above, a string in, a type or nil out.
+        let found: Option<Retained<AnyObject>> =
+            unsafe { msg_send![class, typeWithIdentifier: &*markdown] };
+        found
+    });
+    let markdown = markdown_type.is_some_and(|markdown| {
+        // SAFETY: `-[UTType conformsToType:]` takes a type and says yes or no.
+        unsafe { msg_send![&*found, conformsToType: &*markdown] }
+    });
+    let identifier = identifier.to_string();
+    let conforms_to = declared_parents(&identifier);
     Some(QuartoType {
-        identifier: identifier.to_string(),
+        identifier,
         description: description.map(|description| description.to_string()),
         app,
+        conforms_to,
+        markdown,
     })
+}
+
+/// The types that the type `identifier` says it conforms to, in the order its declaration lists
+/// them (`UTTypeConformsTo`), as Launch Services keeps it. `UTType` gives them only as a set, so the
+/// declaration is read through Core Services' older call, which macOS still has.
+#[cfg(target_os = "macos")]
+fn declared_parents(identifier: &str) -> Vec<String> {
+    use core_foundation::array::CFArray;
+    use core_foundation::base::{CFType, CFTypeRef, TCFType};
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::string::{CFString, CFStringRef};
+    use core_foundation_sys::dictionary::CFDictionaryRef;
+
+    #[link(name = "CoreServices", kind = "framework")]
+    unsafe extern "C" {
+        fn UTTypeCopyDeclaration(identifier: CFStringRef) -> CFDictionaryRef;
+    }
+
+    let name = CFString::new(identifier);
+    // SAFETY: the call takes a type's identifier and gives a dictionary it made, or null.
+    let declared = unsafe { UTTypeCopyDeclaration(name.as_concrete_TypeRef()) };
+    if declared.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: a Copy call's result is ours to release, which the wrapper does.
+    let declared: CFDictionary<CFString, CFType> =
+        unsafe { CFDictionary::wrap_under_create_rule(declared) };
+    let Some(parents) = declared.find(CFString::from_static_string("UTTypeConformsTo")) else {
+        return Vec::new();
+    };
+    if let Some(one) = parents.downcast::<CFString>() {
+        return vec![one.to_string()];
+    }
+    let Some(list) = parents.downcast::<CFArray>() else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|item| {
+            // SAFETY: an item of a declaration's array is a Core Foundation object, which the
+            // array keeps alive while it is read.
+            let item = unsafe { CFType::wrap_under_get_rule(*item as CFTypeRef) };
+            item.downcast::<CFString>().map(|parent| parent.to_string())
+        })
+        .collect()
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -271,6 +365,7 @@ mod tests {
         }
     }
 
+    /// A type of another app's that conforms to plain text before Markdown.
     fn quarto(
         identifier: &str,
         description: Option<&str>,
@@ -283,7 +378,38 @@ mod tests {
                 name: name.to_owned(),
                 identifier: Some(id.to_owned()),
             }),
+            conforms_to: vec![
+                "public.plain-text".to_owned(),
+                "net.daringfireball.markdown".to_owned(),
+            ],
+            markdown: true,
         }
+    }
+
+    #[test]
+    fn another_apps_type_that_names_markdown_first_is_previewed() {
+        let mut found = quarto("com.example.markdown", Some("Example Markdown"), None);
+        found.conforms_to = vec![
+            "net.daringfireball.markdown".to_owned(),
+            "public.plain-text".to_owned(),
+        ];
+        assert_eq!(
+            quarto_state(Some(&found), "md.redlines.editor"),
+            QuartoQuickLook::Previewed
+        );
+        // One that isn't Markdown at all is plain text, whatever it lists.
+        found.markdown = false;
+        assert!(matches!(
+            quarto_state(Some(&found), "md.redlines.editor"),
+            QuartoQuickLook::Claimed { .. }
+        ));
+        // Where macOS gives no declaration to read the order from, nothing is said.
+        found.markdown = true;
+        found.conforms_to = Vec::new();
+        assert_eq!(
+            quarto_state(Some(&found), "md.redlines.editor"),
+            QuartoQuickLook::Unknown
+        );
     }
 
     #[test]
@@ -360,6 +486,14 @@ mod tests {
     fn this_mac_says_which_type_qmd_files_have() {
         let found = quarto_type().expect("macOS gives .qmd files a type");
         assert!(!found.identifier.is_empty());
+        // A type's declaration is read: Markdown's own conforms to a kind of plain text.
+        let markdown = declared_parents("net.daringfireball.markdown");
+        assert!(
+            markdown
+                .iter()
+                .any(|parent| TEXT_TYPES.contains(&parent.as_str())),
+            "{markdown:?}"
+        );
     }
 
     #[test]

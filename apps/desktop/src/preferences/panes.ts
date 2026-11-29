@@ -58,10 +58,6 @@ export type DefaultApp =
   { status: 'redlines' } | { status: 'other'; app: string | null } | { status: 'unknown' };
 
 /**
- * What asking macOS to open Markdown files in Redlines did: it does now, or macOS kept the app that
- * opens them (by its name, if any), as when the person said no.
- */
-/**
  * Whether Quick Look previews `.qmd` files with Redlines on this Mac (quick_look.rs): another app's
  * file type may claim them, which Quick Look shows as plain text. `kind` is how macOS describes that
  * type, and `app` the app that opens it, as macOS names them.
@@ -71,6 +67,10 @@ export type QuartoQuickLook =
   | { status: 'claimed'; kind: string | null; app: string | null }
   | { status: 'unknown' };
 
+/**
+ * What asking macOS to open Markdown files in Redlines did: it does now, or macOS kept the app that
+ * opens them (by its name, if any), as when the person said no.
+ */
 export type DefaultAppChange = { outcome: 'made' } | { outcome: 'kept'; app: string | null };
 
 export interface PaneDeps {
