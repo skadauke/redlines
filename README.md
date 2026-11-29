@@ -55,9 +55,9 @@ and when, and the comment threads, are in a block at the end of the file.
   along. View › New Window shows the same document in a second window, and the two edit it
   together, with no network and no account. Export to Word… writes a `.docx` with the tracked
   changes and comments, and Open .docx… reads one, Google Docs' too. R Markdown and Quarto files
-  show their callouts, columns, cross-references and math, and their citations as the document's
-  bibliography prints them, with the list of works cited; a Quarto document's Word export holds
-  them too. Spelling and grammar are checked as you type, in prose only, and the system's
+  show their callouts, columns, includes, cross-references and math, and their citations as the
+  document's bibliography prints them, with the list of works cited; a Quarto document's Word
+  export holds them too. Spelling and grammar are checked as you type, in prose only, and the system's
   autocorrection and text replacements work.
   Find and Replace (⌘F, ⌥⌘F) works on the text you see, and with Track Changes on a replacement is
   a tracked change. ⌘= and ⌘- zoom the whole window, and a pinch or ⌃⌘= and ⌃⌘- the text alone. A file sidebar (⌃⌘S) lists
@@ -77,7 +77,8 @@ and when, and the comment threads, are in a block at the end of the file.
 - **Reviewing.** The View menu lists Clean, Redlines and Plain. A click on a change bar, or View ›
   Simple Look, switches Redlines to its simple look; a note's Accept and Reject there decide in
   place, and say what they decide. Notes in the rail follow the view, level with the text on the
-  screen. The file records the view it was saved in, and whether Track Changes is on.
+  screen. Your own comments and replies can be edited and deleted. The file records the view it
+  was saved in, and whether Track Changes is on.
 - **Preferences** (⌘,): your name and handle, the default folder for new documents, themes, zoom and
   text size (the text alone goes from 25% to 400%), the editor's habits (including where images are saved
   and whether the word count shows), and the agents.
