@@ -4,20 +4,21 @@
 // fences show as source while the caret is on them. The callouts are drawn by `quarto-callout.ts`.
 // Only a `.qmd` or `.Rmd` file has divs (the dialect, format §9.1).
 
-import {
-  EditorSelection,
-  EditorState,
-  type Extension,
-  type Range,
-  StateField,
-  type Transaction,
-} from '@codemirror/state';
+import { type EditorState, type Extension, type Range, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
-import { markupViewFacet, parsedField, viewModeField } from '../tracked/field.ts';
+import { viewModeField } from '../tracked/field.ts';
 import { divsOf, QUARTO_CALLOUTS, type Div } from './divs.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
-import { ColumnsWidget, columnsOfDiv, columnsTheme, type DrawnColumns } from './quarto-columns.ts';
+import { listMayChange, refsDivDrawn } from './quarto-cites.ts';
+import {
+  columnsFrom,
+  columnsOfDiv,
+  columnsWidget,
+  heldAt,
+  heldField,
+  quartoColumns,
+} from './quarto-columns.ts';
 
 /** What the chip says: the classes, then the other attributes, without the braces. */
 function chipText(div: Div): string {
@@ -86,12 +87,17 @@ function divDecorations(state: EditorState): DecorationSet {
   const { doc } = state;
   const ranges: Range<Decoration>[] = [];
   const divs = divsOf(doc);
+  // An empty `::: {#refs}` is drawn as the list of works cited (quarto-cites.ts).
+  const refs = refsDivDrawn(state);
   /** The last line of the columns div drawn last, whose divs are its drawing's. */
   let drawnTo = 0;
   for (const div of divs) {
     if (div.open <= drawnTo) continue;
-    if (div.close === 0) continue;
-    const columns = caretIn(state, div.open, div.close) ? null : columnsOfDiv(state, div, divs);
+    if (div.close === 0 || div.open === refs?.open) continue;
+    // Drawn while no selection is in it, and while a press that began with it drawn goes on.
+    const from = doc.line(div.open).from;
+    const open = caretIn(state, div.open, div.close) && !heldAt(state, from);
+    const columns = open ? null : columnsOfDiv(state, div, divs);
     if (columns) {
       ranges.push(
         Decoration.replace({ widget: columnsWidget(state, columns), block: true }).range(
@@ -125,28 +131,20 @@ function divDecorations(state: EditorState): DecorationSet {
   return Decoration.set(ranges, true);
 }
 
-/** The drawing of a columns div, which follows the ledger and the way the document is shown. */
-function columnsWidget(state: EditorState, columns: DrawnColumns): ColumnsWidget {
-  const ledger = state.field(parsedField, false)?.ledgerRange;
-  const look = [
-    state.field(viewModeField, false),
-    state.facet(markupViewFacet),
-    state.facet(dialectFacet),
-  ].join(' ');
-  return new ColumnsWidget(columns, ledger ? state.sliceDoc(ledger.from, ledger.to) : '', look);
-}
-
 const field = StateField.define<DecorationSet>({
   create: (state) => divDecorations(state),
   update: (value, tr) =>
     tr.docChanged ||
     tr.selection !== undefined ||
+    listMayChange(tr) ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
-    tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
+    tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false) ||
+    tr.startState.field(heldField, false) !== tr.state.field(heldField, false)
       ? divDecorations(tr.state)
       : value,
   provide: (f) => EditorView.decorations.from(f),
 });
+columnsFrom(field);
 
 const theme = EditorView.baseTheme({
   '.rl-div-fence': { lineHeight: '1.4' },
@@ -165,49 +163,7 @@ const theme = EditorView.baseTheme({
   },
 });
 
-/** The divs that are not callouts, drawn as a quiet chip and no fences. */
-/**
- * The arrow keys go into a drawn columns div, as they go into any other block, never over it: the
- * editor steps over a block it draws as one piece. Down from the text above lands at the start of
- * its first column, up from the text below at the start of its last column's last line; the div
- * then opens to its source.
- */
-const intoColumns = EditorState.transactionFilter.of((tr: Transaction) => {
-  if (!tr.selection || tr.docChanged || !tr.isUserEvent('select')) return tr;
-  if (tr.isUserEvent('select.pointer')) return tr;
-  const before = tr.startState.selection;
-  const after = tr.selection;
-  if (before.ranges.length !== 1 || after.ranges.length !== 1) return tr;
-  const { startState: state } = tr;
-  if (state.facet(dialectFacet) !== 'pandoc') return tr;
-  const { doc } = state;
-  const was = doc.lineAt(before.main.head).number;
-  const now = doc.lineAt(after.main.head).number;
-  if (Math.abs(now - was) < 2) return tr;
-  const divs = divsOf(doc);
-  for (const div of divs) {
-    const down = was < div.open && now > div.close;
-    const up = was > div.close && now < div.open;
-    if (!down && !up) continue;
-    // Only the div the step went over, from next to it: a Page Down over many is left alone.
-    const near = (a: number, b: number) => a - b <= 3;
-    if (
-      down
-        ? !near(div.open, was) || !near(now, div.close)
-        : !near(was, div.close) || !near(div.open, now)
-    )
-      continue;
-    if (caretIn(state, div.open, div.close)) continue;
-    const drawn = columnsOfDiv(state, div, divs);
-    const column = down ? drawn?.columns[0] : drawn?.columns.at(-1);
-    if (!column) continue;
-    const head = down ? column.from : doc.lineAt(column.from + column.text.length).from;
-    const anchor = after.main.empty ? head : after.main.anchor;
-    return [tr, { selection: EditorSelection.single(anchor, head), sequential: true }];
-  }
-  return tr;
-});
-
+/** The divs that are not callouts, drawn as a quiet chip and no fences; the columns side by side. */
 export function quartoDivs(): Extension {
-  return [field, theme, columnsTheme, intoColumns, sourcePresses];
+  return [field, theme, quartoColumns(), sourcePresses];
 }

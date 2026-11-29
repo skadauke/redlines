@@ -84,6 +84,8 @@ export interface ImageAdding {
   addImages(path: string, folder: string, source: ImageSource): Promise<AddedImages>;
   /** Says something to the person, in a notice. */
   notice(message: string): void;
+  /** Called with the links of the saved images before they are written: their sizes are asked. */
+  beforeInsert?(srcs: readonly string[]): Promise<void>;
 }
 
 /**
@@ -106,8 +108,10 @@ export async function addImages(
     }
     if (document.path === null) return spot.release();
     const added = await adding.addImages(document.path, adding.folderName(), source);
-    if (added.paths.length) spot.insert(added.paths);
-    else spot.release();
+    if (added.paths.length) {
+      await adding.beforeInsert?.(added.paths);
+      spot.insert(added.paths);
+    } else spot.release();
     const [first, ...more] = added.refused;
     if (first === undefined) return;
     const rest = more.length;

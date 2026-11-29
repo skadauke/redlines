@@ -1,7 +1,9 @@
 // Citations as links (docs/research/quarto.md, Q9 and decision 3): `[@smith2020]`, `[@a; @b, p. 4]`
-// and a narrative `@smith2020` are drawn as the cited keys, in the text's own look with a fine dotted
-// underline, the way the cross-references of quarto-refs.ts are, and with no bibliography to read,
-// nothing else is claimed: the text says what was cited, not who wrote it. A click puts the caret
+// and a narrative `@smith2020` are drawn in the text's own look with a fine dotted underline, the
+// way the cross-references of quarto-refs.ts are. With the bibliography read they print as Quarto
+// prints them, "(Smith 2020)", a key it lacks as "**smith2020?**", and the list of works cited is
+// drawn in place of an empty `::: {#refs}` div, or else after the last block (#1354). With no
+// bibliography to read, nothing else is claimed: the chip says the keys. A click puts the caret
 // there and shows the source; ⌘-click goes to the bibliography's entry, once there is one to go to. The chip is as atomic as the citation is
 // (a marker never stands inside one, format §3.1, rule 9); the source shows while the caret is on
 // it. The kinds that Quarto numbers (`@fig-x`, `@sec-x`…) are cross-references, not citations, and
@@ -16,6 +18,7 @@ import {
   StateEffect,
   StateField,
   type Text,
+  type Transaction,
 } from '@codemirror/state';
 import {
   Decoration,
@@ -25,12 +28,21 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
-import type { Bibliography, Context, Entry, Item } from '@redlines/citations';
+import type {
+  Bibliography,
+  Context,
+  Entry,
+  Item,
+  ListOptions,
+  Piece,
+  Reference,
+} from '@redlines/citations';
 import type { BibliographyTrouble } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
+import { type Div, divsOf } from './divs.ts';
 import { blanked, pressLink } from './quarto-refs.ts';
-import { outerDoc } from './reading.ts';
+import { outerDoc, outerFacet, rootState } from './reading.ts';
 import { includeFacet } from './quarto-include.ts';
 
 /** The kinds of label that Quarto numbers: a key that starts with one is a cross-reference. */
@@ -173,7 +185,12 @@ interface Loaded {
   /** What it was read from, so that the same files are not read into a new value. */
   stamp: string;
   context: (cited: string[]) => Context;
-  api: Pick<typeof import('@redlines/citations'), 'formatBracket' | 'formatNarrative'>;
+  /** What the front matter says of the list of works cited. */
+  options: ListOptions;
+  api: Pick<
+    typeof import('@redlines/citations'),
+    'bracketPieces' | 'formatNarrative' | 'referenceList'
+  >;
 }
 
 /** The host's way to load the formatter of citations; without it the chips say the keys. */
@@ -213,30 +230,63 @@ function frontMatter(doc: Text): string {
   return '';
 }
 
+/** The text of printed pieces, as a reader hears it. */
+const piecesText = (pieces: readonly Piece[]) => pieces.map((piece) => piece.text).join('');
+
+/** What a chip's hint says of the keys the bibliography lacks. */
+function missingHint(keys: string[]): string {
+  const named = keys.map((key) => `“${key}”`);
+  if (named.length < 2) return `The bibliography has no entry ${named[0] ?? ''}.`;
+  return `The bibliography has no entries ${named.slice(0, -1).join(', ')} and ${named.at(-1)}.`;
+}
+
 class CiteWidget extends WidgetType {
-  readonly text: string;
+  readonly pieces: readonly Piece[];
   readonly length: number;
   readonly keys: string;
 
-  constructor(text: string, length: number, keys: string) {
+  constructor(pieces: readonly Piece[], length: number, keys: string) {
     super();
-    this.text = text;
+    this.pieces = pieces;
     this.length = length;
     this.keys = keys;
   }
 
   override eq(other: CiteWidget): boolean {
-    return other.text === this.text && other.length === this.length && other.keys === this.keys;
+    return (
+      other.length === this.length &&
+      other.keys === this.keys &&
+      other.pieces.length === this.pieces.length &&
+      other.pieces.every(
+        (piece, i) =>
+          piece.text === this.pieces[i]?.text && piece.missing === this.pieces[i]?.missing,
+      )
+    );
   }
 
   override toDOM(view: EditorView): HTMLElement {
     const link = document.createElement('span');
     link.className = 'rl-cite';
-    link.textContent = this.text;
+    // A key is no word to check the spelling of.
+    link.spellcheck = false;
+    const text = piecesText(this.pieces);
+    const missing: string[] = [];
+    for (const piece of this.pieces) {
+      if (!piece.missing) {
+        link.append(piece.text);
+        continue;
+      }
+      // As Quarto prints a key its bibliography lacks: in bold, with a question mark.
+      const strong = document.createElement('strong');
+      strong.textContent = piece.text;
+      link.append(strong);
+      missing.push(piece.text.replace(/\?$/, ''));
+    }
     link.setAttribute('role', 'link');
-    link.setAttribute('aria-label', `Citation: ${this.text}. Click to edit`);
-    // The keys, where the chip says the authors.
-    if (this.keys !== this.text) link.title = this.keys;
+    link.setAttribute('aria-label', `Citation: ${text}. Click to edit`);
+    // The keys, where the chip says the authors; what is missing, where it lacks a work.
+    if (missing.length > 0) link.title = missingHint(missing);
+    else if (this.keys !== text) link.title = this.keys;
     // (No bibliography entry to go to yet: ⌘-click does nothing more than a click's caret.)
     link.addEventListener('mousedown', (event) => pressLink(view, event, link, this.length, null));
     return link;
@@ -247,6 +297,8 @@ class CiteWidget extends WidgetType {
   }
 }
 
+const UNCHECKED = Decoration.mark({ attributes: { spellcheck: 'false' } });
+
 /** The chips of the citations in `state`; none outside a pandoc file or in Plain. */
 function citeDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
@@ -254,20 +306,30 @@ function citeDecorations(state: EditorState): DecorationSet {
   const citations = read(state.doc);
   if (citations.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
-  const loaded = state.field(loadedField, false) ?? null;
+  // A reading view prints with the document's bibliography, read once there.
+  const loaded = rootState(state).field(loadedField, false) ?? null;
   const context = loaded?.context(citations.flatMap((citation) => citation.keys));
-  /** What the bibliography prints of a citation; undefined where it has no such work. */
-  const printed = (citation: Citation): string | undefined => {
+  /** What the bibliography prints of a citation; undefined without one. */
+  const printed = (citation: Citation): Piece[] | undefined => {
     if (!loaded || !context) return undefined;
-    if (citation.narrative) return loaded.api.formatNarrative(citation.keys[0] ?? '', context);
-    return citation.items ? loaded.api.formatBracket(citation.items, context) : undefined;
+    if (citation.narrative) {
+      const key = citation.keys[0] ?? '';
+      const text = loaded.api.formatNarrative(key, context);
+      return text === undefined ? [{ text: `${key}?`, missing: true }] : [{ text }];
+    }
+    return citation.items ? loaded.api.bracketPieces(citation.items, context) : undefined;
   };
   const ranges: Range<Decoration>[] = [];
   for (const citation of citations) {
     const { from, to } = citation;
     if (ledger && from >= ledger.from) break;
-    if (state.selection.ranges.some((range) => range.from <= to && range.to >= from)) continue;
-    const widget = new CiteWidget(printed(citation) ?? citation.text, to - from, citation.text);
+    if (state.selection.ranges.some((range) => range.from <= to && range.to >= from)) {
+      // Its source, under the caret, is no word to check the spelling of either.
+      ranges.push(UNCHECKED.range(from, to));
+      continue;
+    }
+    const pieces = printed(citation) ?? [{ text: citation.text }];
+    const widget = new CiteWidget(pieces, to - from, citation.text);
     ranges.push(Decoration.replace({ widget }).range(from, to));
   }
   return Decoration.set(ranges, true);
@@ -352,6 +414,8 @@ const bibliographyLoader = ViewPlugin.fromClass(
     }
 
     async load() {
+      // A reading view reads none of its own: it prints with the document's (`citeDecorations`).
+      if (this.view.state.facet(outerFacet)) return;
       const view = this.view;
       const front = frontOf(view.state);
       this.front = front;
@@ -372,7 +436,9 @@ const bibliographyLoader = ViewPlugin.fromClass(
         const paths = [...refs.files, ...(refs.csl ? [refs.csl] : [])];
         const texts = await Promise.all(paths.map((path) => host.read(path).catch(() => null)));
         if (token !== this.token) return;
-        const named = JSON.stringify(refs);
+        // What the front matter says of the list is part of what was loaded.
+        const options = api.listOptions(front);
+        const named = JSON.stringify([refs, options]);
         const last = this.stamp;
         if (last?.refs === named && texts.every((text, i) => text === last.texts[i])) return;
         this.stamp = { refs: named, texts };
@@ -399,7 +465,12 @@ const bibliographyLoader = ViewPlugin.fromClass(
         const loaded: Loaded | null =
           bib.size === 0
             ? null
-            : { stamp: named, api, context: (cited) => api.makeContext(bib, style, cited) };
+            : {
+                stamp: named,
+                api,
+                options,
+                context: (cited) => api.makeContext(bib, style, cited),
+              };
         view.dispatch({ effects: setBibliography.of(loaded) });
       } catch {
         if (token === this.token) this.clear();
@@ -408,7 +479,236 @@ const bibliographyLoader = ViewPlugin.fromClass(
   },
 );
 
-/** Citations drawn as links in a pandoc file (the look is quarto-refs.ts's). */
+/** What the document's bibliography was read from, which a drawing of its parts follows: '' for none. */
+export function bibliographyStamp(state: EditorState): string {
+  return rootState(state).field(loadedField, false)?.stamp ?? '';
+}
+
+/** An empty `::: {#refs}` div: its fences, with nothing but blank lines between them. */
+function emptyRefsDiv(doc: Text): Div | null {
+  for (const div of divsOf(doc)) {
+    if (div.attributes['id'] !== 'refs' || div.close === 0) continue;
+    for (let n = div.open + 1; n < div.close; n++) {
+      if (doc.line(n).text.trim() !== '') return null;
+    }
+    return div;
+  }
+  return null;
+}
+
+/** Whether a selection touches the lines `from` to `to` (1-based, inclusive). */
+function touchesLines(state: EditorState, from: number, to: number): boolean {
+  const start = state.doc.line(from).from;
+  const end = state.doc.line(to).to;
+  return state.selection.ranges.some((range) => range.from <= end && range.to >= start);
+}
+
+/** Whether the list of works cited is drawn in `state`: a pandoc file in a preview, its
+ * bibliography read, and no `suppress-bibliography`. */
+function listDrawn(state: EditorState): Loaded | null {
+  if (state.facet(dialectFacet) !== 'pandoc') return null;
+  if (state.field(viewModeField, false) === 'raw') return null;
+  const loaded = state.field(loadedField, false) ?? null;
+  return loaded && !loaded.options.suppress ? loaded : null;
+}
+
+/**
+ * The empty `::: {#refs}` div that the list of works cited is drawn in place of, while the caret is
+ * not on it; quarto-div.ts draws no chip for it then.
+ */
+export function refsDivDrawn(state: EditorState): Div | null {
+  if (!listDrawn(state)) return null;
+  const div = emptyRefsDiv(state.doc);
+  return div && !touchesLines(state, div.open, div.close) ? div : null;
+}
+
+/** Whether a transaction may change where or whether the list is drawn. */
+export function listMayChange(tr: Transaction): boolean {
+  return tr.effects.some((effect) => effect.is(setBibliography));
+}
+
+/** The list of works cited, as Quarto prints it: an entry a paragraph, with a hanging indent. */
+class ListWidget extends WidgetType {
+  readonly references: readonly Reference[];
+  readonly title: string | undefined;
+
+  constructor(references: readonly Reference[], title: string | undefined) {
+    super();
+    this.references = references;
+    this.title = title;
+  }
+
+  override eq(other: ListWidget): boolean {
+    return (
+      other.title === this.title &&
+      (other.references === this.references ||
+        JSON.stringify(other.references) === JSON.stringify(this.references))
+    );
+  }
+
+  override toDOM(): HTMLElement {
+    const list = document.createElement('div');
+    list.className = 'rl-refs';
+    list.spellcheck = false;
+    list.setAttribute('role', 'list');
+    list.setAttribute('aria-label', this.title ?? 'References');
+    if (this.title) {
+      const title = document.createElement('div');
+      title.className = 'rl-refs-title rl-h2';
+      title.textContent = this.title;
+      list.append(title);
+    }
+    for (const reference of this.references) {
+      const entry = document.createElement('div');
+      entry.className = reference.label ? 'rl-ref rl-ref-numbered' : 'rl-ref';
+      entry.dataset['key'] = reference.key;
+      entry.setAttribute('role', 'listitem');
+      if (reference.label) {
+        const label = document.createElement('span');
+        label.className = 'rl-ref-label';
+        label.textContent = `[${reference.label}]`;
+        entry.append(label);
+      }
+      const body = document.createElement('span');
+      body.className = 'rl-ref-body';
+      for (const run of reference.runs) {
+        if (!run.italic) {
+          body.append(run.text);
+          continue;
+        }
+        const italic = document.createElement('i');
+        italic.textContent = run.text;
+        body.append(italic);
+      }
+      entry.append(body);
+      list.append(entry);
+    }
+    return list;
+  }
+
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/** The list of works cited as drawn, and what it was made from, so that it is made again only
+ * when that changes. */
+interface ListState {
+  deco: DecorationSet;
+  /** The bibliography it was printed with, and the works cited, in order. */
+  loaded: Loaded | null;
+  cited: string;
+  references: readonly Reference[];
+  /** Whether the caret was on the refs div, which then shows its source. */
+  inside: boolean;
+}
+
+const NO_LIST: ListState = {
+  deco: Decoration.none,
+  loaded: null,
+  cited: '',
+  references: [],
+  inside: false,
+};
+
+/** Whether the caret is on the empty refs div of `state`. */
+function caretOnRefs(state: EditorState): boolean {
+  const div = emptyRefsDiv(state.doc);
+  return div !== null && touchesLines(state, div.open, div.close);
+}
+
+/** The text of the last heading of `doc` before line `before`, without its attributes, or ''. */
+function lastHeading(doc: Text, before: number): string {
+  for (let n = before; n >= 1; n--) {
+    const found = /^#{1,6}[ \t]+(.*?)[ \t]*(?:\{[^}\n]*\})?[ \t]*$/.exec(doc.line(n).text);
+    if (found) return found[1] ?? '';
+  }
+  return '';
+}
+
+/**
+ * The list of works cited of `state`: in place of an empty `::: {#refs}` div, after one that holds
+ * something, or else after the last block, as Quarto prints it. There it has a heading, the front
+ * matter's `reference-section-title` or "References", unless the document's last heading already
+ * says so. None without a bibliography read, with `suppress-bibliography`, or with nothing to list.
+ * The entries are printed again only when the works cited or the bibliography change (`previous`).
+ */
+function listState(state: EditorState, previous: ListState): ListState {
+  const loaded = listDrawn(state);
+  if (!loaded) return NO_LIST;
+  const { doc } = state;
+  const keys = read(doc).flatMap((citation) => citation.keys);
+  const cited = keys.join(' ');
+  const references =
+    previous.loaded === loaded && previous.cited === cited
+      ? previous.references
+      : loaded.api.referenceList(loaded.context(keys), keys, loaded.options.nocite);
+  const inside = caretOnRefs(state);
+  const made = { loaded, cited, references, inside };
+  if (references.length === 0) return { ...made, deco: Decoration.none };
+  const ledger = state.field(parsedField, false)?.ledgerRange;
+  const refs = divsOf(doc).find((div) => div.attributes['id'] === 'refs' && div.close > 0);
+  if (refs && (!ledger || doc.line(refs.close).to <= ledger.from)) {
+    const widget = new ListWidget(references, loaded.options.title);
+    const empty = emptyRefsDiv(doc) === refs;
+    if (empty && inside) return { ...made, deco: Decoration.none };
+    if (empty) {
+      const from = doc.line(refs.open).from;
+      const to = doc.line(refs.close).to;
+      const deco = Decoration.set([Decoration.replace({ widget, block: true }).range(from, to)]);
+      return { ...made, deco };
+    }
+    const end = doc.line(refs.close).to;
+    const deco = Decoration.set([Decoration.widget({ widget, block: true, side: 1 }).range(end)]);
+    return { ...made, deco };
+  }
+  // After the last line with text, before the ledger.
+  let last = ledger ? doc.lineAt(ledger.from).number - 1 : doc.lines;
+  while (last > 1 && doc.line(last).text.trim() === '') last--;
+  last = Math.max(1, last);
+  const title = loaded.options.title ?? 'References';
+  const heading = lastHeading(doc, last).trim().toLowerCase();
+  const said = heading === title.toLowerCase() || heading === 'references';
+  const widget = new ListWidget(references, said ? undefined : title);
+  const end = doc.line(last).to;
+  const deco = Decoration.set([Decoration.widget({ widget, block: true, side: 1 }).range(end)]);
+  return { ...made, deco };
+}
+
+const listField = StateField.define<ListState>({
+  create: (state) => listState(state, NO_LIST),
+  update(value, tr) {
+    if (
+      tr.docChanged ||
+      listMayChange(tr) ||
+      tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
+      tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
+    ) {
+      return listState(tr.state, value);
+    }
+    // The caret moved: the list changes only as it goes on or off the refs div.
+    if (tr.selection && value.loaded && caretOnRefs(tr.state) !== value.inside) {
+      return listState(tr.state, value);
+    }
+    return value;
+  },
+  provide: (f) => [
+    EditorView.decorations.from(f, (list) => list.deco),
+    // The caret goes past the list, never into the lines it stands for.
+    EditorView.atomicRanges.of((view) => view.state.field(f).deco),
+  ],
+});
+
+/** The list in the document's own type, an entry a paragraph with a hanging indent, as Quarto's. */
+const listTheme = EditorView.baseTheme({
+  '.rl-refs': { padding: '0.2em 0 0.4em', cursor: 'text' },
+  '.rl-refs-title': { padding: '0.8em 0 0.4em' },
+  '.rl-ref': { paddingLeft: '1.5em', textIndent: '-1.5em', margin: '0 0 0.5em' },
+  '.rl-ref-numbered': { display: 'flex', gap: '0.5em', paddingLeft: '0', textIndent: '0' },
+  '.rl-ref-label': { flex: '0 0 2.2em', color: 'var(--rl-ink-2)' },
+});
+
+/** Citations drawn as links in a pandoc file (the look is quarto-refs.ts's), and the list. */
 export function quartoCites(): Extension {
-  return [loadedField, field, bibliographyLoader];
+  return [loadedField, field, listField, listTheme, bibliographyLoader];
 }

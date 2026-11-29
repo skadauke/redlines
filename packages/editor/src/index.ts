@@ -108,6 +108,7 @@ import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
+import { selectionEdgeScroll } from './edge-scroll.ts';
 import { tableReach } from './table/reach.ts';
 import { tableWidths } from './table/widths.ts';
 import { tableGhosts } from './table/ghosts.ts';
@@ -130,6 +131,7 @@ import {
   refreshImagesEffect,
 } from './preview/image.ts';
 import { emojiCodes } from './preview/emoji.ts';
+import { localImageSources } from './image-sources.ts';
 import { htmlInline } from './preview/html-inline.ts';
 import { scriptTags } from './preview/script.ts';
 import { baseTheme } from './preview/theme.ts';
@@ -207,6 +209,7 @@ export {
 export { QUARTO_CALLOUTS } from './preview/divs.ts';
 export { includedHeadings, type IncludedHeading } from './preview/quarto-include.ts';
 export { includeTextsField } from './preview/include-texts.ts';
+export { columnsPosAt } from './preview/quarto-columns.ts';
 export { checkBoxEffect, type CheckBoxRequest } from './preview/task.ts';
 export { emojiLookup, type EmojiLookup } from './preview/emoji.ts';
 export {
@@ -521,6 +524,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableFill(),
     tableMouse(),
     longSelection,
+    selectionEdgeScroll,
     tableReach(),
     tableWidths(),
     quartoRefs(),
@@ -1139,6 +1143,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     wordAt: (pos) => wordAt(view, pos),
     pickCorrection: (at, replaced, text) => correctText(view, at, replaced, text, true),
     refreshImages: () => view.dispatch({ effects: refreshImagesEffect.of(null) }),
+    localImages: (inView) => localImageSources(view.state, inView ? view.viewport : undefined),
     imageSpot: (at) => imageSpot(view, at, options.onNotice),
     focus: () => view.focus(),
     destroy: () => {
@@ -1262,3 +1267,4 @@ function pasteIntoField(view: EditorView, text: string): boolean {
 
 export { moveBlocks, moveBlocksReason, moveRunTo, runOfSelection } from './blocks/move.ts';
 export { dragBlockAt } from './blocks/drag.ts';
+export { edgeScroll, type EdgeScroll, pageScroller } from './edge-scroll.ts';

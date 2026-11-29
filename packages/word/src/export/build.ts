@@ -47,6 +47,7 @@ import { alignsOf, blockWas, completeChanges, oldFormat, opsOf } from './changes
 import { drawnSize, loadImage } from './images.ts';
 import type { ImageSource, LoadedImage } from './images.ts';
 import { movesOf, patchMoves } from './moves.ts';
+import { Boxes } from './boxes.ts';
 import { isQuarto, quartoToMarkdown, readBibliography } from './quarto.ts';
 import { openClean } from './open-clean.ts';
 import type { MoveHalf, MoveRevision } from './moves.ts';
@@ -346,7 +347,9 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   // file's, so a round trip's carriers, which hold the file's text and its blocks, are left out.
   const quarto = isQuarto(source);
   const { citations, unread } = quarto ? await readBibliography(source, given) : { unread: [] };
-  const text = quarto ? quartoToMarkdown(source, citations) : source;
+  // Callouts and columns are boxes, which are written once the document is (boxes.ts).
+  const boxes = new Boxes(source);
+  const text = quarto ? quartoToMarkdown(source, citations, boxes) : source;
   const options: ExportOptions = quarto ? { ...given, carriers: false } : given;
   const parsed = parse(text);
   const ledger: Ledger = parsed.ledger;
@@ -363,7 +366,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     report.push({
       kind: 'quarto',
       message:
-        'Quarto’s callouts, references and formulas are written as Word’s own (a quote, a label, a line of TeX); editing them in Word and bringing them back does not restore Quarto’s syntax.',
+        'Quarto’s callouts, references and formulas are written as Word’s own (a box, a label, a line of TeX); editing them in Word and bringing them back does not restore Quarto’s syntax.',
     });
   }
   const moves = movesOf(parsed.marks, text);
@@ -397,6 +400,8 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
 
   // Images: their bytes are loaded first, since the runs are written in one go.
   const loaded = new Map<string, LoadedImage | string>();
+  /** The pictures whose size the report already said it couldn't draw. */
+  const unsizedReported = new Set<string>();
   {
     const wanted = new Set<string>();
     const collect = (list: Block[]) => {
@@ -612,11 +617,23 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     }
     if (atom.kind === 'image') {
       const got = atom.src ? loaded.get(atom.src) : undefined;
+      if (atom.unsized && atom.src && !unsizedReported.has(atom.src)) {
+        unsizedReported.add(atom.src);
+        report.push({
+          kind: 'image',
+          message: `A picture’s size is not a width in pixels, so it is drawn at its own size (${atom.src}).`,
+        });
+      }
       if (got && typeof got !== 'string') {
         return new ImageRun({
           type: got.type,
           data: got.data,
-          transformation: drawnSize(got),
+          // A picture resized in Redlines (`<img … width>`) is drawn at its width (#1322).
+          transformation: drawnSize(
+            atom.width
+              ? { width: atom.width, height: (got.height * atom.width) / Math.max(1, got.width) }
+              : got,
+          ),
           altText: { name: 'Image', description: atom.alt, title: atom.title ?? undefined },
           ...(deleted && tracked ? { deletion: tracked } : tracked ? { insertion: tracked } : {}),
         });
@@ -1191,7 +1208,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const xml = partText(parts, 'word/document.xml');
   if (xml !== undefined) {
     const moved = moveRevisions.length > 0 ? patchMoves(xml, moveRevisions) : xml;
-    const patched = completeChanges(moved);
+    const patched = boxes.write(completeChanges(moved));
     if (patched !== xml) {
       setPartText(parts, 'word/document.xml', patched);
     }

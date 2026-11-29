@@ -69,7 +69,9 @@ function editorOf(doc = DOC, dialect: 'gfm' | 'pandoc' = 'pandoc'): Editor {
 }
 
 const columns = (editor: Editor) => [
-  ...editor.view.contentDOM.querySelectorAll<HTMLElement>('.rl-columns > .rl-column'),
+  ...editor.view.contentDOM.querySelectorAll<HTMLElement>(
+    '.rl-columns .rl-columns-row > .rl-column',
+  ),
 ];
 
 /** The columns of the first div of `doc`, as the drawing reads them. */
@@ -134,6 +136,28 @@ describe('columns in the preview', () => {
     expect(left.textContent).not.toContain('##');
   });
 
+  it('follow a target changed outside them, and a tracked key elsewhere draws nothing again', () => {
+    const editor = editorOf();
+    const xref = () => columns(editor)[1]!.querySelector('.rl-xref')?.textContent;
+    expect(xref()).toBe('Intro');
+    const at = DOC.indexOf('# Intro') + '# Intro'.length;
+    editor.view.dispatch({ changes: { from: at, insert: ' and aims' } });
+    expect(xref()).toBe('Intro and aims');
+    // With Track Changes on, a key in the text after the columns keeps the same drawing (the first
+    // may meet the author in the ledger's people, which the drawing names).
+    editor.setTracking(true);
+    const type = (text: string) => {
+      const at = editor.view.state.doc.toString().indexOf('After.');
+      editor.view.dispatch({ selection: { anchor: at } });
+      editor.view.dispatch({ changes: { from: at, insert: text }, userEvent: 'input.type' });
+    };
+    type('x');
+    const drawn = columns(editor)[0];
+    type('y');
+    expect(editor.view.state.doc.toString()).toContain('<!--ins');
+    expect(columns(editor)[0]).toBe(drawn);
+  });
+
   it('never change the file, and are read-only', () => {
     const editor = editorOf();
     const reading = columns(editor)[0]!.querySelector<HTMLElement>('.cm-content')!;
@@ -145,17 +169,22 @@ describe('columns in the preview', () => {
   });
 
   for (const tracking of [false, true]) {
-    it(`open to their source on a press, with the caret where it was (tracking ${tracking ? 'on' : 'off'})`, () => {
+    it(`open to their source when a press is let go, with the caret in a column (tracking ${tracking ? 'on' : 'off'})`, async () => {
       const editor = editorOf();
       editor.setTracking(tracking);
       const right = columns(editor)[1]!;
       right.dispatchEvent(
         new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }),
       );
+      // Held while the button is down: nothing moves under the pointer.
+      expect(columns(editor)).toHaveLength(2);
       const head = editor.view.state.selection.main.head;
-      const body = DOC.indexOf('Right points');
-      expect(head).toBeGreaterThanOrEqual(body);
-      expect(head).toBeLessThanOrEqual(body + 'Right points to @sec-intro.'.length);
+      // (happy-dom lays nothing out: the place is in a column, the WebKit journey says which.)
+      expect(head).toBeGreaterThanOrEqual(DOC.indexOf('Left holds'));
+      expect(head).toBeLessThanOrEqual(DOC.indexOf('Right points to @sec-intro.') + 27);
+      document.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true }));
+      // (A click waits a moment for a second before it lets go.)
+      await new Promise((resolve) => setTimeout(resolve, 400));
       expect(columns(editor)).toHaveLength(0);
       expect(editor.view.contentDOM.querySelectorAll('.rl-div-chip')).toHaveLength(3);
       expect(editor.getDoc()).toBe(DOC);

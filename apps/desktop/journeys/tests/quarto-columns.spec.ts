@@ -51,10 +51,12 @@ const DOC = [
 /** The columns drawn: each one's box. */
 const columnBoxes = (page: import('@playwright/test').Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('.rl-columns > .rl-column')].map((column) => {
-      const rect = column.getBoundingClientRect();
-      return { left: rect.left, top: rect.top, width: rect.width, text: column.innerText };
-    }),
+    [...document.querySelectorAll<HTMLElement>('.rl-columns .rl-columns-row > .rl-column')].map(
+      (column) => {
+        const rect = column.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, width: rect.width, text: column.innerText };
+      },
+    ),
   );
 
 test.describe('quarto columns @blocks', () => {
@@ -123,14 +125,105 @@ test.describe('quarto columns @blocks', () => {
     expect(await j.cmText()).toBe(DOC);
   });
 
-  test('stack in a narrow window', async ({ start }) => {
+  test('take a double-click, a triple-click, a drag and Shift as text does', async ({ start }) => {
     const j = await start({ doc: DOC, file: 'columns.qmd', tracking: false });
-    await j.page.setViewportSize({ width: 420, height: 800 });
+    await j.caretAfter('After the columns.');
+    const right = j.page.locator('.rl-columns .rl-column').nth(1);
+    const word = async (text: string) => (await right.getByText(text).boundingBox())!;
+    // A double-click selects the word under it, and the div opens when the button comes up.
+    let box = await word('A second');
+    await j.page.mouse.dblclick(box.x + 30, box.y + box.height / 2);
+    expect(await j.selectedText()).toBe('second');
+    await expect(j.page.locator('.rl-columns')).toHaveCount(0);
+    // A triple-click selects the line.
+    await j.click('After the columns.');
+    await expect(j.page.locator('.rl-columns')).toHaveCount(1);
+    box = await word('A second');
+    await j.page.mouse.click(box.x + 30, box.y + box.height / 2, { clickCount: 3 });
+    expect(await j.selectedText()).toContain('on the right.');
+    expect(await j.selectedText()).not.toContain(':::');
+    // A drag inside a column selects what it passes, and nothing moves until it is let go.
+    await j.click('After the columns.');
+    box = await word('A second');
+    await j.page.mouse.move(box.x + 2, box.y + box.height / 2);
+    await j.page.mouse.down();
+    await j.page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 6 });
+    await expect(j.page.locator('.rl-columns')).toHaveCount(1);
+    await j.page.mouse.up();
+    expect((await j.selectedText()).length).toBeGreaterThan(3);
+    expect(await j.selectedText()).not.toContain(':::');
+    // A drag from the text above into a column ends in the column's text, not at its fence.
+    await j.click('After the columns.');
+    const before = await j.pointOf('Before the columns.');
+    box = await word('A second');
+    await j.page.mouse.move(before.x + 2, before.y);
+    await j.page.mouse.down();
+    await j.page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 8 });
+    await j.page.mouse.up();
+    const caret = await j.caret();
+    expect(caret.lineText).toContain('on the right.');
+    // Shift-click extends the selection into a column.
+    await j.click('After the columns.');
+    await j.caretAfter('Before the columns.');
+    box = await word('A second');
+    await j.page.keyboard.down('Shift');
+    await j.page.mouse.click(box.x + 20, box.y + box.height / 2);
+    await j.page.keyboard.up('Shift');
+    expect(await j.selectedText()).toContain('::: {.columns}');
+    expect((await j.caret()).lineText).toContain('on the right.');
+    expect(await j.cmText()).toBe(DOC);
+  });
+
+  test('a right-click acts where it is, and a click on a bar switches the look', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, file: 'columns.qmd', tracking: false });
+    await j.page.evaluate(() => window.__redlines!.editor.setViewMode('redlines'));
+    await j.caretAfter('After the columns.');
+    const right = j.page.locator('.rl-columns .rl-column').nth(1);
+    const box = (await right.getByText('A second').boundingBox())!;
+    await j.page.mouse.click(box.x + 30, box.y + box.height / 2, { button: 'right' });
+    await expect(j.page.locator('.rl-toolbar')).toBeVisible();
+    expect((await j.caret()).lineText).toContain('on the right.');
+    await j.press('Escape');
+    // The left column's insertion has its bar in the gap; a click on it switches the look.
+    await j.caretAfter('After the columns.');
+    await expect(j.page.locator('.rl-columns')).toHaveCount(1);
+    const bar = (await j.page.locator('.rl-columns .rl-bar-seg').first().boundingBox())!;
+    const before = await j.uiState().then((ui) => ui['view']);
+    await j.page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
+    await expect.poll(() => j.uiState().then((ui) => ui['view'])).not.toBe(before);
+    expect(await j.cmText()).toBe(DOC);
+  });
+
+  test('leave ⌘↓ and Find alone, and follow a target added outside', async ({ start }) => {
+    const j = await start({ doc: DOC, file: 'columns.qmd', tracking: false });
+    await j.caretAfter('Before the columns.');
+    await j.press('Meta+ArrowDown');
+    expect((await j.caret()).lineText).toBe('After the columns.');
+    await expect(j.page.locator('.rl-columns')).toHaveCount(1);
+    // A heading added before the target renames nothing, but a new section number is drawn: here
+    // the reference's text is the heading's, and changing the heading draws the column again.
+    await j.caretAfter('# Introduction');
+    await j.type(' and aims');
+    await j.caretAfter('After the columns.');
+    await expect(j.page.locator('.rl-columns .rl-xref')).toHaveText('Introduction and aims');
+  });
+
+  test('stack in a narrow window, all at once', async ({ start }) => {
+    const doc = DOC.replace(
+      ':::\n:::\n\nAfter',
+      ':::\n::: {.column}\nA third.\n:::\n::: {.column}\nA fourth.\n:::\n:::\n\nAfter',
+    );
+    const j = await start({ doc, file: 'columns.qmd', tracking: false });
+    await j.page.setViewportSize({ width: 560, height: 800 });
     await j.caretAfter('After the columns.');
     await j.settle();
-    const [left, right] = await columnBoxes(j.page);
-    expect(right!.top).toBeGreaterThan(left!.top);
-    expect(Math.abs(right!.left - left!.left)).toBeLessThan(2);
+    const boxes = await columnBoxes(j.page);
+    expect(boxes).toHaveLength(4);
+    // One under the other, every one at the same left: no rows of three and one.
+    for (const box of boxes.slice(1)) expect(Math.abs(box.left - boxes[0]!.left)).toBeLessThan(2);
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.top).toBeGreaterThan(boxes[i - 1]!.top);
     await j.shot('quarto-columns-narrow');
   });
 });

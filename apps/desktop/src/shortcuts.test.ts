@@ -11,6 +11,7 @@ import {
   recordKey,
   type ShortcutEntry,
 } from './shortcuts.ts';
+import type { System } from './system.ts';
 
 const entry = (id: string, key: string | null, extra: Partial<ShortcutEntry> = {}) => ({
   id,
@@ -70,15 +71,33 @@ describe('assess', () => {
 
   it('refuses the keys macOS keeps, and the system’s Cut, Copy and Paste', () => {
     for (const key of ['Mod-q', 'Mod-h', 'Mod-m', 'Mod-Space', 'Ctrl-ArrowUp', 'Ctrl-ArrowDown']) {
-      expect(assess(entries, {}, 'Bold', key).kind).toBe('reserved');
+      expect(assess(entries, {}, 'Bold', key, 'mac').kind).toBe('reserved');
     }
-    expect(assess(entries, {}, 'Bold', 'Mod-c').kind).toBe('reserved');
-    expect(explain(assess(entries, {}, 'Bold', 'Mod-h'), 'Mod-h')).toBe(
+    expect(assess(entries, {}, 'Bold', 'Mod-c', 'mac').kind).toBe('reserved');
+    expect(explain(assess(entries, {}, 'Bold', 'Mod-h', 'mac'), 'Mod-h', 'mac')).toBe(
       '⌘H is kept by macOS for Hide.',
     );
   });
 
+  it('refuses the keys each other system keeps, and leaves the Mac’s to them', () => {
+    for (const system of ['windows', 'linux'] as const) {
+      for (const key of ['Alt-F4', 'Alt-Tab', 'Alt-Space', 'Mod-q', 'Mod-w', 'Mod-c']) {
+        expect(assess(entries, {}, 'Bold', key, system).kind).toBe('reserved');
+      }
+      // ⌘H is Hide on the Mac; with Ctrl it is free.
+      expect(assess(entries, {}, 'Bold', 'Mod-h', system).kind).toBe('free');
+      expect(assess(entries, {}, 'Bold', 'Ctrl-ArrowUp', system).kind).toBe('free');
+    }
+    expect(assess(entries, {}, 'Bold', 'Alt-F4', 'mac').kind).toBe('free');
+    expect(assess(entries, {}, 'Bold', 'Alt-Mod-ArrowLeft', 'linux').kind).toBe('reserved');
+    expect(
+      explain(assess(entries, {}, 'Bold', 'Alt-Tab', 'windows'), 'Alt-Tab', 'windows'),
+    ).toContain('is kept by Windows for the app switcher.');
+    expect(explain({ kind: 'needs-modifier' }, 'k', 'linux')).toBe('A shortcut needs Ctrl or Alt.');
+  });
+
   it('needs ⌘, ⌃ or ⌥', () => {
+    expect(explain({ kind: 'needs-modifier' }, 'k', 'mac')).toBe('A shortcut needs ⌘, ⌃ or ⌥.');
     expect(assess(entries, {}, 'Bold', 'k').kind).toBe('needs-modifier');
     expect(assess(entries, {}, 'Bold', 'Shift-k').kind).toBe('needs-modifier');
     expect(assess(entries, {}, 'Bold', 'Alt-Shift-k').kind).toBe('free');
@@ -119,14 +138,21 @@ describe('assign', () => {
 });
 
 describe('recordKey', () => {
-  const press = (code: string, mods: Partial<Record<string, boolean>> = {}) =>
-    recordKey({
-      code,
-      metaKey: !!mods['meta'],
-      ctrlKey: !!mods['ctrl'],
-      altKey: !!mods['alt'],
-      shiftKey: !!mods['shift'],
-    });
+  const press = (
+    code: string,
+    mods: Partial<Record<string, boolean>> = {},
+    system: System = 'mac',
+  ) =>
+    recordKey(
+      {
+        code,
+        metaKey: !!mods['meta'],
+        ctrlKey: !!mods['ctrl'],
+        altKey: !!mods['alt'],
+        shiftKey: !!mods['shift'],
+      },
+      system,
+    );
 
   it('reads a key by its position, whatever Option typed', () => {
     expect(press('KeyP', { meta: true, shift: true })).toEqual({ kind: 'key', key: 'Shift-Mod-p' });
@@ -142,5 +168,24 @@ describe('recordKey', () => {
     expect(press('Escape')).toEqual({ kind: 'cancel' });
     expect(press('Backspace')).toEqual({ kind: 'clear' });
     expect(press('MetaLeft', { meta: true })).toEqual({ kind: 'wait' });
+  });
+
+  it('reads ⌃ as ⌃ on the Mac, and Ctrl as the command key elsewhere', () => {
+    expect(press('KeyS', { ctrl: true })).toEqual({ kind: 'key', key: 'Ctrl-s' });
+    expect(press('KeyS', { ctrl: true, meta: true })).toEqual({ kind: 'key', key: 'Ctrl-Mod-s' });
+    for (const system of ['windows', 'linux'] as const) {
+      expect(press('KeyS', { ctrl: true }, system)).toEqual({ kind: 'key', key: 'Mod-s' });
+      expect(press('KeyP', { ctrl: true, shift: true }, system)).toEqual({
+        kind: 'key',
+        key: 'Shift-Mod-p',
+      });
+      // The Windows or Super key is the system's.
+      expect(press('KeyS', { meta: true }, system)).toEqual({ kind: 'wait' });
+      // AltGr, which Windows reports as Ctrl and Alt.
+      expect(press('KeyQ', { ctrl: true, alt: true }, system)).toEqual({
+        kind: 'key',
+        key: 'Alt-Mod-q',
+      });
+    }
   });
 });

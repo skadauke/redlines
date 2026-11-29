@@ -35,7 +35,7 @@ import {
   sameTexts,
   setIncludeTexts,
 } from './include-texts.ts';
-import { mountReading, outerDoc, readingDepthFacet } from './reading.ts';
+import { mountReading, readingDepthFacet, rootState } from './reading.ts';
 
 export { includePath };
 
@@ -132,7 +132,7 @@ class IncludeWidget extends WidgetType {
       block.append(body);
       mounted.set(
         block,
-        mountReading(view.state, text, body, () => outerDoc(view.state)),
+        mountReading(view.state, text, body, () => rootState(view.state)),
       );
     }
     // A press in it gives the block the focus, so that typing is heard, and puts nothing in the
