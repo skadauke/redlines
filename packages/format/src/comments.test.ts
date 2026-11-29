@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { addComment, deleteThread, reopen, reply, resolve } from './comments.ts';
+import {
+  addComment,
+  deleteReply,
+  deleteThread,
+  editComment,
+  reopen,
+  reply,
+  resolve,
+} from './comments.ts';
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, randomDocument, seeded } from './random-docs.ts';
@@ -486,6 +494,96 @@ describe('deleteThread', () => {
       'There is no comment thread with the id c9qf.',
     );
     expect(() => deleteThread('plain', 'c9qf')).toThrow(EditError);
+  });
+});
+
+describe('editComment', () => {
+  const LATER = '2026-11-02T10:30Z';
+  const later = (who: typeof ada) => ({ ...context(who), time: LATER });
+  /** A file with a thread by ada and two replies, by bo and by ada. */
+  const replied = () => {
+    let text = file('One <!--cmt c8d2-->two<!--/c8d2-->.', {}, thread('c8d2'));
+    text = applyChanges(text, reply(text, 'c8d2', 'Yes.', context(bo, ['r5tw'])));
+    return applyChanges(text, reply(text, 'c8d2', 'Thanks.', context(ada, ['r6tw'])));
+  };
+
+  it('writes the comment’s new text and `edited`, and changes nothing else in the file', () => {
+    const text = replied();
+    const result = applyChanges(text, editComment(text, 'c8d2', 'Who signs it?', later(ada)));
+    const before = parse(text).ledger.comments[0]!;
+    expect(parse(result).ledger.comments[0]).toEqual({
+      ...before,
+      edited: LATER,
+      text: 'Who signs it?',
+    });
+    // Only the text and the line of `edited`, which comes after `at` (format §5.4).
+    expect(bodyOf(result)).toBe(bodyOf(text));
+    const lines = (t: string) => ledgerOf(t).split('\n');
+    const added = lines(result).filter((line) => !lines(text).includes(line));
+    const gone = lines(text).filter((line) => !lines(result).includes(line));
+    expect(added).toEqual([`    edited: ${LATER}`, '      Who signs it?']);
+    expect(gone).toHaveLength(1);
+    expect(ledgerOf(result)).toMatch(/ {4}at: [^\n]+\n {4}edited: 2026-11-02T10:30Z\n/);
+    expect(newestView(result).text).toBe(newestView(text).text);
+  });
+
+  it('writes a reply’s new text and its own `edited`, and leaves the others', () => {
+    const text = replied();
+    const result = applyChanges(text, editComment(text, 'c8d2', 'Thank you.', later(ada), 'r6tw'));
+    const [first, second] = parse(result).ledger.comments[0]!.replies;
+    expect(first).toEqual(parse(text).ledger.comments[0]!.replies[0]);
+    expect(second).toEqual({
+      id: 'r6tw',
+      by: 'ada',
+      at: TIME,
+      edited: LATER,
+      text: 'Thank you.',
+    });
+    expect(parse(result).ledger.comments[0]!.edited).toBeUndefined();
+    expect(ledgerOf(result)).toContain(
+      `      - id: r6tw\n        by: ada\n        at: ${TIME}\n        edited: ${LATER}\n        text: |-\n          Thank you.`,
+    );
+    expect(bodyOf(result)).toBe(bodyOf(text));
+    // Read back, it is written the same.
+    expect(
+      applyChanges(result, editComment(result, 'c8d2', 'Thank you.', later(ada), 'r6tw')),
+    ).toBe(result);
+  });
+
+  it('changes nothing for the same text, or a reply that isn’t there', () => {
+    const text = replied();
+    expect(editComment(text, 'c8d2', 'A note.', later(ada))).toEqual([]);
+    expect(editComment(text, 'c8d2', 'Yes.', later(bo), 'r5tw')).toEqual([]);
+    expect(editComment(text, 'c8d2', 'New.', later(bo), 'r9zz')).toEqual([]);
+    expect(() => editComment(text, 'c9qf', 'New.', later(ada))).toThrow(EditError);
+  });
+
+  it('edits a resolved thread and keeps it resolved', () => {
+    const text = applyChanges(fixture, resolve(fixture, 'c8d2', context(ada)));
+    const result = applyChanges(text, editComment(text, 'c8d2', 'Settled.', later(ada)));
+    expect(parse(result).ledger.comments[0]?.resolved).toEqual({ by: 'ada', at: TIME });
+    expect(parse(result).ledger.comments[0]?.text).toBe('Settled.');
+  });
+});
+
+describe('deleteReply', () => {
+  it('removes one reply and keeps the thread, its anchor and the other replies', () => {
+    let text = file('One <!--cmt c8d2-->two<!--/c8d2-->.', {}, thread('c8d2'));
+    text = applyChanges(text, reply(text, 'c8d2', 'Yes.', context(bo, ['r5tw'])));
+    text = applyChanges(text, reply(text, 'c8d2', 'Thanks.', context(ada, ['r6tw'])));
+    const result = applyChanges(text, deleteReply(text, 'c8d2', 'r5tw'));
+    expect(parse(result).ledger.comments[0]?.replies.map((r) => r.id)).toEqual(['r6tw']);
+    expect(bodyOf(result)).toBe(bodyOf(text));
+    expect(ledgerOf(result)).not.toContain('Yes.');
+    // The last reply takes the list with it.
+    const none = applyChanges(result, deleteReply(result, 'c8d2', 'r6tw'));
+    expect(ledgerOf(none)).not.toContain('replies:');
+    expect(parse(none).ledger.comments[0]?.text).toBe(parse(text).ledger.comments[0]?.text);
+  });
+
+  it('changes nothing for a reply that isn’t there', () => {
+    const text = file('One <!--cmt c8d2-->two<!--/c8d2-->.', {}, thread('c8d2'));
+    expect(deleteReply(text, 'c8d2', 'r5tw')).toEqual([]);
   });
 });
 

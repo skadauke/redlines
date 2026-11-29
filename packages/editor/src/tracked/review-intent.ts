@@ -1,5 +1,5 @@
 // Review actions as intents (docs/research/multiuser.md §4.2, §4.4): a comment, a highlight, a reply,
-// a resolve or reopen, and a decision, kept as what the person did, with who, when and the bytes of
+// a resolve or reopen, an edit or a deletion of your own comment or reply, and a decision, kept as what the person did, with who, when and the bytes of
 // the ids the format drew. `writeReview` is the one place that writes them; `deriveReview` writes
 // the same again.
 //
@@ -13,6 +13,9 @@ import {
   acceptMarks,
   addComment,
   addHighlight,
+  deleteReply,
+  deleteThread,
+  editComment,
   parse,
   reject,
   rejectAll,
@@ -37,6 +40,10 @@ export type ReviewOp =
   | { op: 'reply'; thread: string; body: string }
   | { op: 'resolve'; thread: string }
   | { op: 'reopen'; thread: string }
+  /** A comment's text, or with `reply` one of its replies', changed by its author (format §4). */
+  | { op: 'edit'; thread: string; reply?: string; body: string }
+  /** A reply deleted, or without `reply` the whole thread with its anchor. */
+  | { op: 'delete'; thread: string; reply?: string }
   /** `seen` holds the signature of each mark as the person saw it (see `markSignature`). */
   | {
       op: 'decide';
@@ -69,6 +76,10 @@ export type ReviewRequest =
   | { op: 'reply'; thread: string; body: string }
   | { op: 'resolve'; thread: string }
   | { op: 'reopen'; thread: string }
+  /** A comment's text, or with `reply` one of its replies', changed by its author (format §4). */
+  | { op: 'edit'; thread: string; reply?: string; body: string }
+  /** A reply deleted, or without `reply` the whole thread with its anchor. */
+  | { op: 'delete'; thread: string; reply?: string }
   | {
       op: 'decide';
       decision: 'accept' | 'reject';
@@ -164,6 +175,17 @@ export function writeReview(
       break;
     case 'reopen':
       changes = reopen(text, request.thread);
+      op = request;
+      break;
+    case 'edit':
+      changes = editComment(text, request.thread, request.body, ctx, request.reply);
+      op = request;
+      break;
+    case 'delete':
+      changes =
+        request.reply === undefined
+          ? deleteThread(text, request.thread)
+          : deleteReply(text, request.thread, request.reply);
       op = request;
       break;
     case 'decide': {

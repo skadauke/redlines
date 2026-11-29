@@ -1,6 +1,6 @@
 // Comments (format §4): a thread is anchored in the body and stored in the ledger under the same
-// id. Adding a thread writes its anchor and its entry; replying, resolving and reopening change
-// only the ledger; deleting a thread removes both. Where the anchor's markers go is the same for a
+// id. Adding a thread writes its anchor and its entry; replying, resolving, reopening, editing a
+// comment and deleting a reply change only the ledger; deleting a thread removes both. Where the anchor's markers go is the same for a
 // highlight (anchors.ts).
 
 import { withDialect } from './dialect.ts';
@@ -322,6 +322,59 @@ export function reopen(text: string, threadId: string): TextChange[] {
   const open: Thread = { ...thread };
   delete open.resolved;
   replaceThread(ledger, open);
+  return commitEdit(text, [], ledger);
+}
+
+/**
+ * Changes the text of a comment, or of one of its replies with `replyId`, and records when in
+ * `edited` (format §4). It is not tracked, and changes nothing else in the file. Only its author
+ * may edit a comment: the editor offers it to them alone. The same text again, or a reply that
+ * isn't there, changes nothing.
+ *
+ * @throws EditError when there is no such thread, or the ledger can't be read.
+ */
+export function editComment(
+  text: string,
+  threadId: string,
+  body: string,
+  ctx: EditContext,
+  replyId?: string,
+): TextChange[] {
+  const parsed = parse(text);
+  const thread = findThread(text, parsed, threadId);
+  if (replyId === undefined) {
+    if (thread.text === body) return [];
+    const ledger = workingLedger(parsed.ledger);
+    replaceThread(ledger, { ...thread, text: body, edited: ctx.time });
+    return commitEdit(text, [], ledger);
+  }
+  const old = thread.replies.find((each) => each.id === replyId);
+  if (!old || old.text === body) return [];
+  const ledger = workingLedger(parsed.ledger);
+  replaceThread(ledger, {
+    ...thread,
+    replies: thread.replies.map((each) =>
+      each.id === replyId ? { ...each, text: body, edited: ctx.time } : each,
+    ),
+  });
+  return commitEdit(text, [], ledger);
+}
+
+/**
+ * Deletes one reply of a thread; the thread and its other replies stay. A reply that isn't there
+ * changes nothing. To delete a thread's first comment is to delete the thread (`deleteThread`).
+ *
+ * @throws EditError when there is no such thread, or the ledger can't be read.
+ */
+export function deleteReply(text: string, threadId: string, replyId: string): TextChange[] {
+  const parsed = parse(text);
+  const thread = findThread(text, parsed, threadId);
+  if (!thread.replies.some((each) => each.id === replyId)) return [];
+  const ledger = workingLedger(parsed.ledger);
+  replaceThread(ledger, {
+    ...thread,
+    replies: thread.replies.filter((each) => each.id !== replyId),
+  });
   return commitEdit(text, [], ledger);
 }
 

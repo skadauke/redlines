@@ -197,6 +197,57 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   },
   '.rl-note-button:disabled': { color: 'var(--rl-ink-3)', backgroundColor: 'transparent' },
 
+  // Your own comment or reply (#1375): "(edited)" after its text, and a ⋯ whose menu has Edit and
+  // Delete, on its own card as the toolbar's menus are.
+  '.rl-note-edited': {
+    marginLeft: notePx(4),
+    color: 'var(--rl-ink-2)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    whiteSpace: 'nowrap',
+  },
+  '.rl-note-reply-actions': { position: 'relative' },
+  '.rl-note-more': { position: 'relative', display: 'flex' },
+  '.rl-note-menu': {
+    position: 'absolute',
+    zIndex: '3',
+    top: `calc(100% + ${notePx(4)})`,
+    right: '0',
+    display: 'flex',
+    flexDirection: 'column',
+    boxSizing: 'border-box',
+    minWidth: notePx(120),
+    padding: notePx(4),
+    border: '1px solid var(--rl-rule)',
+    borderRadius: 'calc(var(--rl-radius-card) * var(--rl-note-scale, 1))',
+    backgroundColor: 'var(--rl-card)',
+    boxShadow: 'var(--rl-shadow)',
+  },
+  '.rl-note-menu[hidden]': { display: 'none' },
+  '.rl-note-menu-item': {
+    height: notePx(26),
+    padding: `0 ${notePx(8)}`,
+    border: '0',
+    borderRadius: notePx(5),
+    background: 'transparent',
+    color: 'var(--rl-ink)',
+    font: 'inherit',
+    fontSize: 'var(--rl-size-ui-scaled)',
+    textAlign: 'left',
+    cursor: 'default',
+  },
+  '.rl-note-menu-item:hover, .rl-note-menu-item:focus-visible, .rl-note-menu-item:focus': {
+    backgroundColor: 'color-mix(in srgb, var(--rl-pressed) 55%, transparent)',
+    outline: 'none',
+  },
+  // While its menu is open, the note is in front of its neighbors, and its actions stay shown.
+  '.rl-note-menu-open': { zIndex: '2', backgroundColor: 'var(--rl-page)' },
+  '.rl-note-menu-open .rl-note-actions': { display: 'flex' },
+  // The hint of a ⋯ whose menu is open would cover the menu's card.
+  '.rl-note-menu-open .rl-note-more .rl-hint': { display: 'none' },
+  // The question before a thread that others replied to is deleted.
+  '.rl-note-question': { marginTop: notePx(8) },
+  '.rl-note-question-text': { color: 'var(--rl-ink)' },
+
   // A comment or a reply being written: private until it is posted with ⌘↩.
   '.rl-note-box': { marginTop: notePx(8) },
   '.rl-note-box textarea': {

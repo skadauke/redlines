@@ -50,6 +50,7 @@ import type { HostDocumentData } from '@redlines/plugin-api';
 import { type Anchor, anchorAgain, followAnchor } from './anchors.ts';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
 import { DraftKeeper, type DraftsNow, type KeptDrafts } from './drafts.ts';
+import { deleteQuestion, EntryMenu } from './entry-menu.ts';
 import { icon, type IconName } from './icons.ts';
 import { authorLine, byline, colorClass, formatTime } from './people.ts';
 import {
@@ -1665,6 +1666,41 @@ class Rail {
     applyReview(this.view, this.ctx.author, { op: 'resolve', thread: id }, 'review.resolve');
   }
 
+  /** Whether the comment `thread`, or its reply `reply`, is yours: only its author edits or deletes it. */
+  private yours(thread: string, reply?: string): boolean {
+    const found = this.view.state.field(parsedField).ledger.comments.find((t) => t.id === thread);
+    const entry = reply === undefined ? found : found?.replies.find((r) => r.id === reply);
+    return entry?.by === this.ctx.author.handle;
+  }
+
+  /**
+   * Changes the text of your comment, or of your reply `reply`, as one step to undo, not tracked
+   * (format §4). Another's is left as it is: the note offers it to its author alone.
+   */
+  editComment(thread: string, reply: string | undefined, body: string): void {
+    if (!this.yours(thread, reply)) return;
+    applyReview(
+      this.view,
+      this.ctx.author,
+      { op: 'edit', thread, ...(reply === undefined ? {} : { reply }), body },
+      'review.edit',
+    );
+  }
+
+  /**
+   * Deletes your reply `reply`, or without it your comment's whole thread with its anchor (the text
+   * stays), as one step to undo, not tracked (format §4). Another's is left as it is.
+   */
+  deleteComment(thread: string, reply?: string): void {
+    if (!this.yours(thread, reply)) return;
+    applyReview(
+      this.view,
+      this.ctx.author,
+      { op: 'delete', thread, ...(reply === undefined ? {} : { reply }) },
+      'review.delete',
+    );
+  }
+
   /** Reopens a resolved thread. */
   reopen(id: string): void {
     applyReview(this.view, this.ctx.author, { op: 'reopen', thread: id }, 'review.reopen');
@@ -1693,7 +1729,17 @@ interface Entry {
   id?: string;
   by: Handle;
   at: Time;
+  /** When its author last changed its text. */
+  edited?: Time;
   text: string;
+}
+
+/** "(edited)", after an entry's text, with when as its hint. */
+function editedMark(at: Time): HTMLElement {
+  const mark = element('span', 'rl-note-edited', '(edited)');
+  const when = formatTime(at);
+  if (when) mark.title = `Edited ${when}`;
+  return mark;
 }
 
 /** An action of a note: an icon, explained by a hint on hover. */
@@ -1775,6 +1821,12 @@ class NoteView {
   private resolveAction: HTMLElement | null = null;
   private reopenAction: HTMLElement | null = null;
   private drawn = '';
+  /** The ⋯ of each of your entries drawn now, by its id (the thread's for the first). */
+  private menus = new Map<string, EntryMenu>();
+  /** Your comment or reply being edited in place: its id, and the box with its text. */
+  private editing: { id: string; box: CommentBox } | null = null;
+  /** The question before your thread, that others replied to, is deleted. */
+  private question: HTMLElement | null = null;
   /** Whether the thread was resolved when the note was last drawn. */
   private settled = false;
   /** Whether the note was last drawn for a reply whose thread is gone. */
@@ -1838,9 +1890,9 @@ class NoteView {
     this.dot.addEventListener('click', () => rail.pin(note.id));
   }
 
-  /** Whether a box in the note is open. */
+  /** Whether a box in the note is open: a reply's, or one editing your comment. */
   get writing(): boolean {
-    return !!this.box && !this.box.dom.hidden;
+    return (!!this.box && !this.box.dom.hidden) || !!this.editing;
   }
 
   /** Shows `text` under the draft in the note's box, or nothing. */
@@ -1915,13 +1967,17 @@ class NoteView {
     const entries: Entry[] = note.thread
       ? [note.thread, ...note.thread.replies]
       : [{ by: note.by, at: note.change?.entry.at ?? '', text: note.change?.entry.note ?? '' }];
-    const items = entries.map(({ id, by, at, text }) => ({
+    // Your own comment and replies have a ⋯ (Edit, Delete), once posted (#1375).
+    const editable = !!note.thread && !note.orphan && note.id !== NEW_COMMENT;
+    const items = entries.map(({ id, by, at, edited, text }) => ({
       id,
       by,
       who: byline(parsed, by, me),
       color: color(by),
       at,
+      edited,
       text,
+      yours: editable && id !== undefined && by === me.handle,
     }));
     const marks = note.change ? (note.changes ?? [note.change]) : null;
     // The simple look hides the old text, so the note says in words what a click decides; the full
@@ -1935,10 +1991,24 @@ class NoteView {
     const drawn = JSON.stringify([items, change, sentence, resolver, resolvedBy]);
     if (drawn === this.drawn) return;
     this.drawn = drawn;
+    for (const menu of this.menus.values()) menu.close(false);
+    this.menus.clear();
     this.items.replaceChildren(
-      ...items.map(({ id, by, who, color, at, text }) => {
+      ...items.map(({ id, by, who, color, at, edited, text, yours }) => {
         const item = element('div', `rl-note-item ${color}`);
-        item.append(authorLine('rl-note', who, at, true));
+        if (id !== undefined) item.dataset['entry'] = id;
+        const head = authorLine('rl-note', who, at, true);
+        item.append(head);
+        if (yours && id !== undefined) {
+          const menu = this.entryMenu(id === note.id ? undefined : id, text);
+          this.menus.set(id, menu);
+          // The comment's ⋯ is the last of the note's actions; a reply's ends its own first line.
+          if (id !== note.id) {
+            const actions = element('span', 'rl-note-actions rl-note-reply-actions');
+            actions.append(menu.dom);
+            head.append(actions);
+          }
+        }
         if (change) item.append(changeLine(change));
         else if (sentence !== null) item.append(changeSentence(sentence));
         // A new comment has no text yet, and an orphaned reply no comment: only who is writing,
@@ -1946,6 +2016,8 @@ class NoteView {
         if (note.id !== NEW_COMMENT && !note.orphan) {
           const body = element('div', 'rl-note-text');
           body.append(note.thread ? this.commentText(parsed, id, by, text) : text);
+          // After the text, where the first line, with its name, time and actions, has no room.
+          if (edited !== undefined) body.append(editedMark(edited));
           item.append(body);
         }
         return item;
@@ -1964,8 +2036,117 @@ class NoteView {
       this.items.append(line);
     }
     this.items.querySelector('.rl-note-head')?.append(this.actions);
+    this.actions.querySelector('.rl-note-more')?.remove();
+    const own = this.menus.get(note.id);
+    if (own) this.actions.append(own.dom);
+    // A box editing your comment stays open, with what is typed in it, as the note is drawn again.
+    if (this.editing) this.placeEditBox();
     if (note.thread) this.setFooter(this.rail.options.extras?.footer?.(note.id) ?? null);
     else this.setFooter(null);
+  }
+
+  /** The ⋯ of your comment (`reply` undefined) or reply: Edit opens its text, Delete removes it. */
+  private entryMenu(reply: string | undefined, text: string): EntryMenu {
+    return new EntryMenu(
+      {
+        edit: () => this.startEdit(reply ?? this.id, text),
+        delete: () => this.askDelete(reply),
+      },
+      (open) => this.dom.classList.toggle('rl-note-menu-open', open),
+    );
+  }
+
+  /** Opens your comment's or reply's text in place, in a box whose Save writes it (#1375). */
+  private startEdit(id: string, text: string): void {
+    const { rail } = this;
+    this.stopEdit();
+    const reply = id === this.id ? undefined : id;
+    const box = new CommentBox(
+      'Edit',
+      rail.options,
+      {
+        post: (body) => {
+          rail.editComment(this.id, reply, body);
+          return { thread: this.id, id };
+        },
+        edited: () => {},
+        close: () => {
+          this.stopEdit();
+          rail.view.focus();
+        },
+        resize: () => rail.measure(),
+        reveal: (el) => rail.reveal(el),
+      },
+      true,
+    );
+    this.editing = { id, box };
+    this.placeEditBox();
+    box.setDraft(text);
+    box.open({ preventScroll: true });
+    this.dom.classList.add('rl-note-writing');
+    rail.select(this.id);
+    rail.measure();
+  }
+
+  /** Puts the edit box in its entry, in place of the entry's text. */
+  private placeEditBox(): void {
+    if (!this.editing) return;
+    const { id, box } = this.editing;
+    const item = [...this.items.querySelectorAll<HTMLElement>('.rl-note-item')].find(
+      (each) => each.dataset['entry'] === id,
+    );
+    // Its comment or reply is gone, deleted by its author elsewhere: so is the edit.
+    if (!item) {
+      this.stopEdit();
+      return;
+    }
+    const text = item.querySelector<HTMLElement>('.rl-note-text');
+    if (text) text.hidden = true;
+    if (box.dom.parentNode !== item) item.append(box.dom);
+  }
+
+  /** Closes the edit box, and its entry's text shows again. */
+  private stopEdit(): void {
+    if (!this.editing) return;
+    const { box } = this.editing;
+    this.editing = null;
+    box.detach();
+    box.dom.remove();
+    for (const text of this.items.querySelectorAll<HTMLElement>('.rl-note-text'))
+      text.hidden = false;
+    this.dom.classList.toggle('rl-note-writing', !!this.box && !this.box.dom.hidden);
+    this.rail.measure();
+  }
+
+  /**
+   * Deletes your reply, or your comment with its thread; a thread that others replied to asks first,
+   * in the note (#1375). Each is one step to undo.
+   */
+  private askDelete(reply: string | undefined): void {
+    const { rail } = this;
+    const remove = () => attempt(this.error, () => rail.deleteComment(this.id, reply));
+    const thread = rail.view.state
+      .field(parsedField)
+      .ledger.comments.find((each) => each.id === this.id);
+    const others = thread?.replies.some((each) => each.by !== rail.ctx.author.handle);
+    if (reply !== undefined || !thread || !others) {
+      remove();
+      rail.view.focus();
+      return;
+    }
+    this.question?.remove();
+    const question = deleteQuestion(thread.replies.length, (yes) => {
+      question.remove();
+      if (this.question === question) this.question = null;
+      rail.measure();
+      if (yes) remove();
+      rail.view.focus();
+    });
+    this.question = question;
+    this.error.before(question);
+    rail.select(this.id);
+    rail.measure();
+    question.querySelector<HTMLButtonElement>('.rl-note-delete')?.focus({ preventScroll: true });
   }
 
   /** What the note shows of a comment or a reply. */
@@ -2012,6 +2193,8 @@ class NoteView {
 
   /** Takes the note out for good. */
   remove(): void {
+    for (const menu of this.menus.values()) menu.close(false);
+    this.editing?.box.detach();
     this.hide();
     this.box?.detach();
   }

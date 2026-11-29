@@ -39,8 +39,9 @@ const onlyResolved = file('A <!--cmt c2dk-->settled<!--/c2dk--> point.', [
 
 const notes = (editor: Editor) => [...editor.view.dom.querySelectorAll<HTMLElement>('.rl-note')];
 const top = (note: HTMLElement) => parseFloat(note.style.top);
+// The note's own actions: not the ⋯ of your comment or reply, and its menu (#1375).
 const labels = (note: HTMLElement) =>
-  [...note.querySelectorAll<HTMLElement>('.rl-note-actions button')].map((el) =>
+  [...note.querySelectorAll<HTMLElement>('.rl-note-actions > button')].map((el) =>
     el.getAttribute('aria-label'),
   );
 const undo = (editor: Editor) => {

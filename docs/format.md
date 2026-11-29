@@ -3897,8 +3897,10 @@ A comment thread is anchored in the body and stored in the ledger under the same
   the handle is in `people`. Anything else, such as an email address, is plain text. Mentioning
   someone adds them to `people`, and the editor shows the mention as `@Display Name`. Mentions
   never go in the body: in pandoc files, `@key` in the body is a citation.
-- **Edits** to a comment are allowed only to its author and are not tracked. `edited` holds the
-  time of the last one.
+- **Edits** to a comment or a reply are allowed only to its author and are not tracked. `edited`
+  holds the time of the last one, on the thread for its first comment and on the reply for a
+  reply. An edit changes the text and `edited`, and nothing else in the file. A reply is deleted
+  by its author on its own; deleting a thread's first comment deletes the thread.
 - **A thread leaves the file** only when someone deletes it. A thread whose anchor is gone, for
   example after a hand edit, is kept and shown as detached until someone deletes it.
 
@@ -4054,7 +4056,7 @@ puts `version: 1`.
 - **`comments`** has one entry per thread, keyed by id, in the document order of the anchors.
   Fields, in this order: `by`, `at`, `about`, `edited`, `resolved` (`handle time`), `assigned`,
   `done`, `likes` (a list of `handle time`), `reactions`, `replies` (a list of `id`, `by`, `at`,
-  `text`), `quote`, `text`. The lists that grow come before the text, so changes made on different
+  `edited`, `text`), `quote`, `text`. The lists that grow come before the text, so changes made on different
   branches land on different lines (§7.3).
 - **`frontmatter`** lists pending changes to front matter, one entry per key: `key`, `by`, `at`,
   and `was`, the old value, absent when the key is new.
