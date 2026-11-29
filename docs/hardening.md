@@ -127,6 +127,18 @@ alignment change, one mark at the end of the header row, is among the operations
 marks, rows and columns around it: every order of deciding it reads alike, and the pair model,
 `table-cols-random` and `table-rows-random` fail on a decision of it that is refused.
 
+A table that holds another person's pending change is moved by moving the blocks it passes the
+other way, and is never itself deleted and written again (format §3.14, #1373): the fine write of
+the table's own move left their change in the deleted text and its newest text in the copy, so that
+accepting the move decided it. `block-move-table-held.test.ts` moves such a table, with their
+insertion, deletion or substitution in a cell, up and down past one and two blocks, and holds every
+order of the two changes alike, their row as they left it, and the body back byte for byte on
+rejecting the move from its card (`rejectMarks` of its group), and the moves that still ask; the
+writer keeps a move only where its card decides it as one change (`decidesAsAMove`), which is what
+found two moves in a row tangling (the review of #1459). `block-move-random.test.ts` draws such
+tables among paragraphs, headings, lists, other people's changes and the mover's own, moves the
+table to any gap and then again, and holds each card to give its file back byte for byte.
+
 ### The session harness: `packages/collab-sim`
 
 Seeded live sessions over the real format library, with an oracle that runs on every confirmed
@@ -330,7 +342,21 @@ it, setext headings in a container; HTML blocks of types 1 to 5 in `widen-units.
 micromark reads otherwise, the random suites are what does (`widen-random.test.ts`,
 `widen-pairs.test.ts`, `payload-marks.test.ts`, and `list-widen.test.ts`, `block-widen.test.ts` and
 the table suites through `expectWidened` in `oracle.ts`: every edit that the fine form refuses is
-written, reads alike in every order, and rejects back).
+written, reads alike in every order, and rejects back). A file that already reads otherwise than its
+newest view somewhere (another person's pending deletion that empties an item, or a table's row or
+column) is held to its gate only where an edit touches it. The shape of the lists is compared as the
+runs of top-level blocks, each with its words, where the file and the view differ, and a replacement
+must add no run (`shapeDifferences` and `noNewDifference` in `widen.ts`), nor may micromark's reading
+of the file add one (`readTokens`, after a review found closers read as text in indented code); the editor's check of a
+key's plain write (`readsWorse` in `packages/editor/src/blocks/read-check.ts`) compares, stretch by
+stretch, where each reading differs from its view. Before #1372 one such difference refused every
+Tab, and every widening, in the whole file. What holds it: `tab-tracked.test.ts`, a walk of Tab,
+Shift-Tab and typing over lists (with sub-items, and beside an emptied item), in which every written
+key reads alike in every order and no worse than the file did, stretch by stretch; and
+`list-widen.test.ts`, a replacement beside one or two such places, before, after and on both sides.
+The gate's runs were checked by a review's probe of about 10,000 random edits and block changes
+beside such places (#1441): with the reading check, none of the 1594 written of 14,755 reads worse
+than the file did.
 
 **What the spec names.** [format.md](format.md) §13 lists what is not yet tested, among it Word
 import into full history and live sessions with several authors in full history. §7 says what
