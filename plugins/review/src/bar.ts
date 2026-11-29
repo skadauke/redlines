@@ -406,6 +406,11 @@ class Panel {
   private error: HTMLElement | null = null;
   /** Where a drag put the panel; null while it goes by the change. */
   private dragged: { left: number; top: number } | null = null;
+  /**
+   * Whether the panel takes the keyboard once it is first placed: it is hidden until then, and a
+   * hidden element takes no focus.
+   */
+  private focusWhenPlaced = false;
   /** What the body shows, so that it is drawn again only when it changes. */
   private shown = '';
   private onScroll: (() => void) | null = null;
@@ -488,6 +493,9 @@ class Panel {
     panel.append(top, body, form, controls.actions, controls.nav, error);
     panel.addEventListener('keydown', (event) => this.keydown(event));
     this.drag(top);
+    // Hidden until it is placed, in the next frame (#1418): drawn where CSS alone puts it, it would
+    // show for a frame wider than a narrow sheet, and below it.
+    panel.style.visibility = 'hidden';
     view.dom.append(panel);
     this.panel = panel;
     this.controls = controls;
@@ -499,7 +507,7 @@ class Panel {
     this.onScroll = () => this.place();
     view.scrollDOM.addEventListener('scroll', this.onScroll, { passive: true });
     window.addEventListener('scroll', this.onScroll, { passive: true, capture: true });
-    takeFocus(panel);
+    this.focusWhenPlaced = true;
   }
 
   private hide(): void {
@@ -741,6 +749,10 @@ class Panel {
         this.panel.classList.remove('rl-rp-narrow');
         const row = this.controls?.actions;
         if (row && row.scrollWidth > row.clientWidth) this.panel.classList.add('rl-rp-narrow');
+        if (this.focusWhenPlaced) {
+          this.focusWhenPlaced = false;
+          takeFocus(this.panel);
+        }
       },
     });
   }
