@@ -787,6 +787,14 @@ def check_app(app: Path, signed: bool) -> None:
         if appex.is_dir():
             check_layout(extension, appex, checks, signed=signed)
             found.append(appex)
+    # The app exports the type that the extensions list for `.qmd`, conforming to Markdown, so that a
+    # Mac where no other app claims `.qmd` gives its files that type (#1359).
+    with open(app / "Contents" / "Info.plist", "rb") as handle:
+        exported = plistlib.load(handle).get("UTExportedTypeDeclarations", [])
+    quarto = next((kind for kind in exported if kind.get("UTTypeIdentifier") == QUARTO_TYPE), {})
+    tags = quarto.get("UTTypeTagSpecification", {}).get("public.filename-extension", [])
+    checks.ok("qmd" in tags, f"the app exports {QUARTO_TYPE} for .qmd", str(tags))
+    checks.ok(MARKDOWN_TYPES[0] in quarto.get("UTTypeConformsTo", []), f"{QUARTO_TYPE} is Markdown", str(quarto.get("UTTypeConformsTo")))
     if found and signed:
         # The app's own seal covers the extensions: a change inside one breaks the app's signature.
         verified = subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app], capture_output=True, text=True)

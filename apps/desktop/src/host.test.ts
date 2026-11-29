@@ -146,6 +146,15 @@ describe('the host in a browser tab', () => {
     expect(await host.askToOverwrite('plan.md')).toBe('cancel');
   });
 
+  it('offers Save As… when a save failed, and says why (#1443)', async () => {
+    const host = createHost();
+    confirm.mockReturnValue(true);
+    expect(await host.tellSaveFailed('plan.md', 'The disk is full.')).toBe('saveAs');
+    expect(String(confirm.mock.lastCall?.[0])).toContain('The disk is full.');
+    confirm.mockReturnValue(false);
+    expect(await host.tellSaveFailed('plan.md', 'The disk is full.')).toBe('ok');
+  });
+
   it('discards a draft only when Discard itself was clicked', () => {
     // The first button is Return's, and the one called Cancel is Escape's: both keep the draft.
     expect(DISCARD_DRAFT_BUTTONS).toEqual({ ok: 'Cancel', cancel: 'Discard' });

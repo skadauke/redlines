@@ -15,6 +15,7 @@ import {
   type ShortcutEntry,
   type ShortcutOverrides,
 } from '../shortcuts.ts';
+import { currentSystem, type System } from '../system.ts';
 import type { PaneDeps } from './panes.ts';
 
 /** What the row being changed is doing. */
@@ -54,6 +55,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 export function renderShortcutsPane(
   container: HTMLElement,
   deps: Pick<PaneDeps, 'settings' | 'update' | 'shortcutEntries'>,
+  system: System = currentSystem(),
 ): () => void {
   container.replaceChildren();
   container.dataset['pane'] = 'shortcuts';
@@ -214,7 +216,7 @@ export function renderShortcutsPane(
       event.stopPropagation();
       return stop();
     }
-    const recorded = recordKey(event);
+    const recorded = recordKey(event, system);
     if (recorded.kind === 'wait') {
       // A modifier alone is on its way to a key; any other key that can't be a shortcut is said.
       if (!/^(Shift|Meta|Control|Alt|CapsLock|Fn)/.test(event.code)) {
@@ -227,7 +229,7 @@ export function renderShortcutsPane(
     event.stopPropagation();
     if (recorded.kind === 'cancel') return stop();
     if (recorded.kind === 'clear') return give(state.id, null);
-    const verdict = assess(entries, overrides(), state.id, recorded.key);
+    const verdict = assess(entries, overrides(), state.id, recorded.key, system);
     switch (verdict.kind) {
       case 'same':
         return stop();
@@ -243,7 +245,7 @@ export function renderShortcutsPane(
         recording = {
           id: state.id,
           state: 'listen',
-          message: explain(verdict, recorded.key) ?? 'That key can’t be used.',
+          message: explain(verdict, recorded.key, system) ?? 'That key can’t be used.',
         };
         draw();
         list.querySelector<HTMLElement>('.rl-pref-krec')?.focus();

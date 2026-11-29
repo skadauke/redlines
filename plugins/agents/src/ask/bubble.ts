@@ -8,13 +8,27 @@
 // same node, and a new question is added after it, and its answer to it, and nothing that was said is
 // taken away and put back, which a screen reader would say again.
 
-import type { AgentScope } from '@redlines/plugin-api';
+import type { AgentInfo, AgentScope } from '@redlines/plugin-api';
+import { icon } from '@redlines/review';
+import { createAgentMenu } from '../agent-menu.ts';
+import { attachSuggestion, fitField } from '../field.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
 import { renderAnswer } from './render.ts';
 import { EXPLAIN, type AskChoice, type AskTurn } from './session.ts';
-import { addStyle } from './styles.ts';
+import { noteScale } from './place.ts';
+import { addStyle, BUBBLE_MAX_WIDTH, BUBBLE_MIN_HEIGHT, BUBBLE_MIN_WIDTH } from './styles.ts';
+
+/**
+ * The size the person gave the bubble by its edges (#1378): its width at the theme's own size, so
+ * that it follows the text size as the notes do, and the most it grows to, in pixels of the window,
+ * or null for about half the window.
+ */
+export interface BubbleSize {
+  width: number;
+  height: number | null;
+}
 
 /** What the bubble shows. */
 export interface BubbleView {
@@ -27,6 +41,10 @@ export interface BubbleView {
   draft: string;
   /** Who answers next and with which model: shown at the lower left, with a picker. */
   choice?: AskChoice | null;
+  /** The agents the picker lists (#1379); without them it lists the one that answers. */
+  agents?: readonly AgentInfo[];
+  /** The agent Preferences chose, by id, which the picker marks. */
+  defaultAgent?: string | undefined;
   /** Whether Open in New Window is offered: the host can open a window with text. */
   canOpenWindow: boolean;
   /** Whether Open in Chat is offered: the document's chat is in the window (#1194). */
@@ -36,11 +54,13 @@ export interface BubbleView {
 interface BubbleHandlers {
   /** The field was submitted: a question, or a follow-up, possibly empty. */
   submit(text: string): void;
-  /** Cancel, or Esc in the field. */
+  /** The close button. */
   close(): void;
   stop(): void;
-  /** A model was picked in the list; undefined is the agent's default. */
-  chooseModel?: (model: string | undefined) => void;
+  /** An agent and its model were picked in the menu; undefined is the agent's default model. */
+  pick?: (agent: string, model: string | undefined | null) => void;
+  /** The agent menu is opening: the host may list the agents again. */
+  listAgents?: () => void;
   /** The field's text changed: the picker follows the agent it names (#837). */
   typing?: (text: string) => void;
   consent(answer: AgentScope | 'no'): void;
@@ -59,6 +79,8 @@ interface BubbleHandlers {
   show(quote: string): void;
   /** The bubble changed size: the host places it again. */
   resized(): void;
+  /** The person let go of an edge they resized the bubble by: the size to keep. */
+  sized?: (size: BubbleSize) => void;
   /** Gives the field its helpers, such as the @ picker; returns a function that takes them away. */
   attachToField?: (field: HTMLTextAreaElement) => () => void;
   /** Puts the keyboard back in the document. */
@@ -72,10 +94,17 @@ export interface Bubble {
   focusField(options?: FocusOptions): void;
   /** Whether the field has text the person typed. */
   readonly written: boolean;
+  /** What the field holds, unsent. */
+  readonly draft: string;
+  /** Gives the bubble the size the person chose before, or its own (null). */
+  setSize(size: BubbleSize | null): void;
   destroy(): void;
 }
 
 let count = 0;
+
+/** The lines the question field grows to before it scrolls. */
+const FIELD_LINES = 8;
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -117,24 +146,106 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   };
   const askButton = button('Ask', () => submit());
   askButton.title = 'Ask (Return)';
-  // Who answers, and the model that runs, at the lower left (#507).
-  const who = el('div', 'rl-qa-who');
-  who.hidden = true;
-  const whoName = el('span', 'rl-qa-who-name');
-  const whoSelect = el('select', 'rl-qa-model');
-  whoSelect.addEventListener('change', () => {
-    handlers.chooseModel?.(whoSelect.value === '' ? undefined : whoSelect.value);
-    // The keyboard goes back to the field, for the question.
-    field.focus({ preventScroll: true });
-  });
-  who.append(whoName, whoSelect);
-  row.append(
-    who,
-    button('Cancel', () => handlers.close()),
-    askButton,
+  // Who answers, and the model that runs, at the lower left (#507): the menu of the agents, with
+  // each one's models in a submenu, as the chat panel has (#1379).
+  const picker = createAgentMenu(
+    {
+      pick: (agent, model) => handlers.pick?.(agent, model),
+      opening: () => handlers.listAgents?.(),
+      // The keyboard goes back to the field, for the question.
+      done: () => field.focus({ preventScroll: true }),
+    },
+    root.ownerDocument,
   );
-  composer.append(field, row);
-  root.append(exchange, live, actions, composer);
+  const who = picker.button;
+  who.classList.add('rl-qa-who');
+  who.hidden = true;
+  row.append(who, askButton);
+  // The row comes first, and the field is drawn above it (`order` in the styles): Tab never leaves
+  // the field (below), and Shift-Tab reaches Ask and then the agent's menu, from the keyboard.
+  composer.append(row, field);
+  // The bubble stays until it is closed, here or by Esc (#1378): a press elsewhere leaves it.
+  const closeButton = el('button', 'rl-note-icon rl-qa-close');
+  closeButton.type = 'button';
+  closeButton.setAttribute('aria-label', 'Close');
+  const closeHint = el('span', 'rl-hint');
+  closeHint.textContent = 'Close (Esc)';
+  closeHint.setAttribute('aria-hidden', 'true');
+  closeButton.append(icon('close', 14), closeHint);
+  closeButton.addEventListener('mousedown', (event) => event.preventDefault());
+  closeButton.addEventListener('click', () => handlers.close());
+  root.append(closeButton, exchange, live, actions, composer, ...edges());
+
+  /** The size the person gave the bubble, or null for its own. */
+  let chosen: BubbleSize | null = null;
+  const applySize = () => {
+    root.style.width = chosen ? `calc(${chosen.width}px * var(--rl-note-scale, 1))` : '';
+    root.style.maxHeight =
+      chosen?.height != null ? `min(${chosen.height}px, calc(100vh - 32px))` : '';
+  };
+
+  /**
+   * The right edge, the bottom edge and their corner, which resize the bubble: its width, and the
+   * most it grows to before its exchange scrolls. A drag keeps the bubble in the window.
+   */
+  function edges(): HTMLElement[] {
+    const made = (name: 'right' | 'bottom' | 'corner') => {
+      const edge = el('div', `rl-qa-edge rl-qa-edge-${name}`);
+      edge.setAttribute('aria-hidden', 'true');
+      edge.addEventListener('pointerdown', (event) =>
+        drag(event, edge, name !== 'bottom', name !== 'right'),
+      );
+      return edge;
+    };
+    return [made('right'), made('bottom'), made('corner')];
+  }
+
+  function drag(event: PointerEvent, edge: HTMLElement, across: boolean, down: boolean): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const win = root.ownerDocument.defaultView ?? window;
+    const box = root.getBoundingClientRect();
+    const scale = noteScale(root);
+    const start = { x: event.clientX, y: event.clientY };
+    const from: BubbleSize = { width: box.width / scale, height: chosen?.height ?? null };
+    try {
+      edge.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer that is gone already: the window hears its moves all the same.
+    }
+    const clamp = (value: number, least: number, most: number) =>
+      Math.min(Math.max(value, least), Math.max(least, most));
+    const move = (moved: PointerEvent) => {
+      const next: BubbleSize = { ...(chosen ?? from) };
+      if (across) {
+        const room = (win.innerWidth - 16 - box.left) / scale;
+        next.width = Math.round(
+          clamp(
+            from.width + (moved.clientX - start.x) / scale,
+            BUBBLE_MIN_WIDTH,
+            Math.min(BUBBLE_MAX_WIDTH, room),
+          ),
+        );
+      }
+      if (down) {
+        next.height = Math.round(
+          clamp(box.height + moved.clientY - start.y, BUBBLE_MIN_HEIGHT, win.innerHeight - 32),
+        );
+      }
+      chosen = next;
+      applySize();
+      handlers.resized();
+    };
+    const end = () => {
+      win.removeEventListener('pointermove', move, true);
+      win.removeEventListener('pointerup', end, true);
+      win.removeEventListener('pointercancel', end, true);
+      if (chosen) handlers.sized?.(chosen);
+    };
+    win.addEventListener('pointermove', move, true);
+    win.addEventListener('pointerup', end, true);
+    win.addEventListener('pointercancel', end, true);
+  }
 
   const submit = () => {
     const text = field.value;
@@ -142,10 +253,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     size();
     handlers.submit(text);
   };
-  /** As high as the text, with the borders that `scrollHeight` leaves out. */
+  /** As high as the text, up to its most lines, and no scroll bar until it passes them (#1380). */
   const size = () => {
-    field.style.height = 'auto';
-    field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+    fitField(field, FIELD_LINES);
     handlers.resized();
   };
   field.addEventListener('input', () => {
@@ -160,6 +270,19 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       submit();
     }
     // Escape is the whole bubble's: the document hears it (ask.ts), unless the @ picker took it.
+  });
+  // The next question the agent suggests, in gray in the empty field; Tab takes it (#1380). It
+  // hears its keys before the @ picker, which only opens on text the field holds.
+  let placeholder = 'Ask about this, or press Return';
+  const suggestion = attachSuggestion(field, {
+    placeholder: () => placeholder,
+    changed: () => size(),
+  });
+  // Tab stays in the question's field, as Stephan asked (#1380): it takes a suggestion when one
+  // shows, and does nothing otherwise. It never moves on to the agent's menu; Shift-Tab does.
+  field.addEventListener('keydown', (event) => {
+    const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
+    if (event.key === 'Tab' && plain && !event.isComposing) event.preventDefault();
   });
   const detachField = handlers.attachToField?.(field) ?? null;
 
@@ -260,10 +383,16 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       at++;
     }
     for (const gone of shownTurns.splice(at)) gone.block.remove();
-    for (const { turn, question } of wanted.slice(at)) {
+    const added = wanted.slice(at);
+    for (const { turn, question } of added) {
       const made = drawTurn(turn, question);
       shownTurns.push(made);
       exchange.append(made.block);
+    }
+    // A new question comes into view at the top of the exchange, where its answer will follow.
+    const newest = shownTurns.at(-1);
+    if (added.length > 0 && newest && shownTurns.length > 1) {
+      exchange.scrollTop = newest.block.offsetTop - exchange.offsetTop;
     }
   };
 
@@ -276,6 +405,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     get written() {
       return field.value.trim() !== '';
     },
+    get draft() {
+      return field.value;
+    },
     render(view) {
       // The keyboard was in the bubble, or was lost when the field went away to make room for the
       // answer: it goes back to the field when it returns.
@@ -284,6 +416,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       const working = view.pending !== null;
       const answered = view.turns.length > 0;
       drawExchange(view.turns, view.pending);
+      root.classList.toggle('rl-qa-fresh', !answered && !working);
 
       // The live line: a running one changes its words in place, so its dot keeps its pulse and
       // Stop keeps the keyboard.
@@ -303,30 +436,15 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       }
       liveLine = next;
 
-      // The agent and its model: a list when the agent offers some, else its name alone.
+      // The agent and its model, and the menu that picks them.
       const choice = view.choice ?? null;
       who.hidden = choice === null;
-      if (choice) {
-        whoName.textContent = choice.agent.name;
-        whoSelect.setAttribute('aria-label', `Model for ${choice.agent.name}`);
-        const key = choice.models.map((model) => model.id).join('\n');
-        if (whoSelect.dataset['models'] !== `${choice.agent.id}\n${key}`) {
-          whoSelect.dataset['models'] = `${choice.agent.id}\n${key}`;
-          whoSelect.replaceChildren(
-            ...[
-              ['', 'Default'],
-              ...choice.models.map((model) => [model.id, model.name] as const),
-            ].map(([value, text]) => {
-              const option = el('option');
-              option.value = value;
-              option.textContent = text;
-              return option;
-            }),
-          );
-        }
-        whoSelect.value = choice.model ?? '';
-        whoSelect.hidden = choice.models.length === 0;
-      }
+      picker.render({
+        choice,
+        agents: view.agents ?? [],
+        defaultAgent: view.defaultAgent,
+        disabled: working,
+      });
 
       // The actions, once there is an answer to keep and nothing is going on.
       actions.replaceChildren();
@@ -349,7 +467,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       const composing = !working && next?.kind !== 'asking';
       composer.hidden = !composing;
       composer.classList.toggle('rl-qa-composer-follow', answered);
-      field.placeholder = answered ? 'Ask a follow-up' : 'Ask about this, or press Return';
+      placeholder = answered ? 'Ask a follow-up' : 'Ask about this, or press Return';
+      // The last answer's suggestion; before one, an empty Return already explains the text.
+      suggestion.set(view.turns.at(-1)?.next ?? null);
       field.setAttribute('aria-label', answered ? 'Follow-up question' : 'Question');
       if (composing && !wasComposing && field.value === '' && view.draft !== '') {
         field.value = view.draft;
@@ -366,8 +486,14 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     focusField(options) {
       if (!composer.hidden) field.focus(options);
     },
+    setSize(given) {
+      chosen = given ? { ...given } : null;
+      applySize();
+    },
     destroy() {
+      suggestion.destroy();
       detachField?.();
+      picker.destroy();
       root.remove();
     },
   };

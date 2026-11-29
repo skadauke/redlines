@@ -98,7 +98,11 @@ interface Mounted {
 const mounted: Mounted[] = [];
 
 /** A field in a box that behaves like the comment box: ⌘↩ posts, Escape closes, both on the field. */
-function mount(list: readonly AgentInfo[] = agents, connectOpenClaw?: () => void): Mounted {
+function mount(
+  list: readonly AgentInfo[] = agents,
+  connectOpenClaw?: () => void,
+  unavailable?: string,
+): Mounted {
   const box = document.createElement('div');
   const field = document.createElement('textarea');
   box.append(field);
@@ -115,6 +119,7 @@ function mount(list: readonly AgentInfo[] = agents, connectOpenClaw?: () => void
     me: 'ada',
     agents: () => list,
     ...(connectOpenClaw ? { connectOpenClaw } : {}),
+    ...(unavailable ? { unavailable } : {}),
   });
   const result = { box, field, detach, posted, closed };
   mounted.push(result);
@@ -147,6 +152,21 @@ const rows = (box: HTMLElement) =>
 const isOpen = (box: HTMLElement) => !!box.querySelector('.rl-picker');
 
 describe('attachPicker', () => {
+  it('says why there are no agents where the system has none, and choosing it changes nothing', () => {
+    const reason = 'Agents aren’t available on Windows yet.';
+    const { box, field } = mount([], undefined, reason);
+    type(field, 'Ask @');
+    expect(rows(box)).toEqual(['Bo Chen', 'Claude for Bo', 'Cy Young', reason]);
+    expect(box.querySelector('.rl-picker-note')?.textContent).toBe(reason);
+    // Typing a name narrows to the people, without the note.
+    type(field, 'Ask @bo');
+    expect(rows(box)).toEqual(['Bo Chen', 'Claude for Bo']);
+    type(field, 'Ask @');
+    box.querySelector<HTMLElement>('.rl-picker-note')?.click();
+    expect(field.value).toBe('Ask @');
+    expect(isOpen(box)).toBe(false);
+  });
+
   it('opens on @ and lists the entries', () => {
     const { box, field } = mount();
     type(field, 'Ask @');

@@ -26,6 +26,7 @@ import {
   textStart,
 } from './edits.ts';
 import { trackingField } from '../tracked/typing.ts';
+import { EMPTY_ITEM } from './empty-item.ts';
 import { openBlock } from './open.ts';
 import { blockAt, listItems } from './structure.ts';
 
@@ -149,7 +150,8 @@ export function planListPaste(state: EditorState, pasted: PastedItem[]): KeyEdit
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
   const head = selection.main.head;
-  if (openBlock(state)) return null;
+  const open = openBlock(state);
+  if (open) return open.item ? openItemPaste(state, pasted, open.empty, head) : null;
   const block = blockAt(state, head);
   if (!block || block.kind !== 'paragraph' || block.containers.at(-1)?.kind !== 'item') return null;
   const item: Item | undefined = itemsAround(state, block)[0];
@@ -272,5 +274,38 @@ export function planListPaste(state: EditorState, pasted: PastedItem[]): KeyEdit
     selection: EditorSelection.single(change.from + change.insert.length),
     userEvent: 'input.paste',
     caretAfterText: { from: change.from, text: pastedText },
+  };
+}
+
+/**
+ * A paste into the empty item that Return (and Tab) opened where Markdown can't hold an empty item
+ * (`empty-item.ts`; under a line of text, as Return and Tab after a bullet make): the pasted items
+ * are written at its level, the first after its marker and the rest after it, nested ones as
+ * pasted, as typing in it writes a line of text (#1371). Only with the caret at the end of its line.
+ */
+function openItemPaste(
+  state: EditorState,
+  pasted: PastedItem[],
+  empty: { from: number; to: number },
+  head: number,
+): KeyEdit | null {
+  const line = state.doc.lineAt(empty.from);
+  if (head !== line.to || line.from !== empty.from) return null;
+  const parts = EMPTY_ITEM.exec(line.text);
+  if (!parts) return null;
+  const [, quote = '', spaces = '', marker = ''] = parts;
+  const after = line.text.slice(quote.length + spaces.length + marker.length) || ' ';
+  const number = /^(\d+)([.)])$/.exec(marker);
+  const markerAt = (k: number) =>
+    number ? `${Number.parseInt(number[1]!, 10) + k}${number[2]}` : marker;
+  // The item's line stays as it is, and the text goes in after it, as typing writes it.
+  const insert = pasted
+    .map((item, k) => chunk(item, `${quote}${spaces}`, markerAt(k), after, item.box))
+    .join('\n')
+    .slice(line.text.length);
+  return {
+    changes: [{ from: head, insert }],
+    selection: EditorSelection.single(head + insert.length),
+    userEvent: 'input.paste',
   };
 }

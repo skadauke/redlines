@@ -69,13 +69,25 @@ function markdownName(docx: string): string {
 /** The picture links of the Markdown to the files `names` stand for, in one pass; a picture with
  * no file is dropped from the text, and the rest of the links stay as they are. */
 export function relink(markdown: string, links: ReadonlyMap<string, string | null>): string {
-  return markdown.replace(
-    /!\[((?:[^\]\\]|\\.)*)\]\(([^)\s]+)\)/g,
-    (whole, alt: string, target: string) => {
-      if (!links.has(target)) return whole;
-      const path = links.get(target);
-      return path ? `![${alt}](${encodeLink(path)})` : '';
-    },
+  return (
+    markdown
+      .replace(/!\[((?:[^\]\\]|\\.)*)\]\(([^)\s]+)\)/g, (whole, alt: string, target: string) => {
+        if (!links.has(target)) return whole;
+        const path = links.get(target);
+        return path ? `![${alt}](${encodeLink(path)})` : '';
+      })
+      // A resized picture is an `<img>` with its width (#1322), its `src` written as a link's.
+      .replace(
+        /<img\b([^>]*?)\ssrc="([^"]*)"([^>]*)>/g,
+        (whole, before: string, src: string, after: string) => {
+          const target = encodeLink(src.replaceAll('&amp;', '&'));
+          if (!links.has(target)) return whole;
+          const path = links.get(target);
+          return path
+            ? `<img${before} src="${encodeLink(path).replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"${after}>`
+            : '';
+        },
+      )
   );
 }
 

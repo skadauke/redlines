@@ -49,6 +49,9 @@ const REVIEW: Readonly<Record<string, string>> = {
   'review.reply': 'Reply',
   'review.resolve': 'Resolve',
   'review.reopen': 'Reopen',
+  'review.edit': 'Edit Comment',
+  'review.delete': 'Delete Comment',
+  'review.attach': 'Attach Comment',
 };
 
 function userName(event: string | null): string | null {

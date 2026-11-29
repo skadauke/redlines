@@ -68,7 +68,9 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   '.rl-note:hover': { zIndex: '1', backgroundColor: 'var(--rl-page)' },
   '.rl-note-selected': { borderColor: 'var(--rl-color)' },
   // Replies sit a little in from the comment they answer.
-  '.rl-note-item + .rl-note-item': { margin: `${notePx(8)} 0 0 ${notePx(12)}` },
+  '.rl-note-item + .rl-note-item, .rl-note-replies + .rl-note-item': {
+    margin: `${notePx(8)} 0 0 ${notePx(12)}`,
+  },
 
   // Who wrote it: a 6px dot in their color, the name, whom an agent acts for, and in a note the
   // time and the actions, which show on hover or while the note is selected.
@@ -141,6 +143,49 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   '.rl-note-old': { color: 'var(--rl-ink-2)', textDecoration: 'line-through' },
   '.rl-note-change + .rl-note-text': { marginTop: notePx(2), color: 'var(--rl-ink-2)' },
 
+  // A compact card (#1377): the comment's first two lines, and in place of its replies a line with
+  // the newest one's first line and how many there are.
+  // The pointer opens it over its neighbors, which stay where they are; selecting it opens it in
+  // the rail, and the others move.
+  '.rl-note-replies': { display: 'none' },
+  '.rl-note-compact:not(:hover):not(:focus-within):not(.rl-note-writing) .rl-note-text': {
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: '2',
+    overflow: 'hidden',
+  },
+  '.rl-note-compact:not(:hover):not(:focus-within):not(.rl-note-writing) .rl-note-replies ~ .rl-note-item':
+    {
+      display: 'none',
+    },
+  '.rl-note-compact:not(:hover):not(:focus-within):not(.rl-note-writing) .rl-note-replies': {
+    display: 'flex',
+    marginTop: notePx(3),
+    color: 'var(--rl-ink-2)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    whiteSpace: 'nowrap',
+  },
+  // The newest reply's first line, cut to one line; the count after it always shows.
+  '.rl-note-replies-last': {
+    flex: '0 1 auto',
+    minWidth: '0',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  '.rl-note-replies-name': { color: 'var(--rl-ink)' },
+  // `pre`: the space before the dot is the line's, which a flex item would drop.
+  '.rl-note-replies-count': { flex: 'none', whiteSpace: 'pre' },
+  // Open over its neighbors: in front of them, on the page's color (`.rl-note:hover`), and lifted
+  // off them with the shadow of what floats, as a card opened from its dot is.
+  '.rl-note-compact:hover, .rl-note-compact:focus-within': {
+    zIndex: '2',
+    backgroundColor: 'var(--rl-page)',
+    boxShadow: 'var(--rl-shadow)',
+  },
+  // A card the keyboard is in shows its actions, as a hovered one does, and Tab goes on to them.
+  '.rl-note:focus-within:not(.rl-note-writing) .rl-note-actions': { display: 'flex' },
+  '.rl-note:focus-visible': { outline: '2px solid var(--rl-ink-3)', outlineOffset: '2px' },
+
   // The actions: icons at the end of the first line, on hover or while the note is selected.
   '.rl-note-actions': {
     display: 'none',
@@ -196,6 +241,80 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     outline: 'none',
   },
   '.rl-note-button:disabled': { color: 'var(--rl-ink-3)', backgroundColor: 'transparent' },
+
+  // Your own comment or reply (#1375): "(edited)" after its text, and a ⋯ whose menu has Edit and
+  // Delete, on its own card as the toolbar's menus are.
+  '.rl-note-edited': {
+    marginLeft: notePx(4),
+    color: 'var(--rl-ink-2)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    whiteSpace: 'nowrap',
+  },
+  '.rl-note-reply-actions': { position: 'relative' },
+  '.rl-note-more': { position: 'relative', display: 'flex' },
+  '.rl-note-menu': {
+    position: 'absolute',
+    zIndex: '3',
+    top: `calc(100% + ${notePx(4)})`,
+    right: '0',
+    display: 'flex',
+    flexDirection: 'column',
+    boxSizing: 'border-box',
+    minWidth: notePx(120),
+    padding: notePx(4),
+    border: '1px solid var(--rl-rule)',
+    borderRadius: 'calc(var(--rl-radius-card) * var(--rl-note-scale, 1))',
+    backgroundColor: 'var(--rl-card)',
+    boxShadow: 'var(--rl-shadow)',
+  },
+  '.rl-note-menu[hidden]': { display: 'none' },
+  '.rl-note-menu-item': {
+    height: notePx(26),
+    padding: `0 ${notePx(8)}`,
+    border: '0',
+    borderRadius: notePx(5),
+    background: 'transparent',
+    color: 'var(--rl-ink)',
+    font: 'inherit',
+    fontSize: 'var(--rl-size-ui-scaled)',
+    textAlign: 'left',
+    cursor: 'default',
+  },
+  '.rl-note-menu-item:hover, .rl-note-menu-item:focus-visible, .rl-note-menu-item:focus': {
+    backgroundColor: 'color-mix(in srgb, var(--rl-pressed) 55%, transparent)',
+    outline: 'none',
+  },
+  // While its menu is open, the note is in front of its neighbors, and its actions stay shown.
+  '.rl-note-menu-open': { zIndex: '2', backgroundColor: 'var(--rl-page)' },
+  '.rl-note-menu-open .rl-note-actions': { display: 'flex' },
+  // The hint of a ⋯ whose menu is open would cover the menu's card.
+  '.rl-note-menu-open .rl-note-more .rl-hint': { display: 'none' },
+  // The question before a thread that others replied to is deleted.
+  '.rl-note-question': { marginTop: notePx(8) },
+  '.rl-note-question-text': { color: 'var(--rl-ink)' },
+  // A thread whose text is gone (#1376): "On deleted text" and the old words struck through, or
+  // "Detached", its quote and Attach to Selection, in a line over the comment, in grays.
+  '.rl-note-place': {
+    marginBottom: notePx(4),
+    color: 'var(--rl-ink-2)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    overflowWrap: 'anywhere',
+  },
+  '.rl-note-place-label': { marginRight: notePx(6), color: 'var(--rl-ink-2)' },
+  // The label and the quote: two lines at most, the rest cut with an ellipsis.
+  '.rl-note-place-text': {
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: '2',
+    overflow: 'hidden',
+  },
+  '.rl-note-quote': { color: 'var(--rl-ink-2)' },
+  'del.rl-note-quote': { textDecorationColor: 'var(--rl-ink-3)' },
+  '.rl-note-place-row': {
+    display: 'flex',
+    justifyContent: 'flex-end',
+    margin: `${notePx(2)} ${notePx(-6)} 0 0`,
+  },
 
   // A comment or a reply being written: private until it is posted with ⌘↩.
   '.rl-note-box': { marginTop: notePx(8) },

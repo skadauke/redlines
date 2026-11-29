@@ -154,6 +154,78 @@ describe('pasting list items into an empty item', () => {
   );
 });
 
+describe('pasting list items into the empty sub-item Return and Tab just made (#1371)', () => {
+  /** Return and Tab at the caret, then the paste: the keys a person nests items with. */
+  const nest = (rows: Row[]): Script[] =>
+    both(rows).map((script) => ({ ...script, keys: ['Enter', 'Tab', ...script.keys] }));
+  scriptRows(
+    nest([
+      {
+        name: 'bullets become sub-items of the bullet, keeping their own nesting',
+        doc: '- one‸⏎- two⏎',
+        paste: '- a⏎  - x⏎- b',
+        off: {
+          file: '- one⏎  - a⏎    - x⏎  - b⏎- two⏎',
+          caret: '- one⏎  - a⏎    - x⏎  - b‸⏎- two⏎',
+        },
+        on: {
+          newest: '- one⏎  - a⏎    - x⏎  - b⏎- two⏎',
+          caret: '- one<ins><split>⏎  - a<split>⏎    - x<split>⏎  - b‸</ins>⏎- two',
+        },
+      },
+      {
+        name: 'numbers become sub-items of the number, numbered on',
+        doc: '1. one‸⏎2. two⏎',
+        paste: '1. a⏎2. b',
+        off: { file: '1. one⏎   1. a⏎   2. b⏎2. two⏎' },
+        on: { newest: '1. one⏎   1. a⏎   2. b⏎2. two⏎' },
+      },
+      {
+        name: 'bullets under a number take the number’s kind',
+        doc: '1. one‸⏎2. two⏎',
+        paste: '- a⏎- b',
+        off: { file: '1. one⏎   1. a⏎   2. b⏎2. two⏎' },
+        on: { newest: '1. one⏎   1. a⏎   2. b⏎2. two⏎' },
+      },
+      {
+        name: 'at the last item of the file',
+        doc: '- one‸',
+        paste: '- a⏎- b',
+        off: { file: '- one⏎  - a⏎  - b' },
+        on: { newest: '- one⏎  - a⏎  - b' },
+      },
+      {
+        name: 'a level deeper, under a sub-item',
+        doc: '- one⏎  - sub‸⏎- two⏎',
+        paste: '- a⏎- b',
+        off: { file: '- one⏎  - sub⏎    - a⏎    - b⏎- two⏎' },
+        on: { newest: '- one⏎  - sub⏎    - a⏎    - b⏎- two⏎' },
+      },
+      {
+        name: 'tasks keep their checkboxes',
+        doc: '- one‸⏎- two⏎',
+        paste: '- [ ] a⏎- [x] b',
+        off: { file: '- one⏎  - [ ] a⏎  - [x] b⏎- two⏎' },
+        on: { newest: '- one⏎  - [ ] a⏎  - [x] b⏎- two⏎' },
+      },
+      {
+        // The Test Drive's steps: two sub-items copied (with their indentation) and pasted under
+        // the item above them, which then has them as its own sub-items.
+        name: 'sub-items copied from the next item, pasted under the one above',
+        doc: '- Import of .docx files‸⏎- Import through .docx⏎  - Suggestions kept⏎  - Comments kept⏎',
+        paste: '  - Suggestions kept⏎  - Comments kept',
+        off: {
+          file: '- Import of .docx files⏎  - Suggestions kept⏎  - Comments kept⏎- Import through .docx⏎  - Suggestions kept⏎  - Comments kept⏎',
+        },
+        on: {
+          newest:
+            '- Import of .docx files⏎  - Suggestions kept⏎  - Comments kept⏎- Import through .docx⏎  - Suggestions kept⏎  - Comments kept⏎',
+        },
+      },
+    ]),
+  );
+});
+
 describe('pasting list items into the middle of an item', () => {
   scriptRows(
     both([

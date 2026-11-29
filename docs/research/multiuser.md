@@ -414,6 +414,12 @@ None of this is built:
     as owner.
   - The authority enforces roles on every push by reading it with the format library. A
     commenter's push may only add comments and suggestions in their own name.
+  - Whatever the role, a comment's or a reply's words are its author's: only the author edits or
+    deletes them, and only the author of a thread's first comment deletes the thread, replies and
+    all (format §4; `authorshipRefusal`, #1464). A commenter's own thread may hold others' replies,
+    likes and resolve, which the commenter can't change. An agent pushes under its own handle
+    (`claude-ada`), not its person's, so it can't edit or delete its person's comments either
+    (#1375).
   - Roles bind the session, not the file. Whoever has a copy can edit their copy, as with any
     exported file.
 - **Websites** pass their own accounts in a short-lived signed token (who, name, color, document,
@@ -461,8 +467,9 @@ Shared folders and iCloud Drive stay the slow, file-based path of §4.8.
 
 ### 4.11 Saving
 
-- The authority is the only writer of the file and of git. It writes the file atomically after a
-  pause, and a Save is a commit with `Co-authored-by` lines.
+- The authority is the only writer of the file and of git. It writes the file atomically when
+  someone saves, never on its own: until then the unsaved edits live in its log (#1347). A Save is
+  a commit with `Co-authored-by` lines.
 - Guests' replicas live in the app's support folder, and a guest can save a copy.
 - In S2 the website stores the text through a callback, and the server keeps the log.
 - A change on disk during a session (a git pull, an agent using the command line, another editor) is

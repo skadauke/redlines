@@ -43,6 +43,16 @@ export interface DocumentState {
   writing: boolean;
 }
 
+/**
+ * Whether the window shows the document as edited: the title bar's "Edited", the dot in the close
+ * button (#1348) and the question on quitting all read this one state. A window writing an agent's
+ * edits counts, and so does one with comments waiting to be kept (`draftsPending`): the file is
+ * behind what the window holds until they are done.
+ */
+export function isEdited(state: DocumentState, draftsPending = false): boolean {
+  return state.dirty || state.writing || draftsPending;
+}
+
 export const CHANGED_ON_DISK = 'This file changed on disk. Your unsaved edits are kept.';
 export const DELETED_ON_DISK = 'This file was moved or deleted. Save to keep it.';
 export const NOT_WATCHED =
@@ -55,6 +65,46 @@ export const NOT_WATCHED =
 export const TRACKING_FOR_EVERYONE =
   'Track Changes is on, because this file asks everyone to track their changes.';
 const CHANGED_NOT_UTF8 = 'This file changed on disk and is no longer UTF-8 text.';
+/** How a Save was asked for. */
+export interface SaveOptions {
+  /**
+   * The person asked for it (the Save and Save As… commands, the close question's Save): a
+   * failure is said in a sheet too, in this window (#1443). A save made for someone else (the
+   * session's leader saving for another window, an agent's run) says it in the card alone.
+   */
+  tell?: boolean;
+}
+
+/** Why a window that doesn't lead its document's session couldn't save (#1443). */
+export const SESSION_DID_NOT_SAVE =
+  'The window that writes this document’s file didn’t save it. Your edits are still here, in every window of the document.';
+
+/**
+ * Why a file couldn't be written, in plain words, from the system's error (#1443). The edits stay
+ * in the window, which the sentence says.
+ */
+export function whyNotWritten(error: unknown): string {
+  const said = error instanceof Error ? error.message : String(error);
+  const kept = 'Your edits are still here. Save As… puts them in a new file.';
+  if (/denied|not permitted|EACCES|EPERM|read-only|EROFS/i.test(said)) {
+    return `Redlines isn’t allowed to write it, or the disk is read-only. ${kept}`;
+  }
+  if (error instanceof NotADocumentError) return `${said} ${kept}`;
+  if (/No such file or directory|ENOENT|ENOTDIR/i.test(said)) {
+    return `Its folder isn’t there any more. ${kept}`;
+  }
+  if (/no space left|ENOSPC|quota|EDQUOT/i.test(said)) return `The disk is full. ${kept}`;
+  return `Something went wrong while writing it. ${kept}`;
+}
+/** Why Move To… moved nothing: the name chosen isn't a document's. */
+const SAVES_DOCUMENTS_ONLY_TO_MOVE =
+  'Redlines moves a document only to a name a document can have, such as one ending in .md.';
+/**
+ * Save As or Move To… copied the pictures, and the links pointed at the copies aren't written yet
+ * (#1350).
+ */
+export const PICTURE_LINKS_NOT_SAVED =
+  'The pictures were copied, but the new file’s links to them couldn’t be saved. Save to write them.';
 const UNTITLED = 'Untitled';
 
 /** What the controller needs of the editor. */
@@ -117,6 +167,12 @@ interface DocumentOptions {
    * saved document's Save As starts in its own folder, whatever this says.
    */
   newDocumentFolder?: () => string | null;
+  /**
+   * Save As put the document's file `from` at `to`, in another folder: its local pictures go along
+   * (#1350). Resolves to whether their links in the document changed, which Save As then writes
+   * too, so that the new file shows them.
+   */
+  carryPictures?: (from: string, to: string) => Promise<boolean>;
 }
 
 /** What reading the file found: its text, no file, or bytes that aren't UTF-8. */
@@ -148,6 +204,7 @@ export class DocumentController {
   readonly #onLoading: (path: string | null) => void;
   readonly #author: (() => Handle) | null;
   readonly #newDocumentFolder: () => string | null;
+  readonly #carryPictures: ((from: string, to: string) => Promise<boolean>) | null;
   /** Counts the document's changes on disk that became steps, for each its own group. */
   #diskSteps = 0;
   /** Counts the documents this window has held: a new one each time another replaces it. */
@@ -175,6 +232,7 @@ export class DocumentController {
     this.#onLoading = options.onLoading ?? (() => {});
     this.#author = options.author ?? null;
     this.#newDocumentFolder = options.newDocumentFolder ?? (() => null);
+    this.#carryPictures = options.carryPictures ?? null;
   }
 
   /**
@@ -282,17 +340,17 @@ export class DocumentController {
    * disk since the editor last synced with it, asks first whether to overwrite it. Resolves to
    * whether the edits are saved.
    */
-  async save(): Promise<boolean> {
+  async save(options: SaveOptions = {}): Promise<boolean> {
     // An agent's edit being written changes the file this compares with.
     await this.#agentWrites;
     const path = this.#state.path;
-    if (path === null) return this.saveAs();
+    if (path === null) return this.saveAs(options);
     // A window that doesn't lead its session never writes: the leader does, once, for all.
     if (this.#session && !this.#session.leading) {
       const text = await this.#session.save();
       if (text === null) {
-        this.#update({ notice: `Couldn’t save ${this.#state.name}.` });
-        return false;
+        this.#say(`Couldn’t save ${this.#state.name}.`);
+        return options.tell ? this.#saveFailed(SESSION_DID_NOT_SAVE) : false;
       }
       this.savedBySession(text);
       return true;
@@ -304,7 +362,7 @@ export class DocumentController {
     if (current !== GONE && current !== this.#base) {
       const choice = await this.#host.askToOverwrite(this.#state.name);
       if (choice === 'cancel') return false;
-      if (choice === 'saveAs') return this.saveAs();
+      if (choice === 'saveAs') return this.saveAs(options);
     }
     // Track Changes and the view the document is in go into the file with the edits (format §5.6).
     this.#editor.recordTracking();
@@ -314,14 +372,24 @@ export class DocumentController {
       await this.#host.write(path, text);
     } catch (error) {
       this.#fail(`Couldn’t save ${this.#state.name}.`, error);
-      return false;
+      return options.tell ? this.#saveFailed(whyNotWritten(error)) : false;
     }
     this.#saved(path, text);
     return true;
   }
 
+  /**
+   * A Save the person asked for didn't happen: a sheet says so and why, besides the card, which
+   * is easily missed (#1443). Save As… from it asks where to put the edits instead. Resolves to
+   * whether they are saved.
+   */
+  async #saveFailed(why: string): Promise<boolean> {
+    const choice = await this.#host.tellSaveFailed(this.#state.name, why);
+    return choice === 'saveAs' ? this.saveAs({ tell: true }) : false;
+  }
+
   /** Asks where to save, then saves there. Resolves to whether it saved. */
-  async saveAs(): Promise<boolean> {
+  async saveAs(options: SaveOptions = {}): Promise<boolean> {
     // As Save does: a document with edits, or no file yet, takes Track Changes and its view into the
     // file. One with neither isn't made edited by asking where to write a copy.
     if (this.#state.dirty || this.#state.path === null) {
@@ -342,14 +410,29 @@ export class DocumentController {
       const why =
         error instanceof NotADocumentError ? error.message : `Couldn’t save ${this.#state.name}.`;
       this.#fail(why, error);
-      return false;
+      // A Save As… the person chose, from the menu or the sheet, says why in a sheet again.
+      return options.tell ? this.#saveFailed(whyNotWritten(error)) : false;
     }
     if (path === null) return false;
-    const moved = path !== this.#state.path;
+    const from = this.#state.path;
+    const moved = path !== from;
     // The new name may make it another kind of file: Markdown, or text or code.
     this.#editor.setKind(documentKind(path) ?? 'markdown', markdownDialect(path) ?? 'gfm');
     this.#saved(path, text);
     if (moved) this.#watch(path);
+    // Into another folder: the pictures go along, and links that had to change are written too.
+    if (from !== null && dirname(from) !== dirname(path) && this.#carryPictures) {
+      const relinked = await this.#carryPictures(from, path).catch((error: unknown) => {
+        console.error('Could not take the pictures along', error);
+        return false;
+      });
+      if (relinked && this.#state.path === path) {
+        if (await this.save()) return true;
+        // The file holds the old links: said, and Save writes them once it can.
+        this.#update({ notice: PICTURE_LINKS_NOT_SAVED });
+        return false;
+      }
+    }
     return true;
   }
 
@@ -369,6 +452,11 @@ export class DocumentController {
     }
     const wanted = withExtension(typed, this.#state.name);
     if (wanted === this.#state.name) return true;
+    // The other windows of the document would go on with the old name (#1350).
+    if (this.#inOtherWindows()) {
+      this.#update({ notice: 'Close the document’s other windows to rename it.' });
+      return false;
+    }
     const folder = dirname(path);
     const target = `${folder}${folder.endsWith('/') ? '' : '/'}${wanted}`;
     try {
@@ -386,6 +474,64 @@ export class DocumentController {
     this.#update({ path: target, name: wanted });
     this.#editor.setKind(documentKind(target) ?? 'markdown', markdownDialect(target) ?? 'gfm');
     this.#watch(target);
+    return true;
+  }
+
+  /**
+   * File › Move To… (#1350): moves the document's file to the place chosen in the save panel, in
+   * any folder, as Finder would. Its pictures go along, copied (`carryPictures`): when links had to
+   * change and the document had no unsaved edits, the move writes them too, so the moved file shows
+   * its pictures; with unsaved edits, nothing else is written unasked, and the notice says Save
+   * writes the links. A document with no file has nothing to move, so Save As asks where to put it.
+   * Resolves to whether the document is at the place chosen.
+   */
+  async moveTo(): Promise<boolean> {
+    const path = this.#state.path;
+    if (path === null) return this.saveAs();
+    // The other windows of the document would go on at the old place (#1350).
+    if (this.#inOtherWindows()) {
+      this.#update({ notice: 'Close the document’s other windows to move it.' });
+      return false;
+    }
+    let target: string | null;
+    try {
+      target = await this.#host.chooseMoveTarget(path);
+    } catch (error) {
+      this.#fail(`Couldn’t move ${this.#state.name}.`, error);
+      return false;
+    }
+    if (target === null || target === path || this.#state.path !== path) return false;
+    if (!isDocument(target)) {
+      this.#update({ notice: SAVES_DOCUMENTS_ONLY_TO_MOVE });
+      return false;
+    }
+    // An agent's edit being written goes to the file where it is now.
+    await this.#agentWrites;
+    let left: string | null;
+    try {
+      left = await this.#host.moveFile(path, target);
+    } catch (error) {
+      if (error instanceof FileExistsError) {
+        this.#update({ notice: `There is already a file called ${basename(target)} there.` });
+      } else {
+        this.#fail(`Couldn’t move ${this.#state.name}.`, error);
+      }
+      return false;
+    }
+    if (this.#state.path !== path) return true;
+    const clean = !this.#state.dirty;
+    // Copied across volumes with the original left behind: the document is the copy, and says so.
+    this.#update({ path: target, name: basename(target), ...(left ? { notice: left } : {}) });
+    this.#editor.setKind(documentKind(target) ?? 'markdown', markdownDialect(target) ?? 'gfm');
+    this.#watch(target);
+    if (dirname(path) === dirname(target) || !this.#carryPictures) return true;
+    const relinked = await this.#carryPictures(path, target).catch((error: unknown) => {
+      console.error('Could not take the pictures along', error);
+      return false;
+    });
+    if (!relinked || this.#state.path !== target) return true;
+    if (clean && (await this.save())) return true;
+    this.#update({ notice: PICTURE_LINKS_NOT_SAVED });
     return true;
   }
 
@@ -601,6 +747,15 @@ export class DocumentController {
     this.#update({ dirty: false, notice: null });
   }
 
+  /**
+   * The document is open in another window too: a window that doesn't lead its session always is,
+   * and the leader is while it has other members.
+   */
+  #inOtherWindows(): boolean {
+    const session = this.#session;
+    return session !== null && (!session.leading || session.members > 1);
+  }
+
   /** Dismisses the notice, or only the one that says `only`, so that another one stays. */
   dismissNotice(only?: string): void {
     const { notice } = this.#state;
@@ -623,47 +778,51 @@ export class DocumentController {
    * all who ask while it is up share its answer: the app quitting while the close button's question
    * is up doesn't stack a second, which closing the window would leave unanswered.
    */
-  async confirmDiscard(): Promise<boolean> {
-    // An agent's edit being written looks saved already: it is only once it is on disk.
-    if (this.#agentPending > 0) await this.#agentEditsWritten();
-    if (!this.#state.dirty) return true;
-    // In a session what is unsaved is the session's, not this window's: the authority has what this
-    // window made, and the leader saves it. A leader that closes writes the file first, and the
-    // next window leads on; a window with edits the authority doesn't have yet asks as ever.
-    if (this.#session) {
-      if (!this.#session.leading && this.#session.confirmed) return true;
-      // A save that did not happen (the person said no to overwriting, the write failed) is not one:
-      // the question is asked, and closing waits for the answer.
-      if (this.#session.leading && this.#session.members > 1) {
-        if (await this.save().catch(() => false)) return true;
-      }
-    }
-    this.#question ??= this.#askAboutEdits().finally(() => {
-      this.#question = null;
-    });
-    return this.#question;
+  confirmDiscard(): Promise<boolean> {
+    return this.#confirm(false);
   }
 
   /**
    * Before the app quits: waits for agent edits being written, and if unsaved edits are left, brings
    * the window forward with `toFront` and asks about them. Resolves to whether to go on. A window
-   * writing an agent's edits reports itself busy (`writing`), so quitting asks it this.
+   * writing an agent's edits reports itself busy (`writing`), so quitting asks it this. A document
+   * in several windows is asked about once, in the window that leads: every window closes.
    */
   async confirmQuit(toFront: () => Promise<void>): Promise<boolean> {
     if (this.#agentPending > 0) await this.#agentEditsWritten();
     if (!this.#state.dirty) return true;
+    if (this.#session && !this.#session.leading && this.#session.confirmed) return true;
     try {
       await toFront();
     } catch (error) {
       // The question is what matters, and it shows on the window wherever that is.
       console.warn('Could not bring the window to the front', error);
     }
-    return this.confirmDiscard();
+    return this.#confirm(true);
+  }
+
+  /**
+   * In a session what is unsaved is the session's, not this window's (#1347): the authority has
+   * what this window made, in its log, and nothing is written until someone saves. A window that
+   * closes while another of the document stays open asks nothing, the leader too, which hands the
+   * log to the next; the last one asks, as a window alone does. A window with edits the authority
+   * doesn't have yet asks as ever, and so does every leader when the app quits (`quitting`).
+   */
+  async #confirm(quitting: boolean): Promise<boolean> {
+    // An agent's edit being written looks saved already: it is only once it is on disk.
+    if (this.#agentPending > 0) await this.#agentEditsWritten();
+    if (!this.#state.dirty) return true;
+    const session = this.#session;
+    if (session?.confirmed && !quitting && (!session.leading || session.members > 1)) return true;
+    this.#question ??= this.#askAboutEdits().finally(() => {
+      this.#question = null;
+    });
+    return this.#question;
   }
 
   async #askAboutEdits(): Promise<boolean> {
     const choice = await this.#host.askToSave(this.#state.name);
-    if (choice === 'save') return this.save();
+    if (choice === 'save') return this.save({ tell: true });
     return choice === 'discard';
   }
 
@@ -835,6 +994,15 @@ export class DocumentController {
   /** Says in a notice what didn't work; the details, often technical, go to the console. */
   #fail(message: string, error: unknown): void {
     console.error(message, error);
+    this.#say(message);
+  }
+
+  /**
+   * Shows `message` as the document's notice. The same one again, such as a second failed Save, is
+   * shown anew: the notice goes for a moment, so that its card comes back if it was closed.
+   */
+  #say(message: string): void {
+    if (this.#state.notice === message) this.#update({ notice: null });
     this.#update({ notice: message });
   }
 

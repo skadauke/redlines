@@ -308,9 +308,9 @@ test.describe('tables @tables', () => {
   }
 
   // #519, decided 2026-11-15: one handle per row and per column, a small pill in the margin close to
-  // the table's edge; it grows when the pointer is over it; the row's and the column's look alike;
-  // a click selects, a right-click opens the menu.
-  test("the handles are pills close to the table that grow under the pointer, a row's and a column's alike", async ({
+  // the table's edge; the row's and the column's look alike; a click selects, a right-click opens the
+  // menu. Under the pointer it keeps its size and only turns gray (#1369).
+  test("the handles are pills close to the table that keep their size under the pointer, a row's and a column's alike", async ({
     start,
   }) => {
     const j = await start({ doc: `Intro\n\n${MOVE}`, tracking: false, view: 'clean' });
@@ -357,24 +357,27 @@ test.describe('tables @tables', () => {
     expect(colAt.radius).toBe(rowAt.radius);
     expect([colAt.width, colAt.height]).toEqual([rowAt.height, rowAt.width]);
     await j.shot('handles-at-rest');
-    // They grow a little under the pointer.
+    // Under the pointer they keep their size, and only their ground turns gray (#1369).
     await row.hover();
     await expect
-      .poll(async () => (await pill('.rl-grip'))!.width, { message: 'the row handle grows' })
-      .toBeGreaterThan(rowAt.width);
-    await expect.poll(async () => (await pill('.rl-grip'))!.width).toBe(rowAt.width + 3);
-    const rowGrown = (await pill('.rl-grip'))!;
-    expect(rowGrown.width, 'the row handle grows').toBeGreaterThan(rowAt.width);
-    expect(rowGrown.height).toBeGreaterThan(rowAt.height);
-    expect(rowGrown.width, 'a little').toBeLessThanOrEqual(rowAt.width + 6);
-    await j.shot('row-handle-grown');
+      .poll(async () => (await pill('.rl-grip'))!.fill, { message: 'the row handle turns gray' })
+      .not.toBe(rowAt.fill);
+    const rowOver = (await pill('.rl-grip'))!;
+    expect([rowOver.width, rowOver.height], 'the row handle keeps its size').toEqual([
+      rowAt.width,
+      rowAt.height,
+    ]);
+    await j.shot('row-handle-hovered');
     await j.hover('3');
     await col.hover();
-    await expect.poll(async () => (await pill('.rl-col-grip'))!.width).toBeGreaterThan(colAt.width);
-    const colGrown = (await pill('.rl-col-grip'))!;
-    expect(colGrown.width, 'the column handle grows').toBeGreaterThan(colAt.width);
-    expect(colGrown.height).toBeGreaterThan(colAt.height);
-    await j.shot('column-handle-grown');
+    await expect.poll(async () => (await pill('.rl-col-grip'))!.fill).not.toBe(colAt.fill);
+    const colOver = (await pill('.rl-col-grip'))!;
+    expect([colOver.width, colOver.height], 'the column handle keeps its size').toEqual([
+      colAt.width,
+      colAt.height,
+    ]);
+    expect(colOver.fill, 'the same gray as the row handle').toBe(rowOver.fill);
+    await j.shot('column-handle-hovered');
     // They go when the pointer leaves the table.
     await j.page.mouse.move(2, 2);
     await expect(row).toBeHidden();

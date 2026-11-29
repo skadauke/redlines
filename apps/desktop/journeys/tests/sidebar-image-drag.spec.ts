@@ -1,5 +1,6 @@
 // An image file dragged from the sidebar lands between blocks, linked by its path (#681, #1198: with
-// the pointer, since the app's web view sends the page no HTML drag events).
+// the pointer, since the app's web view sends the page no HTML drag events); a double-click on it
+// opens it in Preview (#1393), here the development page's stand-in.
 
 import { expect, test } from '../src/journey.ts';
 
@@ -101,5 +102,75 @@ test.describe('an image dragged from the sidebar', () => {
     await expect(j.page.locator('.rl-drop-line')).toHaveCount(0);
     await j.page.mouse.up();
     expect(await j.text()).toBe(DOC);
+  });
+
+  test('a double-click on the row opens the picture in Preview, and writes nothing', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'clean' });
+    await j.page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 90;
+      const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), 'image/png'));
+      window.__redlinesImages!.replace('red.png', blob);
+    });
+    await j.press('Meta+s');
+    await j.press('Control+Meta+s');
+    const image = j.page.locator('.rl-sidebar-image', { hasText: 'red.png' });
+    await expect(image).toBeVisible();
+    await expect(image).toHaveAttribute(
+      'title',
+      'Drag into the document to insert it, or double-click to edit it in Preview',
+    );
+    await image.dblclick();
+    await expect
+      .poll(() => j.page.evaluate(() => window.__redlinesImages!.opened))
+      .toEqual(['red.png']);
+    await expect(j.page.locator('.rl-sidebar-drag')).toHaveCount(0);
+    await expect(j.page.locator('.rl-drop-line')).toHaveCount(0);
+    expect(await j.text()).toBe(DOC);
+    await j.shot('image-double-clicked');
+  });
+
+  test('held at the bottom edge of the page, the drag scrolls the document, and over the sidebar it doesn’t (#1364)', async ({
+    start,
+  }) => {
+    const long = Array.from({ length: 80 }, (_, i) => `Paragraph ${i + 1} of the plan.`).join(
+      '\n\n',
+    );
+    const j = await start({ doc: `${long}\n`, tracking: false, view: 'clean' });
+    await j.page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 90;
+      const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), 'image/png'));
+      window.__redlinesImages!.replace('red.png', blob);
+    });
+    await j.press('Meta+s');
+    await j.press('Control+Meta+s');
+    const image = j.page.locator('.rl-sidebar-image', { hasText: 'red.png' });
+    await expect(image).toBeVisible();
+    const row = (await image.boundingBox())!;
+    const text = (await j.page.locator('.cm-content').boundingBox())!;
+    const height = await j.page.evaluate(() => window.innerHeight);
+    const top = () =>
+      j.page.evaluate(() => document.querySelector<HTMLElement>('.rl-scroller')!.scrollTop);
+    await j.page.mouse.move(row.x + row.width / 2, row.y + row.height / 2);
+    await j.page.mouse.down();
+    // Over the sidebar at the window's bottom: the document stays where it is.
+    await j.page.mouse.move(row.x + row.width / 2, height - 4, { steps: 6 });
+    const before = await top();
+    await j.page.waitForTimeout(400);
+    expect(await top(), 'nothing scrolls over the sidebar').toBe(before);
+    // Over the page at its bottom edge: the document scrolls, and the line follows.
+    await j.page.mouse.move(text.x + 60, height - 4, { steps: 6 });
+    await j.page.waitForTimeout(600);
+    expect(await top(), 'the document scrolled').toBeGreaterThan(before + 100);
+    await expect(j.page.locator('.rl-drop-line')).toHaveCount(1);
+    await j.shot('image-drag-scrolled');
+    await j.page.keyboard.press('Escape');
+    await j.page.mouse.up();
+    expect(await j.text()).toBe(`${long}\n`);
   });
 });

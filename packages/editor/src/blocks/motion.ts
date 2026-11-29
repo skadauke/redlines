@@ -9,8 +9,10 @@
 import {
   cursorLineDown,
   cursorPageDown,
+  cursorPageUp,
   selectLineDown,
   selectPageDown,
+  selectPageUp,
 } from '@codemirror/commands';
 import {
   EditorSelection,
@@ -444,13 +446,101 @@ function settleVertical(
   return EditorSelection.cursor(row, -1, undefined, goal);
 }
 
-/** A view whose vertical moves are `settleVertical`'s, for CodeMirror's own commands to act on. */
-function settling(view: EditorView): EditorView {
+/** The element that scrolls the editor: its own scroller, or the first ancestor that scrolls. */
+function scrollerOf(view: EditorView): Element {
+  for (let el: HTMLElement | null = view.scrollDOM; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== 'visible') {
+      return el;
+    }
+  }
+  return view.dom.ownerDocument.scrollingElement ?? view.dom.ownerDocument.documentElement;
+}
+
+/** CodeMirror's own measure, now: it reads the scroll, draws the lines in view and measures them. */
+const measureNow = (view: EditorView) =>
+  (view as unknown as { measure(flush?: boolean): void }).measure();
+
+/** The distance a move by a page goes: CodeMirror's (`pageInfo` in @codemirror/commands). */
+function pageDistance(view: EditorView): number {
+  const selfScroll = view.scrollDOM.clientHeight < view.scrollDOM.scrollHeight - 2;
+  let height: number;
+  if (selfScroll) {
+    let top = 0;
+    let bottom = 0;
+    for (const source of view.state.facet(EditorView.scrollMargins)) {
+      const margins = source(view);
+      top = Math.max(margins?.top ?? 0, top);
+      bottom = Math.max(margins?.bottom ?? 0, bottom);
+    }
+    height = view.scrollDOM.clientHeight - top - bottom;
+  } else {
+    height = (view.dom.ownerDocument.defaultView ?? window).innerHeight;
+  }
+  return Math.max(view.defaultLineHeight, height - 5);
+}
+
+/**
+ * Draws and measures the lines a move by a page crosses, before it is made, and gives back what
+ * puts the scroll back where it was. CodeMirror's `moveVertically` takes the position at the
+ * page's distance from the caret, and a line it hasn't drawn is read from the height map: by its
+ * text's length and the estimates of the space above blocks (#1502), so ⇟ landed where the
+ * estimate put it, and on another row from one load to the next. When the page's far end is past
+ * the lines drawn, CodeMirror is asked to scroll there (which draws the lines around it, the caret's
+ * among them) and measures them; the move is then made on the lines as they are drawn, and the
+ * scroll is put back before the command scrolls to where the caret lands, as it would have.
+ */
+function drawPage(view: EditorView, forward: boolean): () => void {
+  const head = view.state.selection.main.head;
+  const from = view.coordsAtPos(head, forward ? 1 : -1);
+  if (!from) return () => {};
+  const { viewport, documentTop } = view;
+  const far = forward ? from.bottom + pageDistance(view) : from.top - pageDistance(view);
+  const drawnTop = documentTop + view.lineBlockAt(viewport.from).top;
+  const drawnBottom = documentTop + view.lineBlockAt(viewport.to).bottom;
+  // Drawn already, or past the document's end, where the move stops at the end.
+  if (
+    (far >= drawnTop && far <= drawnBottom) ||
+    far >= documentTop + view.contentHeight ||
+    far <= documentTop
+  ) {
+    return () => {};
+  }
+  const scroller = scrollerOf(view);
+  const saved = scroller.scrollTop;
+  const target = view.lineBlockAtHeight(far - documentTop).from;
+  view.dispatch({
+    effects: EditorView.scrollIntoView(target, { y: 'center' }),
+    annotations: Transaction.addToHistory.of(false),
+  });
+  measureNow(view);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    // The command's own scroll to the caret is measured from here, in the next frame.
+    scroller.scrollTop = saved;
+    view.requestMeasure();
+  };
+}
+
+/**
+ * A view whose vertical moves are `settleVertical`'s, for CodeMirror's own commands to act on;
+ * `after` runs once a move is made, before the command scrolls to it.
+ */
+function settling(view: EditorView, after: () => void = () => {}): EditorView {
   return new Proxy(view, {
     get(target, key) {
       if (key === 'moveVertically') {
-        return (start: SelectionRange, forward: boolean, distance?: number) =>
-          settleVertical(target, start, target.moveVertically(start, forward, distance), forward);
+        return (start: SelectionRange, forward: boolean, distance?: number) => {
+          const moved = settleVertical(
+            target,
+            start,
+            target.moveVertically(start, forward, distance),
+            forward,
+          );
+          after();
+          return moved;
+        };
       }
       const value: unknown = Reflect.get(target, key, target);
       return typeof value === 'function'
@@ -460,10 +550,18 @@ function settling(view: EditorView): EditorView {
   });
 }
 
+/** A command on a view whose vertical moves are settled, and, for a page, on lines drawn. */
 const settled =
-  (command: Command): Command =>
-  (view) =>
-    view.state.field(viewModeField, false) !== 'raw' && command(settling(view));
+  (command: Command, page?: 'down' | 'up'): Command =>
+  (view) => {
+    if (view.state.field(viewModeField, false) === 'raw') return false;
+    const putBack = page ? drawPage(view, page === 'down') : () => {};
+    try {
+      return command(settling(view, putBack));
+    } finally {
+      putBack();
+    }
+  };
 
 /**
  * The keys that move down by a row or a page, CodeMirror's commands with the end of a row settled
@@ -472,10 +570,20 @@ const settled =
 const verticalKeys = Prec.high(
   keymap.of([
     { key: 'ArrowDown', run: settled(cursorLineDown), shift: settled(selectLineDown) },
-    { key: 'PageDown', run: settled(cursorPageDown), shift: settled(selectPageDown) },
+    {
+      key: 'PageDown',
+      run: settled(cursorPageDown, 'down'),
+      shift: settled(selectPageDown, 'down'),
+    },
+    // Up a page lands on drawn lines too (`drawPage`); `settleVertical` leaves a move up as is.
+    { key: 'PageUp', run: settled(cursorPageUp, 'up'), shift: settled(selectPageUp, 'up') },
     { mac: 'Ctrl-n', run: settled(cursorLineDown), shift: settled(selectLineDown) },
-    { mac: 'Ctrl-v', run: settled(cursorPageDown) },
-    { mac: 'Ctrl-ArrowDown', run: settled(cursorPageDown), shift: settled(selectPageDown) },
+    { mac: 'Ctrl-v', run: settled(cursorPageDown, 'down') },
+    {
+      mac: 'Ctrl-ArrowDown',
+      run: settled(cursorPageDown, 'down'),
+      shift: settled(selectPageDown, 'down'),
+    },
   ]),
 );
 

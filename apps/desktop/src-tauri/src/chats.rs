@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,19 +35,22 @@ fn file_of(folder: &Path, key: &str) -> PathBuf {
 }
 
 /// Makes the folder readable by this user only: a chat holds the document's path and the whole
-/// conversation, which no other user of the Mac may read.
+/// conversation, which no other user of the Mac may read. Windows keeps a user's app data folder
+/// to that user already.
 fn make_private_folder(folder: &Path) -> std::io::Result<()> {
-    match fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(folder)
-    {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    match builder.create(folder) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),
     }
     // Made earlier with another mode, by an earlier version: made private now.
-    fs::set_permissions(folder, fs::Permissions::from_mode(0o700))
+    #[cfg(unix)]
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700))?;
+    Ok(())
 }
 
 /// Gives each write a temp name of its own, so that two writes never share one.
@@ -69,15 +73,14 @@ fn write(folder: &Path, key: &str, text: &str) -> std::io::Result<()> {
     };
     let bytes = serde_json::to_vec(&kept).map_err(std::io::Error::other)?;
     // Made new, with the mode it keeps, and whole or not at all.
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temp)
-        .and_then(|mut out| {
-            out.write_all(&bytes)?;
-            out.sync_all()
-        });
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let written = options.open(&temp).and_then(|mut out| {
+        out.write_all(&bytes)?;
+        out.sync_all()
+    });
     match written.and_then(|()| fs::rename(&temp, file)) {
         Ok(()) => Ok(()),
         Err(error) => {

@@ -14,6 +14,9 @@ export default defineConfig({
       ignored: ['**/src-tauri/**', '**/apps/desktop/redlines/**'],
     },
   },
+  // The spell checker's worker (@redlines/spelling) loads nspell, which the dev server would find
+  // only once the worker asks, and reload the page for: it is ready from the start.
+  optimizeDeps: { include: ['@redlines/spelling > nspell'] },
   build: {
     rollupOptions: {
       // The app's window, the window that asks to install the app from its disk image, Preferences

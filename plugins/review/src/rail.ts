@@ -16,7 +16,7 @@ import {
   type Extension,
   StateEffect,
   StateField,
-  type Transaction,
+  Transaction,
 } from '@codemirror/state';
 import {
   Decoration,
@@ -50,6 +50,8 @@ import type { HostDocumentData } from '@redlines/plugin-api';
 import { type Anchor, anchorAgain, followAnchor } from './anchors.ts';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
 import { DraftKeeper, type DraftsNow, type KeptDrafts } from './drafts.ts';
+import { deleteQuestion, editedMark, EntryMenu } from './entry-menu.ts';
+import { firstSentenceEnd, replyPreview } from './reply-preview.ts';
 import { icon, type IconName } from './icons.ts';
 import { authorLine, byline, colorClass, formatTime } from './people.ts';
 import {
@@ -125,6 +127,12 @@ interface Note {
   by: Handle;
   /** A reply being written whose thread is gone: its note keeps it, at the end of the document. */
   orphan?: true;
+  /**
+   * Where a thread is when its text is gone (format §4, #1376): `deleted`, a point comment whose
+   * words were deleted (the deletion accepted, or the insertion rejected); `detached`, a thread
+   * with no anchor in the text at all, as a hand edit leaves it.
+   */
+  place?: 'deleted' | 'detached';
   /** An element the host has the rail lay out (`Rail.pinElement`), which the rail doesn't draw. */
   host?: true;
 }
@@ -184,17 +192,44 @@ export function notesIn(
 ): Note[] {
   const anchors = new Map<string, MarkRange>();
   for (const mark of parsed.marks) if (mark.kind === 'cmt') anchors.set(mark.id, mark);
+  // A thread with no anchor at all: the parser says so. One anchored in the old text of a pending
+  // replacement is not detached (format §3.12): its note is at the replacement.
+  const orphans = new Set(
+    parsed.warnings.flatMap((warning) =>
+      warning.code === 'orphan-thread' && warning.id ? [warning.id] : [],
+    ),
+  );
   const end = parsed.ledgerRange?.from ?? parsed.text.length;
   const notes: Note[] = [];
   for (const thread of parsed.ledger.comments) {
     if (thread.resolved && !showResolved && !keep.has(thread.id)) continue;
     // The commented text, after any opener on a line of its own.
+    const holder = anchors.has(thread.id)
+      ? undefined
+      : parsed.marks.find((mark) => mark.payload?.includes(`<!--cmt ${thread.id}-->`));
     const ranges =
       anchors.get(thread.id)?.segments.map((segment) => {
         const from = openerEnd(segment);
         return { from, to: Math.max(from, segment.content.to) };
-      }) ?? [];
-    notes.push({ id: thread.id, thread, pos: ranges[0]?.from ?? end, ranges, by: thread.by });
+      }) ??
+      holder?.segments.map(segmentSpan) ??
+      [];
+    const note: Note = {
+      id: thread.id,
+      thread,
+      pos: ranges[0]?.from ?? end,
+      ranges,
+      by: thread.by,
+    };
+    const anchor = anchors.get(thread.id);
+    if (!anchor) {
+      if (orphans.has(thread.id)) note.place = 'detached';
+    }
+    // A comment made on words has a quote of them; a point comment made as one has none.
+    else if (thread.quote && anchor.segments.every((segment) => !segment.close)) {
+      note.place = 'deleted';
+    }
+    notes.push(note);
   }
   for (const marks of suggestions(changes)) {
     const [change] = marks;
@@ -351,6 +386,24 @@ export function pinnedNote(
 /** The id of the note a new comment is written in. No mark's id has a space (format §2.3). */
 const NEW_COMMENT = 'new comment';
 
+/** A card at rest that shows only its first lines and how many replies it has (#1377). */
+const COMPACT = 'rl-note-compact';
+
+/** Whether the pointer is over `el`, or the keyboard in it; never, where the page can't say. */
+function opensOver(el: HTMLElement): boolean {
+  try {
+    return el.matches(':hover') || el.matches(':focus-within');
+  } catch {
+    return false;
+  }
+}
+
+/** The room kept between a compact card opened over its neighbors and the foot of the window. */
+const SIGHT_MARGIN = 8;
+
+/** Why a detached thread's Attach to Selection is grayed. */
+const NOTHING_SELECTED = 'Select the text to attach this comment to.';
+
 /** The start of the id of the note of an element the host has the rail lay out, and a number. */
 const HOSTED = 'hosted';
 
@@ -468,6 +521,11 @@ function highlight(note: Note, color: string): DecorationSet {
 const COMPACT_MARGIN = 24;
 
 /**
+ * The least text size at which the notes are drawn beside the text (#1389): below it, 50% and less,
+ * the rail is its dots, as in a narrow window.
+ */
+export const NOTES_LEAST = 0.67;
+/**
  * Whether the editor, `width` px wide, shows the notes as dots (design §5.7). The column is
  * `column` px at the theme's size, times `textScale`; with notes beside it, it gives up width, down
  * to two-thirds of that, before the rail shrinks to dots. The rail, its gap and the least margins
@@ -480,6 +538,9 @@ export function railCompact(at: {
   textScale: number;
   compact: boolean;
 }): boolean {
+  // A note keeps its own size below 100% (it can't shrink past 13 px), so under small text it would
+  // stand far taller than the lines it is beside: the rail is dots, however wide the window.
+  if (at.textScale < NOTES_LEAST - 1e-9) return true;
   const noteScale = Math.max(1, at.textScale);
   const keeps =
     (2 * (at.column * at.textScale)) / 3 +
@@ -700,8 +761,16 @@ class Rail {
       this.measure();
     }
     // A note pinned from its dot closes when the selection moves, unless it is being written in.
+    // An edit from outside (an agent's, a reload: a change to the text with no event of the
+    // person's) carries the caret along, and leaves it open: the thread an agent answers stays
+    // in view while it edits (#1394).
     const { popover } = this;
-    if (update.selectionSet && popover?.pinned && !this.views.get(popover.id)?.writing) {
+    const moved = update.transactions.some(
+      (tr) =>
+        tr.selection !== undefined &&
+        !(tr.docChanged && tr.annotation(Transaction.userEvent) === undefined),
+    );
+    if (moved && popover?.pinned && !this.views.get(popover.id)?.writing) {
       this.setPopover(null);
     }
     // A new comment started, closed, set aside or moved with its text.
@@ -1665,6 +1734,56 @@ class Rail {
     applyReview(this.view, this.ctx.author, { op: 'resolve', thread: id }, 'review.resolve');
   }
 
+  /** Whether the comment `thread`, or its reply `reply`, is yours: only its author edits or deletes it. */
+  private yours(thread: string, reply?: string): boolean {
+    const found = this.view.state.field(parsedField).ledger.comments.find((t) => t.id === thread);
+    const entry = reply === undefined ? found : found?.replies.find((r) => r.id === reply);
+    return entry?.by === this.ctx.author.handle;
+  }
+
+  /**
+   * Changes the text of your comment, or of your reply `reply`, as one step to undo, not tracked
+   * (format §4). Another's is left as it is: the note offers it to its author alone.
+   */
+  editComment(thread: string, reply: string | undefined, body: string): void {
+    if (!this.yours(thread, reply)) return;
+    applyReview(
+      this.view,
+      this.ctx.author,
+      { op: 'edit', thread, ...(reply === undefined ? {} : { reply }), body },
+      'review.edit',
+    );
+  }
+
+  /**
+   * Deletes your reply `reply`, or without it your comment's whole thread with its anchor (the text
+   * stays), as one step to undo, not tracked (format §4). Another's is left as it is.
+   */
+  deleteComment(thread: string, reply?: string): void {
+    if (!this.yours(thread, reply)) return;
+    applyReview(
+      this.view,
+      this.ctx.author,
+      { op: 'delete', thread, ...(reply === undefined ? {} : { reply }) },
+      'review.delete',
+    );
+  }
+
+  /**
+   * Anchors a detached thread on the selection (format §4, #1376), as one step to undo. Nothing
+   * happens with nothing selected: the note's button is grayed then, with its reason.
+   */
+  attach(id: string): void {
+    const { from, to } = this.view.state.selection.main;
+    if (from === to) return;
+    applyReview(
+      this.view,
+      this.ctx.author,
+      { op: 'attach', thread: id, range: { from, to } },
+      'review.attach',
+    );
+  }
+
   /** Reopens a resolved thread. */
   reopen(id: string): void {
     applyReview(this.view, this.ctx.author, { op: 'reopen', thread: id }, 'review.reopen');
@@ -1693,6 +1812,8 @@ interface Entry {
   id?: string;
   by: Handle;
   at: Time;
+  /** When its author last changed its text. */
+  edited?: Time;
   text: string;
 }
 
@@ -1773,8 +1894,18 @@ class NoteView {
   private reject: HTMLButtonElement | null = null;
   /** A thread's Resolve and Reopen: a resolved thread has the second in place of the first. */
   private resolveAction: HTMLElement | null = null;
+  /** A detached thread's Attach to Selection, grayed while nothing is selected. */
+  private attachButton: HTMLButtonElement | null = null;
   private reopenAction: HTMLElement | null = null;
   private drawn = '';
+  /** The ⋯ of each of your entries drawn now, by its id (the thread's for the first). */
+  private menus = new Map<string, EntryMenu>();
+  /** Your comment or reply being edited in place: its id, and the box with its text. */
+  private editing: { id: string; box: CommentBox } | null = null;
+  /** The question before your thread, that others replied to, is deleted. */
+  private question: HTMLElement | null = null;
+  /** The height of the compact card at rest, which the rail keeps while the pointer opens it. */
+  private restingHeight = 0;
   /** Whether the thread was resolved when the note was last drawn. */
   private settled = false;
   /** Whether the note was last drawn for a reply whose thread is gone. */
@@ -1829,6 +1960,19 @@ class NoteView {
     });
     this.dom.addEventListener('mouseenter', () => rail.peek(note.id));
     this.dom.addEventListener('mouseleave', () => rail.leave(note.id));
+    // Opened by the pointer or the keyboard, a compact card stays in sight; put away, in its place.
+    const sight = () =>
+      this.dom.ownerDocument.defaultView?.requestAnimationFrame(() => this.keepInSight());
+    for (const type of ['mouseenter', 'mouseleave', 'focusin', 'focusout']) {
+      this.dom.addEventListener(type, sight);
+    }
+    // Return on the card selects it, as a click does.
+    this.dom.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.target === this.dom) {
+        event.preventDefault();
+        rail.select(note.id);
+      }
+    });
 
     this.dot = element('button', 'rl-note-dot');
     this.dot.type = 'button';
@@ -1838,9 +1982,19 @@ class NoteView {
     this.dot.addEventListener('click', () => rail.pin(note.id));
   }
 
-  /** Whether a box in the note is open. */
+  /**
+   * Makes the card compact or whole. A compact card is a stop for Tab, which opens it over its
+   * neighbors as the pointer does. A whole one isn't: its Reply, Resolve and ⋯ are, so Tab reaches
+   * them, and a run's Stop, at once. It can still hold the keyboard, as it does after Return opens it.
+   */
+  private setCompact(compact: boolean, thread: boolean): void {
+    this.dom.classList.toggle(COMPACT, compact);
+    if (thread) this.dom.tabIndex = compact ? 0 : -1;
+  }
+
+  /** Whether a box in the note is open: a reply's, or one editing your comment. */
   get writing(): boolean {
-    return !!this.box && !this.box.dom.hidden;
+    return (!!this.box && !this.box.dom.hidden) || !!this.editing;
   }
 
   /** Shows `text` under the draft in the note's box, or nothing. */
@@ -1868,17 +2022,32 @@ class NoteView {
     return !!this.box?.refused;
   }
 
-  /** The height the rail lays the note out with. Its actions, in its head, add none. */
+  /**
+   * The height the rail lays the note out with. Its actions, in its head, add none. A compact card
+   * opened by the pointer opens over its neighbors (#1377): the rail keeps laying it out at the
+   * height it has at rest, so that nothing moves under the pointer.
+   */
   height(): number {
-    return this.dom.offsetHeight;
+    const resting = this.dom.classList.contains(COMPACT) && !this.writing;
+    if (resting && this.restingHeight > 0 && opensOver(this.dom)) return this.restingHeight;
+    const height = this.dom.offsetHeight;
+    if (resting) this.restingHeight = height;
+    return height;
   }
 
   render(note: Note, parsed: Parsed, selected: boolean, open: boolean): void {
     const me = this.rail.ctx.author;
     const color = (handle: Handle) => colorClass(this.rail.ctx.editor.view.state, handle);
     this.dom.className = `rl-note ${color(note.by)}`;
+    this.dom.dataset['note'] = note.id;
     this.dom.classList.toggle('rl-note-selected', selected);
     this.dom.classList.toggle('rl-note-writing', this.writing);
+    // Compact until selected (#1377): the first lines of the comment and how many replies it has.
+    // The selected card is whole, and so are a card being written in, one shown from its dot, a
+    // new comment, and one whose thread has a footer, such as a run's live line.
+    const whole = selected || open || this.writing || note.id === NEW_COMMENT || !!note.orphan;
+    // The footer is asked for only when the note is drawn: the one it has now counts until then.
+    this.setCompact(!whole && !this.footer, !!note.thread);
     this.dot.className = `rl-note-dot ${color(note.by)}`;
     this.dot.classList.toggle('rl-note-dot-selected', selected);
     this.setOpen(open);
@@ -1915,13 +2084,17 @@ class NoteView {
     const entries: Entry[] = note.thread
       ? [note.thread, ...note.thread.replies]
       : [{ by: note.by, at: note.change?.entry.at ?? '', text: note.change?.entry.note ?? '' }];
-    const items = entries.map(({ id, by, at, text }) => ({
+    // Your own comment and replies have a ⋯ (Edit, Delete), once posted (#1375).
+    const editable = !!note.thread && !note.orphan && note.id !== NEW_COMMENT;
+    const items = entries.map(({ id, by, at, edited, text }) => ({
       id,
       by,
       who: byline(parsed, by, me),
       color: color(by),
       at,
+      edited,
       text,
+      yours: editable && id !== undefined && by === me.handle,
     }));
     const marks = note.change ? (note.changes ?? [note.change]) : null;
     // The simple look hides the old text, so the note says in words what a click decides; the full
@@ -1932,13 +2105,36 @@ class NoteView {
     const first = items[0];
     const label = settled ? 'Resolved note' : 'Note';
     this.dot.setAttribute('aria-label', first ? `${label} by ${first.who.name}` : label);
-    const drawn = JSON.stringify([items, change, sentence, resolver, resolvedBy]);
+    if (this.attachButton) {
+      const { from, to } = this.rail.view.state.selection.main;
+      setReason(this.attachButton, from === to ? NOTHING_SELECTED : undefined);
+    }
+    const place = note.place ?? null;
+    const quote = note.thread?.quote ?? '';
+    const drawn = JSON.stringify([items, change, sentence, resolver, resolvedBy, place, quote]);
     if (drawn === this.drawn) return;
     this.drawn = drawn;
+    for (const menu of this.menus.values()) menu.close(false);
+    this.menus.clear();
+    // A box editing your comment is in the items, which are drawn anew: it keeps the keyboard and
+    // its caret if it had them, so that typing goes on (#1375).
+    const kept = this.editing?.box.keyboard() ?? null;
     this.items.replaceChildren(
-      ...items.map(({ id, by, who, color, at, text }) => {
+      ...items.map(({ id, by, who, color, at, edited, text, yours }) => {
         const item = element('div', `rl-note-item ${color}`);
-        item.append(authorLine('rl-note', who, at, true));
+        if (id !== undefined) item.dataset['entry'] = id;
+        const head = authorLine('rl-note', who, at, true);
+        item.append(head);
+        if (yours && id !== undefined) {
+          const menu = this.entryMenu(id === note.id ? undefined : id, text);
+          this.menus.set(id, menu);
+          // The comment's ⋯ is the last of the note's actions; a reply's ends its own first line.
+          if (id !== note.id) {
+            const actions = element('span', 'rl-note-actions rl-note-reply-actions');
+            actions.append(menu.dom);
+            head.append(actions);
+          }
+        }
         if (change) item.append(changeLine(change));
         else if (sentence !== null) item.append(changeSentence(sentence));
         // A new comment has no text yet, and an orphaned reply no comment: only who is writing,
@@ -1946,11 +2142,33 @@ class NoteView {
         if (note.id !== NEW_COMMENT && !note.orphan) {
           const body = element('div', 'rl-note-text');
           body.append(note.thread ? this.commentText(parsed, id, by, text) : text);
+          // After the text, where the first line, with its name, time and actions, has no room.
+          if (edited !== undefined) body.append(editedMark(edited));
           item.append(body);
         }
         return item;
       }),
     );
+    // What a compact card says of the replies it doesn't show: the newest, who wrote it and its
+    // first line, so that the conversation reads at rest (an agent's answer among them), and how
+    // many there are.
+    const replies = note.thread?.replies ?? [];
+    const newest = replies.at(-1);
+    if (newest) {
+      const line = element('div', 'rl-note-replies');
+      const last = element('span', 'rl-note-replies-last');
+      // Plain text, never Markdown: the reply's first prose line (reply-preview.ts), cut to the
+      // line's width at a word, or at the end of its first sentence where that fits
+      // (`fitReplyLine`).
+      const words = element('span', 'rl-note-replies-words', ` ${replyPreview(newest.text)}`);
+      last.append(
+        element('span', 'rl-note-replies-name', `${byline(parsed, newest.by, me).name}:`),
+        words,
+      );
+      const count = replies.length === 1 ? '1 reply' : `${replies.length} replies`;
+      line.append(last, element('span', 'rl-note-replies-count', ` · ${count}`));
+      this.items.firstElementChild?.after(line);
+    }
     if (resolver) {
       const line = element('div', 'rl-note-resolved-line');
       line.append(icon('resolve', 12), `Resolved by ${resolvedBy}`);
@@ -1963,9 +2181,209 @@ class NoteView {
       }
       this.items.append(line);
     }
+    if (place) this.items.prepend(this.placeLine(note.id, place, quote));
+    else this.attachButton = null;
     this.items.querySelector('.rl-note-head')?.append(this.actions);
+    this.actions.querySelector('.rl-note-more')?.remove();
+    const own = this.menus.get(note.id);
+    if (own) this.actions.append(own.dom);
+    // A box editing your comment stays open, with what is typed in it, as the note is drawn again.
+    if (this.editing) {
+      this.placeEditBox();
+      if (kept) this.editing?.box.restoreKeyboard(kept);
+    }
     if (note.thread) this.setFooter(this.rail.options.extras?.footer?.(note.id) ?? null);
     else this.setFooter(null);
+    this.setCompact(!whole && !this.footer, !!note.thread);
+    const view = this.dom.ownerDocument.defaultView;
+    view?.requestAnimationFrame(() => this.fitReplyLine());
+  }
+
+  /**
+   * Cuts the reply line's words to the line's width (#1377): whole if they fit, else up to the
+   * end of the first sentence if that fits, else at a word, with an ellipsis. Only a line drawn,
+   * which a compact card at rest has, can be measured; the CSS's ellipsis stands in until then.
+   */
+  private fitReplyLine(): void {
+    const last = this.items.querySelector<HTMLElement>('.rl-note-replies-last');
+    const words = last?.querySelector<HTMLElement>('.rl-note-replies-words');
+    if (!last || !words) return;
+    const full = (words.dataset['full'] ??= words.textContent ?? '');
+    words.textContent = full;
+    const fits = () => last.scrollWidth <= last.clientWidth;
+    if (last.clientWidth === 0 || fits()) return;
+    const end = firstSentenceEnd(full);
+    if (end > 0 && end < full.trimEnd().length) {
+      words.textContent = full.slice(0, end);
+      if (fits()) return;
+    }
+    const parts = full.split(' ');
+    while (parts.length > 2) {
+      parts.pop();
+      words.textContent = `${parts.join(' ').replace(/[,;:]$/, '')}…`;
+      if (fits()) return;
+    }
+  }
+
+  /**
+   * Keeps a compact card the pointer or the keyboard opened inside the part of the page that can
+   * be seen (#1377): opened over its neighbors, it grows down, and near the foot of the window it is
+   * moved up by what it would run past it.
+   */
+  private keepInSight(): void {
+    this.dom.style.transform = '';
+    if (!this.dom.classList.contains(COMPACT) || !opensOver(this.dom)) return;
+    const box = this.dom.getBoundingClientRect();
+    const space = visibleSpace(this.rail.view);
+    const over = box.bottom - (space.bottom - SIGHT_MARGIN);
+    if (over <= 0) return;
+    const room = Math.max(0, box.top - (space.top + SIGHT_MARGIN));
+    const shift = Math.min(over, room);
+    if (shift > 0) this.dom.style.transform = `translateY(${-shift}px)`;
+  }
+
+  /** The ⋯ of your comment (`reply` undefined) or reply: Edit opens its text, Delete removes it. */
+  private entryMenu(reply: string | undefined, text: string): EntryMenu {
+    return new EntryMenu(
+      {
+        edit: () => this.startEdit(reply ?? this.id, text),
+        delete: () => this.askDelete(reply),
+      },
+      (open) => this.dom.classList.toggle('rl-note-menu-open', open),
+    );
+  }
+
+  /** Opens your comment's or reply's text in place, in a box whose Save writes it (#1375). */
+  private startEdit(id: string, text: string): void {
+    const { rail } = this;
+    this.stopEdit();
+    const reply = id === this.id ? undefined : id;
+    const box = new CommentBox(
+      'Edit',
+      rail.options,
+      {
+        post: (body) => {
+          rail.editComment(this.id, reply, body);
+          return { thread: this.id, id };
+        },
+        edited: () => {},
+        close: () => {
+          this.stopEdit();
+          rail.view.focus();
+        },
+        resize: () => rail.measure(),
+        reveal: (el) => rail.reveal(el),
+      },
+      true,
+    );
+    this.editing = { id, box };
+    this.placeEditBox();
+    box.setDraft(text);
+    box.open({ preventScroll: true });
+    this.dom.classList.add('rl-note-writing');
+    rail.select(this.id);
+    rail.measure();
+  }
+
+  /** Puts the edit box in its entry, in place of the entry's text. */
+  private placeEditBox(): void {
+    if (!this.editing) return;
+    const { id, box } = this.editing;
+    const item = [...this.items.querySelectorAll<HTMLElement>('.rl-note-item')].find(
+      (each) => each.dataset['entry'] === id,
+    );
+    // Its comment or reply is gone, deleted by its author elsewhere: so is the edit.
+    if (!item) {
+      this.stopEdit();
+      return;
+    }
+    const text = item.querySelector<HTMLElement>('.rl-note-text');
+    if (text) text.hidden = true;
+    if (box.dom.parentNode !== item) item.append(box.dom);
+  }
+
+  /** Closes the edit box, and its entry's text shows again. */
+  private stopEdit(): void {
+    if (!this.editing) return;
+    const { box } = this.editing;
+    this.editing = null;
+    box.detach();
+    box.dom.remove();
+    for (const text of this.items.querySelectorAll<HTMLElement>('.rl-note-text'))
+      text.hidden = false;
+    this.dom.classList.toggle('rl-note-writing', !!this.box && !this.box.dom.hidden);
+    this.rail.measure();
+  }
+
+  /**
+   * Deletes your reply, or your comment with its thread; a thread that others replied to asks first,
+   * in the note (#1375). Each is one step to undo.
+   */
+  private askDelete(reply: string | undefined): void {
+    const { rail } = this;
+    const remove = () => attempt(this.error, () => rail.deleteComment(this.id, reply));
+    const thread = rail.view.state
+      .field(parsedField)
+      .ledger.comments.find((each) => each.id === this.id);
+    const others = thread?.replies.some((each) => each.by !== rail.ctx.author.handle);
+    if (reply !== undefined || !thread || !others) {
+      remove();
+      rail.view.focus();
+      return;
+    }
+    this.question?.remove();
+    const question = deleteQuestion(thread.replies.length, (yes) => {
+      question.remove();
+      if (this.question === question) this.question = null;
+      rail.measure();
+      if (yes) remove();
+      rail.view.focus();
+    });
+    this.question = question;
+    this.error.before(question);
+    rail.select(this.id);
+    rail.measure();
+    question.querySelector<HTMLButtonElement>('.rl-note-delete')?.focus({ preventScroll: true });
+  }
+
+  /**
+   * The line over a thread whose text is gone (#1376): "On deleted text" and the words it was on,
+   * struck through, from its quote; or "Detached", its quote, and Attach to Selection.
+   */
+  private placeLine(id: string, place: 'deleted' | 'detached', quote: string): HTMLElement {
+    const line = element('div', `rl-note-place rl-note-place-${place}`);
+    // The label and the quote, cut after two lines.
+    const words = element('div', 'rl-note-place-text');
+    line.append(words);
+    words.append(
+      element('span', 'rl-note-place-label', place === 'deleted' ? 'On deleted text' : 'Detached'),
+    );
+    if (quote) {
+      // All of it, on one line's worth of spaces: the two lines show what fits, and the hint has
+      // the rest.
+      const flat = quote.replace(/\s+/g, ' ').trim();
+      const shown =
+        place === 'deleted'
+          ? element('del', 'rl-note-quote', flat)
+          : element('span', 'rl-note-quote', `“${flat}”`);
+      shown.title = quote;
+      words.append(shown);
+    }
+    if (place === 'detached') {
+      const attach = button('rl-note-button rl-note-attach', 'Attach to Selection', () => {
+        if (attach.getAttribute('aria-disabled') === 'true') return;
+        attempt(this.error, () => this.rail.attach(id));
+      });
+      const { from, to } = this.rail.view.state.selection.main;
+      setReason(attach, from === to ? NOTHING_SELECTED : undefined);
+      this.attachButton = attach;
+      const row = element('div', 'rl-note-place-row');
+      row.append(attach);
+      line.append(row);
+    } else {
+      this.attachButton = null;
+    }
+    return line;
   }
 
   /** What the note shows of a comment or a reply. */
@@ -1991,6 +2409,7 @@ class NoteView {
     this.footer?.remove();
     if (footer) this.items.after(footer);
     this.footer = footer;
+    this.showOpen();
   }
 
   /** Makes the next render draw the note, though what it shows from the file is the same. */
@@ -1998,10 +2417,23 @@ class NoteView {
     this.drawn = '';
   }
 
-  /** Shows the note over the page from its dot, or puts it away. */
+  /**
+   * Shows the note over the page from its dot, or puts it away. A note whose thread has a footer,
+   * such as an agent's run that is under way, shows wherever the rail is dots, until the footer
+   * goes (#1377): its status line and its answer are what the person waits for.
+   */
   setOpen(open: boolean): void {
-    this.dom.classList.toggle('rl-note-open', open);
-    this.dot.setAttribute('aria-expanded', String(open));
+    this.asked = open;
+    this.showOpen();
+  }
+
+  /** Whether the note was opened from its dot. */
+  private asked = false;
+
+  private showOpen(): void {
+    const shown = this.asked || !!this.footer;
+    this.dom.classList.toggle('rl-note-open', shown);
+    this.dot.setAttribute('aria-expanded', String(shown));
   }
 
   /** Takes the note out of the page, as it is. */
@@ -2012,6 +2444,8 @@ class NoteView {
 
   /** Takes the note out for good. */
   remove(): void {
+    for (const menu of this.menus.values()) menu.close(false);
+    this.editing?.box.detach();
     this.hide();
     this.box?.detach();
   }
@@ -2115,6 +2549,12 @@ interface RailControl {
   showThread(thread: string): boolean;
   /** Shows a thread's note with its reply box open, as its Reply action does. */
   replyTo(thread: string): boolean;
+  /** Changes the text of your comment or reply, as the note's Edit does (`Rail.editComment`). */
+  editComment(thread: string, reply: string | undefined, body: string): void;
+  /** Deletes your reply, or your comment's thread, as the note's Delete does. */
+  deleteComment(thread: string, reply?: string): void;
+  /** What the host adds to the boxes, for a box opened outside the rail (the toolbar's card). */
+  boxOptions: BoxOptions;
   showsResolved(): boolean;
   setShowResolved(show: boolean): void;
   /** Puts away the note shown from its dot, but not one being written. */
@@ -2160,6 +2600,9 @@ export function rail(ctx: ReviewContext, options: RailOptions): RailControl {
     refreshThread: (thread) => current()?.refreshThread(thread),
     showThread: (thread) => current()?.showThread(thread) ?? false,
     replyTo: (thread) => current()?.replyTo(thread) ?? false,
+    editComment: (thread, reply, body) => current()?.editComment(thread, reply, body),
+    deleteComment: (thread, reply) => current()?.deleteComment(thread, reply),
+    boxOptions: options,
     showsResolved: () => choices.showResolved,
     closePopover: () => current()?.closePopover(),
     hold(held) {

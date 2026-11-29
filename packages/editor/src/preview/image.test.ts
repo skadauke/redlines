@@ -241,12 +241,16 @@ describe('images', () => {
     expect(image?.querySelector('img')).toBeNull();
     expect(image?.textContent).toBe('Gone');
 
-    // One that fails to load turns into its alt text too.
+    // A local one that fails to load is a box with its file's name (#1350), and a screen reader
+    // still hears its alt text.
     const broken = editorWith('Hi\n\n![Gone](gone.png)', local, 0);
     const [shown] = drawn(broken);
     shown?.querySelector('img')?.dispatchEvent(new Event('error'));
     expect(shown?.querySelector('img')).toBeNull();
-    expect(shown?.textContent).toBe('Gone');
+    expect(shown?.textContent).toBe('gone.png');
+    const name = shown?.querySelector('.rl-image-box-name');
+    expect(name?.getAttribute('role')).toBe('img');
+    expect(name?.getAttribute('aria-label')).toBe('Gone: gone.png isn’t there');
 
     // With no resolver, a local path is only its alt text.
     const bare = editorWith('Hi\n\n![Gone](gone.png)', undefined, 0);

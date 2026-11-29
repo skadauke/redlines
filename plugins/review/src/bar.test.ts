@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { barClickHandlers, currentChange, type Editor } from '@redlines/editor';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditError } from '@redlines/format';
 import { panelPlace } from './bar.ts';
 import { button, file, mount, PEOPLE, press, REFUSAL, thread, unmountAll } from './test-helpers.ts';
@@ -735,6 +735,51 @@ describe('the review panel', () => {
     expect(text).toContain('Change 1 of 3');
     expect(panelOf(editor).querySelector('.rl-rp-name')?.textContent).toBe('Ada Lovelace');
     expect(panelOf(editor).querySelector('.rl-rp-what')?.textContent).toBe('Inserted “new”');
+  });
+
+  it('is unseen until it is placed, and can take the keyboard all along (#1418)', () => {
+    const { editor, review } = mount(doc);
+    // The placement is a measure of the editor's, which a browser makes in the next frame.
+    const waiting: Parameters<typeof editor.view.requestMeasure>[0][] = [];
+    const measure = vi
+      .spyOn(editor.view, 'requestMeasure')
+      .mockImplementation((request) => void waiting.push(request));
+    review.startReview();
+    // Drawn where CSS alone puts it, it would show wider than a narrow sheet, and below it: it is
+    // transparent and out of the pointer's way until then, and not hidden, so that the keyboard,
+    // which a hidden element can't take, is in it, or in the button a host gives it to.
+    const panel = panelOf(editor);
+    expect(panel.style.opacity).toBe('0');
+    expect(panel.style.pointerEvents).toBe('none');
+    expect(panel.style.visibility).toBe('');
+    expect(panel.dataset['placed']).toBeUndefined();
+    expect(document.activeElement).toBe(panel);
+    const accept = [...panel.querySelectorAll('button')].find(
+      (button) => button.getAttribute('aria-label') === 'Accept',
+    );
+    accept?.focus();
+    expect(document.activeElement).toBe(accept);
+    measure.mockRestore();
+    // happy-dom lays nothing out: the measure is the one a browser takes of a window 800 px wide.
+    const measured = {
+      visible: { left: 0, top: 0, right: 800, bottom: 600 },
+      notes: [],
+      column: { left: 100, right: 500 },
+      change: { left: 120, right: 140, top: 100, bottom: 118 },
+      width: 328,
+      height: 200,
+      win: { width: 800, height: 600 },
+    };
+    // Only the panel's measure is given it: the editor's others read their own.
+    const placing = waiting.filter((request) => request?.read.toString().includes('clippedSpace'));
+    expect(placing).toHaveLength(1);
+    placing[0]?.write?.(measured, editor.view);
+    expect(panel.style.opacity).toBe('');
+    expect(panel.style.pointerEvents).toBe('');
+    expect(panel.dataset['placed']).toBe('');
+    expect(panel.style.left).not.toBe('');
+    // The keyboard stays where the host put it.
+    expect(document.activeElement).toBe(accept);
   });
 
   it('takes the keyboard when it opens and after each change', () => {

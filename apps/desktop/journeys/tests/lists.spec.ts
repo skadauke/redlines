@@ -37,6 +37,44 @@ test.describe('lists @lists', () => {
     expect(await j.cmText()).toBe('- one\n  - twoabcdef\n  - ghi\n');
   });
 
+  // #1372, Test Drive step 10.1: with Track Changes on, Tab and Shift-Tab at the start of "Second
+  // item", each followed by a letter at speed, in a file whose Outdent section holds Bo's deletion
+  // that empties an item. Never refused, and every letter where it was typed.
+  for (const where of ['start', 'middle'] as const) {
+    test(`Tab and Shift-Tab with Track Changes on, quickly, at the ${where} of an item, beside an item another person emptied`, async ({
+      start,
+    }) => {
+      const doc =
+        '## Caret\n\n- First item, to indent with Tab\n- Second item, to indent and outdent\n- Third item, to indent and outdent\n\n## Outdent\n\n- Alpha\n  - Beta\n  - <!--del c8hx Gamma-->\n\n## Owners\n\nLast.\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  c8hx: {by: bo, at: 2026-11-19T14:06Z}\n-->\n';
+      const j = await start({ doc, tracking: true, view: 'redlines' });
+      const at = await j.offsetAfter('Second item');
+      await j.place(at - (where === 'start' ? 'Second item'.length : ' item'.length));
+      for (const [tab, back] of [
+        ['a', 'n'],
+        ['b', 'o'],
+        ['c', 'p'],
+      ] as const) {
+        await j.after('Tab', tab);
+        await j.after('Shift+Tab', back);
+      }
+      // A notice may say the list was replaced (a widened write); none says a key can't act.
+      await expect(
+        j.page.locator('.rl-notice:not([hidden])', { hasText: "can't" }),
+        'no refusal',
+      ).toHaveCount(0);
+      const typed = where === 'start' ? '- anbocpSecond item' : '- Secondanbocp item';
+      // The text without its markers. Your own insertion that starts an item's text may stand alone
+      // at the end of the bullet's line, the text on the line under it (format §2.6, #1503): the
+      // page draws them as one row, and so they are read here.
+      const newest = (await j.cmText())
+        .split('<!-- redlines')[0]!
+        .replace(/^( *(?:[-*+]|\d+[.)]) )((?:<!--[^]*?-->)+)\n *(?=\S)/gm, '$1$2')
+        .replace(/<!--[^]*?-->/g, '');
+      expect(newest, 'every letter where it was typed').toContain(typed);
+      await j.shot(`tab-tracked-quickly-${where}`);
+    });
+  }
+
   // #510: a pasted bullet is an item of the list (the rules are in docs/design.md, 5.10).
   test('pasting a bullet into a list adds an item', async ({ start }) => {
     const j = await start({ doc: '- one\n- two\n', tracking: false, view: 'clean' });
@@ -102,6 +140,48 @@ test.describe('lists @lists', () => {
     await j.shot('paste-middle-tracked');
     expect(await j.cmText()).toContain('<!--ins ');
   });
+
+  // #1371: two sub-items copied, then Return and Tab at the end of the item above them, and ⌘V:
+  // they become that item's sub-items, and one Undo takes the paste back.
+  for (const tracking of [false, true]) {
+    test(`items pasted into the sub-item Return and Tab just made are its sub-items, Track Changes ${tracking ? 'on' : 'off'}`, async ({
+      start,
+    }) => {
+      const doc =
+        '- Import of .docx files\n- Import of Google Docs through .docx\n  - Suggestions kept as tracked changes\n  - Comments kept as comments\n- A sample file to try it on\n';
+      const j = await start({ doc, tracking, view: tracking ? 'redlines' : 'clean' });
+      // The editor's own copy of the two sub-items, as ⌘C makes it.
+      await j.place(
+        (await j.offsetAfter('Suggestions kept')) - 'Suggestions kept'.length,
+        await j.offsetAfter('Comments kept as comments'),
+      );
+      const copied = await j.page.evaluate(() => {
+        const { view } = window.__redlines!.editor;
+        const data = new DataTransfer();
+        const event = new ClipboardEvent('copy', {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        });
+        view.contentDOM.dispatchEvent(event);
+        return { text: data.getData('text/plain'), html: data.getData('text/html') };
+      });
+      expect(copied.text, 'the copy holds the two items').toContain('Comments kept as comments');
+      await j.caretAfter('Import of .docx files');
+      await j.press('Enter', 'Tab');
+      const before = await j.cmText();
+      await j.paste(copied.text, copied.html || undefined);
+      await j.shot(`paste-into-new-sub-item-${tracking ? 'tracked' : 'plain'}`);
+      const body = (await j.cmText()).split('<!-- redlines')[0]!.replace(/<!--[^]*?-->/g, '');
+      expect(body.split('\n').slice(0, 3), 'the pasted items are sub-items').toEqual([
+        '- Import of .docx files',
+        '  - Suggestions kept as tracked changes',
+        '  - Comments kept as comments',
+      ]);
+      await j.press('ControlOrMeta+z');
+      expect(await j.cmText(), 'one Undo takes the paste back').toBe(before);
+    });
+  }
 
   // Stephan saw the checklist stay open (#513); in the page it ends, with Track Changes off and
   // on, so this guards it. If it fails in the app and not here, the app's own path differs.

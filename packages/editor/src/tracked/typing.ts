@@ -66,6 +66,8 @@ import {
   widenedFirstEdits,
   DIV_IN_ITEM,
   DIV_IN_ITEM_ASK,
+  newestView,
+  standsWhole,
 } from '@redlines/format';
 import type { SyntaxNode } from '@lezer/common';
 import { dialectFacet } from '../dialect.ts';
@@ -280,10 +282,19 @@ function inBody(edits: Edit[], end: number | null): Edit[] {
 /**
  * A deletion of all the text between the markers of an inline format (`**a**`, `~~a~~`, a code
  * span) takes the markers too, from the outermost format it empties: what is left, `****`, is no
- * format and no text, and read again it would be something else (#584).
+ * format and no text, and read again it would be something else (#584). Only where that text stands
+ * whole in the file (`standsWhole`, the library's test).
  */
 function emptiedFormats(state: EditorState, edits: Edit[]): Edit[] {
   const tree = syntaxTree(state);
+  // The doc and its newest view, read only when a format is emptied: a keystroke pays nothing.
+  let doc: string | undefined;
+  let view: ReturnType<typeof newestView> | undefined;
+  const whole = (from: number, to: number) => {
+    doc ??= state.doc.toString();
+    view ??= newestView(doc);
+    return standsWhole(doc, from, to, view);
+  };
   const widened = edits.map((edit) => {
     if (edit.insert || edit.from >= edit.to) return edit;
     let { from, to } = edit;
@@ -300,7 +311,8 @@ function emptiedFormats(state: EditorState, edits: Edit[]): Edit[] {
           /Mark$/.test(last.name) &&
           first.to === from &&
           last.from === to &&
-          /^(StrongEmphasis|Emphasis|Strikethrough|InlineCode)$/.test(node.name)
+          /^(StrongEmphasis|Emphasis|Strikethrough|InlineCode)$/.test(node.name) &&
+          whole(from, to)
         ) {
           from = node.from;
           to = node.to;
@@ -605,6 +617,45 @@ export function caretKeptFromEnd(
   const kept = old.text.length - newestOffset(old, head);
   const offset = Math.max(0, Math.min(next.text.length, next.text.length - kept));
   const pos = positionAt(next, offset, -1);
+  const end = bodyEnd(after);
+  return end === null ? pos : Math.min(pos, end);
+}
+
+/** The syntax at a line's start, before its text: quote markers, indentation, a list marker, a
+ * checkbox. */
+const LINE_SYNTAX = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?/;
+
+/**
+ * Where the caret at `head` goes after `changes`, a block change of its own item that the format
+ * wrote as a replacement of the list (a widened Tab): on the same line of the newest text, at the
+ * same distance from the start of the line's text. The lines above it are as they were, and the
+ * lines below (its sub-items, re-indented) count for nothing (#1441 review). Where that line's text
+ * is not the same after the change, as the end does (`caretKeptFromEnd`).
+ */
+export function caretKeptInLine(
+  state: EditorState,
+  changes: readonly TextChange[],
+  head: number,
+): number {
+  const text = state.doc.toString();
+  const after = parse(applyChanges(text, changes));
+  const old = newestOf(parse(text));
+  const next = newestOf(after);
+  const offset = newestOffset(old, head);
+  const lineStart = old.text.lastIndexOf('\n', offset - 1) + 1;
+  const line = (t: string, from: number) =>
+    t.slice(from, (t.indexOf('\n', from) + 1 || t.length + 1) - 1);
+  const was = line(old.text, lineStart);
+  const lead = LINE_SYNTAX.exec(was)?.[0].length ?? 0;
+  const column = offset - lineStart - lead;
+  const number = old.text.slice(0, lineStart).split('\n').length - 1;
+  let start = 0;
+  for (let n = 0; n < number && start !== -1; n++) start = next.text.indexOf('\n', start) + 1 || -1;
+  if (column < 0 || start === -1) return caretKeptFromEnd(state, changes, head);
+  const now = line(next.text, start);
+  const nowLead = LINE_SYNTAX.exec(now)?.[0].length ?? 0;
+  if (now.slice(nowLead) !== was.slice(lead)) return caretKeptFromEnd(state, changes, head);
+  const pos = positionAt(next, start + nowLead + column, -1);
   const end = bodyEnd(after);
   return end === null ? pos : Math.min(pos, end);
 }

@@ -16,7 +16,7 @@ import {
   type TextChange,
   widenedFirstEdits,
 } from '@redlines/format';
-import { blockFormat, caretKeptFromEnd, contextFor, trackingField } from '../tracked/typing.ts';
+import { blockFormat, caretKeptInLine, contextFor, trackingField } from '../tracked/typing.ts';
 import { authorFacet, parsedField } from '../tracked/field.ts';
 import { EMPTY_ITEM, unsoundEmptyItem } from './empty-item.ts';
 import { type Item, itemsAround, type KeyEdit, nothing } from './edits.ts';
@@ -100,11 +100,13 @@ function planned(
   });
   try {
     const widened = widenedFirstEdits(text, edits, contextFor(state));
+    const caret = caretKeptInLine(state, widened.changes, head);
     return {
       ...plain,
       caretAt: undefined,
+      caretExact: caret,
       changes: widened.changes,
-      selection: EditorSelection.single(caretKeptFromEnd(state, widened.changes, head)),
+      selection: EditorSelection.single(caret),
       final: true,
     };
   } catch (error) {
@@ -165,6 +167,38 @@ function planEmptyItem(state: EditorState, item: Item, outdent: boolean): KeyEdi
   return planned(state, changes, {}, item);
 }
 
+/** A mark's opener alone on the rest of a line: the marker that starts a block, with the block's
+ * text on the next line (format §3.3). */
+/** What stands in front of an item's text on its marker's line: quote markers, indentation and a
+ * bullet or number, with nothing after it. */
+const MARKER_ONLY = /^(?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+$/;
+
+const OPENERS_ALONE = /^[ \t]*(?:<!--(?:ins|sub|fmt|cmt|hl) [a-z0-9]+(?: [^]*?)?-->[ \t]*)+$/;
+
+/**
+ * Where the caret stands for the text it is at. Right after an item's bullet or number (no task
+ * box), in front of openers alone on the rest of the line, it is at the start of the text on the
+ * next line, which the view draws on the caret's line (the item's text comes up to its bullet):
+ * where Backspace of the author's own insertion leaves it, it is at the item's text, not in an
+ * empty item (#1515). Anywhere else it stays.
+ */
+function pastOpeners(state: EditorState, pos: number): number {
+  const { doc } = state;
+  let at = pos;
+  for (let n = 0; n < 4; n++) {
+    const line = doc.lineAt(at);
+    // Right after the item's marker on its own line (no task box, whose carrier line the editor
+    // reads apart from the item), or, past the first, at the start of an opener's line.
+    const lead = doc.sliceString(line.from, at);
+    if (!(n === 0 ? MARKER_ONLY : /^[ \t>]*$/).test(lead)) break;
+    if (!OPENERS_ALONE.test(doc.sliceString(at, line.to)) || line.number >= doc.lines) break;
+    const next = doc.line(line.number + 1);
+    if (/^[ \t>]*$/.test(next.text)) break;
+    at = next.from + /^[ \t>]*/.exec(next.text)![0].length;
+  }
+  return at;
+}
+
 /** Whether the item is nested in another one. */
 const nested = (state: EditorState, block: Block) => itemsAround(state, block).length > 1;
 
@@ -175,7 +209,10 @@ const nested = (state: EditorState, block: Block) => itemsAround(state, block).l
 export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1) return null;
-  const { from, to, anchor, head } = selection.main;
+  const { anchor, head } = selection.main;
+  const caret = selection.main.empty ? pastOpeners(state, head) : undefined;
+  const from = caret ?? selection.main.from;
+  const to = caret ?? selection.main.to;
   const start = blockAt(state, from);
   const end = from === to ? start : blockAt(state, to);
   if (!start || !end) return null;
@@ -242,12 +279,16 @@ export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
   const kept = from === to ? { caretAt: head } : { range: { anchor, head } };
   if (widened && from === to) {
     // The caret stays in the new text of the replacement, not in the old text it holds.
+    // The write is final, so the caret is placed after it (`keyCaret`): on its own line, at the same
+    // place in the line's text, whatever the replacement does to the lines below (#1372).
+    const caret = caretKeptInLine(state, changes, head);
     return {
       changes,
-      selection: EditorSelection.single(caretKeptFromEnd(state, changes, head)),
+      selection: EditorSelection.single(caret),
       userEvent: 'indent',
       final: true,
       intent,
+      caretExact: caret,
     };
   }
   return {

@@ -155,8 +155,14 @@ describe('typing over selected cells, in an editor', () => {
       tracking,
     });
     open.push(editor);
+    // A cell's text where it stands as a cell: a mark's id can hold the same digits (`bd22`), and
+    // the selection then ended inside the marker, where no rectangle is (one run in 500).
+    const cell = (part: string) => {
+      const at = text.indexOf(`| ${part} |`);
+      return at < 0 ? text.indexOf(part) : at + 2;
+    };
     editor.view.dispatch({
-      selection: { anchor: text.indexOf(from), head: text.indexOf(to) + to.length },
+      selection: { anchor: cell(from), head: cell(to) + to.length },
     });
     expect(rectOf(editor.view.state)).not.toBeNull();
     return editor;

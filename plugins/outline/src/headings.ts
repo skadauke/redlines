@@ -12,6 +12,8 @@ export interface Heading {
   /** 1 to 6. */
   level: number;
   text: string;
+  /** An included file's heading, at its include line (#1358). */
+  included?: boolean;
 }
 
 /** The blocks whose children may be headings. Every other block is passed over whole. */

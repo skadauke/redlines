@@ -16,6 +16,8 @@ const ICONS = {
   resolve: '<path d="M3.4 8.6l3 3 6.2-6.9"/>',
   /** Reopen a resolved thread: an arrow turning back on itself, opposite to the check. */
   reopen: '<path d="M3.2 6.2V3M3.2 6.2h3.2"/><path d="M3.6 6.2A5 5 0 1 1 3 8.6"/>',
+  /** More actions, in a menu: three dots in a row. */
+  more: '<circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none"/>',
   /** Close, smaller than Reject's cross. */
   close: '<path d="M5 5l6 6M11 5l-6 6"/>',
 } as const;

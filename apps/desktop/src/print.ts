@@ -49,14 +49,35 @@ export function imagesLoaded(root: ParentNode, timeout = IMAGE_WAIT_MS): Promise
 }
 
 /**
- * Puts `html` in the print container and waits for its images; the returned function empties the
- * container again.
+ * The title a print of the document named `name` takes: its name without the extension, as
+ * Export as PDF names its file (`pdf_name`, files.rs), or "Untitled". The print dialog's Save as
+ * PDF names the file after it, and the PDF's own title is it.
  */
-export async function fillPrintPage(html: string, doc: Document = document): Promise<() => void> {
+export function printTitle(name: string | null | undefined): string {
+  const stem = (name ?? '').trim().replace(/(.)\.[^.]*$/, '$1');
+  return stem || 'Untitled';
+}
+
+/**
+ * Puts `html` in the print container and waits for its images; the returned function empties the
+ * container again. With a `title`, the page takes it until then: a print takes the page's title,
+ * which is otherwise the app's name ("Redlines", index.html), since the window's own title is set
+ * by the app and not by the page.
+ */
+export async function fillPrintPage(
+  html: string,
+  doc: Document = document,
+  title?: string,
+): Promise<() => void> {
   const container = printContainer(doc);
+  // The page's own title, kept from before the first of any prints that overlap.
+  if (container.dataset['title'] === undefined) container.dataset['title'] = doc.title;
+  if (title !== undefined) doc.title = title;
   container.innerHTML = html;
   fitTableColumns(container);
   splitLongCode(container);
+  keepShortItems(container);
+  dropTrailingBlanks(container);
   keepHeadingsWithNext(container);
   // A release only empties the page it filled: an older print's hold may let go later, under a
   // newer page that is being written to a PDF.
@@ -64,7 +85,10 @@ export async function fillPrintPage(html: string, doc: Document = document): Pro
   container.dataset['fill'] = mine;
   await imagesLoaded(container);
   return () => {
-    if (container.dataset['fill'] === mine) container.replaceChildren();
+    if (container.dataset['fill'] !== mine) return;
+    container.replaceChildren();
+    doc.title = container.dataset['title'] ?? doc.title;
+    delete container.dataset['title'];
   };
 }
 
@@ -116,6 +140,46 @@ const codeLines = (pre: Element) => (pre.textContent ?? '').replace(/\n$/, '').s
 export function splitLongCode(root: ParentNode): void {
   for (const pre of Array.from(root.querySelectorAll('pre'))) {
     if (codeLines(pre) > SHORT_CODE_LINES) pre.classList.add('rl-long');
+  }
+}
+
+/** A list item or a quote of more characters than this breaks across pages; a shorter one is kept
+ * whole. */
+export const SHORT_ITEM_CHARS = 400;
+
+/**
+ * Marks the list items and quotes that are kept whole on a page (`rl-whole`, print.css): a short one
+ * with no list in it. Every other one breaks as a paragraph does: an item or a quote that holds a
+ * list, kept whole, would move to the next page with all of it and leave a gap of up to a page
+ * before it.
+ */
+export function keepShortItems(root: ParentNode): void {
+  for (const block of Array.from(root.querySelectorAll('li, blockquote'))) {
+    const short = (block.textContent ?? '').trim().length <= SHORT_ITEM_CHARS;
+    if (short && !block.querySelector('ul, ol')) block.classList.add('rl-whole');
+  }
+}
+
+/** What a block draws though it has no text. */
+const DRAWN = 'img, svg, hr, table, pre, video, canvas, iframe, input, math';
+
+const blank = (element: Element) =>
+  !/[^\s\u200b]/.test(element.textContent ?? '') &&
+  !element.matches(DRAWN) &&
+  !element.querySelector(DRAWN);
+
+/**
+ * Takes away the blocks at the end of the document that print nothing: an empty paragraph, or one of
+ * a `&nbsp;` alone, as a document converted from Word often ends with. Such a line just past the
+ * foot of the last page would print a blank page of its own.
+ */
+export function dropTrailingBlanks(root: ParentNode): void {
+  const document = root.querySelector('[data-redlines]') ?? root;
+  let last = document.lastElementChild;
+  while (last && blank(last)) {
+    const before = last.previousElementSibling;
+    last.remove();
+    last = before;
   }
 }
 

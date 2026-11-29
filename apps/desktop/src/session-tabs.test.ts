@@ -271,7 +271,6 @@ async function inTab(ports: TabPorts, doc: string): Promise<{ editor: Editor; se
     path: PATH,
     person: { handle: 'ada', name: 'Ada' },
     save: () => Promise.resolve(editor.view.state.doc.toString()),
-    saveDelayMs: 20,
     follow: doc === '',
   });
   return { editor, session };

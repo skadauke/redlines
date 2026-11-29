@@ -7,6 +7,7 @@ import { events, fakeProvider, fakeRelay, type FakeScript } from './fake-provide
 import {
   createLiveLines,
   fitStatus,
+  LIVE_LINE_STYLE,
   renderLiveLine,
   shownInWindow,
   type LiveLineNotice,
@@ -57,6 +58,17 @@ const styleSheet = () => document.getElementById('rl-live-line-style')?.textCont
 
 afterEach(() => {
   document.body.replaceChildren();
+});
+
+describe('a running line’s status', () => {
+  it('goes on to a second line where Stop leaves it no room, and is never cut on one', () => {
+    // "Searching the importer" was "Searching the import…" beside Stop at 100% (L12's demo).
+    const rule =
+      /\.rl-live-line-running \.rl-live-line-text \{([^}]*)\}/.exec(LIVE_LINE_STYLE)?.[1] ?? '';
+    expect(rule).not.toMatch(/white-space:\s*nowrap/);
+    expect(rule).toMatch(/-webkit-line-clamp:\s*2/);
+    expect(rule).toMatch(/overflow:\s*hidden/);
+  });
 });
 
 describe('renderLiveLine', () => {

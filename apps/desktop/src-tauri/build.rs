@@ -38,6 +38,7 @@ const COMMANDS: &[&str] = &[
     "answer_install",
     "app_icon_mark",
     "beep",
+    "carry_images",
     "choose_folder",
     "correct_word",
     "crash_environment",
@@ -46,13 +47,17 @@ const COMMANDS: &[&str] = &[
     "crash_log_reveal",
     "crash_pending",
     "crash_simulate",
+    "dev_log_dropped",
     "dev_log_enabled",
+    "dev_log_entry",
     "dev_log_reveal",
+    "dev_log_snapshot",
     "dev_log_write",
     "crash_slow",
     "default_app",
     "document_windows",
     "export_pdf",
+    "find_pictures",
     "folder_exists",
     "forget_documents",
     "identity",
@@ -66,6 +71,8 @@ const COMMANDS: &[&str] = &[
     "keep_running",
     "list_folder",
     "make_default_app",
+    "missing_pictures",
+    "move_file",
     "open_about",
     "open_default",
     "open_files_and_folders_settings",
@@ -76,11 +83,14 @@ const COMMANDS: &[&str] = &[
     "open_window",
     "opened_files",
     "paste_in_field",
+    "period_substitution",
     "pick_images",
     "print_window",
     "project_root",
     "quick_look_available",
+    "quarto_quick_look",
     "quit_all",
+    "read_named_file",
     "read_office_picture",
     "real_path",
     "relaunch",
@@ -126,8 +136,9 @@ const COMMANDS: &[&str] = &[
     "tailscale_restart_app",
     "tailscale_sign_in",
     "tailscale_status",
+    "spelling_check",
+    "spelling_guesses",
     "spelling_learn",
-    "spelling_suggestions",
     "start_file_drag",
     "undo_in_field",
     "unwatch_document",
@@ -177,10 +188,14 @@ fn main() {
 
 /// tauri-build copies the `redlines` program of this target into the app's build (`externalBin` in
 /// `tauri.conf.json`), and without it says only that the path doesn't exist. The file isn't in git,
-/// so this says what to run.
+/// so this says what to run. A Windows program's name ends in `.exe`, as tauri-build looks for it.
 fn nested_program_is_there() -> bool {
     let target = std::env::var("TARGET").unwrap_or_default();
-    let program = format!("binaries/redlines-{target}");
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
+    let program = format!(
+        "binaries/redlines-{target}{}",
+        if windows { ".exe" } else { "" }
+    );
     let there = Path::new(&program).exists();
     if !there {
         println!(

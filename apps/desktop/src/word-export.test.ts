@@ -24,6 +24,9 @@ describe('Export to Word', () => {
   it('names the file after the document', () => {
     expect(wordName('Plan')).toBe('Plan.docx');
     expect(wordName('Plan.md')).toBe('Plan.docx');
+    // A Quarto or R Markdown document's name loses its extension too (#1363).
+    expect(wordName('Build 22.qmd')).toBe('Build 22.docx');
+    expect(wordName('Report.Rmd')).toBe('Report.docx');
   });
 
   it('writes a Word file from the panel and says so, passing by', async () => {
@@ -34,6 +37,24 @@ describe('Export to Word', () => {
     expect([name, folder]).toEqual(['Plan.docx', '/notes']);
     expect(run.shown[0]?.text).toBe('Exported to “Plan.docx”.');
     expect(run.shown[0]?.timeout).toBeDefined();
+  });
+
+  it('says so when Finder can’t show the file, and raises no error in the page (#1337)', async () => {
+    const run = parts('Hello.\n', '/notes/Plan.docx');
+    const reveal = vi.fn(() => Promise.reject(new Error('gone')));
+    run.parts.host.reveal = reveal;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await exportToWord(run.parts);
+    const close = vi.fn();
+    const card = { close } as unknown as Parameters<
+      NonNullable<NotificationOptions['action']>['run']
+    >[0];
+    run.shown[0]?.action?.run(card);
+    await vi.waitFor(() => expect(run.shown).toHaveLength(2));
+    expect(reveal).toHaveBeenCalledWith('/notes/Plan.docx');
+    expect(close).toHaveBeenCalledOnce();
+    expect(run.shown[1]?.text).toBe('Couldn’t show “Plan.docx” in Finder.');
+    errors.mockRestore();
   });
 
   it('shows nothing when the panel is cancelled', async () => {

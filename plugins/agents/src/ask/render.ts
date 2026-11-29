@@ -111,7 +111,10 @@ function grouped(lines: readonly string[]): Group[] {
 /** Draws an answer's prose and its sources. */
 export function renderAnswer(text: string, deps: AnswerDeps): HTMLElement {
   const { body, sources } = parseAnswer(text);
-  const byNumber = new Map(sources.map(({ n, quote }) => [n, quote]));
+  // A passage in another file has no link here: its marker is plain text.
+  const byNumber = new Map(
+    sources.filter(({ file }) => file === undefined).map(({ n, quote }) => [n, quote]),
+  );
   const root = el('div', 'rl-qa-answer');
   for (const block of body.split(/\n\s*\n/)) {
     const lines = block.split('\n').filter((line) => line.trim() !== '');
@@ -137,10 +140,12 @@ export function renderAnswer(text: string, deps: AnswerDeps): HTMLElement {
   }
   if (sources.length > 0) {
     const list = el('div', 'rl-qa-sources');
-    for (const { n, quote } of sources) {
-      const label = `[${n}] “${shown(quote)}”`;
+    for (const { n, quote, file } of sources) {
+      const label = `[${n}] ${file !== undefined ? `${file}: ` : ''}“${shown(quote)}”`;
       const row = el('div', 'rl-qa-source');
-      if (deps.has(quote)) {
+      // A passage in another file is named, and opened from the chat (#1381), not from here.
+      if (file !== undefined) row.append(label);
+      else if (deps.has(quote)) {
         const link = el('button', 'rl-qa-cite', label);
         link.type = 'button';
         link.addEventListener('mousedown', (event) => event.preventDefault());

@@ -147,6 +147,14 @@ export function agentPrompt(args: {
 }
 
 /**
+ * What every question and chat turn ends with (#1380): a question the person might ask next, in a
+ * marker the agent writes for nothing else, which the field offers in gray and Tab takes. Redlines
+ * takes the marker out of the answer it shows.
+ */
+export const NEXT_LINE =
+  '- Last of all, on a line of its own, write one short question the person might ask you next about this, in their words, at most 12 words, inside the marker <<next: and >>, as in <<next: Who signs the loan?>>. Write that marker for nothing else. Redlines offers the question in the question field, and does not show it with your answer.';
+
+/**
  * The system prompt of a question about a piece of the document (issue #324): the answer comes in
  * the agent's last message, in plain prose, citing the passages it used by quoting them, and
  * nothing is changed. The tools are the ones that read (`ASK_TOOLS`), which is also said here.
@@ -167,6 +175,7 @@ export function askPrompt(args: {
     '- When the question is empty, or asks only to explain, explain the selected text in the context of the document.',
     '- Cite the passages you relied on. Mark each one in your answer as [1], [2] and so on, and end the answer with a line that says only "Sources:" followed by one line for each, written [1] "the exact words". Copy the words from the document exactly as `view` shows them, at most 25 words each, and never give a line number. Cite only what you read in the document, and leave out the Sources line when you used nothing from it.',
     '- Do not use the reply or comment tools, and do not try to write: the answer is your final message.',
+    NEXT_LINE,
     '',
     'How you work',
     '- Use `view` to read this document, not a file tool. It shows the newest text with numbered lines.',
@@ -199,7 +208,9 @@ export function chatPrompt(args: {
     '- This is a conversation, not a request to change anything. You cannot change the document, and nothing you say is written into it. If the person asks you to change it, say what you would change and where, and that for now they make the change or add it as a comment.',
     '- Answer in your final message, in Markdown, as a thoughtful colleague would: direct, short, and in the person’s own register. A list or a heading only when it helps. No preamble, and do not restate the question.',
     '- Read the document with `view` before you answer anything about it, because it may have changed since the last turn. Quote the exact words you rely on, as a short quotation, when it helps the person find the place.',
+    '- Cite the passages you relied on, so the person can go to them. Mark each one in your answer as [1], [2] and so on, and end the answer with a line that says only "Sources:" followed by one line for each, written [1] "the exact words" for this document, or [2] notes/plan.md: "the exact words" for another file you read, with its path from this document\'s folder. Copy the words exactly as you read them, at most 25 words each, and never give a line number. Leave out the Sources line when you used nothing.',
     '- Do not use the reply or comment tools, and do not try to write: the answer is your final message.',
+    NEXT_LINE,
     '',
     'How you work',
     '- Use `view` to read this document, not a file tool. It shows the newest text with numbered lines.',

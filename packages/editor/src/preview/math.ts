@@ -28,7 +28,10 @@ import {
   WidgetType,
 } from '@codemirror/view';
 import { parsedField, viewModeField } from '../tracked/field.ts';
+import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 import { blanked, targetsOf } from './quarto-refs.ts';
+import { includeTextsField } from './include-texts.ts';
+import { outerDoc } from './reading.ts';
 
 /** What the host gives to draw math: TeX in, MathML out. */
 interface MathEngine {
@@ -245,7 +248,14 @@ class MathWidget extends WidgetType {
       label.textContent = `(${this.number})`;
       box.append(label);
     }
+    // A click puts the caret at the start of the formula's TeX, after its dollars.
+    pressToSource(box, (state, from) => leadAt(state, from, /^\$\$?\s*/));
     return box;
+  }
+
+  // The editor takes the presses: `sourcePresses` puts the caret in the source.
+  override ignoreEvent(): boolean {
+    return false;
   }
 }
 
@@ -257,7 +267,7 @@ function mathDecorations(state: EditorState): DecorationSet {
   const formulas = read(state.doc);
   if (formulas.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
-  const targets = formulas.some((formula) => formula.label) ? targetsOf(state.doc) : null;
+  const targets = formulas.some((formula) => formula.label) ? targetsOf(outerDoc(state)) : null;
   const ranges: Range<Decoration>[] = [];
   for (const formula of formulas) {
     if (ledger && formula.from >= ledger.from) break;
@@ -279,6 +289,7 @@ const field = StateField.define<DecorationSet>({
     tr.docChanged ||
     tr.selection !== undefined ||
     tr.effects.some((effect) => effect.is(setEngine)) ||
+    tr.startState.field(includeTextsField, false) !== tr.state.field(includeTextsField, false) ||
     tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
       ? mathDecorations(tr.state)
       : value,
@@ -339,5 +350,5 @@ const theme = EditorView.baseTheme({
 
 /** Math drawn from its source, with the engine the host loads. */
 export function math(): Extension {
-  return [engineField, field, loader, theme];
+  return [engineField, field, loader, theme, sourcePresses];
 }

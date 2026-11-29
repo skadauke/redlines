@@ -289,7 +289,17 @@ export const TOOLBAR_STYLE = `
   cursor: default;
 }
 .rl-toolbar-suggestion { font-weight: 700; }
-.rl-toolbar-learn { color: var(--rl-ink-2); }
+.rl-toolbar-learn,
+.rl-toolbar-ignore { color: var(--rl-ink-2); }
+/* What a grammar mistake is, above its suggestions. */
+.rl-toolbar-said {
+  max-width: 260px;
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+  line-height: 1.35;
+}
 .rl-toolbar-word:enabled:hover,
 .rl-toolbar-word:focus-visible {
   background: color-mix(in srgb, var(--rl-pressed) 55%, transparent);

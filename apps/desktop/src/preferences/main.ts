@@ -2,6 +2,7 @@
 // to the settings every window of the app shares (settings.ts), and the app's windows follow it
 // through the `storage` event, so there is nothing to save and nothing to close for it to apply.
 
+import { agentsUnavailable } from '../agents-available.ts';
 import { createClaudeProvider } from '@redlines/agent-claude';
 import { createCodexProvider } from '@redlines/agent-codex';
 import { renderAgentsPane, type GuidedDeps, type OpenClawDeps } from '@redlines/agents';
@@ -51,6 +52,7 @@ import {
   type DefaultAppChange,
   type PaneDeps,
   type PaneId,
+  type QuartoQuickLook,
 } from './panes.ts';
 import '@redlines/themes/fonts.css';
 import '@redlines/themes/tokens.css';
@@ -61,6 +63,8 @@ import '../ui/welcome-sheet.css';
 import '../ui/title-hints.css';
 
 const isTauri = '__TAURI_INTERNALS__' in window;
+/** On Windows the app has no agents yet: the Agents pane and the onboarding say so. */
+const noAgentsHere = isTauri ? agentsUnavailable() : null;
 
 installTitleHints();
 
@@ -172,6 +176,19 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
   };
 }
 
+/**
+ * In a plain browser, `?quarto-claimed` draws the Quick Look row as on a Mac where another app's file
+ * type claims `.qmd` files (#1359), with made-up names, for a look at its line.
+ */
+function devQuartoClaimed(): Partial<PaneDeps> {
+  if (!import.meta.env.DEV || isTauri || !location.search.includes('quarto-claimed')) return {};
+  return {
+    openQuickLookSettings: () => Promise.resolve(),
+    quartoQuickLook: () =>
+      Promise.resolve({ status: 'claimed', kind: 'Example Markdown', app: 'Example Editor' }),
+  };
+}
+
 const deps: PaneDeps = {
   settings: () => settings,
   update: (change: Partial<Settings>) => {
@@ -189,11 +206,16 @@ const deps: PaneDeps = {
   makeDefaultApp: () => defaultAppCommand<DefaultAppChange>('make_default_app'),
   // The app's refusal is a string, which the row shows as it is.
   ...(hasQuickLook
-    ? { openQuickLookSettings: () => invoke<void>('open_quick_look_settings') }
+    ? {
+        openQuickLookSettings: () => invoke<void>('open_quick_look_settings'),
+        quartoQuickLook: () => invoke<QuartoQuickLook>('quarto_quick_look'),
+      }
     : {}),
+  ...devQuartoClaimed(),
   // The app shows the panel, a sheet of this window, and hands back only the folder's path.
   chooseFolder: (start) =>
     appCommand<string | null>('choose_folder', 'Folders are chosen in the app.', { start }),
+  agentsUnavailable: noAgentsHere,
   agentsPane: (container) =>
     renderAgentsPane(container, {
       agents: providers.map((provider) => ({
@@ -279,6 +301,7 @@ const deps: PaneDeps = {
       update: (change) => deps.update(change),
       openLogs: async () => {
         if (!isTauri) throw new Error('The logs are opened from the app.');
+        if (noAgentsHere) throw new Error(noAgentsHere);
         await invoke('agent_logs_open');
       },
     }),
@@ -528,7 +551,8 @@ async function startWelcome(): Promise<void> {
       saveIdentity: (name, handle) => {
         settings = updateSettings({ identity: { name, handle } });
       },
-      agents: found,
+      agents: noAgentsHere ? () => Promise.resolve([]) : found,
+      ...(noAgentsHere ? { agentsUnavailable: noAgentsHere } : {}),
       defaultAgent: settings.defaultAgent,
       saveDefaultAgent: (id) => {
         settings = updateSettings({ defaultAgent: id });

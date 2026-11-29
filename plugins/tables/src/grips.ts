@@ -62,7 +62,7 @@ function cellsToClear(state: EditorState): readonly TableCell[] {
 
 /** How far above a table its column handles are looked for: the strip above it. */
 const COL_STRIP = 28;
-/** A handle's reach, across and along its edge, in px; its pill is smaller and grows within it. */
+/** A handle's reach, across and along its edge, in px; its pill is smaller, centered within it. */
 const GRIP_REACH = 14;
 const GRIP_SPAN = 26;
 /** The room between a handle's reach and the table's edge. */
@@ -119,15 +119,12 @@ export const GRIPS_STYLE = `
 .rl-grip::before, .rl-col-grip::before {
   content: ''; box-sizing: border-box; border-radius: 3px; background: #fff;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35);
-  transition: width 0.1s, height 0.1s;
 }
 .rl-grip::before { width: 6px; height: 22px; }
 .rl-col-grip::before { width: 22px; height: 6px; }
-/* It grows a little under the pointer, to say it can be dragged (#519). */
-.rl-grip:hover::before { width: 9px; height: 28px; }
-.rl-col-grip:hover::before { width: 28px; height: 9px; }
+/* Under the pointer it keeps its size and takes the select-table handle's gray (#1369). */
+.rl-grip:hover::before, .rl-col-grip:hover::before { background: #f0f0f0; }
 .rl-grip:active, .rl-col-grip:active { cursor: grabbing; }
-@media (prefers-reduced-motion: reduce) { .rl-grip::before, .rl-col-grip::before { transition: none; } }
 .rl-plus-line, .rl-col-plus-line { position: absolute; height: 1px; background: var(--rl-ink-3); pointer-events: none; }
 .rl-col-plus-line { width: 1px; }
 .rl-drop-line { position: absolute; height: 3px; border-radius: 2px; background: var(--rl-drop, rgba(10, 100, 255, 0.45)); pointer-events: none; }
@@ -845,7 +842,8 @@ class Grips {
   }
 
   /** The rows (or columns) a press on the grip of `index` takes: the one, those from the selection to
-   * it with ⇧, or all that are selected when it is one of them (they are dragged together). */
+   * it with ⇧, or all that are selected when it is one of them (they are dragged together; a click
+   * with no drag takes its own alone, in `released`). */
   private spanOf(
     axis: 'row' | 'col',
     drawn: Drawn,
@@ -1082,8 +1080,13 @@ class Grips {
     const press = this.press;
     if (!press) return;
     this.press = null;
-    const { axis, first, last } = press;
+    const { axis } = press;
     const table = press.drawn.table;
+    // A click with no drag takes its own row or column alone (#1370); a drag moves all it took, and a
+    // ⇧-click extends the selection.
+    const alone = !this.drag && !press.shift;
+    const first = alone ? press.row : press.first;
+    const last = alone ? press.row : press.last;
     let boundary: number | null = null;
     if (this.drag) {
       this.drag.move(event.clientX, event.clientY);

@@ -2,18 +2,16 @@
 // are selected with the one dragged move to any boundary, the last included. The moving ones dim, a copy
 // of them follows the pointer, a 3 px faint blue line (`--rl-drop`) marks the drop and shows only where the
 // rows would go (never at their own place, where a drop changes nothing), the page scrolls near its
-// edges, and Esc cancels. The drop is the move command's operation with `to`.
+// edges as every drag's does (`edgeScroll`, #1364), and Esc cancels. The drop is the move command's operation with `to`.
 
 import type { EditorView } from '@codemirror/view';
+import { edgeScroll } from '@redlines/editor';
 
 /** How far the pointer goes before a press on a grip is a drag, in px. */
 export const DRAG_SLOP = 4;
 
 /** The drop line's thickness, in px: it keeps its size at every text size, as the borders do. */
 const DROP_LINE = 3;
-
-/** How near the scroller's edge the page starts to scroll, in px. */
-const EDGE = 36;
 
 /** The boundary a pointer at `y` is nearest to: `rowTops` are the tops of the rows and the bottom
  * of the last, `rows.length + 1` of them (for columns, `x` and the lefts of the columns). */
@@ -28,14 +26,6 @@ export function dropBoundary(y: number, rowTops: readonly number[]): number {
     }
   });
   return best;
-}
-
-/** How fast the page scrolls for a pointer at `y` when the scroller spans `top`..`bottom`: negative
- * up, 0 away from the edges. */
-export function scrollSpeed(y: number, top: number, bottom: number): number {
-  if (y < top + EDGE) return -Math.min(24, Math.ceil((top + EDGE - y) / 2));
-  if (y > bottom - EDGE) return Math.min(24, Math.ceil((y - (bottom - EDGE)) / 2));
-  return 0;
 }
 
 /** A drag in progress. */
@@ -87,7 +77,6 @@ export function beginDrag(options: DragOptions): Drag {
   let y = 0;
   let current = 0;
   let own = false;
-  let timer: number | undefined;
   const place = () => {
     const base = layer.getBoundingClientRect();
     const edges = options.boundaries();
@@ -112,26 +101,14 @@ export function beginDrag(options: DragOptions): Drag {
     line.style.left = `${box.left - base.left}px`;
     line.style.width = `${Math.max(0, box.right - box.left)}px`;
   };
-  const scroll = () => {
-    if (columns) {
-      const scroller = options.scroller?.();
-      if (!scroller) return;
-      const box = scroller.getBoundingClientRect();
-      const speed = scrollSpeed(x, box.left, box.right);
-      if (speed !== 0) {
-        scroller.scrollLeft += speed;
-        place();
-      }
-      return;
-    }
-    const box = view.scrollDOM.getBoundingClientRect();
-    const speed = scrollSpeed(y, box.top, box.bottom);
-    if (speed !== 0) {
-      view.scrollDOM.scrollTop += speed;
-      place();
-    }
-  };
-  timer = window.setInterval(scroll, 16);
+  // Rows: the page, up and down. Columns: the table's box, sideways.
+  const scroll = columns
+    ? edgeScroll(view, {
+        onScroll: place,
+        axis: 'x',
+        scroller: () => options.scroller?.() ?? null,
+      })
+    : edgeScroll(view, { onScroll: place });
   return {
     boundary: () => current,
     atOwn: () => own,
@@ -142,10 +119,10 @@ export function beginDrag(options: DragOptions): Drag {
       copy.style.left = `${nextX - base.left + 12}px`;
       copy.style.top = `${nextY - base.top + 8}px`;
       place();
+      scroll.move(nextX, nextY);
     },
     end(cancel = false) {
-      if (timer !== undefined) window.clearInterval(timer);
-      timer = undefined;
+      scroll.stop();
       options.dim(false);
       copy.remove();
       line.remove();

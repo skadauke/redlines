@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '../settings.ts';
 import type { ShortcutEntry } from '../shortcuts.ts';
+import type { System } from '../system.ts';
 import { forgetShortcutsFilter, renderShortcutsPane } from './shortcuts-pane.ts';
 
 afterEach(() => {
@@ -23,7 +24,7 @@ const ENTRIES: ShortcutEntry[] = [
   },
 ];
 
-function draw(entries: ShortcutEntry[] = ENTRIES) {
+function draw(entries: ShortcutEntry[] = ENTRIES, system: System = 'mac') {
   let settings: Settings = { ...DEFAULT_SETTINGS };
   const update = vi.fn((change: Partial<Settings>) => {
     settings = { ...settings, ...change };
@@ -31,7 +32,7 @@ function draw(entries: ShortcutEntry[] = ENTRIES) {
   const deps = { settings: () => settings, update, shortcutEntries: () => entries };
   const container = document.createElement('div');
   document.body.append(container);
-  const tidy = renderShortcutsPane(container, deps);
+  const tidy = renderShortcutsPane(container, deps, system);
   return { container, tidy, shortcuts: () => settings.shortcuts };
 }
 
@@ -89,6 +90,20 @@ describe('the Shortcuts pane', () => {
     expect(container.querySelector('.rl-pref-krec')?.textContent).toContain('kept by macOS');
     expect(shortcuts()).toEqual({});
     press('KeyJ', { metaKey: true, altKey: true });
+    expect(shortcuts()).toEqual({ 'Edit/Highlight': 'Alt-Mod-j' });
+  });
+
+  it('off the Mac, records Ctrl as the command key and refuses the keys Windows keeps', () => {
+    const { container, shortcuts } = draw(ENTRIES, 'windows');
+    keyOfRow(container, 'Highlight').click();
+    press('KeyH');
+    expect(container.querySelector('.rl-pref-krec')?.textContent).toContain('needs Ctrl or Alt');
+    press('F4', { altKey: true });
+    expect(container.querySelector('.rl-pref-krec')?.textContent).toContain('kept by Windows');
+    // The Windows key is the system's: nothing is recorded.
+    press('KeyJ', { metaKey: true });
+    expect(shortcuts()).toEqual({});
+    press('KeyJ', { ctrlKey: true, altKey: true });
     expect(shortcuts()).toEqual({ 'Edit/Highlight': 'Alt-Mod-j' });
   });
 

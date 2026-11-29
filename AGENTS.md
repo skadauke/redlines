@@ -16,6 +16,7 @@ and [docs/format.md](docs/format.md) (the file format).
 | ----------------------- | ------------------------------------------------------------------------- |
 | `packages/format`       | `@redlines/format`: types, ids and payload handling for the file format   |
 | `packages/citations`    | `@redlines/citations`: a Quarto document's citations, printed from its bibliography (BibTeX or CSL JSON) |
+| `packages/spelling`     | `@redlines/spelling`: the spell checker where the system has none: an English Hunspell dictionary, in a worker, loaded when first asked |
 | `packages/collab`       | `@redlines/collab`: the session authority for multiuser editing, its hub, window client and transports (live between windows of the app) |
 | `packages/editor`       | `@redlines/editor`: the editor core                                       |
 | `packages/plugin-api`   | `@redlines/plugin-api`: the API that plugins are written against          |
@@ -62,10 +63,16 @@ repo root.
 - `pnpm install` (CI uses `pnpm install --frozen-lockfile`)
 - `pnpm typecheck`: `tsc` at the root, then `pnpm -r typecheck`
 - `pnpm lint`: ESLint (`eslint.config.js`)
-- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks` do) run only with `REDLINES_COST=check` (CI's check job sets it in full runs: pushes to main, the schedule, a dispatch and the one Epic-to-main pull request; other pull requests and pushes to an Epic branch skip them until #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
+- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks` do) run only with `REDLINES_COST=check` (CI's check job sets it in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours; a push to main, the Epic-to-main pull request, other pull requests and pushes to an Epic branch skip them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
   `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
   `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
+- `node scripts/unused.mjs` lists what nothing uses: source files no entry point reaches, exports
+  nothing imports, and dependencies no file of their package names, from the workspace's own
+  TypeScript parser (no other tool). The entry points an import graph can't see (pages, bundles,
+  configs, scripts, tests) are declared in its `ENTRIES`; add one when you add an entry. It is a
+  list to read, not a check: a name can be used where imports don't show it. Rust's dead code is
+  clippy's (`-D warnings` denies `dead_code`)
 - `pnpm build`: `pnpm -r build` (builds the `redlines` program and the desktop frontend; needs
   Rust)
 - **Once in a new worktree, after `pnpm install`: `scripts/build-redlines` in `apps/desktop`.**
@@ -101,14 +108,22 @@ repo root.
   spec file, picks some; `JOURNEYS_PROJECTS=all` runs the four looks, light and dark at 100% and
   200% text). `j.baseline(name)` compares the window with the approved image in
   `journeys/baselines/` (at most 15 pixels differ; a failed run leaves the picture it got and a
-  diff in `test-results/`), and `pnpm journeys:accept` approves changes on purpose: look at each
-  changed image before you commit it. A bug that's still open is `known(issue, …)`: green while it
+  diff in `test-results/`), and `pnpm journeys:accept <spec file or -g …>` approves changes on
+  purpose, only in the journeys it names (`--all` for every one): look at each changed image before
+  you commit it. A bug that's still open is `known(issue, …)`: green while it
   stands, red when the fix lands, and `JOURNEYS_EVIDENCE=1` shows its failure. `pnpm journeys:look`
   collects a run's pictures into `journeys/look-review/INDEX.md` for the look review
   ([look-review.md](apps/desktop/journeys/look-review.md): the checklist, and how a lane uses it);
   `apps/desktop/scripts/app-windows` screenshots a built `Redlines.app`'s own windows (it needs
   Screen Recording for the terminal, once). Baselines are drawn by WebKit on macOS, as the app is;
   a journey is a `tests/*.spec.ts` file in the package (not a vitest test). `apps/desktop/two-windows.html` (dev only) is the page twice, side by side, as two tabs of one session: `journeys/tests/tabs.spec.ts` drives it.
+- PR screenshots (`gh` can't upload images): `node scripts/pr-screenshots.mjs add <file>...`
+  pushes them to the one branch `pr-screenshots`, in a folder named after your branch (or
+  `--folder <name>`), and prints the `…/blob/pr-screenshots/<folder>/<file>?raw=true` link for each
+  to put in the PR's body. It never touches your working tree and never force-pushes. Make no
+  other screenshot branches. `fold` folds old `screenshots/*` branches into it, rewrites the links
+  to them in every issue, PR and comment, and deletes them; an open Epic's (`screenshots/e<n>-…`)
+  wait for `fold --all` at the Epic's close. `--dry-run` shows what it would do
 - Checks in WebKit, which happy-dom can't make: in `apps/desktop`, `VITE_BLOCK_CHECK=1 pnpm dev`
   (block editing), `VITE_TABLE_CHECK=1 pnpm dev` (tables: layout, presses, keys, typing, the
   cost of a keystroke), `VITE_STRUCK_CHECK=1 pnpm dev` (deleted and replaced blocks, the caret
@@ -131,7 +146,9 @@ repo root.
   build, system, trace and the document's shape, never its text) and **Reveal Log**; Help has both.
   Builds that aren't releases (no `redlines_release` cfg) also keep `dev.log` there
   (`src-tauri/src/dev_log.rs`, `src/dev-log.ts`): refusals, alerts, errors, agent runs, slow
-  keystrokes, and Help › Write to Log… (a note and a snapshot, no document text, no secrets).
+  keystrokes, and entries in `entries/` beside it: Write to Log… (Help, the sidebar's bug button,
+  ⌥⇧⌘L) saves a note, screenshots, the whole document and the window's state, and each refusal and
+  "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`).
   In `pnpm tauri dev`, `__simulateFailure('throw' | 'reject' | 'hang' | 'panic' | 'terminate')` in
   the page's console makes each happen
 - Recovery (`apps/desktop/src-tauri/src/recovery.rs`, `src/recovery.ts`): while a document has
@@ -231,7 +248,7 @@ repo root.
     request** its tests are `vitest run --changed <base sha>`: the tests that import, through any
     chain, a file the PR changed (a package's dependents' among them), and all of them when a
     config or `package.json` changes, plus the tests that read the source files to hold every change
-    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill). **On main** it runs every test, the timing tests included.
+    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill). **On main** it runs every test but the timing tests, which the scheduled and dispatched full runs add.
   - `desktop` (Rust: build the `redlines` program and the frontend, clippy with warnings denied,
     `cargo test` for the program and `src-tauri`) runs only when its flag is set; otherwise the job
     is skipped, which counts as passing. `quicklook` (macOS) runs only in a dispatch with
@@ -253,6 +270,9 @@ repo root.
   (every journey in the light look, the smoke journeys in the other three). It skips docs, the website and Markdown, as `ci.yml` does (but for the sample document). Every run uploads
   `journeys-test-results` (screenshots, and the picture got, the approved one and the diff for a
   failed comparison) and `look-review` (the pictures in order, with INDEX.md).
+- The `windows` job of `ci.yml` runs `cargo check` on the app and the `redlines` program for
+  Windows, when the Rust job runs: what is the Mac's alone, and what is shared, is listed in
+  [docs/platforms.md](docs/platforms.md). Code for one system adds its row there.
 - The `quicklook` job of `ci.yml` runs on macOS, only in a dispatch with `-f mac=true` and when its
   flag is set: it builds the Quick Look extension and checks it (`scripts/build-quicklook --check`).
   The release build compiles the Swift too, so a break is caught there at the latest.
@@ -266,8 +286,10 @@ repo root.
   open, as `ci.yml`'s schedule does), on pull requests that touch Quarto code, and by hand.
 - `website.yml`: builds and checks the embed (its size budget and tests), runs the site's checks,
   builds `website/` (no deploy) with `REQUIRE_EMBED=1` and runs the smoke test, on changes to
-  `website/**`, `apps/website-embed/**`, the icon masters, `docs/design.md`, the lockfile or the
-  workflow itself, and, on main only, to the packages and plugins the embed bundles.
+  `website/**`, `apps/website-embed/**`, the icon masters, `docs/design.md`, the packages and
+  plugins the embed bundles (its workspace dependencies and theirs, which
+  `apps/website-embed/src/workflows.test.ts` holds the lists to), the lockfile or the workflow
+  itself.
 - `release.yml`: on a published release tagged `v<version>`, builds the universal Mac app, signs,
   notarizes and staples it and its disk image, attaches them with the update and its manifest
   (`latest.json`, written and checked by `apps/desktop/scripts/update-manifest.ts`) to the release,
@@ -277,20 +299,32 @@ repo root.
   build without them says loudly what it lacks. Dependencies are installed and the app compiled
   before any credential is unpacked, and third-party actions are pinned to commits. It checks that
   the `redlines` program in the signed app runs with an empty environment.
+- An Epic's final PR closes only what its lane PRs fixed: `node scripts/epic-fixes.mjs <n>` (Node
+  24, no install) prints the `Fixes #N` lines for it, one for each issue a PR merged into
+  `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close
+  nothing). It names as problems, and exits 1 for, an issue in the milestone labelled
+  `fixed-on-epic` that no lane PR fixes, and a final PR (from `epic/<n>` into main, or
+  `--final <pr>`) that closes more or fewer than that. It also lists each fixed issue whose
+  newest comment says it isn't done ("still open", "is left", "not started"), to read before
+  the merge.
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.
 - `epic-postmortem.yml`: when an Epic's branch (`epic/<n>`) merges into main, it opens an issue,
-  `Postmortem: Epic #<n>`, labelled `process`, with the Epic's scorecard and the coordinator's
+  `Postmortem: Epic #<n>`, labelled `process` and `area:ci`, with the Epic's scorecard and the coordinator's
   checklist (what went wrong and why, what went right, the rules and the scorecard's row written
   into the Workflow doc, memory, main still green 24 hours on, the milestone emptied). The scorecard
   is `scripts/epic-scorecard.mjs` (Node 24, no install; `node scripts/epic-scorecard.mjs <n>
   --previous <m>|auto` prints it from anywhere `gh` is signed in): PRs and pace, CI minutes, the
-  failure rate and macOS minutes, send-backs (PRs made drafts again), the issues review and the
-  deep run filed, the milestone and the final PR, beside the previous Epic's, and "n/a" where
-  GitHub can't tell. Weekly usage isn't on GitHub, so the coordinator fills it in.
-  `gh workflow run epic-postmortem.yml -f epic=<n>` runs it by hand, and adds the scorecard as a
-  comment when the issue exists. **An Epic isn't done until its postmortem issue is closed.**
+  failure rate and macOS minutes, send-backs (PRs made drafts again, or labelled `sent-back`: put
+  that label on a PR you send back), all of them by the lanes' model (from the commits'
+  `Co-Authored-By` lines), the issues review and the deep run filed, the milestone and the final
+  PR, beside the previous Epic's, and "n/a" where GitHub can't tell. Weekly usage isn't on GitHub,
+  so the coordinator fills it in. `gh workflow run epic-postmortem.yml -f epic=<n>` runs it by
+  hand, and adds the scorecard as a comment when the issue exists. Every hour, the workflow also
+  comments once on each open postmortem whose Epic merged a day ago, with every run on main in
+  that day and whether main stayed green (`--main-check`), and ticks the checklist's line when it
+  did. **An Epic isn't done until its postmortem issue is closed.**
 
 `.syrus.yml` mirrors the `check` job as graders (the full test run).
 

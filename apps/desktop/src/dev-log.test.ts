@@ -4,14 +4,19 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createDevLog,
   documentHash,
+  imageExtension,
   keyName,
   KEYS_KEPT,
+  type DevLogEntryKind,
   type DevLogKind,
   type DevLogLink,
+  type EntryFile,
+  type MarkState,
 } from './dev-log.ts';
 
-function link(enabled: boolean) {
+function link(enabled: boolean, snapshot: string | null = null) {
   const lines: [DevLogKind, string][] = [];
+  const entries: { kind: DevLogEntryKind; summary: string; files: EntryFile[] }[] = [];
   const made: DevLogLink = {
     enabled: () => Promise.resolve(enabled),
     write: (kind, detail) => {
@@ -19,79 +24,180 @@ function link(enabled: boolean) {
       return Promise.resolve();
     },
     reveal: vi.fn(() => Promise.resolve()),
+    entry: (kind, summary, files) => {
+      entries.push({ kind, summary, files });
+      return Promise.resolve(`/logs/dev/entries/${entries.length}`);
+    },
+    snapshot: snapshot === null ? null : () => Promise.resolve(snapshot),
+    dropped: (id) => Promise.resolve([{ type: 'image/jpeg', base64: `drop${id}` }]),
   };
-  return { made, lines };
+  return { made, lines, entries };
 }
 
-const STATE = {
-  text: 'Secret words',
-  selection: { from: 2, to: 5 },
+const STATE: MarkState = {
+  text: '# Notes\n\nSecret words\n',
+  name: 'notes.md',
+  path: '/docs/notes.md',
+  dirty: true,
+  selection: [{ anchor: 11, head: 14, from: 11, to: 14 }],
+  caret: { line: 3, column: 5 },
   view: 'redlines',
   tracking: true,
+  textSize: 0.5,
+  zoom: 1.25,
+  window: { width: 1200, height: 800, scale: 2, scrollTop: 40 },
+  open: { sheets: [], notice: 'Can’t track a change in code', notifications: ['Updated'] },
+  runs: ['thread c1 Claude running'],
 };
+
+const file = (files: EntryFile[], name: string) => files.find((f) => f.name === name);
+const parsed = (files: EntryFile[], name: string) =>
+  JSON.parse(file(files, name)?.text ?? 'null') as Record<string, unknown>;
 
 describe('the dev log (#1205)', () => {
   it('does nothing in a release build, which the app says has no log, and in a tab with none', async () => {
-    const { made, lines } = link(false);
+    const { made, lines, entries } = link(false);
     for (const log of [await createDevLog(made), await createDevLog(null)]) {
       expect(log.enabled).toBe(false);
       log.log('alert', 'anything');
-      await log.writeNote('odd', STATE);
+      await log.writeMark('odd', [], STATE);
+      await log.writeRefusal('No', {});
+      await log.writeQuestion('Make edit?', 'Cancel', {});
+      expect(await log.snapshot()).toBeNull();
       log.watchKeys(document)();
     }
     expect(lines).toEqual([]);
+    expect(entries).toEqual([]);
   });
 
   it('keeps lines in a dev build', async () => {
     const { made, lines } = link(true);
     const log = await createDevLog(made);
     expect(log.enabled).toBe(true);
-    log.log('refusal', 'Can’t track a change in code');
-    expect(lines).toEqual([['refusal', 'Can’t track a change in code']]);
+    log.log('alert', 'Saved the PDF.');
+    expect(lines).toEqual([['alert', 'Saved the PDF.']]);
   });
 
-  it('writes a note with a snapshot that holds a hash, the selection and the last keys, and no text', async () => {
-    const { made, lines } = link(true);
-    const log = await createDevLog(made);
-    const stop = log.watchKeys(document);
-    for (const key of ['s', 'e', 'Enter'])
-      document.dispatchEvent(new KeyboardEvent('keydown', { key }));
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true }));
-    await log.writeNote('the caret jumped', STATE);
-    stop();
-    expect(lines[0]).toEqual(['note', 'the caret jumped']);
-    const [kind, snapshot] = lines[1]!;
-    expect(kind).toBe('snapshot');
-    expect(snapshot).toContain(`document ${await documentHash(STATE.text)}`);
-    expect(snapshot).toContain('selection 2-5');
-    expect(snapshot).toContain('last keys char char Return ⌘Z');
-    expect(snapshot).not.toContain('Secret');
-  });
-
-  it('logs no letter of a word that is typed, by key or by code', async () => {
-    const { made, lines } = link(true);
-    const log = await createDevLog(made);
-    const stop = log.watchKeys(document);
-    for (const key of 'hunter2 ok!') {
-      const code = /[a-z]/i.test(key)
-        ? `Key${key.toUpperCase()}`
-        : key === ' '
-          ? 'Space'
-          : 'Digit2';
-      document.dispatchEvent(new KeyboardEvent('keydown', { key, code }));
-    }
-    await log.writeNote('typed', STATE);
-    stop();
-    const keys = /last keys (.*)$/.exec(lines[1]![1])![1]!;
-    // 11 keys, and each is the word `char` and nothing else.
-    expect(keys.split(' ')).toEqual(Array<string>(11).fill('char'));
-  });
-
-  it('names a key, never the character typed, and keeps the last dozen', () => {
+  it('names a key, never the character typed, and keeps the last fifty keys and commands', async () => {
     expect(keyName({ key: 'a' })).toBe('char');
     expect(keyName({ key: 'A', shiftKey: true })).toBe('char');
     expect(keyName({ key: 'Backspace' })).toBe('Backspace');
     expect(keyName({ key: 'k', ctrlKey: true, shiftKey: true })).toBe('⌃⇧K');
-    expect(KEYS_KEPT).toBe(12);
+    expect(KEYS_KEPT).toBe(50);
+    const { made } = link(true);
+    const log = await createDevLog(made);
+    const stop = log.watchKeys(document);
+    for (let i = 0; i < 60; i++) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x' }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true }));
+    log.noteCommand('save');
+    stop();
+    const recent = log.recent();
+    expect(recent).toHaveLength(50);
+    expect(recent.slice(-3)).toEqual(['key char', 'key ⌘Z', 'command save']);
+  });
+});
+
+describe('a mark (#1387)', () => {
+  it('is a folder of the note, the whole document, the state and the screenshots', async () => {
+    const { made, entries } = link(true);
+    const log = await createDevLog(made);
+    const stop = log.watchKeys(document);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    log.noteCommand('toggleTracking');
+    stop();
+    const images = [
+      { type: 'image/png', base64: 'iVBORw0K' },
+      { type: 'image/jpeg', base64: '/9j/4AAQ' },
+    ];
+    await log.writeMark('The caret jumped\nafter I pressed Return', images, STATE);
+    expect(entries).toHaveLength(1);
+    const [{ kind, summary, files }] = entries as [(typeof entries)[number]];
+    expect(kind).toBe('mark');
+    expect(summary).toBe('The caret jumped');
+    expect(files.map((f) => f.name)).toEqual([
+      'note.txt',
+      'document.md',
+      'state.json',
+      'screenshot-1.png',
+      'screenshot-2.jpg',
+    ]);
+    expect(file(files, 'note.txt')?.text).toBe('The caret jumped\nafter I pressed Return\n');
+    // The whole document, as the window holds it, marks and ledger and all.
+    expect(file(files, 'document.md')?.text).toBe(STATE.text);
+    expect(file(files, 'screenshot-2.jpg')?.base64).toBe('/9j/4AAQ');
+    const state = parsed(files, 'state.json');
+    expect(state).toMatchObject({
+      name: 'notes.md',
+      path: '/docs/notes.md',
+      selection: [{ anchor: 11, head: 14, from: 11, to: 14 }],
+      caret: { line: 3, column: 5 },
+      view: 'redlines',
+      tracking: true,
+      textSize: 0.5,
+      zoom: 1.25,
+      window: { width: 1200, height: 800, scale: 2, scrollTop: 40 },
+      open: { notice: 'Can’t track a change in code', notifications: ['Updated'] },
+      runs: ['thread c1 Claude running'],
+      hash: await documentHash(STATE.text),
+      length: STATE.text.length,
+      recent: ['key Return', 'command toggleTracking'],
+      screenshots: ['screenshot-1.png', 'screenshot-2.jpg'],
+    });
+    // The text is in document.md alone.
+    expect(state['text']).toBeUndefined();
+  });
+
+  it('takes a screenshot of the window where the app can, and the pictures of a drop', async () => {
+    const withShot = await createDevLog(link(true, 'iVBOR').made);
+    expect(withShot.canSnapshot).toBe(true);
+    expect(await withShot.snapshot()).toEqual({ type: 'image/png', base64: 'iVBOR' });
+    expect(await withShot.dropped(7)).toEqual([{ type: 'image/jpeg', base64: 'drop7' }]);
+    const without = await createDevLog(link(true).made);
+    expect(without.canSnapshot).toBe(false);
+    expect(await without.snapshot()).toBeNull();
+  });
+
+  it('keeps a line when the folder can’t be written', async () => {
+    const { made, lines } = link(true);
+    made.entry = () => Promise.reject(new Error('disk full'));
+    const log = await createDevLog(made);
+    await log.writeMark('odd', [], STATE);
+    expect(lines).toEqual([['mark', 'odd (no entry: Error: disk full)']]);
+  });
+
+  it('saves a picture by its type', () => {
+    expect(imageExtension('image/png')).toBe('png');
+    expect(imageExtension('image/jpeg')).toBe('jpg');
+    expect(imageExtension('image/svg+xml')).toBe('svg');
+    expect(imageExtension('image/heic')).toBe('heic');
+    expect(imageExtension('text/plain')).toBe('png');
+  });
+});
+
+describe('a refusal and a question (#1388)', () => {
+  it('are each an entry with their words, the last keys and where they happened', async () => {
+    const { made, entries } = link(true);
+    const log = await createDevLog(made);
+    const stop = log.watchKeys(document);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace' }));
+    stop();
+    const context = { hash: '3f9a8c1b2d4e', tracking: true, around: { text: 'Some text' } };
+    await log.writeRefusal('Can’t track a change in code.', context);
+    await log.writeQuestion('Make edit without tracking?', 'Make Edit', context);
+    expect(entries.map((e) => [e.kind, e.summary])).toEqual([
+      ['refusal', 'Can’t track a change in code.'],
+      ['question', 'Make edit without tracking? → Make Edit'],
+    ]);
+    expect(parsed(entries[0]!.files, 'refusal.json')).toEqual({
+      message: 'Can’t track a change in code.',
+      recent: ['key Backspace'],
+      ...context,
+    });
+    expect(parsed(entries[1]!.files, 'question.json')).toEqual({
+      question: 'Make edit without tracking?',
+      answer: 'Make Edit',
+      recent: ['key Backspace'],
+      ...context,
+    });
   });
 });

@@ -37,7 +37,9 @@ async function landings(j: Journey, column: number): Promise<string[]> {
       caret.lineText.startsWith('b')
         ? 'the short row'
         : caret.lineText.startsWith('Filler')
-          ? 'filler'
+          ? caret.column === column
+            ? 'filler'
+            : `filler|${caret.column}`
           : `${caret.lineText.slice(0, 24)}|${caret.column}`,
     );
   }
@@ -55,6 +57,13 @@ for (const [name, shape] of Object.entries(SHAPES)) {
         reference.some((row) => row.includes('item after')),
         'some page ends on the item row',
       ).toBe(true);
+      // ⇟ lands on lines drawn and measured, never on CodeMirror's estimate of a line it hasn't
+      // drawn, which put the caret at the end of a filler line, a row off, as the estimates of the
+      // space above blocks (#1502) fell: on a filler line the caret keeps its column.
+      expect(
+        reference.filter((row) => row.startsWith('filler|')),
+        'a filler line landed on away from the column',
+      ).toEqual([]);
       const tracked = await start({
         doc: shape('<!--ins k3x9-->x<!--/k3x9-->').replace(/^/, ''),
         tracking: false,

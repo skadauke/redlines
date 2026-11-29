@@ -45,10 +45,12 @@ function setUp(tree = repoTree(), more: Partial<SidebarOptions> = {}) {
   const container = document.createElement('div');
   const list = folders(tree);
   const allowDocument = vi.fn<(path: string) => Promise<void>>(() => Promise.resolve());
+  // A stand-in for the app's `open_default`: nothing opens Preview in a test.
+  const openDefault = vi.fn<(path: string, root: string) => Promise<void>>(() => Promise.resolve());
   const openFile = vi.fn();
   const notice = vi.fn();
   const sidebar = createSidebar(container, {
-    host: { list, allowDocument },
+    host: { list, allowDocument, openDefault },
     openFile,
     notice,
     ...more,
@@ -73,6 +75,7 @@ function setUp(tree = repoTree(), more: Partial<SidebarOptions> = {}) {
     sidebar,
     list,
     allowDocument,
+    openDefault,
     openFile,
     notice,
     button,
@@ -317,6 +320,57 @@ describe('sidebar', () => {
     pointer('pointerdown', 10, 10, button('design.md'));
     pointer('pointermove', 60, 40);
     expect(document.querySelector('.rl-sidebar-drag')).toBeNull();
+  });
+
+  it('opens an image in Preview on a double-click, through the app, and still drags it (#1393)', async () => {
+    const drop = vi.fn();
+    const { sidebar, button, openDefault, openFile, notice } = setUp(repoTree(), {
+      imageDrag: { over: vi.fn(), drop, leave: vi.fn() },
+    });
+    sidebar.setDocument({ path: '/repo/docs/design.md', root: REPO });
+    sidebar.setOpen(true);
+    await sidebar.refresh();
+    button('images').click();
+    await vi.waitFor(() => expect(button('logo.png')).toBeTruthy());
+    const logo = button('logo.png');
+    expect(logo.title).toBe(
+      'Drag into the document to insert it, or double-click to edit it in Preview',
+    );
+    const pointer = (type: string, x: number, y: number, target: EventTarget = window) =>
+      target.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }),
+      );
+    // A double-click, as the browser sends it: two presses and clicks that go nowhere, then the
+    // double-click. The app is asked to open the image, by its path, in the project shown.
+    for (const detail of [1, 2]) {
+      pointer('pointerdown', 10, 10, logo);
+      pointer('pointerup', 10, 10);
+      logo.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+    }
+    logo.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
+    expect(openDefault).toHaveBeenCalledExactlyOnceWith('/repo/docs/images/logo.png', '/repo');
+    // It isn't opened as a document, and nothing was dropped.
+    expect(openFile).not.toHaveBeenCalled();
+    expect(drop).not.toHaveBeenCalled();
+    // A drag still drops it into the document.
+    pointer('pointerdown', 10, 10, logo);
+    pointer('pointermove', 60, 40);
+    pointer('pointerup', 300, 200);
+    expect(drop).toHaveBeenCalledWith({ x: 300, y: 200 }, '/repo/docs/images/logo.png');
+    expect(openDefault).toHaveBeenCalledOnce();
+    // When the app says no, its line is shown.
+    openDefault.mockRejectedValueOnce(new Error('Couldn’t open “logo.png”.'));
+    logo.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
+    await vi.waitFor(() => expect(notice).toHaveBeenCalledWith('Couldn’t open “logo.png”.'));
+  });
+
+  it('opens no document in Preview on a double-click', async () => {
+    const { sidebar, button, openDefault } = setUp();
+    sidebar.setDocument({ path: '/repo/docs/design.md', root: REPO });
+    sidebar.setOpen(true);
+    await sidebar.refresh();
+    button('README.md').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
+    expect(openDefault).not.toHaveBeenCalled();
   });
 
   it('opens Markdown here and a new window with ⌘-click', async () => {

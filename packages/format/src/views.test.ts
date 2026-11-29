@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { reject } from './decide.ts';
+import { EditError } from './errors.ts';
+import { expectSound, readsAsNewest } from './oracle.ts';
 import { encodePayload } from './payload.ts';
 import { parse } from './parse.ts';
 import { newestView, originalView, reviewView, threadEntries } from './views.ts';
@@ -117,6 +120,118 @@ describe('newestView', () => {
     expect(newest.text).toBe('😀 x é\n');
     expect(newest.map.toSource(3)).toBe(text.indexOf('-->x<') + 3);
     expect(newest.map.fromSource(text.indexOf('é'))).toBe(newest.text.indexOf('é'));
+  });
+});
+
+describe('an item whose text a pending deletion empties (#1445)', () => {
+  const text = file('## Outdent\n\n- Alpha\n  - Beta\n  - <!--del c8hx Gamma-->\n\n## Owners', [
+    'c8hx',
+  ]);
+
+  it('is an empty item that ends at the blank line, and the heading after it stays a heading', () => {
+    expect(newestView(text).text).toBe('## Outdent\n\n- Alpha\n  - Beta\n  - \n\n## Owners\n');
+    expect(originalView(text).text).toBe(
+      '## Outdent\n\n- Alpha\n  - Beta\n  - Gamma\n\n## Owners\n',
+    );
+  });
+
+  it('reads as its newest view (micromark), and so does every order of deciding it', () => {
+    expect(readsAsNewest(text)).toBe(true);
+    expectSound('the emptied item', text);
+    // The next item of a loose list, which the blank line makes loose, the same.
+    expectSound(
+      'the emptied loose item',
+      file('- One\n- <!--del c8hx Two-->\n\n- Three', ['c8hx']),
+    );
+  });
+
+  it('ends at the next line without a blank line, where that line is outside the item (#1508)', () => {
+    // The marker's line is an HTML block, which takes no lazy line: a line without the item's
+    // whole prefix is no text of it, blank line or not.
+    for (const [label, body, newest] of [
+      ['the next item', '- One\n- <!--del c8hx Two-->\n- Three', '- One\n- \n- Three\n'],
+      [
+        'a heading under the list',
+        '- Alpha\n  - Beta\n  - <!--del c8hx Gamma-->\n## Owners',
+        '- Alpha\n  - Beta\n  - \n## Owners\n',
+      ],
+      ['a numbered list', '1. One\n2. <!--del c8hx Two-->\n3. Three', '1. One\n2. \n3. Three\n'],
+      ['in a quote', '> - One\n> - <!--del c8hx Two-->\n> - Three', '> - One\n> - \n> - Three\n'],
+      ['text at the margin', '- One\n- <!--del c8hx Two-->\nThree', '- One\n- \nThree\n'],
+      ['CRLF', '- One\r\n- <!--del c8hx Two-->\r\n- Three', '- One\r\n- \r\n- Three\n'],
+      [
+        'two emptied items',
+        '- One\n- <!--del c8hx Two-->\n- <!--del c8hz Three-->\n- Four',
+        '- One\n- \n- \n- Four\n',
+      ],
+    ] as const) {
+      const text = file(body, ['c8hx', 'c8hz']);
+      expect(newestView(text).text, label).toBe(newest);
+      expect(readsAsNewest(text), label).toBe(true);
+      expectSound(label, text);
+    }
+    // The item's own text, with its whole prefix, is still the opener's: it comes up to the bullet.
+    const own = file('- One\n- <!--del c8hx Two -->\n  Three', ['c8hx']);
+    expect(newestView(own).text).toBe('- One\n- Three\n');
+    expectSound('the item’s own text', own);
+  });
+
+  it('still carries the next line of a first item right under a line of text (#1509)', () => {
+    // Markdown has no empty item there (an empty bullet is the underline of the text above), so
+    // the line after the marker is read as the item's text, as it was before #1508, and a
+    // decision that would leave such an item empty is refused (a marker would be left alone on
+    // its line before a carrier), as it was. Files the Epic wrote, found by the review of #1523:
+    // with the rule of #1508 alone, a decision on each wrote a file that reads otherwise.
+    const rejected = file(
+      '- Alpha\n  - <!--ins bbbb-->\n    new <!--/bbbb--><!--del kzzz Beta-->\n  - Gamma\n## Owners',
+      ['bbbb', 'kzzz'],
+    );
+    expect(() => reject(rejected, 'bbbb')).toThrow(EditError);
+    for (const [body, ids] of [
+      [
+        'Intro.\r\n- <!--ins kzzz-->\r\n  new <!--/kzzz--><!--del kttt Two-->\r\n- Three<!--ins bbbb--><!--split bccc-->\r\nx<!--/bbbb-->',
+        ['kzzz', 'kttt', 'bbbb', 'bccc'],
+      ],
+      [
+        '- Alpha\n  - <!--del kzzz Beta-->\n    <!--del bbbb \\n  - -->\n    <!--del kttt Gamm-->\n    a\n\n## Owners',
+        ['kzzz', 'bbbb', 'kttt'],
+      ],
+      [
+        '- <!--del kzzz On-->\n  e\n- Two\n  - <!--ins bbbb-->\n    new <!--/bbbb--><!--del kttt Sub-->\n- Three',
+        ['kzzz', 'bbbb', 'kttt'],
+      ],
+      [
+        '- Alpha\n  - <!--del kzzz Beta-->\n    <!--del bbbb \\n  - -->\n    Gamma\n## Owners',
+        ['kzzz', 'bbbb'],
+      ],
+      [
+        '- Alpha\n  - <!--ins bbbb-->\n    new <!--/bbbb--><!--del kzzz Beta-->\n  - Gamma\n## Owners',
+        ['bbbb', 'kzzz'],
+      ],
+      [
+        '1. Alpha\n   1. <!--del k3x9 Gamma-->\n      <!--ins bbbb-->\n       zz<!--/bbbb-->\n   2. Eps',
+        ['k3x9', 'bbbb'],
+      ],
+      [
+        '> 1. Alpha\n>    * <!--del k3x9 Gamma-->\n>      <!--ins bbbb-->\n>       zz<!--/bbbb-->\n> 2. Beta',
+        ['k3x9', 'bbbb'],
+      ],
+      [
+        '> - [ ] Alpha\n>   1. <!--del k3x9 Gamma-->\n>      <!--ins bbbb-->\n>       zz<!--/bbbb-->\n>   2. Eps',
+        ['k3x9', 'bbbb'],
+      ],
+    ] as const) {
+      expectSound(body, file(body, [...ids]));
+    }
+  }, 60_000);
+
+  it('counts a tab of the block after it to the next stop of four, as CommonMark does', () => {
+    // `\tThree.` is in the item (its text starts at column 2): it is the item's text, as it was.
+    const tab = file('- One\n\n- <!--del c8hx Two-->\n\n\tThree.', ['c8hx']);
+    expect(readsAsNewest(tab)).toBe(true);
+    expectSound('a tab-indented paragraph', tab);
+    const fence = file('- One\n\n- <!--del c8hx Two-->\n\n\t```\n\tcode\n\t```', ['c8hx']);
+    expectSound('a tab-indented fence', fence);
   });
 });
 

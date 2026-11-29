@@ -5,7 +5,10 @@ import { PICKER_STYLE } from './picker.ts';
 
 const NOTE = /-?\d+(\.\d+)?px \* var\(--rl-note-scale, 1\)/g;
 
-/** The style with its comments, its borders, its focus rings and its hidden Stop button's 1 px taken out. */
+/**
+ * The style with its comments, its borders, its focus rings, its hidden Stop button's 1 px, and
+ * the Ask bubble's scroll bar and resize edges taken out.
+ */
 function bare(style: string): string {
   return (
     style
@@ -13,6 +16,12 @@ function bare(style: string): string {
       .replace(/\b(border|outline|box-shadow)[\w-]*\s*:[^;]*;/g, '')
       // The answer buttons keep their 24 px floor and follow the text size on their own terms.
       .replace(/min-height:\s*max\(24px[^;]*;/g, '')
+      // Two of the Ask bubble's rules keep their size, as borders do (#1378): its scroll bar (8 px
+      // wide, its thumb inset 2 px and rounded 4 px), a control of the window's and not of the
+      // note; and the bands at its right and bottom edges that take a drag to resize it (6 px, 3 px
+      // out over the border), which are for the pointer, whatever the text size.
+      .replace(/\.rl-qa-exchange::-webkit-scrollbar[\w-]*\s*\{[^}]*\}/g, '')
+      .replace(/\.rl-qa-edge-(right|bottom|corner)\s*\{[^}]*\}/g, '')
       .replaceAll(NOTE, '')
   );
 }

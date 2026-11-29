@@ -143,6 +143,10 @@ Reported in an import report rather than failing:
   inside it become a whole-table substitution.
 - Text boxes, shapes, SmartArt, charts: flattened to their text, or dropped
   with an image placeholder.
+
+A picture is not among them: one Word shows narrower than its file (and than the page) is written
+as a picture resized in Redlines is, `<img src="…" alt="…" width="…">`, so its width survives the
+round trip (#1322); any other is `![alt](media/…)`.
 - Revisions inside any of the above: imported as a substitution of the whole
   enclosing block, author and date taken from the latest revision in it.
 
@@ -220,8 +224,9 @@ adds the Google Docs normalizer (`normalizeGoogleBytes`) and the source part.
    (`dateUtc` first). Tested against the exporter's own output, the sample in
    [`samples/`](samples/) and a file Google Docs wrote. It reads an `rPrChange` or `pPrChange` as a
    change only when it changes something (Google Docs writes an empty one on every suggestion),
-   and a `HYPERLINK` field as a link. It drops what it can't hold, and lists a text box, an
-   equation or a shape in `report`. It doesn't yet read likes.
+   and a `HYPERLINK` field as a link. It drops what it can't hold, and lists a text box or a
+   shape in `report`. An equation is a formula, `$…$` or `$$…$$` alone in its paragraph, in
+   TeX read from its Office Math (`import/omml.ts`, #1362). It doesn't yet read likes.
 2. Mapping for text, headings, lists, emphasis, code, links, images and GFM
    tables, with the import report.
 3. Revisions and comment threads as in the table above.

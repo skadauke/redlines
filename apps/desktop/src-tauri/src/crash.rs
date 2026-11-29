@@ -676,7 +676,7 @@ pub fn crash_environment() -> Environment {
     }
 }
 
-/// Shows `crash.log` in Finder.
+/// Shows `crash.log` in Finder, or the system's file manager (`files::reveal`).
 #[tauri::command(async)]
 pub fn crash_log_reveal(app: AppHandle) -> Result<(), String> {
     let folder = crash_folder(&app)?;
@@ -685,16 +685,7 @@ pub fn crash_log_reveal(app: AppHandle) -> Result<(), String> {
     if !log.exists() {
         fs::write(&log, "").map_err(|e| e.to_string())?;
     }
-    let status = std::process::Command::new("open")
-        .arg("-R")
-        .arg(&log)
-        .status()
-        .map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("Couldn’t show the log.".to_owned())
-    }
+    crate::files::reveal(&log).map_err(|_| "Couldn’t show the log.".to_owned())
 }
 
 /// Debug builds only: makes the failure `kind` happen, to see what it leaves (`panic` and

@@ -4,8 +4,8 @@
 // marker) used to scan every block before it, 190 ms at 4,000. The timing tests run with
 // REDLINES_COST=check, as the other cost tests do, since a busy machine can't time them: the bounds
 // are ratios between two sizes of the same document, which follow the machine.
-import { forceParsing } from '@codemirror/language';
-import { afterEach, describe, expect, it } from 'vitest';
+import { forceParsing, syntaxTree } from '@codemirror/language';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor, parsedField } from '../index.ts';
 import { trackedStats } from '../tracked/decorations.ts';
 
@@ -80,7 +80,7 @@ describe('a document of 4,000 own-line marker blocks', () => {
   it('has the marks it is measured for', () => {
     const state = editorFor(documentOf(4_000)).view.state;
     expect(state.field(parsedField).marks.length).toBe(4_000);
-  });
+  }, 30_000);
 
   timed('opens in time linear in the blocks: 4,000 take at most 8 times what 1,000 take', () => {
     editorFor(documentOf(500)); // warm up
@@ -112,9 +112,22 @@ describe('a document of 4,000 own-line marker blocks', () => {
     // In the text of a block, in front of its closing marker.
     const at = view.state.doc.toString().indexOf('Paragraph 2000') + 'Paragraph 20'.length;
     trackedStats.windowed = trackedStats.whole = 0;
-    view.dispatch({ changes: { from: at, insert: 'x' } });
-    view.dispatch({ changes: { from: at + 1, insert: 'y' } });
+    // A transaction parses again for at most 20 ms of the clock (CodeMirror's `Work.Apply`), and
+    // keeps a tree cut short when that runs out: on a loaded runner it did, the tree differed from
+    // the old one from the edit to the end, and both keystrokes drew the whole text (#1318). The
+    // clock stands still here, so the parse always finishes in the transaction, as it does on an
+    // idle machine, and what's counted is the window alone.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      view.dispatch({ changes: { from: at, insert: 'x' } });
+      expect(syntaxTree(view.state).length).toBe(view.state.doc.length);
+      view.dispatch({ changes: { from: at + 1, insert: 'y' } });
+      expect(syntaxTree(view.state).length).toBe(view.state.doc.length);
+    } finally {
+      now.mockRestore();
+    }
     expect(trackedStats.whole).toBe(0);
     expect(trackedStats.windowed).toBe(2);
-  });
+    // Building 4,000 blocks takes 3 to 7 s on a loaded machine, past vitest's 5 s.
+  }, 30_000);
 });

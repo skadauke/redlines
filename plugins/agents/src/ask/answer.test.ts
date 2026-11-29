@@ -1,5 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { findQuote, parseAnswer, quoteFinder, selectionText } from './answer.ts';
+import { findQuote, parseAnswer, quoteFinder, selectionText, splitNext } from './answer.ts';
+
+describe('splitNext (#1380)', () => {
+  it('takes the marker the answer ends with out of it, and offers its question', () => {
+    expect(
+      splitNext(
+        'A lien is a claim [1].\n\nSources:\n[1] "a first lien"\n\n<<next: Who holds it?>>\n',
+      ),
+    ).toEqual({
+      answer: 'A lien is a claim [1].\n\nSources:\n[1] "a first lien"',
+      next: 'Who holds it?',
+    });
+    expect(splitNext('Yes.\n<<NEXT:“When is it due?”>>').next).toBe('When is it due?');
+  });
+
+  it('leaves the words of an answer that only look like a suggestion', () => {
+    // The last line of an answer may well start with "Next:".
+    expect(splitNext('Intro\nNext: we ship')).toEqual({ answer: 'Intro\nNext: we ship' });
+    expect(splitNext('A lien is a claim.')).toEqual({ answer: 'A lien is a claim.' });
+    // Not the last line.
+    expect(splitNext('<<next: Who?>>\nThen we sign.')).toEqual({
+      answer: '<<next: Who?>>\nThen we sign.',
+    });
+  });
+
+  it('keeps a marker that is too long, empty, malformed, or the whole answer, in the answer', () => {
+    const long = `Yes.\n<<next: ${'word '.repeat(60)}>>`;
+    expect(splitNext(long)).toEqual({ answer: long });
+    expect(splitNext('Yes.\n<<next:>>')).toEqual({ answer: 'Yes.\n<<next:>>' });
+    expect(splitNext('Yes.\n<<next: Who? >> and more')).toEqual({
+      answer: 'Yes.\n<<next: Who? >> and more',
+    });
+    expect(splitNext('Yes.\n<<next: Who <b>? >>')).toEqual({
+      answer: 'Yes.\n<<next: Who <b>? >>',
+    });
+    expect(splitNext('<<next: Who holds it?>>')).toEqual({ answer: '<<next: Who holds it?>>' });
+  });
+});
 
 describe('parseAnswer', () => {
   it('is all body when there is no Sources line', () => {
@@ -17,6 +54,17 @@ describe('parseAnswer', () => {
     expect(answer.sources).toEqual([
       { n: 1, quote: 'the Lender shall hold a first lien' },
       { n: 2, quote: 'until paid in full' },
+    ]);
+  });
+
+  it('reads a source in another file, by the path before its quoted words (#1381)', () => {
+    const answer = parseAnswer(
+      'See [1] and [2].\n\nSources:\n[1] notes/plan.md: "ship the sync in June"\n[2] Note: "not a file"\n[3] ../a.qmd:“curly”',
+    );
+    expect(answer.sources).toEqual([
+      { n: 1, quote: 'ship the sync in June', file: 'notes/plan.md' },
+      { n: 2, quote: 'Note: "not a file"' },
+      { n: 3, quote: 'curly', file: '../a.qmd' },
     ]);
   });
 

@@ -6,9 +6,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "playwright test",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/run.ts",
     "typecheck": "tsc",
-    "accept": "playwright test --update-snapshots=changed",
+    "accept": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/accept.ts",
     "look": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/look-review.ts"
   },
   "devDependencies": {

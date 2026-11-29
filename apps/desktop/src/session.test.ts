@@ -6,6 +6,7 @@
 
 import { createEditor, type Editor } from '@redlines/editor';
 import { parse } from '@redlines/format';
+import { peersShown } from '@redlines/sync';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EVENTS, joinSession, ordinalOf, PortLog, windowNumberOf } from './session.ts';
 import type { Joined, Moved, Session, SessionPorts } from './session.ts';
@@ -30,6 +31,7 @@ class FakeApp {
   ports(label: string): SessionPorts {
     return {
       label,
+      joinOrder: true,
       join: async (path) => {
         let held = this.sessions.get(path);
         const fresh = !held;
@@ -148,7 +150,6 @@ async function windowOn(app: FakeApp, label: string, doc: string): Promise<Windo
       editor.setTracking(on, { inFile: false });
     },
     tracking: () => editor.getUiState().tracking,
-    saveDelayMs: 20,
   });
   return { label, editor, session, saved, told, notices, heardTracking };
 }
@@ -263,7 +264,7 @@ describe('a document in two windows', () => {
     expect([...one.notices, ...two.notices]).toEqual([]);
   });
 
-  it('saves the file once, from the leader, after a pause', async () => {
+  it('writes nothing until someone saves, however long the windows wait (#1347)', async () => {
     const app = new FakeApp();
     const one = await windowOn(app, 'doc-1', BASE);
     const two = await windowOn(app, 'doc-2', '');
@@ -272,11 +273,40 @@ describe('a document in two windows', () => {
     type(two.editor, 'Third', ' TWO');
     type(two.editor, 'Second', ' MORE');
     await settle(one, two);
-    await wait(120);
+    // Longer than the second the session once waited before it saved on its own.
+    await wait(1200);
+    expect(one.saved).toEqual([]);
     expect(two.saved).toEqual([]);
-    expect(one.saved).toHaveLength(1);
-    expect(one.saved[0]).toBe(one.editor.view.state.doc.toString());
+    // The edits are kept in the log meanwhile.
+    const records = app.logs.get(PATH)!.records.join('');
+    for (const word of ['ONE', 'TWO', 'MORE']) expect(records).toContain(word);
+    // Save, in the leader, writes once what every window shows.
+    const text = await one.session.save();
+    expect(one.saved).toEqual([one.editor.getDoc()]);
+    expect(text).toBe(two.editor.getDoc());
+    expect(two.saved).toEqual([]);
   });
+
+  it('hands over to the next window, with no write, when the leader closes unsaved (#1347)', async () => {
+    const app = new FakeApp();
+    const one = await windowOn(app, 'doc-1', BASE);
+    const two = await windowOn(app, 'doc-2', '');
+    await settle(one, two);
+    type(one.editor, 'First', ' ONE');
+    await settle(one, two);
+    await one.session.stop();
+    await until(() => two.session.leading);
+    type(two.editor, 'Second', ' TWO');
+    await settle(two);
+    await wait(60);
+    expect(one.saved).toEqual([]);
+    expect(two.saved).toEqual([]);
+    // The window left saves both windows' edits, when asked.
+    const text = await two.session.save();
+    expect(two.saved).toEqual([text]);
+    expect(text).toContain('ONE');
+    expect(text).toContain('TWO');
+  }, 10_000);
 
   it('asks the leader to save when another window is asked to', async () => {
     const app = new FakeApp();
@@ -287,8 +317,10 @@ describe('a document in two windows', () => {
     await settle(one, two);
     const text = await two.session.save();
     expect(text).toBe(one.editor.view.state.doc.toString());
-    expect(one.saved).toContain(text);
+    expect(one.saved).toEqual([text]);
     expect(two.saved).toEqual([]);
+    // Both windows hear what the file holds now, and count it as saved.
+    expect(two.told).toContain(text);
   });
 
   it('goes on in the other window when the leader closes, with nothing lost', async () => {
@@ -410,6 +442,80 @@ describe('what the windows are called', () => {
     expect(ordinalOf('doc-12')).toBe(13);
   });
 
+  it('numbers the windows 1 to N in the order they opened, closing up when one closes (#1349)', async () => {
+    const app = new FakeApp();
+    const heard: Record<string, (number | null)[]> = {};
+    const on = async (label: string, doc: string) => {
+      const editor = editorFor(doc);
+      heard[label] = [];
+      const session = await joinSession(app.ports(label), editor, {
+        path: PATH,
+        person: { handle: 'ada', name: 'Ada' },
+        save: () => Promise.resolve(editor.getDoc()),
+        onNumber: (n) => heard[label]!.push(n),
+      });
+      return { label, editor, session };
+    };
+    // Labels count every window the app ever made; the numbers count those open.
+    const one = await on('doc-4', BASE);
+    const two = await on('doc-7', '');
+    const three = await on('doc-9', '');
+    const numbers = () => [one, two, three].map((w) => w.session.number);
+    expect(numbers()).toEqual([1, 2, 3]);
+    // The middle one closes: the last moves up, once the leader has heard it left.
+    await two.session.stop();
+    await until(() => three.session.number === 2);
+    expect(one.session.number).toBe(1);
+    expect(heard['doc-9']).toEqual([2]);
+    expect(heard['doc-4']).toEqual([]);
+    // A fourth opens after them.
+    const four = await on('doc-12', '');
+    expect(four.session.number).toBe(3);
+    // The first, which leads, closes: the others move up, and the next leads.
+    await one.session.stop();
+    await until(() => three.session.number === 1 && four.session.number === 2);
+    await until(() => three.session.leading);
+    expect([three, four].map((w) => w.session.number)).toEqual([1, 2]);
+  }, 10_000);
+
+  it('draws a window by its number now, after another closed, with no handover (#1349)', async () => {
+    const app = new FakeApp();
+    const on = async (label: string, doc: string) => {
+      const editor = editorFor(doc);
+      const session = await joinSession(app.ports(label), editor, {
+        path: PATH,
+        person: { handle: 'ada', name: 'Ada' },
+        save: () => Promise.resolve(editor.getDoc()),
+      });
+      return { label, editor, session };
+    };
+    const names = (w: { editor: Editor }) =>
+      peersShown(w.editor.view)
+        .map((peer) => peer.name)
+        .sort();
+    const one = await on('doc-1', BASE);
+    const two = await on('doc-2', '');
+    const three = await on('doc-3', '');
+    await wait(150);
+    for (const w of [one, two, three]) w.editor.view.dispatch({ selection: { anchor: 2 } });
+    await until(() => names(one).length === 2);
+    expect(names(one)).toEqual(['Ada (window 2)', 'Ada (window 3)']);
+    // The middle one closes; the first still leads.
+    await two.session.stop();
+    await until(() => three.session.number === 2);
+    expect(one.session.leading).toBe(true);
+    // The last one points again, long after: it is window 2 to the first, as its title says.
+    three.editor.view.dispatch({ selection: { anchor: 4 } });
+    await until(() => names(one).join() === 'Ada (window 2)');
+    // A window that joins later sees the others by their numbers now, and is the third.
+    const four = await on('doc-4', '');
+    await wait(150);
+    for (const w of [one, three, four]) w.editor.view.dispatch({ selection: { anchor: 5 } });
+    await until(() => names(four).length === 2);
+    expect(names(four)).toEqual(['Ada (window 1)', 'Ada (window 2)']);
+    expect(four.session.number).toBe(3);
+  }, 10_000);
+
   it('gives each window a name that every window shows it by, through a handover', async () => {
     const app = new FakeApp();
     const peers: Record<string, { name: string }[]> = {};
@@ -422,7 +528,6 @@ describe('what the windows are called', () => {
         onPeers: (list) => {
           peers[label] = list.map((peer) => ({ name: peer.name }));
         },
-        saveDelayMs: 20,
       });
       return { editor, session };
     };
@@ -434,15 +539,16 @@ describe('what the windows are called', () => {
     for (const w of [one, two, three]) w.editor.view.dispatch({ selection: { anchor: 2 } });
     await wait(250);
     expect(peers['doc-1']).toEqual(
-      expect.arrayContaining([{ name: 'Ada (window 3)' }, { name: 'Ada (window 4)' }]),
+      expect.arrayContaining([{ name: 'Ada (window 2)' }, { name: 'Ada (window 3)' }]),
     );
-    // The leader closes; the next one hosts. Window 3 is still window 3, in the same color.
+    // The leader closes; the next one hosts, and the windows are numbered again as they rejoin
+    // (#1349): window 2 is window 1 now, and window 3 is window 2.
     await one.session.stop();
     await wait(400);
     for (const w of [two, three]) w.editor.view.dispatch({ selection: { anchor: 3 } });
     await wait(250);
-    expect(peers['doc-2']).toEqual(expect.arrayContaining([{ name: 'Ada (window 4)' }]));
-    expect(peers['doc-3']).toEqual(expect.arrayContaining([{ name: 'Ada (window 3)' }]));
+    expect(peers['doc-2']).toEqual(expect.arrayContaining([{ name: 'Ada (window 2)' }]));
+    expect(peers['doc-3']).toEqual(expect.arrayContaining([{ name: 'Ada (window 1)' }]));
   });
 });
 

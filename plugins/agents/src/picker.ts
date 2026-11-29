@@ -20,6 +20,8 @@ export interface PickerEntry {
   insert: string;
   /** For a row that does something instead of naming someone: it puts nothing in the comment. */
   action?: () => void;
+  /** A row that only says something, such as why there are no agents: choosing it closes the list. */
+  note?: true;
 }
 
 /** The agents with the default one first (#528), the rest in the order they came. */
@@ -131,6 +133,11 @@ export interface PickerDeps {
    * "openclaw": the place where someone looks for an agent that isn't there yet.
    */
   connectOpenClaw?: () => void;
+  /**
+   * Why no agent can run on this system, said in a last row where an agent would be listed (an @
+   * with nothing typed yet, or a question to an agent), in place of the agents.
+   */
+  unavailable?: string;
 }
 
 /** The row that opens the OpenClaw setup. */
@@ -244,7 +251,7 @@ export function attachPicker(field: HTMLTextAreaElement, deps: PickerDeps): () =
       ...entries.map((entry, i) => {
         const row = document.createElement('div');
         row.id = `${id}-${i}`;
-        row.className = `rl-picker-row ${entry.action ? 'rl-picker-action' : `rl-author-${entry.color}`}`;
+        row.className = `rl-picker-row ${entry.action ? 'rl-picker-action' : `rl-author-${entry.color}`}${entry.note ? ' rl-picker-note' : ''}`;
         row.setAttribute('role', 'option');
         row.setAttribute('aria-selected', String(i === index));
         const name = document.createElement('span');
@@ -296,6 +303,17 @@ export function attachPicker(field: HTMLTextAreaElement, deps: PickerDeps): () =
         action: connect,
       });
     }
+    const unavailable = deps.unavailable;
+    if (unavailable && (deps.agentsOnly === true || mention.query === '')) {
+      found.push({
+        handle: '',
+        name: unavailable,
+        color: 0,
+        insert: '',
+        action: () => {},
+        note: true,
+      });
+    }
     if (!found.length) return close();
     entries = found;
     query = mention.query;
@@ -317,7 +335,7 @@ export function attachPicker(field: HTMLTextAreaElement, deps: PickerDeps): () =
   function pick(i: number): void {
     const entry = entries[i];
     const mention = mentionAt(field);
-    if (!entry || !mention) return close();
+    if (!entry || !mention || entry.note) return close();
     const caret = field.selectionStart;
     const after = field.value.slice(caret);
     if (entry.action) {

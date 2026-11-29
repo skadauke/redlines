@@ -1,11 +1,11 @@
 // An Ask is a turn in the document's chat (#1194): its answer shows in the bubble, with Open in
-// Chat; the bubble goes by itself once the answer has had its time; the turn is in the chat,
-// with the passage it was about.
+// Chat; the bubble stays until it is closed (#1378), and the first close says once that every ask
+// is kept in Chat; the turn is in the chat, with the passage it was about.
 
 import { expect, test } from '../src/journey.ts';
 
 test.describe('Ask and the chat', () => {
-  test('an Ask lands in the chat, Open in Chat shows it, and the bubble goes by itself', async ({
+  test('an Ask lands in the chat, Open in Chat shows it, and the bubble stays until it is closed', async ({
     start,
   }) => {
     const j = await start({
@@ -24,13 +24,46 @@ test.describe('Ask and the chat', () => {
     await expect(bubble.getByRole('button', { name: 'Open in Chat' })).toBeVisible();
     await j.shot('ask-bubble-with-chat');
 
-    // The bubble leaves by itself, after a time that follows the answer's length.
-    await j.page.mouse.move(700, 600);
-    await expect(bubble).toBeHidden({ timeout: 30_000 });
+    // The bubble stays for a click in the text, and goes by its close button, which says once,
+    // the first time, where the ask is kept.
+    await j.page.getByText('The tests run in CI.').click();
+    await j.page.waitForTimeout(500);
+    await expect(bubble).toBeVisible();
+    await bubble.getByRole('button', { name: 'Close' }).click();
+    await expect(bubble).toBeHidden();
+    // The sidebar was closed: it opens, and the tip points at its Chat tab, which it rings.
+    const tip = j.page.locator('.rl-chat-tip');
+    await expect(tip).toContainText('Every ask is kept in Chat.');
+    await expect(j.page.locator('.rl-sidebar')).toBeVisible();
+    const tab = j.page.getByRole('tab', { name: 'Chat' });
+    await expect(tab).toHaveClass(/rl-tour-target/);
+    const tipBox = (await tip.boundingBox())!;
+    const tabBox = (await tab.boundingBox())!;
+    expect(tipBox.y).toBeGreaterThan(tabBox.y + tabBox.height);
+    expect(tipBox.y).toBeLessThan(tabBox.y + tabBox.height + 24);
+    await j.shot('ask-chat-tip');
+    // The keyboard stayed in the text.
+    expect(await j.page.evaluate(() => document.activeElement?.className)).toContain('cm-content');
+    await tip.getByRole('button', { name: 'OK' }).click();
+    await expect(tip).toBeHidden();
+    await expect(tab).not.toHaveClass(/rl-tour-target/);
+    // Once: the next bubble closed says nothing.
+    await j.page
+      .locator('.cm-content')
+      .getByText('The importer ships in April.')
+      .click({ clickCount: 3 });
+    await j.press('Alt+Meta+a');
+    await j.press('Enter');
+    await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
+    await j.press('Escape');
+    await expect(bubble).toBeHidden();
+    await j.page.waitForTimeout(400);
+    await expect(tip).toBeHidden();
+    await j.press('Control+Meta+s');
+    await expect(j.page.locator('.rl-sidebar')).toBeHidden();
 
     // The chat was not open: Open in Chat is the way to it, from a second Ask.
-    await expect(j.page.locator('.rl-sidebar')).toBeHidden();
-    await j.page.getByText('The tests run in CI.').click({ clickCount: 3 });
+    await j.page.locator('.cm-content').getByText('The tests run in CI.').click({ clickCount: 3 });
     await j.press('Alt+Meta+a');
     await j.press('Enter');
     await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
@@ -38,7 +71,7 @@ test.describe('Ask and the chat', () => {
     await expect(bubble).toBeHidden();
     const chat = j.page.locator('.rl-chat');
     await expect(chat).toBeVisible();
-    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(2);
+    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(3);
     await expect(j.page.locator('.rl-chat-about-label').first()).toHaveText('Asked about');
     expect(await j.page.locator('.rl-chat-log').innerText()).not.toMatch(/\*\*|##|Sources:/);
     await j.shot('chat-with-asks');

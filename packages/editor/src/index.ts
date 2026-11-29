@@ -95,18 +95,22 @@ import { longLines } from './long-lines.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
 import { quartoDivs } from './preview/quarto-div.ts';
-import { citationsFacet, quartoCites } from './preview/quarto-cites.ts';
+import { bibliographyUnreadFacet, citationsFacet, quartoCites } from './preview/quarto-cites.ts';
 import { quartoHeadingAttributes } from './preview/quarto-heading-attrs.ts';
 import { quartoRefs } from './preview/quarto-refs.ts';
 import { quartoScripts } from './preview/quarto-script.ts';
 import { quartoTableCaptions } from './preview/quarto-table-caption.ts';
 import { includeFacet, quartoIncludes } from './preview/quarto-include.ts';
+import { linkCardsOnHover } from './preview/quarto-hover.ts';
 import { quartoOutputs } from './preview/quarto-output.ts';
+import { readingFacet } from './preview/reading.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
 import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
+import { blockSelection } from './block-selection.ts';
+import { selectionEdgeScroll } from './edge-scroll.ts';
 import { tableReach } from './table/reach.ts';
 import { tableWidths } from './table/widths.ts';
 import { tableGhosts } from './table/ghosts.ts';
@@ -121,6 +125,7 @@ import { noticeFacet } from './image-size.ts';
 import { likelyParsing } from './likely/parse.ts';
 import {
   imageOpening,
+  pictureFinding,
   imageReader,
   imageResolver,
   imageSizer,
@@ -129,6 +134,9 @@ import {
   refreshImagesEffect,
 } from './preview/image.ts';
 import { emojiCodes } from './preview/emoji.ts';
+import { localImageSources } from './image-sources.ts';
+import { pictureEstimates } from './preview/image-estimate.ts';
+import { spaceEstimates } from './preview/space-estimate.ts';
 import { htmlInline } from './preview/html-inline.ts';
 import { scriptTags } from './preview/script.ts';
 import { baseTheme } from './preview/theme.ts';
@@ -138,10 +146,20 @@ import { caretKeys } from './tracked/caret.ts';
 import { clipboard, plainPastes } from './tracked/clipboard.ts';
 import { unmetIn } from './tracked/colors.ts';
 import { trackedChanges, visibleSelection } from './tracked/decorations.ts';
-import { breakCorrection } from './tracked/break-correction.ts';
+import { breakCorrection, doubleSpacePeriod } from './tracked/break-correction.ts';
 import { correctText } from './tracked/corrections.ts';
 import { wordAt } from './tracked/word-at.ts';
 import { typingExtensions } from './tracked/smart-typing.ts';
+import {
+  createSpellingCache,
+  forgetSpelling,
+  ignoreSpelling,
+  learnSpelling,
+  spelling,
+  type SpellingCache,
+  spellingAt,
+  spellingSuggestions,
+} from './spelling/spelling.ts';
 import {
   authorFacet,
   chooseViewEffects,
@@ -178,8 +196,10 @@ export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
   imageInSelection,
+  imageSources,
   setImageAlt,
   setImageSrc,
+  setImageSrcs,
   type ImageElement,
 } from './image-size.ts';
 /** Whether the parse has a node at `pos` other than the document: what the journeys ask of a far jump. */
@@ -204,6 +224,9 @@ export {
   type CalloutMenuRequest,
 } from './preview/callout.ts';
 export { QUARTO_CALLOUTS } from './preview/divs.ts';
+export { includedHeadings, type IncludedHeading } from './preview/quarto-include.ts';
+export { includeTextsField } from './preview/include-texts.ts';
+export { columnsPosAt } from './preview/quarto-columns.ts';
 export { checkBoxEffect, type CheckBoxRequest } from './preview/task.ts';
 export { emojiLookup, type EmojiLookup } from './preview/emoji.ts';
 export {
@@ -218,6 +241,7 @@ export { indentReason } from './blocks/tab.ts';
 export { disabledReasonOf } from './commands.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 export type { TwinHere } from './blocks/twin.ts';
+export { checkNow as checkSpellingNow } from './spelling/spelling.ts';
 export { currentChange, setCurrentChange, type CurrentChange } from './tracked/bar-layer.ts';
 export { barClickHandlers } from './tracked/bar-switch.ts';
 export { pastHidden } from './tracked/decorations.ts';
@@ -435,13 +459,54 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   /** Whom the host was asked about, so that it is asked once, and a record it ignores is no loop. */
   const asked = new Set<string>();
   let typing = options.typing;
-  const typingNow = () => (typing ? typingExtensions(typing) : []);
+  /** The spell checker's answers, kept while the editor lives: switched off and on, it asks nothing again. */
+  const spellingCache: SpellingCache = createSpellingCache();
+  const typingNow = () =>
+    typing
+      ? [
+          typingExtensions(typing, !!options.spelling),
+          typing.spellCheck && options.spelling ? spelling(options.spelling, spellingCache) : [],
+        ]
+      : [];
   const markdownSupport = markdown({
     extensions: [GFM, tabItems, tableMarkers, frontMatter, scriptTags, htmlInline, emojiCodes],
     codeLanguages: options.codeLanguages,
     htmlTagLanguage: htmlWithoutComments() as unknown as LanguageSupport,
   });
+  /**
+   * The drawing of the document without its editing, for the reading views that draw a part of it
+   * in a widget (preview/reading.ts): a `.columns` div's columns side by side.
+   */
+  const drawing: Extension = [
+    markdownSupport,
+    trackedChanges(),
+    // A change in a column has its bar beside the column, in the gap before it.
+    barLayer(),
+    markdownPreview(),
+    tableLayout(),
+    tableGhosts(),
+    tableWidths(),
+    quartoRefs(),
+    quartoDivs(),
+    quartoScripts(),
+    quartoHeadingAttributes(),
+    quartoTableCaptions(),
+    quartoCites(),
+    math(),
+    imageFetcherFacet.of(options.onFetchImage),
+    options.resolveImage ? imageResolver.of(options.resolveImage) : [],
+    options.imageData ? imageReader.of(options.imageData) : [],
+    options.imageSize ? imageSizer.of(options.imageSize) : [],
+    options.includes ? includeFacet.of(options.includes) : [],
+    options.citations ? citationsFacet.of(options.citations) : [],
+    options.math ? mathFacet.of(options.math) : [],
+    quartoIncludes(),
+    quartoOutputs(),
+    baseTheme,
+    EditorView.lineWrapping,
+  ];
   const extensions = [
+    readingFacet.of(drawing),
     markdownSupport,
     likelyParsing(markdownSupport.language.parser),
     trackedChanges(),
@@ -457,6 +522,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     blockKeys(),
     // After the keys, which it watches the break of, as an update listener.
     breakCorrection(options.correctWord, () => typing?.spellCheck === true),
+    doubleSpacePeriod(options.doubleSpacePeriod),
     // Before the clipboard's, so that an image pasted or dropped is the host's before it is text.
     images(
       options.onImageFiles,
@@ -485,9 +551,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableFill(),
     tableMouse(),
     longSelection,
+    blockSelection(),
+    selectionEdgeScroll,
     tableReach(),
     tableWidths(),
     quartoRefs(),
+    linkCardsOnHover(),
     quartoDivs(),
     quartoScripts(),
     quartoHeadingAttributes(),
@@ -498,12 +567,18 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.imageData ? imageReader.of(options.imageData) : [],
     options.imageSize ? imageSizer.of(options.imageSize) : [],
     options.openImage ? imageOpening(options.openImage) : [],
+    pictureFinding(options.findPictures),
     options.includes ? includeFacet.of(options.includes) : [],
     options.citations ? citationsFacet.of(options.citations) : [],
+    options.onBibliographyUnread ? bibliographyUnreadFacet.of(options.onBibliographyUnread) : [],
     options.math ? mathFacet.of(options.math) : [],
     quartoIncludes(),
     quartoOutputs(),
     imageSelection(),
+    // Pictures counted at their height before they are drawn (#1431).
+    pictureEstimates(),
+    // The space between blocks counted before a block is drawn (#1502).
+    spaceEstimates(),
     undoHistory(),
     trackingBack,
     keymap.of([...editingKeymap, ...undoKeys(options.onNothingToUndo)]),
@@ -1101,7 +1176,13 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     },
     wordAt: (pos) => wordAt(view, pos),
     pickCorrection: (at, replaced, text) => correctText(view, at, replaced, text, true),
+    spellingAt: (pos) => spellingAt(view.state, pos),
+    spellingSuggestions: (pos) => spellingSuggestions(view, pos),
+    ignoreSpelling: (word, kind) => ignoreSpelling(view, word, kind),
+    forgetSpelling: (word) => forgetSpelling(view, word),
+    learnSpelling: (word) => learnSpelling(view, word),
     refreshImages: () => view.dispatch({ effects: refreshImagesEffect.of(null) }),
+    localImages: (inView) => localImageSources(view.state, inView ? view.viewport : undefined),
     imageSpot: (at) => imageSpot(view, at, options.onNotice),
     focus: () => view.focus(),
     destroy: () => {
@@ -1225,3 +1306,4 @@ function pasteIntoField(view: EditorView, text: string): boolean {
 
 export { moveBlocks, moveBlocksReason, moveRunTo, runOfSelection } from './blocks/move.ts';
 export { dragBlockAt } from './blocks/drag.ts';
+export { edgeScroll, type EdgeScroll, pageScroller } from './edge-scroll.ts';

@@ -45,7 +45,7 @@ test.describe('the List menu @lists', () => {
     const names = (await toolbar(j).locator('.rl-toolbar-top').allTextContents()).map((n) =>
       n.trim(),
     );
-    expect(names).toEqual(['Ask', 'Insert', 'Review', 'List', 'Format', 'Edit']);
+    expect(names).toEqual(['Ask', 'Comment', 'Insert', 'Review', 'List', 'Format', 'Edit']);
     // From a heading into the paragraphs below, the selection holds paragraphs.
     await select(j, 'Title', 'First paragraph.');
     await expect(top(j, 'List')).toHaveCount(1);

@@ -488,6 +488,13 @@ class Panel {
     panel.append(top, body, form, controls.actions, controls.nav, error);
     panel.addEventListener('keydown', (event) => this.keydown(event));
     this.drag(top);
+    // Unseen until it is placed, in the next frame (#1418): drawn where CSS alone puts it, it would
+    // show for a frame wider than a narrow sheet, and below it. Transparent and out of the
+    // pointer's way, not hidden: a hidden element takes no focus, and the panel, or the button a
+    // host gives the keyboard to (the website's Accept), takes it as the panel opens.
+    // `data-placed` says it has been placed.
+    panel.style.opacity = '0';
+    panel.style.pointerEvents = 'none';
     view.dom.append(panel);
     this.panel = panel;
     this.controls = controls;
@@ -741,6 +748,10 @@ class Panel {
         this.panel.classList.remove('rl-rp-narrow');
         const row = this.controls?.actions;
         if (row && row.scrollWidth > row.clientWidth) this.panel.classList.add('rl-rp-narrow');
+        // Placed: seen.
+        this.panel.style.opacity = '';
+        this.panel.style.pointerEvents = '';
+        this.panel.dataset['placed'] = '';
       },
     });
   }

@@ -128,6 +128,24 @@ describe('adding images', () => {
     expect(notices).toEqual([]);
   });
 
+  it('asks their sizes before their links are written, so that each is drawn with its box (#1367)', async () => {
+    const { adding, spot, events } = setup();
+    let answer = () => {};
+    adding.beforeInsert = (srcs) => {
+      events.push(`sizes of ${srcs.join(',')}`);
+      return new Promise<void>((done) => (answer = done));
+    };
+    const added = addImages(adding, spot, files);
+    await vi.waitFor(() => expect(events).toContain('sizes of images/shot.png'));
+    expect(events, 'nothing is written while the sizes are asked').toEqual([
+      'added',
+      'sizes of images/shot.png',
+    ]);
+    answer();
+    await added;
+    expect(events).toEqual(['added', 'sizes of images/shot.png', 'wrote images/shot.png']);
+  });
+
   it('saves them in the folder the settings name, which the host finds in the document’s project', async () => {
     const named = setup({ folderName: 'Bilder' });
     await addImages(named.adding, named.spot, files);

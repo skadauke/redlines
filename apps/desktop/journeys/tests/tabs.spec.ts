@@ -52,12 +52,20 @@ test('two tabs show one document, each with its own Undo, and the other goes on 
   page,
 }) => {
   test.setTimeout(90_000);
+  // A quiet window, as `start` gives the other journeys: no spelling underlines in the picture.
+  await page.addInitScript(() => {
+    localStorage.setItem('redlines.settings', JSON.stringify({ spellCheck: false }));
+  });
   await page.goto('/two-windows.html');
   const left = await frameOf(page, /session=host/);
   const right = await frameOf(page, /join=/);
   await left.waitForFunction(() => document.documentElement.dataset['session'] === 'leading');
   await right.waitForFunction(() => document.documentElement.dataset['session'] === 'following');
   await expect.poll(async () => (await textOf(right)) === (await textOf(left))).toBe(true);
+  // The window that joined counts the words it was given, before its caret has moved (#1324).
+  const count = (frame: Frame) => frame.locator('.rl-word-count').innerText();
+  await expect.poll(() => count(left)).toMatch(/^[1-9][\d,]* words/);
+  await expect.poll(() => count(right)).toBe(await count(left));
   for (const frame of [left, right]) {
     await frame.evaluate(() =>
       (window as unknown as Reach).__redlines.editor.setTracking(true, { inFile: false }),

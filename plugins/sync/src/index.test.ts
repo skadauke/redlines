@@ -819,8 +819,8 @@ describe('commands over another window’s edit', () => {
     expect(bo.notices).toEqual([]);
     expect(newestView(hub.authority.text).text.split('\n\n').slice(0, 3)).toEqual([
       'First paragraph here.',
-      'XSecond paragraph here.',
-      'Third paragraph here.\n',
+      'Second paragraph here.',
+      'Third paraXgraph here.\n',
     ]);
     type(ada.editor, 'First', ' MORE');
     await settle(ada.binding, bo.binding);
@@ -920,11 +920,12 @@ describe('commands over another window’s edit', () => {
     expect(bo.notices).toEqual([]);
     expect(bo.said).toEqual([]);
     expect(text.match(/<!-- redlines/g) ?? []).toHaveLength(1);
-    // The same as when Ada's typing had arrived first: the move is undone, and her X stays.
+    // The same as when Ada's typing had arrived first: the move is undone, and her X goes back with
+    // the paragraph she typed it in (format §3.14, #1463).
     expect(newestView(text).text.split('\n\n').slice(0, 3)).toEqual([
       'First paragraph here.',
-      'XSecond paragraph here.',
-      'Third paragraph here.\n',
+      'Second paragraph here.',
+      'Third paraXgraph here.\n',
     ]);
     expect(parse(text).warnings).toEqual([]);
     expect(bo.editor.view.state.doc.toString()).toBe(text);

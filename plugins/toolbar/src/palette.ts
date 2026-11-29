@@ -9,7 +9,7 @@
 import type { EditorState } from '@codemirror/state';
 import { disabledReasonOf, type EditorCommand } from '@redlines/editor';
 import type { ToolbarIcon } from './icons.ts';
-import { ASK, MENUS } from './items.ts';
+import { LEADS, MENUS } from './items.ts';
 import { formatShortcut } from './shortcuts.ts';
 
 /** A setting's control, drawn in its line, which stays open as it is used. */
@@ -117,13 +117,11 @@ const SYNONYMS: Readonly<Record<string, string>> = {
   'edit.paste': 'clipboard',
 };
 
-/** The icon of each command the bar's menus hold. */
-const ICONS = new Map(
-  [ASK, ...MENUS.flatMap((menu) => menu.rows.flat())].map((spec) => [spec.command, spec.icon]),
-);
-const MENU_WORD = new Map(
-  [ASK, ...MENUS.flatMap((menu) => menu.rows.flat())].map((spec) => [spec.command, spec.label]),
-);
+/** What the bar holds: its own buttons, and the items of its menus. */
+const BAR_SPECS = [...LEADS, ...MENUS.flatMap((menu) => menu.rows.flat())];
+/** The icon of each command the bar holds. */
+const ICONS = new Map(BAR_SPECS.map((spec) => [spec.command, spec.icon]));
+const MENU_WORD = new Map(BAR_SPECS.map((spec) => [spec.command, spec.label]));
 
 const titleOf = (command: EditorCommand, state: EditorState): string =>
   typeof command.title === 'function' ? command.title(state) : command.title;

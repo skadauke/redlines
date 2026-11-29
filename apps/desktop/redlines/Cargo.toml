@@ -9,10 +9,12 @@ publish = false
 [dependencies]
 # Runs the bundled TypeScript. `array-buffer` is for the Uint8Array of crypto.getRandomValues.
 rquickjs = { version = "0.14", features = ["array-buffer"] }
-# `access`, for whether a file can be written to.
-libc = "0.2"
 # Random bytes from the operating system, whichever files a sandbox leaves an agent.
 getrandom = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+# `access`, for whether a file can be written to.
+libc = "0.2"
 
 # The app carries the program for both architectures, so it stays small.
 [profile.release]

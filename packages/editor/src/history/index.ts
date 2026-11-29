@@ -38,7 +38,6 @@ export {
   undoHistory,
   undoDisabledReason,
   undoHasSomething,
-  undoKeymap,
   undoKeys,
   undoSayingWhy,
 } from './guard.ts';

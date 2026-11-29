@@ -12,12 +12,18 @@ export const ZOOM_MOST = 2;
 
 /** The least and the most a text size may be, as multiples of the theme's size: what a pinch
  * reaches, and the ends of `LADDER`. */
-export const TEXT_LEAST = 0.8;
+export const TEXT_LEAST = 0.25;
 export const TEXT_MOST = 4;
 
-/** The text sizes, as multiples of the theme's own. 1 is the theme's size. They go on past the
- * window zoom's, to 400%, so that the text can be made really big. */
-export const LADDER: readonly number[] = [...ZOOM_LADDER, 2.5, 3, 4];
+/**
+ * The text sizes, as multiples of the theme's own. 1 is the theme's size. They go on past the
+ * window zoom's at both ends: down to 25% (#1389), where a long document's shape fits on a screen,
+ * and up to 400%, so that the text can be made really big. Only the document goes below 80%: the
+ * window zoom, which the interface follows, keeps 80% as its least, since interface text stays at
+ * least 13 px; and the margin notes, which can't shrink, are dots below 67% (`NOTES_LEAST`,
+ * @redlines/review).
+ */
+export const LADDER: readonly number[] = [0.25, 0.33, 0.5, 0.67, ...ZOOM_LADDER, 2.5, 3, 4];
 
 /** How much a wheel tick that stands for a pinch counts: the scale is e to this times -deltaY. */
 const WHEEL_SENSITIVITY = 0.01;
@@ -75,7 +81,7 @@ const point = (event: Event): { x: number; y: number } | null => {
 
 /**
  * Follows a pinch on the trackpad, and keeps the page from magnifying itself. The size is the one
- * when the pinch began times the gesture's scale, held between 80% and 400% and rounded to a whole
+ * when the pinch began times the gesture's scale, held between 25% and 400% and rounded to a whole
  * percent; at a limit it is held and the start is re-based, so that reversing the fingers moves it
  * at once. `change` hears each new size, `end` the last, once: at `gestureend`, when the window
  * loses the focus, or when the wheel has been quiet. WKWebView sends `gesturestart`,

@@ -7,10 +7,14 @@ import {
   keepHeadingsWithNext,
   splitLongCode,
   SHORT_CODE_LINES,
+  keepShortItems,
+  SHORT_ITEM_CHARS,
+  dropTrailingBlanks,
   PRINT_ID,
   plainPageHtml,
   printContainer,
   printPage,
+  printTitle,
 } from './print.ts';
 
 const immediately = (callback: () => void) => callback();
@@ -64,6 +68,44 @@ describe('the print container', () => {
     expect(plainPageHtml('a < b && c')).toBe(
       '<div data-redlines><pre><code>a &lt; b &amp;&amp; c</code></pre></div>',
     );
+  });
+});
+
+describe('the printed page’s title', () => {
+  it('is the document’s name without its extension, or Untitled', () => {
+    expect(printTitle('redlines-feedback.md')).toBe('redlines-feedback');
+    expect(printTitle('Build 22.qmd')).toBe('Build 22');
+    expect(printTitle('notes.v2.md')).toBe('notes.v2');
+    expect(printTitle('README')).toBe('README');
+    expect(printTitle('.md')).toBe('.md');
+    expect(printTitle('Untitled')).toBe('Untitled');
+    expect(printTitle('')).toBe('Untitled');
+    expect(printTitle(null)).toBe('Untitled');
+  });
+
+  it('follows the document while the page is printed, and is the page’s own again after', async () => {
+    // #1384: a print took the page's title, "Redlines", so Save as PDF proposed Redlines.pdf.
+    document.title = 'Redlines';
+    const release = await fillPrintPage('<p>Hello</p>', document, 'redlines-feedback');
+    expect(document.title).toBe('redlines-feedback');
+    release();
+    expect(document.title).toBe('Redlines');
+  });
+
+  it('is the page’s own again after prints that overlap, whichever lets go first', async () => {
+    document.title = 'Redlines';
+    const first = await fillPrintPage('<p>One</p>', document, 'one');
+    const second = await fillPrintPage('<p>Two</p>', document, 'two');
+    expect(document.title).toBe('two');
+    first();
+    expect(document.title).toBe('two');
+    second();
+    expect(document.title).toBe('Redlines');
+    // A page filled with no title leaves the title alone.
+    const plain = await fillPrintPage('<p>Three</p>');
+    expect(document.title).toBe('Redlines');
+    plain();
+    expect(document.title).toBe('Redlines');
   });
 });
 
@@ -154,6 +196,74 @@ describe('splitLongCode', () => {
   it('is done before a page is filled, so that a heading is not boxed with a long block', async () => {
     const release = await fillPrintPage(`<h2>H</h2><pre>${lines(60)}</pre>`);
     expect(printContainer().querySelector('.rl-keep')).toBeNull();
+    release();
+  });
+});
+
+describe('keepShortItems', () => {
+  const marked = (html: string) => {
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    keepShortItems(root);
+    return Array.from(root.querySelectorAll('li')).map((li) => li.classList.contains('rl-whole'));
+  };
+
+  it('keeps a short item whole, and lets an item that holds a list break', () => {
+    // #1383: the top-level item with a nested list moved whole to the next page.
+    const nested = Array.from({ length: 60 }, (_, i) => `<li>Note ${i}</li>`).join('');
+    expect(marked(`<ul><li>3 chat and ask<ul>${nested}</ul></li><li>4 Quarto</li></ul>`)).toEqual([
+      false,
+      ...Array.from({ length: 60 }, () => true),
+      true,
+    ]);
+    expect(marked('<ol><li><p>Short</p><ol><li>One</li></ol></li></ol>')).toEqual([false, true]);
+  });
+
+  it('keeps a short quote whole, and lets a quote that holds a list break', () => {
+    const items = Array.from({ length: 27 }, (_, i) => `<li>Item ${i}</li>`).join('');
+    const root = document.createElement('div');
+    root.innerHTML = `<blockquote><p>Short.</p></blockquote><blockquote><ul>${items}</ul></blockquote>`;
+    keepShortItems(root);
+    const quotes = Array.from(root.querySelectorAll('blockquote'));
+    expect(quotes.map((quote) => quote.classList.contains('rl-whole'))).toEqual([true, false]);
+  });
+
+  it('lets a long item break, as a paragraph does', () => {
+    expect(marked(`<ul><li>${'a'.repeat(SHORT_ITEM_CHARS)}</li></ul>`)).toEqual([true]);
+    expect(marked(`<ul><li>${'a'.repeat(SHORT_ITEM_CHARS + 1)}</li></ul>`)).toEqual([false]);
+  });
+
+  it('is done when a page is filled', async () => {
+    const release = await fillPrintPage('<ul><li>A<ul><li>B</li></ul></li></ul>');
+    expect(printContainer().querySelectorAll('.rl-whole')).toHaveLength(1);
+    release();
+  });
+});
+
+describe('dropTrailingBlanks', () => {
+  const kept = (html: string) => {
+    const root = document.createElement('div');
+    root.innerHTML = `<div data-redlines>${html}</div>`;
+    dropTrailingBlanks(root);
+    return root.querySelector('[data-redlines]')!.innerHTML;
+  };
+
+  it('takes away the empty paragraphs at the end, which would print a blank last page', () => {
+    // #1385: a document converted from Word ended with a paragraph of `&nbsp;` alone.
+    expect(kept('<ul><li>Last</li></ul><p>&nbsp;</p>')).toBe('<ul><li>Last</li></ul>');
+    expect(kept('<p>Last</p><p> </p><p><br></p><p>\u200b</p>')).toBe('<p>Last</p>');
+  });
+
+  it('keeps every block that prints something, and any blank one before the last text', () => {
+    expect(kept('<p>&nbsp;</p><p>Last</p>')).toBe('<p>&nbsp;</p><p>Last</p>');
+    expect(kept('<p>Text</p><hr>')).toBe('<p>Text</p><hr>');
+    expect(kept('<p>Text</p><p><img src="a.png"></p>')).toBe('<p>Text</p><p><img src="a.png"></p>');
+    expect(kept('<p>&nbsp;</p>')).toBe('');
+  });
+
+  it('is done when a page is filled', async () => {
+    const release = await fillPrintPage('<div data-redlines><p>Last</p><p>&nbsp;</p></div>');
+    expect(printContainer().textContent).toBe('Last');
     release();
   });
 });

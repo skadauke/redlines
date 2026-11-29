@@ -33,6 +33,8 @@ interface Options {
   scope?: 'folder' | 'document';
   consent?: Record<string, AgentScope | 'no'>;
   noAgents?: boolean;
+  /** Why no agent can run on this system, as the host says on Windows. */
+  unavailable?: string;
   /** An agent with no toolbox is found too, as an OpenClaw agent the person added. */
   moby?: boolean;
   /** With `moby`, the agents with a toolbox aren't there. */
@@ -73,7 +75,8 @@ function setup(options: Options = {}) {
     },
   });
   const withToolbox = options.noAgents || options.onlyMoby ? [] : [claude, codex];
-  const agents = createMacAgents(options.moby ? [...withToolbox, moby] : withToolbox, relay);
+  const found = createMacAgents(options.moby ? [...withToolbox, moby] : withToolbox, relay);
+  const agents = options.unavailable ? { ...found, unavailable: options.unavailable } : found;
   const doc = { text: options.doc ?? PLAN, reads: 0 };
   const generation = options.generation ?? { value: 0 };
   const consent: Record<string, AgentScope | 'no'> = { ...options.consent };
@@ -122,6 +125,16 @@ const CLAUDE = { id: 'claude', name: 'Claude' };
 const CODEX = { id: 'codex', name: 'Codex' };
 
 describe('an Ask', () => {
+  it('keeps the next question the agent suggests apart from its answer (#1380)', async () => {
+    const { session } = setup({ claude: answers('A lien is a claim.\n\n<<next: Who holds it?>>') });
+    session.ask('What is a lien?');
+    await done(session);
+    expect(session.state.turns[0]).toMatchObject({
+      answer: 'A lien is a claim.',
+      next: 'Who holds it?',
+    });
+  });
+
   it('never picks an agent with no toolbox, which has no view to read the selection with', async () => {
     // Moby is found and signed in, and so is Claude; the question names neither.
     const { session, claude, moby } = setup({ moby: true });
@@ -155,6 +168,15 @@ describe('an Ask', () => {
       message: 'No agent is set up. Install Claude Code or Codex, and sign in, to ask.',
     });
     expect(moby.requests).toHaveLength(0);
+  });
+
+  it('says why where the system has no agents, and asks no one', async () => {
+    const reason = 'Agents aren’t available on Windows yet.';
+    const { session, claude, codex } = setup({ noAgents: true, unavailable: reason });
+    session.ask('What does this mean?');
+    await done(session);
+    expect(session.state.line).toMatchObject({ kind: 'failed', message: reason });
+    for (const provider of [claude, codex]) expect(provider.requests).toHaveLength(0);
   });
 
   it('asks the default agent, and holds the answer from its last message', async () => {
@@ -752,6 +774,19 @@ describe('the model an Ask runs (#507)', () => {
     session.ask('What?');
     await done(session);
     expect(lastRequest(claude).model).toBeUndefined();
+  });
+
+  it('goes back to Preferences’ choice when the agent itself is picked, over a model picked before (#1379)', async () => {
+    const { session, claude } = setup({ claudeModels: MODELS, chosenModel: 'sonnet' });
+    await vi.waitFor(() => expect(session.state.choice).not.toBeNull());
+    session.setModel('opus');
+    // A click on the agent that answers: the agent menu's null.
+    session.setAgent('claude');
+    session.setModel(null);
+    expect(session.state.choice?.model).toBe('sonnet');
+    session.ask('What?');
+    await done(session);
+    expect(lastRequest(claude).model).toBe('sonnet');
   });
 
   it('follows the agent a follow-up names while it is typed, and back (#837)', async () => {

@@ -130,6 +130,23 @@ describe('Redlines', () => {
     expect(marksAt(editor, from)).toEqual(['rl-cmt', 'rl-author-3']);
   });
 
+  it('tints deleted text in a comment’s range while the deletion is pending (#1376)', () => {
+    const doc = withLedger(
+      'Keep <!--cmt c3c3--><!--del b2b2 these old words--><!--/c3c3--> here, <!--del d4d4 not this-->.',
+      { b2b2: 'ada', d4d4: 'ada' },
+      'comments:\n  c3c3:\n    by: bo\n    at: 2026-10-31T09:40Z\n    quote: |-\n      these old words\n    text: |-\n      Why?\n',
+    );
+    const editor = load(doc);
+    const tinted = [...editor.view.contentDOM.querySelectorAll('.rl-cmt > .rl-del')];
+    expect(tinted.map((el) => el.textContent)).toEqual(['these old words']);
+    // In Bo's tint, around Ada's struck text; the deletion outside the comment has none.
+    expect(tinted[0]?.parentElement?.className).toBe('rl-cmt rl-author-3');
+    const plain = [...editor.view.contentDOM.querySelectorAll('.rl-del')].find(
+      (el) => el.textContent === 'not this',
+    );
+    expect(plain?.parentElement?.classList.contains('rl-cmt')).toBe(false);
+  });
+
   it('draws a change bar in the author color, or gray where several people changed a line', () => {
     // Ada inserted, Claude for Ada substituted and Bo deleted on the same line.
     const editor = load(fixture);
@@ -354,6 +371,46 @@ describe('marker lines', () => {
     // The caret can rest after it, at the end of the body.
     const end = doc.indexOf('-->') + 3;
     expect(atomic(editor)).toContainEqual([0, end]);
+  });
+
+  it('leaves the block after an item whose text is all deleted where it is (#1445)', () => {
+    // Bo's deletion empties the last item; the heading after the blank line is outside the list.
+    const doc = withLedger(
+      '## Outdent\n\n- Alpha\n  - Beta\n  - <!--del c3c3 Gamma-->\n\n## Owners\n\nAda and Bo.',
+      { c3c3: 'bo' },
+    );
+    const editor = load(doc);
+    const lines = [...editor.view.contentDOM.querySelectorAll('.cm-line')].map(
+      (line) => line.textContent,
+    );
+    // The heading is a line of its own, after the emptied item, and drawn as a heading (the caret
+    // is on the first one, whose marks show).
+    expect(lines.some((line) => line?.includes('Gamma') && line.includes('Owners'))).toBe(false);
+    const headings = [...editor.view.contentDOM.querySelectorAll('.rl-h2')];
+    expect(headings.map((heading) => heading.textContent)).toEqual(['## Outdent', 'Owners']);
+    // An item's own text after the blank line still comes up to its bullet.
+    const own = withLedger('- <!--del c3c3 Note: -->\n\n  The importer.', { c3c3: 'bo' });
+    expect(visibleText(load(own))).toContain('Note: The importer.');
+    // So does one indented with a tab, which CommonMark counts to the next stop of four.
+    const tab = withLedger('- One\n\n- <!--del c3c3 Note: -->\n\n\tThe importer.', { c3c3: 'bo' });
+    expect(visibleText(load(tab))).toContain('Note: The importer.');
+  });
+
+  it('leaves the next item or heading on its own line, with no blank line between (#1508)', () => {
+    // The marker's line is an HTML block, which takes no lazy line: what follows without the
+    // item's whole prefix is no text of the item.
+    const item = load(withLedger('- One\n- <!--del c3c3 Two-->\n- Three', { c3c3: 'bo' }));
+    const lines = [...item.view.contentDOM.querySelectorAll('.cm-line')].map((l) => l.textContent);
+    expect(lines.some((line) => line?.includes('Two') && line.includes('Three'))).toBe(false);
+    expect(lines.some((line) => line?.includes('Three'))).toBe(true);
+    const heading = load(
+      withLedger('- Alpha\n  - Beta\n  - <!--del c3c3 Gamma-->\n## Owners', { c3c3: 'bo' }),
+    );
+    const owners = [...heading.view.contentDOM.querySelectorAll('.rl-h2')];
+    expect(owners.map((h) => h.textContent)).toEqual(['Owners']);
+    // The item's own text, with its whole prefix, still comes up to its bullet.
+    const own = withLedger('- One\n- <!--del c3c3 Note: -->\n  The importer.', { c3c3: 'bo' });
+    expect(visibleText(load(own))).toContain('Note: The importer.');
   });
 
   it('keeps the look of the block under a hidden marker line', () => {

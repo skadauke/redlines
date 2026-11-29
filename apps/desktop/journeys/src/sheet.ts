@@ -53,6 +53,11 @@ interface Specimen {
   mayVanish?: readonly State[];
   /** Puts the page back after its states (a sidebar that was opened is closed). */
   after?: (j: Journey) => Promise<void>;
+  /**
+   * Its lengths follow the text size as the margin notes' do (`--rl-note-scale`, `notePx` in the
+   * review's styles): its corners are compared with its siblings' as at 100%.
+   */
+  noteScaled?: boolean;
 }
 
 const AWAY = { x: 5, y: 5 };
@@ -93,6 +98,8 @@ export async function release(page: Page): Promise<void> {
   await page.mouse.up();
 }
 
+// The picture takes no pointer (#1365): its frame does, and a press where the picture is reaches it,
+// as a person's does. Playwright is told to press there all the same (`force`).
 const img = (j: Journey) => j.page.locator('.rl-image img').first();
 
 const imageHover = async (j: Journey) => {
@@ -101,7 +108,7 @@ const imageHover = async (j: Journey) => {
 };
 const imageSelected = async (j: Journey) => {
   await rest(j);
-  await img(j).click();
+  await img(j).click({ force: true });
   await j.page.mouse.move(AWAY.x, AWAY.y);
   await j.settle();
 };
@@ -109,7 +116,10 @@ const imageSelected = async (j: Journey) => {
 /** Hovers a cell of the table, which draws its grips. */
 const overCell = (text: string) => async (j: Journey) => {
   await rest(j);
-  const at = await j.pointOf(text);
+  // The cell's text in its row of the table's source: the text alone can be found elsewhere first,
+  // as in a picture's width once the picture-handle's drag has resized it (`width=310px`).
+  const end = await j.offsetAfter(`| ${text} |`);
+  const at = await j.pointAt(end - 2 - text.length);
   await j.page.mouse.move(at.x + 6, at.y, { steps: 4 });
   await j.settle();
 };
@@ -157,7 +167,10 @@ const chooseWithKeys = (items: string) => async (j: Journey) => {
 };
 
 const hoverItem = (items: string) => async (j: Journey) => {
-  await pointAt(j, j.page.locator(items).filter({ visible: true }).nth(2));
+  // Straight onto the item: a path from the corner can cross the menu's other buttons, and the
+  // palette's opens another menu under the pointer (in the 200% sheet's larger window).
+  const at = await centerOf(j.page.locator(items).filter({ visible: true }).nth(2));
+  await j.page.mouse.move(at.x, at.y);
 };
 
 // ----- Part 2: the review, the callout, the find bar, the sidebar, the outline, the Quarto chips -----
@@ -250,6 +263,7 @@ const MORE: readonly Specimen[] = [
   {
     name: 'change-card',
     family: 'cards',
+    noteScaled: true,
     selector: '.rl-card',
     views: ['redlines', 'simple'],
     reach: {
@@ -375,7 +389,7 @@ export const SPECIMENS: readonly Specimen[] = [
       selected: imageSelected,
       dragged: async (j) => {
         await imageSelected(j);
-        await img(j).hover();
+        await img(j).hover({ force: true });
         await dragFrom(j, j.page.locator('.rl-image-handle-right'), { x: -30, y: 0 });
       },
     },
@@ -431,6 +445,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     name: 'comment-note',
     family: 'notes',
+    noteScaled: true,
     selector: '.rl-note',
     views: ['redlines', 'simple'],
     reach: {
@@ -519,24 +534,26 @@ export const SPECIMENS: readonly Specimen[] = [
     },
   },
   // ----- Buttons: the title bar's, and the notification's three -----
+  // Files, the one title bar button that only shows its hint on hover: the outline, View and the pen
+  // open their windows and menus when the pointer rests on them, and are drawn pressed then (#1392).
   {
     name: 'title-bar-button',
     family: 'buttons',
-    selector: '.rl-titlebar-end .rl-icon-button',
+    selector: '.rl-files-button',
     selectorFor: {
-      hover: '.rl-titlebar-end .rl-icon-button:hover',
-      keys: '.rl-titlebar-end .rl-icon-button:focus-visible',
+      hover: '.rl-files-button:hover',
+      keys: '.rl-files-button:focus-visible',
     },
     reach: {
       rest,
       hover: async (j) => {
         await rest(j);
-        await pointAt(j, j.page.locator('.rl-titlebar-end .rl-icon-button').nth(0));
+        await pointAt(j, j.page.locator('.rl-files-button'));
       },
       keys: async (j) => {
         await rest(j);
         await j.page.keyboard.press('Shift');
-        await j.page.locator('.rl-titlebar-end .rl-icon-button').nth(0).focus();
+        await j.page.locator('.rl-files-button').focus();
       },
     },
   },
@@ -574,20 +591,36 @@ export async function styleOf(
   state: State = 'rest',
 ): Promise<Style | null> {
   return page.evaluate(
-    ([selector, pseudo, props]) => {
+    ([selector, pseudo, props, noteScaled]) => {
       // The first one that is drawn: a menu that is shut keeps its rows in the page.
-      const el = [...document.querySelectorAll(selector as string)].find(
+      const el = [...document.querySelectorAll(selector)].find(
         (e) => e.getBoundingClientRect().width > 0,
       );
       if (!el) return null;
-      const css = getComputedStyle(el, (pseudo as string) || null);
-      return Object.fromEntries((props as string[]).map((p) => [p, (css as never)[p] as string]));
+      const css = getComputedStyle(el, pseudo || null);
+      // The notes' scale, as the page works it out (a calc of the text size): 1 at 100%.
+      let scale = 1;
+      if (noteScaled) {
+        const probe = document.createElement('div');
+        probe.style.width = 'calc(1000px * var(--rl-note-scale, 1))';
+        el.append(probe);
+        scale = probe.getBoundingClientRect().width / 1000 || 1;
+        probe.remove();
+      }
+      const at100 = (p: string, value: string) =>
+        scale !== 1 && /Radius$/.test(p) && /^[\d.]+px$/.test(value)
+          ? `${Math.round((parseFloat(value) / scale) * 100) / 100}px`
+          : value;
+      return Object.fromEntries(
+        (props as string[]).map((p) => [p, at100(p, (css as never)[p] as string)]),
+      );
     },
     [
       specimen.selectorFor?.[state] ?? specimen.selector,
       specimen.pseudo ?? '',
       PROPS as readonly string[],
-    ],
+      specimen.noteScaled === true,
+    ] as const,
   ) as Promise<Style | null>;
 }
 

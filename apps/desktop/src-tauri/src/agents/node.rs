@@ -151,6 +151,10 @@ pub enum Status {
         /// This Mac was paired, and the Gateway wants it approved again (its device record
         /// changed): the approval replaces this Mac's token, so a new setup code follows it.
         again: bool,
+        /// The request is the chat's, the first of a new device's two (#1338): with a setup code
+        /// the operator connection is approved first, and the node's own request follows it.
+        #[serde(default)]
+        chat: bool,
     },
     Connected {
         tools: usize,
@@ -673,7 +677,7 @@ impl Drop for Running {
 }
 
 /// Sleeps `wait`, or less if `stop` is set.
-fn nap(stop: &AtomicBool, wait: Duration) {
+pub(super) fn nap(stop: &AtomicBool, wait: Duration) {
     let end = Instant::now() + wait;
     while Instant::now() < end && !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(10).min(wait));
@@ -694,18 +698,43 @@ pub trait TokenStore: Send {
     }
 }
 
+/// What runs on the connection's thread before the node connects: the operator's own pairing with
+/// a new setup code (#1338, `openclaw_nodes.rs`). It says where it is through the events, and
+/// gives `false` when the node is not to start, having said why.
+pub type Before = Box<dyn FnOnce(&AtomicBool, &mut dyn FnMut(Event)) -> bool + Send>;
+
 /// Starts the connection on a thread of its own, and keeps it up. `first` is what the first
 /// connection proves itself with; once the Gateway has given this device a token, that is used.
+/// The app starts its nodes with `start_after`, which may pair the operator first.
+#[cfg(test)]
 pub fn start(
+    config: Config,
+    first: Credential,
+    host: Arc<dyn ToolHost>,
+    tokens: Box<dyn TokenStore>,
+    emit: Box<dyn FnMut(Event) + Send>,
+) -> Running {
+    start_after(config, first, host, tokens, emit, None)
+}
+
+/// The same, after `before` has run on the connection's thread and said to go on.
+pub fn start_after(
     config: Config,
     first: Credential,
     host: Arc<dyn ToolHost>,
     mut tokens: Box<dyn TokenStore>,
     mut emit: Box<dyn FnMut(Event) + Send>,
+    before: Option<Before>,
 ) -> Running {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
     let thread = std::thread::spawn(move || {
+        if let Some(before) = before {
+            emit(Event::Status(Status::Connecting));
+            if !before(&flag, &mut *emit) {
+                return;
+            }
+        }
         let timing = config.timing;
         // What is tried, in this order: a new setup code, which starts a fresh pairing whatever
         // this device held before (what an old pairing left is not preferred to it); then the
@@ -844,6 +873,7 @@ pub fn start(
                         request_id: request_id.clone(),
                         code: config.identity.short_code(),
                         again: matches!(refusal, Refusal::ApproveAgain { .. }),
+                        chat: false,
                     }));
                     nap(&flag, timing.pairing_retry);
                     again(credential);
@@ -1356,7 +1386,8 @@ mod tests {
         assert!(run.statuses().contains(&Status::Pairing {
             request_id: Some("req-7".into()),
             code,
-            again: false
+            again: false,
+            chat: false
         }));
     }
 
@@ -2093,9 +2124,10 @@ mod tests {
             said(Status::Pairing {
                 request_id: Some("r".into()),
                 code: "7QF-2K9".into(),
-                again: false
+                again: false,
+                chat: false
             }),
-            json!({"state": "pairing", "request_id": "r", "code": "7QF-2K9", "again": false})
+            json!({"state": "pairing", "request_id": "r", "code": "7QF-2K9", "again": false, "chat": false})
         );
         assert_eq!(
             said(Status::Connected { tools: 6 }),

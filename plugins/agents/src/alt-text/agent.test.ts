@@ -23,11 +23,17 @@ function setup(
     readImage?: (src: string) => Promise<ImageBytes>;
     generation?: { value: number };
     defaultAgent?: string;
+    /** Why no agent can run on this system: then none is found. */
+    unavailable?: string;
   } = {},
 ) {
   const relay = fakeRelay();
   const claude = fakeProvider({ relay, script, seesImages: options.seesImages ?? true });
-  const agents = createMacAgents([claude, ...(options.others ?? [])], relay);
+  const found = createMacAgents(
+    options.unavailable ? [] : [claude, ...(options.others ?? [])],
+    relay,
+  );
+  const agents = options.unavailable ? { ...found, unavailable: options.unavailable } : found;
   const read: string[] = [];
   const generation = options.generation ?? { value: 0 };
   const describer = createAltDescriber({
@@ -49,6 +55,16 @@ const answers = (text: string): FakeScript =>
     await tools.initialize();
     yield { type: 'done', finalText: text };
   };
+
+describe('where the system has no agents', () => {
+  it('says why, and asks no one', async () => {
+    const reason = 'Agents aren’t available on Windows yet.';
+    const { describer, claude, read } = setup(answers('x'), { unavailable: reason });
+    await expect(describer.describe(IMAGE, new AbortController().signal)).rejects.toThrow(reason);
+    expect(claude.requests).toHaveLength(0);
+    expect(read).toEqual([]);
+  });
+});
 
 describe('who writes it', () => {
   it('is the default agent by its display name when it can look at pictures', async () => {

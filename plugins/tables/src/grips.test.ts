@@ -45,7 +45,10 @@ beforeEach(() => {
     if (this.classList.contains('cm-editor')) return rect(0, 0, 800, 600);
     if (this.classList.contains('rl-tbl')) {
       const second = secondTop !== null && this !== document.querySelector('.rl-tbl');
-      return rect(tableLeft, second ? (secondTop ?? TOP) : TOP, 400, 160);
+      // Each column is 200 px wide, and the table as wide as its columns (two, unless a test has more).
+      const cols =
+        this.querySelector('.rl-trow')?.querySelectorAll('.rl-tc:not(.rl-ghost-col)').length ?? 2;
+      return rect(tableLeft, second ? (secondTop ?? TOP) : TOP, Math.max(2, cols) * 200, 160);
     }
     if (nextTop !== null && this.classList.contains('cm-line') && !this.closest('.rl-trow')) {
       return rect(LEFT, nextTop, 400, 24);
@@ -708,6 +711,92 @@ describe('edge widgets, the corner and crowding', () => {
   });
 });
 
+describe('a click on a grip inside a selection takes its own row or column alone (#1370)', () => {
+  const WIDE = `Intro.\n\n| a | b | c |\n| - | - | - |\n| 11 | 12 | 13 |\n| 21 | 22 | 23 |\n| 31 | 32 | 33 |\n\nAfter.\n`;
+  const colGrip = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-col-grip');
+  const colX = (n: number) => LEFT + n * 200 + 100;
+  /** A press on the grip of row `n` and its release at `y` (a drag when `y` is far), ⇧ held or not. */
+  const rowPress = (editor: Editor, n: number, shiftKey = false, y = rowY(n)) => {
+    move(editor, LEFT + 50, rowY(n));
+    mouse(grip(editor)!, 'mousedown', { clientX: 60, clientY: rowY(n), shiftKey });
+    if (y !== rowY(n)) {
+      move(editor, 60, rowY(n) + 10);
+      move(editor, 60, y);
+    }
+    mouse(window, 'mouseup', { clientX: 60, clientY: y });
+  };
+  const colPress = (editor: Editor, n: number, shiftKey = false, x = colX(n)) => {
+    move(editor, colX(n), TOP - 10);
+    mouse(colGrip(editor)!, 'mousedown', { clientX: colX(n), clientY: TOP - 10, shiftKey });
+    if (x !== colX(n)) {
+      move(editor, colX(n) + 10, TOP - 10);
+      move(editor, x, TOP - 10);
+    }
+    mouse(window, 'mouseup', { clientX: x, clientY: TOP - 10 });
+  };
+  const firsts = (editor: Editor) =>
+    editor
+      .getDoc()
+      .split('\n')
+      .filter((line) => /^\| \d+ \|/.test(line))
+      .map((line) => line.split('|')[1]?.trim());
+  const header = (editor: Editor) =>
+    (editor.getDoc().split('\n')[2] ?? '')
+      .split('|')
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+
+  it('rows: a click selects its row alone, ⇧-click extends, and a drag moves the whole selection', () => {
+    const editor = mount(WIDE);
+    rowPress(editor, 1);
+    rowPress(editor, 3, true);
+    expect(touchedRows(editor.view.state), '⇧ extends').toMatchObject({ first: 1, last: 3 });
+    rowPress(editor, 2);
+    expect(touchedRows(editor.view.state), 'the click takes row 2 alone').toMatchObject({
+      first: 2,
+      last: 2,
+      rectangle: true,
+    });
+    rowPress(editor, 1, true);
+    expect(touchedRows(editor.view.state), '⇧ extends from it').toMatchObject({
+      first: 1,
+      last: 2,
+    });
+    // A drag that starts on row 1, inside the selection, takes rows 1 and 2 after row 3.
+    rowPress(editor, 1, false, TOP + 4 * 40 + 20);
+    expect(firsts(editor)).toEqual(['31', '11', '21']);
+    expect(touchedRows(editor.view.state), 'the moved rows stay selected').toMatchObject({
+      first: 2,
+      last: 3,
+    });
+  });
+
+  it('columns: a click selects its column alone, ⇧-click extends, and a drag moves the whole selection', () => {
+    const editor = mount(WIDE);
+    colPress(editor, 0);
+    colPress(editor, 2, true);
+    expect(touchedCols(editor.view.state), '⇧ extends').toMatchObject({ first: 0, last: 2 });
+    colPress(editor, 1);
+    expect(touchedCols(editor.view.state), 'the click takes column 1 alone').toMatchObject({
+      first: 1,
+      last: 1,
+      rectangle: true,
+    });
+    colPress(editor, 0, true);
+    expect(touchedCols(editor.view.state), '⇧ extends from it').toMatchObject({
+      first: 0,
+      last: 1,
+    });
+    // A drag that starts on column 0, inside the selection, takes columns 0 and 1 after column 2.
+    colPress(editor, 0, false, LEFT + 3 * 200 - 10);
+    expect(header(editor)).toEqual(['c', 'a', 'b']);
+    expect(touchedCols(editor.view.state), 'the moved columns stay selected').toMatchObject({
+      first: 1,
+      last: 2,
+    });
+  });
+});
+
 describe('whole rows through the grip when the last selected row is shorter (#455)', () => {
   const SHORT = `Intro.\n\n| a | b | c |\n| - | - | - |\n| 11 | 12 | 13 |\n| 21 |\n| 31 | 32 | 33 |\n\nAfter.\n`;
   it('keeps moved rows selected whole when the last of them is shorter (rowsSelected)', () => {
@@ -795,6 +884,18 @@ describe('the widgets share the look of the app (#672)', () => {
       );
     expect(pill?.[1], 'the pill').toBeDefined();
     expect(select?.[1], 'the select-table handle has the pill’s shadow').toBe(pill?.[1]);
+  });
+
+  it('keeps the grips one size under the pointer, where only their ground turns gray (#1369)', async () => {
+    const { GRIPS_STYLE } = await import('./grips.ts');
+    expect(GRIPS_STYLE).not.toMatch(/\.rl-(col-)?grip::before[^{]*\{[^}]*transition/);
+    const hover = [...GRIPS_STYLE.matchAll(/\.rl-grip:hover::before[^{]*\{([^}]*)\}/g)].map(
+      (match) => match[1],
+    );
+    expect(hover).toHaveLength(1);
+    expect(hover[0]).not.toMatch(/width|height/);
+    // The select-table handle's gray.
+    expect(hover[0]).toMatch(/background: #f0f0f0/);
   });
 });
 

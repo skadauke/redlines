@@ -1,6 +1,7 @@
-// A cell selection in an editor that has lost focus (#734): drawn as it is with the focus, with no
-// bands between the rows. The focus goes to another input on the page, and the window blur is sent
-// as the system sends it.
+// A cell selection in an editor that has lost focus (#734): the cells stay selected in a quiet gray,
+// as the system draws an inactive text selection, with no bands between the rows, and turn the
+// selection's blue again with the focus. The focus goes to another input on the page, and the window
+// blur is sent as the system sends it.
 
 import type { Page } from '@playwright/test';
 import { expect, test, type Journey } from '../src/journey.ts';
@@ -22,6 +23,8 @@ const paint = (page: Page) =>
         ),
       ],
       cellFills: [...new Set(cells.map((cell) => getComputedStyle(cell).backgroundColor))],
+      tints: [...new Set(cells.map((cell) => getComputedStyle(cell).backgroundImage))],
+      inks: [...new Set(cells.map((cell) => getComputedStyle(cell).color))],
       selection: [
         ...new Set(
           [...document.querySelectorAll('.rl-trow, .rl-trow *')]
@@ -40,9 +43,25 @@ async function selectCells(j: Journey) {
 }
 
 test.describe('a cell selection that has lost the focus @tables', () => {
+  test('keeps the selection’s blue while a grip’s menu, the editor’s own, has the focus', async ({
+    start,
+  }) => {
+    const j = await start({ doc: `Intro\n\n${TABLE}`, tracking: false, view: 'clean' });
+    await j.settle();
+    await j.hover('4');
+    await j.page.locator('.rl-grip').click({ button: 'right' });
+    await j.page.locator('.rl-grip-item').first().waitFor({ state: 'visible' });
+    await j.page.keyboard.press('ArrowDown');
+    await expect(j.page.locator('.rl-grip-item:focus')).toHaveCount(1);
+    const tints = (await paint(j.page)).tints;
+    expect(tints, 'one tint').toHaveLength(1);
+    expect(tints[0], 'the selection’s blue, not the inactive gray').not.toContain('color(srgb');
+    await j.shot('cells-grip-menu');
+  });
+
   for (const scheme of ['light', 'dark'] as const) {
     for (const how of ['another input', 'window blur'] as const) {
-      test(`is drawn as with the focus, with no bands (${how}, ${scheme})`, async ({ start }) => {
+      test(`is drawn in an inactive gray, with no bands (${how}, ${scheme})`, async ({ start }) => {
         const j = await start({
           doc: `Intro\n\n${TABLE}`,
           tracking: false,
@@ -76,7 +95,25 @@ test.describe('a cell selection that has lost the focus @tables', () => {
         expect(blurred.selection, 'no page highlight bands between the rows').toEqual(
           focused.selection,
         );
+        expect(blurred.tints, 'one tint on every cell').toHaveLength(1);
+        expect(blurred.tints, 'not the selection’s blue').not.toEqual(focused.tints);
+        // A gray: its red, green and blue alike, within a few steps (WebKit gives a mixed color as
+        // `color(srgb r g b)`, from 0 to 1).
+        const tint = blurred.tints[0] ?? '';
+        const srgb = /color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/.exec(tint);
+        const rgb = /rgba?\((\d+), (\d+), (\d+)/.exec(tint);
+        const [r, g, b] = srgb
+          ? srgb.slice(1).map((v) => Number(v) * 255)
+          : (rgb ?? []).slice(1).map(Number);
+        expect(Math.max(r!, g!, b!) - Math.min(r!, g!, b!), `a gray: ${tint}`).toBeLessThanOrEqual(
+          6,
+        );
+        expect(blurred.inks, 'the text in its own ink').not.toEqual(focused.inks);
         await j.shot(`cells-blurred-${how === 'window blur' ? 'window' : 'input'}-${scheme}`);
+        // With the focus back, the selection's blue again.
+        await j.page.evaluate(() => window.__redlines!.editor.view.focus());
+        await expect(j.page.locator('.cm-editor.cm-focused')).toHaveCount(1);
+        expect((await paint(j.page)).tints, 'blue again').toEqual(focused.tints);
       });
     }
   }

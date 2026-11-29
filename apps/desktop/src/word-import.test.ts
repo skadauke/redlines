@@ -150,4 +150,17 @@ describe('relink', () => {
       relink('![a](media/image1.png) ![b](media/image2.png) x![c](media/gone.png)y', links),
     ).toBe('![a](media/image2.png) ![b](media/image3.png) xy');
   });
+
+  it('rewrites a resized picture’s src, keeping its width (#1322)', () => {
+    const links = new Map<string, string | null>([
+      ['media/image1.png', 'images/my sketch.png'],
+      ['media/gone.png', null],
+    ]);
+    expect(
+      relink(
+        'A <img src="media/image1.png" alt="A sketch" width="340"> and <img src="media/gone.png" alt="x" width="9">.',
+        links,
+      ),
+    ).toBe('A <img src="images/my%20sketch.png" alt="A sketch" width="340"> and .');
+  });
 });

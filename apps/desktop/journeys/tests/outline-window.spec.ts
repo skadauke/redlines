@@ -1,5 +1,6 @@
 // The title bar's outline button opens the outline as a window, at every text size (#1193), also
-// where the margin has no room for the outline's lines.
+// where the margin has no room for the outline's lines; the pointer resting on it opens the window,
+// as the menus beside it open, and a click pins it (#1392).
 
 import { expect, test, type Journey } from '../src/journey.ts';
 
@@ -72,6 +73,43 @@ test.describe('the outline window @views', () => {
     await expect(window_(j)).toHaveCount(0);
     await button(j).click();
     await j.click('Intro');
+    await expect(window_(j)).toHaveCount(0);
+  });
+
+  test('opens when the pointer rests on the button, and goes when it leaves; a click pins it', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'clean' });
+    await j.caretAfter('Intro');
+    await button(j).hover();
+    await expect(window_(j)).toBeVisible();
+    await expect(button(j)).toHaveAttribute('aria-pressed', 'true');
+    // The hint would be over the window, and the keyboard stays in the text.
+    await expect(j.page.locator('#rl-outline-tip')).toBeHidden();
+    expect((await j.caret()).lineText).toBe('Intro text.');
+    await j.shot('outline-window-hover');
+    // Onto the window and over its headings, which keeps it.
+    await window_(j)
+      .getByRole('button', { name: /^Scope/ })
+      .hover();
+    await j.page.waitForTimeout(400);
+    await expect(window_(j)).toBeVisible();
+    // Away from both: it goes.
+    await j.page.mouse.move(200, 400);
+    await expect(window_(j)).toHaveCount(0);
+    await expect(button(j)).toHaveAttribute('aria-pressed', 'false');
+
+    // Rest, click: pinned, and it stays when the pointer goes.
+    await button(j).hover();
+    await expect(window_(j)).toBeVisible();
+    await button(j).click();
+    await j.page.mouse.move(200, 400);
+    await j.page.waitForTimeout(400);
+    await expect(window_(j)).toBeVisible();
+    // The second click puts it away, and the pointer that stays opens nothing.
+    await button(j).click();
+    await expect(window_(j)).toHaveCount(0);
+    await j.page.waitForTimeout(400);
     await expect(window_(j)).toHaveCount(0);
   });
 });

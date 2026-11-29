@@ -253,7 +253,12 @@ describe('mapDocx on the Word sample', () => {
     const result = samples();
     const paths = Object.keys(result.media);
     expect(paths.length).toBeGreaterThan(0);
-    for (const path of paths) expect(result.markdown).toContain(`](${path})`);
+    // A picture Word shows narrower than its file is a resized one, an `<img>` with its width (#1322).
+    for (const path of paths) {
+      expect(
+        result.markdown.includes(`](${path})`) || result.markdown.includes(`src="${path}"`),
+      ).toBe(true);
+    }
   });
 });
 

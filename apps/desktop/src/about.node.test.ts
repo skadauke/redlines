@@ -22,6 +22,32 @@ describe('the copyright line', () => {
   });
 });
 
+describe('the acknowledgements', () => {
+  it('ship every license of what the app bundles, in its resources, and About shows them', () => {
+    const notices = readFileSync(
+      new URL('../src-tauri/notices/third-party-notices.txt', import.meta.url),
+      'utf8',
+    );
+    // The bundled dictionary's licenses (@redlines/spelling), word for word: Ispell's BSD clause and
+    // UKACD's ask for their notices with the program, UKACD's "prominently displayed".
+    for (const license of ['nspell.txt', 'is-buffer.txt', 'dictionary-en.txt']) {
+      const text = readFileSync(
+        new URL(`../../../packages/spelling/licenses/${license}`, import.meta.url),
+        'utf8',
+      ).trimEnd();
+      expect(notices, license).toContain(text);
+    }
+    const conf = JSON.parse(
+      readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
+    ) as { bundle: { resources: Record<string, string> } };
+    expect(conf.bundle.resources['notices/third-party-notices.txt']).toBeDefined();
+    const html = readFileSync(new URL('../about.html', import.meta.url), 'utf8');
+    expect(html).toContain('id="acknowledgements"');
+    const main = readFileSync(new URL('./about/main.ts', import.meta.url), 'utf8');
+    expect(main).toContain('third-party-notices.txt?raw');
+  });
+});
+
 describe('the icon', () => {
   it('gives no hint that a click changes it: an arrow for a cursor, no label, no role', () => {
     const css = readFileSync(new URL('./about/about.css', import.meta.url), 'utf8');

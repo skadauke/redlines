@@ -5,7 +5,7 @@
 // marks cover it: it never reads a marker itself, `parse` from @redlines/format does, and an atom is
 // covered by a mark when it lies in the mark's content.
 
-import { frontMatterEnd } from '@redlines/format';
+import { frontMatterEnd, htmlHandling } from '@redlines/format';
 import { gfm } from 'micromark-extension-gfm';
 import { parse, postprocess, preprocess } from 'micromark';
 import type { Event, Token } from 'micromark-util-types';
@@ -33,7 +33,8 @@ export type Atom =
       /** The `[ ]` or `[x]` of a task item. */
       task?: boolean;
     }
-  /** An image: its alt text and the address that stood in its parentheses. */
+  /** An image: its alt text and the address that stood in its parentheses, or the `src` and the
+   * `width` (in pixels) of an `<img>` tag, as a picture resized in Redlines is written (#1322). */
   | {
       kind: 'image';
       alt: string;
@@ -41,6 +42,9 @@ export type Atom =
       title: string | null;
       from: number;
       to: number;
+      width?: number;
+      /** An `<img>` whose size the export can't draw (a percent, a style, a height alone). */
+      unsized?: boolean;
     }
   /** `para`: the break between two blocks of a deleted text, not a line break in one. */
   | { kind: 'break'; from: number; to: number; para?: boolean };
@@ -51,6 +55,8 @@ interface ListContext {
   level: number;
   /** Tells one ordered list from another, so each one numbers from 1. */
   instance: number;
+  /** Tells one list from the next, of any kind: the outermost list's count. */
+  group: number;
   /** The first block of its item: the one that shows the bullet or the number. */
   first: boolean;
 }
@@ -173,6 +179,58 @@ function imageParts(
   return { alt, src, title, end: text.length };
 }
 
+/** An `<img>` tag's attributes by name, its values unquoted and unescaped. */
+function imgAttributes(tag: string): Map<string, string> | null {
+  const body = /^<img(\s[^>]*?)?\s*\/?>$/i.exec(tag.trim());
+  if (!body) return null;
+  const found = new Map<string, string>();
+  const entity = (value: string) =>
+    value
+      .replace(/&#(\d+);|&#x([0-9a-f]+);/gi, (whole, decimal?: string, hex?: string) => {
+        const code = decimal ? Number(decimal) : parseInt(hex ?? '', 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      })
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+  for (const attribute of (body[1] ?? '').matchAll(
+    /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g,
+  )) {
+    found.set(
+      attribute[1]!.toLowerCase(),
+      entity(attribute[2] ?? attribute[3] ?? attribute[4] ?? ''),
+    );
+  }
+  return found;
+}
+
+/** The image an `<img>` tag is, as an atom; null for any other HTML. */
+function imgAtom(tag: string, from: number, to: number): Atom | null {
+  const attributes = imgAttributes(tag);
+  const src = attributes?.get('src');
+  if (!attributes || !src) return null;
+  const width = Number(
+    /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(attributes.get('width') ?? '')?.[1],
+  );
+  // A size the export can't draw: a width that isn't pixels, one in a style, a height alone.
+  const unsized =
+    (attributes.has('width') && !(width > 0)) ||
+    /(?:^|;)\s*(?:max-)?width\s*:/i.test(attributes.get('style') ?? '') ||
+    (attributes.has('height') && !attributes.has('width'));
+  return {
+    kind: 'image',
+    alt: attributes.get('alt') ?? '',
+    src,
+    title: attributes.get('title') ?? null,
+    from,
+    to,
+    ...(width > 0 ? { width } : {}),
+    ...(unsized ? { unsized: true } : {}),
+  };
+}
+
 /** The HTML comments in a piece of raw HTML take no text; what is between them does (a line that
  * starts with a marker is an HTML block, and its words are text). */
 function outsideComments(html: string, from: number): { text: string; from: number }[] {
@@ -186,8 +244,25 @@ function outsideComments(html: string, from: number): { text: string; from: numb
   return pieces;
 }
 
-/** The blocks of `text`, front matter left out. */
-export function markdownBlocks(text: string): Block[] {
+/**
+ * The inline tags whose loss needs no word: the export draws them (`sub`, `sup`, a picture's
+ * `img`), or what they mark is plain in a Word file too (a link's or a line's tag, bold and
+ * italic). Every other tag the export leaves out is reported (#1456).
+ */
+const UNREPORTED = new Set(['sub', 'sup', 'img', 'br', 'wbr', 'a', 'b', 'strong', 'i', 'em']);
+
+/** A tag as an inline piece of HTML starts: its name, lowercase, or null for no tag (a comment). */
+function tagName(html: string): string | null {
+  return /^<\/?([a-zA-Z][a-zA-Z0-9-]*)/.exec(html)?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * The blocks of `text`, front matter left out. The names of the inline tags it leaves out that a
+ * person would miss go in `dropped`, for the report (#1456): the ones GitHub and the editor drop
+ * (an unknown tag, `<u>`), and the elements they draw that the export doesn't (`<kbd>`, `<mark>`,
+ * `<span>`), whose text stays.
+ */
+export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
   const events = eventsOf(text);
   const frontEnd = Math.max(0, frontMatterEnd(text));
   const blocks: Block[] = [];
@@ -207,8 +282,9 @@ export function markdownBlocks(text: string): Block[] {
   let header = false;
   let row: TableBlock['rows'][number] | null = null;
   let cell: TableCell | null = null;
-  const lists: { ordered: boolean; instance: number }[] = [];
+  const lists: { ordered: boolean; instance: number; group: number }[] = [];
   let instances = 0;
+  let groups = 0;
   let quote = 0;
   let newItem = false;
   let inCode = false;
@@ -228,7 +304,13 @@ export function markdownBlocks(text: string): Block[] {
     if (!list) return null;
     const first = newItem;
     newItem = false;
-    return { ordered: list.ordered, level: lists.length - 1, instance: list.instance, first };
+    return {
+      ordered: list.ordered,
+      level: lists.length - 1,
+      instance: list.instance,
+      group: list.group,
+      first,
+    };
   };
   const startLeaf = (type: Leaf['type'], token: Token): Leaf => ({
     type,
@@ -278,6 +360,7 @@ export function markdownBlocks(text: string): Block[] {
           lists.push({
             ordered: token.type === 'listOrdered',
             instance: token.type === 'listOrdered' ? ++instances : 0,
+            group: lists.length === 0 ? ++groups : (lists[lists.length - 1]?.group ?? groups),
           });
           break;
         case 'listItemPrefix':
@@ -329,6 +412,23 @@ export function markdownBlocks(text: string): Block[] {
           if (words.length > 0) {
             const para = startLeaf('paragraph', token);
             for (const piece of words) {
+              // A picture written as a tag, on a line of its own, is the picture.
+              const tags = [...piece.text.matchAll(/<img\b[^>]*>/gi)];
+              const pictures = tags.map((found) =>
+                imgAtom(
+                  found[0],
+                  piece.from + found.index,
+                  piece.from + found.index + found[0].length,
+                ),
+              );
+              if (
+                tags.length > 0 &&
+                pictures.every((atom) => atom !== null) &&
+                piece.text.replace(/<img\b[^>]*>/gi, '').trim() === ''
+              ) {
+                para.atoms.push(...pictures);
+                continue;
+              }
               para.atoms.push({
                 kind: 'text',
                 text: piece.text,
@@ -408,7 +508,37 @@ export function markdownBlocks(text: string): Block[] {
           break;
         }
         case 'htmlText': {
-          const tag = /^<(\/?)(sub|sup)>$/.exec(slice());
+          const picture = sink ? imgAtom(slice(), token.start.offset, token.end.offset) : null;
+          if (picture && sink) {
+            sink.push(picture);
+            break;
+          }
+          const html = slice();
+          // `<br>`, `<br/>` and `<br />`: a line break, as a hard break in Markdown is (#1506).
+          if (/^<br\s*\/?>$/i.test(html)) {
+            sink?.push({ kind: 'break', from: token.start.offset, to: token.end.offset });
+            break;
+          }
+          const name = tagName(html);
+          // The tags GFM escapes (`<title>`, `<script>` and the others) are shown as written, as
+          // text; a tag GitHub drops goes, and is reported, its text staying.
+          if (name && sink && htmlHandling(name) === 'text') {
+            sink.push({
+              kind: 'text',
+              text: html,
+              from: token.start.offset,
+              to: token.end.offset,
+              exact: true,
+              fmt: fmt(),
+              link: links[links.length - 1] ?? null,
+            });
+            break;
+          }
+          const handling = name ? htmlHandling(name) : null;
+          if (name && (handling === 'unwrap' || handling === 'inline') && !UNREPORTED.has(name)) {
+            dropped?.add(name);
+          }
+          const tag = /^<(\/?)(sub|sup)>$/.exec(html);
           if (tag) {
             const step = tag[1] ? -1 : 1;
             if (tag[2] === 'sub') sub = Math.max(0, sub + step);

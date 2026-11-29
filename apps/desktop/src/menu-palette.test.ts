@@ -52,6 +52,12 @@ const palette = (current: MenuState | null = state()) =>
   );
 
 describe('the menu bar and the command palette (#1192)', () => {
+  it('has Write to Log in a dev build, where the Help menu has it (#1387)', () => {
+    const titles = palette().map(({ title }) => title);
+    expect(titles).toContain('Write to Log');
+    expect(titles).toContain('Reveal Dev Log');
+  });
+
   it('has every menu command in the palette, but those the registry holds, the hand-written lines and the short list left out', () => {
     const ids = new Set(palette().map(({ id }) => id));
     const missing = placedRows(model, state())

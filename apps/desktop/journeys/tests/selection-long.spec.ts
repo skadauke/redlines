@@ -88,6 +88,25 @@ async function changed(j: Journey, a: Buffer, b: Buffer, rows: Row[]): Promise<n
       };
       const first = await draw(a);
       const second = await draw(b);
+      // The selection's color as drawn: the system's Highlight, which is translucent, over the page.
+      // It is a light blue in the light themes and a dark one in the dark (#1160's check was the
+      // light one's alone).
+      const rgba = (css: string) => (css.match(/[\d.]+/g) ?? []).map(Number);
+      const probe = document.createElement('div');
+      probe.style.backgroundColor = 'Highlight';
+      const { contentDOM } = window.__redlines!.editor.view;
+      contentDOM.append(probe);
+      const [hr = 0, hg = 0, hb = 0, ha = 1] = rgba(getComputedStyle(probe).backgroundColor);
+      probe.remove();
+      let page = [255, 255, 255];
+      for (let el: Element | null = contentDOM; el; el = el.parentElement) {
+        const [r = 0, g = 0, b = 0, alpha = 1] = rgba(getComputedStyle(el).backgroundColor);
+        if (alpha > 0.5) {
+          page = [r, g, b];
+          break;
+        }
+      }
+      const drawn = [hr, hg, hb].map((c, i) => c * ha + page[i]! * (1 - ha));
       return rows.map((row) => {
         const s = first.scale;
         const box = [
@@ -100,9 +119,9 @@ async function changed(j: Journey, a: Buffer, b: Buffer, rows: Row[]): Promise<n
         const two = second.context.getImageData(...box).data;
         let count = 0;
         for (let i = 0; i < one.length; i += 4) {
-          // The system's selection color, and a pixel the screenshot before did not have of it.
+          // The selection's color, and a pixel the screenshot before did not have of it.
           const blue = (d: Uint8ClampedArray) =>
-            d[i + 2]! > 235 && d[i]! > 150 && d[i]! < 205 && d[i + 1]! > 190 && d[i + 1]! < 230;
+            drawn.every((c, at) => Math.abs(d[i + at]! - c) < 25);
           if (blue(two) && !blue(one)) count++;
         }
         return count;
@@ -160,10 +179,9 @@ for (const view of ['clean', 'redlines', 'simple'] as ViewName[]) {
       view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
     });
     await j.settle();
-    const bad: string[] = [];
-    for (const [n, top] of screens.entries()) {
-      await go(top);
-      await j.page.waitForTimeout(800);
+    // What is wrong on the screen at `top`: a line outside the selection, or one not drawn selected.
+    const wrong = async (n: number, top: number) => {
+      const bad: string[] = [];
       const rows = await rowsOf(j);
       const after = await j.page.screenshot();
       const counts = await changed(j, before[n]!, after, rows);
@@ -171,7 +189,19 @@ for (const view of ['clean', 'redlines', 'simple'] as ViewName[]) {
         if (!row.inside) bad.push(`outside the selection: "${row.text}" at ${top}`);
         else if (counts[i]! < 8) bad.push(`not drawn selected: "${row.text}" at ${top}`);
       });
+      return bad;
+    };
+    for (const [n, top] of screens.entries()) {
+      await go(top);
+      // Until every line in view is drawn selected, which the page does within a moment of the
+      // scroll (`long-selection.ts` refreshes at most every 150 ms), however busy the machine is.
+      await expect
+        .poll(() => wrong(n, top), {
+          message: 'lines that are not drawn selected',
+          timeout: 8000,
+          intervals: [100, 200, 400],
+        })
+        .toEqual([]);
     }
-    expect(bad, 'lines that are not drawn selected').toEqual([]);
   });
 }

@@ -6,16 +6,24 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../src/journey.ts';
 
-/** The page in the look of the run (what `start` does for the other journeys), with a quiet window. */
+/**
+ * The page in the look of the run (what `start` does for the other journeys): its scheme and text
+ * size, with a quiet window, no word count and no spelling underlines.
+ */
 async function open(page: Page, url: string): Promise<void> {
-  const scheme = test.info().project.name.startsWith('dark') ? 'dark' : 'light';
+  const look = test.info().project.name;
+  const scheme = look.startsWith('dark') ? 'dark' : 'light';
+  const textSize = look.endsWith('-200') ? 2 : 1;
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-  await page.addInitScript((appearance) => {
-    localStorage.setItem(
-      'redlines.settings',
-      JSON.stringify({ appearance, textSize: 1, showWordCount: false }),
-    );
-  }, scheme);
+  await page.addInitScript(
+    ([appearance, textSize]) => {
+      localStorage.setItem(
+        'redlines.settings',
+        JSON.stringify({ appearance, textSize, showWordCount: false, spellCheck: false }),
+      );
+    },
+    [scheme, textSize] as const,
+  );
   await page.goto(url);
 }
 
@@ -75,6 +83,55 @@ test('Skip Setup ends the Welcome mode from the first screen, and says it was sk
   expect(await page.evaluate(() => localStorage.getItem('redlines.welcome-result'))).toContain(
     'skipped',
   );
+});
+
+test('every screen fits the Preferences window, its buttons in view, Skip Setup beside them (#1323)', async ({
+  page,
+}) => {
+  const look = test.info().project.name;
+  // The window's own size (`PREFERENCES_SIZE` in src-tauri/src/zoom.rs).
+  await page.setViewportSize({ width: 560, height: 440 });
+  await open(page, '/preferences.html?welcome');
+  const sheet = page.locator('.rl-onb');
+  /** Each button of the screen is whole inside the window, on one row with the others. */
+  const fits = async (screen: string) => {
+    const boxes = await sheet.locator('.rl-sheet-buttons button').evaluateAll((buttons) =>
+      buttons.map((b) => {
+        const r = b.getBoundingClientRect();
+        return { name: b.textContent, top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+      }),
+    );
+    expect(boxes.map((b) => b.name)[0], `${screen}: Skip Setup leads the row`).toBe('Skip Setup');
+    for (const box of boxes) {
+      expect(box.bottom, `${screen}: ${box.name} is above the window's edge`).toBeLessThanOrEqual(
+        440,
+      );
+      expect(box.right, `${screen}: ${box.name} is inside the window`).toBeLessThanOrEqual(560);
+      expect(box.top, `${screen}: ${box.name} is on the row`).toBe(boxes[0]!.top);
+    }
+    const sheetBox = (await sheet.boundingBox())!;
+    expect(sheetBox.y + sheetBox.height, `${screen}: the card ends inside`).toBeLessThanOrEqual(
+      440,
+    );
+    // Skip Setup is a button like the others, not link text.
+    const skip = sheet.getByRole('button', { name: 'Skip Setup' });
+    expect(await skip.evaluate((b) => getComputedStyle(b).textDecorationLine)).toBe('none');
+    await page.mouse.move(2, 430);
+    await page.screenshot({
+      path: test.info().outputPath(`shots/onboarding-fit-${screen}-${look}.png`),
+    });
+  };
+  await expect(sheet).toContainText('Who are you?');
+  await fits('1-you');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.locator('select')).toBeVisible();
+  await fits('2-agent');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet).toContainText('Set up this Mac');
+  await fits('3-setup');
+  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await fits('3-setup-done');
 });
 
 test('the tour: the pen, the views button and the command palette', async ({ page }) => {

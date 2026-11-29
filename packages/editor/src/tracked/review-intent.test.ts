@@ -79,6 +79,46 @@ describe('writing a review action and deriving it again', () => {
     }
   });
 
+  it('edits and deletes a comment and a reply, and gives the same changes the second time', () => {
+    const replied = applyChanges(
+      doc,
+      written({ op: 'reply', thread: 'd4d4', body: 'Because.' }).changes,
+    );
+    const reply = /- id: (\w+)/.exec(replied)![1]!;
+    const steps: [ReviewRequest, string][] = [
+      [{ op: 'edit', thread: 'd4d4', body: 'Why so?' }, replied],
+      [{ op: 'edit', thread: 'd4d4', reply, body: 'Because, really.' }, replied],
+      [{ op: 'delete', thread: 'd4d4', reply }, replied],
+      [{ op: 'delete', thread: 'd4d4' }, replied],
+    ];
+    for (const [request, text] of steps) {
+      const made = written(request, text);
+      expect(made.changes.length).toBeGreaterThan(0);
+      expect(made.intent.op).toEqual(request);
+      const derived = again(made, text);
+      expect(derived.ok && derived.changes).toEqual(made.changes);
+    }
+    const edited = applyChanges(replied, written(steps[0]![0], replied).changes);
+    expect(edited).toContain(`    edited: ${time}`);
+    expect(edited).toContain('Why so?');
+    const gone = applyChanges(replied, written(steps[3]![0], replied).changes);
+    expect(gone).not.toContain('d4d4');
+    expect(gone).not.toContain('comments:');
+    expect(gone.slice(0, gone.indexOf('<!-- redlines'))).toBe(
+      doc.slice(0, doc.indexOf('<!-- redlines')),
+    );
+  });
+
+  it('attaches a detached thread, and gives the same changes the second time (#1376)', () => {
+    // d4d4 has no anchor in the body: it is detached.
+    const detached = doc;
+    const request: ReviewRequest = { op: 'attach', thread: 'd4d4', range: PLAIN };
+    const made = written(request, detached);
+    expect(applyChanges(detached, made.changes)).toContain('<!--cmt d4d4-->five<!--/d4d4-->');
+    const derived = again(made, detached);
+    expect(derived.ok && derived.changes).toEqual(made.changes);
+  });
+
   it('writes what the format writes for a decision', () => {
     expect(written({ op: 'decide', decision: 'accept', ids: ['b2b2'] }).changes).toEqual(
       accept(doc, 'b2b2'),

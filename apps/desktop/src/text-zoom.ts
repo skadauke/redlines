@@ -48,6 +48,12 @@ const NOTE_SCALE = '--rl-note-scale';
 /** How long after the person's wheel or touch the correction leaves the scroll alone. */
 const SCROLLING_MS = 150;
 
+/**
+ * The longest a correction holds its place: it ends with its frame, and a page whose frames are held
+ * back (in the background, or under load) mustn't keep putting the place back for longer (#1460).
+ */
+const HOLD_MS = 400;
+
 /** "Text size 150%", the notice for a size. */
 const said = (size: number) => `Text size ${Math.round(size * 100)}%`;
 
@@ -66,9 +72,17 @@ export function followTextZoom(win: Window, options: TextZoomOptions): TextZoom 
   win.addEventListener('wheel', onScrollInput, { capture: true, passive: true });
   win.addEventListener('touchmove', onScrollInput, { capture: true, passive: true });
 
-  // The place the frame's correction holds (see `settle`).
+  // The place the frame's correction holds (see `settle`), since when, and where it left the
+  // scroll (null before it has moved it): a scroll from anywhere else ends it.
   let settling: ReadingPlace | null = null;
+  let settlingSince = 0;
+  let left: number | null = null;
   let frame = 0;
+  /** The correction lets go: the scroll is where it is, and the reading place with it. */
+  const yieldScroll = () => {
+    settling = null;
+    left = null;
+  };
   /**
    * After CodeMirror has measured and scrolled, in the same frame and before it is drawn, puts
    * right what is left: the scroll target is worked out from CodeMirror's estimate of the new
@@ -83,21 +97,38 @@ export function followTextZoom(win: Window, options: TextZoomOptions): TextZoom 
     if (!kept) return;
     // The person is scrolling (the wheel or a touch, not a pinch's): the scroll is theirs.
     if (performance.now() - lastScrollInput < SCROLLING_MS) return;
+    // Anything else that scrolled since the last correction (the app's own scroll into view, Find,
+    // the outline, a script) has the last word, and the correction ends there (#1460); and so it
+    // does when its frame is late.
+    if (
+      (left !== null && Math.abs(scroller.scrollTop - left) > 0.5) ||
+      performance.now() - settlingSince > HOLD_MS
+    ) {
+      yieldScroll();
+      return;
+    }
     const coords = view.coordsAtPos(Math.min(kept.pos, view.state.doc.length));
     if (!coords) return;
     const want = marginFor(kept, 1, roomBelow(view, scroller));
     const off = coords.top - visibleTop(view, scroller) - want;
+    // CodeMirror put the line near its place, within its estimate's error: a line far from it was
+    // scrolled to by something else, asked for in the same frame, which has the last word.
+    if (left === null && Math.abs(off) > scroller.clientHeight / 3) {
+      yieldScroll();
+      return;
+    }
     const before = scroller.scrollTop;
     // WebKit keeps a scroll position in whole pixels and drops a smaller step, so the position
     // is rounded: each correction leaves the line within half a pixel of where it is wanted.
     if (Math.abs(off) > 0.25) scroller.scrollTop = Math.round(before + off);
+    left = scroller.scrollTop;
     // Where the run of changes has left the scroll: a change from here goes on with the same place.
     if (sticky && sticky.place === kept) sticky.scroll = scroller.scrollTop;
   };
   const frameEnd = () => {
     frame = 0;
     settle();
-    settling = null;
+    yieldScroll();
   };
   // CodeMirror's frame callback calls `view.measure()`, which ends with the scroll target applied.
   // Ours follows it at once, in the same call, so that nothing is drawn between the two. (An update
@@ -124,6 +155,8 @@ export function followTextZoom(win: Window, options: TextZoomOptions): TextZoom 
     // After CodeMirror's own frame callback, which the dispatch has asked for by now (or an
     // earlier call did): callbacks of a frame run in the order they were asked for.
     settling = kept;
+    settlingSince = performance.now();
+    left = null;
     if (!frame) frame = win.requestAnimationFrame(frameEnd);
   };
   /**

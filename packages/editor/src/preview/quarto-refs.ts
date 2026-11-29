@@ -20,6 +20,12 @@ import {
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
+import { imageResolver } from './image.ts';
+import { expansionOf, includeTextsField } from './include-texts.ts';
+import { mathFacet, mathOf } from './math.ts';
+import { printedCitations } from './quarto-cites.ts';
+import { type LinkCard, linkCards } from './quarto-hover.ts';
+import { outerDoc, outerFacet } from './reading.ts';
 
 /** The kinds of target whose chips are drawn, with the word before the number. */
 const KINDS: Readonly<Record<string, string>> = {
@@ -285,6 +291,105 @@ export function pressLink(
   view.focus();
 }
 
+/**
+ * Text of the document's source as a card says it, as the preview draws it: no markers, comments or
+ * attributes, the inline marks' characters gone, a link as its text, a reference as its label and a
+ * citation as the chips print it.
+ */
+function said(state: EditorState, text: string): string {
+  const { targets } = read(state.doc);
+  const plain = blanked(text, { open: false })
+    .replace(/[ \t]*\{[^}\n]*\}[ \t]*$/gm, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(TOKEN, (whole, label: string) => targets.get(label)?.text ?? whole)
+    .replace(/(\*\*|__|\*|_|~~|`)(?=\S)(.+?)(?<=\S)\1/g, '$2');
+  return printedCitations(state, plain).replace(/\s+/g, ' ').trim();
+}
+
+/** The most of a section's first paragraph a card shows. */
+const SECTION_TEXT = 240;
+
+/**
+ * The card of a cross-reference (quarto-hover.ts), as Quarto's `crossrefs-hover` shows its target: a
+ * section's heading and the start of its first paragraph, a figure's picture and caption, a table's
+ * caption, and an equation drawn.
+ */
+function targetCard(view: EditorView, target: Target): LinkCard {
+  const { state } = view;
+  const { doc } = state;
+  const body = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'rl-xref-card-title';
+  body.append(title);
+  const text = (content: string) => {
+    const line = document.createElement('div');
+    line.className = 'rl-xref-card-text';
+    line.textContent = content;
+    body.append(line);
+  };
+  const start = doc.lineAt(target.pos);
+  if (target.section) {
+    const heading = said(state, start.text.replace(/^#{1,6}[ \t]+/, ''));
+    title.textContent = /^Section \d/.test(target.text) ? `${target.text} ${heading}` : heading;
+    // The first paragraph under the heading.
+    const lines: string[] = [];
+    for (let n = start.number + 1; n <= doc.lines; n++) {
+      const line = doc.line(n);
+      if (line.from > target.end) break;
+      if (line.text.trim() === '') {
+        if (lines.length > 0) break;
+        continue;
+      }
+      if (/^(?:#{1,6}[ \t]|:::|```|~~~|\$\$|<!--)/.test(line.text) && lines.length === 0) break;
+      lines.push(line.text);
+    }
+    const first = said(state, lines.join(' '));
+    if (first) {
+      // Cut at a word, never inside one.
+      const cut = first.slice(0, SECTION_TEXT + 1).replace(/\s+\S*$/, '');
+      text(first.length > SECTION_TEXT ? `${cut}…` : first);
+    }
+    return { body, goes: true };
+  }
+  const source = doc.sliceString(target.pos, Math.min(target.end, target.pos + 20_000));
+  const figure = /!\[([^\]]*)\]\(<?([^)\s>]+)>?[^)]*\)/.exec(source);
+  const caption = /^:[ \t]*(.*\S)[ \t]*\{[^}\n]*\}[ \t]*$/m.exec(source);
+  const formula = mathOf(doc).find((each) => each.from >= target.pos && each.to <= target.end);
+  if (target.text.startsWith('Figure') && figure) {
+    const url = state.facet(imageResolver)?.(figure[2] ?? '') ?? null;
+    if (url) {
+      const image = document.createElement('img');
+      image.className = 'rl-xref-card-image';
+      image.src = url;
+      image.alt = said(state, figure[1] ?? '');
+      body.insertBefore(image, title);
+    }
+    const words = said(state, figure[1] ?? '');
+    title.textContent = words ? `${target.text}: ${words}` : target.text;
+  } else if (target.text.startsWith('Equation') && formula) {
+    title.textContent = target.text;
+    const drawn = document.createElement('div');
+    drawn.className = 'rl-xref-card-math rl-xref-card-tex';
+    drawn.textContent = formula.tex;
+    body.append(drawn);
+    // Drawn as the document draws it, once the engine is there; its source until then.
+    state
+      .facet(mathFacet)?.()
+      .then((engine) => {
+        drawn.innerHTML = engine.renderToString(formula.tex, {
+          displayMode: true,
+          throwOnError: false,
+        });
+        drawn.classList.remove('rl-xref-card-tex');
+      })
+      .catch(() => {});
+  } else {
+    const words = caption ? said(state, caption[1] ?? '') : '';
+    title.textContent = words ? `${target.text}: ${words}` : target.text;
+  }
+  return { body, goes: true };
+}
+
 class RefWidget extends WidgetType {
   readonly text: string;
   readonly target: Target;
@@ -310,6 +415,9 @@ class RefWidget extends WidgetType {
     const link = document.createElement('span');
     link.className = 'rl-xref';
     link.textContent = this.text;
+    // What it points to shows on hover (quarto-hover.ts).
+    const target = this.target;
+    linkCards.set(link, (shown) => targetCard(shown, target));
     link.setAttribute('role', 'link');
     link.setAttribute('aria-label', `${this.text}. Click to edit, Command-click to go to it`);
     link.addEventListener('mousedown', (event) =>
@@ -323,11 +431,38 @@ class RefWidget extends WidgetType {
   }
 }
 
+const mapped = new WeakMap<Text, Map<string, Target>>();
+
+/**
+ * The targets the references of `state` reach: the whole document's, its includes' among them,
+ * numbered as Quarto numbers them (include-texts.ts). In the document itself each is where it is
+ * in the document, an included one at its include line; in a reading view, places are the outer
+ * document's and only the label counts.
+ */
+function targetsIn(state: EditorState): Map<string, Target> {
+  if (state.facet(outerFacet)) return read(outerDoc(state)).targets;
+  const expansion = expansionOf(state);
+  if (!expansion) return read(state.doc).targets;
+  const known = mapped.get(expansion.doc);
+  if (known) return known;
+  const targets = new Map<string, Target>();
+  for (const [label, target] of read(expansion.doc).targets) {
+    targets.set(label, {
+      ...target,
+      pos: expansion.toDocument(target.pos),
+      end: expansion.toDocument(target.end),
+    });
+  }
+  mapped.set(expansion.doc, targets);
+  return targets;
+}
+
 /** The chips of the references in `state`; none outside a pandoc file or in Plain. */
 export function refDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
-  const { targets, references } = read(state.doc);
+  const { references } = read(state.doc);
+  const targets = targetsIn(state);
   if (targets.size === 0 || references.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
   const ranges: Range<Decoration>[] = [];
@@ -349,7 +484,8 @@ const field = StateField.define<DecorationSet>({
     tr.docChanged ||
     tr.selection !== undefined ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
-    tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
+    tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false) ||
+    tr.startState.field(includeTextsField, false) !== tr.state.field(includeTextsField, false)
       ? refDecorations(tr.state)
       : value,
   provide: (f) => [

@@ -71,10 +71,17 @@ export class CommentBox {
   private postable = true;
   /** Whether the last post was refused. */
   refused = false;
+  /** Whether the box changes text that was posted already (Save), rather than posting new text. */
+  private readonly saves: boolean;
 
-  constructor(label: string, options: BoxOptions, actions: BoxActions) {
+  /**
+   * `saves`: the box edits a comment or a reply that was posted (#1375). Its button says Save, and
+   * what it saves is no new post: `onPosted` isn't called for it.
+   */
+  constructor(label: string, options: BoxOptions, actions: BoxActions, saves = false) {
     this.options = options;
     this.actions = actions;
+    this.saves = saves;
     this.dom = element('div', 'rl-note-box');
     this.field = element('textarea', '');
     this.field.rows = 2;
@@ -82,8 +89,9 @@ export class CommentBox {
     this.field.setAttribute('aria-label', label);
     this.error = errorLine('rl-note-error');
     this.notice = errorLine('rl-note-notice');
-    this.postButton = button('rl-note-button', 'Post', () => this.post());
-    this.postButton.title = 'Post (⌘↩)';
+    const word = saves ? 'Save' : 'Post';
+    this.postButton = button('rl-note-button', word, () => this.post());
+    this.postButton.title = `${word} (⌘↩)`;
     this.postButton.disabled = true;
     this.row = element('div', 'rl-note-box-row');
     this.row.append(
@@ -136,6 +144,27 @@ export class CommentBox {
     this.detachField ??= this.options.attachToField?.(this.field) ?? null;
     if (focus !== false) this.field.focus(focus);
     this.actions.resize();
+  }
+
+  /** Where the caret is in the box, when the box has the keyboard; null when it hasn't. */
+  keyboard(): { start: number; end: number; direction: 'forward' | 'backward' | 'none' } | null {
+    const { field } = this;
+    if (field.ownerDocument.activeElement !== field) return null;
+    return {
+      start: field.selectionStart,
+      end: field.selectionEnd,
+      direction: field.selectionDirection ?? 'none',
+    };
+  }
+
+  /** Gives the box the keyboard back, with the caret where `keyboard()` said it was. */
+  restoreKeyboard(at: {
+    start: number;
+    end: number;
+    direction: 'forward' | 'backward' | 'none';
+  }): void {
+    this.field.focus({ preventScroll: true });
+    this.field.setSelectionRange(at.start, at.end, at.direction);
   }
 
   /** Puts the keyboard in the box, where the caret was, without scrolling to it. */
@@ -203,6 +232,6 @@ export class CommentBox {
     this.field.style.height = '';
     this.postButton.disabled = true;
     this.close();
-    this.options.onPosted?.({ ...posted, text });
+    if (!this.saves) this.options.onPosted?.({ ...posted, text });
   }
 }

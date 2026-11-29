@@ -447,6 +447,67 @@ describe('followTextZoom', () => {
     expect(scroller.scrollTop).toBe(0);
   });
 
+  it('gives way to a scroll the app or a script makes while it holds the place, and ends there (#1460)', () => {
+    // The page's frames are held back (in the background, or under load): the correction runs
+    // with CodeMirror's measures alone.
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+    const { zoom, view } = setup(1);
+    const scroller = view.dom.parentElement!;
+    scroller.scrollTop = 0;
+    zoom.follow(1.1);
+    // CodeMirror's scroll left the caret's row 2 px low.
+    view.coordsAtPos = () => ({
+      left: 0,
+      right: 5,
+      top: 102 - scroller.scrollTop,
+      bottom: 122 - scroller.scrollTop,
+    });
+    const measure = () => (view as unknown as { measure(): void }).measure();
+    measure();
+    // The correction: the line was 2 px low.
+    expect(scroller.scrollTop).toBe(2);
+    // The app scrolls (Find's next match, the outline, Ask's bubble, a script): it stays.
+    scroller.scrollTop = 900;
+    measure();
+    expect(scroller.scrollTop).toBe(900);
+    measure();
+    expect(scroller.scrollTop).toBe(900);
+  });
+
+  it('gives way to a scroll asked for in the same frame as the change, which puts the line far off', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+    const { zoom, view } = setup(1);
+    const scroller = view.dom.parentElement!;
+    scroller.scrollTop = 600;
+    zoom.follow(1.1);
+    // The line the place holds is far above the window after the measure: the scroll is another's.
+    view.coordsAtPos = () => ({ left: 0, right: 5, top: -900, bottom: -880 });
+    (view as unknown as { measure(): void }).measure();
+    expect(scroller.scrollTop).toBe(600);
+  });
+
+  it('holds its place no longer than a moment when its frame is late', () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    try {
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+      const { zoom, view } = setup(1);
+      const scroller = view.dom.parentElement!;
+      scroller.scrollTop = 0;
+      zoom.follow(1.1);
+      view.coordsAtPos = () => ({
+        left: 0,
+        right: 5,
+        top: 110 - scroller.scrollTop,
+        bottom: 130 - scroller.scrollTop,
+      });
+      vi.advanceTimersByTime(1000);
+      (view as unknown as { measure(): void }).measure();
+      expect(scroller.scrollTop).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("removes only its own wrapper of the view's measure, and keeps another's working", async () => {
     const { zoom, view } = setup(1);
     const scroller = view.dom.parentElement!;

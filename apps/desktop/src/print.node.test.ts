@@ -42,4 +42,26 @@ describe('print.css', () => {
     expect(print).toMatch(/pre\.rl-long\s*\{[^}]*box-decoration-break: clone/);
     expect(print).toMatch(/#rl-print p:has\(> img:only-child\)\s*\{[^}]*break-inside: avoid/);
   });
+
+  it('lets a list item break as a paragraph does, and keeps only a short one whole', () => {
+    // #1383: `li { break-inside: avoid }` moved an item with a long nested list to the next page.
+    const item = print.match(/#rl-print li\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(item).not.toContain('break-inside');
+    expect(print).toMatch(
+      /#rl-print li\.rl-whole,\s*#rl-print blockquote\.rl-whole\s*\{[^}]*break-inside: avoid/,
+    );
+    // A quote is kept whole the same way, never by itself: a quote holding a list left the gap too.
+    const quote = print.match(/#rl-print blockquote\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(quote).not.toContain('break-inside');
+  });
+
+  it('ends at the last block, with no margin after it', () => {
+    // #1385
+    expect(print).toMatch(/#rl-print \[data-redlines\] > :last-child\s*\{\s*margin-bottom: 0;/);
+  });
+
+  it('prints no ligatures, so that the PDF’s text reads as written', () => {
+    // #1386: "after" was copied out of the PDF as "a8er".
+    expect(print).toMatch(/#rl-print\s*\{[^}]*font-variant-ligatures: none;/);
+  });
 });

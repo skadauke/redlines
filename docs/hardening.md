@@ -127,6 +127,37 @@ alignment change, one mark at the end of the header row, is among the operations
 marks, rows and columns around it: every order of deciding it reads alike, and the pair model,
 `table-cols-random` and `table-rows-random` fail on a decision of it that is refused.
 
+A table that holds another person's pending change is moved by moving the blocks it passes the
+other way, and is never itself deleted and written again (format §3.14, #1373): the fine write of
+the table's own move left their change in the deleted text and its newest text in the copy, so that
+accepting the move decided it. `block-move-table-held.test.ts` moves such a table, with their
+insertion, deletion or substitution in a cell, up and down past one and two blocks, and holds every
+order of the two changes alike, their row as they left it, and the body back byte for byte on
+rejecting the move from its card (`rejectMarks` of its group), and the moves that still ask; the
+writer keeps a move only where its card decides it as one change (`decidesAsAMove`), which is what
+found two moves in a row tangling (the review of #1459). `block-move-random.test.ts` draws such
+tables among paragraphs, headings, lists, other people's changes and the mover's own, moves the
+table to any gap and then again, and holds each card to give its file back byte for byte.
+
+A move of blocks whose copy another person then edits is decided as a moved row is (format §3.14,
+#1463): rejecting the move takes the copy back with their marks in it, and accepting a change in the
+copy writes the kept copy again. What holds it is that the kept copy is the copy as the original view
+reads it: `moved-blocks.ts` decides a move so only where that is so, and where the copy can't go back
+without changing the original view (`commitEdit`'s check of the view a decision keeps), the move is
+decided as an insertion and a deletion. Either half decides the whole move wherever a change in the
+copy can write the kept copy again, so that no half is decided before it apart from the other. A
+replacement that takes one half of a move into its old text and not the other drops their link
+(`widen.ts`). `block-move-carried.test.ts` holds every order alike, exactly, for another person's
+insertion, deletion, substitution and comment in a moved table and paragraph, the mover's own,
+marks on and in their insertion, a list item, the file's last block and CRLF files, and
+`block-move-carried-random.test.ts` draws moves of paragraphs, headings, tables, lists and quotes
+with an edit in the copy by another person or by the mover, whose edits there are changes of their
+own (`track.ts`), and now and then a third person's comment, deletion or insertion nested in it: no
+warnings, the original view unchanged by the edits and by rejecting the move, their marks kept by
+it, and every order alike where the marks are few. What another person writes in the copy that the
+move can't carry back (an insertion at the copy's edge, an edit widened over the copy, a mark across
+its edge) is decided as before it, and is listed in #1517.
+
 ### The session harness: `packages/collab-sim`
 
 Seeded live sessions over the real format library, with an oracle that runs on every confirmed
@@ -282,11 +313,14 @@ its case; each is a bug. The list is what has been found, not a count of what is
   is still written as the fine form, which reads otherwise.
 - A comment over a backtick can make another person's table change undecidable (#376; left out of
   `table-align-random.test.ts`).
-- Return at the start of a nested first item, tracked, fails in four more shapes (#395).
-- The walks of Stage 1's keys skip no seed by name now, and some shapes of them are still not drawn
-  by the walks as they are (#258).
 - `pre` and `title` inside a quote or a list item are not read as raw text, so markers can go in them
   ([format.md](format.md) §3.5).
+- Deleting a loose item's first paragraph still reads otherwise next to a rule, a task box, a
+  heading or another person's deletion (#1519).
+- A tracked edit that ends a quote around a list item writes its closer into indented code (#1518).
+- A callout in a list two levels inside a quote, or a lone fence line in an item, reads otherwise
+  (#1300).
+- Two seeds of `track.test.ts`'s random suites fail at `REDLINES_FUZZ=3000` (#438).
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks
@@ -330,7 +364,21 @@ it, setext headings in a container; HTML blocks of types 1 to 5 in `widen-units.
 micromark reads otherwise, the random suites are what does (`widen-random.test.ts`,
 `widen-pairs.test.ts`, `payload-marks.test.ts`, and `list-widen.test.ts`, `block-widen.test.ts` and
 the table suites through `expectWidened` in `oracle.ts`: every edit that the fine form refuses is
-written, reads alike in every order, and rejects back).
+written, reads alike in every order, and rejects back). A file that already reads otherwise than its
+newest view somewhere (another person's pending deletion that empties an item, or a table's row or
+column) is held to its gate only where an edit touches it. The shape of the lists is compared as the
+runs of top-level blocks, each with its words, where the file and the view differ, and a replacement
+must add no run (`shapeDifferences` and `noNewDifference` in `widen.ts`), nor may micromark's reading
+of the file add one (`readTokens`, after a review found closers read as text in indented code); the editor's check of a
+key's plain write (`readsWorse` in `packages/editor/src/blocks/read-check.ts`) compares, stretch by
+stretch, where each reading differs from its view. Before #1372 one such difference refused every
+Tab, and every widening, in the whole file. What holds it: `tab-tracked.test.ts`, a walk of Tab,
+Shift-Tab and typing over lists (with sub-items, and beside an emptied item), in which every written
+key reads alike in every order and no worse than the file did, stretch by stretch; and
+`list-widen.test.ts`, a replacement beside one or two such places, before, after and on both sides.
+The gate's runs were checked by a review's probe of about 10,000 random edits and block changes
+beside such places (#1441): with the reading check, none of the 1594 written of 14,755 reads worse
+than the file did.
 
 **What the spec names.** [format.md](format.md) §13 lists what is not yet tested, among it Word
 import into full history and live sessions with several authors in full history. §7 says what

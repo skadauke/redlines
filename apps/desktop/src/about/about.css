@@ -80,3 +80,51 @@ body {
   font-size: var(--rl-size-ui-small);
   line-height: 18px;
 }
+
+/* Acknowledgements: a quiet link under the copyright, and the notices in its place. */
+.rl-about-link {
+  margin: 10px 0 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--rl-ctl-radius, 7px);
+  background: transparent;
+  color: var(--rl-ink-2);
+  font: inherit;
+  font-size: var(--rl-size-ui-small);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: default;
+}
+
+.rl-about-link:focus-visible {
+  outline: 2px solid var(--rl-ink-3);
+  outline-offset: 1px;
+}
+
+.rl-about[hidden],
+.rl-about-notices[hidden] {
+  display: none;
+}
+
+.rl-about-notices {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  padding: 36px 16px 14px;
+}
+
+.rl-about-notices-text {
+  flex: 1;
+  width: 100%;
+  margin: 0;
+  overflow: auto;
+  color: var(--rl-ink-2);
+  font-family: var(--rl-font-ui);
+  font-size: var(--rl-size-ui-small);
+  line-height: 18px;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}

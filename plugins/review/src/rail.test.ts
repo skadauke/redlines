@@ -603,6 +603,9 @@ describe('margin notes', () => {
     expect(second!.classList).toContain('rl-note-open');
     expect(second!.classList).toContain('rl-note-selected');
     expect(dots[1]!.classList).toContain('rl-note-dot-selected');
+    // An edit from outside, such as an agent's, carries the selection along and leaves it open.
+    editor.view.dispatch({ changes: { from: 0, insert: 'x' }, selection: { anchor: 1 } });
+    expect(second!.classList).toContain('rl-note-open');
     // Until the selection moves.
     editor.view.dispatch({ selection: { anchor: 0 } });
     expect(second!.classList).not.toContain('rl-note-open');
@@ -2420,6 +2423,15 @@ describe('railCompact', () => {
       expect(railCompact({ width: width - 1, column: 680, textScale, compact: false })).toBe(true);
     },
   );
+
+  it('is dots below 67%, however wide the editor, where a note would dwarf its lines (#1389)', () => {
+    for (const textScale of [0.5, 0.33, 0.25]) {
+      expect(railCompact({ width: 4000, column: 680, textScale, compact: false })).toBe(true);
+    }
+    // At 67% the notes are beside the text where there is room.
+    expect(railCompact({ width: 644, column: 680, textScale: 0.67, compact: false })).toBe(false);
+    expect(railCompact({ width: 643, column: 680, textScale: 0.67, compact: false })).toBe(true);
+  });
 
   it('brings the notes back from dots only with 24 px to spare', () => {
     expect(railCompact({ width: 817, column: 680, textScale: 1, compact: true })).toBe(true);

@@ -399,11 +399,34 @@ export interface AnchoredReview {
 
 export function anchorReview(text: string, intent: ReviewIntent): AnchoredReview {
   const { op } = intent;
-  if (op.op !== 'comment' && op.op !== 'highlight') return { intent, part: null };
+  if (op.op !== 'comment' && op.op !== 'highlight' && op.op !== 'attach') {
+    return { intent, part: null };
+  }
   return {
     intent,
     part: partOf(text, newestView(text), op.range.from, op.range.to),
   };
+}
+
+/** What the person is told when the comment their action names is gone, or null when it is there. */
+function goneComment(text: string, op: ReviewOp): string | null {
+  if (op.op === 'comment' || op.op === 'highlight' || op.op === 'decide') return null;
+  const thread = parse(text).ledger.comments.find((each) => each.id === op.thread);
+  const reply = op.op === 'edit' || op.op === 'delete' ? op.reply : undefined;
+  const there = thread && (reply === undefined || thread.replies.some((r) => r.id === reply));
+  if (there) return null;
+  switch (op.op) {
+    case 'edit':
+      return 'The comment you edited was deleted.';
+    case 'delete':
+      return 'The comment you deleted was deleted already.';
+    case 'reply':
+      return 'The comment you replied to was deleted.';
+    case 'attach':
+      return 'The comment you attached was deleted.';
+    default:
+      return 'The comment was deleted.';
+  }
 }
 
 /**
@@ -415,11 +438,17 @@ export function rederiveReview(state: EditorState, anchored: AnchoredReview): Re
   const { intent, part } = anchored;
   const text = state.doc.toString();
   let op: ReviewOp = intent.op;
-  if (part && (op.op === 'comment' || op.op === 'highlight')) {
+  if (part && (op.op === 'comment' || op.op === 'highlight' || op.op === 'attach')) {
     const view = newestView(text);
     const at = placed(view, part);
     if (!at) {
-      const what = op.op === 'comment' ? 'comment' : 'highlight';
+      if (op.op === 'attach') {
+        return none(
+          text.length,
+          'The text you attached a comment to was changed by someone else, so the comment is still detached.',
+        );
+      }
+      const what = op.op === 'highlight' ? 'highlight' : 'comment';
       return none(
         text.length,
         `The text you wanted a ${what} on was changed by someone else, so it was not added.`,
@@ -431,6 +460,10 @@ export function rederiveReview(state: EditorState, anchored: AnchoredReview): Re
     };
     op = { ...op, range };
   }
+  // A thread, or a reply of it, that someone else deleted meanwhile: said in plain words, not by
+  // its id (#1375).
+  const gone = goneComment(text, op);
+  if (gone) return none(text.length, gone);
   try {
     // A decision in a file with line breaks of more than one kind is written on the file's own
     // text, so that a break it restores has the kind its payload names, and brings that kind back

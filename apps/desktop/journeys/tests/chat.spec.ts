@@ -37,16 +37,25 @@ test.describe('the chat', () => {
     expect(await j.page.locator('.rl-chat-log').innerText()).not.toMatch(/\*\*|##|`/);
     await j.shot('chat-answered');
 
-    // The picker: the agents, and each one's models.
+    // A citation goes to its passage (#1381): [1] selects the first sentence in the document.
+    await expect(j.page.locator('.rl-chat-source-link')).toHaveText(
+      '[1] “The importer ships in April.”',
+    );
+    await j.page.locator('.rl-chat-cite', { hasText: '[1]' }).click();
+    await expect.poll(() => j.selectedText()).toBe('The importer ships in April.');
+    await j.shot('chat-citation-selected');
+
+    // The picker: the agents, and each one's models in a submenu that opens on hover (#1379).
     await j.page.locator('.rl-chat-who').click();
-    await expect(j.page.locator('.rl-chat-menu')).toBeVisible();
+    await expect(j.page.locator('.rl-agent-menu').first()).toBeVisible();
+    await j.page.locator('.rl-agent-row', { hasText: 'Claude' }).hover();
     await expect(j.page.getByRole('menuitemradio', { name: 'Sonnet' })).toBeVisible();
     await j.shot('chat-picker-models');
     await j.page.getByRole('menuitemradio', { name: 'Sonnet' }).click();
-    await expect(j.page.locator('.rl-chat-who-model')).toHaveText('· Sonnet');
+    await expect(j.page.locator('.rl-chat-who .rl-agent-model')).toHaveText('· Sonnet');
     await j.page.locator('.rl-chat-who').click();
     await j.press('Escape');
-    await expect(j.page.locator('.rl-chat-menu')).toBeHidden();
+    await expect(j.page.locator('.rl-agent-menu').first()).toBeHidden();
 
     // ⌃⌘C closes the sidebar while the chat shows, and opens it at the chat again.
     await j.press('Control+Meta+c');
