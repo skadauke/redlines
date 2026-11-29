@@ -634,8 +634,16 @@ function tryRung(
   // of that item's content, as after a fence (format §3.12), where a blank line follows the unit
   // to take the line it adds. With text right after the unit, that line would be a blank line of
   // the newest view that the person never typed: no closer has a place at this rung.
+  // Only where the old prefix's reading misses the code (it is what moved), and the item holds
+  // nothing but the code under its line: any other shape is left to the rungs as it was.
   const codeEnd = codeUnderItem(now, rung.prefix);
-  const codeColumn = codeEnd !== null && /^\r?\n[ \t]*\r?\n/.test(next) ? codeEnd : null;
+  const codeColumn =
+    codeEnd !== null &&
+    codeEnd.plain &&
+    !riskyByPrefix(now, rung.prefix) &&
+    /^\r?\n[ \t]*\r?\n/.test(next)
+      ? codeEnd.column
+      : null;
   const trail =
     rung.prefix !== '' && !rung.atomic && !endsInDelimiter(now) && !riskyEnd(now, rung.prefix)
       ? (/(?<![\r\n])\r?\n$/.exec(now)?.[0] ?? '')
@@ -858,7 +866,7 @@ const ITEM_LINE = /^( *)([-*+]|\d{1,9}[.)])( {1,4})(?=\S)/;
  * with that prefix reads the code as a line of text. Lines in quotes, or indented by tabs, are left
  * to `lastLineOf`'s reading.
  */
-function codeUnderItem(text: string, prefix: string): number | null {
+function codeUnderItem(text: string, prefix: string): { column: number; plain: boolean } | null {
   const lines = text.split('\n');
   if (lines.length < 3) return null;
   lines[0] = `${prefix}${lines[0] ?? ''}`;
@@ -881,9 +889,16 @@ function codeUnderItem(text: string, prefix: string): number | null {
   if (item < 0 || indent - content < 4) return null;
   // Code starts after a blank line: the nearest line above that is no code of the item ends a
   // paragraph, which code can't interrupt, unless a blank line stands between them.
+  // Plain: between the item's line and the code, only blank lines and lines of the code, so that
+  // nothing between them (a lazy line, a list inside) could put the code in another container.
+  const plain = lines
+    .slice(item + 1, last)
+    .every(
+      (between) => between.trim() === '' || (/^ */.exec(between)?.[0].length ?? 0) >= content + 4,
+    );
   for (let n = last - 1; n >= item; n--) {
     const above = lines[n] ?? '';
-    if (above.trim() === '') return content;
+    if (above.trim() === '') return { column: content, plain };
     if (/^[ \t]*>/.test(above) || /^ *\t/.test(above)) return null;
     const lead = /^ */.exec(above)?.[0].length ?? 0;
     if (lead < content + 4) return null;
@@ -892,7 +907,11 @@ function codeUnderItem(text: string, prefix: string): number | null {
 }
 
 function riskyEnd(text: string, prefix: string): boolean {
-  if (codeUnderItem(text, prefix) !== null) return true;
+  return codeUnderItem(text, prefix) !== null || riskyByPrefix(text, prefix);
+}
+
+/** Whether the last line of `text`, read with the container prefix `prefix`, takes no closer. */
+function riskyByPrefix(text: string, prefix: string): boolean {
   const line = lastLineOf(text, prefix);
   // The fence of a pandoc div: nothing but the fence may be on its line (format §3.1, rule 9).
   if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return true;
