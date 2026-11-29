@@ -33,7 +33,9 @@ describe('a file that reads wrongly elsewhere is no reason to refuse (#1372)', (
   it('reads an edit elsewhere as no worse, and a new problem as worse', () => {
     const ledger = (ids: string) =>
       `\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n${ids}-->\n`;
-    const file = `- Alpha\n  - Beta\n  - <!--del c8hx Gamma-->\n\n## Owners\n\nLast.\n${ledger('  c8hx: {by: bo, at: 2026-11-19T14:06Z}\n')}`;
+    // An emptied first child reads as a setext heading under its parent (#1509). (After a sibling
+    // item, as in the Test Drive's Outdent section, it reads right since #1445.)
+    const file = `- Alpha\n  - <!--del c8hx Gamma-->\n\n## Owners\n\nLast.\n${ledger('  c8hx: {by: bo, at: 2026-11-19T14:06Z}\n')}`;
     expect(readsWorse(file, file.replace('Last.', 'Last, and more.')), 'an edit elsewhere').toBe(
       false,
     );
@@ -56,9 +58,6 @@ describe('a file that reads wrongly elsewhere is no reason to refuse (#1372)', (
       tc: true,
       others: 'bo',
       expect: {},
-      skip: {
-        render: 'the starting file reads wrongly in its Outdent section, as the Test Drive’s does',
-      },
     })),
     60_000,
   );
