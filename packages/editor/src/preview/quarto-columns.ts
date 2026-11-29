@@ -308,19 +308,13 @@ export class ColumnsWidget extends WidgetType {
     });
     drawings.set(box, { views, offsets: this.offsets, texts: this.texts });
     // A press is the document's: it is taken before the reading views see it, and given to the
-    // editor as a press on the drawing, which `columnPresses` reads. A press on a column's change
-    // bar switches the look, as a bar's elsewhere does.
+    // editor as a press on the drawing, which `columnPresses` reads.
     box.addEventListener(
       'mousedown',
       (event) => {
         if (handed.has(event)) return;
         event.preventDefault();
         event.stopPropagation();
-        if (event.button === 0 && onBar(box, event.clientX, event.clientY)) {
-          const at = posInDrawing(view, box, event.clientX, event.clientY);
-          if (at !== null) switchLookAt(view, at);
-          return;
-        }
         const press = new MouseEvent('mousedown', event);
         handed.add(press);
         box.dispatchEvent(press);
@@ -490,12 +484,14 @@ const holder = ViewPlugin.fromClass(
     constructor(view: EditorView) {
       this.view = view;
       view.contentDOM.addEventListener('mousedown', this.down, true);
+      view.scrollDOM.addEventListener('mousedown', this.bar, true);
       view.contentDOM.addEventListener('keydown', this.key, true);
       view.dom.ownerDocument.addEventListener('mouseup', this.up, true);
     }
     destroy() {
       clearTimeout(this.later);
       this.view.contentDOM.removeEventListener('mousedown', this.down, true);
+      this.view.scrollDOM.removeEventListener('mousedown', this.bar, true);
       this.view.contentDOM.removeEventListener('keydown', this.key, true);
       this.view.dom.ownerDocument.removeEventListener('mouseup', this.up, true);
     }
@@ -511,6 +507,30 @@ const holder = ViewPlugin.fromClass(
       const held = drawn.map((found) => found.from);
       const now = this.view.state.field(heldField, false) ?? [];
       if (held.join() !== now.join()) this.view.dispatch({ effects: setHeld.of(held) });
+    };
+    /**
+     * A press on a column's change bar, which stands in the gutter beside the column, switches the
+     * look, as a bar's elsewhere does (bar-switch.ts), with the line it marks kept in place.
+     */
+    readonly bar = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.altKey || event.shiftKey || event.ctrlKey) {
+        return;
+      }
+      const { clientX: x, clientY: y } = event;
+      for (const box of this.view.contentDOM.querySelectorAll<HTMLElement>('.rl-columns')) {
+        if (!onBar(box, x, y)) continue;
+        event.preventDefault();
+        event.stopPropagation();
+        const bar = [...box.querySelectorAll<HTMLElement>('.rl-bar-seg')].find((seg) => {
+          const rect = seg.getBoundingClientRect();
+          return y >= rect.top && y <= rect.bottom;
+        });
+        const rect = bar?.getBoundingClientRect();
+        // The place of the text the bar marks: just right of the bar, in the column.
+        const at = rect ? posInDrawing(this.view, box, rect.right + 30, y) : null;
+        if (at !== null) switchLookAt(this.view, at);
+        return;
+      }
     };
     // A key lets go at once: it acts on the div opened where the caret is.
     readonly key = () => {
