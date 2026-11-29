@@ -66,6 +66,12 @@ repo root.
   `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
   `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
+- `node scripts/unused.mjs` lists what nothing uses: source files no entry point reaches, exports
+  nothing imports, and dependencies no file of their package names, from the workspace's own
+  TypeScript parser (no other tool). The entry points an import graph can't see (pages, bundles,
+  configs, scripts, tests) are declared in its `ENTRIES`; add one when you add an entry. It is a
+  list to read, not a check: a name can be used where imports don't show it. Rust's dead code is
+  clippy's (`-D warnings` denies `dead_code`)
 - `pnpm build`: `pnpm -r build` (builds the `redlines` program and the desktop frontend; needs
   Rust)
 - **Once in a new worktree, after `pnpm install`: `scripts/build-redlines` in `apps/desktop`.**
