@@ -211,6 +211,9 @@ interface Plan {
   readonly markers: MarkerRange[];
   readonly containers: Container[];
   readonly ownDeletions: OwnDeletion[];
+  /** The groups of the moves of blocks in the file (format §3.14): their marks are no text of the
+   * author's own to join, whoever moved the blocks. */
+  readonly moves: ReadonlySet<string>;
   readonly taken: Set<string>;
   readonly ledger: Ledger;
   readonly changes: TextChange[];
@@ -257,6 +260,12 @@ function createPlan(text: string, ctx: EditContext, mode = 0): Plan {
   const parsed = parse(text);
   const markers = markerRanges(parsed);
   const me = ctx.author.handle;
+  const moves = moveGroups(parsed);
+  // A move's copy is no insertion of the mover's own: what she types or deletes in it is a change of
+  // its own, as in a moved row (format §3.7, §3.14), so that rejecting the move takes the copy back
+  // with it pending, and the kept copy stays the copy as the original view reads it (#1463).
+  const isOwn = (mark: MarkRange) =>
+    mark.entry.by === me && (mark.entry.group === undefined || !moves.has(mark.entry.group));
   const containers: Container[] = [];
   for (const mark of parsed.marks) {
     if (mark.kind !== 'ins' && mark.kind !== 'sub') continue;
@@ -270,7 +279,7 @@ function createPlan(text: string, ctx: EditContext, mode = 0): Plan {
         open: openerRange(segment),
         content: text,
         close,
-        own: mark.entry.by === me,
+        own: isOwn(mark),
       });
     }
   }
@@ -296,6 +305,7 @@ function createPlan(text: string, ctx: EditContext, mode = 0): Plan {
     markers,
     containers,
     ownDeletions,
+    moves,
     taken: idsIn(text),
     ledger: workingLedger(parsed.ledger),
     changes: [],
@@ -324,10 +334,29 @@ function splitUnits(plan: Plan): SplitUnit[] {
       id: marker.mark.id,
       marker: { from: marker.from, to: marker.to },
       end,
-      own: marker.mark.entry.by === plan.ctx.author.handle,
+      own: ownOf(plan, marker.mark),
     });
   }
   return units;
+}
+
+/** The groups of the moves of blocks in a file: an insertion and a deletion linked by `move`, not a
+ * table's row or column (format §3.14). */
+function moveGroups(parsed: Parsed): Set<string> {
+  const groups = new Set<string>();
+  for (const mark of parsed.marks) {
+    if (mark.entry.move === undefined || mark.entry.group === undefined) continue;
+    if (mark.kind === 'ins' && mark.payload === undefined) groups.add(mark.entry.group);
+  }
+  return groups;
+}
+
+/** Whether a mark is the author's own to join or take back: not a part of a move of blocks. */
+function ownOf(plan: Plan, mark: MarkRange): boolean {
+  const group = mark.entry.group;
+  return (
+    mark.entry.by === plan.ctx.author.handle && (group === undefined || !plan.moves.has(group))
+  );
 }
 
 /** A new mark for the author: an id, and its entry in the ledger. */
@@ -2672,7 +2701,8 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
     return { from, to, left, right };
   }
   const goes = (marker: MarkerRange) =>
-    marker.mark?.entry.by === plan.ctx.author.handle &&
+    marker.mark !== undefined &&
+    ownOf(plan, marker.mark) &&
     (marker.mark.kind === 'ins' || marker.mark.kind === 'sub' || marker.mark.kind === 'split');
   if (
     isEmpty(typing) &&

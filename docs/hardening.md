@@ -135,7 +135,7 @@ without changing the original view (`commitEdit`'s check of the view a decision 
 decided as an insertion and a deletion. `block-move-carried.test.ts` holds every order alike, exactly,
 for another person's insertion, deletion, substitution and comment in a moved table and paragraph,
 and `block-move-carried-random.test.ts` draws moves of paragraphs, headings, tables, lists and quotes
-with an edit of another person's in the copy: no warnings, the original view unchanged by the edit and
+with an edit in the copy by another person or by the mover, whose edits there are changes of their own (`track.ts`): no warnings, the original view unchanged by the edit and
 by rejecting the move, their marks kept by it, and every order alike where the marks are few.
 
 ### The session harness: `packages/collab-sim`

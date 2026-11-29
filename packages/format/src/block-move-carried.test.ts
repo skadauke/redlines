@@ -222,9 +222,29 @@ describe('a moved block that another person then edits in its copy (#1463)', () 
     expect(newestView(rejected).text.trimEnd()).toBe(newestView(before).text.trimEnd());
   });
 
-  it('Ada’s own typing in the copy, which joins her insertion, is decided with it as before', () => {
-    const { after } = editedCopy(ada, '', ' and new');
-    expectEveryOrderRead('own', after);
-    expectEveryOrderAlike('own', after, exactly);
-  });
+  // The mover's own edits in her copy are changes of their own, as in a moved row (§3.7): they don't
+  // join the move's insertion, so rejecting the move takes the copy back with them pending.
+  for (const [label, word, insert] of cases) {
+    it(`Ada's own ${label} in her copy is a change of its own, and goes back with the block`, () => {
+      const { before, moved, after } = editedCopy(ada, word, insert);
+      expectEveryOrderRead(label, after);
+      expectEveryOrderAlike(label, after, exactly);
+      const group = parse(moved).marks.find((mark) => mark.entry.move)!.entry.group;
+      const own = parse(after).marks.filter((mark) => mark.entry.group !== group);
+      expect(own.length, 'a mark of its own').toBeGreaterThan(0);
+      // The kept copy is untouched by the edit.
+      const deletion = (text: string) =>
+        parse(text).marks.find((mark) => mark.kind === 'del' && mark.entry.group === group)!
+          .payload;
+      expect(deletion(after)).toBe(deletion(moved));
+      const insertion = parse(after).marks.find((mark) => mark.kind === 'ins' && mark.entry.move)!;
+      const rejected = applyChanges(after, reject(after, insertion.id));
+      expect(parse(rejected).marks.map((mark) => mark.id)).toEqual(own.map((mark) => mark.id));
+      const edited =
+        word === '' ? `Two old${insert} words.` : 'Two old words.'.replace(word, insert);
+      expect(newestView(rejected).text.trimEnd()).toBe(
+        newestView(before).text.trimEnd().replace('Two old words.', edited),
+      );
+    });
+  }
 });

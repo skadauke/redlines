@@ -2394,8 +2394,9 @@ their closing markers name their ids.
 
 **Editing your own pending change** changes it in place, as in Word, without a new mark. Typing
 at the start or the end of your own insertion extends it, and deleting all of its text removes the
-insertion and its ledger entry. A deletion next to your own deletion joins it. Deleting text and
-typing the same text again cancels the deletion. Deleting text from your own substitution until its
+insertion and its ledger entry. (The copy of a block you moved is not your insertion in this
+sense: what you do in it is a change of its own, §3.14.) A deletion next to your own deletion joins
+it. Deleting text and typing the same text again cancels the deletion. Deleting text from your own substitution until its
 new text is its old text again removes the substitution and its ledger entry, and the old text stays
 as it was, as when the text typed on the line after Enter at the end of a block is deleted again.
 Text taken out of the new text of your own substitution, with no other marker in it, changes that
@@ -3764,9 +3765,11 @@ deletion.
   another person's insertion, a mark on each line, and those read otherwise when some are decided
   and others not (#1052). Where no unit holds the replacement, the fine write is tried after it.
 - **Changes in the copy (#1463).** The copy at the new place is the insertion of a move, and what
-  another person does in it afterwards is a change of their own, as in a moved row (§3.7): their
-  typing, deleting, replacing and comments stand in the copy as their marks, live, the move's
-  insertion split around an insertion of theirs (§3.6). Where the copy holds such marks, and the
+  anyone does in it afterwards is a change of its own, as in a moved row (§3.7): typing, deleting,
+  replacing and comments stand in the copy as marks, live, the move's insertion split around an
+  insertion (§3.6). That holds for the mover too: the copy is no insertion of hers to extend or take
+  text out of, and nor are the move's splits, so that what she types there is not taken back by
+  rejecting the move, and the kept copy stays the copy as the original view reads it. Where the copy holds such marks, and the
   kept copy (the deletion's old text) is the copy as the original view reads it, the move is decided
   as a moved row is:
   - either half decides the whole move, its splits with it;
@@ -3782,13 +3785,14 @@ deletion.
     Every order of the decisions reads alike.
 
   A copy with no marks in it is decided as an insertion and a deletion, which reads the same. So is a
-  copy whose kept copy says otherwise (text the mover typed into it, which joins her own insertion,
-  §3.6), and one whose marks can't stand at the old place as they are (the decision would change the
+  copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
+  builds wrote it), and one whose marks can't stand at the old place as they are (the decision would change the
   original view): there the marks in the copy go with its insertion, as in any insertion. Tested:
   `block-move-carried.test.ts` (another person's insertion, deletion and substitution in a moved
   table, up and down, and their insertion, deletion, substitution and comment in a moved paragraph,
   in every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
-  tables, lists and quotes, edited in the copy by another person, judged by micromark).
+  tables, lists and quotes, edited in the copy by another person or by the mover, judged by
+  micromark).
 - **What the move must not break.** A move writes a blank line above a list where it makes an item that
   can't start a list under a line of text the first of its siblings (an empty item, or a number other
   than 1), and between an HTML block and the block it is put beside (an HTML block takes the next line
