@@ -22,6 +22,11 @@ interface WordExportParts {
    * (the host's rules: only a file inside the document's folder for pictures) or it isn't there.
    */
   images?: (src: string) => Promise<Uint8Array | undefined>;
+  /**
+   * The text of a file the document names, its bibliography or its style, by the path it writes, or
+   * undefined when the app may not read it (named-files.ts) or it isn't there.
+   */
+  files?: (path: string) => Promise<string | undefined>;
   /** Whether Finder is there to show the file in (the app, not a tab). */
   canReveal: boolean;
 }
@@ -39,6 +44,7 @@ export async function exportToWord(parts: WordExportParts): Promise<string | nul
   const bytes = await exportDocx(parts.text, {
     report,
     ...(parts.images ? { images: parts.images } : {}),
+    ...(parts.files ? { files: parts.files } : {}),
   });
   const saved = await parts.host.exportWord(
     bytes,
@@ -55,8 +61,16 @@ export async function exportToWord(parts: WordExportParts): Promise<string | nul
           action: {
             label: 'Show in Finder',
             run: (card) => {
-              void parts.host.reveal(saved);
               card.close();
+              // A file Finder can't show (moved since) is said, never an error in the page.
+              parts.host.reveal(saved).catch((error: unknown) => {
+                console.error('Could not show the exported file in Finder', error);
+                parts.show({
+                  key: 'word-export',
+                  text: `Couldn’t show “${basename(saved)}” in Finder.`,
+                  timeout: PASSING_MS,
+                });
+              });
             },
           },
         }
