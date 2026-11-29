@@ -69,7 +69,7 @@ async function open(
 /** Drags the handle on `side` of the image by `dx` px, as a person does: down, moves, up. */
 async function drag(j: Journey, side: 'left' | 'right', dx: number) {
   const image = j.page.locator('.rl-image img');
-  await image.hover();
+  await image.hover({ force: true });
   const handle = j.page.locator(`.rl-image-handle-${side}`);
   const box = (await handle.boundingBox())!;
   const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -92,7 +92,7 @@ test.describe('resizing an image @blocks', () => {
       await j.page.mouse.move(2, 2);
       for (const handle of await handles.all()) await expect(handle).toHaveCSS('opacity', '0');
       await j.shot(`image-resize-at-rest-${scheme}`);
-      await image.hover();
+      await image.hover({ force: true });
       for (const handle of await handles.all()) await expect(handle).toHaveCSS('opacity', '1');
       // Beside the image's own left and right edges, and nowhere else: never over the picture (#676).
       const [box, left, right] = await Promise.all([
@@ -122,7 +122,7 @@ test.describe('resizing an image @blocks', () => {
     await j.caretAtEnd();
     const image = j.page.locator('.rl-image img');
     await expect.poll(() => width(image)).toBeGreaterThan(600);
-    await image.hover();
+    await image.hover({ force: true });
     for (const side of ['left', 'right'] as const) {
       const box = (await j.page.locator(`.rl-image-handle-${side}`).boundingBox())!;
       const top = await j.page.evaluate(
@@ -142,7 +142,7 @@ test.describe('resizing an image @blocks', () => {
       false,
       'Words before ![A red square](red.png) and words after it, in one line.\n',
     );
-    await image.hover();
+    await image.hover({ force: true });
     const [box, left, right] = await Promise.all([
       image.boundingBox(),
       j.page.locator('.rl-image-handle-left').boundingBox(),
@@ -267,7 +267,7 @@ test.describe('resizing an image @blocks', () => {
         'the bar in Simple goes back to Redlines',
       ).toBe('redlines');
       await expect(j.page.locator('.rl-card'), 'the bar opens no card').toHaveCount(0);
-      await image.hover();
+      await image.hover({ force: true });
       const card = j.page.locator('.rl-card');
       await expect(
         card,
