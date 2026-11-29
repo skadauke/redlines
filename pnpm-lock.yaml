@@ -324,6 +324,9 @@ importers:
       '@redlines/format':
         specifier: workspace:*
         version: link:../format
+      '@redlines/word':
+        specifier: workspace:*
+        version: link:../word
     devDependencies:
       '@types/hast':
         specifier: 3.0.5

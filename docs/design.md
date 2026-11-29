@@ -1393,7 +1393,8 @@ their clipboard HTML (Docs' indented paragraphs as quotes, monospace runs as one
 alignment, nested lists, Word's list and quote styles, #842; Word's forms come from hand-written
 fixtures until real captures replace them), and copying out is built: the clipboard's HTML is `documentHtml` with its `office` option, for
 Word and Google Docs (inline styles, `<s>` for a strike, code colored, bordered cells with widths,
-a quote that reads without its rule, #874), and the selection's local pictures are embedded as
+a quote that reads without its rule, #874; the export's faces, sizes, colors and space between blocks,
+from the one table both read, `WORD_LOOK`, #1361), and the selection's local pictures are embedded as
 `data:` addresses, sized to the column, where a remote one keeps its address unless the page can read it (#882). It has been checked by
 pasting into Google Docs; Word itself has not been checked yet. `@redlines/word` (§6.3)
 writes a `.docx` from a Redlines file (tracked changes, comments, replies, tables, format changes,

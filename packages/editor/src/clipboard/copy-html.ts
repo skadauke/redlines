@@ -9,6 +9,7 @@
 // that Redlines bundles (design §6.6), then a generic family.
 
 import { GFM, parser } from '@lezer/markdown';
+import { headingBefore, headingSize, WORD_LOOK } from '@redlines/word/look';
 import { readTag } from '../image-size.ts';
 import { emojiCodes, type EmojiLookup } from '../preview/emoji.ts';
 import { scriptTags } from '../preview/script.ts';
@@ -202,16 +203,26 @@ function pictureSize(shown: string, set: number | null): string {
 /** The face of the Word export (`BODY_FONT` in `packages/word`), then its metric twin; it takes the
  * place of the default Calibri, and a theme's own face is kept. */
 const OFFICE_BODY = 'Arial, "Liberation Sans", Helvetica, sans-serif';
+// The look of a copy for a program that pastes is the Word export's: one table of faces, sizes,
+// colors and space, `WORD_LOOK`, which the export reads too (#1361).
+const LOOK = WORD_LOOK;
+const pt = (points: number) => (points === 0 ? '0' : `${points}pt`);
+/** A color of the look, as CSS writes it. */
+const hex = (color: string) => `#${color.toLowerCase()}`;
+/** The text: its size, line height and color, which the blocks inside take. */
+const OFFICE_TEXT = `font-size:${pt(LOOK.size)};line-height:${Math.round(LOOK.line * 100)}%;color:${hex(LOOK.color)}`;
 /** The text width of a new document in Word: 6.5 in on Letter with 1 in margins. */
 const OFFICE_TABLE = 'border-collapse:collapse;width:6.5in';
-const OFFICE_PRE =
-  'background:#f2f2f2;mso-shading:#f2f2f2;color:#24292f;margin:0 0 6pt;padding:4pt 6pt;';
-const OFFICE_CODE = 'background:#f2f2f2;color:#24292f;';
-const OFFICE_CELL = 'border:1px solid #8c8c8c;padding:4px 8px;';
-const OFFICE_QUOTE =
-  'margin:0 0 0 1.5em;padding:0 0 0 1em;border-left:3px solid #b0b0b0;color:#555555';
-/** A paragraph of a quote, which Word takes for its "Quote" style (`class=MsoQuote`). */
-const OFFICE_QUOTE_PARAGRAPH = '<p class="MsoQuote" style="mso-style-name:Quote">';
+const CODE_FILL = hex(LOOK.code.fill);
+/** A code block's shading, with room inside it: Word's own form, a box of borders in the
+ * shading's color around the paragraphs, whose padding is the room. */
+const OFFICE_CODE_BOX = `mso-element:para-border-div;border:solid ${CODE_FILL} .5pt;padding:${pt(LOOK.code.padY)} ${pt(LOOK.code.padX)};background:${CODE_FILL}`;
+const OFFICE_PRE = `background:${CODE_FILL};mso-shading:${CODE_FILL};color:#24292f;margin:0;`;
+const OFFICE_CODE = `background:${CODE_FILL};color:#24292f;`;
+const OFFICE_CELL = `border:${pt(LOOK.table.lineWidth)} solid ${hex(LOOK.table.line)};padding:${pt(LOOK.table.padY)} ${pt(LOOK.table.padX)};`;
+/** A quote: its text starts at the export's indent, past the rule and the space before it. */
+const OFFICE_QUOTE = `padding:0 0 0 ${pt(LOOK.quote.ruleSpace)};border-left:${pt(LOOK.quote.ruleWidth)} solid ${hex(LOOK.quote.rule)};color:${hex(LOOK.quote.color)}`;
+const QUOTE_MARGIN = LOOK.quote.indent - LOOK.quote.ruleSpace - LOOK.quote.ruleWidth;
 
 /** A footnote's mark in prose: `[^1]`, not followed by the colon of its definition. */
 const FOOTNOTE_MARK = /\[\^([^\]\s&]+)\](?!:)/g;
@@ -258,6 +269,21 @@ function render(
     },
   });
   const style = (stack: string) => ` style="font-family:${escape(stack)}"`;
+  /** The space above the next block of a copy for Word: the space after a table, which has none of
+   * its own in Word, so the block after it takes it (#1361). */
+  let lift = 0;
+  /** A block's margins in a copy for Word: the space `before` it (or after a table, when that is
+   * more), the space `after` it, and its indent. */
+  const margins = (before: number, after: number, left = '0') => {
+    const top = Math.max(before, lift);
+    lift = 0;
+    return `margin:${pt(top)} 0 ${pt(after)}${left === '0' ? '' : ` ${left}`}`;
+  };
+  /** Whether the list being written is the last thing of its item's list, so that its last line
+   * has the space after the list (a list's items stand together, as Word's List Paragraph's do). */
+  let listEnds = true;
+  /** Whether the paragraphs being written are a quote's. */
+  let inQuote = false;
   /**
    * An `<img>` tag (an image with a size, format §3.5.1) as the element a target can paste: its
    * address, alt text and width. Null for anything else, and for an image kept as text.
@@ -426,7 +452,7 @@ function render(
           const align = aligns[i];
           const css =
             (office
-              ? `${OFFICE_CELL}font-family:${escape(fonts.body)};width:${Math.floor(100 / columns)}%;${tag === 'th' ? 'background:#f2f2f2;font-weight:bold;' : ''}`
+              ? `${OFFICE_CELL}font-family:${escape(fonts.body)};width:${Math.floor(100 / columns)}%;${tag === 'th' ? `background:${hex(LOOK.table.headerFill)};font-weight:bold;` : ''}`
               : '') + (align ? `text-align:${align}` : '');
           return `<${tag}${css ? ` style="${css}"` : ''}>${inlines(cell)}</${tag}>`;
         })
@@ -457,21 +483,24 @@ function render(
     const head = node.getChild('TableHeader');
     const rows = node.getChildren('TableRow');
     columns = Math.max(1, aligns.length, head?.getChildren('TableCell').length ?? 0);
-    return (
+    lift = 0;
+    const html =
       (office ? `<table width="624" style="${OFFICE_TABLE}">` : '<table>') +
       (head ? `<thead>${cells(head, 'th', aligns)}</thead>` : '') +
       (rows.length
         ? `<tbody>${rows.map((row) => cells(row, 'td', aligns)).join('')}</tbody>`
         : '') +
-      '</table>'
-    );
+      '</table>';
+    lift = LOOK.gap;
+    return html;
   }
 
   /** An item's parts, as HTML, and whether it is a task item (a box, `☐` or `☑`, in front). */
-  function itemParts(node: SyntaxNode): { parts: string[]; task: boolean } {
+  function itemParts(node: SyntaxNode, ends = true): { parts: string[]; task: boolean } {
     const parts: string[] = [];
     const prose = node.getChildren('Paragraph').length + node.getChildren('Task').length;
     for (let child = node.firstChild; child; child = child.nextSibling) {
+      listEnds = ends && !child.nextSibling;
       if (child.name === 'ListMark') continue;
       if (child.name === 'Task') {
         const marker = child.getChild('TaskMarker');
@@ -484,6 +513,7 @@ function render(
         parts.push(block(child));
       }
     }
+    listEnds = true;
     return { parts, task: !!doc && parts.some((part) => /^[☐☑]/.test(part)) };
   }
 
@@ -501,14 +531,20 @@ function render(
    * be, and the bulleted items around it are lists of their own (#1181).
    */
   function officeItems(node: SyntaxNode, ordered: boolean, first: number): string {
+    const ends = listEnds;
     let out = '';
     let run: string[] = [];
     let tasks = '';
     let number = first;
     let runStart = first;
+    const items = node.getChildren('ListItem');
     const flush = () => {
       if (run.length > 0) {
-        const open = ordered ? `<ol${runStart > 1 ? ` start="${runStart}"` : ''}>` : '<ul>';
+        // The items carry the space; the list has none of its own, as Word's lists have none.
+        const css = ' style="margin-top:0;margin-bottom:0"';
+        const open = ordered
+          ? `<ol${runStart > 1 ? ` start="${runStart}"` : ''}${css}>`
+          : `<ul${css}>`;
         out += `${open}${run.join('')}</${ordered ? 'ol' : 'ul'}>`;
         run = [];
       }
@@ -516,19 +552,25 @@ function render(
       if (tasks) out += `<div data-rl-tasks>${tasks}</div>`;
       tasks = '';
     };
-    for (const item of node.getChildren('ListItem')) {
-      const { parts, task } = itemParts(item);
+    items.forEach((item, i) => {
+      // The items stand together, and the list's last line has the space after it.
+      const last = ends && i === items.length - 1;
+      const top = Math.max(0, lift);
+      lift = 0;
+      const { parts, task } = itemParts(item, last);
+      const after = last && parts.length <= 1 ? LOOK.gap : 0;
       if (!task) {
         if (tasks) flush();
         if (run.length === 0) runStart = number;
-        run.push(`<li>${parts.join('')}</li>`);
+        run.push(`<li style="margin:${pt(top)} 0 ${pt(after)}">${parts.join('')}</li>`);
       } else {
         if (run.length > 0) flush();
         const [head = '', ...rest] = parts;
-        tasks += `<p style="margin:0 0 0 ${depth * 0.5}in">${head}</p>${rest.join('')}`;
+        const box = `margin:${pt(top)} 0 ${pt(after)} ${depth * 0.5}in`;
+        tasks += `<p style="${box}">${head}</p>${rest.join('')}`;
       }
       number++;
-    }
+    });
     flush();
     return out;
   }
@@ -555,10 +597,11 @@ function render(
     const info = node.getChild('CodeInfo');
     const lang = info ? slice(info.from, info.to).trim().split(/\s+/)[0] : '';
     const className = lang && /^[\w+#.-]+$/.test(lang) ? ` class="language-${escape(lang)}"` : '';
-    const pre = office
-      ? ` style="font-family:${escape(fonts.mono)};${OFFICE_PRE}"`
-      : style(fonts.mono);
-    return `<pre${pre}><code${className}>${escape(body)}</code></pre>`;
+    if (office) {
+      const pre = `<pre style="font-family:${escape(fonts.mono)};${OFFICE_PRE}"><code${className}>${escape(body)}</code></pre>`;
+      return `<div style="${OFFICE_CODE_BOX};${margins(0, LOOK.gap)}">${pre}</div>`;
+    }
+    return `<pre${style(fonts.mono)}><code${className}>${escape(body)}</code></pre>`;
   }
 
   function heading(node: SyntaxNode, level: number): string {
@@ -570,8 +613,20 @@ function render(
       const trailing = marks.length > 1 ? marks[marks.length - 1]!.from : node.to;
       body = inlines(node, marks[0]?.to ?? node.from, trailing).trim();
     }
-    const stack = fonts.heading === fonts.body ? '' : style(fonts.heading);
-    return `<h${level}${stack}>${body}</h${level}>`;
+    const face = fonts.heading === fonts.body ? '' : `font-family:${escape(fonts.heading)}`;
+    const css = office
+      ? `${face ? `${face};` : ''}font-size:${pt(headingSize(level))};color:${hex(LOOK.color)};${margins(headingBefore(level), LOOK.gap)}`
+      : face;
+    return `<h${level}${css ? ` style="${css}"` : ''}>${body}</h${level}>`;
+  }
+
+  /** A paragraph's opening tag: in a copy for Word, with its space after it, and a quote's style. */
+  function paragraphOpen(): string {
+    if (!office) return '<p>';
+    const css = margins(0, LOOK.gap);
+    return inQuote
+      ? `<p class="MsoQuote" style="mso-style-name:Quote;${css}">`
+      : `<p style="${css}">`;
   }
 
   function block(node: SyntaxNode): string {
@@ -584,16 +639,21 @@ function render(
           const body = inlines(node, node.from + note[0].length);
           return `<p class="rl-footnote"><sup>${escape(note[1]!)}</sup> ${body}</p>`;
         }
-        return `<p>${inlines(node)}</p>`;
+        return `${paragraphOpen()}${inlines(node)}</p>`;
       }
       case 'Blockquote': {
+        if (office) {
+          // A quote's paragraphs are Word's "Quote" style (`class=MsoQuote`).
+          const css = `${OFFICE_QUOTE};${margins(0, 0, pt(QUOTE_MARGIN))}`;
+          const was = inQuote;
+          inQuote = true;
+          const body = blocks(node);
+          inQuote = was;
+          return `<blockquote style="${css}">${body}</blockquote>`;
+        }
         const body = blocks(node);
         const alert = page ? /^<p>\[!([A-Za-z][A-Za-z0-9-]*)\][ \t]*/.exec(body) : null;
-        if (!alert) {
-          return office
-            ? `<blockquote style="${OFFICE_QUOTE}">${body.replaceAll('<p>', OFFICE_QUOTE_PARAGRAPH)}</blockquote>`
-            : `<blockquote>${body}</blockquote>`;
-        }
+        if (!alert) return `<blockquote>${body}</blockquote>`;
         const type = alert[1]!.toLowerCase();
         const title = type.charAt(0).toUpperCase() + type.slice(1);
         return `<blockquote class="rl-callout rl-callout-${escape(type)}"><p class="rl-callout-title">${escape(title)}</p><p>${body.slice(alert[0].length)}</blockquote>`;
@@ -615,11 +675,11 @@ function render(
         if (note) {
           return `<p class="rl-footnote"><sup>${escape(note[1]!)}</sup> ${escape(note[2]!.trim())}</p>`;
         }
-        return `<p>${text(node.from, node.to)}</p>`;
+        return `${paragraphOpen()}${text(node.from, node.to)}</p>`;
       }
       case 'HTMLBlock': {
         const picture = tagPicture(slice(node.from, node.to));
-        if (picture !== null) return `<p>${picture}</p>`;
+        if (picture !== null) return `${paragraphOpen()}${picture}</p>`;
         if (page) {
           // A comment is not shown; other HTML is drawn as the sanitizer allows.
           const source = slice(node.from, node.to);
@@ -640,7 +700,10 @@ function render(
     return out;
   }
 
-  return `<div data-redlines${style(fonts.body)}>${blocks(tree.topNode)}</div>`;
+  const root = office
+    ? ` style="font-family:${escape(fonts.body)};${OFFICE_TEXT}"`
+    : style(fonts.body);
+  return `<div data-redlines${root}>${blocks(tree.topNode)}</div>`;
 }
 
 /**
