@@ -1015,8 +1015,10 @@ mode has no counterpart in the desktop app.
   - When the rail shows, the text column moves left, so that column and rail together stay
     centered. In a narrower window the column gives up width, down to two-thirds of its measure,
     to keep the notes beside it; below that (about 800 px at a text size of 100%) the rail shrinks
-    to dots. The rail grows with the text size above 100%, and so does the width at which it
-    shrinks. During a pinch the rail keeps its state until the fingers lift. Where the window has
+    to dots. A dot shows its note on hover, and a click keeps it open until the selection moves;
+    an agent's edit, which carries the caret along, leaves it open, so that the thread it answers
+    stays in view (#1394). The rail grows with the text size above 100%, and so does the width at
+    which it shrinks. During a pinch the rail keeps its state until the fingers lift. Where the window has
     room, the notes and margins grow with the fingers; from the frame in which they would take the
     column's width (and a picture's, which is as wide as the column) they keep the size they had,
     and take the new one when the fingers lift.
