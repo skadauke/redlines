@@ -6,7 +6,7 @@
 // item, where the file reads its line as an item and its newest view as no item, is answered with
 // the replacement of its unit (`emptiesItemInDecisions`).
 
-import { continuationPrefix, lineEnd, lineStart, nextLineStart } from './blocks.ts';
+import { bodyStart, continuationPrefix, lineEnd, lineStart, nextLineStart } from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { readsLikeView } from './emphasis-orders.ts';
@@ -97,7 +97,8 @@ export function takingEmptiedItem(text: string, edit: TextChange): TextChange | 
     if (n >= 3 || start === 0 || (n > 0 && !opener)) return undefined;
     start = lineStart(text, start - 1);
   }
-  if (start === 0) return undefined;
+  // The first line of the body has no line of text above it: front matter is none.
+  if (start <= bodyStart(text)) return undefined;
   const lines = left(start).split('\n');
   if (lines.slice(1).some((line) => !/^[ \t>]*$/.test(line))) return undefined;
   const lead = PREFIX.exec(lines[0]!)![0];

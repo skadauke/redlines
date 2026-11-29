@@ -507,5 +507,6 @@ describe('marks on and in another person’s change in the copy, and other shape
         top.has(partner),
       );
     }
-  });
+    // It reads every order of decisions, which takes CI's runners past the 5 s of an ordinary test.
+  }, 60_000);
 });
