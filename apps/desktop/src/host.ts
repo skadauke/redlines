@@ -825,7 +825,22 @@ function createBrowserHost(): Host {
       Promise.resolve(
         paths.map((path) => (images.has(path) ? String(stamps.get(path) ?? 0) : null)),
       ),
-    imageSizes: (paths) => Promise.resolve(paths.map(() => null)),
+    // Read from the image itself, as the app reads a file's header.
+    imageSizes: (paths) =>
+      Promise.all(
+        paths.map(async (path) => {
+          const image = images.get(path);
+          if (!image) return null;
+          try {
+            const bitmap = await createImageBitmap(image);
+            const size = { width: bitmap.width, height: bitmap.height };
+            bitmap.close();
+            return size;
+          } catch {
+            return null;
+          }
+        }),
+      ),
     forgetDocuments: () => Promise.resolve(),
     // The page's dialog has two buttons, so there is no way to discard here: Cancel keeps the
     // changes, as it does in the app's own dialog.
