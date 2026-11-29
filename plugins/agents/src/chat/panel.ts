@@ -14,6 +14,7 @@ import type { AskChoice, AskTurn } from '../ask/session.ts';
 import { parseAnswer } from '../ask/answer.ts';
 import { EXPLAIN } from '../ask/session.ts';
 import { renderMarkdown } from './markdown.ts';
+import { type ChatPassages, linkSources } from './sources.ts';
 import { addChatStyle } from './styles.ts';
 
 export interface ChatView {
@@ -46,6 +47,8 @@ interface ChatHandlers {
   openLink?: (url: string) => void;
   /** The panel needs the agents listed again (the menu opened). */
   refreshAgents?: () => void;
+  /** What a click on a cited passage does (#1381); without it, citations are text. */
+  passages?: ChatPassages;
 }
 
 export interface ChatPanel {
@@ -245,21 +248,17 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     const theirs = el('div', 'rl-chat-msg rl-chat-theirs');
     const name = turn.model ? `${turn.agent.name} · ${modelName(turn)}` : turn.agent.name;
     theirs.append(el('div', 'rl-chat-from', name));
-    // An Ask's answer cites its passages with [1] and a Sources list: the list is drawn apart.
-    const parsed = turn.about === undefined ? null : parseAnswer(turn.answer);
-    theirs.append(
-      renderMarkdown(
-        parsed?.body ?? turn.answer,
-        handlers.openLink ? { openLink: handlers.openLink } : {},
-      ),
+    // An answer cites its passages with [1] and a Sources list: the list is drawn apart, and both
+    // are links to the passages (#1381), worked out as they are drawn, so in a chat read again later
+    // too.
+    const parsed = parseAnswer(turn.answer);
+    const body = renderMarkdown(
+      parsed.body,
+      handlers.openLink ? { openLink: handlers.openLink } : {},
     );
-    if (parsed && parsed.sources.length > 0) {
-      const list = el('div', 'rl-chat-sources');
-      for (const { n, quote } of parsed.sources) {
-        list.append(el('div', 'rl-chat-source', `[${n}] “${shortQuote(quote)}”`));
-      }
-      theirs.append(list);
-    }
+    theirs.append(body);
+    const list = linkSources(body, parsed.sources, handlers.passages);
+    if (list) theirs.append(list);
     const row = el('div', 'rl-chat-hover');
     const copy = el('button', 'rl-chat-act');
     copy.type = 'button';

@@ -20,7 +20,7 @@ import { askTheme, RAILED } from './styles.ts';
 import { askTarget, setTarget, targetOf } from './target.ts';
 
 export { exchangeAsMarkdown, keepAsComment } from './actions.ts';
-export { findQuote, parseAnswer, quoteFinder, selectionText } from './answer.ts';
+export { findQuote, parseAnswer, quoteCounter, quoteFinder, selectionText } from './answer.ts';
 export { createAskSession, EXPLAIN, askText } from './session.ts';
 export type { BubbleSize } from './bubble.ts';
 export type { AskDeps, AskSession, AskState, AskTurn } from './session.ts';

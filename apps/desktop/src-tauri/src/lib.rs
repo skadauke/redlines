@@ -431,6 +431,7 @@ pub fn run() {
         .manage(zoom::WindowZooms::default())
         .manage(project::Projects::default())
         .manage(image_files::ImageSources::default())
+        .manage(image_files::Searches::default())
         .manage(watch::Watches::default())
         .manage(crash::Crashes::default())
         .setup(|app| {
@@ -476,6 +477,7 @@ pub fn run() {
             identity,
             real_path,
             files::rename_file,
+            files::move_file,
             files::reveal_in_finder,
             files::print_window,
             files::export_pdf,
@@ -512,6 +514,7 @@ pub fn run() {
             dev_log::dev_log_dropped,
             dev_log::dev_log_snapshot,
             spelling::correct_word,
+            spelling::period_substitution,
             spelling::spelling_check,
             spelling::spelling_guesses,
             spelling::spelling_learn,
@@ -549,6 +552,8 @@ pub fn run() {
             image_files::add_images,
             image_files::add_pasted_image,
             image_files::carry_images,
+            image_files::missing_pictures,
+            image_files::find_pictures,
             file_scope::forget_documents,
             updates::update_state,
             updates::update_set_automatic,
