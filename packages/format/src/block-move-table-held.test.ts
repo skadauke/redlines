@@ -6,9 +6,10 @@
 // hold a pending change too, no sound write is known yet, and the person is asked.
 
 import { describe, expect, it, vi } from 'vitest';
-import { blockRunAt, trackedBlockMove } from './block-move.ts';
+import { blockRunAt, neighbourGap, trackedBlockMove } from './block-move.ts';
 import { applyChanges } from './changes.ts';
-import { acceptAll, rejectAll } from './decide.ts';
+import { acceptMarks, rejectMarks } from './decide.ts';
+import { parse } from './parse.ts';
 import { expectEveryOrderRead } from './oracle.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
 import { newestView } from './views.ts';
@@ -70,6 +71,29 @@ function move(
   return { text, after: applyChanges(text, done.changes) };
 }
 
+/** The ids of the move a decision made from `text` to `after` wrote: its card's marks, one group. */
+function cardOf(text: string, after: string): string[] {
+  const made = parse(after).marks.find((mark) => !parse(text).marks.some((m) => m.id === mark.id));
+  const group = made?.entry.group;
+  return group
+    ? parse(after)
+        .marks.filter((m) => m.entry.group === group)
+        .map((m) => m.id)
+    : [];
+}
+
+/** One ⌥↓ or ⌥↑ of the table, tracked by Ada. */
+function step(text: string, where: 'down' | 'up', seed: number): string {
+  const view = newestView(text);
+  const at = view.text.indexOf('| Quarter');
+  const run = blockRunAt(text, { from: view.map.toSource(at, 1), to: view.map.toSource(at, 1) });
+  const gap = run && neighbourGap(run, where === 'up');
+  if (!run || !gap) throw new Error('no gap');
+  const done = trackedBlockMove(text, run, gap, { ...context(ada), random: source(seed) });
+  if (!done) throw new Error('no move');
+  return applyChanges(text, done.changes);
+}
+
 describe('a table that holds another person’s pending change moves tracked (#1373)', () => {
   const plain = ['A paragraph under the table.', 'Another paragraph.'];
   for (const [kind, row] of Object.entries(IN_TABLE)) {
@@ -85,17 +109,12 @@ describe('a table that holds another person’s pending change moves tracked (#1
           expect(after.match(/k3x9/g)?.length, `${label}: Bo's mark once`).toBe(
             text.match(/k3x9/g)?.length,
           );
-          // Rejecting Ada's move gives the body back byte for byte.
-          const rejected = applyChanges(
-            after,
-            rejectAll(after, (mark) => mark.entry.by === 'ada'),
-          );
+          // Rejected from its card, the move gives the body back byte for byte.
+          const ids = cardOf(text, after);
+          const rejected = applyChanges(after, rejectMarks(after, ids));
           expect(bodyOf(rejected), `${label}: rejected`).toBe(bodyOf(text));
-          // Accepting it puts the table at its new place, with Bo's change still pending.
-          const accepted = applyChanges(
-            after,
-            acceptAll(after, (mark) => mark.entry.by === 'ada'),
-          );
+          // Accepted from its card, the table is at its new place, Bo's change still pending.
+          const accepted = applyChanges(after, acceptMarks(after, ids));
           expect(accepted, `${label}: accepted keeps Bo's change`).toContain(row);
           const blocks = bodyOf(accepted).split(/\n\n/);
           const tableAt = blocks.findIndex((b) => b.startsWith('| Quarter'));
@@ -112,34 +131,55 @@ describe('a table that holds another person’s pending change moves tracked (#1
     expectEveryOrderRead('down to a heading', after);
   });
 
-  it('moves past blocks that hold the mover’s own pending change, which move with them', () => {
+  it('asks, where the blocks it passes hold the mover’s own pending change (#1052)', () => {
+    // A fine move of them would rewrite her change: her deletion joined to the move's, her
+    // replacement's acceptance refused, her insertion taken into the move's.
     for (const own of [
       'Two <!--ins m2bd-->new<!--/m2bd--> words.',
       'Two <!--del m2bd old -->words.',
       'Two <!--sub m2bd old-->new<!--/m2bd--> words.',
     ]) {
       for (const where of ['down', 'up'] as const) {
-        const { text, after } = move(IN_TABLE['sub']!, where, [own], 'Last paragraph.', 'ada');
-        const label = `${own} ${where}`;
-        expectEveryOrderRead(label, after);
-        expect(after, `${label}: Bo's row`).toContain(IN_TABLE['sub']);
-        const rejected = applyChanges(
-          after,
-          rejectAll(after, (mark) => mark.entry.by === 'ada'),
-        );
-        expect(newestView(rejected).text, `${label}: rejected`).toBe(
-          newestView(
-            applyChanges(
-              text,
-              rejectAll(text, (mark) => mark.entry.by === 'ada'),
-            ),
-          ).text,
-        );
+        expect(
+          () => move(IN_TABLE['sub']!, where, [own], 'Last paragraph.', 'ada'),
+          `${own} ${where}`,
+        ).toThrow(Untrackable);
       }
     }
   });
 
-  // What is left (#1373): no sound write is known yet for these, so the person is asked.
+  it('two moves in a row: the second asks, where it would join the first one’s change', () => {
+    // ⌥↓ twice on a held table: the second move's paragraph would be written into the first
+    // move's insertion, so that neither card decides its own move (rejecting the first lost
+    // "P two.", and rejecting the second joined "P one.P two.", in the review of #1459). The card
+    // guard finds it, and the person is asked; the first move stays as it was.
+    const body = `## H\n\n${table(IN_TABLE['sub']!)}\n\nP one.\n\nP two.\n\nP three.\n\nLast.\n`;
+    const text = file(body, { k3x9: 'bo' });
+    const once = step(text, 'down', 7);
+    const ids = cardOf(text, once);
+    expect(ids.length, 'the first move is written').toBeGreaterThan(0);
+    expect(bodyOf(applyChanges(once, rejectMarks(once, ids))), 'its card rejects it').toBe(
+      bodyOf(text),
+    );
+    for (const second of ['down', 'up'] as const) {
+      expect(() => step(once, second, 11), `then ${second}`).toThrow(Untrackable);
+    }
+  });
+
+  // What is left (#1373, #1463): no sound write is known yet for these, so the person is asked.
+  it('asks, where a fence or a rule is passed, or the table is first and moves down, or last and up', () => {
+    const t = table(IN_TABLE['sub']!);
+    const cases: [string, string, 'down' | 'up'][] = [
+      ['first, down', `${t}\n\nP one.\n\nLast.`, 'down'],
+      ['last, up', `First.\n\nP one.\n\n${t}`, 'up'],
+      ['a fence passed', `## H\n\n${t}\n\n\`\`\`\ncode\n\`\`\`\n\nLast.`, 'down'],
+      ['a rule passed', `## H\n\n${t}\n\n---\n\nLast.`, 'down'],
+    ];
+    for (const [name, body, where] of cases) {
+      expect(() => step(file(`${body}\n`, { k3x9: 'bo' }), where, 7), name).toThrow(Untrackable);
+    }
+  });
+
   it('asks, where the blocks the table passes hold a pending change too', () => {
     const passed = ['Two <!--ins m2bd-->new<!--/m2bd--> words.'];
     expect(() => move(IN_TABLE['sub']!, 'down', passed)).toThrow(Untrackable);

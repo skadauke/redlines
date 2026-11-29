@@ -3756,8 +3756,8 @@ deletion.
   Where no fine form reads alike, a table is never widened across another person's pending changes,
   since a replacement that holds them in its old text would turn them into plain text when it is
   accepted: the person is asked first and the move is made untracked (§3.13), as for any edit no unit
-  can hold. (A format change of another person's in a block the move passes, or in the table, is
-  such a case.)
+  can hold. (A format change of another person's in a block the move passes is such a case; a table
+  that holds another person's change is moved as the next rule says.)
 - **A table that holds another person's pending change stays where it is (#1373).** Its move is
   written as the blocks it passes moving the other way, to where the table was, put in on either
   side of the break there: the same file once accepted, one change of the mover's (a deletion and
@@ -3765,11 +3765,17 @@ deletion.
   stays theirs, at its place, and is decided on its own; accepting or rejecting the move never
   decides it, and every order of the decisions reads alike. The table itself is never deleted and
   written again, which would leave their change in the deleted text and its newest text in the
-  copy, and accepting the move would then decide it. The mover's own pending changes in the blocks
-  it passes move with them. Where those blocks hold another person's pending change, or no fine
-  write of them reads alike (an HTML block among them, whose closer would be left alone on its line;
-  a table moved up past a block, with a heading right after it, which would need a marker after its
-  last row), the person is asked first, as above.
+  copy, and accepting the move would then decide it. The write is kept only where its card decides
+  it as one change: rejecting its group gives the file back byte for byte, and accepting it gives the
+  plain move. The person is asked first, as above, where no such write is known yet (#1463):
+  - the blocks it passes hold a pending change, anyone's, the mover's own included, which a fine
+    move of them would rewrite (#1052);
+  - an HTML block, a fence or a thematic break is among them, whose closer would be left alone on
+    its line, or would be read as their text;
+  - the table is moved up past a block with a heading right after it, or is the first block of the
+    file moved down, or the last moved up, where the blocks would need a marker beside its rows;
+  - a second move of the table, right after the first, would write into the first one's insertion,
+    so that neither card decides its own move.
 - **Pending changes in the blocks.** Where the blocks a move takes out hold a pending change (an
   insertion, deletion, replacement, split or format change, whoever made it), the move is written as
   the widened replacement at once: the fine write would put the deletions among the markers of

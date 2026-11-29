@@ -9,6 +9,7 @@
 
 import { applyChanges } from './changes.ts';
 import { withDialect } from './dialect.ts';
+import { acceptMarks, rejectMarks } from './decide.ts';
 import { EditError } from './errors.ts';
 import { idsIn, newId } from './ids.ts';
 import { setLedger } from './ledger-write.ts';
@@ -215,8 +216,6 @@ interface Plan {
   /** The text that the plan takes out holds pending changes (insertions, deletions, replacements,
    * splits, format changes), of anyone. */
   pending: boolean;
-  /** Who made the pending changes in the text that the plan takes out. */
-  pendingBy: string[];
   /** The edits are the file's own text, markers and all, taken out and put in again: they can't go
    * through the writers of typed text, which refuse markup. */
   verbatim?: boolean;
@@ -294,22 +293,14 @@ function build(
         (segment) => segment.open.from < takenTo && (segment.close ?? segment.open).to > takenFrom,
       ),
   ).length;
-  const pendingBy = [
-    ...new Set(
-      parse(text)
-        .marks.filter(
-          (mark) =>
-            mark.kind !== 'cmt' &&
-            mark.kind !== 'hl' &&
-            mark.segments.some(
-              (segment) =>
-                segment.open.from < takenTo && (segment.close ?? segment.open).to > takenFrom,
-            ),
-        )
-        .map((mark) => mark.entry.by),
-    ),
-  ];
-  const pending = pendingBy.length > 0;
+  const pending = parse(text).marks.some(
+    (mark) =>
+      mark.kind !== 'cmt' &&
+      mark.kind !== 'hl' &&
+      mark.segments.some(
+        (segment) => segment.open.from < takenTo && (segment.close ?? segment.open).to > takenFrom,
+      ),
+  );
   const lead = place.insert.startsWith(chunk) ? 0 : breakOf.length;
   let insert = place.insert;
   const cut = verbatim
@@ -337,7 +328,6 @@ function build(
   return {
     anchors,
     pending,
-    pendingBy,
     ...(verbatim ? { verbatim } : {}),
     moved: { from: start, to: start + chunk.length },
     source: [
@@ -487,6 +477,48 @@ function joinsLists(siblings: readonly Unit[], first: number, last: number, g: n
   });
 }
 
+/**
+ * Whether a move written as `changes`, whose marks share `group`, is one change as its card decides
+ * it: rejecting the group gives the body of `text` back byte for byte, and accepting it the newest
+ * view of the plain move (`source`), but for blank lines and the numbers of ordered lists.
+ */
+function decidesAsAMove(
+  text: string,
+  changes: readonly TextChange[],
+  group: string,
+  source: readonly TextChange[],
+): boolean {
+  const after = applyChanges(text, changes);
+  const ids = parse(after)
+    .marks.filter((mark) => mark.entry.group === group)
+    .map((mark) => mark.id);
+  if (ids.length === 0) return false;
+  const body = (t: string) => {
+    const range = parse(t).ledgerRange;
+    return range ? t.slice(0, range.from) : t;
+  };
+  try {
+    const rejected = applyChanges(after, rejectMarks(after, ids));
+    if (body(rejected).trimEnd() !== body(text).trimEnd()) return false;
+    const accepted = applyChanges(after, acceptMarks(after, ids));
+    const plain = applyChanges(
+      text,
+      source.toSorted((x, y) => x.from - y.from || x.to - y.to),
+    );
+    return flatView(accepted) === flatView(plain);
+  } catch (error) {
+    if (error instanceof EditError) return false;
+    throw error;
+  }
+}
+
+/** The newest view of a file, its blank lines one line break and its ordered lists unnumbered. */
+const flatView = (file: string) =>
+  newestView(file)
+    .text.trimEnd()
+    .replace(/^(\s*(?:>\s*)*)\d{1,9}([.)])/gm, '$1N$2')
+    .replace(/\n(?:[ \t]*\n)+/g, '\n');
+
 /** Whether the tracked `changes` and the plain `source` edits leave the same newest view, but for
  * blank lines (a closer stands alone on its line, §3.12) and the numbers of ordered lists. */
 function readsAs(text: string, source: readonly TextChange[], changes: readonly TextChange[]) {
@@ -584,14 +616,18 @@ export function trackedBlockMove(
           ),
       );
     if (held) {
-      // The blocks it passes may hold the mover's own pending changes, which are theirs to move,
-      // and not another person's (a fine move can't carry those in every order, #1052).
-      const own = (other: Plan) => other.pendingBy.every((by) => by === ctx.author.handle);
-      for (const next of plans.filter((other) => other.passes && !other.joins && own(other))) {
+      // Only blocks with no pending change of anyone's, the mover's own included: a fine move of
+      // text that holds pending changes rewrites them (#1052, the review of #1459).
+      for (const next of plans.filter((other) => other.passes && !other.joins && !other.pending)) {
         try {
           const { changes } = trackedEdits(text, next.source, { ...ctx, group });
           if (insideCode(text, changes) || !readsAs(text, next.source, changes)) continue;
-          return { changes: linkMove(text, changes, group), moved: next.moved };
+          const linked = linkMove(text, changes, group);
+          // Decided as its card decides it, the move gives the file back byte for byte, or the
+          // plain move: a write that joins an earlier change (a second move beside the first) is
+          // not one change of its own, and the next way is tried, or the person is asked.
+          if (!decidesAsAMove(text, linked, group, next.source)) continue;
+          return { changes: linked, moved: next.moved };
         } catch (error) {
           if (!(error instanceof EditError)) throw error;
         }

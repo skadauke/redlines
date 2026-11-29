@@ -5,6 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { blockRunAt, moveBlockEdits, trackedBlockMove } from './block-move.ts';
+import { rejectMarks } from './decide.ts';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import { expectEveryOrderRead, readsAsNewest } from './oracle.ts';
@@ -96,6 +97,9 @@ describe('the tracked move of blocks on random documents', () => {
       () => '## A heading',
       () => 'Two <!--ins m2bd-->new<!--/m2bd--> words.',
       () => '- an item\n- another',
+      // The mover's own pending changes (#1052: a move of them asks).
+      () => 'Her <!--ins q6rs-->own<!--/q6rs--> words.',
+      () => 'Her <!--del r7st gone -->words.',
     ];
     let written = 0;
     for (let seed = 1; seed <= runs; seed++) {
@@ -108,6 +112,8 @@ describe('the tracked move of blocks on random documents', () => {
       const body = parts.join('\n\n');
       const ids: Record<string, string> = { k3x9: 'bo' };
       if (body.includes('m2bd')) ids['m2bd'] = 'bo';
+      if (body.includes('q6rs')) ids['q6rs'] = 'ada';
+      if (body.includes('r7st')) ids['r7st'] = 'ada';
       const text = `${body}\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n${Object.entries(
         ids,
       )
@@ -121,24 +127,54 @@ describe('the tracked move of blocks on random documents', () => {
         to: view.map.toSource(at, 1),
       });
       if (!run || run.kind !== 'table' || run.gaps.length === 0) continue;
-      const gap = run.gaps[Math.floor(random() * run.gaps.length)]!;
-      const label = `seed ${seed} gap ${gap.index} ${JSON.stringify(body)}`;
-      let after: string;
-      try {
-        const result = trackedBlockMove(text, run, gap, {
-          ...context(ada),
-          random: (n) => Uint8Array.from({ length: n }, () => Math.floor(random() * 19)),
-        });
-        if (!result || result.changes.length === 0) continue;
-        after = applyChanges(text, result.changes);
-      } catch (error) {
-        if (error instanceof EditError || error instanceof Untrackable) continue;
-        throw error;
-      }
+      const label = `seed ${seed} ${JSON.stringify(body)}`;
+      /** The table moved to a random gap by Ada, or undefined where she is asked. */
+      const moveOnce = (from: string): string | undefined => {
+        const v = newestView(from);
+        const t = v.text.indexOf('| Quarter');
+        const r = blockRunAt(from, { from: v.map.toSource(t, 1), to: v.map.toSource(t, 1) });
+        if (!r || r.kind !== 'table' || r.gaps.length === 0) return undefined;
+        const g = r.gaps[Math.floor(random() * r.gaps.length)]!;
+        try {
+          const result = trackedBlockMove(from, r, g, {
+            ...context(ada),
+            random: (n) => Uint8Array.from({ length: n }, () => Math.floor(random() * 19)),
+          });
+          if (!result || result.changes.length === 0) return undefined;
+          return applyChanges(from, result.changes);
+        } catch (error) {
+          if (error instanceof EditError || error instanceof Untrackable) return undefined;
+          throw error;
+        }
+      };
+      const after = moveOnce(text);
+      if (after === undefined) continue;
       written++;
       expect(parse(after).warnings, label).toEqual([]);
       expect(after, `${label}: Bo's row`).toContain(row);
       expect(originalView(after).text, label).toBe(originalView(text).text);
+      // The move's card rejects it byte for byte: Ada's own changes are as they were.
+      const card = (from: string, to: string) => {
+        const made = parse(to).marks.find((m) => !parse(from).marks.some((o) => o.id === m.id));
+        return parse(to)
+          .marks.filter(
+            (m) => made?.entry.group !== undefined && m.entry.group === made.entry.group,
+          )
+          .map((m) => m.id);
+      };
+      const bodyOf = (t: string) => t.slice(0, parse(t).ledgerRange?.from ?? t.length);
+      expect(bodyOf(applyChanges(after, rejectMarks(after, card(text, after)))), label).toBe(
+        bodyOf(text),
+      );
+      // A second move, of the table again, is one change of its own too, or asks.
+      const again = moveOnce(after);
+      if (again !== undefined) {
+        expect(
+          bodyOf(applyChanges(again, rejectMarks(again, card(after, again)))),
+          `${label} again`,
+        ).toBe(bodyOf(after));
+        expect(again, `${label} again: Bo's row`).toContain(row);
+      }
       // Every order, where the decisions are few enough to try them all here (a deeper draw on
       // GitHub's runners tries more documents).
       if (readsAsNewest(text) && marksIn(after) <= 5) expectEveryOrderRead(label, after);
