@@ -161,6 +161,84 @@ describe('copy and cut', () => {
   });
 });
 
+describe('a copy from the first letter of a block (#1360)', () => {
+  const blocks = [
+    '## Copy out',
+    '',
+    'A paragraph with <!--ins k3x9-->new <!--/k3x9-->words.',
+    '',
+    '- An item',
+    '- Another item',
+    '',
+    '> A quote',
+    '> that goes on.',
+    '',
+    '> - A quoted item',
+    '> - A second quoted item',
+    '',
+    '- [ ] A task',
+    '- [x] A done task',
+    '',
+    '    - Deep in code? No: a nested item',
+    '',
+    '```',
+    '# a comment in code',
+    'more code',
+    '```',
+    '',
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    '  k3x9: {by: bo, at: 2026-10-31T09:30Z}',
+    '-->',
+    '',
+  ].join('\n');
+
+  async function copied(start: string, end: string): Promise<[string, string]> {
+    const editor = load(blocks);
+    const [from, to] = between(blocks, start, end);
+    const data = await copyData(editor, from!, to!);
+    return [data.getData('text/plain'), data.getData('text/html')];
+  }
+
+  it('takes a heading’s markers along, so that the paste is a heading', async () => {
+    const [text, html] = await copied('Copy out', 'with');
+    expect(text).toBe('## Copy out\n\nA paragraph with');
+    expect(html).toContain('<h2');
+    expect(html).toMatch(/<h2[^>]*>Copy out<\/h2>/);
+  });
+
+  it('takes a list item’s, a quote’s and a task’s markers along', async () => {
+    const [items, itemsHtml] = await copied('An item', 'Another');
+    expect(items).toBe('- An item\n- Another');
+    expect(itemsHtml).toMatch(/<li[^>]*>(?:<[^>]+>)*An item/);
+    const [quote, quoteHtml] = await copied('A quote', 'goes on.');
+    expect(quote).toBe('> A quote\n> that goes on.');
+    expect(quoteHtml).toContain('<blockquote');
+    const [task] = await copied('A task', 'A done');
+    expect(task).toBe('- [ ] A task\n- [x] A done');
+    const [quoted, quotedHtml] = await copied('A quoted item', 'A second');
+    expect(quoted).toBe('> - A quoted item\n> - A second');
+    expect(quotedHtml).toMatch(/<blockquote[^>]*>(?:<[^>]+>)*<li[^>]*>(?:<[^>]+>)*A quoted item/);
+  });
+
+  it('leaves out an indentation that would make the first line code', async () => {
+    const [text, html] = await copied('Deep in', '```');
+    expect(text.startsWith('- Deep in code?')).toBe(true);
+    expect(html).toContain('<li');
+  });
+
+  it('stays the text alone within its line, from inside the text, and in code', async () => {
+    expect((await copied('Copy out', 'Copy out'))[0]).toBe('Copy out');
+    const [inside, insideHtml] = await copied('py out', 'with');
+    expect(inside).toBe('py out\n\nA paragraph with');
+    expect(insideHtml).not.toContain('<h2');
+    expect((await copied('a comment', 'more'))[0]).toBe('a comment in code\nmore');
+  });
+});
+
 describe('copied images', () => {
   const LEDGER = [
     '<!-- redlines',

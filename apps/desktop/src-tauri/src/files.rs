@@ -135,20 +135,38 @@ fn exclusive_rename(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::remove_file(from)
 }
 
-/// Shows the window's own document in the file manager, selected.
+/// Shows a file in the file manager, selected: the window's own document, or a Word file it
+/// exported (`may_reveal`).
 #[tauri::command(async)]
 pub fn reveal_in_finder(app: AppHandle, window: WebviewWindow, path: String) -> Result<(), String> {
     let file = Path::new(&path);
     let scope = app.fs_scope();
     let may_use = |path: &Path| file_scope::allowed(&scope, path);
-    check_own_file(
-        &app.state::<Windows>(),
-        window.label(),
-        file,
-        false,
-        may_use,
-    )?;
+    may_reveal(&app.state::<Windows>(), window.label(), file, may_use)?;
     reveal(file).map_err(|error| format!("{path}: {error}"))
+}
+
+/// Whether the window `label` may show `path` in the file manager: its own document
+/// (`check_own_file`), or a Word file it may use, which is the one it has just exported (#1337).
+/// Export to Word writes through the save panel, which lets the window use that file and no other,
+/// and Show in Finder on the notification that follows asks for it. Showing a file only selects
+/// it in a Finder window; nothing is read or opened.
+fn may_reveal(
+    windows: &Windows,
+    label: &str,
+    path: &Path,
+    may_use: impl Fn(&Path) -> bool,
+) -> Result<(), String> {
+    let exported = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("docx"))
+        && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
+        && may_use(path);
+    if exported {
+        return Ok(());
+    }
+    check_own_file(windows, label, path, false, may_use)
 }
 
 /// Shows `file` in the system's file manager: selected in Finder or Explorer, or its folder
@@ -505,6 +523,28 @@ mod tests {
                 .is_symlink()
         );
         assert_eq!(std::fs::read(dir.join("plan.md")).unwrap(), b"mine");
+    }
+
+    #[test]
+    fn shows_in_finder_the_window_s_document_or_a_word_file_it_may_use() {
+        let dir = folder("reveal");
+        let (mine, other) = (dir.join("plan.md"), dir.join("other.md"));
+        let (word, also) = (dir.join("plan.docx"), dir.join("Other.DOCX"));
+        for file in [&mine, &other, &word, &also] {
+            std::fs::write(file, "x").unwrap();
+        }
+        let windows = Windows::with_document("doc-1", mine.to_str().unwrap());
+        assert!(may_reveal(&windows, "doc-1", &mine, |_| true).is_ok());
+        // The Word file it exported, by the save panel's leave (#1337).
+        assert!(may_reveal(&windows, "doc-1", &word, |_| true).is_ok());
+        assert!(may_reveal(&windows, "doc-1", &also, |_| true).is_ok());
+        // Not a Word file the window may not use, one that isn't there, a folder named like one, or
+        // another document.
+        assert!(may_reveal(&windows, "doc-1", &word, |_| false).is_err());
+        assert!(may_reveal(&windows, "doc-1", &dir.join("gone.docx"), |_| true).is_err());
+        std::fs::create_dir_all(dir.join("folder.docx")).unwrap();
+        assert!(may_reveal(&windows, "doc-1", &dir.join("folder.docx"), |_| true).is_err());
+        assert!(may_reveal(&windows, "doc-1", &other, |_| true).is_err());
     }
 
     #[test]

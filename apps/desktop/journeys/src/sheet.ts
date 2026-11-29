@@ -519,24 +519,26 @@ export const SPECIMENS: readonly Specimen[] = [
     },
   },
   // ----- Buttons: the title bar's, and the notification's three -----
+  // Files, the one title bar button that only shows its hint on hover: the outline, View and the pen
+  // open their windows and menus when the pointer rests on them, and are drawn pressed then (#1392).
   {
     name: 'title-bar-button',
     family: 'buttons',
-    selector: '.rl-titlebar-end .rl-icon-button',
+    selector: '.rl-files-button',
     selectorFor: {
-      hover: '.rl-titlebar-end .rl-icon-button:hover',
-      keys: '.rl-titlebar-end .rl-icon-button:focus-visible',
+      hover: '.rl-files-button:hover',
+      keys: '.rl-files-button:focus-visible',
     },
     reach: {
       rest,
       hover: async (j) => {
         await rest(j);
-        await pointAt(j, j.page.locator('.rl-titlebar-end .rl-icon-button').nth(0));
+        await pointAt(j, j.page.locator('.rl-files-button'));
       },
       keys: async (j) => {
         await rest(j);
         await j.page.keyboard.press('Shift');
-        await j.page.locator('.rl-titlebar-end .rl-icon-button').nth(0).focus();
+        await j.page.locator('.rl-files-button').focus();
       },
     },
   },
