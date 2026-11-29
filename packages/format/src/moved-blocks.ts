@@ -1,0 +1,237 @@
+// The decisions of a move of blocks whose new place holds other marks (format §3.14, #1463): the
+// copy at the new place is the insertion of a move, and other people's changes, comments and
+// highlights stand in it live, as they do in a moved row (§3.7). Rejecting the move takes the copy
+// itself back to the old place, with the marks in it, and accepting a change in it writes the kept
+// copy, the deletion's old text, again, so that the original view and what rejecting the move
+// gives hold the decision. The marks in the copy stay theirs, and are never decided by the move.
+
+import { CONTAINER_PREFIX, closerRange, openerRange } from './blocks.ts';
+import { eolOf } from './edit-support.ts';
+import { encodePayload } from './payload.ts';
+import { ledgerFor, originalOfPayload, prefixBefore } from './payload-marks.ts';
+import type { MarkRange, Parsed, Range, TextChange } from './types.ts';
+
+/** A deletion whose payload starts with `row=` or `col=` belongs to a table (format §3.7). */
+const TABLE_DELETION = /^(?:row|col)=/;
+
+/** A move of blocks whose copy holds other marks: its marks, and what the copy holds. */
+export interface CarriedMove {
+  group: string;
+  insertion: MarkRange;
+  deletion: MarkRange;
+  /** Every mark of the move's group: the insertion, the deletion and the splits. */
+  members: MarkRange[];
+  /** The insertion in the file: from its first opener to the end of its last closer. */
+  span: Range;
+  /** The text of the copy: from the end of the first opener's carrier to the last closer. */
+  content: Range;
+  /** The marks that stand in the copy, which are not the move's own. */
+  inner: MarkRange[];
+  /** The copy as it is written, without the move's own markers: what goes back at the old place. */
+  live: string;
+  /** What the deletion's old text holds after the copy as the original view reads it: the break
+   * that set the blocks apart. */
+  tail: string;
+}
+
+/** Where a mark is: from its first marker to the end of its last. */
+function extent(text: string, mark: MarkRange): Range {
+  const segments = mark.segments;
+  const first = segments[0]!;
+  const last = segments.at(-1)!;
+  return {
+    from: first.open.from,
+    to: last.close ? closerRange(text, last.close).to : openerRange(last).to,
+  };
+}
+
+/** The copy's text with the markers of the move's own marks taken out of it (the insertion's inner
+ * closers and openers, the splits' markers), and other marks left as they are. */
+function liveText(text: string, content: Range, members: readonly MarkRange[]): string {
+  const cuts: Range[] = [];
+  for (const mark of members) {
+    for (const segment of mark.segments) {
+      const open = openerRange(segment);
+      if (open.from >= content.from && open.to <= content.to) cuts.push(open);
+      if (segment.close && segment.close.from >= content.from && segment.close.to <= content.to) {
+        cuts.push(segment.close);
+      }
+    }
+  }
+  cuts.sort((a, b) => a.from - b.from);
+  let out = '';
+  let at = content.from;
+  for (const cut of cuts) {
+    if (cut.from < at) continue;
+    out += text.slice(at, cut.from);
+    at = cut.to;
+  }
+  return out + text.slice(at, content.to);
+}
+
+/**
+ * The copy as it goes back: its text without the move's markers, and the container prefix its first
+ * line has. Where the insertion's opener stands at the end of the block above it, the break that
+ * follows (the move's split) is no part of the copy, and is left out.
+ */
+function copyOf(
+  text: string,
+  content: Range,
+  members: readonly MarkRange[],
+): { live: string; prefix: string } {
+  const raw = liveText(text, content, members);
+  const lead = /^(?:[ \t>]*\r?\n)+([ \t>]*)/.exec(raw);
+  if (!lead) return { live: raw, prefix: prefixBefore(text, content.from) };
+  const prefix = lead[1] ?? '';
+  return { live: raw.slice(lead[0].length), prefix: CONTAINER_PREFIX.test(prefix) ? prefix : '' };
+}
+
+/** The copy as the original view reads it: the marks in it rejected. Undefined where that can't be
+ * read on its own. */
+function originalOfCopy(
+  parsed: Parsed,
+  live: string,
+  prefix: string,
+  inner: readonly MarkRange[],
+): string | undefined {
+  const ledger = ledgerFor(parsed, new Set(inner.map((mark) => mark.id)));
+  const read = originalOfPayload(live, ledger, prefix);
+  return read === live && inner.some((mark) => mark.kind !== 'cmt' && mark.kind !== 'hl')
+    ? undefined
+    : read.replace(/\n+$/, '');
+}
+
+/**
+ * The moves of blocks in a file whose copy holds other marks, and whose kept copy is the copy as
+ * the original view reads it (the move as it was written, with what was decided in the copy since
+ * written into the kept copy, #475). A move whose kept copy says otherwise (text typed into the
+ * copy as the mover's own insertion, by an older build) is decided as an insertion and a deletion,
+ * as any move with no marks in its copy is. One insertion and one deletion, linked, in a group with
+ * nothing but splits besides.
+ */
+export function carriedMoves(text: string, parsed: Parsed): CarriedMove[] {
+  const groups = new Map<string, MarkRange[]>();
+  for (const mark of parsed.marks) {
+    const group = mark.entry.group;
+    if (group === undefined) continue;
+    groups.set(group, [...(groups.get(group) ?? []), mark]);
+  }
+  const found: CarriedMove[] = [];
+  const eol = eolOf(text, parsed.ledgerRange);
+  for (const [group, members] of groups) {
+    const insertions = members.filter((mark) => mark.kind === 'ins');
+    const deletions = members.filter((mark) => mark.kind === 'del');
+    const insertion = insertions[0];
+    const deletion = deletions[0];
+    if (insertions.length !== 1 || deletions.length !== 1 || !insertion || !deletion) continue;
+    if (members.some((mark) => mark.kind !== 'ins' && mark.kind !== 'del' && mark.kind !== 'split'))
+      continue;
+    if (insertion.entry.move !== deletion.id || deletion.entry.move !== insertion.id) continue;
+    if (insertion.payload !== undefined || TABLE_DELETION.test(deletion.payload ?? '')) continue;
+    if (deletion.segments.length !== 1 || insertion.segments.some((segment) => !segment.close))
+      continue;
+    const first = insertion.segments[0]!;
+    const last = insertion.segments.at(-1)!;
+    const span = extent(text, insertion);
+    const content = { from: openerRange(first).to, to: last.close!.from };
+    if (content.from > content.to) continue;
+    const inside = (range: Range) => range.from >= content.from && range.to <= content.to;
+    const others = parsed.marks.filter((mark) => mark.entry.group !== group);
+    const inner = others.filter((mark) => {
+      const where = extent(text, mark);
+      return where.from < span.to && where.to > span.from;
+    });
+    // A mark that reaches out of the copy can't go back with it.
+    if (inner.some((mark) => !inside(extent(text, mark)))) continue;
+    const { live, prefix } = copyOf(text, content, members);
+    // A copy with no marks in it is rejected as an insertion and a deletion are, which reads the same.
+    if (inner.length === 0) continue;
+    const read = originalOfCopy(parsed, live, prefix, inner);
+    const old = (deletion.payload ?? '').replace(/\r\n?/g, '\n');
+    if (read === undefined || !old.startsWith(read)) continue;
+    const tail = old.slice(read.length);
+    if (!/^[\s>]*$/.test(tail)) continue;
+    found.push({
+      group,
+      insertion,
+      deletion,
+      members,
+      span,
+      content,
+      inner,
+      live,
+      tail: tail.replace(/\n/g, eol),
+    });
+  }
+  return found;
+}
+
+/**
+ * The changes that reject a carried move: the copy is taken out of the new place, with the move's
+ * markers, and written at the old place in place of the deletion, with the marks in it as they are,
+ * followed by the break that the deletion kept. The splits of the move are rejected as any split is,
+ * by the caller.
+ */
+export function rejectCarried(text: string, move: CarriedMove): TextChange[] {
+  const open = openerRange(move.deletion.segments[0]!);
+  return [
+    { from: open.from, to: open.to, insert: move.live + move.tail },
+    { from: move.span.from, to: move.span.to, insert: '' },
+  ];
+}
+
+/**
+ * The kept copy written again after a decision in the copy (#475): the deletion's opener with the
+ * copy as the original view now reads it, and the break after it. And where the decision accepted
+ * an insertion in the copy, which stood between two pieces of the move's insertion, the pieces are
+ * one again around its text, which is the copy's now: so that the views, and the move's decisions,
+ * read it as the copy. No changes where all is as it was, or where the copy can't be read.
+ */
+export function resyncCarried(
+  text: string,
+  parsed: Parsed,
+  insertionId: string,
+  deletionId: string,
+  tail: string,
+): TextChange[] {
+  const insertion = parsed.marks.find((mark) => mark.id === insertionId);
+  const deletion = parsed.marks.find((mark) => mark.id === deletionId);
+  const segment = deletion?.segments[0];
+  if (!insertion || !deletion || !segment || deletion.segments.length !== 1) return [];
+  if (insertion.segments.some((s) => !s.close)) return [];
+  const group = insertion.entry.group;
+  const members = parsed.marks.filter((mark) => group !== undefined && mark.entry.group === group);
+  const first = insertion.segments[0]!;
+  const last = insertion.segments.at(-1)!;
+  const content = { from: openerRange(first).to, to: last.close!.from };
+  const span = extent(text, insertion);
+  const inner = parsed.marks.filter((mark) => {
+    if (mark.entry.group === group && group !== undefined) return false;
+    const where = extent(text, mark);
+    return where.from < span.to && where.to > span.from;
+  });
+  const { live, prefix } = copyOf(text, content, members);
+  const read = inner.length === 0 ? live : originalOfCopy(parsed, live, prefix, inner);
+  if (read === undefined) return [];
+  const changes: TextChange[] = [];
+  const wanted = read.replace(/\n+$/, '') + tail.replace(/\r\n?/g, '\n');
+  if (wanted !== (deletion.payload ?? '').replace(/\r\n?/g, '\n')) {
+    changes.push({
+      from: segment.open.from,
+      to: segment.open.to,
+      insert: `<!--del ${deletion.id} ${encodePayload(wanted)}-->`,
+    });
+  }
+  // Pieces of the insertion with only text between them, no marker, are joined.
+  const segments = insertion.segments;
+  for (let i = 0; i + 1 < segments.length; i++) {
+    const close = segments[i]!.close!;
+    const next = segments[i + 1]!;
+    if (next.carrier) continue;
+    const between = text.slice(close.to, next.open.from);
+    if (between === '' || between.includes('<!--')) continue;
+    changes.push({ from: close.from, to: close.to, insert: '' });
+    changes.push({ from: next.open.from, to: next.open.to, insert: '' });
+  }
+  return changes;
+}

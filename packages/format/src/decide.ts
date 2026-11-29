@@ -48,6 +48,8 @@ import { colMarkIds, decideCols } from './table-cols.ts';
 import { isAlignMark, isAlignPoint } from './table-align.ts';
 import { wholeTableDeleted } from './table-bare.ts';
 import { decideRows, originalRowText, rowMarkIds } from './table-ops.ts';
+import { carriedMoves, rejectCarried, resyncCarried } from './moved-blocks.ts';
+import type { CarriedMove } from './moved-blocks.ts';
 import type { MarkRange, Parsed, PayloadMarks, Range, Segment, TextChange } from './types.ts';
 import { newestView, originalView, syntaxOnly } from './views.ts';
 
@@ -408,6 +410,36 @@ function deepIds(marks: readonly MarkRange[]): string[] {
   return ids;
 }
 
+/** The moves of blocks whose copy holds other marks (format §3.14), read once per text. */
+function carriedOf(text: string, parsed: Parsed): CarriedMove[] {
+  if (!parsed.marks.some((mark) => mark.entry.move !== undefined && mark.entry.group !== undefined))
+    return [];
+  return carriedMoves(text, parsed);
+}
+
+/**
+ * The marks with the other marks of a carried move that one of them is (format §3.14): either half
+ * of such a move decides the whole move, as either half of a moved row does (§3.7), so that the copy
+ * and the kept copy are never decided apart.
+ */
+function withCarriedGroups(
+  text: string,
+  parsed: Parsed,
+  marks: readonly MarkRange[],
+): readonly MarkRange[] {
+  const carried = carriedOf(text, parsed);
+  if (carried.length === 0) return marks;
+  const ids = new Set(marks.map((mark) => mark.id));
+  const groups = new Set(
+    carried.filter((move) => move.members.some((m) => ids.has(m.id))).map((move) => move.group),
+  );
+  if (groups.size === 0) return marks;
+  const more = parsed.marks.filter(
+    (mark) => !ids.has(mark.id) && groups.has(mark.entry.group ?? ''),
+  );
+  return more.length === 0 ? marks : [...marks, ...more];
+}
+
 /** Whether a mark is a half of a move of a row. */
 const isRowMove = (mark: MarkRange) => isRowMark(mark) && mark.entry.move !== undefined;
 
@@ -420,9 +452,10 @@ const isRowMove = (mark: MarkRange) => isRowMark(mark) && mark.entry.move !== un
 function decide(
   text: string,
   parsed: Parsed,
-  marks: readonly MarkRange[],
+  given: readonly MarkRange[],
   action: Action,
 ): TextChange[] {
+  const marks = withCarriedGroups(text, parsed, given);
   try {
     return widenForKeys(text, parsed, marks, action, decideOnce(text, parsed, marks, action));
   } catch (error) {
@@ -509,10 +542,41 @@ function decideOnce(
     action === 'reject' && parsed.marks.some((mark) => mark.kind === 'del' && isColMark(mark))
       ? wholeTableDeleted(text, parsed, marks, (all) => decideTiers(text, parsed, all, 'reject'))
       : undefined;
-  const changes = bare ?? decideTiers(text, parsed, marks, action);
+  let changes = bare ?? decideTiers(text, parsed, marks, action);
   if (action !== 'accept' || changes.length === 0) return changes;
+  changes = resyncCarriedMoves(text, parsed, marks, changes);
   if (!parsed.marks.some((mark) => isRowMove(mark) && mark.kind === 'ins')) return changes;
   return resyncMoves(text, changes);
+}
+
+/**
+ * A decision that accepts a change in the copy of a carried move is a change of the copy, and the
+ * copy goes back with it when the move is rejected (format §3.14, as a moved row's does, #475): the
+ * kept copy is written again as the copy now reads with what is still pending in it rejected.
+ */
+function resyncCarriedMoves(
+  text: string,
+  parsed: Parsed,
+  marks: readonly MarkRange[],
+  changes: TextChange[],
+): TextChange[] {
+  const decided = new Set(marks.map((mark) => mark.id));
+  const moves = carriedOf(text, parsed).filter(
+    (move) => !move.members.some((mark) => decided.has(mark.id)),
+  );
+  if (moves.length === 0) return changes;
+  const after = applyChanges(text, changes);
+  const read = parse(after);
+  const step = moves.flatMap((move) =>
+    resyncCarried(after, read, move.insertion.id, move.deletion.id, move.tail),
+  );
+  if (step.length === 0) return changes;
+  return spliceRepairs(
+    text,
+    changes,
+    after,
+    step.sort((a, b) => a.from - b.from),
+  );
 }
 
 /**
@@ -568,8 +632,15 @@ function decideTiers(
   marks: readonly MarkRange[],
   action: Action,
 ): TextChange[] {
+  // A carried move is decided after the marks in its copy, which go back with the copy as they
+  // are left (format §3.14).
+  const carried = new Set(carriedOf(text, parsed).flatMap((move) => move.members.map((m) => m.id)));
+  const isCarried = (mark: MarkRange) => carried.has(mark.id);
   const tiers = [
-    marks.filter((mark) => !isRowMove(mark) && !isColMark(mark) && !isAlignMark(mark)),
+    marks.filter(
+      (mark) => !isRowMove(mark) && !isColMark(mark) && !isAlignMark(mark) && !isCarried(mark),
+    ),
+    marks.filter(isCarried),
     marks.filter(isColMark),
     marks.filter(isRowMove),
     marks.filter(isAlignMark),
@@ -633,6 +704,7 @@ function decideNow(
   parsed: Parsed,
   marks: readonly MarkRange[],
   action: Action,
+  plainMoves?: true,
 ): TextChange[] {
   if (marks.length === 0) return [];
   const eol = eolOf(text, parsed.ledgerRange);
@@ -644,9 +716,20 @@ function decideNow(
   const colMarks = marks.filter(isColMark);
   const decidedIds = new Set(marks.map((mark) => mark.id));
   const travelling = new Set<string>();
+  // A carried move that is rejected takes its copy back, with the marks in it (format §3.14).
+  const ids = new Set(marks.map((mark) => mark.id));
+  const carried =
+    action === 'reject' && plainMoves !== true
+      ? carriedOf(text, parsed).filter((move) => move.members.every((m) => ids.has(m.id)))
+      : [];
+  const carriedHalves = new Set(carried.flatMap((move) => [move.insertion.id, move.deletion.id]));
   const raw = marks
-    .filter((mark) => !isRowMark(mark) && !isColMark(mark))
+    .filter((mark) => !isRowMark(mark) && !isColMark(mark) && !carriedHalves.has(mark.id))
     .flatMap((mark) => decisionChanges(text, limit, deletions, mark, action, eol, reader, parsed));
+  for (const move of carried) {
+    raw.push(...rejectCarried(text, move));
+    for (const mark of move.inner) travelling.add(mark.id);
+  }
   if (rowMarks.length > 0) {
     // The rows of a table are decided together, a move's two halves with each other.
     const wanted = new Set(rowMarks.map((mark) => mark.id));
@@ -734,6 +817,11 @@ function decideNow(
     }
     return done;
   } catch (error) {
+    // A copy that can't go back as it is (its marks would stand where they can't, or the original
+    // view would read otherwise) is rejected as an insertion and a deletion are.
+    if (error instanceof EditError && carried.length > 0) {
+      return decideNow(text, parsed, marks, action, true);
+    }
     // The ledger would be code: the decision would leave a fence open to the end of the file.
     if (error instanceof EditError && error.code === 'unclosed-end') {
       throw new EditError(FENCE_LEFT_OPEN, 'no-legal-placement');

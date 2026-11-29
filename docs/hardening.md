@@ -127,6 +127,17 @@ alignment change, one mark at the end of the header row, is among the operations
 marks, rows and columns around it: every order of deciding it reads alike, and the pair model,
 `table-cols-random` and `table-rows-random` fail on a decision of it that is refused.
 
+A move of blocks whose copy another person then edits is decided as a moved row is (format §3.14,
+#1463): rejecting the move takes the copy back with their marks in it, and accepting a change in the
+copy writes the kept copy again. What holds it is that the kept copy is the copy as the original view
+reads it: `moved-blocks.ts` decides a move so only where that is so, and where the copy can't go back
+without changing the original view (`commitEdit`'s check of the view a decision keeps), the move is
+decided as an insertion and a deletion. `block-move-carried.test.ts` holds every order alike, exactly,
+for another person's insertion, deletion, substitution and comment in a moved table and paragraph,
+and `block-move-carried-random.test.ts` draws moves of paragraphs, headings, tables, lists and quotes
+with an edit of another person's in the copy: no warnings, the original view unchanged by the edit and
+by rejecting the move, their marks kept by it, and every order alike where the marks are few.
+
 ### The session harness: `packages/collab-sim`
 
 Seeded live sessions over the real format library, with an oracle that runs on every confirmed
