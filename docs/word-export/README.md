@@ -174,6 +174,7 @@ export's `report` (an option, a list of `{kind, message}`) names the ones that n
 | Math (`$x^2$`, `$$ … $$ {#eq-x}`) of a Quarto document | The TeX as text: an inline formula in code, a display as a paragraph with its equation's number | Not a Word equation: Word's own (OMML) needs a TeX-to-OMML converter, and a picture a rasterizer, which the export has neither of (#1173) |
 | Task item                             | A box, `☐` or `☒`, and no bullet; a checked or unchecked box is the old box deleted and the new inserted | Word has no tracked checkbox: a task is only text                       |
 | Inline HTML the format doesn't draw | A tag GFM escapes (`<title>`, `<script>` and the others) is written as text, as it is shown; a tag GitHub and the editor drop (`<u>`, an unknown `<x>`), and an element the editor draws but the export doesn't (`<kbd>`, `<mark>`, `<span>`, `<small>`, `<abbr>`), goes, its text staying; `<sub>`, `<sup>` and `<img>` are drawn | The tags left out are named, but for those whose loss is plain in Word (`<a>`, `<b>`, `<i>`, `<br>`). Reported (#1456) |
+| Inline `<br>` (`<br/>`, `<br />`) in a paragraph or a cell | A line break (`w:br`), as a hard break is; inside an insertion, in the inserted run. Read back, a hard break in a paragraph and a `<br>` in a cell (#1506) | |
 
 ## Proof of concept
 

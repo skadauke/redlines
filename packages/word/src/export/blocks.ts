@@ -514,6 +514,11 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
             break;
           }
           const html = slice();
+          // `<br>`, `<br/>` and `<br />`: a line break, as a hard break in Markdown is (#1506).
+          if (/^<br\s*\/?>$/i.test(html)) {
+            sink?.push({ kind: 'break', from: token.start.offset, to: token.end.offset });
+            break;
+          }
           const name = tagName(html);
           // The tags GFM escapes (`<title>`, `<script>` and the others) are shown as written, as
           // text; a tag GitHub drops goes, and is reported, its text staying.
