@@ -6,6 +6,7 @@
 
 import { EditorState, type Extension, Facet, type Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { parse } from '@redlines/format';
 import { dialectFacet } from '../dialect.ts';
 import { authorFacet, markupViewFacet, peopleFacet, viewModeField } from '../tracked/field.ts';
 
@@ -44,8 +45,13 @@ export function mountReading(
 ): EditorView {
   const people = main.facet(peopleFacet);
   const author = main.facet(authorFacet);
+  // The caret is where it shows no syntax, since the source shows where the caret is (at the start,
+  // a heading's `##`): in the hidden ledger, or else on an empty line of its own at the end.
+  const ledger = parse(text).ledgerRange;
+  const doc = ledger || text.endsWith('\n') ? text : `${text}\n`;
   const state = EditorState.create({
-    doc: text,
+    doc,
+    selection: { anchor: ledger ? ledger.to : doc.length },
     extensions: [
       main.facet(readingFacet),
       dialectFacet.of(main.facet(dialectFacet)),

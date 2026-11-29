@@ -125,6 +125,15 @@ describe('columns in the preview', () => {
     expect(shown).not.toContain('redlines');
   });
 
+  it('show no syntax where a column starts, as a heading', () => {
+    const doc =
+      '::: {.columns}\n::: {.column}\n## Left\n\nText.\n:::\n::: {.column}\nRight.\n:::\n:::\n\nAfter.\n';
+    const editor = editorOf(doc);
+    const left = columns(editor)[0]!;
+    expect(left.textContent).toContain('Left');
+    expect(left.textContent).not.toContain('##');
+  });
+
   it('never change the file, and are read-only', () => {
     const editor = editorOf();
     const reading = columns(editor)[0]!.querySelector<HTMLElement>('.cm-content')!;
