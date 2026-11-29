@@ -128,6 +128,8 @@ interface Piece {
 
 export class InlineWriter {
   private readonly ctx: Ctx;
+  /** Whether a table cell is being written, where a pipe would end the cell. */
+  inTable = false;
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
@@ -281,9 +283,13 @@ export class InlineWriter {
     const natural = bytes ? imageInfo(bytes) : undefined;
     const drawn = Math.round(image.width / 9525);
     if (natural && drawn > 0 && drawn < Math.min(natural.width, MAX_IMAGE_WIDTH) - 1) {
-      const attribute = (value: string) =>
-        value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-      return `<img src="${attribute(name)}" alt="${attribute(image.alt.replace(/\s+/g, ' '))}" width="${drawn}">`;
+      // As the editor writes it: a pipe in a table cell as a character reference, and no empty alt.
+      const attribute = (value: string) => {
+        const escaped = value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+        return this.inTable ? escaped.replace(/\|/g, '&#124;') : escaped;
+      };
+      const alt = image.alt.replace(/\s+/g, ' ');
+      return `<img src="${attribute(name)}"${alt ? ` alt="${attribute(alt)}"` : ''} width="${drawn}">`;
     }
     const alt = image.alt.replace(/[[\]\\]/g, (c) => `\\${c}`).replace(/\s+/g, ' ');
     return `![${alt}](${linkTarget(name)})`;

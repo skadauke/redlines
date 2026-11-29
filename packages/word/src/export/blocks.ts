@@ -43,6 +43,8 @@ export type Atom =
       from: number;
       to: number;
       width?: number;
+      /** An `<img>` whose size the export can't draw (a percent, a style, a height alone). */
+      unsized?: boolean;
     }
   /** `para`: the break between two blocks of a deleted text, not a line break in one. */
   | { kind: 'break'; from: number; to: number; para?: boolean };
@@ -182,6 +184,10 @@ function imgAttributes(tag: string): Map<string, string> | null {
   const found = new Map<string, string>();
   const entity = (value: string) =>
     value
+      .replace(/&#(\d+);|&#x([0-9a-f]+);/gi, (whole, decimal?: string, hex?: string) => {
+        const code = decimal ? Number(decimal) : parseInt(hex ?? '', 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      })
       .replace(/&quot;/g, '"')
       .replace(/&#39;|&apos;/g, "'")
       .replace(/&lt;/g, '<')
@@ -206,6 +212,11 @@ function imgAtom(tag: string, from: number, to: number): Atom | null {
   const width = Number(
     /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(attributes.get('width') ?? '')?.[1],
   );
+  // A size the export can't draw: a width that isn't pixels, one in a style, a height alone.
+  const unsized =
+    (attributes.has('width') && !(width > 0)) ||
+    /(?:^|;)\s*(?:max-)?width\s*:/i.test(attributes.get('style') ?? '') ||
+    (attributes.has('height') && !attributes.has('width'));
   return {
     kind: 'image',
     alt: attributes.get('alt') ?? '',
@@ -214,6 +225,7 @@ function imgAtom(tag: string, from: number, to: number): Atom | null {
     from,
     to,
     ...(width > 0 ? { width } : {}),
+    ...(unsized ? { unsized: true } : {}),
   };
 }
 

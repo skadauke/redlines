@@ -65,6 +65,28 @@ describe('a picture resized in Redlines, written as an <img> (#1322)', () => {
     expect(sizes(document)).toEqual([[300, 200]]);
   });
 
+  it('says so when its size isn’t a width in pixels, and draws it at its own size', async () => {
+    for (const tag of [
+      '<img src="images/sketch.png" alt="Half" width="50%">',
+      '<img src="images/sketch.png" alt="Styled" style="width: 200px">',
+      '<img src="images/sketch.png" alt="Tall" height="300">',
+    ]) {
+      const { document, report } = await exported(`${tag}\n`, files);
+      expect(sizes(document)).toEqual([[624, 416]]);
+      expect(report.map((entry) => entry.message)).toEqual([
+        'A picture’s size is not a width in pixels, so it is drawn at its own size (images/sketch.png).',
+      ]);
+    }
+  });
+
+  it('reads an alt with a character reference, as the editor writes a pipe in a table', async () => {
+    const { document } = await exported(
+      '| Picture |\n| --- |\n| <img src="images/sketch.png" alt="a &#124; b &#x26; c" width="100"> |\n',
+      files,
+    );
+    expect(document).toContain('descr="a | b &amp; c"');
+  });
+
   it('says so when its file can’t be found', async () => {
     const { document, report } = await exported(
       '<img src="images/gone.png" alt="Gone" width="200">\n',
@@ -86,5 +108,18 @@ describe('a picture resized in Redlines, written as an <img> (#1322)', () => {
     expect(back).toMatch(
       /^The <img src="media\/image1\.png" alt="Small" width="300"> and !\[Plain\]\(media\/image1\.png\)\./,
     );
+  });
+
+  it('comes back as the editor writes it: no empty alt, and a pipe in a cell as a reference', async () => {
+    const { bytes } = await exported(
+      'A <img src="images/sketch.png" width="300"> here.\n\n| Picture |\n| --- |\n| <img src="images/sketch.png" alt="a &#124; b" width="100"> |\n',
+      files,
+    );
+    const parts = readParts(bytes);
+    const document = partText(parts, 'word/document.xml') ?? '';
+    setPartText(parts, 'word/document.xml', document.replace('>A <', '>The <'));
+    const back = importDocx(writeParts(parts)).markdown;
+    expect(back).toContain('The <img src="media/image1.png" width="300"> here.');
+    expect(back).toContain('<img src="media/image1.png" alt="a &#124; b" width="100">');
   });
 });

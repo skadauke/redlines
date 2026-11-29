@@ -397,6 +397,8 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
 
   // Images: their bytes are loaded first, since the runs are written in one go.
   const loaded = new Map<string, LoadedImage | string>();
+  /** The pictures whose size the report already said it couldn't draw. */
+  const unsizedReported = new Set<string>();
   {
     const wanted = new Set<string>();
     const collect = (list: Block[]) => {
@@ -612,6 +614,13 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     }
     if (atom.kind === 'image') {
       const got = atom.src ? loaded.get(atom.src) : undefined;
+      if (atom.unsized && atom.src && !unsizedReported.has(atom.src)) {
+        unsizedReported.add(atom.src);
+        report.push({
+          kind: 'image',
+          message: `A picture’s size is not a width in pixels, so it is drawn at its own size (${atom.src}).`,
+        });
+      }
       if (got && typeof got !== 'string') {
         return new ImageRun({
           type: got.type,
