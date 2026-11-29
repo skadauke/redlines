@@ -58,6 +58,16 @@ export type DefaultApp =
   { status: 'redlines' } | { status: 'other'; app: string | null } | { status: 'unknown' };
 
 /**
+ * Whether Quick Look previews `.qmd` files with Redlines on this Mac (quick_look.rs): another app's
+ * file type may claim them, which Quick Look shows as plain text. `kind` is how macOS describes that
+ * type, and `app` the app that opens it, as macOS names them.
+ */
+export type QuartoQuickLook =
+  | { status: 'previewed' }
+  | { status: 'claimed'; kind: string | null; app: string | null }
+  | { status: 'unknown' };
+
+/**
  * What asking macOS to open Markdown files in Redlines did: it does now, or macOS kept the app that
  * opens them (by its name, if any), as when the person said no.
  */
@@ -93,6 +103,11 @@ export interface PaneDeps {
    * where there is a Quick Look to turn off: the row is not drawn without it.
    */
   openQuickLookSettings?: () => Promise<void>;
+  /**
+   * Which type `.qmd` files have on this Mac, for the Quick Look row's second line; given with
+   * `openQuickLookSettings`. Rejects where the app can't be asked, and the line says nothing.
+   */
+  quartoQuickLook?: () => Promise<QuartoQuickLook>;
   /**
    * Asks for a folder with the system's panel, which opens in `start` when there is one: its full
    * path, or null when the person cancels; rejects with a sentence that says why it couldn't ask,
@@ -341,7 +356,9 @@ function general(deps: PaneDeps): Section[] {
           toggle(current.checkForUpdates, (value) => update({ checkForUpdates: value })),
         ),
         defaultAppRow(deps),
-        ...(deps.openQuickLookSettings ? [quickLookRow(deps.openQuickLookSettings)] : []),
+        ...(deps.openQuickLookSettings
+          ? [quickLookRow(deps.openQuickLookSettings, deps.quartoQuickLook)]
+          : []),
         row('Command line', command, status),
         row(
           iconRotationLabel(),
@@ -452,12 +469,28 @@ const QUICK_LOOK_HINT =
   'Redlines’ preview is one of the Quick Look extensions in System Settings, where it can be turned off.';
 
 /**
+ * What the Quick Look row says when another app's file type claims `.qmd` files on this Mac, which
+ * Quick Look shows as plain text (#1359). The app and the type are named as macOS names them.
+ */
+export function quartoClaimed(kind: string | null, app: string | null): string {
+  const which = [kind ? `“${kind}”` : '', app ? `from ${app}` : ''].filter(Boolean).join(', ');
+  return (
+    `On this Mac, .qmd files have another app’s file type${which ? ` (${which})` : ''}, so Quick ` +
+    'Look shows them as plain text, not in Redlines’ preview.'
+  );
+}
+
+/**
  * Quick Look previews of Markdown files: the app comes with one, which macOS registers by itself
  * and lists in System Settings, so that is where it is turned off. The button opens that list. If
  * it can't, the line under it says why, with the hint still, and goes back to the hint alone on the
- * next press.
+ * next press. A second line says when another app's file type claims `.qmd` files, which Quick Look
+ * then shows as plain text.
  */
-function quickLookRow(open: () => Promise<void>): HTMLElement {
+function quickLookRow(
+  open: () => Promise<void>,
+  quarto?: () => Promise<QuartoQuickLook>,
+): HTMLElement {
   const status = el('div', 'rl-pref-note', QUICK_LOOK_HINT);
   status.setAttribute('role', 'status');
   const button = el('button', 'rl-pref-button', 'Open System Settings');
@@ -485,7 +518,19 @@ function quickLookRow(open: () => Promise<void>): HTMLElement {
   });
   const control = el('div', 'rl-pref-inline');
   control.append(button);
-  return row('Quick Look previews of Markdown files', control, status);
+  const notes = el('div');
+  notes.append(status);
+  void quarto?.().then(
+    (found) => {
+      if (found.status !== 'claimed') return;
+      const claimed = el('div', 'rl-pref-note', quartoClaimed(found.kind, found.app));
+      claimed.dataset['note'] = 'quarto';
+      notes.append(claimed);
+    },
+    // Where the app can't be asked, the row says nothing more.
+    () => {},
+  );
+  return row('Quick Look previews of Markdown files', control, notes);
 }
 
 /** What the line under the button says of the app that opens Markdown files. */

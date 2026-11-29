@@ -81,6 +81,7 @@ const COMMANDS: &[&str] = &[
     "print_window",
     "project_root",
     "quick_look_available",
+    "quarto_quick_look",
     "quit_all",
     "read_office_picture",
     "real_path",
