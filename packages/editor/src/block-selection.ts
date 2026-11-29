@@ -97,8 +97,8 @@ const windowActiveField = StateField.define<boolean>({
     return value;
   },
   provide: (field) =>
-    EditorView.editorAttributes.from(field, (active) =>
-      active ? null : { class: 'rl-window-inactive' },
+    EditorView.editorAttributes.from(field, (active): Record<string, string> =>
+      active ? {} : { class: 'rl-window-inactive' },
     ),
 });
 
