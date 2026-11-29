@@ -120,6 +120,18 @@ class FakeHost implements Host {
     this.renames.push({ from, to });
     return Promise.resolve();
   }
+  /** Where the Move To panel says to move to, or null for Cancel. */
+  moveTarget: string | null = null;
+  chooseMoveTarget() {
+    return Promise.resolve(this.moveTarget);
+  }
+  moveFile(from: string, to: string) {
+    if (this.files.has(to)) return Promise.reject(new FileExistsError(to));
+    this.files.set(to, this.files.get(from) ?? '');
+    this.files.delete(from);
+    this.renames.push({ from, to });
+    return Promise.resolve();
+  }
   exists(path: string) {
     return Promise.resolve(this.files.has(path));
   }
@@ -443,6 +455,69 @@ describe('DocumentController', () => {
     expect(state()?.dirty).toBe(false);
     // The original keeps its own links.
     expect(host.files.get('/docs/plan.md')).toBe('One ![](../images/a.png)\n');
+  });
+
+  it('moves the file to another folder, and its pictures with it (#1350)', async () => {
+    const carried: [string, string][] = [];
+    const { host, editor, controller, state } = setup(
+      { '/docs/plan.md': 'One ![](../images/a.png)\n' },
+      {
+        carryPictures: (from, to) => {
+          carried.push([from, to]);
+          editor.type('One ![](images/a.png)\n');
+          return Promise.resolve(true);
+        },
+      },
+    );
+    await controller.open('/docs/plan.md');
+    host.moveTarget = '/elsewhere/plan.md';
+    expect(await controller.moveTo()).toBe(true);
+    expect(host.renames).toEqual([{ from: '/docs/plan.md', to: '/elsewhere/plan.md' }]);
+    expect(state()?.path).toBe('/elsewhere/plan.md');
+    expect(carried).toEqual([['/docs/plan.md', '/elsewhere/plan.md']]);
+    // A clean document: the move writes the new links too.
+    expect(host.files.get('/elsewhere/plan.md')).toBe('One ![](images/a.png)\n');
+    expect(host.files.has('/docs/plan.md')).toBe(false);
+    expect(state()?.dirty).toBe(false);
+  });
+
+  it('writes nothing else unasked when the moved document has unsaved edits (#1350)', async () => {
+    const { host, editor, controller, state } = setup(
+      { '/docs/plan.md': 'One ![](../images/a.png)\n' },
+      {
+        carryPictures: () => {
+          editor.type('One, edited ![](images/a.png)\n');
+          return Promise.resolve(true);
+        },
+      },
+    );
+    await controller.open('/docs/plan.md');
+    editor.type('One, edited ![](../images/a.png)\n');
+    host.moveTarget = '/elsewhere/plan.md';
+    const writes = host.writes.length;
+    expect(await controller.moveTo()).toBe(true);
+    expect(host.writes.length).toBe(writes);
+    expect(host.files.get('/elsewhere/plan.md')).toBe('One ![](../images/a.png)\n');
+    expect(state()?.dirty).toBe(true);
+    expect(state()?.notice).toBe(PICTURE_LINKS_NOT_SAVED);
+  });
+
+  it('moves nothing on Cancel, to the same place, or over a file that is there (#1350)', async () => {
+    const { host, controller, state } = setup({
+      '/docs/plan.md': 'One\n',
+      '/elsewhere/plan.md': 'Theirs\n',
+    });
+    await controller.open('/docs/plan.md');
+    host.moveTarget = null;
+    expect(await controller.moveTo()).toBe(false);
+    host.moveTarget = '/docs/plan.md';
+    expect(await controller.moveTo()).toBe(false);
+    host.moveTarget = '/elsewhere/plan.md';
+    expect(await controller.moveTo()).toBe(false);
+    expect(state()?.notice).toBe('There is already a file called plan.md there.');
+    expect(host.files.get('/elsewhere/plan.md')).toBe('Theirs\n');
+    expect(state()?.path).toBe('/docs/plan.md');
+    expect(host.renames).toEqual([]);
   });
 
   it('says so when the links pointed at the copies can’t be written (#1350)', async () => {
