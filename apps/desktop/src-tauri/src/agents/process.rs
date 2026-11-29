@@ -16,7 +16,7 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -119,6 +119,37 @@ pub(super) fn command_for(
     command
 }
 
+/// Starts a command that `command_for` made, once libnotify has been set up (#1336).
+///
+/// `command_for`'s `pre_exec` makes the start a `fork`, and on macOS the child of a fork runs
+/// libSystem's fork handlers before anything else. One of them, `_notify_fork_child`, reads
+/// libnotify's globals through their one-time setup, and if another thread was in the middle of
+/// that setup as the fork happened, it finds the gate half open and kills the child: SIGKILL, before
+/// the child gets to its `pre_exec` or its `exec`. The crash report says "BUG IN CLIENT OF
+/// LIBPLATFORM: os_once_t is corrupt" and "crashed on child side of fork pre-exec". The first
+/// `localtime_r` of a process does that setup (for the time zone), and every run's log reads the
+/// local time (`log.rs`), so a run starting beside an exec killed the exec's child: about one run
+/// in ten of this module's tests in parallel. So the setup is finished here, before the first fork;
+/// a thread already in it is waited for.
+pub(super) fn start(command: &mut Command) -> io::Result<Child> {
+    static NOTIFY_SET_UP: Once = Once::new();
+    NOTIFY_SET_UP.call_once(set_up_notify);
+    command.spawn()
+}
+
+#[cfg(target_os = "macos")]
+fn set_up_notify() {
+    unsafe extern "C" {
+        // libnotify, in libSystem: every call goes through its globals' one-time setup.
+        fn notify_is_valid_token(token: libc::c_int) -> bool;
+    }
+    // SAFETY: it takes a plain integer, and any value is a valid question.
+    unsafe { notify_is_valid_token(0) };
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_up_notify() {}
+
 /// The short programs running for an answer: status commands and login shells. They hold nothing
 /// worth finishing, so the app quitting kills them outright.
 #[derive(Default)]
@@ -144,11 +175,10 @@ impl Execs {
         if self.closing.load(Ordering::SeqCst) {
             return Err(QUITTING.to_owned());
         }
-        let mut child = command_for(program, args, environment)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|error| format!("Couldn't run {program}: {error}"))?;
+        let mut command = command_for(program, args, environment);
+        command.stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut child =
+            start(&mut command).map_err(|error| format!("Couldn't run {program}: {error}"))?;
         let group = group_of(&child);
         self.running().insert(group);
         // `stop_all` says it's closing before it looks, so it can't miss this and this not see that.
@@ -382,7 +412,7 @@ impl Runs {
         if let Some(cwd) = &spec.cwd {
             command.current_dir(cwd);
         }
-        let mut child = match command.spawn() {
+        let mut child = match start(&mut command) {
             Ok(child) => child,
             Err(error) => {
                 log.stderr(&error.to_string());
@@ -1013,7 +1043,8 @@ mod tests {
         };
         assert_eq!(*code, None, "killed by a signal");
         assert_eq!(fs::read_to_string(&marks).unwrap(), "INT\nTERM\n");
-        assert!(!is_alive(child), "the child is gone too");
+        // SIGKILL is sent, not waited for: the child goes a moment later, under load later still.
+        assert_gone(child);
         // SAFETY: signal 0 only asks whether the group has anyone in it.
         assert_ne!(unsafe { libc::kill(-group, 0) }, 0, "the group is gone");
     }
@@ -1065,7 +1096,7 @@ mod tests {
         let (_, receiver) = start(&runs, folder.path(), &spec);
         let child: i32 = next_line(&receiver).parse().unwrap();
         to_the_end(&receiver);
-        assert!(!is_alive(child));
+        assert_gone(child);
     }
 
     #[test]
@@ -1488,6 +1519,50 @@ mod tests {
         assert_eq!(rest, "printed\n");
         // SAFETY: killing the test's own leftover child.
         unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) };
+    }
+
+    #[test]
+    fn programs_started_from_many_threads_at_once_all_run() {
+        // Before #1336, a child started beside others now and then died of SIGKILL before it ran:
+        // a run's and an exec's, started at once from threads, as the tests in parallel start them.
+        let folder = Arc::new(TempFolder::new("run-at-once"));
+        let runs = Arc::new(Runs::default());
+        let at_once = Arc::new(std::sync::Barrier::new(32));
+        let threads: Vec<_> = (0..32)
+            .map(|i| {
+                let (folder, runs, at_once) =
+                    (Arc::clone(&folder), Arc::clone(&runs), Arc::clone(&at_once));
+                thread::spawn(move || {
+                    at_once.wait();
+                    match i % 4 {
+                        0 => {
+                            let missing = exec("/no/such/program", &[], &plain_environment(), WAIT);
+                            assert!(missing.is_err(), "{missing:?}");
+                        }
+                        1 => {
+                            let script = format!("echo {i}; exit 3");
+                            let args = ["-c".to_owned(), script];
+                            let output =
+                                exec("/bin/sh", &args, &plain_environment(), WAIT).unwrap();
+                            assert_eq!((output.code, output.stdout), (Some(3), format!("{i}\n")));
+                        }
+                        _ => {
+                            let spec = script(&format!("echo {i}"), "");
+                            let (_, receiver) = start(&runs, folder.path(), &spec);
+                            let messages = to_the_end(&receiver);
+                            assert_eq!(lines(&messages), [i.to_string()]);
+                            let Some(RunMessage::Ended { code, .. }) = messages.last() else {
+                                panic!("no end");
+                            };
+                            assert_eq!(*code, Some(0));
+                        }
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
     }
 
     #[test]
