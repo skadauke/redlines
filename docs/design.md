@@ -1511,7 +1511,7 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 - **A paste never creates marks from the clipboard's content.** Pasted text that holds Redlines
   markup is pasted as its newest text, without the markers or the ledger, so a paste can't forge
   someone else's change. Copy works the same way: Clean and Redlines, in either look, copy the newest text, and Plain
-  copies the source. With Track Changes on, the pasted text is the paster's own insertion.
+  copies the source. With Track Changes on, the pasted text is the paster's own insertion. A copy that starts at the first letter of a heading, a list item, a task or a quote and goes on past its line takes the block's hidden markers along, so that the paste keeps its style, as a copy that holds a paragraph's end does in Word; one within the line, or from inside the text, is the text alone (#1360).
 - **Fonts:** each of a theme's fonts has a twin with the same character widths that Word and
   Google Docs both have (§6.6). The PDF embeds Redlines' own fonts, and Copy for Word and exports
   name the twins, so a page breaks its lines in the same places in the PDF, Word and Google Docs.
