@@ -112,6 +112,20 @@ export function realWriters(): RealWriters {
         { author: ctx.author, time: ctx.time, ...(ctx.random ? { random: ctx.random } : {}) },
       ).changes;
     },
+    editComment(text, thread, reply, body, ctx) {
+      return writeReview(
+        text,
+        { op: 'edit', thread, ...(reply === undefined ? {} : { reply }), body },
+        { author: ctx.author, time: ctx.time, ...(ctx.random ? { random: ctx.random } : {}) },
+      ).changes;
+    },
+    deleteComment(text, thread, reply) {
+      return writeReview(
+        text,
+        { op: 'delete', thread, ...(reply === undefined ? {} : { reply }) },
+        { author: { handle: 'sim', name: 'Sim' }, time: '2026-11-01T10:00Z' },
+      ).changes;
+    },
     attach(text, thread, range, ctx) {
       return writeReview(
         text,

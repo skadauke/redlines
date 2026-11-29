@@ -4035,8 +4035,18 @@ A comment thread is anchored in the body and stored in the ledger under the same
   the handle is in `people`. Anything else, such as an email address, is plain text. Mentioning
   someone adds them to `people`, and the editor shows the mention as `@Display Name`. Mentions
   never go in the body: in pandoc files, `@key` in the body is a citation.
-- **Edits** to a comment are allowed only to its author and are not tracked. `edited` holds the
-  time of the last one.
+- **Edits** to a comment or a reply are allowed only to its author and are not tracked. `edited`
+  holds the time of the last one, on the thread for its first comment and on the reply for a
+  reply. An edit changes the text and `edited`, and nothing else in the file.
+- **Deleting** is its author's too, and is not tracked. A reply is deleted on its own. The author
+  of a thread's first comment deletes the thread: its replies, whoever wrote them, and its anchor,
+  whose text stays.
+- **Edits and deletions meet the same way wherever they meet.** In a session, and in a merge
+  (§7.4), a comment's or a reply's `text` and `edited` are taken together, from the side whose
+  `edited` is later (with no edit on one side, from the side that edited). A deletion beats an
+  edit made against the same text, of a thread or of a reply: the comment is gone, as someone
+  meant it to be. A thread that the other side changed otherwise (a new reply, a like, a resolve)
+  stays, as any change against a removal does.
 - **A thread leaves the file** only when someone deletes it. A thread whose anchor is gone, for
   example after a hand edit, is kept and shown as detached until someone deletes it, or attaches
   it again: its anchor is then written on the text chosen, as a new comment's is, under the
@@ -4198,7 +4208,7 @@ puts `version: 1`.
 - **`comments`** has one entry per thread, keyed by id, in the document order of the anchors.
   Fields, in this order: `by`, `at`, `about`, `edited`, `resolved` (`handle time`), `assigned`,
   `done`, `likes` (a list of `handle time`), `reactions`, `replies` (a list of `id`, `by`, `at`,
-  `text`), `quote`, `text`. The lists that grow come before the text, so changes made on different
+  `edited`, `text`), `quote`, `text`. The lists that grow come before the text, so changes made on different
   branches land on different lines (§7.3).
 - **`frontmatter`** lists pending changes to front matter, one entry per key: `key`, `by`, `at`,
   and `was`, the old value, absent when the key is new.
@@ -4503,7 +4513,8 @@ conflict-marker lines.
   code. The driver merges the body with git's own three-way merge, and the rest by meaning:
   - the ledger as sets keyed by id or handle: additions from both sides, field-by-field merges of
     changes to the same entry, then the canonical layout (§5.7). Times only break ties, such as a
-    resolve and a reply made in the same minute;
+    resolve and a reply made in the same minute. A comment's text and `edited` go together, and a
+    deletion of a comment or a reply beats an edit of it (§4);
   - history blocks by union, plus a `merge` save;
   - duplicate ids and handles renamed, and table deletion positions recomputed (§3.7).
 

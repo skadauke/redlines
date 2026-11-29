@@ -127,6 +127,9 @@ export type LedgerOp =
   | { op: 'removeThread'; id: string }
   /** A reply to a thread that isn't there, or with an id that is used in it, is ignored. */
   | { op: 'reply'; thread: string; reply: Reply }
+  /** A reply's text replaced by its author (`edited`); a reply that isn't there is not added. */
+  | { op: 'setReply'; thread: string; reply: Reply }
+  | { op: 'removeReply'; thread: string; id: string }
   /** One like for each person: a second is ignored. */
   | { op: 'like'; thread: string; by: string; at: string }
   | { op: 'unlike'; thread: string; by: string }
@@ -208,6 +211,21 @@ export function applyLedgerOp(map: LedgerMap, op: LedgerOp): LedgerMap {
         if (thread.resolved && op.reply.at > thread.resolved.at) delete next.resolved;
         return next;
       });
+    case 'setReply':
+      return withThread(map, op.thread, (thread) =>
+        usesReplyId(thread, op.reply.id)
+          ? {
+              ...thread,
+              replies: thread.replies.map((reply) => (reply.id === op.reply.id ? op.reply : reply)),
+            }
+          : thread,
+      );
+    case 'removeReply':
+      return withThread(map, op.thread, (thread) =>
+        usesReplyId(thread, op.id)
+          ? { ...thread, replies: thread.replies.filter((reply) => reply.id !== op.id) }
+          : thread,
+      );
     case 'like':
       return withThread(map, op.thread, (thread) =>
         thread.likes.some((like) => like.by === op.by)
@@ -313,8 +331,13 @@ export function ledgerOps(before: LedgerMap, after: LedgerMap): LedgerOp[] {
     }
     if (!same(ownFields(was), ownFields(thread))) ops.push({ op: 'setThread', thread });
     for (const reply of thread.replies) {
-      if (!was.replies.some((r) => r.id === reply.id)) {
-        ops.push({ op: 'reply', thread: id, reply });
+      const before = was.replies.find((r) => r.id === reply.id);
+      if (!before) ops.push({ op: 'reply', thread: id, reply });
+      else if (!same(before, reply)) ops.push({ op: 'setReply', thread: id, reply });
+    }
+    for (const reply of was.replies) {
+      if (!thread.replies.some((r) => r.id === reply.id)) {
+        ops.push({ op: 'removeReply', thread: id, id: reply.id });
       }
     }
     for (const like of thread.likes) {
