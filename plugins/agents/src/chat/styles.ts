@@ -34,6 +34,13 @@ const CHAT_STYLE = `
 .rl-chat-ended { color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-chat-sources { margin: 4px 0 0; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-chat-source { overflow-wrap: anywhere; }
+/* A cited passage, in the prose and in the Sources (#1381): a link in the text's own look, as the
+   Ask bubble's citations are. */
+.rl-chat-cite, .rl-chat-source-link { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: default; text-decoration: underline; text-decoration-color: var(--rl-ink-3); text-underline-offset: 2px; }
+.rl-chat-cite:hover, .rl-chat-source-link:hover { color: var(--rl-ink); text-decoration-color: var(--rl-ink-2); }
+.rl-chat-cite:focus-visible, .rl-chat-source-link:focus-visible { outline: 2px solid var(--rl-ink-2); outline-offset: 1px; }
+.rl-chat-cite-lost { color: var(--rl-ink-2); }
+.rl-chat-source-note { font-style: italic; }
 .rl-chat-hover { display: flex; gap: 2px; height: 22px; margin-top: 2px; opacity: 0; transition: opacity 120ms ease; }
 .rl-chat-theirs:hover .rl-chat-hover, .rl-chat-theirs:focus-within .rl-chat-hover { opacity: 1; }
 .rl-chat-act { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--rl-ink-2); cursor: default; }

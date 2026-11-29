@@ -15,6 +15,7 @@ import {
   createAsk,
   createChat,
   createLiveLines,
+  documentPassages,
   createMacAgents,
   createRuns,
   defaultFirst,
@@ -62,6 +63,7 @@ import {
   listedAcpAgents,
 } from './agent-host.ts';
 import { openCitation, opensFromLink } from './citation-open.ts';
+import { openPassageFile } from './chat-sources.ts';
 import { reportIconRotation } from './dock-icon.ts';
 import { createDocumentData, createShelf, memoryStorage } from './document-data.ts';
 import {
@@ -1226,6 +1228,31 @@ const chat = createChat({
   showLog: () => showAgentLogs(),
   openPreferences: () => openAgentPreferences(),
   openLink: (address) => openAddress(address),
+  // A cited passage (#1381): one in this document is selected, one in another file opens it.
+  passages: documentPassages(
+    () => editor.view,
+    (file, quote) =>
+      void openPassageFile(
+        {
+          documentPath: () => controller.state.path,
+          projectFolder: async (path) => {
+            const root = await projectOf(path);
+            return root.tooBroad ? null : root.folder;
+          },
+          realPath: (path) =>
+            isTauri ? invoke<string>('real_path', { path }) : Promise.resolve(path),
+          opensIn: opensFromLink,
+          allowDocument: (path) => host.allowDocument(path),
+          read: (path) => host.read(path),
+          openInNewWindow,
+          openDefault: (path, root) => host.openDefault(path, root),
+          notice: (message) => notice.flash(message),
+        },
+        file,
+        quote,
+      ),
+    (message) => notice.flash(message),
+  ),
 });
 
 /** Whether the client point is over the document's page, beside the sidebar and under the title bar. */

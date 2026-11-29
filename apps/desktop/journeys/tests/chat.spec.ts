@@ -37,6 +37,14 @@ test.describe('the chat', () => {
     expect(await j.page.locator('.rl-chat-log').innerText()).not.toMatch(/\*\*|##|`/);
     await j.shot('chat-answered');
 
+    // A citation goes to its passage (#1381): [1] selects the first sentence in the document.
+    await expect(j.page.locator('.rl-chat-source-link')).toHaveText(
+      '[1] “The importer ships in April.”',
+    );
+    await j.page.locator('.rl-chat-cite', { hasText: '[1]' }).click();
+    await expect.poll(() => j.selectedText()).toBe('The importer ships in April.');
+    await j.shot('chat-citation-selected');
+
     // The picker: the agents, and each one's models.
     await j.page.locator('.rl-chat-who').click();
     await expect(j.page.locator('.rl-chat-menu')).toBeVisible();
