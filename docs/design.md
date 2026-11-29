@@ -348,12 +348,12 @@ The window, on the desktop:
   Editor › Show the toolbar at the bottom keeps it docked from the start, for those who want it
   always shown. Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
-  small card in one row: **Ask | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
-  Ask. Each name opens a menu on a click (hovering from one open menu to another switches menus),
+  small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
+  Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘A, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
   with a header, then one line for each item: icon, name and shortcut, with no descriptions.
   Related actions share a line (Accept | Reject). Insert holds Link, Image, Table, Code Block,
   Quote and Callout (and a place for Collapsible Section, which appears when its command is
-  registered); Review holds Comment, Highlight, Accept | Reject (the change at the selection),
+  registered); Review holds Highlight, Accept | Reject (the change at the selection),
   and Review Changes; Format holds Bold, Italic, Strikethrough, Code, Subscript, Superscript and
   Clear Formatting; Edit holds Cut, Copy and Paste. **List** (#506) is in the bar, between Review
   and Format, only where the selection holds a paragraph or a list item (anywhere in it, not only
