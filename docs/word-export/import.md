@@ -143,6 +143,10 @@ Reported in an import report rather than failing:
   inside it become a whole-table substitution.
 - Text boxes, shapes, SmartArt, charts: flattened to their text, or dropped
   with an image placeholder.
+
+A picture is not among them: one Word shows narrower than its file (and than the page) is written
+as a picture resized in Redlines is, `<img src="…" alt="…" width="…">`, so its width survives the
+round trip (#1322); any other is `![alt](media/…)`.
 - Revisions inside any of the above: imported as a substitution of the whole
   enclosing block, author and date taken from the latest revision in it.
 

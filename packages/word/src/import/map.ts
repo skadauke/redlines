@@ -613,9 +613,11 @@ class Mapper {
       for (const cell of row.cells) {
         if (view === 'newest' && cell.deleted) continue;
         if (view === 'original' && cell.inserted) continue;
+        this.writer.inTable = true;
         const texts = cell.blocks.flatMap((block) =>
           block.type === 'paragraph' ? [this.writer.render(block.children, view)] : [],
         );
+        this.writer.inTable = false;
         let text = texts.filter((t) => t !== '').join('<br>');
         const open = this.writer.openThreads();
         text += open.map((thread) => `<!--/${thread.id}-->`).join('');
