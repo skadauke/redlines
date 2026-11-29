@@ -523,9 +523,15 @@ Redlines covers everything in the Markdown Guide's
   the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
   none is given, each drawn as the rest of the document is (paragraphs, lists, pictures, math,
   references, tracked changes and their bars, comments and their cards), in a read-only reading
-  view of its own (#1357). In a narrow window they stack, as Quarto's HTML does on a phone. A click
-  in a column puts the caret there, and the div opens to its source: its fences as small gray chips
-  and the columns one under the other, for editing; it is drawn again when the caret leaves. Any
+  view of its own (#1357). Where the window is too narrow for every column to keep 200 px, they
+  stack, all of them at once (Quarto's HTML keeps them side by side). A press in a column is the
+  document's, as on text: a click puts the caret where it is, a double-click selects the word, a
+  triple-click the line, a drag what it passes, Shift extends, and a right-click's menu acts there.
+  Nothing moves while the button is down: the div opens to its source when it comes up (a click
+  waits a moment for a second), its fences as small gray chips and the columns one under the other,
+  for editing, and it is drawn again when the caret leaves. Up and Down step into it from the line
+  above or below; Select All leaves it drawn. A click on a column's change bar switches the look, as
+  a bar elsewhere does. Any
   other div is a chip for its opening fence and its text. A columns div whose fence a change or a
   comment reaches (a whole div inserted or deleted, a mark from one column into the next) stays
   open, so that the change shows where it is. Drawing never changes the file.

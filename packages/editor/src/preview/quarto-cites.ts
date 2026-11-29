@@ -30,7 +30,7 @@ import type { BibliographyTrouble } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { blanked, pressLink } from './quarto-refs.ts';
-import { outerDoc } from './reading.ts';
+import { outerDoc, outerFacet, rootState } from './reading.ts';
 import { includeFacet } from './quarto-include.ts';
 
 /** The kinds of label that Quarto numbers: a key that starts with one is a cross-reference. */
@@ -254,7 +254,8 @@ function citeDecorations(state: EditorState): DecorationSet {
   const citations = read(state.doc);
   if (citations.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
-  const loaded = state.field(loadedField, false) ?? null;
+  // A reading view prints with the document's bibliography, read once there.
+  const loaded = rootState(state).field(loadedField, false) ?? null;
   const context = loaded?.context(citations.flatMap((citation) => citation.keys));
   /** What the bibliography prints of a citation; undefined where it has no such work. */
   const printed = (citation: Citation): string | undefined => {
@@ -352,6 +353,8 @@ const bibliographyLoader = ViewPlugin.fromClass(
     }
 
     async load() {
+      // A reading view reads none of its own: it prints with the document's (`citeDecorations`).
+      if (this.view.state.facet(outerFacet)) return;
       const view = this.view;
       const front = frontOf(view.state);
       this.front = front;
@@ -407,6 +410,11 @@ const bibliographyLoader = ViewPlugin.fromClass(
     }
   },
 );
+
+/** What the document's bibliography was read from, which a drawing of its parts follows: '' for none. */
+export function bibliographyStamp(state: EditorState): string {
+  return rootState(state).field(loadedField, false)?.stamp ?? '';
+}
 
 /** Citations drawn as links in a pandoc file (the look is quarto-refs.ts's). */
 export function quartoCites(): Extension {
