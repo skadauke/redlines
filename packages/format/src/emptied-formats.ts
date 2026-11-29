@@ -55,6 +55,25 @@ function withoutInsertions(text: string): string {
 }
 
 /**
+ * Whether `text[from, to)` stands whole in the file: the newest view shows it as it is written, but
+ * for the markers of the insertions it holds whole. A pending deletion's old text, another mark's
+ * marker or a piece of a mark that reaches out of it say no; a plain HTML comment, which the newest
+ * view keeps, says yes. The one test of both writers' `emptiedFormats` (the library's below and the
+ * editor's tracking filter), so that the two take a format's delimiters alike (#584, hot/274/11).
+ */
+export function standsWhole(
+  text: string,
+  from: number,
+  to: number,
+  view: ReturnType<typeof newestView> = newestView(text),
+): boolean {
+  return (
+    view.text.slice(view.map.fromSource(from), view.map.fromSource(to)) ===
+    withoutInsertions(text.slice(from, to))
+  );
+}
+
+/**
  * `edits` with each deletion that empties an inline format taking the format's delimiters too.
  * Only deletions of text that stands whole in the file, with the delimiters against it.
  */
@@ -76,11 +95,8 @@ export function emptiedFormats(text: string, edits: readonly TextChange[]): read
         const vFrom = view.map.fromSource(from);
         const vTo = view.map.fromSource(to);
         // The text stands whole in the file, but for the markers of insertions inside it, which
-        // the newest view doesn't show (the editor's reading of the syntax takes such a format
-        // whole too, and the two write the same).
-        if (view.text.slice(vFrom, vTo) !== withoutInsertions(text.slice(from, to))) {
-          continue;
-        }
+        // the newest view doesn't show (the editor's filter asks the same, and the two write alike).
+        if (!standsWhole(text, from, to, view)) continue;
         if (!wraps(view.text, vFrom, vTo, tag)) continue;
         from -= n;
         to += n;
