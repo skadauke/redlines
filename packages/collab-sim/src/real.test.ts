@@ -198,6 +198,29 @@ test.each(REAL_CASES)('the editor writes what the library writes: $label', ({ te
   );
 });
 
+// A deletion of all the text of a bold takes its delimiters where the text stands whole in the file
+// (#584): both writers ask the library's `standsWhole`. A plain HTML comment, which the newest view
+// keeps, is whole; another person's pending deletion in it is not (hot/274/11).
+test.each([
+  [
+    'a plain HTML comment in it: the delimiters go',
+    'x **a <!-- note --> b** y\n',
+    'a <!-- note --> b',
+  ],
+  [
+    'another person’s pending deletion in it: the delimiters stay',
+    'x **a<!--del k3x9  c--> b** y\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada}\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-11-16T09:00Z}\n-->\n',
+    'a<!--del k3x9  c--> b',
+  ],
+])('both writers take an emptied bold’s delimiters alike: %s', (_label, text, inner) => {
+  const from = text.indexOf(inner);
+  const edits = [{ from, to: from + inner.length, insert: '' }];
+  const ctx = { author: { handle: 'cy', name: 'Cy' }, time: '2026-11-16T09:00Z' };
+  const want = applyChanges(text, formatWriters.edits(text, edits, ctx, 'delete'));
+  const got = applyChanges(text, real.edits(text, edits, ctx, 'delete'));
+  expect(withoutIds(got)).toBe(withoutIds(want));
+});
+
 test('an author’s edits and deletions of their comments: the same from both writers, and the oracle holds (#1375)', () => {
   const ada = { handle: 'ada', name: 'Ada' };
   const bo = { handle: 'bo', name: 'Bo' };
