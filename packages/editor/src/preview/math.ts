@@ -30,6 +30,7 @@ import {
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 import { blanked, targetsOf } from './quarto-refs.ts';
+import { includeTextsField } from './include-texts.ts';
 import { outerDoc } from './reading.ts';
 
 /** What the host gives to draw math: TeX in, MathML out. */
@@ -288,6 +289,7 @@ const field = StateField.define<DecorationSet>({
     tr.docChanged ||
     tr.selection !== undefined ||
     tr.effects.some((effect) => effect.is(setEngine)) ||
+    tr.startState.field(includeTextsField, false) !== tr.state.field(includeTextsField, false) ||
     tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
       ? mathDecorations(tr.state)
       : value,

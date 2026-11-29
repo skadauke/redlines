@@ -6,8 +6,10 @@
 
 import { EditorState, type Extension, Facet, type Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { parse } from '@redlines/format';
 import { dialectFacet } from '../dialect.ts';
 import { authorFacet, markupViewFacet, peopleFacet, viewModeField } from '../tracked/field.ts';
+import { expansionOf } from './include-texts.ts';
 
 /** The editor's drawing, which `createEditor` gives, for its reading views. */
 export const readingFacet = Facet.define<Extension, Extension>({
@@ -22,10 +24,18 @@ export const outerFacet = Facet.define<() => Text, (() => Text) | null>({
   combine: (values) => values[0] ?? null,
 });
 
-/** The document whose targets and front matter count: the outer one in a reading view. */
+/**
+ * The document whose targets and front matter count: the outer one in a reading view, and in the
+ * document itself, the document with its includes in it (include-texts.ts).
+ */
 export function outerDoc(state: EditorState): Text {
-  return state.facet(outerFacet)?.() ?? state.doc;
+  return state.facet(outerFacet)?.() ?? expansionOf(state)?.doc ?? state.doc;
 }
+
+/** How many reading views a view is inside: 0 for the document's own. */
+export const readingDepthFacet = Facet.define<number, number>({
+  combine: (values) => values[0] ?? 0,
+});
 
 /** Whether `state` is a reading view's. */
 export function isReading(state: EditorState): boolean {
@@ -44,8 +54,13 @@ export function mountReading(
 ): EditorView {
   const people = main.facet(peopleFacet);
   const author = main.facet(authorFacet);
+  // The caret is where it shows no syntax, since the source shows where the caret is (at the start,
+  // a heading's `##`): in the hidden ledger, or else on an empty line of its own at the end.
+  const ledger = parse(text).ledgerRange;
+  const doc = ledger || text.endsWith('\n') ? text : `${text}\n`;
   const state = EditorState.create({
-    doc: text,
+    doc,
+    selection: { anchor: ledger ? ledger.to : doc.length },
     extensions: [
       main.facet(readingFacet),
       dialectFacet.of(main.facet(dialectFacet)),
@@ -54,6 +69,7 @@ export function mountReading(
       people ? peopleFacet.of(people) : [],
       author ? authorFacet.of(author) : [],
       outerFacet.of(outer),
+      readingDepthFacet.of(main.facet(readingDepthFacet) + 1),
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       EditorView.editorAttributes.of({ class: 'rl-reading' }),

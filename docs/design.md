@@ -529,6 +529,18 @@ Redlines covers everything in the Markdown Guide's
   other div is a chip for its opening fence and its text. A columns div whose fence a change or a
   comment reaches (a whole div inserted or deleted, a mark from one column into the next) stays
   open, so that the change shows where it is. Drawing never changes the file.
+- **Quarto's includes:** a line that holds only `{{< include _part.qmd >}}` is drawn in place, as
+  Quarto reads it (the included file's text pasted in), and as the rest of the document is drawn:
+  callouts, math, references, citations, and the included file's own tracked changes and comments,
+  from its own ledger, in a read-only reading view (#1358). It is marked lightly: a thin rule in the
+  margin, the file's name above it in the interface's small size, and Open; a file that can't be
+  read says "not found". The document's references reach the include's targets and the include's
+  reach the document's, numbered together as Quarto numbers them, and the outline lists the
+  include's headings at its place (a click there scrolls to it and leaves the caret). An include of
+  an include is drawn too, a few deep. The included file is read again when the window comes back
+  to the front, and drawn again if it changed. It is read-only in place: a click gives it the focus,
+  and typing in it says it is a file of its own and offers Open; the arrows and Escape go back to
+  the text. The source shows while the caret is on the line. Editing in place is a later step.
 - **Image size:** while the pointer is over an image or it is selected, a handle on its left edge and
   one on its right edge, standing just outside it (inside it, where the image is as wide as the
   column), resize it, with its aspect kept; an aligned image has no handle on the edge it is

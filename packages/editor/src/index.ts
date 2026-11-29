@@ -205,6 +205,8 @@ export {
   type CalloutMenuRequest,
 } from './preview/callout.ts';
 export { QUARTO_CALLOUTS } from './preview/divs.ts';
+export { includedHeadings, type IncludedHeading } from './preview/quarto-include.ts';
+export { includeTextsField } from './preview/include-texts.ts';
 export { checkBoxEffect, type CheckBoxRequest } from './preview/task.ts';
 export { emojiLookup, type EmojiLookup } from './preview/emoji.ts';
 export {

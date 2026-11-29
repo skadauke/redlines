@@ -14,7 +14,7 @@ import { type EditorState, type Text } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
 import { parsedField } from '../tracked/field.ts';
 import { divsOf, type Div } from './divs.ts';
-import { mountReading } from './reading.ts';
+import { mountReading, outerDoc } from './reading.ts';
 
 /** A column: where its body is in the document, its text, and its share of the width. */
 interface Column {
@@ -149,7 +149,7 @@ export class ColumnsWidget extends WidgetType {
       column.style.flexGrow = String(this.shares[i] ?? 1);
       box.append(column);
       const suffix = this.ledger ? `\n\n${this.ledger}` : '';
-      views.push(mountReading(view.state, text + suffix, column, () => view.state.doc));
+      views.push(mountReading(view.state, text + suffix, column, () => outerDoc(view.state)));
     });
     mounted.set(box, views);
     // Any press in the columns is the editor's: it puts the caret in the document, where the

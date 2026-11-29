@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-// Includes of a Quarto file (decision 4 of docs/research/quarto.md): a line that holds an include
-// shortcode alone is a collapsed block with the file's name, its pending changes and an Open button,
-// which expands to a read-only preview of the file.
+// Includes of a Quarto file (#1358): a line that holds an include shortcode alone is drawn in place,
+// as the document is, read-only, with the file's name and Open; references reach across it both
+// ways, and the outline lists its headings.
 
 import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor, type IncludeHost } from '../index.ts';
-import { includeDecorations, includePath, summaryOf } from './quarto-include.ts';
+import { includeDecorations, includedHeadings, includePath, summaryOf } from './quarto-include.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -46,7 +46,11 @@ function editorAt(
   return editor;
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Waits until the include is drawn with the file's text. */
+const drawn = (editor: Editor) =>
+  vi.waitFor(() =>
+    expect(editor.view.contentDOM.querySelector('.rl-include-body .cm-content')).not.toBeNull(),
+  );
 
 describe('the include line', () => {
   it('is a shortcode alone on its line, in any spacing or quotes', () => {
@@ -86,25 +90,20 @@ describe('the include block', () => {
     expect(includeDecorations(code.view.state).size).toBe(0);
   });
 
-  it('names the file, counts its changes, previews it read-only and opens it', async () => {
+  it('draws the file in place, read-only, with its name and Open', async () => {
     const read = vi.fn(() => Promise.resolve(PART));
     const openFile = vi.fn();
     const editor = editorAt(DOC, 0, { read, open: openFile });
-    await settle();
-    const block = editor.view.contentDOM.querySelector<HTMLElement>('.rl-include');
-    expect(block).not.toBeNull();
+    await drawn(editor);
+    const block = editor.view.contentDOM.querySelector<HTMLElement>('.rl-include')!;
     expect(read).toHaveBeenCalledWith('_part.qmd');
-    expect(block!.querySelector('.rl-include-name')?.textContent).toBe('_part.qmd');
-    expect(block!.querySelector('.rl-include-count')?.textContent).toBe('1 change pending');
-    // Collapsed first, with the preview in the block and not in the document.
-    const preview = block!.querySelector<HTMLElement>('.rl-include-preview')!;
-    expect(preview.hidden).toBe(true);
-    block!
-      .querySelector('.rl-include-toggle')!
-      .dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
-    expect(preview.hidden).toBe(false);
-    expect(preview.textContent).toBe('The part, with a new word.');
-    block!
+    expect(block.querySelector('.rl-include-name')?.textContent).toBe('_part.qmd');
+    // Drawn as the document is, in a reading view: no marker and no ledger show.
+    const body = block.querySelector<HTMLElement>('.rl-include-body .cm-content')!;
+    expect(body.getAttribute('contenteditable')).toBe('false');
+    expect(body.textContent).toContain('The part, with a new word.');
+    expect(body.textContent).not.toContain('<!--');
+    block
       .querySelector('.rl-include-open')!
       .dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
     expect(openFile).toHaveBeenCalledWith('_part.qmd');
@@ -112,22 +111,69 @@ describe('the include block', () => {
     expect(editor.view.state.doc.toString()).toBe(DOC);
   });
 
-  it('reads the file again when it is expanded, and keeps the block for Select All', async () => {
+  it('offers to open the file when typed in, and changes nothing', async () => {
+    const editor = editorAt(DOC, 0, { read: () => Promise.resolve(PART), open: vi.fn() });
+    await drawn(editor);
+    const block = editor.view.contentDOM.querySelector<HTMLElement>('.rl-include')!;
+    block.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+    block.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }));
+    expect(block.querySelector('.rl-include-note')?.textContent).toBe(
+      'is a file of its own: open it to edit it.',
+    );
+    expect(editor.view.state.doc.toString()).toBe(DOC);
+  });
+
+  it('draws the file again when it changed on disk and the window comes back', async () => {
     let text = PART;
     const read = vi.fn(() => Promise.resolve(text));
     const editor = editorAt(DOC, 0, { read, open: vi.fn() });
-    await settle();
+    await drawn(editor);
     text = 'Changed elsewhere.\n';
-    editor.view.contentDOM
-      .querySelector('.rl-include-toggle')!
-      .dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
-    await settle();
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(editor.view.contentDOM.querySelector('.rl-include-preview')?.textContent).toBe(
-      'Changed elsewhere.',
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() =>
+      expect(
+        editor.view.contentDOM.querySelector('.rl-include-body .cm-content')?.textContent,
+      ).toContain('Changed elsewhere.'),
     );
     editor.view.dispatch({ selection: { anchor: 0, head: DOC.length } });
     expect(includeDecorations(editor.view.state).size).toBe(1);
+  });
+
+  it('reaches the include’s targets from the document, and the document’s from the include', async () => {
+    const part = '## Part {#sec-part}\n\nBack to @sec-host.\n';
+    const doc = '# Host {#sec-host}\n\nSee @sec-part.\n\n{{< include _part.qmd >}}\n\nEnd.\n';
+    const editor = editorAt(doc, doc.length, { read: () => Promise.resolve(part), open: vi.fn() });
+    await drawn(editor);
+    await vi.waitFor(() =>
+      expect(editor.view.contentDOM.querySelector('.cm-line .rl-xref')?.textContent).toBe('Part'),
+    );
+    expect(editor.view.contentDOM.querySelector('.rl-include-body .rl-xref')?.textContent).toBe(
+      'Host',
+    );
+    // The outline's list holds the include's heading, at its include line.
+    expect(includedHeadings(editor.view.state)).toEqual([
+      { from: doc.indexOf('{{<'), level: 2, text: 'Part' },
+    ]);
+  });
+
+  it('draws an include of an include, and its headings', async () => {
+    const files: Record<string, string> = {
+      '_a.qmd': '## A\n\n{{< include _b.qmd >}}\n',
+      '_b.qmd': '## B {#sec-b}\n\nThe inner one.\n',
+    };
+    const doc = 'See @sec-b.\n\n{{< include _a.qmd >}}\n';
+    const editor = editorAt(doc, 0, {
+      read: (path) => Promise.resolve(files[path] ?? null),
+      open: vi.fn(),
+    });
+    await vi.waitFor(() =>
+      expect(editor.view.contentDOM.querySelectorAll('.rl-include .rl-include')).toHaveLength(1),
+    );
+    expect(editor.view.contentDOM.textContent).toContain('The inner one.');
+    expect(includedHeadings(editor.view.state).map((heading) => heading.text)).toEqual(['A', 'B']);
+    await vi.waitFor(() =>
+      expect(editor.view.contentDOM.querySelector('.cm-line .rl-xref')?.textContent).toBe('B'),
+    );
   });
 
   it('draws none in front matter or in a math block', () => {
@@ -139,10 +185,12 @@ describe('the include block', () => {
 
   it('says so when the file can’t be read, and has no buttons without a host', async () => {
     const missing = editorAt(DOC, 0, { read: () => Promise.resolve(null), open: vi.fn() });
-    await settle();
-    expect(missing.view.contentDOM.querySelector('.rl-include-count')?.textContent).toBe(
-      'not found',
+    await vi.waitFor(() =>
+      expect(missing.view.contentDOM.querySelector('.rl-include-note')?.textContent).toBe(
+        'not found',
+      ),
     );
+    expect(missing.view.contentDOM.querySelector('.rl-include-body')).toBeNull();
     const bare = editorAt(DOC, 0);
     expect(bare.view.contentDOM.querySelector('.rl-include-open')).toBeNull();
     expect(bare.view.contentDOM.querySelector('.rl-include-name')?.textContent).toBe('_part.qmd');

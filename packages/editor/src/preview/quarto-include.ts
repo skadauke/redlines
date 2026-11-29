@@ -1,31 +1,48 @@
-// Includes of a Quarto file (docs/research/quarto.md, decision 4): a line that holds only
-// `{{< include _part.qmd >}}` is drawn as a collapsed block with the included file's name, the count
-// of the changes pending in it and an Open button, and expands to a read-only preview of the file as
-// it stands now. The included file is a file of its own, with its own ledger (several ledgers,
-// format §5.8); the block only reads it, through the host, and never edits it. The source shows while
-// the caret is on the line. Only a pandoc file has includes.
+// Includes of a Quarto file (#1358): a line that holds only `{{< include _part.qmd >}}` is drawn in
+// place, as the rest of the document is, since Quarto reads an include as the included file's text
+// pasted in. The included file is a file of its own, with its own ledger (several ledgers, format
+// §5.8), drawn by a reading view (reading.ts) with its callouts, math, references, citations, and
+// its own tracked changes and comments. It is marked lightly: a thin rule in the margin, the file's
+// name beside it, and Open. The document's references reach the include's targets and the
+// include's reach the document's, numbered together (include-texts.ts), and the outline lists its
+// headings (`includedHeadings`). It is read-only in place: typing in it offers to open the file.
+// The source shows while the caret is on the line. Only a pandoc file has includes.
+//
+// The files are read through the host (`includeFacet`), again when the window comes back to the
+// front, so that an include changed elsewhere is drawn again; an include of an include is read too,
+// a few deep (`INCLUDE_DEPTH`).
 
-import { type EditorState, type Extension, type Range, StateField, Facet } from '@codemirror/state';
-import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
+import { type EditorState, type Extension, Facet, type Range, StateField } from '@codemirror/state';
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
+} from '@codemirror/view';
 import { newestView, parse } from '@redlines/format';
 import type { IncludeHost } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
-import { isChange, parsedField, viewModeField } from '../tracked/field.ts';
+import { isChange, markupViewFacet, parsedField, viewModeField } from '../tracked/field.ts';
+import {
+  INCLUDE_DEPTH,
+  includeLinesOf,
+  includeLinesOfText,
+  includePath,
+  includeTextsField,
+  type IncludeTexts,
+  sameTexts,
+  setIncludeTexts,
+} from './include-texts.ts';
+import { mountReading, outerDoc, readingDepthFacet } from './reading.ts';
+
+export { includePath };
 
 /** The host's way to reach included files; without it the block names the file and does no more. */
 export const includeFacet = Facet.define<IncludeHost, IncludeHost | null>({
   combine: (values) => values[0] ?? null,
 });
-
-/** A line that is an include shortcode alone: `{{< include path >}}`, any spacing, either quotes. */
-const INCLUDE =
-  /^[ \t]*\{\{<[ \t]+include[ \t]+(?:"([^"]+)"|'([^']+)'|([^\s>]+))[ \t]+>\}\}[ \t]*$/;
-
-/** The path an include line names, or null when the line is not one. */
-export function includePath(line: string): string | null {
-  const found = INCLUDE.exec(line);
-  return found ? (found[1] ?? found[2] ?? found[3] ?? null) : null;
-}
 
 /** How many changes are pending in a file's text, and the text of its newest view. */
 export function summaryOf(text: string): { pending: number; newest: string } {
@@ -34,79 +51,63 @@ export function summaryOf(text: string): { pending: number; newest: string } {
   return { pending, newest: newestView(text).text };
 }
 
-/** The text of each file as it was last read, for a block that is drawn again. */
-const seen = new Map<string, string | null>();
+/** The reading views mounted in the drawings, to destroy with them. */
+const mounted = new WeakMap<HTMLElement, EditorView>();
 
 class IncludeWidget extends WidgetType {
   readonly path: string;
   readonly host: IncludeHost | null;
-  #reload: () => void = () => {};
+  /** The file's text as last read: null where it can't be read, undefined before it is. */
+  readonly text: string | null | undefined;
+  /** What else the drawing follows: the view, the look, the dialect and how deep it is. */
+  readonly look: string;
 
-  constructor(path: string, host: IncludeHost | null) {
+  constructor(
+    path: string,
+    host: IncludeHost | null,
+    text: string | null | undefined,
+    look: string,
+  ) {
     super();
     this.path = path;
     this.host = host;
+    this.text = text;
+    this.look = look;
   }
 
   override eq(other: IncludeWidget): boolean {
-    return other.path === this.path && other.host === this.host;
+    return (
+      other.path === this.path &&
+      other.host === this.host &&
+      other.text === this.text &&
+      other.look === this.look
+    );
   }
 
   override get estimatedHeight(): number {
-    return 36;
+    return typeof this.text === 'string' ? 28 * Math.min(this.text.split('\n').length, 40) : 28;
   }
 
-  override toDOM(): HTMLElement {
-    const { path, host } = this;
+  override toDOM(view: EditorView): HTMLElement {
+    const { path, host, text } = this;
     const block = document.createElement('div');
     block.className = 'rl-include';
     block.setAttribute('role', 'group');
-    block.setAttribute('aria-label', `Included file ${path}`);
+    block.setAttribute('aria-label', `Included from ${path}`);
+    // It takes the focus on a press, so that typing in it is heard and offers to open the file.
+    block.tabIndex = -1;
     const head = document.createElement('div');
     head.className = 'rl-include-head';
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'rl-include-toggle';
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.setAttribute('aria-label', `Show ${path}`);
-    toggle.textContent = '▸';
     const name = document.createElement('span');
     name.className = 'rl-include-name';
     name.textContent = path;
-    const count = document.createElement('span');
-    count.className = 'rl-include-count';
-    head.append(toggle, name, count);
-    const preview = document.createElement('div');
-    preview.className = 'rl-include-preview';
-    preview.hidden = true;
-    block.append(head, preview);
-
-    const show = (text: string | null) => {
-      if (text === null) {
-        count.textContent = 'not found';
-        preview.textContent = 'This file can’t be read.';
-        return;
-      }
-      const { pending, newest } = summaryOf(text);
-      count.textContent =
-        pending === 0 ? '' : `${pending} ${pending === 1 ? 'change' : 'changes'} pending`;
-      preview.textContent = newest.trim().replace(/\n{3,}/g, '\n\n');
-    };
-    // The file is read again whenever the block is looked at again (it is another file, and changes
-    // while its own window is open), and the last text is drawn at once, so that a block that
-    // scrolls back into view doesn't flash empty.
-    const load = (): Promise<void> => {
-      if (!host) return Promise.resolve();
-      return host.read(path).then((text) => {
-        seen.set(`${path}`, text);
-        show(text);
-      });
-    };
-    if (host && seen.has(path)) show(seen.get(path) ?? null);
-    this.#reload = () => void load().catch(() => show(null));
+    const note = document.createElement('span');
+    note.className = 'rl-include-note';
+    head.append(name, note);
+    if (text === null) note.textContent = 'not found';
+    let open: HTMLButtonElement | null = null;
     if (host) {
-      this.#reload();
-      const open = document.createElement('button');
+      open = document.createElement('button');
       open.type = 'button';
       open.className = 'rl-include-open';
       open.textContent = 'Open';
@@ -115,30 +116,102 @@ class IncludeWidget extends WidgetType {
         event.preventDefault();
         if (event.button === 0) host.open(path);
       });
-      head.append(open);
-      toggle.addEventListener('mousedown', (event) => {
+      open.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
-        if (event.button !== 0) return;
-        const shown = preview.hidden;
-        preview.hidden = !shown;
-        toggle.setAttribute('aria-expanded', String(shown));
-        toggle.textContent = shown ? '▾' : '▸';
-        if (shown) this.#reload();
+        event.stopPropagation();
+        host.open(path);
       });
-    } else {
-      toggle.hidden = true;
+      head.append(open);
     }
-    if (host) window.addEventListener('focus', this.#reload);
+    block.append(head);
+    const deep = view.state.facet(readingDepthFacet) >= INCLUDE_DEPTH;
+    if (typeof text === 'string' && !deep) {
+      const body = document.createElement('div');
+      body.className = 'rl-include-body';
+      block.append(body);
+      mounted.set(
+        block,
+        mountReading(view.state, text, body, () => outerDoc(view.state)),
+      );
+    }
+    // A press in it gives the block the focus, so that typing is heard, and puts nothing in the
+    // text: a selection in the reading view would be read by the document as its own.
+    block.addEventListener(
+      'mousedown',
+      (event) => {
+        if (event.target instanceof Element && event.target.closest('button')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        block.focus({ preventScroll: true });
+      },
+      true,
+    );
+    block.addEventListener('keydown', (event) => keyIn(view, block, note, open, event));
     return block;
   }
 
-  override destroy(): void {
-    window.removeEventListener('focus', this.#reload);
+  override destroy(dom: HTMLElement): void {
+    mounted.get(dom)?.destroy();
+    mounted.delete(dom);
   }
 
-  override ignoreEvent(event: Event): boolean {
-    return event.target instanceof Element && event.target.closest('button') !== null;
+  // The block's events are its own: the reading view's presses, and the keys it hears.
+  override ignoreEvent(): boolean {
+    return true;
   }
+}
+
+/**
+ * A key while the block has the focus. Typing, Return and deleting offer to open the file, since
+ * the include is another file and read-only here; the arrows, Escape and Tab go back to the
+ * document, before the block (up and left) or after it. A shortcut (⌘C) is left alone.
+ */
+function keyIn(
+  view: EditorView,
+  block: HTMLElement,
+  note: HTMLElement,
+  open: HTMLButtonElement | null,
+  event: KeyboardEvent,
+): void {
+  if (event.target !== block) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const back = ['Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  if (back.includes(event.key)) {
+    event.preventDefault();
+    let line;
+    try {
+      line = view.state.doc.lineAt(view.posAtDOM(block));
+    } catch {
+      return;
+    }
+    const before = event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.shiftKey;
+    const anchor = before
+      ? Math.max(line.from - 1, 0)
+      : Math.min(line.to + 1, view.state.doc.length);
+    view.focus();
+    view.dispatch({ selection: { anchor }, scrollIntoView: true, userEvent: 'select' });
+    return;
+  }
+  if (event.key.length !== 1 && !['Enter', 'Backspace', 'Delete'].includes(event.key)) return;
+  event.preventDefault();
+  block.classList.add('rl-include-offering');
+  note.textContent = open
+    ? 'is a file of its own: open it to edit it.'
+    : 'is a file of its own, edited there.';
+  note.setAttribute('role', 'status');
+  open?.focus();
+  // The offer goes when the focus leaves the block.
+  block.addEventListener(
+    'focusout',
+    (left) => {
+      if (left.relatedTarget instanceof Node && block.contains(left.relatedTarget)) return;
+      block.classList.remove('rl-include-offering');
+      note.removeAttribute('role');
+      note.textContent = '';
+    },
+    { once: true },
+  );
 }
 
 /** The blocks of the includes in `state`; none outside a pandoc file or in Plain. */
@@ -146,48 +219,25 @@ export function includeDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const { doc } = state;
-  if (!doc.sliceString(0).includes('{{<')) return Decoration.none;
-  const host = state.facet(includeFacet);
-  const ranges: Range<Decoration>[] = [];
   const ledger = state.field(parsedField, false)?.ledgerRange;
-  let code: string | null = null;
-  let math = false;
-  let n = 1;
-  if (doc.lines > 1 && /^---[ \t]*$/.test(doc.line(1).text)) {
-    for (let i = 2; i <= doc.lines; i++) {
-      if (/^(?:---|\.\.\.)[ \t]*$/.test(doc.line(i).text)) {
-        n = i + 1;
-        break;
-      }
-    }
-  }
-  for (; n <= doc.lines; n++) {
-    const line = doc.line(n);
-    if (ledger && line.from >= ledger.from) break;
-    if (/^[ \t]*\$\$[ \t]*$/.test(line.text)) math = !math;
-    if (math) continue;
-    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line.text);
-    if (code !== null) {
-      if (fence?.[1] && fence[1][0] === code[0] && fence[1].length >= code.length) code = null;
-      continue;
-    }
-    if (fence?.[1]) {
-      code = fence[1];
-      continue;
-    }
-    const path = includePath(line.text);
-    if (path === null) continue;
+  const lines = includeLinesOf(doc, ledger?.from ?? doc.length);
+  if (lines.length === 0) return Decoration.none;
+  const host = state.facet(includeFacet);
+  const texts = state.field(includeTextsField, false);
+  const look = [
+    state.field(viewModeField, false),
+    state.facet(markupViewFacet),
+    state.facet(readingDepthFacet),
+  ].join(' ');
+  const ranges: Range<Decoration>[] = [];
+  for (const line of lines) {
     // The source shows for a caret on the line or a selection inside it; a selection that spans
     // the block (Select All) leaves it drawn.
     const spans = state.selection.ranges.some((r) => r.from < line.from && r.to > line.to);
     const touches = state.selection.ranges.some((r) => r.from <= line.to && r.to >= line.from);
     if (touches && !spans) continue;
-    ranges.push(
-      Decoration.replace({ widget: new IncludeWidget(path, host), block: true }).range(
-        line.from,
-        line.to,
-      ),
-    );
+    const widget = new IncludeWidget(line.path, host, texts?.get(line.path), look);
+    ranges.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
   }
   return Decoration.set(ranges, true);
 }
@@ -199,66 +249,210 @@ const field = StateField.define<DecorationSet>({
     tr.selection !== undefined ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
     tr.startState.facet(includeFacet) !== tr.state.facet(includeFacet) ||
+    tr.startState.field(includeTextsField, false) !== tr.state.field(includeTextsField, false) ||
     tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
       ? includeDecorations(tr.state)
       : value,
   provide: (f) => EditorView.decorations.from(f),
 });
 
-/** The block, in the grays of the rest of the review chrome. */
+/**
+ * Reads the included files, and the files they include, through the host: when the document is
+ * made, when its includes change, and when the window comes back to the front (the files may have
+ * changed elsewhere). A file is read once a round; one that includes a file already read isn't
+ * followed again.
+ */
+const loader = ViewPlugin.fromClass(
+  class {
+    view: EditorView;
+    round = 0;
+    paths = '';
+    gone = false;
+    readonly again = () => void this.load();
+
+    constructor(view: EditorView) {
+      this.view = view;
+      window.addEventListener('focus', this.again);
+      queueMicrotask(() => void this.load());
+    }
+
+    update(update: ViewUpdate) {
+      if (
+        update.docChanged ||
+        update.startState.facet(includeFacet) !== update.state.facet(includeFacet) ||
+        update.startState.facet(dialectFacet) !== update.state.facet(dialectFacet)
+      ) {
+        const paths = this.mainPaths().join('\n');
+        // (After the update: reading may answer at once, and its answer is a transaction.)
+        if (paths !== this.paths) queueMicrotask(() => void this.load());
+      }
+    }
+
+    destroy() {
+      this.gone = true;
+      this.round++;
+      window.removeEventListener('focus', this.again);
+    }
+
+    mainPaths(): string[] {
+      const { state } = this.view;
+      if (state.facet(dialectFacet) !== 'pandoc') return [];
+      const ledger = state.field(parsedField, false)?.ledgerRange;
+      return includeLinesOf(state.doc, ledger?.from ?? state.doc.length).map((line) => line.path);
+    }
+
+    async load() {
+      if (this.gone) return;
+      const host = this.view.state.facet(includeFacet);
+      const round = ++this.round;
+      const first = this.mainPaths();
+      this.paths = first.join('\n');
+      if (!host || first.length === 0) {
+        this.set(new Map());
+        return;
+      }
+      const texts = new Map<string, string | null>();
+      let paths = [...new Set(first)];
+      for (let depth = 0; depth < INCLUDE_DEPTH && paths.length > 0; depth++) {
+        const read = await Promise.all(
+          paths.map((path) =>
+            host.read(path).then(
+              (text) => text,
+              () => null,
+            ),
+          ),
+        );
+        if (round !== this.round) return;
+        const next: string[] = [];
+        paths.forEach((path, i) => {
+          const text = read[i] ?? null;
+          texts.set(path, text);
+          if (text === null) return;
+          for (const line of includeLinesOfText(text)) {
+            if (!texts.has(line.path) && !next.includes(line.path)) next.push(line.path);
+          }
+        });
+        paths = next;
+      }
+      this.set(texts);
+    }
+
+    set(texts: IncludeTexts) {
+      if (this.gone) return;
+      const now = this.view.state.field(includeTextsField, false);
+      if (!now || sameTexts(now, texts)) return;
+      this.view.dispatch({ effects: setIncludeTexts.of(texts) });
+    }
+  },
+);
+
+/** An included file's headings, where its include line is: the outline lists them with the rest. */
+export interface IncludedHeading {
+  /** The include line's start: the outline goes there. */
+  from: number;
+  level: number;
+  text: string;
+}
+
+/**
+ * The headings of the files that `state`'s document includes, as each reads with its changes taken,
+ * at the place of its include line, an include's includes' among them.
+ */
+export function includedHeadings(state: EditorState): IncludedHeading[] {
+  const texts = state.field(includeTextsField, false);
+  if (!texts || texts.size === 0) return [];
+  const ledger = state.field(parsedField, false)?.ledgerRange;
+  const found: IncludedHeading[] = [];
+  const add = (path: string, from: number, seen: readonly string[]) => {
+    const text = texts.get(path);
+    if (typeof text !== 'string') return;
+    const newest = newestView(text).text;
+    const included = new Map(includeLinesOfText(newest).map((line) => [line.from, line.path]));
+    let code: string | null = null;
+    let at = 0;
+    for (const line of newest.split('\n')) {
+      const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      const start = at;
+      at += line.length + 1;
+      if (code !== null) {
+        if (fence?.[1] && fence[1][0] === code[0] && fence[1].length >= code.length) code = null;
+        continue;
+      }
+      if (fence?.[1]) {
+        code = fence[1];
+        continue;
+      }
+      const inner = included.get(start);
+      if (inner !== undefined) {
+        if (!seen.includes(inner) && seen.length < INCLUDE_DEPTH)
+          add(inner, from, [...seen, inner]);
+        continue;
+      }
+      const heading = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
+      if (!heading?.[1]) continue;
+      const title = (heading[2] ?? '').replace(/\s*\{[^{}]*\}\s*$/, '').trim();
+      if (title) found.push({ from, level: heading[1].length, text: title });
+    }
+  };
+  for (const line of includeLinesOf(state.doc, ledger?.from ?? state.doc.length)) {
+    add(line.path, line.from, [line.path]);
+  }
+  return found;
+}
+
+/**
+ * The include's marks, quiet as the chips are: a thin rule in the margin beside the text, the file's
+ * name over it in the interface's small size, and Open.
+ */
 const theme = EditorView.baseTheme({
   '.rl-include': {
-    margin: '6px 0',
-    borderRadius: '8px',
-    backgroundColor: 'var(--rl-tint)',
-    color: 'var(--rl-ink)',
-    fontSize: 'var(--rl-size-ui-scaled)',
+    position: 'relative',
+    // The space between blocks above it, as the columns have (spacing.ts gives the block after it
+    // its own).
+    paddingTop: 'calc(var(--rl-space-block, 16px) * var(--rl-text-scale, 1))',
+    outline: 'none',
+  },
+  '.rl-include::before': {
+    content: '""',
+    position: 'absolute',
+    left: '-12px',
+    top: 'calc(var(--rl-space-block, 16px) * var(--rl-text-scale, 1) + 2px)',
+    bottom: '2px',
+    width: '1px',
+    backgroundColor: 'var(--rl-rule)',
+  },
+  '.rl-include:focus-visible::before, .rl-include.rl-include-offering::before': {
+    width: '2px',
+    backgroundColor: 'var(--rl-ink-3)',
   },
   '.rl-include-head': {
     display: 'flex',
-    alignItems: 'center',
+    alignItems: 'baseline',
     gap: '8px',
-    padding: '6px 10px',
+    fontFamily: 'var(--rl-font-ui)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    lineHeight: '1.4',
+    color: 'var(--rl-ink-3)',
   },
-  '.rl-include-toggle, .rl-include-open': {
+  '.rl-include-name': { color: 'var(--rl-ink-2)' },
+  '.rl-include-open': {
     border: 'none',
     background: 'transparent',
     color: 'var(--rl-ink-2)',
     font: 'inherit',
     cursor: 'pointer',
     borderRadius: '4px',
-    padding: '0 6px',
+    padding: '0 4px',
   },
-  '.rl-include-toggle:hover, .rl-include-open:hover': {
-    color: 'var(--rl-ink)',
-    backgroundColor: 'var(--rl-rule)',
-  },
-  '.rl-include-toggle:focus-visible, .rl-include-open:focus-visible': {
+  '.rl-include-open:hover': { color: 'var(--rl-ink)', backgroundColor: 'var(--rl-tint)' },
+  '.rl-include-open:focus-visible': {
     outline: '2px solid var(--rl-ink-3)',
     outlineOffset: '1px',
   },
-  '.rl-include-name': {
-    fontFamily: 'var(--rl-font-mono)',
-    fontWeight: '600',
-    flex: '1',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  '.rl-include-count': { color: 'var(--rl-ink-2)', fontSize: 'var(--rl-size-ui-small-scaled)' },
-  '.rl-include-preview': {
-    margin: '0 10px 8px',
-    padding: '8px 0 0',
-    borderTop: '1px solid var(--rl-rule)',
-    maxHeight: '320px',
-    overflow: 'auto',
-    whiteSpace: 'pre-wrap',
-    color: 'var(--rl-ink-2)',
-    userSelect: 'text',
-  },
+  '.rl-include-body': { cursor: 'text' },
 });
 
-/** Includes drawn as collapsed blocks in a pandoc file. */
+/** Includes drawn in place in a pandoc file. */
 export function quartoIncludes(): Extension {
-  return [field, theme];
+  return [includeTextsField, field, loader, theme];
 }
