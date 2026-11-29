@@ -100,7 +100,10 @@ describe('compact cards', () => {
       // The pointer opens the first: it is taller now, and the second stays where it was.
       let hover = true;
       const matches = first!.matches.bind(first!);
-      first!.matches = (selector: string) => (selector === ':hover' ? hover : matches(selector));
+      Object.defineProperty(first!, 'matches', {
+        configurable: true,
+        value: (selector: string) => (selector === ':hover' ? hover : matches(selector)),
+      });
       Object.defineProperty(first!, 'offsetHeight', { configurable: true, get: () => 140 });
       // Something asks the rail to lay out again: a caret that moves in text with no comment.
       caretIn(editor, 'More');
