@@ -25,6 +25,8 @@ import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
   createEditor,
   dropProjectImage,
+  edgeScroll,
+  type EdgeScroll,
   editorDocumentHtml,
   leaveProjectImage,
   overProjectImage,
@@ -115,6 +117,7 @@ import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
+import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import { createDevLog, tauriDevLogLink } from './dev-log.ts';
 import { runTour } from './onboarding.ts';
@@ -224,6 +227,7 @@ if (devLog.enabled) {
   devLog.watchKeys(document);
 }
 const notifications = createNotifications(app);
+const documentNotice = createDocumentNotice(notifications);
 
 let doc: DocumentState | null = null;
 /** Tells the runs that the document changed; set once they are made. */
@@ -274,7 +278,8 @@ function sessionStatus(): string | undefined {
   if (!session) return undefined;
   if (sessionState === 'offline') return 'Offline: your edits are kept';
   if (sessionState === 'ended') return 'No longer in the session';
-  // Which window this is, as Word numbers the windows of one document ("Window 2").
+  // Which window this is, as Word numbers the windows of one document ("Window 2"): 1 to N, the
+  // highest the number of windows open.
   if (sessionPeers === 0) return undefined;
   return session.number === null ? `In ${sessionPeers + 1} windows` : `Window ${session.number}`;
 }
@@ -306,6 +311,8 @@ async function beginSession(path: string, follow = false): Promise<void> {
       sessionPeers = peers.length;
       render();
     },
+    // The windows were numbered again: one before this one closed (#1349).
+    onNumber: () => render(),
     tracking: () => editor.getUiState().tracking,
     onTracking: (on) => {
       if (editor.getUiState().kind === 'plain-only' || on === editor.getUiState().tracking) return;
@@ -1010,7 +1017,8 @@ function showDocument(state: DocumentState): void {
     void refreshRecent();
   }
   recovery?.follow(state);
-  notice.setStanding(state.notice, () => controller.dismissNotice());
+  // What the document says of itself is a notification in the corner, as all news is (#1325).
+  documentNotice.set(state.notice, () => controller.dismissNotice());
   // The plugins' data is the document's: another document, or the same at another path.
   documentData.follow(controller.generation, state.path);
   reportWindow();
@@ -1082,6 +1090,31 @@ function insidePage(at: { x: number; y: number }): boolean {
   return at.x >= box.left && at.x <= box.right && at.y >= box.top && at.y <= box.bottom;
 }
 
+/**
+ * The page's scroll while an image is dragged out of the sidebar and held at its edge, as every
+ * drag's is (#1364), and where the pointer was last.
+ */
+let imageScroll: { scroll: EdgeScroll; at: { x: number; y: number } } | null = null;
+
+function imageDragAt(at: { x: number; y: number }): void {
+  if (!imageScroll) {
+    const scroll = edgeScroll(editor.view, {
+      onScroll: () => {
+        const last = imageScroll?.at;
+        if (last && insidePage(last)) overProjectImage(editor.view, last.y);
+      },
+    });
+    imageScroll = { scroll, at };
+  }
+  imageScroll.at = at;
+  imageScroll.scroll.move(at.x, at.y);
+}
+
+function imageDragEnd(): void {
+  imageScroll?.scroll.stop();
+  imageScroll = null;
+}
+
 const sidebar = createSidebar(app, {
   host,
   chat: chat.el,
@@ -1119,14 +1152,19 @@ const sidebar = createSidebar(app, {
     over: (at) => {
       if (insidePage(at)) overProjectImage(editor.view, at.y);
       else leaveProjectImage(editor.view);
+      imageDragAt(at);
     },
     drop: (at, path) => {
+      imageDragEnd();
       if (insidePage(at)) {
         dropProjectImage(editor.view, at.y, path);
         editor.view.focus();
       } else leaveProjectImage(editor.view);
     },
-    leave: () => leaveProjectImage(editor.view),
+    leave: () => {
+      imageDragEnd();
+      leaveProjectImage(editor.view);
+    },
   },
   onResize: (sidebarWidth) => changeSettings({ sidebarWidth }),
   onClose: () => {

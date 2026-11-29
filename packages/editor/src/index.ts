@@ -107,6 +107,7 @@ import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
+import { selectionEdgeScroll } from './edge-scroll.ts';
 import { tableReach } from './table/reach.ts';
 import { tableWidths } from './table/widths.ts';
 import { tableGhosts } from './table/ghosts.ts';
@@ -485,6 +486,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableFill(),
     tableMouse(),
     longSelection,
+    selectionEdgeScroll,
     tableReach(),
     tableWidths(),
     quartoRefs(),
@@ -1226,3 +1228,4 @@ function pasteIntoField(view: EditorView, text: string): boolean {
 
 export { moveBlocks, moveBlocksReason, moveRunTo, runOfSelection } from './blocks/move.ts';
 export { dragBlockAt } from './blocks/drag.ts';
+export { edgeScroll, type EdgeScroll, pageScroller } from './edge-scroll.ts';
