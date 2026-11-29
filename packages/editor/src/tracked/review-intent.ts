@@ -16,6 +16,7 @@ import {
   deleteReply,
   deleteThread,
   editComment,
+  attachThread,
   parse,
   reject,
   rejectAll,
@@ -44,6 +45,8 @@ export type ReviewOp =
   | { op: 'edit'; thread: string; reply?: string; body: string }
   /** A reply deleted, or without `reply` the whole thread with its anchor. */
   | { op: 'delete'; thread: string; reply?: string }
+  /** A detached thread anchored again, on `range` (format §4). */
+  | { op: 'attach'; thread: string; range: Range }
   /** `seen` holds the signature of each mark as the person saw it (see `markSignature`). */
   | {
       op: 'decide';
@@ -80,6 +83,8 @@ export type ReviewRequest =
   | { op: 'edit'; thread: string; reply?: string; body: string }
   /** A reply deleted, or without `reply` the whole thread with its anchor. */
   | { op: 'delete'; thread: string; reply?: string }
+  /** A detached thread anchored again, on `range` (format §4). */
+  | { op: 'attach'; thread: string; range: Range }
   | {
       op: 'decide';
       decision: 'accept' | 'reject';
@@ -186,6 +191,10 @@ export function writeReview(
         request.reply === undefined
           ? deleteThread(text, request.thread)
           : deleteReply(text, request.thread, request.reply);
+      op = request;
+      break;
+    case 'attach':
+      changes = attachThread(text, request.thread, request.range, ctx);
       op = request;
       break;
     case 'decide': {

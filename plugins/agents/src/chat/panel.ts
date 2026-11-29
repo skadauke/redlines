@@ -27,6 +27,8 @@ export interface ChatView {
   agents: readonly AgentInfo[];
   /** The agent Preferences chose, by id, which the menu marks. */
   defaultAgent?: string | undefined;
+  /** Why no agent can run on this system, said in place of "No agent is set up". */
+  unavailable?: string | undefined;
 }
 
 interface ChatHandlers {
@@ -48,6 +50,8 @@ export interface ChatPanel {
   readonly el: HTMLElement;
   render(view: ChatView): void;
   focusComposer(): void;
+  /** Puts `text` in the composer, after what is there, unsent: a question kept from elsewhere. */
+  addDraft(text: string): void;
   /** Scrolls to the newest message. */
   reveal(): void;
   destroy(): void;
@@ -316,7 +320,11 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     const ready = view.agents.filter((agent) => agent.toolbox !== false);
     if (ready.length === 0) {
       menu.append(
-        el('div', 'rl-chat-menu-note', 'No agent is set up. Install Claude Code or Codex.'),
+        el(
+          'div',
+          'rl-chat-menu-note',
+          view.unavailable ?? 'No agent is set up. Install Claude Code or Codex.',
+        ),
       );
       return;
     }
@@ -484,6 +492,12 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     },
     focusComposer() {
       field.focus();
+    },
+    addDraft(text) {
+      const kept = field.value.trimEnd();
+      field.value = kept === '' ? text : `${kept}\n\n${text}`;
+      grow();
+      paintSend();
     },
     reveal() {
       following = true;

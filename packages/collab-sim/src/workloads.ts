@@ -31,6 +31,8 @@ const WEIGHTS: Record<Kind, number> = {
   editReply: 2,
   deleteReply: 1,
   deleteThread: 1,
+  // A session makes no detached threads: only a hand edit does. Scripted in `real.test.ts`.
+  attach: 0,
 };
 
 const OWNER_REVIEW: Record<Kind, number> = {
@@ -45,6 +47,7 @@ const OWNER_REVIEW: Record<Kind, number> = {
   editReply: 1,
   deleteReply: 1,
   deleteThread: 1,
+  attach: 0,
 };
 
 /** What a client needs to know to decide what to do. */
@@ -229,6 +232,8 @@ export function makeIntent(scene: Scene): Intent | null {
       const body = `r${person.letter}${String(scene.counter.replies++).padStart(3, '0')}`;
       return make({ kind: 'editReply', reply: reply.text, body });
     }
+    case 'attach':
+      return typing();
     case 'decide': {
       const parsed = parse(scene.confirmed);
       const marks = parsed.marks.filter((m) => isDecidable(m));

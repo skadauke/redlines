@@ -109,6 +109,16 @@ describe('writing a review action and deriving it again', () => {
     );
   });
 
+  it('attaches a detached thread, and gives the same changes the second time (#1376)', () => {
+    // d4d4 has no anchor in the body: it is detached.
+    const detached = doc;
+    const request: ReviewRequest = { op: 'attach', thread: 'd4d4', range: PLAIN };
+    const made = written(request, detached);
+    expect(applyChanges(detached, made.changes)).toContain('<!--cmt d4d4-->five<!--/d4d4-->');
+    const derived = again(made, detached);
+    expect(derived.ok && derived.changes).toEqual(made.changes);
+  });
+
   it('writes what the format writes for a decision', () => {
     expect(written({ op: 'decide', decision: 'accept', ids: ['b2b2'] }).changes).toEqual(
       accept(doc, 'b2b2'),

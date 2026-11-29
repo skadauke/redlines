@@ -34,6 +34,7 @@ export {
 export { agentWorkOf } from './agent-work.ts';
 export {
   addComment,
+  attachThread,
   deleteReply,
   deleteThread,
   editComment,

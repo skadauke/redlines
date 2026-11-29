@@ -8,6 +8,7 @@ import {
   deleteReply,
   deleteThread,
   editComment,
+  attachThread,
   emptiedFormats,
   newestView,
   parse,
@@ -45,6 +46,8 @@ export type IntentBody =
   | { kind: 'deleteReply'; reply: string }
   /** Your own comment deleted, with its thread and its anchor. */
   | { kind: 'deleteThread'; note: string }
+  /** A detached thread, `note`, anchored again on the tokens (#1376). */
+  | { kind: 'attach'; note: string; tokens: string[] }
   /** `seen` is the mark as the person saw it. */
   | { kind: 'decide'; mark: string; decision: 'accept' | 'reject'; seen: string };
 
@@ -121,6 +124,8 @@ export interface Writers {
   ): TextChange[];
   /** Your reply deleted, or without `reply` your thread. */
   deleteComment(text: string, thread: string, reply: string | undefined): TextChange[];
+  /** A detached thread anchored again on `range`. */
+  attach(text: string, thread: string, range: Range, ctx: EditContext): TextChange[];
   /** The changes of a decision, or null when the mark is not as it was seen (the guard). */
   decide(
     text: string,
@@ -148,6 +153,7 @@ export const formatWriters: Writers = {
   editComment: (text, thread, reply, body, ctx) => editComment(text, thread, body, ctx, reply),
   deleteComment: (text, thread, reply) =>
     reply === undefined ? deleteThread(text, thread) : deleteReply(text, thread, reply),
+  attach: (text, thread, range, ctx) => attachThread(text, thread, range, ctx),
   decide: (text, decision, mark, seen, guard) => {
     if (guard && defaultSignature(text, mark) !== seen) return null;
     return decision === 'accept' ? accept(text, mark.id) : reject(text, mark.id);
@@ -366,6 +372,17 @@ function deriveUnsafe(text: string, intent: Intent, guard: boolean): Derived {
       );
       if (!thread) return skip('thread-gone');
       const changes = writers.deleteComment(text, thread.id, undefined);
+      return { ok: true, changes, summary: summaryOf(intent, { note: body.note }) };
+    }
+    case 'attach': {
+      const thread = parse(text).ledger.comments.find((c) => c.text === body.note);
+      if (!thread) return skip('thread-gone');
+      const runs = runsOf(see(text), body.tokens);
+      const first = runs[0];
+      const last = runs[runs.length - 1];
+      if (!first || !last) return skip('nothing-left');
+      const changes = writers.attach(text, thread.id, { from: first.from, to: last.to }, ctx);
+      if (changes.length === 0) return skip('not-detached');
       return { ok: true, changes, summary: summaryOf(intent, { note: body.note }) };
     }
     case 'decide': {

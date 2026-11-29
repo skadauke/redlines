@@ -184,3 +184,33 @@ describe('a review action on a comment someone else deleted (#1375)', () => {
     expect(made.ok && made.changes.empty).toBe(false);
   });
 });
+
+describe('an attach that another window’s edit overtook (#1376)', () => {
+  const ledger = (comments: string) =>
+    `\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\n${comments}-->\n`;
+  const thread =
+    'comments:\n  c2dk:\n    by: bo\n    at: 2026-11-17T10:00Z\n    text: |-\n      Why?\n';
+  const made = `One two three.${ledger(thread)}`;
+  const intent: ReviewIntent = {
+    kind: 'review',
+    id: 'x',
+    op: { op: 'attach', thread: 'c2dk', range: { from: 4, to: 7 } },
+    author: { handle: 'ada', name: 'Ada Lovelace' },
+    time: '2026-11-17T10:05Z',
+    drawn: [],
+  };
+  const anchored = anchorReview(made, intent);
+  const on = (text: string) => rederiveReview(EditorState.create({ doc: text }), anchored);
+
+  it('says so in plain words when its words are gone, or its thread', () => {
+    const wordsGone = on(`One three.${ledger(thread)}`);
+    expect(wordsGone.ok && wordsGone.notices).toEqual([
+      'The text you attached a comment to was changed by someone else, so the comment is still detached.',
+    ]);
+    const threadGone = on('One two three.\n');
+    expect(threadGone.ok && threadGone.notices).toEqual(['The comment you attached was deleted.']);
+    const placed = on(`Zero. One two three.${ledger(thread)}`);
+    expect(placed.ok && placed.notices).toEqual([]);
+    expect(placed.ok && placed.changes.empty).toBe(false);
+  });
+});
