@@ -74,8 +74,8 @@ test('a Redlines cell that is neither ✅ nor Planned is refused', () => {
   assert.throws(() => readDesignTable(MINI.replace('| ✅ |', '| Soon |')), /Redlines/);
 });
 
-test("the page leads with the rows only Redlines has, and says three (lib/site.ts)", () => {
+test("the page leads with the rows only Redlines has, and says four (lib/site.ts)", () => {
   const only = (r) => r.redlines === "built" && r.others.every((yes) => !yes);
-  assert.equal(rows.filter(only).length, 3);
-  assert.ok(rows.slice(0, 3).every(only));
+  assert.equal(rows.filter(only).length, 4);
+  assert.ok(rows.slice(0, 4).every(only));
 });
