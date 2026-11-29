@@ -6,7 +6,7 @@
 // item, where the file reads its line as an item and its newest view as no item, is answered with
 // the replacement of its unit (`emptiesItemInDecisions`).
 
-import { continuationPrefix, lineEnd, lineStart } from './blocks.ts';
+import { continuationPrefix, lineEnd, lineStart, nextLineStart } from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { readsLikeView } from './emphasis-orders.ts';
@@ -98,10 +98,69 @@ function around(text: string, from: number, to: number): { from: number; to: num
   return { from: start, to: lineEnd(text, Math.min(to, text.length)) };
 }
 
-/** Whether a decision of one of `ids` in `file` reads otherwise than its newest view, with an
- * empty item in that view. */
-function emptiedInDecision(file: string, ids: readonly string[]): boolean {
-  for (const id of ids) {
+/** The most lines of a block that is read on its own, past which no decision is read. */
+const MOST_BLOCK_LINES = 200;
+
+/** A line with nothing on it but white space. */
+const BLANK = /^[ \t]*\r?$/;
+
+/** A line that starts a block at the margin: neither indented nor in a quote. */
+const AT_MARGIN = /^[^ \t>\r\n]/;
+
+/**
+ * The block of `body` around `[from, to]`: from the first line at the margin after a blank line
+ * (or the body's start) up to the next such line (or the body's end). A list, a quote or a
+ * paragraph with all its lines; what Markdown reads in it doesn't hang on what is outside it.
+ * Undefined when it is longer than `MOST_BLOCK_LINES` lines.
+ */
+function blockAround(
+  body: string,
+  from: number,
+  to: number,
+): { from: number; to: number } | undefined {
+  let start = lineStart(body, from);
+  for (let n = 0; ; n++) {
+    if (n > MOST_BLOCK_LINES) return undefined;
+    if (start === 0) break;
+    const above = lineStart(body, start - 1);
+    if (BLANK.test(body.slice(above, start - 1)) && AT_MARGIN.test(body.slice(start, start + 1))) {
+      break;
+    }
+    start = above;
+  }
+  let end = lineEnd(body, to);
+  for (let n = 0; ; n++) {
+    if (n > MOST_BLOCK_LINES) return undefined;
+    const next = nextLineStart(body, end);
+    if (next > body.length) break;
+    const nextEnd = lineEnd(body, next);
+    const after = nextLineStart(body, nextEnd);
+    if (BLANK.test(body.slice(next, nextEnd)) && AT_MARGIN.test(body.slice(after, after + 1))) {
+      break;
+    }
+    end = nextEnd;
+  }
+  return { from: start, to: end };
+}
+
+/** The ids of the markers in `text`, in a quick reading of their text (no ledger, no parse). */
+const MARKER_ID = /<!--(?:\/|(?:ins|del|sub|fmt|split) )([a-z0-9]{4})\b/g;
+
+/**
+ * Whether a decision of one of the marks of `file`, a block and the ledger, reads otherwise than
+ * its newest view, with an empty item in that view. The block is read on its own, so that a
+ * keystroke costs the size of its block, not of the file. Every mark of the block must be whole in
+ * it (else undefined: it is not read).
+ */
+function emptiedInDecision(file: string): boolean | undefined {
+  const read = parse(file);
+  // The ledger's entries for the marks of other blocks have no mark here, which is no warning of
+  // the block's.
+  const elsewhere = (code: string) => code === 'orphan-entry' || code === 'orphan-thread';
+  if (read.warnings.some((warning) => !elsewhere(warning.code))) return undefined;
+  const ids = read.marks.filter((mark) => mark.kind !== 'cmt' && mark.kind !== 'hl');
+  if (ids.length > MOST_NEAR) return undefined;
+  for (const { id } of ids) {
     for (const decide of [accept, reject]) {
       let next: string;
       try {
@@ -122,23 +181,21 @@ function emptiedInDecision(file: string, ids: readonly string[]): boolean {
   return false;
 }
 
-/** The ids of the marks, not comments or highlights, with a segment in `[from, to]` of `file`. */
-function marksIn(file: string, from: number, to: number): string[] {
-  return parse(file)
-    .marks.filter(
-      (mark) =>
-        mark.kind !== 'cmt' &&
-        mark.kind !== 'hl' &&
-        mark.segments.some((segment) => segment.open.from <= to && segment.open.to >= from),
-    )
-    .map((mark) => mark.id);
+/** `text`'s block around `[from, to]`, with the ledger after it, or undefined (`blockAround`). */
+function blockFile(text: string, from: number, to: number): string | undefined {
+  const ledger = text.lastIndexOf('<!-- redlines');
+  const body = ledger === -1 ? text : text.slice(0, ledger);
+  const block = blockAround(body, Math.min(from, body.length), Math.min(to, body.length));
+  if (!block) return undefined;
+  return `${body.slice(block.from, block.to)}\n\n${ledger === -1 ? '' : text.slice(ledger)}`;
 }
 
 /**
  * Whether `changes`, the fine write of a deletion, leave a decision of a mark around them that
  * empties a list item right under a line of text, which the file reads as an item and its newest
  * view as no item (#1509), where the file before the edit left none. Only a deletion beside a
- * list item's line, with other marks there, is read, so that a keystroke elsewhere costs nothing.
+ * list item's line, with two marks or more there once written, is read, and then only the block
+ * it is in, so that a keystroke elsewhere costs nothing and one there the size of its block.
  */
 export function emptiesItemInDecisions(
   text: string,
@@ -148,17 +205,26 @@ export function emptiesItemInDecisions(
   if (changes.length === 0 || !edits.some((edit) => edit.from < edit.to)) return false;
   const first = Math.min(...edits.map((edit) => edit.from));
   const last = Math.max(...edits.map((edit) => edit.to));
-  const before = around(text, first, last);
-  if (!ITEM_LINE.test(text.slice(before.from, before.to))) return false;
-  const after = applyChanges(text, changes);
-  const delta = after.length - text.length;
-  const now = around(
-    after,
-    Math.min(first, ...changes.map((change) => change.from)),
-    Math.max(last + delta, ...changes.map((change) => change.from + change.insert.length)),
+  const window = around(text, first, last);
+  if (!ITEM_LINE.test(text.slice(window.from, window.to))) return false;
+  // The changes on the edit's lines (not the ledger's, nor any past them), and where the window
+  // ends once they are written.
+  const near = changes.filter((change) => change.from <= window.to && change.to >= window.from);
+  if (near.length === 0) return false;
+  const from = Math.min(window.from, ...near.map((change) => lineStart(text, change.from)));
+  const to = Math.max(window.to, ...near.map((change) => lineEnd(text, change.to)));
+  const written = applyChanges(
+    text.slice(from, to),
+    near.map((change) => ({ ...change, from: change.from - from, to: change.to - from })),
   );
-  const ids = marksIn(after, now.from, now.to);
-  if (ids.length < 2 || ids.length > MOST_NEAR) return false;
-  if (!emptiedInDecision(after, ids)) return false;
-  return !emptiedInDecision(text, marksIn(text, before.from, before.to).slice(0, MOST_NEAR));
+  const ids = new Set([...written.matchAll(MARKER_ID)].map((found) => found[1]));
+  if (ids.size < 2) return false;
+  const after = applyChanges(text, changes);
+  const shift = (list: readonly TextChange[]) =>
+    list.reduce((sum, change) => sum + change.insert.length - (change.to - change.from), 0);
+  const ahead = shift(changes.filter((change) => change.to < from));
+  const now = blockFile(after, from + ahead, to + ahead + shift(near));
+  if (now === undefined || emptiedInDecision(now) !== true) return false;
+  const then = blockFile(text, from, to);
+  return then !== undefined && emptiedInDecision(then) === false;
 }

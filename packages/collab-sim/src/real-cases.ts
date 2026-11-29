@@ -81,4 +81,17 @@ export const REAL_CASES: RealCase[] = [
       body: { kind: 'delete', tokens: ['u020', 'eb002', 'u021'] },
     },
   },
+  {
+    label:
+      "emptying a first child item next to another person's deletion in the parent's text (#1509)",
+    text: "* u0<!--del bbbb 00-->\n  * u001\n* u002\n\n<!-- redlines\n# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  bbbb: {by: bo, at: 2026-11-16T09:00Z}\n-->\n",
+    intent: {
+      id: 'ada-0',
+      author: { handle: 'ada', name: 'Ada' },
+      time: '2026-11-16T09:00Z',
+      seed: 151509,
+      at: 1000,
+      body: { kind: 'delete', tokens: ['u001'] },
+    },
+  },
 ];

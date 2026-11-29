@@ -5667,7 +5667,9 @@ function editsWidening(
   const behind = edits.length === 1 ? lineBreakBehind(text, edits[0]!, ctx) : undefined;
   if (behind) edits = behind;
   // A deletion that empties the first item of a list right under a line of text takes the item
-  // (#1509): Markdown has no empty item there.
+  // (#1509): Markdown has no empty item there. Its write is judged (`readsOtherAtBoundary`) as the
+  // edit that was asked for, as the editor judges its own fine write, so that both write alike.
+  const asked = edits;
   const taking = edits.length === 1 ? takingEmptiedItem(text, edits[0]!) : undefined;
   if (taking) edits = [taking];
   // A block's start typed into an empty item is a block of its own in the newest view, and the file
@@ -5722,7 +5724,7 @@ function editsWidening(
         if (!widening && hardBreakBesideDeletionReadsOtherwise(text, edits, written.changes)) {
           throw new ReadsOtherwise();
         }
-        if (widening && readsOtherAtBoundary(text, edits, written.changes)) {
+        if (widening && readsOtherAtBoundary(text, asked, written.changes)) {
           // A write the format accepts that a reader of the file reads otherwise than the newest
           // view (#597, #601, #588): the unit is replaced, or the fine write is kept where it
           // can't be.

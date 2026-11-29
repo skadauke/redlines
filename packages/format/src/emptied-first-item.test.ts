@@ -92,4 +92,30 @@ describe('a deletion that leaves a decision emptying the item (#1509)', () => {
       expectSound(who, out);
     });
   }
+
+  for (const eol of ['\n', '\r\n']) {
+    it(`another person's insertion after the text, deleted in two steps (${JSON.stringify(eol)})`, () => {
+      let text = file('1. Alpha\n   * Gamma').replace(/\n/g, eol);
+      const end = text.indexOf('Gamma') + 5;
+      const typed = { from: end, to: end, insert: ' zz' };
+      text = applyChanges(text, trackedEdits(text, [typed], context(bo, ['bbbb'])).changes);
+      text = deleted(text, 'G', context(ada, ['k3x9']));
+      const out = deleted(text, 'amma', context(ada, ['kzzz']));
+      expect(newestView(out).text.replace(/\r/g, '').trimEnd()).toBe('1. Alpha\n   *  zz');
+      expectSound('two steps', out);
+    });
+  }
+
+  it('in a longer file, with marks in other blocks', () => {
+    // The block of the list is read on its own: the marks of the paragraphs around it are in the
+    // ledger only.
+    const text = file(
+      `Intro <!--ins cccc-->x<!--/cccc-->.\n\n${body}\n\nAfter <!--del dddd y-->.`,
+      { zbb9: 'ada', zcb9: 'ada', zdb9: 'ada', cccc: 'bo', dddd: 'bo' },
+    );
+    const at = text.indexOf('-->o') + 3;
+    const out = deleted(text, 'o', context(ada, ['k3x9']), at);
+    expect(newestView(out).text).toContain('- one\n  - new \n- three');
+    expectSound('longer', out);
+  });
 });

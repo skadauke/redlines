@@ -1575,7 +1575,8 @@ Changes off. Under a heading, a rule or a fence an empty item is an item, and st
 whose write leaves a decision of a mark beside it that empties such an item (Tab on `two`, `new `
 typed, then `two` deleted: rejecting the insertion alone leaves the item empty under `one`), where
 the file reads an item and the newest view none, is written as a replacement of its unit (§3.12),
-so that every order of decisions reads alike (#1509). A file that already holds such an item,
+so that every order of decisions reads alike (#1509). Only the block the deletion is in is read for it,
+with the decisions of its marks one at a time, so that a keystroke costs what its block does. A file that already holds such an item,
 written by hand or by an earlier version, reads otherwise in that decision, as it did.
 
 **A change inside a blank line of a break** that replaces its text and takes no line break away is
