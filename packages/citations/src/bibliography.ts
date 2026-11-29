@@ -1,12 +1,16 @@
-// A bibliography as the few facts a citation in the text needs: who wrote it, when, and its title.
-// BibTeX (`.bib`, `.bibtex`) and CSL JSON (`.json`) are read, the two files Quarto and pandoc take
-// most; nothing here prints a list of references.
+// A bibliography as the facts a citation in the text and an entry in the list of works cited need:
+// who wrote it, when, its title, and where it was published. BibTeX (`.bib`, `.bibtex`) and CSL JSON
+// (`.json`) are read, the two files Quarto and pandoc take most; references.ts prints the list.
 
 /** A name as a citation prints it: the family name (or the whole name of an organization). */
 export interface Name {
   family: string;
   given?: string;
 }
+
+/** The kinds of work the list of works cited prints apart; any other is `misc`. */
+export type EntryType =
+  'book' | 'article' | 'chapter' | 'paper' | 'thesis' | 'report' | 'webpage' | 'misc';
 
 export interface Entry {
   key: string;
@@ -16,6 +20,66 @@ export interface Entry {
   /** The year, or undefined for "n.d.". */
   year?: string;
   title?: string;
+  /** The kind of work; undefined is `misc`. */
+  type?: EntryType;
+  /** What holds it: a journal's name, or the book or proceedings a chapter or paper is in. */
+  container?: string;
+  publisher?: string;
+  /** Where it was published. */
+  place?: string;
+  volume?: string;
+  issue?: string;
+  /** Its pages, with an en dash between two numbers. */
+  pages?: string;
+  /** A thesis's kind, "PhD diss." or "Master’s thesis". */
+  genre?: string;
+  doi?: string;
+  url?: string;
+}
+
+/** A range of pages as printed: an en dash between two numbers. */
+const pageRange = (value: string) => value.replace(/(\w)\s*-{1,3}\s*(\w)/g, '$1–$2');
+
+/** The kind of work of a BibTeX entry type. */
+const BIBTEX_TYPES: Record<string, EntryType> = {
+  book: 'book',
+  booklet: 'book',
+  article: 'article',
+  incollection: 'chapter',
+  inbook: 'chapter',
+  inproceedings: 'paper',
+  conference: 'paper',
+  phdthesis: 'thesis',
+  mastersthesis: 'thesis',
+  thesis: 'thesis',
+  techreport: 'report',
+  report: 'report',
+  online: 'webpage',
+  www: 'webpage',
+};
+
+/** The kind of work of a CSL item type. */
+const CSL_TYPES: Record<string, EntryType> = {
+  book: 'book',
+  'article-journal': 'article',
+  'article-magazine': 'article',
+  'article-newspaper': 'article',
+  article: 'article',
+  chapter: 'chapter',
+  'paper-conference': 'paper',
+  thesis: 'thesis',
+  report: 'report',
+  webpage: 'webpage',
+  'post-weblog': 'webpage',
+};
+
+/** The facts an entry has, without the ones that are empty. */
+function facts(given: Partial<Record<keyof Entry, string | undefined>>): Partial<Entry> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(given)) {
+    if (typeof value === 'string' && value.trim() !== '') out[name] = value.trim();
+  }
+  return out as Partial<Entry>;
 }
 
 export type Bibliography = Map<string, Entry>;
@@ -194,6 +258,12 @@ export function parseBibtex(text: string): Bibliography {
     const year = /\d{4}/.exec(date ?? '')?.[0];
     const organization = fields.get('organization') ?? fields.get('institution');
     const authors = fields.has('author') ? bibtexNames(fields.get('author') ?? '') : [];
+    const field = (name: string) => {
+      const value = fields.get(name);
+      return value === undefined ? undefined : plain(value);
+    };
+    const kind = BIBTEX_TYPES[type] ?? 'misc';
+    const pages = field('pages');
     entries.set(key, {
       key,
       authors:
@@ -203,6 +273,26 @@ export function parseBibtex(text: string): Bibliography {
       editors: fields.has('editor') ? bibtexNames(fields.get('editor') ?? '') : [],
       ...(year ? { year } : {}),
       ...(fields.has('title') ? { title: plain(fields.get('title') ?? '') } : {}),
+      type: kind,
+      ...facts({
+        container: field('journal') ?? field('journaltitle') ?? field('booktitle'),
+        publisher:
+          field('publisher') ??
+          (kind === 'thesis' ? field('school') : undefined) ??
+          (kind === 'report' || kind === 'thesis' ? field('institution') : undefined),
+        place: field('address') ?? field('location'),
+        volume: field('volume'),
+        issue: field('number') ?? field('issue'),
+        pages: pages === undefined ? undefined : pageRange(pages),
+        genre:
+          type === 'phdthesis'
+            ? 'PhD diss.'
+            : type === 'mastersthesis'
+              ? 'Master’s thesis'
+              : field('type'),
+        doi: fields.get('doi')?.trim(),
+        url: fields.get('url')?.trim(),
+      }),
     });
   }
   return entries;
@@ -217,9 +307,19 @@ interface CslName {
 }
 interface CslItem {
   id?: string | number;
+  type?: string;
   author?: CslName[];
   editor?: CslName[];
   title?: string;
+  'container-title'?: string;
+  publisher?: string;
+  'publisher-place'?: string;
+  volume?: string | number;
+  issue?: string | number;
+  page?: string | number;
+  genre?: string;
+  DOI?: string;
+  URL?: string;
   issued?: { 'date-parts'?: (string | number)[][]; literal?: string; raw?: string };
 }
 
@@ -256,9 +356,26 @@ export function parseCslJson(text: string): Bibliography {
       editors: cslNames(item.editor),
       ...(year ? { year } : {}),
       ...(typeof item.title === 'string' ? { title: item.title } : {}),
+      type: CSL_TYPES[item.type ?? ''] ?? 'misc',
+      ...facts({
+        container: cslText(item['container-title']),
+        publisher: cslText(item.publisher),
+        place: cslText(item['publisher-place']),
+        volume: cslText(item.volume),
+        issue: cslText(item.issue),
+        pages: item.page === undefined ? undefined : pageRange(String(item.page)),
+        genre: cslText(item.genre),
+        doi: cslText(item.DOI),
+        url: cslText(item.URL),
+      }),
     });
   }
   return entries;
+}
+
+/** A CSL field as text, if it is one. */
+function cslText(value: unknown): string | undefined {
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
 }
 
 /** A bibliography file's entries, by what the file's name says it is. */

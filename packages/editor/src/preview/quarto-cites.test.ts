@@ -146,10 +146,33 @@ describe('citations from the bibliography (#1171)', () => {
     const none = withHost(`${FRONT}See [@knuth1984].\n`, {});
     await new Promise((r) => setTimeout(r, 50));
     expect(chips(none)).toEqual(['knuth1984']);
-    const missing = withHost(`${FRONT}See [@nobody1999].\n`, { 'refs.bib': BIB });
-    await new Promise((r) => setTimeout(r, 50));
-    expect(chips(missing)).toEqual(['nobody1999']);
     expect(chips(editorAt(`${FRONT}See [@knuth1984].\n`, 0))).toEqual(['knuth1984']);
+  });
+
+  it('prints a key the bibliography lacks as Quarto does, in bold with a question mark, and says why (#1354)', async () => {
+    const editor = withHost(
+      `${FRONT}See [@nobody1999], [@knuth1984; @nobody1999, p. 2] and @nobody1999.\n`,
+      { 'refs.bib': BIB },
+    );
+    await settled(editor, (text) => text.includes('(nobody1999?)'));
+    expect(chips(editor)).toEqual(['(nobody1999?)', '(Knuth 1984; nobody1999?, 2)', 'nobody1999?']);
+    const chip = editor.view.dom.querySelector('.rl-cite')!;
+    expect(chip.querySelector('strong')?.textContent).toBe('nobody1999?');
+    expect(chip.getAttribute('title')).toBe('The bibliography has no entry “nobody1999”.');
+  });
+
+  it('never checks the spelling of a citation, drawn or under the caret (#1354)', async () => {
+    const doc = `${FRONT}See [@nobody1999] and [@knuth1984].\n`;
+    const editor = withHost(doc, { 'refs.bib': BIB });
+    await settled(editor, (text) => text.includes('(Knuth 1984)'));
+    for (const chip of editor.view.dom.querySelectorAll<HTMLElement>('.rl-cite')) {
+      expect(chip.spellcheck).toBe(false);
+    }
+    editor.view.dispatch({ selection: { anchor: doc.indexOf('@nobody') + 2 } });
+    const source = [...editor.view.dom.querySelectorAll('[spellcheck="false"]')].find((el) =>
+      el.textContent?.includes('@nobody1999'),
+    );
+    expect(source).toBeDefined();
   });
 
   it('takes the style from the csl file the front matter names', async () => {
@@ -161,4 +184,124 @@ describe('citations from the bibliography (#1171)', () => {
     await settled(editor, (text) => text.includes('(Knuth, 1984)'));
     expect(chips(editor)).toEqual(['(Knuth, 1984)']);
   });
+});
+
+describe('the list of works cited (#1354)', () => {
+  const BIB = [
+    '@book{knuth1984, author = {Knuth, Donald E.}, title = {The {TeX}book}, publisher = {Addison-Wesley}, year = {1984}}',
+    '@book{lamport1994, author = {Lamport, Leslie}, title = {LaTeX}, publisher = {Addison-Wesley}, year = {1994}}',
+    '@book{hopper1952, author = {Grace Hopper}, title = {Compilers}, year = {1952}}',
+  ].join('\n');
+
+  function withBib(doc: string, cursor = 0): Editor {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, {
+      doc,
+      author,
+      dialect: 'pandoc',
+      includes: {
+        read: (path) => Promise.resolve(path === 'refs.bib' ? BIB : null),
+        open: () => {},
+      },
+      citations: () => import('@redlines/citations'),
+    });
+    forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+    editor.view.dispatch({ selection: { anchor: cursor } });
+    open.push(editor);
+    return editor;
+  }
+
+  const entries = (editor: Editor) =>
+    [...editor.view.dom.querySelectorAll('.rl-ref')].map((entry) => entry.textContent);
+  const listed = async (editor: Editor) => {
+    for (let i = 0; i < 100 && entries(editor).length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+
+  const DOC = [
+    '---',
+    'bibliography: refs.bib',
+    '---',
+    '',
+    'Lamport [@lamport1994] follows Knuth [@knuth1984; @nobody].',
+    '',
+    '# References',
+    '',
+    '::: {#refs}',
+    ':::',
+    '',
+  ].join('\n');
+
+  it('draws the works cited, sorted, in place of an empty refs div', async () => {
+    const editor = withBib(DOC);
+    await listed(editor);
+    expect(entries(editor)).toEqual([
+      'Knuth, Donald E. 1984. The TeXbook. Addison-Wesley.',
+      'Lamport, Leslie. 1994. LaTeX. Addison-Wesley.',
+    ]);
+    // The title in italics, no heading of its own, and no chip for the div.
+    expect(editor.view.dom.querySelector('.rl-ref i')?.textContent).toBe('The TeXbook');
+    expect(editor.view.dom.querySelector('.rl-refs-title')).toBeNull();
+    expect(editor.view.dom.querySelector('.rl-div-chip')).toBeNull();
+    // The list sits after the heading above the div.
+    const list = editor.view.dom.querySelector('.rl-refs')!;
+    const heading = [...editor.view.dom.querySelectorAll('.cm-line')].find(
+      (line) => line.textContent === 'References',
+    )!;
+    expect(heading.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the div’s source while the caret is on it', async () => {
+    const editor = withBib(DOC);
+    await listed(editor);
+    editor.view.dispatch({ selection: { anchor: DOC.indexOf('::: {#refs}') + 2 } });
+    expect(entries(editor)).toEqual([]);
+    expect(editor.view.dom.textContent).toContain('{#refs}');
+  });
+
+  it('draws it after the last block, under “References”, when there is no refs div', async () => {
+    const doc = DOC.replace('# References\n\n::: {#refs}\n:::\n', '');
+    const editor = withBib(doc);
+    await listed(editor);
+    expect(editor.view.dom.querySelector('.rl-refs-title')?.textContent).toBe('References');
+    expect(entries(editor)).toHaveLength(2);
+    const lines = [...editor.view.dom.querySelectorAll('.cm-line')];
+    const list = editor.view.dom.querySelector('.rl-refs')!;
+    expect(lines.at(-1)!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_PRECEDING).toBe(0);
+  });
+
+  it('adds what nocite names, takes the title the front matter gives, and draws none when suppressed', async () => {
+    const noted = withBib(
+      DOC.replace(
+        'bibliography: refs.bib',
+        'bibliography: refs.bib\nnocite: |\n  @hopper1952\nreference-section-title: Works Cited',
+      ),
+    );
+    await listed(noted);
+    expect(entries(noted)[0]).toBe('Hopper, Grace. 1952. Compilers.');
+    expect(noted.view.dom.querySelector('.rl-refs-title')?.textContent).toBe('Works Cited');
+    const suppressed = withBib(
+      DOC.replace('bibliography: refs.bib', 'bibliography: refs.bib\nsuppress-bibliography: true'),
+    );
+    await settledCites(suppressed);
+    expect(entries(suppressed)).toEqual([]);
+    // The div is a chip again.
+    expect(suppressed.view.dom.querySelector('.rl-div-chip')?.textContent).toBe('#refs');
+  });
+
+  it('draws none without a bibliography, and the div stays a chip', async () => {
+    const editor = withBib(DOC.replace('refs.bib', 'missing.bib'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(entries(editor)).toEqual([]);
+    expect(editor.view.dom.querySelector('.rl-div-chip')?.textContent).toBe('#refs');
+  });
+
+  async function settledCites(editor: Editor) {
+    for (let i = 0; i < 100; i++) {
+      if (chips(editor).includes('(Lamport 1994)')) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  }
 });

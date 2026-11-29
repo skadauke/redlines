@@ -9,6 +9,7 @@ import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemir
 import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { divsOf, QUARTO_CALLOUTS, type Div } from './divs.ts';
+import { listMayChange, refsDivDrawn } from './quarto-cites.ts';
 
 /** What the chip says: the classes, then the other attributes, without the braces. */
 function chipText(div: Div): string {
@@ -56,8 +57,10 @@ function divDecorations(state: EditorState): DecorationSet {
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const { doc } = state;
   const ranges: Range<Decoration>[] = [];
+  // An empty `::: {#refs}` is drawn as the list of works cited (quarto-cites.ts).
+  const refs = refsDivDrawn(state);
   for (const div of divsOf(doc)) {
-    if (div.close === 0) continue;
+    if (div.close === 0 || div.open === refs?.open) continue;
     if (QUARTO_CALLOUTS.some((kind) => div.classes.includes(`callout-${kind}`))) continue;
     // A div with no class, id or key (`::: {}`) has nothing to name.
     const text = chipText(div);
@@ -86,6 +89,7 @@ const field = StateField.define<DecorationSet>({
   update: (value, tr) =>
     tr.docChanged ||
     tr.selection !== undefined ||
+    listMayChange(tr) ||
     tr.startState.facet(dialectFacet) !== tr.state.facet(dialectFacet) ||
     tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
       ? divDecorations(tr.state)
