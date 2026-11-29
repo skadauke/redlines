@@ -8,11 +8,11 @@ import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import { fineFormat, trackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
-import { expectWidened } from './oracle.ts';
+import { expectWidened, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, listDocument, seeded } from './random-docs.ts';
 import { fineEdits, trackedEdits } from './track.ts';
-import { ada, context } from './test-helpers.ts';
+import { ada, bodyOf, context, everyOrder } from './test-helpers.ts';
 import type { TextChange } from './types.ts';
 import { newestView } from './views.ts';
 
@@ -122,14 +122,41 @@ describe('a list replaced beside a place that reads wrongly already (#1372)', ()
   const list =
     '- one\n  - <!--fmt zbb9 was=indent=0-->\n    <!--ins zcb9-->\n    a<!--/zcb9-->two<!--/zbb9-->\n- three\n';
 
-  it('outdents the item as a replacement of its list, with the Outdent section before or after', () => {
-    for (const text of [`${list}\n${outdent}${ledger}`, `${outdent}\n${list}${ledger}`]) {
+  // A second place, Bo's pending deletion of a table's row, whose line below the table is a block of
+  // the file and none of the view: with the emptied item, the two leave the file's shapes alike.
+  const table = '| A | B |\n| - | - |\n| a1 | b1 |\n<!--del k3x9 row=1 \\| a2 \\| b2 \\|-->\n';
+  const tableLedger = ledger.replace('-->\n', '  k3x9: {by: bo, at: 2026-11-19T14:06Z}\n-->\n');
+
+  it('outdents the item as a replacement of its list, beside one or two such places, on either side', () => {
+    const cases: [string, string][] = [
+      ['before', `${outdent}\n${list}${ledger}`],
+      ['after', `${list}\n${outdent}${ledger}`],
+      ['on both sides', `${outdent}\n${list}\n${outdent.replaceAll('## ', '## More ')}${ledger}`],
+      [
+        'beside a pending row deletion too',
+        `${outdent}\n${table}\nBetween.\n\n${list}${tableLedger}`,
+      ],
+    ];
+    for (const [where, text] of cases) {
       const at = text.indexOf('two');
       const op: FormatOp = { kind: 'indent', by: -1 };
       const done = trackedFormat(text, { from: at, to: at }, op, context(ada, IDS));
       const after = applyChanges(text, done.changes);
-      expect(newestView(after).text).toContain('- one\n- atwo\n- three');
-      expect(after, 'Bo’s deletion is as it was').toContain('  - <!--del c8hx Gamma-->\n');
+      expect(newestView(after).text, where).toContain('- one\n- atwo\n- three');
+      expect(after, `${where}: Bo’s deletion is as it was`).toContain(
+        '  - <!--del c8hx Gamma-->\n',
+      );
+      // Every order of the decisions reads alike (micromark), though the file reads otherwise than
+      // its view in the Outdent section from the start.
+      const { outcomes, stuck } = everyOrder(after, (t) => readAs(bodyOf(t)));
+      // (A decision the file could not make before, in the pending row deletion's states, it may still
+      // not make; the replacement adds none.)
+      expect(stuck.length, `${where}: stuck`).toBeLessThanOrEqual(
+        everyOrder(text, (t) => readAs(bodyOf(t))).stuck.length,
+      );
+      for (const [decided, readings] of outcomes) {
+        expect(readings.size, `${where}: ${decided} reads alike in every order`).toBe(1);
+      }
     }
   });
 });

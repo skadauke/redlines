@@ -83,6 +83,7 @@ import {
 /** Where a key's caret goes, once the tracked layer has written its edits (see `KeyEdit`). */
 type KeyCaret =
   | { at: number }
+  | { exact: number }
   | { before: number }
   | { range: { anchor: number; head: number } }
   | { inOpen: OpenRequest }
@@ -137,7 +138,8 @@ const keyCaret = Prec.highest(
       const selection = visibleSelection(tr.state, EditorSelection.single(a, h));
       return [tr, { selection, sequential: true }];
     }
-    if ('at' in caret) pos = inReplaced(tr, caret.at) ?? tr.changes.mapPos(caret.at, 1);
+    if ('exact' in caret) pos = Math.min(caret.exact, tr.newDoc.length);
+    else if ('at' in caret) pos = inReplaced(tr, caret.at) ?? tr.changes.mapPos(caret.at, 1);
     else if ('before' in caret) {
       pos = inReplaced(tr, caret.before) ?? tr.changes.mapPos(caret.before, -1);
     } else if ('onLine' in caret) {
@@ -271,6 +273,8 @@ export function applyKeyEdit(
   if (edit.range) annotations.push(caretAnnotation.of({ range: edit.range }));
   else if (edit.caretBefore !== undefined) {
     annotations.push(caretAnnotation.of({ before: edit.caretBefore }));
+  } else if (edit.caretExact !== undefined) {
+    annotations.push(caretAnnotation.of({ exact: edit.caretExact }));
   } else if (edit.caretAt !== undefined) annotations.push(caretAnnotation.of({ at: edit.caretAt }));
   else if (edit.caretInOpen && edit.open)
     annotations.push(caretAnnotation.of({ inOpen: located ?? edit.open }));

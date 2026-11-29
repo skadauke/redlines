@@ -16,7 +16,7 @@ import {
   type TextChange,
   widenedFirstEdits,
 } from '@redlines/format';
-import { blockFormat, caretKeptFromEnd, contextFor, trackingField } from '../tracked/typing.ts';
+import { blockFormat, caretKeptInLine, contextFor, trackingField } from '../tracked/typing.ts';
 import { authorFacet, parsedField } from '../tracked/field.ts';
 import { EMPTY_ITEM, unsoundEmptyItem } from './empty-item.ts';
 import { type Item, itemsAround, type KeyEdit, nothing } from './edits.ts';
@@ -100,11 +100,13 @@ function planned(
   });
   try {
     const widened = widenedFirstEdits(text, edits, contextFor(state));
+    const caret = caretKeptInLine(state, widened.changes, head);
     return {
       ...plain,
       caretAt: undefined,
+      caretExact: caret,
       changes: widened.changes,
-      selection: EditorSelection.single(caretKeptFromEnd(state, widened.changes, head)),
+      selection: EditorSelection.single(caret),
       final: true,
     };
   } catch (error) {
@@ -242,15 +244,16 @@ export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
   const kept = from === to ? { caretAt: head } : { range: { anchor, head } };
   if (widened && from === to) {
     // The caret stays in the new text of the replacement, not in the old text it holds.
-    // The write is final, so the caret is placed after it (`keyCaret`), at the same distance from
-    // the end of the new text as it was in the old (#1372).
+    // The write is final, so the caret is placed after it (`keyCaret`): on its own line, at the same
+    // place in the line's text, whatever the replacement does to the lines below (#1372).
+    const caret = caretKeptInLine(state, changes, head);
     return {
       changes,
-      selection: EditorSelection.single(caretKeptFromEnd(state, changes, head)),
+      selection: EditorSelection.single(caret),
       userEvent: 'indent',
       final: true,
       intent,
-      caretAt: head,
+      caretExact: caret,
     };
   }
   return {

@@ -7,7 +7,7 @@
 import type { Editor } from '../index.ts';
 import { describe, expect, it } from 'vitest';
 import { fuzzCount, seeded } from '../../../format/src/random-docs.ts';
-import { runScript, scriptRows, type Script, type Step } from './script.ts';
+import { invariantProblems, runScript, scriptRows, type Script, type Step } from './script.ts';
 import { readsWorse } from './read-check.ts';
 import { planTab } from './tab.ts';
 
@@ -71,6 +71,8 @@ describe('a walk of Tab, Shift-Tab and typing over three-item lists, Track Chang
     '- one⏎  - two⏎- three',
     '- one⏎- ⏎- three',
     '- [ ] one⏎- [ ] two⏎- [ ] three',
+    '- one⏎- two⏎  - sub⏎- three',
+    '- one⏎  - a⏎  - b⏎- three',
   ];
   const keys: Step[] = ['Tab', 'Shift-Tab', { type: 'x' }];
 
@@ -89,7 +91,7 @@ describe('a walk of Tab, Shift-Tab and typing over three-item lists, Track Chang
     return text.trim() === '';
   }
 
-  it('meets "under the empty item above" only under an empty item', () => {
+  it('meets "under the empty item above" only under an empty item, and writes what reads alike', () => {
     const random = seeded(1372);
     const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
     const wrong: string[] = [];
@@ -115,10 +117,15 @@ describe('a walk of Tab, Shift-Tab and typing over three-item lists, Track Chang
           }
         }
       };
-      runScript(
+      const result = runScript(
         { name, doc, keys: steps, tc: true, others: 'bo', expect: {} },
         { light: true, onStep: (editor) => check(editor) },
       );
+      // What the keys wrote reads alike in every order of decisions, and reads no worse than the
+      // file did, stretch by stretch (the Outdent section's own difference may stay).
+      const problems = invariantProblems(result);
+      if (problems.decisions.length > 0) wrong.push(`${name}: decisions ${problems.decisions[0]}`);
+      if (readsWorse(result.start, result.file)) wrong.push(`${name}: reads worse`);
     }
     expect(wrong).toEqual([]);
   }, 60_000);
@@ -138,6 +145,28 @@ describe('his keys on a plain list', () => {
           newest:
             '- First item, to indent with Tab⏎- anboSecond item, to indent and outdent⏎- Third item, to indent and outdent⏎',
         },
+      },
+      {
+        // The widened write re-indents the sub-item after the caret: the caret stays on its line.
+        name: 'at the start of an item with a sub-item: every letter where it was typed',
+        doc: '- one⏎- ‸two⏎  - child⏎- three⏎',
+        keys: his(2),
+        tc: true,
+        expect: { newest: '- one⏎- anbotwo⏎  - child⏎- three⏎' },
+      },
+      {
+        name: 'at the start of a nested item: every letter where it was typed',
+        doc: '- one⏎  - a⏎  - ‸b⏎- three⏎',
+        keys: his(2),
+        tc: true,
+        expect: { newest: '- one⏎  - a⏎  - anbob⏎- three⏎' },
+      },
+      {
+        name: 'in the middle of an item with a sub-item',
+        doc: '- one⏎- tw‸o⏎  - child⏎- three⏎',
+        keys: his(2),
+        tc: true,
+        expect: { newest: '- one⏎- twanboo⏎  - child⏎- three⏎' },
       },
     ],
     60_000,

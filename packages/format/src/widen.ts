@@ -890,16 +890,24 @@ function failure(
   ].find(grew);
   if (bad) return `warning ${bad}`;
   if (paragraphBreaks(newestView(after).text) !== paragraphBreaks(intended)) return 'newest';
-  const shape = shapeOf(unitsOf(after, read));
-  const meant = shapeOf(unitsOf(intended, parse(intended)));
-  if (shape !== meant) {
+  const afterUnits = unitsOf(after, read);
+  const meantUnits = unitsOf(intended, parse(intended));
+  if (shapeOf(afterUnits) !== shapeOf(meantUnits)) {
     // A file whose structure already differs from its newest view's somewhere (another person's
-    // pending deletion that empties an item) is no reason to refuse a replacement elsewhere: the
-    // replacement may leave that difference as it is, and add none (#1372).
+    // pending deletion that empties an item, or a table row's) is no reason to refuse a replacement
+    // elsewhere: the replacement may leave each difference as it is, or mend it, and add none
+    // (#1372). The top-level units are compared with their words, so that two differences that
+    // happen to leave the same shapes are not taken for none.
     const view = newestView(text).text;
-    const had = shapeOf(unitsOf(text, before));
-    const was = shapeOf(unitsOf(view, parse(view)));
-    if (had === was || shapeDifference(shape, meant) !== shapeDifference(had, was)) return 'shape';
+    const had = partsOf(text, unitsOf(text, before));
+    const was = partsOf(view, unitsOf(view, parse(view)));
+    if (
+      !noNewDifference(
+        shapeDifferences(partsOf(after, afterUnits), partsOf(intended, meantUnits)),
+        shapeDifferences(had, was),
+      )
+    )
+      return 'shape';
   }
   if (paragraphBreaks(originalView(after).text) !== paragraphBreaks(originalView(text).text)) {
     return 'original';
@@ -916,31 +924,27 @@ function failure(
   return undefined;
 }
 
-/** The top-level parts of a shape (`shapeOf`): its units, split at the commas outside brackets. */
-function topLevel(shape: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < shape.length; i++) {
-    const c = shape[i];
-    if (c === '(') depth++;
-    else if (c === ')') depth--;
-    else if (c === ',' && depth === 0) {
-      parts.push(shape.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(shape.slice(start));
-  return parts;
+/** The top-level units of a text, each as its shape (`shapeOf`) and the first words it reads as,
+ * markers left out: what two readings of a file are compared by. */
+function partsOf(text: string, units: readonly Unit[]): string[] {
+  return units.map((unit) => {
+    const words = text
+      .slice(unit.lineFrom, unit.to)
+      .replace(/<!--[^]*?-->/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60);
+    return `${shapeOf([unit])}@${words}`;
+  });
 }
 
 /**
- * Where two shapes differ, as the top-level units of each between what they share at the start
- * and at the end: the same for two pairs of files only where the one difference is the same one.
+ * Where two shapes differ: each run of top-level units that one has and the other has not, as the
+ * two sides, from a diff of the units (the longest run they share kept). Two pairs of files have the
+ * same difference where they have the same runs, wherever they stand. Null where the shapes are too
+ * long to diff here, which counts as no match.
  */
-function shapeDifference(a: string, b: string): string {
-  const left = topLevel(a);
-  const right = topLevel(b);
+function shapeDifferences(left: string[], right: string[]): string[] | null {
   let first = 0;
   while (first < left.length && first < right.length && left[first] === right[first]) first++;
   let l = left.length;
@@ -949,7 +953,49 @@ function shapeDifference(a: string, b: string): string {
     l--;
     r--;
   }
-  return `${left.slice(first, l).join(',')}|${right.slice(first, r).join(',')}`;
+  const x = left.slice(first, l);
+  const y = right.slice(first, r);
+  if (x.length * y.length > 250_000) return null;
+  // The longest common subsequence, from the end, and the runs between its pairs.
+  const n = x.length;
+  const m = y.length;
+  const len: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      len[i]![j] =
+        x[i] === y[j] ? len[i + 1]![j + 1]! + 1 : Math.max(len[i + 1]![j]!, len[i]![j + 1]!);
+  const runs: string[] = [];
+  let i = 0;
+  let j = 0;
+  let gone: string[] = [];
+  let come: string[] = [];
+  const flush = () => {
+    if (gone.length || come.length) runs.push(`${gone.join(',')}|${come.join(',')}`);
+    gone = [];
+    come = [];
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && x[i] === y[j]) {
+      flush();
+      i++;
+      j++;
+    } else if (j >= m || (i < n && len[i + 1]![j]! >= len[i]![j + 1]!)) gone.push(x[i++]!);
+    else come.push(y[j++]!);
+  }
+  flush();
+  return runs;
+}
+
+/** Whether every run of `after` is one of `before` (each used once): the replacement adds none. */
+function noNewDifference(after: string[] | null, before: string[] | null): boolean {
+  if (!after || !before) return false;
+  const left = [...before];
+  for (const run of after) {
+    const at = left.indexOf(run);
+    if (at < 0) return false;
+    left.splice(at, 1);
+  }
+  return true;
 }
 
 /** The syntax of a block's first line, up to where an edit starts. */
