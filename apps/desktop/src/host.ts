@@ -694,6 +694,8 @@ declare global {
     __redlinesImages?: DevImages;
     /** The development page's folder in memory: puts a file beside the document (a journey's). */
     __redlinesFiles?: { write(path: string, text: string): void };
+    /** The windows the development page was asked to open, with their lines (a cited file's). */
+    __redlinesWindows?: { path: string | null; line: number | null }[];
   }
 }
 
@@ -721,6 +723,8 @@ function createBrowserHost(): Host {
   if (dev) window.__redlinesImages = dev;
   if (import.meta.env.DEV)
     window.__redlinesFiles = { write: (path, text) => void files.set(path, text) };
+  const windows: { path: string | null; line: number | null }[] = [];
+  if (import.meta.env.DEV) window.__redlinesWindows = windows;
   const read = (path: string) => {
     const text = files.get(path);
     return text === undefined
@@ -885,8 +889,9 @@ function createBrowserHost(): Host {
     // file or a line), so no tab is ever opened for either (`windowStart`). It can't be given text,
     // which it would lose without a word: the request is refused, as the app refuses what it can't
     // open. An empty text is none, as it is for the app.
-    openWindow: (path, _line, text, session) => {
+    openWindow: (path, line, text, session) => {
       if (text) return Promise.reject(new Error('A browser tab can’t be opened for text.'));
+      windows.push({ path: path ?? null, line: line ?? null });
       // Another tab on the same document: it joins the session of this one (src/session-tabs.ts).
       window.open(
         session && path ? `${location.pathname}?join=${encodeURIComponent(path)}` : location.href,
