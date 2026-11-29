@@ -1,8 +1,11 @@
 // One document in several windows of this app (docs/research/collaboration.md, "One app as the
 // authority"). The windows of a document are a session: one of them, the leader, runs the
-// authority and saves the file; the others are its clients, and talk to it by events between the
-// windows. The app (`src-tauri/src/session.rs`) says who leads, counts the epochs and keeps the
-// authority's log, so that a window that takes over begins from what was confirmed.
+// authority; the others are its clients, and talk to it by events between the windows, as sessions
+// on two computers would. The app (`src-tauri/src/session.rs`) says who leads, counts the epochs
+// and keeps the authority's log, so that a window that takes over begins from what was confirmed.
+//
+// Nothing saves on its own (#1347): the unsaved edits live in the log until someone saves, in any
+// window, and the leader then writes the file for all of them.
 //
 // Nothing here knows Tauri: `SessionPorts` is what a page asks of the app and of the other
 // windows, and `session-tauri.ts` fills it. A test fills it with two pages in one process.
@@ -74,7 +77,10 @@ interface SessionOptions {
   person: { handle: string; name: string };
   /** What the file holds, as far as this window knows: the leader tells it to a window that joins. */
   diskText?(): string | null;
-  /** Writes the file, which only the leader does. Resolves to the text written, or null. */
+  /**
+   * Writes the file, which only the leader does, and only when someone saves: the session never
+   * saves itself. Resolves to the text written, or null.
+   */
   save(): Promise<string | null>;
   /** The leader wrote the file: this is what it holds. */
   onSaved?(text: string): void;
@@ -95,8 +101,6 @@ interface SessionOptions {
    * rejects, having left, rather than start one from nothing.
    */
   follow?: boolean;
-  /** How long the leader waits after the last change before it saves. */
-  saveDelayMs?: number;
 }
 
 export interface Session {
@@ -344,7 +348,6 @@ export async function joinSession(
   const windowOf = new Map<string, string>();
   let remote: Remote | null = null;
   let saving: Promise<string | null> | null = null;
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
   const waitingSaves = new Map<number, (text: string | null) => void>();
   let saveIds = 0;
   let stopped = false;
@@ -372,7 +375,6 @@ export async function joinSession(
         void ports.send(label, EVENTS.notice, { clientID: to, notice }).catch(() => {});
       }
     });
-    made.onLogged(() => saveSoon());
     // What a takeover or a restore wrote to the new log is stored before anyone is answered: until
     // then the app's log holds the base alone, and a second handover would begin from that.
     await wal.flushed();
@@ -407,14 +409,6 @@ export async function joinSession(
     })();
     return saving;
   };
-
-  function saveSoon(): void {
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      void saveNow().catch((error: unknown) => console.error('Could not save the session', error));
-    }, options.saveDelayMs ?? 1000);
-  }
 
   /** While this window takes the lead over, a call that comes waits for the hub. */
   let taking: Promise<void> | null = null;
@@ -582,7 +576,6 @@ export async function joinSession(
     hub = null;
     leading = false;
     windowOf.clear();
-    if (saveTimer) clearTimeout(saveTimer);
     remote = new Remote(ports, to);
     transport.use(remote);
     binding.client.rejoin();
@@ -626,7 +619,6 @@ export async function joinSession(
     },
     stop: async () => {
       stopped = true;
-      if (saveTimer) clearTimeout(saveTimer);
       await binding.stop();
       for (const stop of off) stop();
       await ports.leave(path).catch(() => {});

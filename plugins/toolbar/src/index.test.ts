@@ -34,8 +34,9 @@ const command = (id: string, fields: Partial<EditorCommand> = {}): EditorCommand
   ...fields,
 });
 
+// Comment leads the bar beside Ask (#1374), so Highlight stands for the Review menu here.
 const COMMANDS = [
-  command('comment.add', { title: 'Add Comment', shortcut: 'Mod-Alt-m' }),
+  command('highlight.toggle', { title: 'Highlight', shortcut: 'Mod-Shift-h' }),
   command('block.table', { title: 'Table', shortcut: 'Mod-Alt-t' }),
   command('format.link', { title: 'Link…', shortcut: 'Mod-k' }),
   command('format.bold', { title: 'Bold', shortcut: 'Mod-b', isActive: () => false }),
@@ -159,7 +160,7 @@ describe('the items', () => {
     expect(buttons().map((button) => button.dataset['command'])).toEqual([
       'format.link',
       'block.table',
-      'comment.add',
+      'highlight.toggle',
       'format.bold',
       'format.italic',
       'format.clear',
@@ -171,9 +172,8 @@ describe('the items', () => {
     }
     expect(itemFor('format.link')?.getAttribute('aria-label')).toBe('Link');
     // What is said is what is drawn: the menu's word, not the command's title.
-    expect(itemFor('comment.add')?.getAttribute('aria-label')).toBe('Comment');
+    expect(itemFor('block.table')?.getAttribute('aria-label')).toBe('Table');
     expect(itemFor('format.link')?.textContent).toBe('Link…⌘K');
-    expect(itemFor('comment.add')?.querySelector('.rl-toolbar-label')?.textContent).toBe('Comment');
     expect(itemFor('format.bold')?.getAttribute('aria-keyshortcuts')).toBe('Meta+B');
   });
 
@@ -206,6 +206,66 @@ describe('the items', () => {
     expect(document.querySelectorAll('.rl-toolbar-rule')).toHaveLength(1);
   });
 
+  it('puts Comment right after Ask, with its shortcut in its hint, and in no menu (#1374)', () => {
+    const asked = vi.fn(() => true);
+    const commented = vi.fn(() => true);
+    const { editor } = mount('Hello', {}, [
+      command('ask.start', { title: 'Ask…', shortcut: 'Mod-Alt-a', run: asked }),
+      command('comment.add', { title: 'Add Comment', shortcut: 'Mod-Alt-m', run: commented }),
+      command('highlight.toggle', { title: 'Highlight' }),
+      command('format.bold', { title: 'Bold' }),
+    ]);
+    editor.commands.run('toolbar.show');
+    expect(tops().map((top) => top.textContent)).toEqual(['Ask', 'Comment', 'Review', 'Format']);
+    // One rule, after the bar's own buttons, and Comment is not in the Review menu too.
+    const bar = document.querySelector('.rl-toolbar-bar')!;
+    expect([...bar.children].map((child) => child.className.split(' ').at(-1))).toEqual([
+      'rl-toolbar-ask',
+      'rl-toolbar-comment',
+      'rl-toolbar-rule',
+      'rl-toolbar-menubox',
+      'rl-toolbar-menubox',
+    ]);
+    expect(itemFor('comment.add')).toBeNull();
+    const comment = tops()[1]!;
+    expect(comment.dataset['command']).toBe('comment.add');
+    expect(comment.getAttribute('aria-keyshortcuts')).toBe('Alt+Meta+M');
+    pointer(comment, 'pointerenter');
+    vi.advanceTimersByTime(400);
+    expect(tipOf()?.textContent).toBe('Add Comment⌥⌘M');
+    pointer(comment, 'pointerleave');
+    // Ask's hint has its shortcut as well.
+    pointer(tops()[0]!, 'pointerenter');
+    vi.advanceTimersByTime(400);
+    expect(tipOf()?.textContent).toBe('Ask⌥⌘A');
+    // The arrow keys go Ask, Comment, Review; Comment opens no menu, and a click runs it.
+    key(tops()[0]!, 'ArrowRight');
+    expect(document.activeElement).toBe(comment);
+    key(comment, 'ArrowDown');
+    expect(document.querySelector('.rl-toolbar-menu:not([hidden])')).toBeNull();
+    key(comment, 'ArrowRight');
+    expect(document.activeElement).toBe(tops()[2]);
+    comment.click();
+    expect(commented).toHaveBeenCalledTimes(1);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('grays Comment with its reason as the hint where no comment can be made', () => {
+    mount('Hello', {}, [
+      command('comment.add', {
+        title: 'Add Comment',
+        shortcut: 'Mod-Alt-m',
+        disabledReason: () => 'Comments can’t be made here.',
+      }),
+    ]);
+    mounted.at(-1)?.toolbar.show();
+    const comment = tops()[0]!;
+    expect(comment.getAttribute('aria-disabled')).toBe('true');
+    pointer(comment, 'pointerenter');
+    vi.advanceTimersByTime(400);
+    expect(tipOf()?.textContent).toBe('Comments can’t be made here.');
+  });
+
   it('opens a menu on a click, shows one at a time, and switches on hover', () => {
     mount();
     mounted.at(-1)?.toolbar.show();
@@ -235,8 +295,8 @@ describe('the items', () => {
     key(tops()[1]!, 'ArrowDown');
     const open = document.querySelector<HTMLElement>('.rl-toolbar-menu:not([hidden])');
     expect(open?.getAttribute('aria-label')).toBe('Review');
-    expect(document.activeElement).toBe(itemFor('comment.add'));
-    key(itemFor('comment.add')!, 'Escape');
+    expect(document.activeElement).toBe(itemFor('highlight.toggle'));
+    key(itemFor('highlight.toggle')!, 'Escape');
     expect(document.querySelector('.rl-toolbar-menu:not([hidden])')).toBeNull();
     expect(document.activeElement).toBe(tops()[1]);
     expect(toolbar.isOpen()).toBe(true);
@@ -832,11 +892,11 @@ describe('from the keyboard', () => {
     key(itemFor('block.table')!, 'ArrowUp');
     key(itemFor('format.link')!, 'ArrowRight');
     // Past the end of Insert's line: Review, which opens.
-    expect(document.activeElement).toBe(itemFor('comment.add'));
+    expect(document.activeElement).toBe(itemFor('highlight.toggle'));
     expect(
       document.querySelector('.rl-toolbar-menu:not([hidden])')?.getAttribute('aria-label'),
     ).toBe('Review');
-    key(itemFor('comment.add')!, 'ArrowLeft');
+    key(itemFor('highlight.toggle')!, 'ArrowLeft');
     expect(document.activeElement).toBe(itemFor('format.link'));
   });
 
