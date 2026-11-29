@@ -814,11 +814,15 @@ mode has no counterpart in the desktop app.
   A refusal is kept only where every write would leave the file wrong, and, for now, where the
   unit a widened edit would replace has another person's pending mark at its edge ([hardening](hardening.md)).
 - **Track changes for everyone,** like Word's "For Everyone", is what the setting means: everyone
-  who opens such a file starts with Track Changes on, under a notice that says so. Without an app
+  who opens such a file starts with Track Changes on, and a notification in the lower-right corner
+  says so, as all news that must not interrupt does; like the others a document gives of itself
+  (that it changed on disk or was moved, that it couldn't be saved), it stays until its cross closes
+  it (#1325). The line under the title bar is only for a passing word on what was just done or
+  refused, such as "Track Changes is on" after the toggle. Without an app
   that enforces roles, anyone can still turn it off, which changes the file for everyone, so the
   notice makes that a deliberate choice. A file that comes to ask while it is open, when the window
   reloads it from disk (the change came by git or a shared folder), is read as one that is opened:
-  Track Changes turns on, under the same notice, and nothing is written, since the file asks
+  Track Changes turns on, with the same notification, and nothing is written, since the file asks
   already. A file that stops asking leaves the window's Track Changes as it is, so that nobody's
   tracking is switched off under them; the next switch they make is recorded at the next save.
   A window with unsaved edits doesn't reload, and so reads nothing until it does. There is no "Just
