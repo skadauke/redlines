@@ -141,9 +141,9 @@ jobs:
             *) export JOURNEYS_PROJECTS=all ;;
           esac
           if [ -n "$GREP" ]; then
-            pnpm --filter @redlines/journeys test --grep "$GREP"
+            pnpm --filter @redlines/journeys run test --grep "$GREP"
           else
-            pnpm --filter @redlines/journeys test
+            pnpm --filter @redlines/journeys run test
           fi
 
       # The long-document journeys (`@long`) measure stalls, so they run alone, with one worker, after
@@ -153,7 +153,7 @@ jobs:
         env:
           JOURNEYS_PROJECTS: light
           JOURNEYS_LONG: '1'
-        run: pnpm --filter @redlines/journeys test --grep @long --workers=1 --retries=0
+        run: pnpm --filter @redlines/journeys run test --grep @long --workers=1 --retries=0
 
       - name: Collect the screenshots for the look review
         if: ${{ !cancelled() }}
