@@ -414,6 +414,10 @@ None of this is built:
     as owner.
   - The authority enforces roles on every push by reading it with the format library. A
     commenter's push may only add comments and suggestions in their own name.
+  - Whatever the role, a comment's or a reply's words are its author's: only the author edits or
+    deletes them, and only the author of a thread's first comment deletes the thread, replies and
+    all (format §4; `authorshipRefusal`, #1464). A commenter's own thread may hold others' replies,
+    likes and resolve, which the commenter can't change.
   - Roles bind the session, not the file. Whoever has a copy can edit their copy, as with any
     exported file.
 - **Websites** pass their own accounts in a short-lived signed token (who, name, color, document,
