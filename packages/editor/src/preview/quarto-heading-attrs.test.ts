@@ -37,6 +37,10 @@ function editorOf(doc: string, dialect: 'gfm' | 'pandoc' = 'pandoc'): Editor {
   document.body.append(parent);
   const editor = createEditor(parent, { doc, author, dialect });
   forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+  // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection, which
+  // CodeMirror then reads during its own update: the press that reaches it is left unfocused.
+  editor.view.focus = () => {};
+  editor.view.contentDOM.focus = () => {};
   editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length } });
   open.push(editor);
   return editor;
@@ -89,5 +93,42 @@ describe('a heading with attributes in the preview', () => {
   it('is text in a Markdown file', () => {
     const editor = editorOf(DOC, 'gfm');
     expect(chips(editor)).toEqual([]);
+  });
+});
+
+describe('a click on the chip (#1356)', () => {
+  const press = (el: Element, init: MouseEventInit = {}) =>
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true, ...init }),
+    );
+
+  for (const tracking of [false, true]) {
+    it(`puts the caret at the start of the attributes, which shows them (tracking ${tracking ? 'on' : 'off'})`, () => {
+      const editor = editorOf(DOC);
+      editor.setTracking(tracking);
+      const chip = [...editor.view.contentDOM.querySelectorAll('.rl-attr-chip')].find(
+        (el) => el.textContent === '#sec-methods .unnumbered',
+      )!;
+      press(chip);
+      expect(editor.view.state.selection.main.head).toBe(DOC.indexOf('#sec-methods'));
+      expect(chips(editor)).toEqual(['#sec-intro', '#sec-setext']);
+      expect(editor.view.contentDOM.textContent).toContain('{#sec-methods .unnumbered}');
+      // The press changed nothing in the file.
+      expect(editor.view.state.doc.toString()).toBe(DOC);
+      // Clicking away draws it again.
+      editor.view.dispatch({ selection: { anchor: DOC.indexOf('Text.') } });
+      expect(chips(editor)).toHaveLength(3);
+    });
+  }
+
+  it('leaves a Shift-click and a right-click to the editor', () => {
+    const editor = editorOf(DOC);
+    const chip = editor.view.contentDOM.querySelector('.rl-attr-chip')!;
+    // The chip doesn't take them: a right-click is the menu's, and a Shift-click extends the
+    // selection from where it was.
+    expect(press(chip, { button: 2 })).toBe(true);
+    expect(editor.view.state.selection.main.head).toBe(DOC.length);
+    press(chip, { shiftKey: true });
+    expect(editor.view.state.selection.main.anchor).toBe(DOC.length);
   });
 });
