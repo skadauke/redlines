@@ -28,6 +28,7 @@ import {
   WidgetType,
 } from '@codemirror/view';
 import { parsedField, viewModeField } from '../tracked/field.ts';
+import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 import { blanked, targetsOf } from './quarto-refs.ts';
 import { outerDoc } from './reading.ts';
 
@@ -246,7 +247,14 @@ class MathWidget extends WidgetType {
       label.textContent = `(${this.number})`;
       box.append(label);
     }
+    // A click puts the caret at the start of the formula's TeX, after its dollars.
+    pressToSource(box, (state, from) => leadAt(state, from, /^\$\$?\s*/));
     return box;
+  }
+
+  // The editor takes the presses: `sourcePresses` puts the caret in the source.
+  override ignoreEvent(): boolean {
+    return false;
   }
 }
 
@@ -340,5 +348,5 @@ const theme = EditorView.baseTheme({
 
 /** Math drawn from its source, with the engine the host loads. */
 export function math(): Extension {
-  return [engineField, field, loader, theme];
+  return [engineField, field, loader, theme, sourcePresses];
 }
