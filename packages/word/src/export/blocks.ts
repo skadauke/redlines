@@ -5,7 +5,7 @@
 // marks cover it: it never reads a marker itself, `parse` from @redlines/format does, and an atom is
 // covered by a mark when it lies in the mark's content.
 
-import { frontMatterEnd } from '@redlines/format';
+import { frontMatterEnd, htmlHandling } from '@redlines/format';
 import { gfm } from 'micromark-extension-gfm';
 import { parse, postprocess, preprocess } from 'micromark';
 import type { Event, Token } from 'micromark-util-types';
@@ -242,8 +242,16 @@ function outsideComments(html: string, from: number): { text: string; from: numb
   return pieces;
 }
 
-/** The blocks of `text`, front matter left out. */
-export function markdownBlocks(text: string): Block[] {
+/** A tag as an inline piece of HTML starts: its name, lowercase, or null for no tag (a comment). */
+function tagName(html: string): string | null {
+  return /^<\/?([a-zA-Z][a-zA-Z0-9-]*)/.exec(html)?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * The blocks of `text`, front matter left out. The names of the inline tags it leaves out, as
+ * GitHub and the editor do (an unknown tag, and `<u>`), go in `dropped`, for the report (#1456).
+ */
+export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
   const events = eventsOf(text);
   const frontEnd = Math.max(0, frontMatterEnd(text));
   const blocks: Block[] = [];
@@ -486,7 +494,24 @@ export function markdownBlocks(text: string): Block[] {
             sink.push(picture);
             break;
           }
-          const tag = /^<(\/?)(sub|sup)>$/.exec(slice());
+          const html = slice();
+          const name = tagName(html);
+          // The tags GFM escapes (`<title>`, `<script>` and the others) are shown as written, as
+          // text; a tag GitHub drops goes, and is reported, its text staying.
+          if (name && sink && htmlHandling(name) === 'text') {
+            sink.push({
+              kind: 'text',
+              text: html,
+              from: token.start.offset,
+              to: token.end.offset,
+              exact: true,
+              fmt: fmt(),
+              link: links[links.length - 1] ?? null,
+            });
+            break;
+          }
+          if (name && htmlHandling(name) === 'unwrap') dropped?.add(name);
+          const tag = /^<(\/?)(sub|sup)>$/.exec(html);
           if (tag) {
             const step = tag[1] ? -1 : 1;
             if (tag[2] === 'sub') sub = Math.max(0, sub + step);
