@@ -532,7 +532,8 @@ Redlines covers everything in the Markdown Guide's
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
   then grows, and keeps its shape at every width and zoom (#1367); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431). The size is stored as `<img width>`
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
   right) is the tag's `align`. A new size is tracked as a substitution of the whole image
