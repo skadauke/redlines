@@ -1436,9 +1436,12 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   tasks, nested or not, from Markdown or from a page's list) made at a caret, or over a selection,
   inside a list item adds items to that list, as Return does, and never text inside the item. At
   the end of an item they follow it at its level (after its nested items, when it has some); at the
-  start of a non-empty item they go before it; in an empty item they replace it; in the middle of
-  an item, or over a selection inside it (the selection is deleted first, and may reach into the
-  next item), the item splits at the caret and they go between the halves. Pasted nesting keeps
+  start of a non-empty item they go before it; in an empty item they replace it, at its level; in
+  the middle of an item, or over a selection inside it (the selection is deleted first, and may
+  reach into the next item), the item splits at the caret and they go between the halves. So
+  Return and Tab after an item, then a paste, make the pasted items its sub-items. That holds in
+  the empty sub-item that Return and Tab open under a line of text too, which Markdown can't hold
+  until it has text. Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
