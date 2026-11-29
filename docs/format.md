@@ -3497,7 +3497,12 @@ but blank lines and the code stands under the item's line, the closer stands alo
 line, at that item's content column, as after a fence; any other such end is no place for a closer
 at that rung. That line is then a line of the newest view, so the closer has a place there only where a
 blank line follows the unit already; with text right after the code, the unit is not written at
-that rung, and the next one, or the fine form's refusal, decides. The opener's scaffold, a blank
+that rung, and the next one decides. A list whose container holds any blocks, at the top of the
+document or in quotes and nothing else, may become several lists in its new text (an outdent out of
+a nested list splits its parent), so the list around the item takes the change there, its closer
+after the text that follows the code. The columns are counted after the quote markers in a quote,
+and after every marker of a line of items (`- - x` is two items, the inner one's content after
+both). The opener's scaffold, a blank
 line or none, follows the tightness that the new text gives what is left of the container, which
 the outdent may change: the gate reads it both ways and keeps the one that reads as intended.
 

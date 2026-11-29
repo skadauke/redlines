@@ -239,7 +239,10 @@ function widenIn(
     // A quote in an item and the blocks in it span the same text: each is tried, as the blocks
     // can't be written where the quote starts on the item's marker line (#107).
     const inItem = closed.kind === 'quote' && closed.parent?.kind === 'item';
-    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) ? ':list' : ''}${inItem ? ':quote' : ''}`;
+    // A list at the top spans what its one item does, and may become several lists where the item
+    // may not: each is tried.
+    const topList = listOfBlocks(closed);
+    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem ? ':quote' : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
@@ -576,7 +579,10 @@ function tryRung(
   const range = { from: rung.lineFrom, to: rung.to };
   // The new text is one unit of the kind the old one was: an edit that makes an item two, or takes
   // a block of it out of its container, is a change of the unit around it.
-  if (!sameFrame(rung.kind, rung.prefix, now, ofOneParagraph(rung))) return giveUp('frame');
+  // A list at the top of the document may become several lists: nothing around it holds them (an
+  // outdent out of a nested list splits its parent, #1482).
+  const atTop = ofOneParagraph(rung) || listOfBlocks(rung);
+  if (!sameFrame(rung.kind, rung.prefix, now, atTop)) return giveUp('frame');
   // Your own pending changes in the unit fold into the replacement: they are rejected in its old
   // text, as they would be by rejecting them, and their text is in the new text.
   const own = parsed.marks.filter(
@@ -644,6 +650,7 @@ function tryRung(
     /^\r?\n[ \t]*\r?\n/.test(next)
       ? codeEnd.column
       : null;
+  const codeQuote = codeEnd?.quote.trim() === '' ? '' : (codeEnd?.quote ?? '');
   const trail =
     rung.prefix !== '' && !rung.atomic && !endsInDelimiter(now) && !riskyEnd(now, rung.prefix)
       ? (/(?<![\r\n])\r?\n$/.exec(now)?.[0] ?? '')
@@ -707,7 +714,7 @@ function tryRung(
     if (atomic) {
       const line =
         codeColumn !== null && rung.prefix !== '' && !rung.atomic
-          ? `${' '.repeat(codeColumn)}${closer}`
+          ? `${codeQuote}${' '.repeat(codeColumn)}${closer}`
           : `${continuationPrefix(rung.prefix)}${closer}`;
       written = `${opener}${lead}${body}${html || (bare && rung.prefix === '') ? eol : ''}${eol}${line}`;
       if (blankAfter) end = to + eol.length;
@@ -777,6 +784,12 @@ function sameFrame(kind: UnitKind, prefix: string, now: string, single = false):
   if (single && top.length > 1 && top.every((unit) => unit.kind === 'list')) return true;
   if (top.length !== 1 || only?.kind !== 'list') return false;
   return kind === 'list' || only.children.length === 1;
+}
+
+/** Whether a rung is a list whose container holds any blocks: at the top of the document, or in
+ * quotes and nothing else. Its new text may be several lists (#1482). */
+function listOfBlocks(rung: Rung): boolean {
+  return rung.kind === 'list' && /^(?: {0,3}>[ \t]?)*$/.test(rung.prefix);
 }
 
 /** Whether a rung is a list at the top of the document with one item that holds one paragraph: the
@@ -855,7 +868,11 @@ function lastLineOf(text: string, prefix: string): string {
 }
 
 /** A list item's line: its indent, its marker, and the spaces before its content. */
-const ITEM_LINE = /^( *)([-*+]|\d{1,9}[.)])( {1,4})(?=\S)/;
+/** A list item's line: its indent, then its markers, each with the spaces after it, before content
+ * (`- - x` is two items, the inner one's content after both markers). */
+const ITEM_LINE = /^( *)((?:(?:[-*+]|\d{1,9}[.)]) {1,4})+)(?=\S)/;
+/** The quote markers at the start of a line, `> > `, each with the space that may follow it. */
+const QUOTE_LEAD = /^(?: {0,3}>(?: |(?=\S)|$))+/;
 
 /**
  * Whether the last line of `text`, a unit's new text whose first line stands after `prefix`, is
@@ -863,24 +880,42 @@ const ITEM_LINE = /^( *)([-*+]|\d{1,9}[.)])( {1,4})(?=\S)/;
  * starts at, which a line after the code stands at to be in the item: four columns or more past the
  * content of the nearest item above it that holds it, after a blank line. An outdent moves an item
  * and the lines under it to less deep a column than the unit's old prefix says, so `lastLineOf`
- * with that prefix reads the code as a line of text. Lines in quotes, or indented by tabs, are left
- * to `lastLineOf`'s reading.
+ * with that prefix reads the code as a line of text. In a quote, the columns are counted after the
+ * quote markers, which every line from the item down must have as the last line does; `quote` is
+ * the last line's, which a line after the code starts with. Lines indented by tabs are left to
+ * `lastLineOf`'s reading.
  */
-function codeUnderItem(text: string, prefix: string): { column: number; plain: boolean } | null {
-  const lines = text.split('\n');
-  if (lines.length < 3) return null;
-  lines[0] = `${prefix}${lines[0] ?? ''}`;
-  const last = lines.length - 1;
-  const line = lines[last] ?? '';
-  if (line.trim() === '' || /^[ \t]*>/.test(line) || /^ *\t/.test(line)) return null;
+function codeUnderItem(
+  text: string,
+  prefix: string,
+): { column: number; plain: boolean; quote: string } | null {
+  const raw = text.split('\n');
+  if (raw.length < 3) return null;
+  raw[0] = `${prefix}${raw[0] ?? ''}`;
+  const last = raw.length - 1;
+  const quote = QUOTE_LEAD.exec(raw[last] ?? '')?.[0] ?? '';
+  const depth = (quote.match(/>/g) ?? []).length;
+  /** A line without the quote markers of the last line's depth, or null where it has others. */
+  const inner = (line: string): string | null => {
+    const lead = QUOTE_LEAD.exec(line)?.[0] ?? '';
+    if ((lead.match(/>/g) ?? []).length !== depth) return null;
+    return line.slice(lead.length);
+  };
+  const line = inner(raw[last] ?? '');
+  if (line === null || line.trim() === '' || /^ *\t/.test(line)) return null;
   const indent = /^ */.exec(line)?.[0].length ?? 0;
   // The item that holds the line: the nearest above whose content starts at its indent or before.
+  const lines: string[] = [];
   let item = -1;
   let content = 0;
   for (let n = last - 1; n >= 0; n--) {
-    const found = ITEM_LINE.exec(lines[n] ?? '');
+    // A line in a quote of another depth (a quote inside the item, say) is text of the item, never
+    // its code nor an item that holds the line: it stands for a line of text at the margin.
+    const above = inner(raw[n] ?? '') ?? 'x';
+    lines[n] = above;
+    const found = ITEM_LINE.exec(above);
     if (!found) continue;
-    const column = (found[1] ?? '').length + (found[2] ?? '').length + (found[3] ?? '').length;
+    const column = found[0].length;
     if (column > indent) continue;
     item = n;
     content = column;
@@ -891,15 +926,14 @@ function codeUnderItem(text: string, prefix: string): { column: number; plain: b
   // paragraph, which code can't interrupt, unless a blank line stands between them.
   // Plain: between the item's line and the code, only blank lines and lines of the code, so that
   // nothing between them (a lazy line, a list inside) could put the code in another container.
-  const plain = lines
-    .slice(item + 1, last)
-    .every(
-      (between) => between.trim() === '' || (/^ */.exec(between)?.[0].length ?? 0) >= content + 4,
-    );
+  const between = lines.slice(item + 1, last);
+  const plain = between.every(
+    (each) => each.trim() === '' || (/^ */.exec(each)?.[0].length ?? 0) >= content + 4,
+  );
   for (let n = last - 1; n >= item; n--) {
     const above = lines[n] ?? '';
-    if (above.trim() === '') return { column: content, plain };
-    if (/^[ \t]*>/.test(above) || /^ *\t/.test(above)) return null;
+    if (above.trim() === '') return { column: content, plain, quote: quote.replace(/ ?$/, ' ') };
+    if (/^ *\t/.test(above)) return null;
     const lead = /^ */.exec(above)?.[0].length ?? 0;
     if (lead < content + 4) return null;
   }

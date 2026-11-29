@@ -11,6 +11,7 @@ import { trackedFormat } from './formatting.ts';
 import { expectWidened } from './oracle.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
 import { ada, context } from './test-helpers.ts';
+import { trackedEdits } from './track.ts';
 
 const IDS = ['zbb9', 'n8fx', 'p5qm', 'q6rs'];
 
@@ -31,18 +32,45 @@ describe('a widened outdent that ends in indented code (#1482)', () => {
     expectWidened('outdent over indented code', text, done.changes, 'ada');
   });
 
-  it('writes nothing that shows its closer as code where text follows the code directly', () => {
-    const text = [...LIST, '2. next', ''].join('\n');
+  it('is written where text follows the code directly, by the list at the top, and at the end of the document', () => {
+    for (const text of [[...LIST, '2. next', ''].join('\n'), [...LIST, ''].join('\n')]) {
+      const changes = outdent(text, 'two').changes;
+      expect(applyChanges(text, changes)).not.toMatch(/code here<!--\//);
+      expectWidened(`outdent over indented code: ${JSON.stringify(text)}`, text, changes, 'ada');
+    }
+  });
+});
+
+describe('the shapes the first review found (#1482)', () => {
+  it('reads every marker of a line of items, so code moved out of the item is no code', () => {
+    // `- - note`: the inner item's content starts after both markers. Deleting a space of the
+    // code's indent leaves a paragraph line, which the write ends as text, as the base did.
+    const text = '- - note\n\n        code alpha\n';
+    const at = text.indexOf('code alpha') - 1;
+    const done = trackedEdits(text, [{ from: at, to: at + 1, insert: '' }], context(ada, IDS));
+    expectWidened('a space of the code taken out', text, done.changes, 'ada');
+  });
+
+  it('counts the columns after the quote markers, in a quote', () => {
+    const text = [
+      '> 1. alpha',
+      '>    - one',
+      '>    - two',
+      '>',
+      '>          code here',
+      '> 2. next',
+      '',
+    ].join('\n');
     let changes: ReturnType<typeof outdent>['changes'] | undefined;
     try {
       changes = outdent(text, 'two').changes;
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
     }
-    // Written, it reads alike in every order; else it is the fine form's own refusal.
+    expect(changes, 'written').toBeDefined();
     if (changes !== undefined) {
       expect(applyChanges(text, changes)).not.toMatch(/code here<!--\//);
-      expectWidened('outdent over indented code, text after', text, changes, 'ada');
+      expectWidened('outdent over indented code in a quote', text, changes, 'ada');
     }
   });
 });
@@ -70,14 +98,16 @@ describe('random lists whose nested item ends in indented code (#1482)', () => {
     const after = below(3);
     if (after === 0) lines.push(`${outer === '1. ' ? '2. ' : outer}${words(2)}`);
     if (after === 1) lines.push('', `${outer === '1. ' ? '2. ' : outer}${words(2)}`);
-    return `${lines.join('\n')}\n`;
+    // A quote around it all, at times: the columns count after its markers.
+    const quoted = below(4) === 0;
+    return `${lines.map((line) => (quoted ? (line === '' ? '>' : `> ${line}`) : line)).join('\n')}\n`;
   }
 
   it('indents and outdents each nested item: never a closer in code, every order alike', () => {
     let written = 0;
     for (let seed = 1; seed <= fuzzCount(60); seed++) {
       const text = document(seeded(seed * 11 + 5));
-      const starts = [...text.matchAll(/^ +(?:[-+*]|\d+[.)]) +(?=\S)/gm)].map(
+      const starts = [...text.matchAll(/^(?:> )? +(?:[-+*]|\d+[.)]) +(?=\S)/gm)].map(
         (found) => found.index + found[0].length,
       );
       for (const at of starts)
