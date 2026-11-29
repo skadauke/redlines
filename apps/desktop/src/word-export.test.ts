@@ -36,6 +36,24 @@ describe('Export to Word', () => {
     expect(run.shown[0]?.timeout).toBeDefined();
   });
 
+  it('says so when Finder can’t show the file, and raises no error in the page (#1337)', async () => {
+    const run = parts('Hello.\n', '/notes/Plan.docx');
+    const reveal = vi.fn(() => Promise.reject(new Error('gone')));
+    run.parts.host.reveal = reveal;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await exportToWord(run.parts);
+    const close = vi.fn();
+    const card = { close } as unknown as Parameters<
+      NonNullable<NotificationOptions['action']>['run']
+    >[0];
+    run.shown[0]?.action?.run(card);
+    await vi.waitFor(() => expect(run.shown).toHaveLength(2));
+    expect(reveal).toHaveBeenCalledWith('/notes/Plan.docx');
+    expect(close).toHaveBeenCalledOnce();
+    expect(run.shown[1]?.text).toBe('Couldn’t show “Plan.docx” in Finder.');
+    errors.mockRestore();
+  });
+
   it('shows nothing when the panel is cancelled', async () => {
     const run = parts('Hello.\n', null);
     expect(await exportToWord(run.parts)).toBeNull();
