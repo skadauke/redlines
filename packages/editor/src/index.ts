@@ -143,11 +143,14 @@ import { correctText } from './tracked/corrections.ts';
 import { wordAt } from './tracked/word-at.ts';
 import { typingExtensions } from './tracked/smart-typing.ts';
 import {
+  createSpellingCache,
+  forgetSpelling,
   ignoreSpelling,
   learnSpelling,
   spelling,
   type SpellingCache,
   spellingAt,
+  spellingSuggestions,
 } from './spelling/spelling.ts';
 import {
   authorFacet,
@@ -444,7 +447,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   const asked = new Set<string>();
   let typing = options.typing;
   /** The spell checker's answers, kept while the editor lives: switched off and on, it asks nothing again. */
-  const spellingCache: SpellingCache = new Map();
+  const spellingCache: SpellingCache = createSpellingCache();
   const typingNow = () =>
     typing
       ? [
@@ -1118,7 +1121,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     wordAt: (pos) => wordAt(view, pos),
     pickCorrection: (at, replaced, text) => correctText(view, at, replaced, text, true),
     spellingAt: (pos) => spellingAt(view.state, pos),
-    ignoreSpelling: (word) => ignoreSpelling(view, word),
+    spellingSuggestions: (pos) => spellingSuggestions(view, pos),
+    ignoreSpelling: (word, kind) => ignoreSpelling(view, word, kind),
+    forgetSpelling: (word) => forgetSpelling(view, word),
     learnSpelling: (word) => learnSpelling(view, word),
     refreshImages: () => view.dispatch({ effects: refreshImagesEffect.of(null) }),
     imageSpot: (at) => imageSpot(view, at, options.onNotice),

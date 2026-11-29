@@ -502,8 +502,11 @@ export interface SpellingIssue {
   from: number;
   to: number;
   kind: 'spelling' | 'grammar';
-  /** The replacements, best first: none for a word the checker has no guess for. */
-  suggestions: readonly string[];
+  /**
+   * The replacements, best first: none for a word the checker has no guess for. Left out for a
+   * misspelled word whose guesses the checker gives apart (`SpellChecker.suggest`).
+   */
+  suggestions?: readonly string[];
   /** For grammar: what is wrong, in a sentence. */
   message?: string;
 }
@@ -513,8 +516,16 @@ export interface SpellingIssue {
  * a bundled dictionary elsewhere. The editor draws what it finds itself.
  */
 export interface SpellChecker {
-  /** The issues of each text, in order: each is a paragraph, a heading or a table cell. */
+  /**
+   * The issues of each text, in order: each is a paragraph, a heading or a table cell. A checker
+   * whose time ran out answers the first texts only, and is asked about the rest again.
+   */
   check(texts: readonly string[]): Promise<readonly (readonly SpellingIssue[])[]>;
+  /**
+   * The guesses for a misspelled word that `check` gave without them, best first; `before` is the
+   * block's text before it, for its language. The editor asks as soon as the word is drawn.
+   */
+  suggest?(word: string, before: string): Promise<readonly string[]>;
   /** Adds a word to the person's dictionary. Without it, Learn Spelling is not offered. */
   learn?(word: string): Promise<void> | void;
 }
@@ -524,7 +535,8 @@ export interface SpellingFlag {
   kind: 'spelling' | 'grammar';
   /** The flagged text, as the page shows it. */
   word: string;
-  suggestions: readonly string[];
+  /** Left out while a misspelled word's guesses are still being asked for. */
+  suggestions?: readonly string[];
   message?: string;
 }
 
@@ -772,8 +784,20 @@ export interface Editor {
    * without a `spelling` checker. `learnable` says whether Learn Spelling can be offered.
    */
   spellingAt(pos: number): (SpellingFlag & Range & { learnable: boolean }) | null;
-  /** Ignore Spelling: the word is underlined no more in this editor. */
-  ignoreSpelling(word: string): void;
+  /**
+   * The suggestions of what is flagged at a position, asked for if they aren't known yet
+   * (`spellingAt` has them once they are); null where nothing is flagged.
+   */
+  spellingSuggestions(pos: number): Promise<readonly string[]> | null;
+  /**
+   * Ignore Spelling, and Ignore Grammar with `kind` 'grammar': the word, or the grammar mistake's
+   * text, is underlined no more in this editor.
+   */
+  ignoreSpelling(word: string, kind?: 'spelling' | 'grammar'): void;
+  /**
+   * A word learned in another window: underlined no more, and no answer that flagged it is kept.
+   */
+  forgetSpelling(word: string): void;
   /** Learn Spelling: the checker adds the word to the person's dictionary, and it is underlined no more. */
   learnSpelling(word: string): void;
   /**

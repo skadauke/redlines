@@ -136,7 +136,9 @@ otherwise.
   document. Markdown syntax appears only around the caret, while you edit that spot.
 - **Speed.** Large documents open quickly, typing never lags, and long documents scroll smoothly.
 - **Native text behavior.** Each platform's text conventions work as they do in its other apps: on
-  the Mac, text replacements, smart quotes, dictation and input methods. Spelling and grammar are
+  the Mac, dictation and input methods through WebKit, and the system's autocorrection and text
+  replacements through the editor, which asks the system for them as a word ends (#1440); smart
+  quotes and dashes are the editor's own (Preferences › Editor). Spelling and grammar are
   checked by the system's checker (macOS's, with grammar and your learned words) or, where the
   system has none to ask, by a bundled English dictionary, and Redlines draws the underlines
   itself (#1391): a red dotted line under a misspelled word and a blue one under a grammar mistake,
@@ -2905,7 +2907,8 @@ format operations run as a small Node service next to Syrus's Ruby backend.
 - **Desktop: Tauri v2** on macOS (the system's WebKit), Windows (WebView2, which is Chromium) and
   Linux (WebKitGTK), with an Electron build in reserve for Linux if the prototype needs it. Tauri
   keeps the download small, and on the Mac the system WebKit gives text editing the platform's own
-  services: spell checking, autocorrection, text replacements, smart quotes and dictation.
+  services, dictation and input methods among them. Spelling, grammar and autocorrection are the
+  system's checker's, which the editor asks and draws itself (#1391, #1440), not WebKit's.
 - **Web:** the embeddable component, tested in Chromium, WebKit and Firefox.
 - **Mobile:** iOS is undecided. Editing by touch would need its own work.
 - **Quick Look (macOS).** Space on a Markdown, R Markdown or Quarto file in Finder, Mail, Spotlight

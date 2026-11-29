@@ -127,6 +127,7 @@ const COMMANDS: &[&str] = &[
     "tailscale_sign_in",
     "tailscale_status",
     "spelling_check",
+    "spelling_guesses",
     "spelling_learn",
     "start_file_drag",
     "undo_in_field",

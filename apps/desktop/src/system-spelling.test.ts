@@ -4,6 +4,7 @@ import { checkSpellingNow, createEditor, type SpellChecker } from '@redlines/edi
 import {
   bundledSpellChecker,
   hunspellChecks,
+  stopSharedWorker,
   type Answer,
   type Question,
 } from '@redlines/spelling';
@@ -13,7 +14,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 import { systemSpellChecker } from './system-spelling.ts';
 
-afterEach(() => invoke.mockReset());
+afterEach(() => {
+  invoke.mockReset();
+  stopSharedWorker();
+});
 
 const TEH = { from: 6, to: 9, kind: 'spelling' as const, suggestions: ['the'] };
 
@@ -35,6 +39,13 @@ describe('the app’s spell checker', () => {
     expect(await checker.check(['I saw teh cat.', 'Fine.'])).toEqual(issues);
     expect(invoke).toHaveBeenCalledWith('spelling_check', { texts: ['I saw teh cat.', 'Fine.'] });
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('asks the system’s checker for a word’s guesses apart, with the text before it', async () => {
+    invoke.mockResolvedValue(['the', 'ten']);
+    const { start } = bundled();
+    expect(await systemSpellChecker(start).suggest?.('teh', 'I saw ')).toEqual(['the', 'ten']);
+    expect(invoke).toHaveBeenCalledWith('spelling_guesses', { word: 'teh', before: 'I saw ' });
   });
 
   it('adds a learned word to the system’s dictionary', async () => {
@@ -74,6 +85,8 @@ function bundledInPage(): SpellChecker {
   });
   const worker = {
     onmessage: null as ((event: MessageEvent<Answer>) => void) | null,
+    onerror: null,
+    terminate: () => {},
     postMessage(question: Question) {
       if (question.kind !== 'check') return;
       const issues = checks.check(question.texts);
@@ -97,6 +110,8 @@ describe('one behavior on every system', () => {
       spelling,
     });
     await checkSpellingNow(editor.view, 0, editor.view.state.doc.length);
+    // The guesses asked for apart have come.
+    await editor.spellingSuggestions(7);
     const drawn = [...parent.querySelectorAll('.rl-spelling')].map((node) => node.textContent);
     const flag = editor.spellingAt(7);
     editor.destroy();
@@ -105,8 +120,17 @@ describe('one behavior on every system', () => {
   }
 
   it('draws the same underline and offers the same suggestions from macOS’s checker and the bundled one', async () => {
-    // What spelling.rs sends for "I saw teh cat." (its serialization is held in its own tests).
-    invoke.mockResolvedValue([[{ from: 6, to: 9, kind: 'spelling', suggestions: ['the', 'ten'] }]]);
+    // What spelling.rs sends for "I saw teh cat." (its serialization is held in its own tests): the
+    // word without its guesses, which the editor asks for apart.
+    invoke.mockImplementation((command: string) =>
+      Promise.resolve(
+        command === 'spelling_check'
+          ? [[{ from: 6, to: 9, kind: 'spelling' }]]
+          : command === 'spelling_guesses'
+            ? ['the', 'ten']
+            : null,
+      ),
+    );
     const mac = await underlined(systemSpellChecker(bundledInPage));
     invoke.mockReset();
     // Off the Mac the app answers nothing, and the bundled dictionary checks.

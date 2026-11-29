@@ -282,4 +282,127 @@ describe('Ignore and Learn Spelling', () => {
     await check(editor);
     expect(editor.spellingAt(7)?.learnable).toBe(false);
   });
+
+  it('Learn sticks when spell check is switched off and on, and when the document opens again', async () => {
+    const { checker, learned, asked } = fakeChecker();
+    const editor = load('I saw teh cat.', { spelling: checker });
+    await check(editor);
+    editor.learnSpelling('teh');
+    expect(learned).toEqual(['teh']);
+    const before = asked.length;
+    editor.setTyping({ spellCheck: false, smartPunctuation: false, closePairs: false });
+    editor.setTyping({ spellCheck: true, smartPunctuation: false, closePairs: false });
+    await check(editor);
+    expect(drawn(editor)).toEqual([]);
+    // The answer that flagged it was forgotten: the checker, which knows the word now, was asked.
+    expect(asked.length).toBe(before + 1);
+    editor.setDoc('I saw teh cat.');
+    await check(editor);
+    expect(drawn(editor)).toEqual([]);
+  });
+
+  it('a word learned in another window is flagged no more, and asked about again', async () => {
+    const { checker, learned } = fakeChecker();
+    const editor = load('I saw teh cat.', { spelling: checker });
+    await check(editor);
+    // The other window's checker learned it; this one's is told.
+    learned.push('teh');
+    editor.forgetSpelling('teh');
+    expect(drawn(editor)).toEqual([]);
+    editor.setDoc('I saw teh cat.');
+    await check(editor);
+    expect(drawn(editor)).toEqual([]);
+  });
+
+  it('Ignore Grammar ignores the grammar mistake, and not a misspelled word of the same text', async () => {
+    const { checker } = fakeChecker({ apple: ['apples'] });
+    const editor = load('I ate a apple, an apple.', { spelling: checker });
+    await check(editor);
+    expect(drawn(editor, 'grammar')).toEqual(['a apple']);
+    editor.ignoreSpelling('a apple', 'grammar');
+    expect(drawn(editor, 'grammar')).toEqual([]);
+    expect(drawn(editor)).toEqual(['apple', 'apple']);
+    editor.ignoreSpelling('apple', 'grammar');
+    expect(drawn(editor)).toEqual(['apple', 'apple']);
+  });
+});
+
+describe('guesses asked for apart', () => {
+  /** A checker that gives words without guesses, and the guesses when asked, counting the asks. */
+  function lazyChecker() {
+    const guessed: string[] = [];
+    let answer: (guesses: readonly string[]) => void = () => {};
+    const checker: SpellChecker = {
+      check: (texts) =>
+        Promise.resolve(
+          texts.map((text) =>
+            [...text.matchAll(/teh/g)].map((found) => ({
+              from: found.index,
+              to: found.index + 3,
+              kind: 'spelling' as const,
+            })),
+          ),
+        ),
+      suggest: (word) => {
+        guessed.push(word);
+        return new Promise((resolve) => (answer = resolve));
+      },
+    };
+    return { checker, guessed, give: (guesses: readonly string[]) => answer(guesses) };
+  }
+
+  it('are asked for as soon as the word is drawn, once, and are at hand when they come', async () => {
+    const { checker, guessed, give } = lazyChecker();
+    const editor = load('I saw teh cat. And teh dog.', { spelling: checker });
+    await check(editor);
+    expect(drawn(editor)).toEqual(['teh', 'teh']);
+    expect(editor.spellingAt(7)?.suggestions).toBeUndefined();
+    await Promise.resolve();
+    expect(guessed).toEqual(['teh']);
+    const asked = editor.spellingSuggestions(7);
+    give(['the', 'ten']);
+    expect(await asked).toEqual(['the', 'ten']);
+    expect(editor.spellingAt(7)?.suggestions).toEqual(['the', 'ten']);
+    expect(editor.spellingAt(20)?.suggestions).toEqual(['the', 'ten']);
+    expect(guessed).toEqual(['teh']);
+  });
+});
+
+describe('a checker whose time ran out', () => {
+  it('is asked again about the blocks it didn’t answer', async () => {
+    const calls: string[][] = [];
+    const checker: SpellChecker = {
+      // Answers the first text of each call only.
+      check: (texts) => {
+        calls.push([...texts]);
+        const [first] = texts;
+        return Promise.resolve(
+          first?.includes('teh')
+            ? [[{ from: 0, to: 3, kind: 'spelling' as const, suggestions: [] }]]
+            : [[]],
+        );
+      },
+    };
+    const editor = load('teh one\n\nteh two\n\nteh three', { spelling: checker });
+    await check(editor);
+    expect(calls).toEqual([
+      ['teh one', 'teh two', 'teh three'],
+      ['teh two', 'teh three'],
+      ['teh three'],
+    ]);
+    expect(drawn(editor)).toEqual(['teh', 'teh', 'teh']);
+  });
+});
+
+describe('math', () => {
+  it('is no prose, inline or a display, on its own lines or in a paragraph', () => {
+    const doc = 'See $\\mathbb{R}$ and $$ \\mathbb{Q} $$ here.\n\n$$\nx + \\alpha\n$$\n';
+    const editor = load(doc);
+    const all = proseUnits(editor.view.state, 0, doc.length)
+      .map((unit) => unit.text)
+      .join('\n');
+    expect(all).toContain('See');
+    expect(all).toContain('here.');
+    for (const tex of ['mathbb', 'alpha', '$']) expect(all).not.toContain(tex);
+  });
 });

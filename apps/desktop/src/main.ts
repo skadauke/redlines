@@ -108,8 +108,8 @@ import {
   type Settings,
 } from './settings.ts';
 import { followScrollbar } from './scrollbar.ts';
-import { systemSpellChecker } from './system-spelling.ts';
-import { bundledSpellChecker } from '@redlines/spelling';
+import { systemSpellChecker, watchLearnedWords } from './system-spelling.ts';
+import { bundledSpellChecker, watchLearned } from '@redlines/spelling';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
@@ -651,6 +651,14 @@ const editor = createEditor(element('#editor'), {
   },
 });
 ui = editor.getUiState();
+// A word learned in another window is spelled right here too: the app tells every window, and the
+// bundled dictionary's words are shared through the page's storage.
+if (isTauri) {
+  void watchLearnedWords((word) => editor.forgetSpelling(word)).catch((error: unknown) =>
+    console.error('Could not follow the words learned', error),
+  );
+}
+watchLearned((word) => editor.forgetSpelling(word));
 // The agents on this Mac, run through their own programs; a plain browser has none. Claude and
 // Codex have providers of their own, and the agents the person added, which the app keeps (Preferences
 // doesn't offer adding one for now), are each run through the Agent Client Protocol provider.
