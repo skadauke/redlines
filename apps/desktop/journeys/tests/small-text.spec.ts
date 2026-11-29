@@ -54,6 +54,11 @@ test.describe('small text @views', () => {
       await j.press('Control+Meta+-');
       const now = await scale(j);
       if (sizes.at(-1) !== now) sizes.push(now);
+      // The least size before #1389, with the notes beside the text.
+      if (now === 0.8) {
+        await j.page.waitForTimeout(600);
+        await j.shot('text-80');
+      }
       if (now === 0.5) {
         await j.page.waitForTimeout(600);
         await j.shot('text-50');
