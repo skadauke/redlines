@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { EditorView } from '@codemirror/view';
+import type { Parsed } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { click, file, mount, PEOPLE, tick, thread, unmountAll } from './test-helpers.ts';
 
@@ -156,5 +157,157 @@ describe('a left click on a highlight', () => {
     content.dispatchEvent(new MouseEvent('mouseup', init));
     await tick();
     expect(editor.view.dom.querySelector('.rl-card, .rl-bubble-card')).toBeNull();
+  });
+});
+
+describe('your own comment and replies in the toolbar’s card (#1465)', () => {
+  /** Mira's thread with a reply from Bo and one of hers; Bo's thread with a reply of Mira's. */
+  const mine = file(
+    'The <!--cmt c2dk-->importer<!--/c2dk--> ships in <!--cmt c3fm-->April<!--/c3fm-->.\n\nMore.',
+    [
+      ...PEOPLE,
+      '  mira: {name: Mira Ek}',
+      'comments:',
+      ...thread('c2dk', 'mira', 'Which importer?', [
+        { id: 'r5tw', by: 'bo', text: 'The new one.' },
+        { id: 'r6tw', by: 'mira', text: 'Thanks.' },
+      ]),
+      ...thread('c3fm', 'bo', 'Or May?', [{ id: 'r7tw', by: 'mira', text: 'April.' }]),
+    ],
+  );
+  const cardAt = (needle: string, doc = mine) => {
+    const mounted = mount(doc);
+    const card = mounted.review.bubbleAt({ pos: at(mounted.editor, needle) + 1 })!;
+    const panel = document.createElement('div');
+    panel.className = 'rl-toolbar';
+    panel.append(card);
+    document.body.append(panel);
+    let told = 0;
+    panel.addEventListener('rl-bubble-done', () => told++);
+    return { ...mounted, card, told: () => told };
+  };
+  const threadOf = (editor: { getParsed(): Parsed }, id: string) =>
+    editor.getParsed().ledger.comments.find((each) => each.id === id);
+  /** Whether the comment (among the actions) and each reply (in its first line) have a ⋯. */
+  const mores = (card: HTMLElement) => ({
+    comment: card.querySelector('.rl-bubble-actions .rl-bubble-more') !== null,
+    replies: [...card.querySelectorAll('.rl-bubble-reply')].map(
+      (reply) => reply.querySelector('.rl-bubble-head .rl-bubble-more') !== null,
+    ),
+  });
+  /** Opens a ⋯ and chooses `name`. */
+  const choose = (more: HTMLButtonElement, name: 'Edit' | 'Delete') => {
+    more.click();
+    const menu = more.closest('.rl-note-more')!.querySelector<HTMLElement>('.rl-note-menu')!;
+    expect(menu.hidden).toBe(false);
+    [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((item) => item.textContent === name)!
+      .click();
+  };
+  const commentMore = (card: HTMLElement) =>
+    card.querySelector<HTMLButtonElement>('.rl-bubble-actions .rl-bubble-more')!;
+
+  it('has a ⋯ on yours alone, the comment’s last of its actions, which the arrow keys reach', () => {
+    const { card } = cardAt('importer');
+    expect(mores(card)).toEqual({ comment: true, replies: [false, true] });
+    // The toolbar's arrow keys walk the card's `.rl-bubble-action` buttons.
+    const actions = [...card.querySelectorAll('.rl-bubble-actions .rl-bubble-action')];
+    expect(actions.map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual([
+      'Resolve',
+      'Reply',
+      'More',
+    ]);
+    const { card: bos } = cardAt('April');
+    expect(mores(bos)).toEqual({ comment: false, replies: [true] });
+  });
+
+  it('edits your comment in place: Save writes it, and the card is done', async () => {
+    const { card, editor, told } = cardAt('importer');
+    choose(commentMore(card), 'Edit');
+    const box = card.querySelector('textarea')!;
+    expect(box.value).toBe('Which importer?');
+    box.value = 'Which importer, the old or the new?';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await tick();
+    const edited = threadOf(editor, 'c2dk')!;
+    expect(edited.text).toBe('Which importer, the old or the new?');
+    expect(edited.edited).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/);
+    expect(told()).toBe(1);
+  });
+
+  it('closes its open menu or question on Escape, before the toolbar, and stays', () => {
+    const { card } = cardAt('importer');
+    /** What the toolbar sends the card on Escape: cancelled when the card had something open. */
+    const escape = () => !card.dispatchEvent(new Event('rl-bubble-escape', { cancelable: true }));
+    expect(escape(), 'nothing open: the toolbar has the key').toBe(false);
+    const more = commentMore(card);
+    more.click();
+    const menu = more.closest('.rl-note-more')!.querySelector<HTMLElement>('.rl-note-menu')!;
+    expect(menu.hidden).toBe(false);
+    expect(escape()).toBe(true);
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(more);
+    choose(more, 'Delete');
+    expect(card.querySelector('.rl-note-question')).not.toBeNull();
+    expect(escape()).toBe(true);
+    expect(card.querySelector('.rl-note-question')).toBeNull();
+    expect(document.activeElement).toBe(more);
+    expect(escape()).toBe(false);
+  });
+
+  it('draws each reply’s dot in its author’s color', () => {
+    const { card } = cardAt('importer');
+    const colors = [card, ...card.querySelectorAll<HTMLElement>('.rl-bubble-reply')].map((el) =>
+      el.style.getPropertyValue('--rl-color'),
+    );
+    // Mira's comment, Bo's reply, Mira's reply.
+    expect(colors[1]).not.toBe(colors[0]);
+    expect(colors[2]).toBe(colors[0]);
+  });
+
+  it('deletes your reply at once, and asks before your comment that others replied to', async () => {
+    const reply = cardAt('importer');
+    choose(
+      reply.card.querySelector<HTMLButtonElement>('.rl-bubble-reply .rl-bubble-more')!,
+      'Delete',
+    );
+    await tick();
+    expect(threadOf(reply.editor, 'c2dk')!.replies.map((each) => each.id)).toEqual(['r5tw']);
+    expect(reply.told()).toBe(1);
+
+    const comment = cardAt('importer');
+    choose(commentMore(comment.card), 'Delete');
+    const question = comment.card.querySelector<HTMLElement>('.rl-note-question')!;
+    expect(question.textContent).toContain('Delete this comment and its 2 replies?');
+    expect(threadOf(comment.editor, 'c2dk')).toBeDefined();
+    question.querySelector<HTMLButtonElement>('.rl-note-delete')!.click();
+    await tick();
+    expect(threadOf(comment.editor, 'c2dk')).toBeUndefined();
+    expect(comment.told()).toBe(1);
+  });
+
+  it('says “(edited)” after an edited comment and reply, with when as its hint', () => {
+    const edited = mine
+      .replace(
+        '    text: |-\n      Which importer?',
+        '    edited: 2026-11-01T10:00Z\n    text: |-\n      Which importer?',
+      )
+      .replace(
+        '        text: |-\n          Thanks.',
+        '        edited: 2026-11-01T10:05Z\n        text: |-\n          Thanks.',
+      );
+    expect(edited).not.toBe(mine);
+    const { card } = cardAt('importer', edited);
+    const marks = [...card.querySelectorAll<HTMLElement>('.rl-bubble-text .rl-note-edited')];
+    expect(marks.map((mark) => mark.textContent)).toEqual(['(edited)', '(edited)']);
+    expect(marks[0]!.title).toMatch(/^Edited /);
   });
 });
