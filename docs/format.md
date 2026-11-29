@@ -3900,7 +3900,9 @@ A comment thread is anchored in the body and stored in the ledger under the same
 - **Edits** to a comment are allowed only to its author and are not tracked. `edited` holds the
   time of the last one.
 - **A thread leaves the file** only when someone deletes it. A thread whose anchor is gone, for
-  example after a hand edit, is kept and shown as detached until someone deletes it.
+  example after a hand edit, is kept and shown as detached until someone deletes it, or attaches
+  it again: its anchor is then written on the text chosen, as a new comment's is, under the
+  thread's own id, and `quote` becomes that text. Nothing else in the thread changes.
 
 ## 5. The ledger
 

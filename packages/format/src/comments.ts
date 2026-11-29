@@ -326,6 +326,58 @@ export function reopen(text: string, threadId: string): TextChange[] {
 }
 
 /**
+ * Anchors a detached thread, one whose anchor is gone (format §4), on `range`: its markers are
+ * placed as a new comment's are, under the thread's own id, and its `quote` becomes the text they
+ * cover. The thread keeps its author, time, replies and state. A thread that has an anchor is left
+ * where it is.
+ *
+ * @throws RangeError when the range lies outside the text.
+ * @throws EditError when there is no such thread, or where a comment can't be anchored there.
+ */
+export function attachThread(
+  text: string,
+  threadId: string,
+  range: Range,
+  ctx: EditContext,
+): TextChange[] {
+  const parsed = parse(text);
+  const thread = findThread(text, parsed, threadId);
+  if (parsed.marks.some((mark) => mark.id === thread.id && mark.kind === 'cmt')) return [];
+  // The markers a new comment would have there, with a new id that is then the thread's own: ids
+  // are all four characters, so the markers keep their length.
+  const made = addComment(text, range, thread.text, ctx);
+  const ledgerStart = parsed.ledgerRange?.from ?? text.length;
+  const renamed = (insert: string) =>
+    insert
+      .replaceAll(`<!--cmt ${made.id}-->`, `<!--cmt ${thread.id}-->`)
+      .replaceAll(`<!--/${made.id}-->`, `<!--/${thread.id}-->`);
+  const body = made.changes
+    .filter((change) => change.from < ledgerStart)
+    .map((change) => ({ ...change, insert: renamed(change.insert) }));
+  const placed = applyChanges(text, body);
+  const quote = parse(applyChanges(text, made.changes)).ledger.comments.find(
+    (each) => each.id === made.id,
+  )?.quote;
+  const now = parse(placed);
+  const ledger = workingLedger(now.ledger);
+  const attached: Thread = { ...thread };
+  if (quote === undefined) delete attached.quote;
+  else attached.quote = quote;
+  replaceThread(ledger, attached);
+  // The ledger's change, in offsets of `text`: the body's changes all come before it.
+  const shift = body.reduce(
+    (sum, change) => sum + change.insert.length - (change.to - change.from),
+    0,
+  );
+  const tail = commitEdit(placed, [], ledger).map((change) => ({
+    ...change,
+    from: change.from - shift,
+    to: change.to - shift,
+  }));
+  return [...body, ...tail];
+}
+
+/**
  * Deletes a thread with its replies, and its anchor: the markers go and the text stays. A thread
  * whose anchor is gone is deleted from the ledger alone.
  *
