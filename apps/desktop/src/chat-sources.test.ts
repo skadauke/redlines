@@ -70,6 +70,13 @@ describe('a chat source in another file', () => {
     });
     await openPassageFile(refused.deps, 'notes/plan.md', 'The review comes first');
     expect(refused.notices).toEqual(['“plan.md” is hidden.']);
+    // Never a home folder's file, nor a name with a NUL in it, whatever the parser let through.
+    for (const file of ['~/secrets.md', 'notes/plan.md\0.png']) {
+      const odd = deps();
+      await openPassageFile(odd.deps, file, 'x');
+      expect(odd.deps.openInNewWindow).not.toHaveBeenCalled();
+      expect(odd.notices[0]).toMatch(/^Couldn’t find/);
+    }
     const unsaved = deps({ documentPath: () => null });
     await openPassageFile(unsaved.deps, 'notes/plan.md', 'x');
     expect(unsaved.notices).toEqual(['Save this document to open “plan.md” beside it.']);

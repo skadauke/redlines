@@ -119,6 +119,33 @@ describe('a citation in the chat', () => {
     expect(again.el.querySelectorAll('.rl-chat-source-lost')).toHaveLength(1);
   });
 
+  it('shows the first of a passage that appears more than once, and says so', () => {
+    const editor = editorOf('We will ship in June.\n\nThen more.\n\nWe will ship in June.\n');
+    const notices: string[] = [];
+    const panel = panelWith(
+      documentPassages(
+        () => editor.view,
+        undefined,
+        (message) => void notices.push(message),
+      ),
+      'It ships [1].\n\nSources:\n[1] "We will ship in June."',
+    );
+    marker(panel.el, 1)?.click();
+    expect(editor.view.state.selection.main.from).toBe(0);
+    expect(notices).toEqual(['This passage appears 2 times; showing the first.']);
+    // Once only: no notice for a passage that is in one place.
+    const single = panelWith(
+      documentPassages(
+        () => editor.view,
+        undefined,
+        (message) => void notices.push(message),
+      ),
+      'It goes on [1].\n\nSources:\n[1] "Then more."',
+    );
+    marker(single.el, 1)?.click();
+    expect(notices).toHaveLength(1);
+  });
+
   it('opens a passage in another file through the host, with its file and words', () => {
     const editor = editorOf();
     const openFile = vi.fn<(file: string, quote: string) => void>();

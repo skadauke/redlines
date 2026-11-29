@@ -268,6 +268,19 @@ export function quoteFinder(text: string): (quote: string, near?: number) => Ran
   }
 }
 
+/**
+ * How many places `quote` is in the document `text`, read as `quoteFinder` reads it: exactly, or
+ * else with white space and quotes as they may differ. One counter reads the text once, for all
+ * the quotes asked of it.
+ */
+export function quoteCounter(text: string): (quote: string) => number {
+  const newest = newestView(text);
+  return (quote) => {
+    const words = quote.trim();
+    return [...words].length < LEAST ? 0 : places(newest.text, words).length;
+  };
+}
+
 /** Where `quote` is in the document `text` (see `quoteFinder`). */
 export function findQuote(text: string, quote: string, near?: number): Range | null {
   return quoteFinder(text)(quote, near);

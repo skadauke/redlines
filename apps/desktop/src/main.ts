@@ -1081,6 +1081,7 @@ const chat = createChat({
         file,
         quote,
       ),
+    (message) => notice.flash(message),
   ),
 });
 

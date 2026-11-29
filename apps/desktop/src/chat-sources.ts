@@ -62,6 +62,10 @@ export async function openPassageFile(
   file: string,
   quote: string,
 ): Promise<void> {
+  // A path from an agent's answer: nothing with a NUL, and nothing from a home folder (`~`).
+  if (file.includes('\0') || file.startsWith('~')) {
+    return deps.notice(`Couldn’t find ${nameOf(file)} in this document’s project.`);
+  }
   const found = await locate(deps, file);
   if (typeof found === 'string') return deps.notice(found);
   const { path, root } = found;

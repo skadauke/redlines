@@ -4,20 +4,29 @@
 
 import { EditorSelection, type Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { quoteFinder } from '../ask/answer.ts';
+import { quoteCounter, quoteFinder } from '../ask/answer.ts';
 import type { ChatPassages } from './sources.ts';
 
 /** The passages of the document `view` shows; a file elsewhere opens through `openFile`. */
 export function documentPassages(
   view: () => EditorView,
   openFile?: ChatPassages['openFile'],
+  notice?: (message: string) => void,
 ): ChatPassages {
-  let finder: { doc: Text; find: ReturnType<typeof quoteFinder> } | null = null;
-  const find = (quote: string) => {
+  let finder: {
+    doc: Text;
+    find: ReturnType<typeof quoteFinder>;
+    count: ReturnType<typeof quoteCounter>;
+  } | null = null;
+  const reader = () => {
     const { doc } = view().state;
-    if (!finder || finder.doc !== doc) finder = { doc, find: quoteFinder(doc.toString()) };
-    return finder.find(quote);
+    if (!finder || finder.doc !== doc) {
+      const text = doc.toString();
+      finder = { doc, find: quoteFinder(text), count: quoteCounter(text) };
+    }
+    return finder;
   };
+  const find = (quote: string) => reader().find(quote);
   return {
     has: (quote) => find(quote) !== null,
     show: (quote) => {
@@ -32,6 +41,9 @@ export function documentPassages(
       });
       // As a normal selection, with the keys on it, once the update is done.
       queueMicrotask(() => editor.focus());
+      // The same words in several places: the first is shown, and never as if it were the only one.
+      const times = reader().count(quote);
+      if (times > 1) notice?.(`This passage appears ${times} times; showing the first.`);
       return true;
     },
     ...(openFile ? { openFile } : {}),
