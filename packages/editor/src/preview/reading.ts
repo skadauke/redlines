@@ -9,6 +9,7 @@ import { EditorView } from '@codemirror/view';
 import { parse } from '@redlines/format';
 import { dialectFacet } from '../dialect.ts';
 import { authorFacet, markupViewFacet, peopleFacet, viewModeField } from '../tracked/field.ts';
+import { refreshImagesEffect } from './image.ts';
 import { expansionOf } from './include-texts.ts';
 
 /** The editor's drawing, which `createEditor` gives, for its reading views. */
@@ -81,3 +82,17 @@ export function mountReading(
   });
   return new EditorView({ state, parent });
 }
+
+/**
+ * A host's images drawn again (`refreshImages`) are drawn again in the reading views too (#1539):
+ * a picture in a column is resolved when the column is drawn, which is often before the host knows
+ * the document's folder, and its view isn't drawn again when only the host's answer changes. Each
+ * view passes it to the reading views it holds itself, which pass it on to theirs.
+ */
+export const readingImages: Extension = EditorView.updateListener.of((update) => {
+  if (!update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshImagesEffect)))) return;
+  for (const dom of update.view.contentDOM.querySelectorAll<HTMLElement>('.cm-editor.rl-reading')) {
+    if (dom.parentElement?.closest('.cm-editor') !== update.view.dom) continue;
+    EditorView.findFromDOM(dom)?.dispatch({ effects: refreshImagesEffect.of(null) });
+  }
+});

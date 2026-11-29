@@ -206,3 +206,43 @@ describe('columns in the preview', () => {
     expect(columns(editorOf(DOC, 'gfm'))).toHaveLength(0);
   });
 });
+
+describe('a picture in a column (#1539)', () => {
+  const PICTURE = [
+    '::: {.columns}',
+    '::: {.column width="30%"}',
+    '![A narrow sketch](sketch.png)',
+    ':::',
+    '::: {.column width="30%"}',
+    '- one',
+    ':::',
+    ':::',
+    '',
+    'After.',
+    '',
+  ].join('\n');
+
+  it('is drawn once the host can find it, as the pictures outside the columns are', () => {
+    // A host knows the document's folder only after the text is drawn: until then, no picture.
+    let folder: string | null = null;
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, {
+      doc: PICTURE,
+      author,
+      dialect: 'pandoc',
+      resolveImage: (src) => (folder === null ? null : `https://files.test/${folder}/${src}`),
+    });
+    open.push(editor);
+    forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+    editor.view.dispatch({ selection: { anchor: PICTURE.indexOf('After.') } });
+    const picture = () => columns(editor)[0]?.querySelector('.rl-image img');
+    expect(picture()).toBeNull();
+    folder = 'docs';
+    editor.refreshImages();
+    expect(picture()?.getAttribute('src')).toBe('https://files.test/docs/sketch.png');
+    // In its frame, with the handles the others have.
+    const handles = columns(editor)[0]?.querySelectorAll('.rl-image-frame .rl-image-handle');
+    expect(handles).toHaveLength(2);
+  });
+});
