@@ -188,8 +188,9 @@ The window, on the desktop:
   R Markdown and Quarto files, and text and code files (format §9.1), leaving out hidden files and
   what `.gitignore` ignores; text and code files are in the secondary ink, and Preferences › General
   can leave them out (all but the open one). The project's images are listed after the documents
-  and before the folders (#681): a row is dragged into the document, never opened (§5.10). No
-  other file is listed. A folder that is the home folder, a folder above it or the disk's root is
+  and before the folders (#681): a row is dragged into the document, never opened as one (§5.10),
+  and a double-click on it opens the picture in Preview to edit, as one on a picture in the text
+  does (#1393). No other file is listed. A folder that is the home folder, a folder above it or the disk's root is
   never taken as a project (#451): a document directly in it opens on its own, the sidebar has no
   folder, and a notice says why. A repository at home is passed over the same way, and the
   document's own folder is the project. A window never gets more of the disk than its sidebar
