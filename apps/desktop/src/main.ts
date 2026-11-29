@@ -45,6 +45,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { watchAgentsChanged } from './agent-changes.ts';
+import { agentsUnavailable, noAgents } from './agents-available.ts';
 import {
   acpAgents,
   createProcesses,
@@ -677,8 +678,12 @@ const webAccess = {
       signal.addEventListener('abort', stopped, { once: true });
     }),
 };
-const agents =
-  !isTauri && import.meta.env.DEV
+// On Windows the app has no agents yet (agents-available.ts): nothing looks for one or runs one,
+// and Ask, the chat and the @ picker say so.
+const noAgentsHere = isTauri ? agentsUnavailable() : null;
+const agents = noAgentsHere
+  ? noAgents(noAgentsHere)
+  : !isTauri && import.meta.env.DEV
     ? // A plain page has no agent programs: in development a scripted one stands in, which answers
       // an Ask with a canned answer, so that the bubble can be seen and checked in a browser.
       await import('./dev-agents.ts').then(({ createDevAgents }) => createDevAgents(webAccess))
@@ -712,7 +717,7 @@ const agents =
       );
 // An agent added or removed by another window, or one that Preferences has updated, signed in or
 // found changed, is looked for again at the next comment box.
-if (isTauri) acpAgents.watch(() => agents.forget());
+if (isTauri && !noAgentsHere) acpAgents.watch(() => agents.forget());
 watchAgentsChanged(() => agents.forget());
 /**
  * The agents found when a comment box last opened, for its @ picker, which can't wait for them.
@@ -744,8 +749,10 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
     // The default agent comes first in the list (#528).
     agents: () => defaultFirst(knownAgents, loadSettings().defaultAgent),
     agentsOnly,
+    // On Windows, a row that says agents aren't there yet.
+    ...(noAgentsHere ? { unavailable: noAgentsHere } : {}),
     // For someone with no OpenClaw agent yet: a last row that opens its setup, a window of its own.
-    ...(isTauri
+    ...(isTauri && !noAgentsHere
       ? {
           connectOpenClaw: () => {
             void invoke('open_openclaw_setup').catch((error: unknown) => {
@@ -1417,6 +1424,8 @@ function openPreferencesPane(pane: RequestedPane): void {
 /** Opens the folder of agent logs in Finder (Help ▸ Show Agent Logs, and a failed run's line). */
 function showAgentLogs(): void {
   if (!isTauri) return notice.flash('The agent logs are in the app.');
+  // On Windows there are no agents, and no logs of theirs.
+  if (noAgentsHere) return notice.flash(noAgentsHere);
   invoke('agent_logs_open').catch((error: unknown) => {
     console.error('Could not open the agent logs', error);
     notice.flash('Couldn’t open the agent logs.');

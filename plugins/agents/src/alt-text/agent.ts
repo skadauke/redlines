@@ -108,7 +108,10 @@ export function createAltDescriber(deps: AltAgentDeps): AltDescriber {
     async describe(image: AltImage, signal: AbortSignal): Promise<string> {
       const found = await writer();
       if (!found)
-        throw new Error('No agent is set up. Install Claude Code, and sign in, to describe.');
+        throw new Error(
+          deps.agents.unavailable ??
+            'No agent is set up. Install Claude Code, and sign in, to describe.',
+        );
       if (found.unavailable !== undefined) throw new Error(found.unavailable);
       const { agent } = found;
       // The picture is read before the agent starts: a file that can't be read says so, in words for

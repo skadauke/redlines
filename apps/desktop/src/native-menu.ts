@@ -14,6 +14,7 @@ import {
 } from '@tauri-apps/api/menu';
 import type { ActionRow, MenuModel, MenuRow, MenuState, SubmenuRow } from './menu-model.ts';
 import type { ShortcutBook } from './shortcut-book.ts';
+import { currentSystem, type System } from './system.ts';
 
 type DrawnRow = NonNullable<SubmenuOptions['items']>[number];
 
@@ -183,13 +184,17 @@ function keyCode(key: string): string {
   return KEY_CODES[key] ?? key;
 }
 
-/** Whether a key press is the one an accelerator asks for. */
-function matcher(accelerator: string): (event: KeyboardEvent) => boolean {
+/**
+ * Whether a key press is the one an accelerator asks for. "Cmd or Ctrl" is ⌘ on the Mac and Ctrl
+ * everywhere else, as in the menu bar Tauri builds; "Cmd" is the ⌘ key, or the Windows key.
+ */
+function matcher(accelerator: string, system: System): (event: KeyboardEvent) => boolean {
   const modifiers = accelerator.split('+');
   const code = keyCode(modifiers.pop() ?? '');
   const has = (...names: string[]) => names.some((name) => modifiers.includes(name));
-  const meta = has('CmdOrCtrl', 'Cmd');
-  const ctrl = has('Ctrl');
+  const primary = has('CmdOrCtrl');
+  const meta = has('Cmd') || (primary && system === 'mac');
+  const ctrl = has('Ctrl') || (primary && system !== 'mac');
   const alt = has('Alt');
   const shift = has('Shift');
   // ⌘+ is also ⌘= where the plus sign is Shift's, so Shift doesn't matter for it.
@@ -219,13 +224,17 @@ function rowsWithKeys(rows: readonly MenuRow[], book?: ShortcutBook): ActionRow[
  * Handles the menu bar's shortcuts as key presses, for the browser, where there is no menu bar.
  * Returns a function that stops it.
  */
-export function installShortcuts(model: MenuModel, book?: ShortcutBook): () => void {
+export function installShortcuts(
+  model: MenuModel,
+  book?: ShortcutBook,
+  system: System = currentSystem(),
+): () => void {
   const onKey = (event: KeyboardEvent) => {
     // Something nearer the key has it already, such as the editor's keymap.
     if (event.defaultPrevented) return;
     const key = model.menus
       .flatMap(({ rows }) => rowsWithKeys(rows, book))
-      .find((row) => matcher(keyOfRow(row, book) ?? '')(event));
+      .find((row) => matcher(keyOfRow(row, book) ?? '', system)(event));
     if (!key) return;
     event.preventDefault();
     key.action();
