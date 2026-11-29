@@ -43,6 +43,16 @@ export interface DocumentState {
   writing: boolean;
 }
 
+/**
+ * Whether the window shows the document as edited: the title bar's "Edited", the dot in the close
+ * button (#1348) and the question on quitting all read this one state. A window writing an agent's
+ * edits counts, and so does one with comments waiting to be kept (`draftsPending`): the file is
+ * behind what the window holds until they are done.
+ */
+export function isEdited(state: DocumentState, draftsPending = false): boolean {
+  return state.dirty || state.writing || draftsPending;
+}
+
 export const CHANGED_ON_DISK = 'This file changed on disk. Your unsaved edits are kept.';
 export const DELETED_ON_DISK = 'This file was moved or deleted. Save to keep it.';
 export const NOT_WATCHED =
