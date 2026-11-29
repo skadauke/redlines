@@ -121,6 +121,11 @@ export interface PaneDeps {
   /** Fills the Agents pane; supplied with the agents. Returns a function that tidies it up. */
   agentsPane?: (container: HTMLElement) => void | (() => void);
   /**
+   * Why no agent can run on this system (agents-available.ts): the Agents pane says it, and is not
+   * filled.
+   */
+  agentsUnavailable?: string | null;
+  /**
    * The commands that can have keys, as the app's windows published them (shortcuts-published.ts):
    * the Shortcuts pane lists them. None until a document window has run.
    */
@@ -841,6 +846,10 @@ export function renderPane(pane: PaneId, container: HTMLElement, deps: PaneDeps)
   }
   if (pane === 'shortcuts') return renderShortcutsPane(container, deps);
   if (pane !== 'agents') return () => {};
+  if (deps.agentsUnavailable) {
+    container.append(line(deps.agentsUnavailable, 'rl-pref-empty'));
+    return () => {};
+  }
   if (deps.agentsPane) {
     const tidy = deps.agentsPane(container);
     return typeof tidy === 'function' ? tidy : () => {};
