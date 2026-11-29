@@ -126,6 +126,8 @@ interface Open {
   opening: boolean;
   /** The rail's hold on the bubble, while the rail lays it out among its notes. */
   pin: PinnedElement | null;
+  /** Where the text it is about starts, following the edits: what a question kept is found by. */
+  at: number;
   unsubscribe: () => void;
 }
 
@@ -140,11 +142,19 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
   const win = doc.defaultView ?? window;
   let open: Open | null = null;
   /**
-   * The questions typed and not sent, by the text they were about (#1378): a bubble that goes, by
-   * Esc, its close button or another question, keeps its field's text, and the next Ask on the same
-   * text starts with it.
+   * The questions typed and not sent, by the text they were about and where it starts (#1378): a
+   * bubble that goes, by Esc, its close button or another question, keeps its field's text, and
+   * the next Ask on the same text, at the same place, starts with it. The places follow the edits,
+   * and two passages of the same words ("TODO" twice) keep a question each. They are kept in
+   * memory, for this document, and not past a reload.
    */
-  const drafts = new Map<string, string>();
+  const drafts: { quote: string; at: number; text: string }[] = [];
+  const draftAt = (quote: string, at: number) =>
+    drafts.findIndex((draft) => draft.quote === quote && draft.at === at);
+  const forget = (quote: string, at: number) => {
+    const found = draftAt(quote, at);
+    if (found >= 0) drafts.splice(found, 1);
+  };
   /** The size the person gave the bubble, when no host keeps it. */
   let sizeHere: BubbleSize | null = null;
   const loadSize = (): BubbleSize | null => {
@@ -310,11 +320,11 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     const closing = open;
     open = null;
     const typed = closing.bubble.draft;
-    if (typed.trim() === '') drafts.delete(closing.quote);
-    else if (gone && options.keepInChat) {
-      drafts.delete(closing.quote);
-      options.keepInChat(typed);
-    } else drafts.set(closing.quote, typed);
+    forget(closing.quote, closing.at);
+    if (typed.trim() !== '') {
+      if (gone && options.keepInChat) options.keepInChat(typed);
+      else drafts.push({ quote: closing.quote, at: closing.at, text: typed });
+    }
     closing.unsubscribe();
     closing.session.close();
     // The notes go back to their places, if the rail had made room for the bubble.
@@ -441,7 +451,8 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       quote,
       generation: options.document.generation(),
       // A question typed in an earlier bubble on this text, and not sent, is in the field again.
-      lastQuestion: { text: drafts.get(quote) ?? '', answers: 0 },
+      lastQuestion: { text: drafts[draftAt(quote, range.from)]?.text ?? '', answers: 0 },
+      at: range.from,
       opening: false,
       pin: null,
       unsubscribe: session.subscribe(render),
@@ -464,11 +475,16 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     askTarget,
     askTheme,
     EditorView.updateListener.of((update) => {
+      // The places of the questions kept, and of the open one, follow the edits.
+      if (update.docChanged) {
+        for (const draft of drafts) draft.at = update.changes.mapPos(draft.at, 1);
+        if (open) open.at = update.changes.mapPos(open.at, 1);
+      }
       if (!open) return;
       // Another document took this one's place: its questions are about text that is gone.
       if (options.document.generation() !== open.generation) {
         close();
-        drafts.clear();
+        drafts.length = 0;
         return;
       }
       // The target went with its text, or the layout moved: the bubble keeps up.

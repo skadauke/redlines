@@ -751,6 +751,30 @@ describe('putting it away', () => {
       expect(field()?.value).toBe('');
     });
 
+    it('keeps one for each passage of the same words, and follows each through edits before it', () => {
+      const { editor } = mount({ doc: 'TODO: the lien.\n\nTODO: the payment.\n' });
+      const at = (n: number) =>
+        editor.view.state.doc.toString().split('TODO', n).join('TODO').length;
+      const askAt = (from: number) => {
+        editor.view.dispatch({ selection: { anchor: from, head: from + 4 } });
+        editor.commands.run('ask.start');
+      };
+      askAt(at(1));
+      type('About the lien?');
+      key('Escape');
+      askAt(at(2));
+      expect(field()?.value).toBe('');
+      type('About the payment?');
+      key('Escape');
+      // Text typed before both moves them; each passage still has its own question.
+      editor.view.dispatch({ changes: { from: 0, insert: 'Notes. ' } });
+      askAt(at(2));
+      expect(field()?.value).toBe('About the payment?');
+      key('Escape');
+      askAt(at(1));
+      expect(field()?.value).toBe('About the lien?');
+    });
+
     it('when the text it is about is deleted: it waits in the chat', () => {
       const kept: string[] = [];
       const { editor } = mount({ keepInChat: (text) => kept.push(text) });
@@ -762,15 +786,16 @@ describe('putting it away', () => {
       expect(kept).toEqual(['What is a lien?']);
     });
 
-    it('when the text is deleted and there is no chat: it waits for an Ask on the same text', () => {
-      const { editor } = mount();
+    it('when the text is deleted: an empty field sends nothing to the chat, and nothing is asked', () => {
+      const kept: string[] = [];
+      const { editor, claude } = mount({ keepInChat: (text) => kept.push(text) });
       start(editor);
-      type('What is a lien?');
+      type('   ');
       const at = editor.view.state.doc.toString().indexOf('first lien');
       editor.view.dispatch({ changes: { from: at, to: at + 'first lien'.length } });
-      editor.view.dispatch({ changes: { from: at, insert: 'first lien' } });
-      start(editor);
-      expect(field()?.value).toBe('What is a lien?');
+      expect(bubble()).toBeNull();
+      expect(kept).toEqual([]);
+      expect(claude.requests).toEqual([]);
     });
   });
 
