@@ -52,6 +52,7 @@ import {
   type DefaultAppChange,
   type PaneDeps,
   type PaneId,
+  type QuartoQuickLook,
 } from './panes.ts';
 import '@redlines/themes/fonts.css';
 import '@redlines/themes/tokens.css';
@@ -175,6 +176,19 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
   };
 }
 
+/**
+ * In a plain browser, `?quarto-claimed` draws the Quick Look row as on a Mac where another app's file
+ * type claims `.qmd` files (#1359), with made-up names, for a look at its line.
+ */
+function devQuartoClaimed(): Partial<PaneDeps> {
+  if (!import.meta.env.DEV || isTauri || !location.search.includes('quarto-claimed')) return {};
+  return {
+    openQuickLookSettings: () => Promise.resolve(),
+    quartoQuickLook: () =>
+      Promise.resolve({ status: 'claimed', kind: 'Example Markdown', app: 'Example Editor' }),
+  };
+}
+
 const deps: PaneDeps = {
   settings: () => settings,
   update: (change: Partial<Settings>) => {
@@ -192,8 +206,12 @@ const deps: PaneDeps = {
   makeDefaultApp: () => defaultAppCommand<DefaultAppChange>('make_default_app'),
   // The app's refusal is a string, which the row shows as it is.
   ...(hasQuickLook
-    ? { openQuickLookSettings: () => invoke<void>('open_quick_look_settings') }
+    ? {
+        openQuickLookSettings: () => invoke<void>('open_quick_look_settings'),
+        quartoQuickLook: () => invoke<QuartoQuickLook>('quarto_quick_look'),
+      }
     : {}),
+  ...devQuartoClaimed(),
   // The app shows the panel, a sheet of this window, and hands back only the folder's path.
   chooseFolder: (start) =>
     appCommand<string | null>('choose_folder', 'Folders are chosen in the app.', { start }),
