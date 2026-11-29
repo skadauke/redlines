@@ -460,7 +460,7 @@ const theme = EditorView.baseTheme({
     fontFamily: 'var(--rl-font-ui)',
     fontSize: 'var(--rl-size-ui-small-scaled)',
     lineHeight: '1.4',
-    color: 'var(--rl-ink-3)',
+    color: 'var(--rl-ink-2)',
   },
   '.rl-include-name': { color: 'var(--rl-ink-2)' },
   '.rl-include-open': {
