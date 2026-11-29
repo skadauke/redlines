@@ -135,29 +135,49 @@ fn exclusive_rename(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::remove_file(from)
 }
 
-/// Shows the window's own document in the file manager, selected.
+/// Shows a file in the file manager, selected: the window's own document, or a Word file it
+/// exported (`may_reveal`).
 #[tauri::command(async)]
 pub fn reveal_in_finder(app: AppHandle, window: WebviewWindow, path: String) -> Result<(), String> {
     let file = Path::new(&path);
     let scope = app.fs_scope();
     let may_use = |path: &Path| file_scope::allowed(&scope, path);
-    check_own_file(
-        &app.state::<Windows>(),
-        window.label(),
-        file,
-        false,
-        may_use,
-    )?;
+    may_reveal(&app.state::<Windows>(), window.label(), file, may_use)?;
     reveal(file).map_err(|error| format!("{path}: {error}"))
 }
 
+/// Whether the window `label` may show `path` in the file manager: its own document
+/// (`check_own_file`), or a Word file it may use, which is the one it has just exported (#1337).
+/// Export to Word writes through the save panel, which lets the window use that file and no other,
+/// and Show in Finder on the notification that follows asks for it. Showing a file only selects
+/// it in a Finder window; nothing is read or opened.
+fn may_reveal(
+    windows: &Windows,
+    label: &str,
+    path: &Path,
+    may_use: impl Fn(&Path) -> bool,
+) -> Result<(), String> {
+    let exported = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("docx"))
+        && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
+        && may_use(path);
+    if exported {
+        return Ok(());
+    }
+    check_own_file(windows, label, path, false, may_use)
+}
+
+/// Shows `file` in the system's file manager: selected in Finder or Explorer, or its folder
+/// opened elsewhere. Every reveal goes through here, so that each system gets its own program.
 #[cfg(target_os = "macos")]
-fn reveal(file: &Path) -> io::Result<()> {
+pub(crate) fn reveal(file: &Path) -> io::Result<()> {
     run(std::process::Command::new("open").arg("-R").arg(file))
 }
 
 #[cfg(windows)]
-fn reveal(file: &Path) -> io::Result<()> {
+pub(crate) fn reveal(file: &Path) -> io::Result<()> {
     let mut select = std::ffi::OsString::from("/select,");
     select.push(file);
     // Explorer exits with 1 even when it worked.
@@ -168,7 +188,7 @@ fn reveal(file: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn reveal(file: &Path) -> io::Result<()> {
+pub(crate) fn reveal(file: &Path) -> io::Result<()> {
     run(std::process::Command::new("xdg-open").arg(file.parent().unwrap_or(file)))
 }
 
@@ -506,6 +526,28 @@ mod tests {
     }
 
     #[test]
+    fn shows_in_finder_the_window_s_document_or_a_word_file_it_may_use() {
+        let dir = folder("reveal");
+        let (mine, other) = (dir.join("plan.md"), dir.join("other.md"));
+        let (word, also) = (dir.join("plan.docx"), dir.join("Other.DOCX"));
+        for file in [&mine, &other, &word, &also] {
+            std::fs::write(file, "x").unwrap();
+        }
+        let windows = Windows::with_document("doc-1", mine.to_str().unwrap());
+        assert!(may_reveal(&windows, "doc-1", &mine, |_| true).is_ok());
+        // The Word file it exported, by the save panel's leave (#1337).
+        assert!(may_reveal(&windows, "doc-1", &word, |_| true).is_ok());
+        assert!(may_reveal(&windows, "doc-1", &also, |_| true).is_ok());
+        // Not a Word file the window may not use, one that isn't there, a folder named like one, or
+        // another document.
+        assert!(may_reveal(&windows, "doc-1", &word, |_| false).is_err());
+        assert!(may_reveal(&windows, "doc-1", &dir.join("gone.docx"), |_| true).is_err());
+        std::fs::create_dir_all(dir.join("folder.docx")).unwrap();
+        assert!(may_reveal(&windows, "doc-1", &dir.join("folder.docx"), |_| true).is_err());
+        assert!(may_reveal(&windows, "doc-1", &other, |_| true).is_err());
+    }
+
+    #[test]
     fn acts_only_on_the_file_the_window_holds() {
         let dir = folder("own");
         let (mine, other) = (dir.join("plan.md"), dir.join("other.md"));
@@ -553,5 +595,39 @@ mod tests {
         assert!(check_names(from, Path::new("/etc/outline.md")).is_err());
         assert!(check_names(from, Path::new("/docs/")).is_err());
         assert!(check_names(from, Path::new("/docs/..")).is_err());
+    }
+
+    /// Every Rust source of the app, with its path.
+    fn sources(folder: &Path, found: &mut Vec<(std::path::PathBuf, String)>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                found.push((path, text));
+            }
+        }
+    }
+
+    // Finder's `open -R` is the Mac's alone. Every reveal of a file goes through `reveal`, which
+    // gives each system its own program: the logs' too (#1390).
+    #[test]
+    fn only_reveal_shows_a_file_in_finder() {
+        let mut found = Vec::new();
+        sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+        );
+        let finder = format!("\"{}\"", "-R");
+        let named: Vec<_> = found
+            .iter()
+            .filter(|(path, text)| text.contains(&finder) && !path.ends_with("src/files.rs"))
+            .map(|(path, _)| path.display().to_string())
+            .collect();
+        assert!(
+            named.is_empty(),
+            "reveal a file with files::reveal: {named:?}"
+        );
     }
 }

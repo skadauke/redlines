@@ -137,6 +137,7 @@ export function createChat(options: ChatOptions): Chat {
       choice: state.choice,
       agents,
       defaultAgent: options.defaultAgent?.(),
+      unavailable: options.agents.unavailable,
     });
   }
 
