@@ -392,6 +392,51 @@ let unreadCard: { close(): void } | null = null;
 
 /** The size of each local image file, read from its header once and kept until it is saved again. */
 const imageSizes = createImageSizes((paths) => host.imageSizes(paths));
+
+/** How long the images wait for their sizes before they are drawn anyway, in ms. */
+const SIZES_WAIT_MS = 400;
+
+/**
+ * Asks the sizes of the local images `srcs`, as the document at `document` writes them, found in
+ * `root`, and waits for the answers (a moment at most), so that each picture is drawn with its box
+ * the first time and the page doesn't move as it loads (#1367). The sizes are kept: a later draw
+ * has them at once.
+ */
+function knowImageSizes(
+  srcs: readonly string[],
+  document: string | null = imageDocument,
+  root: string | null = imageFolder,
+): Promise<void> {
+  if (document === null || root === null) return Promise.resolve();
+  const files = srcs
+    .map((src) => localImagePath(src, document, root))
+    .filter((file): file is string => file !== null);
+  if (files.length === 0) return Promise.resolve();
+  // A size known already is an answer at once.
+  const answered = Promise.all(files.map((file) => Promise.resolve(imageSizes.of(file)))).then(
+    () => {},
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<void>((done) => {
+    timer = setTimeout(done, SIZES_WAIT_MS);
+  });
+  return Promise.race([answered, waited]).finally(() => clearTimeout(timer));
+}
+
+/** How long typing pauses before the images of the lines in view are asked their sizes, in ms. */
+const SIZES_PAUSE_MS = 250;
+let sizesTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * After an edit, once typing pauses: the sizes of the images in view that the text has newly
+ * written (a path typed or changed, an agent's edit), asked before the caret leaves the path and
+ * the picture is drawn. Only the lines in view are read, so a long document costs nothing.
+ */
+function askImageSizesSoon(): void {
+  clearTimeout(sizesTimer);
+  sizesTimer = setTimeout(() => void knowImageSizes(editor.localImages(true)), SIZES_PAUSE_MS);
+}
+
 /** The images the preview has drawn, which are looked at again when the window regains the focus. */
 const imageWatch = createImageWatch((paths) => host.imageStamps(paths));
 
@@ -462,6 +507,8 @@ async function refreshSavedImages(): Promise<void> {
   const changed = await imageWatch.check();
   if (changed.length) {
     imageSizes.forget(changed);
+    // Drawn again with their new sizes, not first without one.
+    await knowImageSizes(editor.localImages());
     editor.refreshImages();
   }
 }
@@ -606,8 +653,9 @@ const editor = createEditor(element('#editor'), {
     controller.markEdited(text);
     crashes?.documentChanged();
     recovery?.changed();
-    // Images the text shows now are watched once the typing pauses.
+    // Images the text shows now are watched once the typing pauses, and new ones asked their sizes.
     imageWatch.settle();
+    askImageSizesSoon();
     // A run whose comment is gone, taken back with Undo or however, stops.
     runsSawChange();
   },
@@ -789,6 +837,8 @@ const imageAdding: ImageAdding = {
   folderName: () => loadSettings().imageFolderName,
   saveFirst: async () => (await host.askToSaveForImage()) && (await controller.saveAs()),
   addImages: (path, folder, source) => host.addImages(path, folder, source),
+  // Their sizes are known before their links are written, so that each is drawn with its box.
+  beforeInsert: (srcs) => knowImageSizes(srcs),
   notice: (message) => notice.flash(message),
 };
 
@@ -1178,7 +1228,12 @@ async function findProject(path: string): Promise<void> {
     if (!allowed || doc?.path !== path) return;
     // The home folder and what is above it is no project: only the document's own folder loads
     // its images, which paste and crop write there (#451).
-    imageFolder = root.tooBroad ? dirname(path) : root.folder;
+    const folder = root.tooBroad ? dirname(path) : root.folder;
+    // Drawn once, each with its box: not first without a size, and again when it comes. The folder
+    // is the preview's only after the wait, so that nothing drawn meanwhile is drawn without one.
+    await knowImageSizes(editor.localImages(), path, folder);
+    if (doc?.path !== path) return;
+    imageFolder = folder;
     editor.refreshImages();
     imageWatch.settle();
   } catch (error) {
