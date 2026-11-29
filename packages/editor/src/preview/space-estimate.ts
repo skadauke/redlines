@@ -1,0 +1,358 @@
+// The space between blocks in a line's height before it is drawn (#1502). CodeMirror draws only
+// the lines near the window and counts the others by their text, but the space between blocks is
+// padding on each block's first line (`spacing.ts`, `rl-space-*`), which a drawn line has and a
+// counted one hadn't: every block the scroll reached added its space to the page, 29% over 60
+// short paragraphs, and the scrollbar's thumb crept.
+//
+// Each block's first line gets, just above it, a block widget with no height of its own whose
+// `estimatedHeight` is the space above that block, as measured on the lines drawn now of the same
+// kind (a paragraph, a heading, an item): CodeMirror counts it while the line isn't drawn, and
+// measures it at 0 and the line with its padding once it is, so the page's height is the same
+// before and after (as pictures are counted, `image-estimate.ts`). The blocks are found from the
+// text, line by line, which costs a few ms for a long document and is done again only when an edit
+// changes a line's start or adds or takes away a line.
+
+import {
+  type EditorState,
+  type Extension,
+  type Range,
+  StateEffect,
+  StateField,
+  type Text,
+} from '@codemirror/state';
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
+} from '@codemirror/view';
+import { parsedField, viewModeField } from '../tracked/field.ts';
+
+/**
+ * The kinds of space a block keeps above it (`spacing.ts`): a heading's by its level (the space
+ * between blocks and the room a heading keeps above itself), the space under a heading, between
+ * the items of a tight list, and between any other blocks.
+ */
+export type SpaceKind =
+  'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'after-h1' | 'after-heading' | 'item' | 'block';
+
+const KINDS: readonly SpaceKind[] = [
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'after-h1',
+  'after-heading',
+  'item',
+  'block',
+];
+
+/** The space of each kind where none is measured yet, in px at 100% (`SPACE` and the headings'
+ * `--rl-above` in theme.ts, at the theme's own sizes). */
+const DEFAULT_SPACE: Record<SpaceKind, number> = {
+  h1: 26,
+  h2: 34,
+  h3: 30,
+  h4: 24,
+  h5: 24,
+  h6: 24,
+  'after-h1': 18,
+  'after-heading': 10,
+  item: 6,
+  block: 16,
+};
+
+/** How long the text holds still before the blocks are found again, in ms. */
+const SETTLE_MS = 250;
+
+/** A blank line, also inside a quote: no block starts there, and the next one keeps its space. */
+const BLANK = /^[ \t>]*$/;
+const HEADING = /^#{1,6}[ \t]/;
+const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]/;
+const FENCE = /^[ \t]{0,3}(?:```|~~~)/;
+/**
+ * Lines whose block draws its space another way, or is no line of text: a table, a quote, a code
+ * fence, HTML or a comment, a picture (counted with its own room), a div, math, a rule or front
+ * matter. They are left as they are counted today.
+ */
+const OTHER = /^[ \t]*(?:\||>|```|~~~|<|!\[|:::|\$\$|---|\*\*\*|___)/;
+
+/**
+ * The first line of each block of the text that keeps a space above it, and its kind, as
+ * `[line start, kind]`: a heading, an item (in a tight list, or a loose one's), or a paragraph.
+ * The first block keeps none, and nothing inside code fences, front matter or the ledger is a block.
+ */
+export function blockStarts(doc: Text, end = doc.length): [number, SpaceKind][] {
+  const starts: [number, SpaceKind][] = [];
+  let fenced = false;
+  let blank = false;
+  let first = true;
+  /** The last line of text before this one. */
+  let before = '';
+  let pos = 0;
+  // Front matter, a `---` line first and the next `---` or `...` closing it, is one box.
+  let front = doc.lines > 1 && /^---[ \t]*$/.test(doc.line(1).text);
+  let line = 0;
+  for (const text of doc.iterLines()) {
+    const at = pos;
+    pos += text.length + 1;
+    line++;
+    if (at >= end) break;
+    if (front) {
+      if (line > 1 && /^(?:---|\.\.\.)[ \t]*$/.test(text)) front = false;
+      first = false;
+      continue;
+    }
+    if (FENCE.test(text)) {
+      fenced = !fenced;
+      blank = false;
+      first = false;
+      before = text;
+      continue;
+    }
+    if (fenced) continue;
+    if (BLANK.test(text)) {
+      blank = true;
+      continue;
+    }
+    const kind = kindOf(text, before, blank);
+    if (kind && !first) starts.push([at, kind]);
+    before = text;
+    blank = false;
+    first = false;
+  }
+  return starts;
+}
+
+/**
+ * The kind of space above a line of `text`, under the line of text `before` it, with a blank line
+ * between them or not; null for a line that starts no block, or one counted as it is.
+ */
+export function kindOf(text: string, before: string, afterBlank: boolean): SpaceKind | null {
+  if (OTHER.test(text)) return null;
+  const level = HEADING.exec(text)?.[0].trim().length;
+  if (level) return `h${level}` as SpaceKind;
+  const item = ITEM.test(text);
+  if (!afterBlank && !(item && ITEM.test(before))) return null;
+  if (HEADING.test(before)) return before.startsWith('# ') ? 'after-h1' : 'after-heading';
+  return item && ITEM.test(before) && !afterBlank ? 'item' : 'block';
+}
+
+/** The space above a block, before its line is drawn: nothing drawn, only counted. */
+class SpaceRoom extends WidgetType {
+  readonly room: number;
+  readonly kind: SpaceKind;
+  constructor(room: number, kind: SpaceKind) {
+    super();
+    this.room = room;
+    this.kind = kind;
+  }
+  override eq(other: SpaceRoom): boolean {
+    return other.room === this.room && other.kind === this.kind;
+  }
+  override get estimatedHeight(): number {
+    return this.room;
+  }
+  override toDOM(): HTMLElement {
+    const el = document.createElement('div');
+    el.className = 'rl-space-room';
+    el.setAttribute('aria-hidden', 'true');
+    return el;
+  }
+  override ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+const setRooms = StateEffect.define<DecorationSet>();
+
+const roomsField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(setRooms)) return effect.value;
+    return tr.docChanged ? value.map(tr.changes) : value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/** The space of each kind, in whole px, as measured on lines drawn now, else the theme's. */
+type Spaces = Record<SpaceKind, number>;
+
+/** The rooms of the blocks in `state`, as `[line start, room]`, with the spaces of `spaces`. */
+export function spaceRooms(state: EditorState, spaces: Spaces): [number, number, SpaceKind][] {
+  if (state.field(viewModeField, false) === 'raw') return [];
+  const end = state.field(parsedField, false)?.ledgerRange?.from ?? state.doc.length;
+  const rooms = blockStarts(state.doc, end)
+    .map(([at, kind]): [number, number, SpaceKind] => [at, spaces[kind], kind])
+    .filter(([, room]) => room > 0);
+  if (rooms.length <= MOST_ROOMS) return rooms;
+  // A long document: the rooms of a few blocks in a row are one, at the first of them. Until the
+  // first is drawn they are counted whole; once it is, the others are counted without their space
+  // until they are drawn too, a few lines further on (#1502). CodeMirror's height map stays small.
+  const size = Math.ceil(rooms.length / MOST_ROOMS);
+  const grouped: [number, number, SpaceKind][] = [];
+  for (let i = 0; i < rooms.length; i += size) {
+    const group = rooms.slice(i, i + size);
+    grouped.push([group[0]![0], group.reduce((sum, [, room]) => sum + room, 0), group[0]![2]]);
+  }
+  return grouped;
+}
+
+/** The most rooms a document is given: past it, a few blocks share one. */
+export const MOST_ROOMS = 2000;
+
+/** The middle value of `values`, or null for none. */
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)]!;
+}
+
+const roomsPlugin = ViewPlugin.fromClass(
+  class {
+    private readonly view: EditorView;
+    private spaces: Spaces | null = null;
+    private timer: ReturnType<typeof setTimeout> | undefined;
+
+    constructor(view: EditorView) {
+      this.view = view;
+      this.measure();
+    }
+
+    update(update: ViewUpdate) {
+      if (update.geometryChanged) this.measure();
+      if (
+        update.startState.field(viewModeField, false) !== update.state.field(viewModeField, false)
+      ) {
+        this.soon(0);
+      } else if (update.docChanged && this.changesBlocks(update)) {
+        this.soon(SETTLE_MS);
+      }
+    }
+
+    /** Whether an edit added or took away a line, or changed how one starts. */
+    private changesBlocks(update: ViewUpdate): boolean {
+      let changes = false;
+      update.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
+        if (changes) return;
+        if (
+          inserted.lines > 1 ||
+          update.startState.doc.lineAt(fromA).number !== update.startState.doc.lineAt(toA).number
+        ) {
+          changes = true;
+          return;
+        }
+        // Within a line's first few letters: its marker may have changed.
+        if (fromB - update.state.doc.lineAt(fromB).from < 10) changes = true;
+      });
+      return changes;
+    }
+
+    private measure() {
+      this.view.requestMeasure({
+        key: this,
+        read: (view): Spaces & { scale: number } => {
+          const scale =
+            parseFloat(getComputedStyle(view.contentDOM).getPropertyValue('--rl-text-scale')) || 1;
+          const found = Object.fromEntries(KINDS.map((kind) => [kind, [] as number[]])) as Record<
+            SpaceKind,
+            number[]
+          >;
+          const { doc } = view.state;
+          for (const line of Array.from(
+            view.contentDOM.querySelectorAll(':scope > .cm-line'),
+          ).slice(0, 80)) {
+            let at: number;
+            try {
+              at = view.posAtDOM(line);
+            } catch {
+              continue;
+            }
+            const here = doc.lineAt(at);
+            // The line of text above, past blank lines.
+            let n = here.number - 1;
+            while (n > 1 && BLANK.test(doc.line(n).text)) n--;
+            if (n < 1) continue;
+            const kind = kindOf(here.text, doc.line(n).text, n < here.number - 1);
+            if (!kind) continue;
+            found[kind].push(parseFloat(getComputedStyle(line).paddingTop) || 0);
+          }
+          const space = (kind: SpaceKind) =>
+            Math.round(median(found[kind]) ?? DEFAULT_SPACE[kind] * scale);
+          return {
+            scale,
+            ...(Object.fromEntries(KINDS.map((kind) => [kind, space(kind)])) as Spaces),
+          };
+        },
+        write: ({ scale, ...spaces }) => {
+          const was = this.spaces;
+          if (scale !== this.scale) {
+            this.rescaled = this.scale > 0;
+            this.scale = scale;
+          } else if (
+            was &&
+            (Object.keys(spaces) as SpaceKind[]).every((kind) => spaces[kind] === was[kind])
+          ) {
+            return;
+          }
+          this.spaces = spaces;
+          this.soon(was ? SETTLE_MS : 0);
+        },
+      });
+    }
+
+    private soon(ms: number) {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.count(), ms);
+    }
+
+    private count() {
+      if (!this.spaces) return;
+      const rooms = spaceRooms(this.view.state, this.spaces);
+      const field = this.view.state.field(roomsField);
+      // A block that keeps its kind keeps its room as it is, though the space measured since
+      // differs a little: a new room for a line CodeMirror measured would be counted beside the
+      // space its line holds now, until the line is drawn again. Only the text size changes them.
+      const kept = new Map<number, Decoration>();
+      field.between(0, this.view.state.doc.length, (at, _to, deco) => {
+        kept.set(at, deco);
+      });
+      let changed = kept.size !== rooms.length;
+      const decorations: Range<Decoration>[] = rooms.map(([at, room, kind]) => {
+        const old = kept.get(at);
+        const widget = (old?.spec as { widget?: SpaceRoom } | undefined)?.widget;
+        if (old && widget && widget.kind === kind && !this.rescaled) return old.range(at);
+        changed = true;
+        return Decoration.widget({
+          widget: new SpaceRoom(room, kind),
+          block: true,
+          side: -1,
+        }).range(at);
+      });
+      this.rescaled = false;
+      if (!changed) return;
+      this.view.dispatch({ effects: setRooms.of(Decoration.set(decorations)) });
+    }
+
+    /** The text size changed since the rooms were counted: every room is counted anew. */
+    private rescaled = false;
+    private scale = 0;
+
+    destroy() {
+      clearTimeout(this.timer);
+    }
+  },
+);
+
+const theme = EditorView.baseTheme({
+  '.rl-space-room': { height: '0', overflow: 'hidden', pointerEvents: 'none' },
+});
+
+/** The space between blocks counted before a block is drawn (#1502). */
+export function spaceEstimates(): Extension {
+  return [roomsField, roomsPlugin, theme];
+}

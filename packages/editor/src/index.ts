@@ -133,6 +133,7 @@ import {
 import { emojiCodes } from './preview/emoji.ts';
 import { localImageSources } from './image-sources.ts';
 import { pictureEstimates } from './preview/image-estimate.ts';
+import { spaceEstimates } from './preview/space-estimate.ts';
 import { htmlInline } from './preview/html-inline.ts';
 import { scriptTags } from './preview/script.ts';
 import { baseTheme } from './preview/theme.ts';
@@ -515,6 +516,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     imageSelection(),
     // Pictures counted at their height before they are drawn (#1431).
     pictureEstimates(),
+    // The space between blocks counted before a block is drawn (#1502).
+    spaceEstimates(),
     undoHistory(),
     trackingBack,
     keymap.of([...editingKeymap, ...undoKeys(options.onNothingToUndo)]),
