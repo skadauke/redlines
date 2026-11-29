@@ -98,10 +98,14 @@ export function createDevAgents(
       return;
     }
     // A comment about the importer has the agent say what it is doing for a while, so that a
-    // journey can see the run's live line in its note.
+    // journey can see the run's live line in its note; any other, for a moment, as an Ask has, so
+    // that a run under way can be seen (#1377).
     if (/\bimporter\b/i.test(request.prompt)) {
       yield { type: 'status', text: 'Searching the importer' };
       await new Promise((resolve) => setTimeout(resolve, 4000));
+    } else {
+      yield { type: 'status', text: 'Reading the comment' };
+      await new Promise((resolve) => setTimeout(resolve, 900));
     }
     await tools.call('reply', { text: 'Scripted reply, for development.' });
     yield { type: 'done' };
