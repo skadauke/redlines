@@ -9,6 +9,7 @@ import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { type Editor, pastHidden, viewModeField } from '@redlines/editor';
 import { EditError } from '@redlines/format';
+import type { AgentInfo } from '@redlines/plugin-api';
 import type { PinnedElement } from '@redlines/review';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
@@ -19,7 +20,7 @@ import { askTheme, RAILED } from './styles.ts';
 import { askTarget, setTarget, targetOf } from './target.ts';
 
 export { exchangeAsMarkdown, keepAsComment } from './actions.ts';
-export { findQuote, parseAnswer, quoteFinder, selectionText } from './answer.ts';
+export { findQuote, parseAnswer, quoteCounter, quoteFinder, selectionText } from './answer.ts';
 export { createAskSession, EXPLAIN, askText } from './session.ts';
 export type { BubbleSize } from './bubble.ts';
 export type { AskDeps, AskSession, AskState, AskTurn } from './session.ts';
@@ -202,6 +203,18 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     return word ? { from: word.from, to: word.to } : null;
   };
 
+  /** The agents the bubble's menu lists, as last listed. */
+  let listed: readonly AgentInfo[] = [];
+  const listAgents = () => {
+    void options.agents.list().then(
+      (agents) => {
+        listed = agents;
+        render();
+      },
+      () => {},
+    );
+  };
+
   /** What the open bubble shows: the session's state, drawn, and the bubble put in its place. */
   const render = () => {
     if (!open) return;
@@ -211,6 +224,8 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       pending: state.pending,
       line: state.line,
       choice: state.choice,
+      agents: listed,
+      defaultAgent: options.defaultAgent?.(),
       draft: state.turns.length > open.lastQuestion.answers ? '' : open.lastQuestion.text,
       canOpenWindow: options.openInNewWindow !== undefined,
       canOpenChat: options.openInChat !== undefined,
@@ -385,7 +400,15 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       },
       close: closeByPerson,
       stop: () => session.stop(),
-      chooseModel: (model) => session.setModel(model),
+      // One click picks the agent and its model (#1379).
+      pick: (agent, model) => {
+        session.setAgent(agent);
+        session.setModel(model);
+      },
+      listAgents: () => {
+        options.agents.forget?.();
+        listAgents();
+      },
       typing: (text) => session.draft(text),
       consent: (answer) => session.answerConsent(answer),
       dismiss: () => session.dismiss(),
@@ -462,6 +485,8 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     doc.addEventListener('keydown', onKey);
     win.addEventListener('resize', place);
     render();
+    // The agents the menu lists, which the session asks for too.
+    listAgents();
     // A bubble the rail lays out is placed a moment from now, and not where it is yet: the keyboard
     // goes to its field without scrolling there, and the rail scrolls once it has placed it.
     bubble.focusField(opened.pin ? { preventScroll: true } : undefined);

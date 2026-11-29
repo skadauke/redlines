@@ -53,6 +53,9 @@ export interface KeyEdit {
    * goes where the tracked layer puts it, after the text the main edit inserts.
    */
   caretAt?: number;
+  /** Where the caret goes, as a position of the text after the edits: for a final write whose
+   * caret the key worked out itself (a widened Tab, `caretKeptInLine`). */
+  caretExact?: number;
   /** The caret stays right before `caretBefore`, a position of the state's text (⌃O). */
   caretBefore?: number;
   /**

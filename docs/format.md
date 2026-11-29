@@ -411,7 +411,22 @@ Your own pending changes don't count:
     that was there (its `#`s, bullet or `> ` are older), is a block change with a mark, below; and
     where your insertion starts it, its opener would have to move, so it is refused: "Your new text
     starts this block, and would have to move. Accept or reject your new text and its line breaks
-    first." Where the block can't change for its own sake, whatever its marks (a heading is one line;
+    first." Except for an indent change of a bullet's item outside a quote (not a numbered item, whose number reads otherwise under text, nor a task, whose box would stand before a marker's line) whose text your insertion
+    starts, right after the bullet or after your own pending indent change there, with older text
+    after it on the item's line (#1444): the
+    indentation keeps the bullet, so the opener need not move. Its change's opener stands at the end
+    of the item's line and your insertion's alone on the line under it, at the column of the item's
+    text, as typing after an indent change writes them (§3.3), and the item's lines, theirs
+    included, move together. Indented back to where it was, the change goes with its line break,
+    and your insertion's opener comes up after the bullet, its own line break kept; rejecting an
+    indent change does the same with whatever opener stands after it, anyone's insertion, deletion,
+    substitution, comment or highlight (other block changes are still rejected after it is decided:
+    "This change of a block's type can't be rejected while another change starts the block"). Not
+    where your insertion is all the item's text: rejecting it would leave an empty nested item,
+    which Markdown reads as text or a setext underline, so it is decided first, as before (and the
+    editor widens the indent change to the list). So Tab, a letter, Shift-Tab, a letter and Tab at an item's start leave
+    one indent change and your insertion, never a replacement of the list. Where the block can't
+    change for its own sake, whatever its marks (a heading is one line;
     a line of it would start a block of its own; it is in a list item or a quote), the refusal says
     that, as it does for any block.
   - *Marks near the block.* The marks that stand in its lines, and in the lines between it and the
@@ -3556,7 +3571,16 @@ after a blank line (#597, #588, part of #601; a shape of #601 is not covered).
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
 smallest of them that holds it and for which the file reads as its newest view with the replacement
 pending, the original view is what it was, no marker stands at the start of a line that it didn't,
-the lists are as tight as they were, and both decisions of the replacement can be made; otherwise of
+the lists are as tight as they were, and both decisions of the replacement can be made. A file that
+already reads otherwise than its newest view somewhere (another person's pending deletion that
+empties an item, which a reader takes as no item; another person's pending deletion of a table's
+row or column, whose line below the table is a block of the file and none of the view) is held to
+the shape of its lists only where the replacement touches it: each top-level block of the file and
+of the view is compared with its words, the runs where the two differ are the file's differences,
+and the replacement may leave each of them, or mend it, and must add none; micromark's reading of
+the file with the replacement is held the same way, run by run against the newest view, so that a
+closer the shapes allow but micromark reads as text (in indented code) is not written (#1372).
+Otherwise of
 the next larger one: a block, then its list item, its list, and the quote that holds it. A unit holds
 every mark it touches whole: a comment, a highlight or a change that starts in the unit and ends
 outside it takes the blocks it spans into the unit. A unit of more than eight top-level blocks
