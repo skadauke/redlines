@@ -86,6 +86,26 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     expect(deps.install.commandLine).not.toHaveBeenCalled();
   });
 
+  it('puts Skip Setup at the start of every screen’s buttons, as a button like them (#1323)', async () => {
+    const { container, deps, click } = setup();
+    void runWelcome(deps);
+    const row = () =>
+      [...container.querySelectorAll('.rl-sheet-buttons button')].map((b) => b.textContent);
+    expect(row()).toEqual(['Skip Setup', 'Skip', 'Continue']);
+    // The words scroll apart from the buttons, which stay in view.
+    expect(container.querySelector('.rl-onb > .rl-onb-content')).not.toBeNull();
+    expect(container.querySelector('.rl-onb > .rl-sheet-buttons')).not.toBeNull();
+    click('Continue');
+    await tick();
+    expect(row()).toEqual(['Skip Setup', 'Skip', 'Continue']);
+    click('Continue');
+    expect(row()).toEqual(['Skip Setup', 'Skip', 'Install and Continue']);
+    const skipAll = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Skip Setup',
+    );
+    expect(skipAll?.className).toBe('rl-sheet-button rl-onb-skip-all');
+  });
+
   it('ends from any screen with Skip Setup', async () => {
     const { container, deps, click } = setup();
     const ended = runWelcome(deps);
