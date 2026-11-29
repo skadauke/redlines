@@ -28,7 +28,7 @@ interface WordExportParts {
 
 /** The name the save panel starts with: the document's, with `.docx`. */
 export function wordName(name: string): string {
-  return `${name.replace(/\.(md|markdown|mdx|txt)$/i, '')}.docx`;
+  return `${name.replace(/\.(md|markdown|mdx|txt|qmd|rmd)$/i, '')}.docx`;
 }
 
 /** Exports the document; resolves to the saved file's name, or null when the person cancelled. */

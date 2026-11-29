@@ -24,6 +24,9 @@ describe('Export to Word', () => {
   it('names the file after the document', () => {
     expect(wordName('Plan')).toBe('Plan.docx');
     expect(wordName('Plan.md')).toBe('Plan.docx');
+    // A Quarto or R Markdown document's name loses its extension too (#1363).
+    expect(wordName('Build 22.qmd')).toBe('Build 22.docx');
+    expect(wordName('Report.Rmd')).toBe('Report.docx');
   });
 
   it('writes a Word file from the panel and says so, passing by', async () => {

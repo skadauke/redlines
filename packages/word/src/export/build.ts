@@ -47,6 +47,7 @@ import { alignsOf, blockWas, completeChanges, oldFormat, opsOf } from './changes
 import { drawnSize, loadImage } from './images.ts';
 import type { ImageSource, LoadedImage } from './images.ts';
 import { movesOf, patchMoves } from './moves.ts';
+import { writeBoxes } from './boxes.ts';
 import { isQuarto, quartoToMarkdown, readBibliography } from './quarto.ts';
 import { openClean } from './open-clean.ts';
 import type { MoveHalf, MoveRevision } from './moves.ts';
@@ -358,7 +359,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     report.push({
       kind: 'quarto',
       message:
-        'Quarto’s callouts, references and formulas are written as Word’s own (a quote, a label, a line of TeX); editing them in Word and bringing them back does not restore Quarto’s syntax.',
+        'Quarto’s callouts, references and formulas are written as Word’s own (a box, a label, a line of TeX); editing them in Word and bringing them back does not restore Quarto’s syntax.',
     });
   }
   const moves = movesOf(parsed.marks, text);
@@ -1186,7 +1187,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const xml = partText(parts, 'word/document.xml');
   if (xml !== undefined) {
     const moved = moveRevisions.length > 0 ? patchMoves(xml, moveRevisions) : xml;
-    const patched = completeChanges(moved);
+    const patched = writeBoxes(completeChanges(moved));
     if (patched !== xml) {
       setPartText(parts, 'word/document.xml', patched);
     }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { partText, readParts } from '../shared/zip.ts';
 import { exportDocx } from './build.ts';
 import { parseBibtex } from '@redlines/citations';
+import { boxClose, calloutOpen, columnOpen, columnsOpen } from './boxes.ts';
 import { codeSpan, isQuarto, quartoToMarkdown } from './quarto.ts';
 
 const DOC = `---
@@ -60,14 +61,29 @@ describe('a Quarto document for the Word export (#1215)', () => {
 
   const out = quartoToMarkdown(DOC);
 
-  it('writes a callout as a quote that starts with its title', () => {
-    expect(out).toContain('> **A note**\n>\n> Says something. See Section 2.');
-    expect(out).toContain('> **Important**\n>\n> In the fence.');
+  it('marks a callout as a box that starts with its title (#1363)', () => {
+    expect(out).toContain(
+      `${calloutOpen('note')}\n\n**A note**\n\nSays something. See Section 2.\n\n${boxClose('callout')}`,
+    );
+    expect(out).toContain(
+      `${calloutOpen('important')}\n\n**Important**\n\nIn the fence.\n\n${boxClose('callout')}`,
+    );
     expect(out).not.toContain(':::');
+    expect(out).not.toMatch(/^>/m);
+  });
+
+  it('marks columns, with their widths, and keeps their paragraphs apart (#1363)', () => {
+    expect(out).toMatch(
+      new RegExp(
+        `${columnsOpen()}\\n+${columnOpen(50)}\\n+Left\\.\\n+${boxClose('column')}\\n+${columnOpen(50)}\\n+Right\\.\\n+${boxClose('column')}\\n+${boxClose('columns')}`,
+      ),
+    );
   });
 
   it('drops the fences of other divs and keeps their paragraphs apart', () => {
-    expect(out).toMatch(/Left\.\n\n+Right\./);
+    expect(quartoToMarkdown('::: {.aside}\nOne.\n\nTwo.\n:::\n\nThree.\n')).toMatch(
+      /^\n*One\.\n\nTwo\.\n+Three\.\n$/,
+    );
   });
 
   it('drops attributes, and numbers the targets in the order they are written', () => {
