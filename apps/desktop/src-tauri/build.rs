@@ -82,6 +82,7 @@ const COMMANDS: &[&str] = &[
     "quick_look_available",
     "quarto_quick_look",
     "quit_all",
+    "read_named_file",
     "read_office_picture",
     "real_path",
     "relaunch",
