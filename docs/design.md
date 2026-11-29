@@ -1005,8 +1005,10 @@ mode has no counterpart in the desktop app.
   - When the rail shows, the text column moves left, so that column and rail together stay
     centered. In a narrower window the column gives up width, down to two-thirds of its measure,
     to keep the notes beside it; below that (about 800 px at a text size of 100%) the rail shrinks
-    to dots. The rail grows with the text size above 100%, and so does the width at which it
-    shrinks. During a pinch the rail keeps its state until the fingers lift. Where the window has
+    to dots. A dot shows its note on hover, and a click keeps it open until the selection moves;
+    an agent's edit, which carries the caret along, leaves it open, so that the thread it answers
+    stays in view (#1394). The rail grows with the text size above 100%, and so does the width at
+    which it shrinks. During a pinch the rail keeps its state until the fingers lift. Where the window has
     room, the notes and margins grow with the fingers; from the frame in which they would take the
     column's width (and a picture's, which is as wide as the column) they keep the size they had,
     and take the new one when the fingers lift.
@@ -1436,9 +1438,12 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   tasks, nested or not, from Markdown or from a page's list) made at a caret, or over a selection,
   inside a list item adds items to that list, as Return does, and never text inside the item. At
   the end of an item they follow it at its level (after its nested items, when it has some); at the
-  start of a non-empty item they go before it; in an empty item they replace it; in the middle of
-  an item, or over a selection inside it (the selection is deleted first, and may reach into the
-  next item), the item splits at the caret and they go between the halves. Pasted nesting keeps
+  start of a non-empty item they go before it; in an empty item they replace it, at its level; in
+  the middle of an item, or over a selection inside it (the selection is deleted first, and may
+  reach into the next item), the item splits at the caret and they go between the halves. So
+  Return and Tab after an item, then a paste, make the pasted items its sub-items. That holds in
+  the empty sub-item that Return and Tab open under a line of text too, which Markdown can't hold
+  until it has text. Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
