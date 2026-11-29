@@ -21,9 +21,11 @@ import {
   bibliographyRefs,
   formatBracket,
   formatNarrative,
+  listOptions,
   makeContext,
   parseBibliography,
   parseBracket,
+  referenceList,
   styleOfCsl,
 } from '@redlines/citations';
 import type { Bibliography, StyleName } from '@redlines/citations';
@@ -77,6 +79,7 @@ export function isQuarto(text: string): boolean {
     // A callout, or columns, in a quote or an item and after a change's markers too (#1458).
     /^[ \t>]*(?:<!--[^>]*?-->)*:{3,}\s*\{[^}]*\.(?:callout-|columns?\b)/m.test(text) ||
     /\{[^{}]*#(?:sec|fig|tbl|eq|lst)-[\w:.-]+[^{}]*\}/.test(text) ||
+    /^[ \t]*\{\{<\s*include\s/m.test(text) ||
     /^ {0,3}(?:`{3,}|~{3,})\{[a-z]+/m.test(text) ||
     // Citations that a bibliography prints.
     (bibliographyRefs(text) !== undefined && /\[[^\]\n]*@\w/.test(text))
@@ -107,6 +110,15 @@ function outsideSpans(text: string, change: (plain: string) => string): string {
     .split(/(`+[^`]*`+)/)
     .map((part, i) => (i % 2 === 1 ? part : change(part)))
     .join('');
+}
+
+/** Text as Markdown reads it back: its syntax escaped. */
+function escapeMarkdown(text: string): string {
+  return text.replace(/[\\`*_[\]<>~|#$@^]/g, (c) => `\\${c}`);
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** A line that may be a div's fence: in a quote or an item, between the markers of a change. */
@@ -234,7 +246,28 @@ export function quartoToMarkdown(
   const out: string[] = [];
   // The open divs: a callout, a row of columns and a column are boxes in Word (boxes.ts), and the
   // fences of any other are dropped.
-  const divs: ({ kind: 'callout' | 'columns' | 'column'; at: FenceLine } | null)[] = [];
+  const divs: ({ kind: 'callout' | 'columns' | 'column' | 'refs'; at: FenceLine } | null)[] = [];
+  // The list of works cited (#1363), as the editor draws it: where `::: {#refs}` stands, or else at
+  // the end under its heading. None without a bibliography read, or with `suppress-bibliography`.
+  const list = listOptions(text);
+  const works = context && !list.suppress ? referenceList(context, cited, list.nocite) : [];
+  let listed = false;
+  const putList = (title: string | undefined) => {
+    listed = true;
+    if (works.length === 0) return;
+    put('');
+    if (title) {
+      put(`# ${escapeMarkdown(title)}`);
+      put('');
+    }
+    for (const work of works) {
+      const runs = work.runs
+        .map((run) => (run.italic ? `*${escapeMarkdown(run.text)}*` : escapeMarkdown(run.text)))
+        .join('');
+      put(`${work.label ? `\\[${work.label}\\] ` : ''}${runs}`.replace(/^(\d+)\./, '$1\\.'));
+      put('');
+    }
+  };
   const put = (line: string) => {
     out.push(line);
   };
@@ -263,7 +296,15 @@ export function quartoToMarkdown(
       const callout = CALLOUT.exec(attributes);
       const columns = /^\{[^}]*\.columns\b/.test(attributes);
       const column = !columns && /^\{[^}]*\.column\b/.test(attributes);
-      const kind = callout ? 'callout' : columns ? 'columns' : column ? 'column' : null;
+      const kind = callout
+        ? 'callout'
+        : columns
+          ? 'columns'
+          : column
+            ? 'column'
+            : /^\{\s*#refs\b/.test(attributes)
+              ? 'refs'
+              : null;
       divs.push(kind ? { kind, at } : null);
       if (columns) mark(boxes.columnsOpen(), at);
       else if (column) {
@@ -293,7 +334,8 @@ export function quartoToMarkdown(
     }
     if (CLOSE_DIV.test(at.core) && divs.length > 0) {
       const div = divs.pop();
-      if (div) mark(boxes.close(div.kind), at);
+      if (div?.kind === 'refs') putList(list.title);
+      else if (div) mark(boxes.close(div.kind), at);
       else drop(at);
       continue;
     }
@@ -338,6 +380,13 @@ export function quartoToMarkdown(
       ? line.replace(ATTRIBUTES, '')
       : line.replace(/(\]\([^)]*\))\{[^{}]*\}/g, '$1');
     put(prose(stripped));
+  }
+  if (!listed && works.length > 0) {
+    // At the end, under its heading, unless the last heading already says it.
+    const title = list.title ?? 'References';
+    const last = [...out].reverse().find((line) => /^#{1,6}\s/.test(line)) ?? '';
+    const said = new RegExp(`^#{1,6}\\s+(?:${escapeRegExp(title)}|References)\\s*$`, 'i');
+    putList(said.test(last.trim()) ? undefined : title);
   }
   return out.join('\n') + ledger;
 }
