@@ -2,7 +2,9 @@
 // through real layout (the toolbar at the pointer, inside the window, WebKit's own menu held back),
 // the hover hint, no handle at the bottom center, and, with the page's scripted agent
 // (`dev-agents.ts`), Ask's bubble: where it hangs, the first-run question, the answer with its
-// citation, Make Comment and Esc. Serve the page with `VITE_PALETTE_CHECK=1 pnpm dev` and open it
+// citation, that it stays for a click elsewhere, Make Comment, Esc, a long answer that scrolls in a
+// bubble of about half the window, its edge that resizes it, and its close button with the hint
+// that every ask is kept in Chat (#1378). Serve the page with `VITE_PALETTE_CHECK=1 pnpm dev` and open it
 // in WebKit: it reads nothing in a release build. Each check reports one console line,
 // `PALETTE-CHECK <name> pass` or `PALETTE-CHECK <name> FAIL <json>`, then
 // `PALETTE-CHECK done <passed> passed, <failed> failed`.
@@ -312,6 +314,20 @@ async function checks(
       view.state.sliceDoc(from, to).startsWith('Redlines shows every change'),
       view.state.sliceDoc(from, to),
     );
+    // A click in the text leaves the bubble where it is (#1378).
+    const elsewhere = word('changes', 'Redlines shows').getBoundingClientRect();
+    const press = {
+      bubbles: true,
+      cancelable: true,
+      clientX: elsewhere.left + 2,
+      clientY: elsewhere.top + 4,
+    };
+    content.dispatchEvent(new PointerEvent('pointerdown', press));
+    content.dispatchEvent(new MouseEvent('mousedown', press));
+    content.dispatchEvent(new MouseEvent('mouseup', press));
+    content.dispatchEvent(new MouseEvent('click', press));
+    await sleep(300);
+    report('a-click-elsewhere-leaves-the-bubble', !!query('.rl-qa') && !!query('.rl-qa-answer'));
     const before = editor.getDoc();
     query<HTMLButtonElement>('.rl-qa-actions [aria-label="Make Comment"]')?.click();
     await sleep(300);
@@ -343,6 +359,87 @@ async function checks(
         document.activeElement === content &&
         editor.getDoc() === written,
     );
+    report('a-bubble-with-no-answer-says-nothing-of-the-chat', !query('.rl-chat-tip'));
+
+    // A long answer scrolls in a bubble of about half the window, with a scroll bar drawn (#1378).
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(word('every', 'Redlines shows'));
+    await sleep(100);
+    editor.commands.run('ask.start');
+    await sleep(100);
+    const longField = query<HTMLTextAreaElement>('.rl-qa textarea');
+    if (longField) {
+      longField.value = 'Give me a long answer';
+      longField.dispatchEvent(new Event('input', { bubbles: true }));
+      longField.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+    }
+    await waitFor(() => query('.rl-qa-answer'), 6000);
+    await sleep(200);
+    const tall = query<HTMLElement>('.rl-qa');
+    const exchange = query<HTMLElement>('.rl-qa-exchange');
+    const tallBox = tall?.getBoundingClientRect();
+    report(
+      'a-long-answer-scrolls-in-a-bubble-of-about-half-the-window',
+      !!tallBox &&
+        !!exchange &&
+        tallBox.height <= innerHeight / 2 + 1 &&
+        exchange.scrollHeight > exchange.clientHeight + 20 &&
+        exchange.offsetWidth - exchange.clientWidth >= 6 &&
+        exchange.scrollWidth <= exchange.clientWidth,
+      {
+        height: tallBox?.height,
+        window: innerHeight,
+        scroll: exchange && [exchange.scrollHeight, exchange.clientHeight],
+        bar: exchange && exchange.offsetWidth - exchange.clientWidth,
+        across: exchange && [exchange.scrollWidth, exchange.clientWidth],
+      },
+    );
+    // The bottom edge makes it lower, and the exchange scrolls in what is left.
+    const bottom = query<HTMLElement>('.rl-qa-edge-bottom');
+    const edgeBox = bottom?.getBoundingClientRect();
+    if (bottom && edgeBox && tallBox) {
+      const x = edgeBox.left + edgeBox.width / 2;
+      const y = edgeBox.top + edgeBox.height / 2;
+      const drag = (type: string, dy: number) =>
+        bottom.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            clientX: x,
+            clientY: y + dy,
+            pointerId: 1,
+            button: 0,
+          }),
+        );
+      drag('pointerdown', 0);
+      drag('pointermove', -40);
+      drag('pointermove', -80);
+      drag('pointerup', -80);
+      await sleep(100);
+    }
+    const lower = query<HTMLElement>('.rl-qa')?.getBoundingClientRect();
+    report(
+      'its-bottom-edge-resizes-it',
+      !!lower && !!tallBox && Math.abs(lower.height - (tallBox.height - 80)) <= 2,
+      { before: tallBox?.height, after: lower?.height },
+    );
+    query<HTMLButtonElement>('.rl-qa [aria-label="Close"]')?.click();
+    // The sidebar slides open first, then the tip points at its Chat tab.
+    const hint = await waitFor(() => query<HTMLElement>('.rl-chat-tip'), 1500);
+    report(
+      'its-close-button-closes-it-and-says-once-that-every-ask-is-kept-in-chat',
+      !query('.rl-qa') && /Every ask is kept in Chat\./.test(hint?.textContent ?? ''),
+      hint?.textContent,
+    );
+    // The size is kept for the next bubble; a reload of the check starts from the bubble's own.
+    try {
+      localStorage.removeItem('redlines.ask-bubble-size');
+      localStorage.removeItem('redlines.ask-chat-hint');
+    } catch {
+      // Nothing was kept.
+    }
   }
 
   console.log(`PALETTE-CHECK done ${passed} passed, ${failed} failed`);
