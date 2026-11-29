@@ -1,39 +1,39 @@
-// The spelling suggestions of a right-click, from the system's checker (src-tauri/src/spelling.rs):
-// the toolbar shows them in place of WebKit's menu, which a right-click no longer opens.
+// The editor's spell checker in the app (#1391): the system's, through the app (spelling.rs), on the
+// Mac, with grammar and the person's learned words. The app checks off its main thread and for a
+// short time at most, answering the blocks it reached, and gives a misspelled word's guesses apart,
+// as the editor asks for them. Where the app has none to ask (Windows and Linux, for now:
+// docs/platforms.md), it answers nothing, and the page checks with the bundled dictionary instead,
+// from then on.
 
-import type { ToolbarSpelling } from '@redlines/toolbar';
+import type { SpellChecker, SpellingIssue } from '@redlines/editor';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
-interface SystemSpellingOptions {
-  /** Whether Preferences have spell check on: when they don't, nothing is underlined or offered. */
-  enabled(): boolean;
-  /**
-   * Called after a word was added to the dictionary: WebKit underlines misspellings as it checks,
-   * and checks again where it is asked to, so the page is asked.
-   */
-  learned(): void;
-}
+/** The app's event that a word was learned, in any window (`LEARNED_EVENT` in spelling.rs). */
+export const LEARNED_EVENT = 'spelling-learned';
 
-export function systemSpelling(options: SystemSpellingOptions): ToolbarSpelling {
+export function systemSpellChecker(bundled: () => SpellChecker): SpellChecker {
+  /** The bundled checker, once the app said it has no checker of the system's. */
+  let instead: SpellChecker | null = null;
   return {
-    enabled: () => options.enabled(),
-    // Nothing for a word that is spelled right, or when the checker can't be asked.
-    suggest: (word, before) =>
-      invoke<string[] | null>('spelling_suggestions', { word, before }).catch(() => null),
-    learn: async (word) => {
-      await invoke('spelling_learn', { word });
-      options.learned();
+    check: async (texts) => {
+      if (instead) return instead.check(texts);
+      const found = await invoke<SpellingIssue[][] | null>('spelling_check', { texts });
+      if (found) return found;
+      instead = bundled();
+      return instead.check(texts);
     },
+    suggest: async (word, before) => {
+      if (instead) return (await instead.suggest?.(word, before)) ?? [];
+      return (await invoke<string[] | null>('spelling_guesses', { word, before })) ?? [];
+    },
+    learn: (word) => (instead ? instead.learn?.(word) : invoke<void>('spelling_learn', { word })),
   };
 }
 
-/**
- * Makes WebKit check the text again, so that a word the person just learned loses its underline:
- * setting the `spellcheck` attribute again makes it drop its marks and look anew. The attribute ends
- * as it was.
- */
-export function checkSpellingAgain(content: HTMLElement): void {
-  const was = content.spellcheck;
-  content.spellcheck = !was;
-  content.spellcheck = was;
+/** Calls `learned` with each word learned in any window of the app. Returns a function that stops. */
+export async function watchLearnedWords(learned: (word: string) => void): Promise<() => void> {
+  return listen<string>(LEARNED_EVENT, (event) => {
+    if (typeof event.payload === 'string') learned(event.payload);
+  });
 }
