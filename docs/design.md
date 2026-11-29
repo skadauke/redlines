@@ -2292,8 +2292,12 @@ Agent edits are animated, like a streaming chat answer.
     view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
     and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
     120 px high, never past the window, and the app keeps the size for the next bubble. The first
-    time a person closes a bubble that has an answer, a notification says "Every ask is kept in
-    Chat.", with Show Chat; it is said once. A failure stays on the line with its log, and with a button that opens
+    time a person closes a bubble that has an answer, the sidebar opens if it is closed and a tip
+    in the onboarding tour's look points at its Chat tab: "Every ask is kept in Chat.", with OK.
+    It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no
+    answer leaves it for later. A question typed and not sent is never dropped: Esc, the close
+    button or another question keep it for the next Ask on the same text, and when the text it
+    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with a button that opens
     Preferences where they can put it right (the agent is signed out or too old), as a comment's
     run does. Where the rail shows its notes, the rail lays the bubble out among them, level with
     the start of the selection, as it does a new comment's box (§5.7): the notes around it go up
