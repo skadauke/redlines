@@ -40,10 +40,20 @@ const DOC = `The <!--cmt c2dk-->importer<!--/c2dk--> ships in <!--cmt c3fm-->Apr
 const note = (j: Journey, n: number) => j.page.locator('.rl-note').nth(n);
 const entry = (j: Journey, id: string) => j.page.locator(`.rl-note-item[data-entry="${id}"]`);
 
+/** Shows Ada's thread with its actions: hovered in the rail, or at 200%, where the rail is dots,
+ * opened from its dot over the page. */
+async function showFirst(j: Journey): Promise<void> {
+  if (await j.page.locator('.rl-rail-compact').count()) {
+    await j.page.locator('.rl-note-dot').first().click();
+    await expect(note(j, 0)).toBeVisible();
+  }
+  await note(j, 0).hover();
+}
+
 test.describe('your own comments @review', () => {
   test('have a ⋯ with Edit and Delete; Edit saves in place and says edited', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
-    await note(j, 0).hover();
+    await showFirst(j);
     // Yours have a ⋯; Bo's comment and reply have none.
     await expect(entry(j, 'c2dk').locator('.rl-note-more-button')).toBeVisible();
     await expect(entry(j, 'r5tw').locator('.rl-note-more-button')).toHaveCount(0);
@@ -71,7 +81,7 @@ test.describe('your own comments @review', () => {
 
   test('Delete on a thread that Bo replied to asks first', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
-    await note(j, 0).hover();
+    await showFirst(j);
     await entry(j, 'c2dk').locator('.rl-note-more-button').click();
     await entry(j, 'c2dk').getByRole('menuitem', { name: 'Delete' }).click();
     const question = note(j, 0).locator('.rl-note-question');
@@ -85,7 +95,7 @@ test.describe('your own comments @review', () => {
 
   test('Delete on your reply removes it at once', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
-    await note(j, 0).hover();
+    await showFirst(j);
     await entry(j, 'r6tw').locator('.rl-note-more-button').click();
     await entry(j, 'r6tw').getByRole('menuitem', { name: 'Delete' }).click();
     await expect(entry(j, 'r6tw')).toHaveCount(0);
