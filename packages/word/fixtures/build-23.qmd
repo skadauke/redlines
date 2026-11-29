@@ -1,0 +1,101 @@
+---
+title: "Build 23 Quarto document"
+format: html
+bibliography: refs.bib
+---
+
+# Introduction {#sec-intro}
+
+This file is built for the Build 23 Test Drive. It is a Quarto document, with callouts, columns, references, citations, math and an include. Ada and Bo have left changes in it.
+
+::: {.callout-note}
+## A note
+
+A note says something the reader should know.
+:::
+
+::: {.callout-warning}
+## A <!--ins t7mn-->plain <!--/t7mn-->warning
+
+A warning says something to watch for.
+:::
+
+::: {.callout-tip collapse="true"}
+## A folded tip
+
+A tip that starts folded.
+:::
+
+- A list item that holds a callout:
+
+  ::: {.callout-important}
+  ## Inside an item
+
+  The callout belongs to the item above it.
+  :::
+
+::: {.columns}
+::: {.column width="50%"}
+The left column holds a few words.
+:::
+::: {.column width="50%"}
+The right column holds a few more<!--ins x5md-->, and Ada's insertion<!--/x5md-->.
+:::
+:::
+
+::: {.columns}
+::: {.column width="30%"}
+![A narrow sketch](sketch.png)
+:::
+::: {.column width="30%"}
+- one
+- two
+- three
+:::
+::: {.column}
+::: {.callout-note}
+## In a column
+
+A callout in the widest column.
+:::
+:::
+:::
+
+# Methods {#sec-methods}
+
+The method is in @sec-intro and the result in @fig-sketch, @tbl-owners and @eq-mass. It follows the work of Knuth [@knuth1984] and, with a page, Lamport [@lamport1994, p. 4; @knuth1984]. As @knuth1984 shows, the text and the program are one, and @knuth1984lp [p. 97] says so in as many words. Data comes first [see @hoare1972, pp. 83-85], and the year alone is [-@knuth1984]. One key is missing from the bibliography [@nobody2001, p. 4].
+
+Water is H~2~O, and a square is x^2^. The inline formula $a^2 + b^2 = c^2$ sits in a line of text, and the display formula stands alone:
+
+$$ E = mc^2 $$ {#eq-mass}
+
+![A pencil sketch of the red caret](sketch.png){#fig-sketch}
+
+| Milestone | Owner |
+|-----------|-------|
+| Review    | Ada   |
+| Beta      | Bo    |
+
+: Who owns what {#tbl-owners}
+
+{{< include _part.qmd >}}
+
+The count is <!--ins v8pq-->42 <!--/v8pq-->17 here.
+
+# References {#sec-refs}
+
+::: {#refs}
+:::
+
+<!-- redlines
+# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.
+version: 1
+view: redlines
+people:
+  ada: {name: Ada}
+  bo: {name: Bo}
+marks:
+  t7mn: {by: bo, at: 2026-11-29T09:02Z}
+  x5md: {by: ada, at: 2026-11-29T09:03Z}
+  v8pq: {by: ada, at: 2026-11-29T09:03Z}
+-->
