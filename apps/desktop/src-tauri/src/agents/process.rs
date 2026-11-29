@@ -140,7 +140,8 @@ pub(super) fn start(command: &mut Command) -> io::Result<Child> {
 #[cfg(target_os = "macos")]
 fn set_up_notify() {
     unsafe extern "C" {
-        // libnotify, in libSystem: every call goes through its globals' one-time setup.
+        // libnotify, in libSystem. Every call goes through its globals' one-time setup, which is
+        // what this call is for: an effect its header doesn't document.
         fn notify_is_valid_token(token: libc::c_int) -> bool;
     }
     // SAFETY: it takes a plain integer, and any value is a valid question.
