@@ -9,6 +9,7 @@ import {
   DELETED_ON_DISK,
   DocumentController,
   type DocumentSession,
+  isEdited,
   NOT_WATCHED,
   TRACKING_FOR_EVERYONE,
   type DocumentState,
@@ -2188,6 +2189,25 @@ describe('a run, with the live editor and the file', () => {
     release();
     await vi.waitFor(() => expect(runs.isLive()).toBe(false));
     editor.destroy();
+  });
+});
+
+describe('whether a window shows its document as edited (#1348)', () => {
+  const state = (over: Partial<DocumentState>): DocumentState => ({
+    path: '/docs/plan.md',
+    name: 'plan.md',
+    dirty: false,
+    notice: null,
+    writing: false,
+    ...over,
+  });
+
+  it('is one state for the title, the close button and the quit', () => {
+    expect(isEdited(state({}))).toBe(false);
+    expect(isEdited(state({ dirty: true }))).toBe(true);
+    // An agent's edits on their way to the file, and comments waiting to be kept, count too.
+    expect(isEdited(state({ writing: true }))).toBe(true);
+    expect(isEdited(state({}), true)).toBe(true);
   });
 });
 
