@@ -6,8 +6,9 @@
 
 import { icon, type IconName } from './icons.ts';
 
-const HOVER_OPEN_MS = 120;
-const HOVER_CLOSE_MS = 200;
+/** The pause before the pointer's rest opens a menu, and before it closes once the pointer has left. */
+export const HOVER_OPEN_MS = 120;
+export const HOVER_CLOSE_MS = 200;
 
 interface MenuItem {
   role: 'menuitemradio' | 'menuitemcheckbox' | 'menuitem';

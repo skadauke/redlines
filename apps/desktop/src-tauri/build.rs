@@ -81,6 +81,7 @@ const COMMANDS: &[&str] = &[
     "project_root",
     "quick_look_available",
     "quit_all",
+    "read_named_file",
     "read_office_picture",
     "real_path",
     "relaunch",
