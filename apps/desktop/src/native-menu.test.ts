@@ -534,7 +534,7 @@ describe('the menu bar', () => {
         delete option['action'];
       }
     }
-    const stop = installShortcuts(model);
+    const stop = installShortcuts(model, undefined, 'mac');
     press('KeyS', { metaKey: true });
     expect(c.save).toHaveBeenCalledOnce();
     stop();
@@ -544,7 +544,7 @@ describe('the menu bar', () => {
 describe('browser shortcuts', () => {
   it('runs the menu bar’s commands from the keyboard', () => {
     const c = commands();
-    const stop = installShortcuts(modelOf(c));
+    const stop = installShortcuts(modelOf(c), undefined, 'mac');
     expect(press('KeyE', { metaKey: true, shiftKey: true })).toBe(true);
     expect(c.toggleTracking).toHaveBeenCalledOnce();
     // Option changes the character typed, so the key's position decides.
@@ -571,7 +571,7 @@ describe('browser shortcuts', () => {
 
   it('in a browser, leaves ⌘=, ⌘− and ⌘0 to it, and steps the text with ⌃⌘= (also as +), ⌃⌘− and ⌃⌘0', () => {
     const c = commands();
-    const stop = installShortcuts(modelOf(c));
+    const stop = installShortcuts(modelOf(c), undefined, 'mac');
     expect(press('Equal', { metaKey: true, key: '=' })).toBe(false);
     expect(press('Equal', { metaKey: true, shiftKey: true, key: '+' })).toBe(false);
     expect(press('Minus', { metaKey: true })).toBe(false);
@@ -596,7 +596,7 @@ describe('browser shortcuts', () => {
 
   it('leaves other keys alone', () => {
     const c = commands();
-    const stop = installShortcuts(modelOf(c));
+    const stop = installShortcuts(modelOf(c), undefined, 'mac');
     expect(press('KeyE', { metaKey: true })).toBe(false);
     expect(press('KeyS', { ctrlKey: true })).toBe(false);
     expect(press('Digit4', { metaKey: true })).toBe(false);
@@ -610,7 +610,7 @@ describe('browser shortcuts', () => {
     const registry = registryOf([
       { id: 'format.bold', title: 'Bold', menu: 'format', shortcut: 'Mod-b', run: () => true },
     ]);
-    const stop = installShortcuts(modelOf(commands(), registry));
+    const stop = installShortcuts(modelOf(commands(), registry), undefined, 'mac');
     expect(press('KeyB', { metaKey: true })).toBe(false);
     expect(registry.run).not.toHaveBeenCalled();
     stop();
@@ -618,7 +618,7 @@ describe('browser shortcuts', () => {
 
   it('leaves a key that something has already handled, such as the editor’s keymap', () => {
     const c = commands();
-    const stop = installShortcuts(modelOf(c));
+    const stop = installShortcuts(modelOf(c), undefined, 'mac');
     const handle = (event: Event) => event.preventDefault();
     document.body.addEventListener('keydown', handle);
     document.body.dispatchEvent(
@@ -636,7 +636,7 @@ describe('browser shortcuts', () => {
 
   it('leaves ⌘N and ⌘Q to the browser, as it always has', () => {
     const c = commands();
-    const stop = installShortcuts(modelOf(c));
+    const stop = installShortcuts(modelOf(c), undefined, 'mac');
     expect(press('KeyN', { metaKey: true })).toBe(false);
     expect(press('KeyQ', { metaKey: true })).toBe(false);
     expect(c.create).not.toHaveBeenCalled();
@@ -644,9 +644,28 @@ describe('browser shortcuts', () => {
     stop();
   });
 
+  it('takes Ctrl for “Cmd or Ctrl” off the Mac, and ⌘ only on it', () => {
+    for (const system of ['windows', 'linux'] as const) {
+      const c = commands();
+      const stop = installShortcuts(modelOf(c), undefined, system);
+      expect(press('KeyS', { metaKey: true })).toBe(false);
+      expect(press('KeyS', { ctrlKey: true })).toBe(true);
+      expect(c.save).toHaveBeenCalledOnce();
+      expect(press('KeyE', { ctrlKey: true, shiftKey: true })).toBe(true);
+      expect(c.toggleTracking).toHaveBeenCalledOnce();
+      stop();
+    }
+    const c = commands();
+    const stop = installShortcuts(modelOf(c), undefined, 'mac');
+    expect(press('KeyS', { ctrlKey: true })).toBe(false);
+    expect(press('KeyS', { metaKey: true })).toBe(true);
+    expect(c.save).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it('stops when asked', () => {
     const c = commands();
-    installShortcuts(modelOf(c))();
+    installShortcuts(modelOf(c), undefined, 'mac')();
     expect(press('KeyS', { metaKey: true })).toBe(false);
     expect(c.save).not.toHaveBeenCalled();
   });
