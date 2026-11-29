@@ -81,4 +81,17 @@ export const REAL_CASES: RealCase[] = [
       body: { kind: 'delete', tokens: ['u020', 'eb002', 'u021'] },
     },
   },
+  {
+    label:
+      "a deletion of a bold run whose text holds another person's pending deletion (hot/274/11)",
+    text: "# u000 u001\n\n<!--sub h2gf u002<!-\\-ins c6q8-\\-> ea003 ea004 ea005<!-\\-/c6q8-\\-> u003<!-\\-ins g63n-\\-> ec000<!-\\-/g63n-\\-><!-\\-ins b4m9-\\-> <!-\\-del gzqz ea000 -\\-><!-\\-/b4m9-\\-><!-\\-del gzqz  u006 u007 u008-\\-> u009 u010 u011-->\n\nu002 ea003 **ea004 <!--/h2gf--><!--ins wbh3--><!--del d2gh  ec001--><!--/wbh3--><!--sub h2gf--> u003** ec000  u009 u010 <!--del rvcz eb000--><!--/h2gf-->\n\nu012 u013 u014 u015 u016 u017 u018 u019 u020 u021\n\nu022 u023 u024 u025 u026 u027 u028 u029 u030 u031\n\nu032 u033 u034 u035 u036 u037 u038 u039 u040 u041\n\n<!-- redlines\n# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.\nversion: 1\npeople:\n  ada: {name: Ada}\n  bo: {name: Bo}\n  cy: {name: Cy}\nmarks:\n  h2gf: {by: bo, at: 2026-11-16T09:00Z}\n  c6q8: {by: ada, at: 2026-11-16T09:00Z}\n  g63n: {by: cy, at: 2026-11-16T09:00Z}\n  b4m9: {by: ada, at: 2026-11-16T09:00Z}\n  gzqz: {by: cy, at: 2026-11-16T09:00Z}\n  wbh3: {by: cy, at: 2026-11-16T09:00Z}\n  d2gh: {by: bo, at: 2026-11-16T09:00Z}\n  rvcz: {by: ada, at: 2026-11-16T09:00Z}\n-->\n",
+    intent: {
+      id: 'cy-3',
+      author: { handle: 'cy', name: 'Cy' },
+      time: '2026-11-16T09:00Z',
+      seed: 1360139711,
+      at: 11000,
+      body: { kind: 'delete', tokens: ['ea004', 'u003'] },
+    },
+  },
 ];
