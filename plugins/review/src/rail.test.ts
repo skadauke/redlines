@@ -603,6 +603,9 @@ describe('margin notes', () => {
     expect(second!.classList).toContain('rl-note-open');
     expect(second!.classList).toContain('rl-note-selected');
     expect(dots[1]!.classList).toContain('rl-note-dot-selected');
+    // An edit from outside, such as an agent's, carries the selection along and leaves it open.
+    editor.view.dispatch({ changes: { from: 0, insert: 'x' }, selection: { anchor: 1 } });
+    expect(second!.classList).toContain('rl-note-open');
     // Until the selection moves.
     editor.view.dispatch({ selection: { anchor: 0 } });
     expect(second!.classList).not.toContain('rl-note-open');

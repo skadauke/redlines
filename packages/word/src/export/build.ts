@@ -331,6 +331,11 @@ export interface ExportOptions {
   /** The bytes of an image by its address. Images with a `data:` address need no help; any other
    * that this does not give is written as its description. */
   images?: ImageSource;
+  /**
+   * The text of a file the document names by the path it writes: its bibliography and its CSL
+   * style. A file this does not give is read through `images`, and one neither gives is reported.
+   */
+  files?: (path: string) => string | undefined | Promise<string | undefined>;
   /** Receives what the file can't hold of the Markdown, for the person who exports it. */
   report?: ReportEntry[];
 }
