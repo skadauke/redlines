@@ -59,7 +59,10 @@ test.describe('dragging a selection past the edge @selection', () => {
         const now = await state(j);
         await j.page.mouse.up();
         expect(now.top, `scrolled (${JSON.stringify(now)})`).toBeGreaterThan(100);
-        expect(now.head, 'the selection grew').toBeGreaterThan(now.anchor + 500);
+        // At 200% a scroll of the same length crosses half the text.
+        expect(now.head, 'the selection grew').toBeGreaterThan(
+          now.anchor + 500 / j.options.textSize,
+        );
       });
     }
   }
@@ -101,7 +104,9 @@ test.describe('dragging a selection past the edge @selection', () => {
       const near = await state(j);
       console.log('NEAR', JSON.stringify(near), height);
       expect(near.top, 'the document scrolled').toBeGreaterThan(100);
-      expect(near.head, 'the selection grew with it').toBeGreaterThan(near.anchor + 500);
+      expect(near.head, 'the selection grew with it').toBeGreaterThan(
+        near.anchor + 500 / j.options.textSize,
+      );
       // Farther past the edge goes faster.
       await j.page.mouse.move(from.x + 20, height + 150, { steps: 4 });
       const mark = await state(j);
@@ -145,12 +150,12 @@ const MIXED = [
   paragraphs(40),
 ].join('\n');
 
-/** Gives the page's `red.png` a picture of its own making, 800 by 400. */
+/** Gives the page's `red.png` a picture of its own making, 800 by 200, low enough that a held drag passes it at 200%. */
 async function picture(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 800;
-    canvas.height = 400;
+    canvas.height = 200;
     const context = canvas.getContext('2d')!;
     context.fillStyle = '#c0392b';
     context.fillRect(0, 0, 800, 400);
@@ -209,7 +214,7 @@ test.describe('the edge scroll of every drag @selection', () => {
   for (const [what, needle, above, inside, from] of [
     ['a table', '| Cell | Cell |', 60, '.rl-tbl', 'Above the blocks'],
     ['a picture', '![A red square]', 100, '.rl-image', 'Between the table'],
-    ['a paragraph', 'A block to drag', 20, '.cm-line', 'Between the table'],
+    ['a paragraph', 'Between the table', 20, '.cm-line', 'Above the blocks'],
   ] as const) {
     test(`a selection held at the bottom edge over ${what} scrolls the page on every frame (#1364)`, async ({
       start,
