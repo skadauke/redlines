@@ -431,6 +431,7 @@ pub fn run() {
         .manage(zoom::WindowZooms::default())
         .manage(project::Projects::default())
         .manage(image_files::ImageSources::default())
+        .manage(image_files::Searches::default())
         .manage(watch::Watches::default())
         .manage(crash::Crashes::default())
         .setup(|app| {
@@ -550,6 +551,8 @@ pub fn run() {
             image_files::add_images,
             image_files::add_pasted_image,
             image_files::carry_images,
+            image_files::missing_pictures,
+            image_files::find_pictures,
             file_scope::forget_documents,
             updates::update_state,
             updates::update_set_automatic,
