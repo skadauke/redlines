@@ -687,6 +687,64 @@ pub fn allow_document(app: AppHandle, path: String) -> Result<(), String> {
         .map_err(|_| cannot_open(path))
 }
 
+/// The extensions, lowercase, of the files besides documents that a document names to be read with
+/// it: a BibTeX bibliography and a CSL style. Includes, and a CSL JSON bibliography, are documents
+/// (`document_extensions`).
+const NAMED_EXTENSIONS: &[&str] = &["bib", "bibtex", "csl"];
+
+/// The most bytes of a named file a window is given: more than any bibliography or style.
+const MAX_NAMED_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The line to show the person for a named file that can't be read.
+fn cannot_read(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy());
+    format!("Couldn’t read “{name}”.")
+}
+
+/// The text of a file that a document names, inside a project a sidebar shows (`shown_in`: below
+/// the folder, neither hidden nor ignored by git, and inside it as it really is, through any link),
+/// by the extension of the file it really is: a document (an include), a bibliography or a style
+/// (`NAMED_EXTENSIONS`). It must be UTF-8 text with no NUL in it, no larger than
+/// `MAX_NAMED_BYTES`. Otherwise the line to show the person.
+fn named_text(folders: &[PathBuf], path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let cannot = || cannot_read(path);
+    let real = shown_in(folders, path, true).map_err(|_| cannot())?;
+    let named = real.extension().is_some_and(|extension| {
+        let own = extension.to_string_lossy().to_lowercase();
+        NAMED_EXTENSIONS.contains(&own.as_str())
+    });
+    if !named && !is_document(&real) {
+        return Err(cannot());
+    }
+    let file = crate::images::open(&real).map_err(|_| cannot())?;
+    // Of the file opened, whatever is at its path by now: no pipe, folder or device.
+    let metadata = file.metadata().map_err(|_| cannot())?;
+    if !metadata.is_file() || metadata.len() > MAX_NAMED_BYTES {
+        return Err(cannot());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_NAMED_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| cannot())?;
+    if bytes.len() as u64 > MAX_NAMED_BYTES || bytes.contains(&0) {
+        return Err(cannot());
+    }
+    String::from_utf8(bytes).map_err(|_| cannot())
+}
+
+/// The text of a file that a window's document names and reads with it: its bibliography, its CSL
+/// style, or a file it includes (`named_text`), for the editor and for Export to Word. The window
+/// is given the text only: the file isn't added to its scope, so it may not open or write it, as it
+/// may a document the sidebar opens (`allow_document`). Fails with a line to show the person.
+#[tauri::command(async)]
+pub fn read_named_file(app: AppHandle, path: String) -> Result<String, String> {
+    let folders = app.state::<Projects>().folders();
+    named_text(&folders, Path::new(&path))
+}
+
 /// A window asks to load the images of its document's project: it may when it may use the
 /// document (`file_scope::held`), which shows the project and lets the page load them (`images`).
 /// The page asks, and waits for the answer, so that the images it draws next can load.
@@ -1948,6 +2006,67 @@ mod tests {
         // A link that the sidebar shows, to a file it hides.
         symlink(".claude/commands/review.md", repo.join("review.md")).unwrap();
         assert!(document_file(&repo, &repo.join("review.md"), false).is_err());
+        fs::remove_dir_all(&repo).unwrap();
+    }
+
+    #[test]
+    fn a_named_file_is_read_inside_the_project_and_nowhere_else() {
+        let outside = folder("named");
+        make(&outside, &["secret.bib", "repo/.git/"]);
+        let repo = outside.join("repo");
+        fs::write(repo.join("refs.bib"), "@book{knuth1984, year = {1984}}").unwrap();
+        fs::write(repo.join("refs.json"), "[]").unwrap();
+        fs::write(repo.join("apa.csl"), "<style/>").unwrap();
+        fs::write(repo.join("_part.qmd"), "Included.").unwrap();
+        fs::write(repo.join("OTHER.BIB"), "@book{a}").unwrap();
+        let folders = [repo.clone()];
+        let read = |name: &str| named_text(&folders, &repo.join(name));
+        assert_eq!(read("refs.bib").unwrap(), "@book{knuth1984, year = {1984}}");
+        assert_eq!(read("refs.json").unwrap(), "[]");
+        assert_eq!(read("apa.csl").unwrap(), "<style/>");
+        assert_eq!(read("_part.qmd").unwrap(), "Included.");
+        assert!(read("OTHER.BIB").is_ok());
+        // Outside the project, by its path or by a link out of it.
+        assert!(named_text(&folders, &outside.join("secret.bib")).is_err());
+        assert!(read("../secret.bib").is_err());
+        symlink(outside.join("secret.bib"), repo.join("linked.bib")).unwrap();
+        assert!(read("linked.bib").is_err());
+        // In no project a sidebar shows.
+        assert!(named_text(&[], &repo.join("refs.bib")).is_err());
+        // Missing, and what the sidebar hides.
+        assert!(read("missing.bib").is_err());
+        make(&repo, &[".hidden/refs.bib"]);
+        assert!(read(".hidden/refs.bib").is_err());
+        fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[test]
+    fn a_named_file_is_text_of_a_kind_a_document_names() {
+        let repo = folder("named-kind");
+        make(&repo, &[".git/", "folder.bib/"]);
+        fs::write(repo.join("sketch.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        fs::write(repo.join("binary.bib"), b"@book{a,\0}").unwrap();
+        fs::write(repo.join("latin1.bib"), b"@book{caf\xe9}").unwrap();
+        fs::write(repo.join("notes.docx"), "PK").unwrap();
+        fs::write(repo.join("agent.bin"), "text").unwrap();
+        let read = |name: &str| named_text(std::slice::from_ref(&repo), &repo.join(name));
+        for name in [
+            "sketch.png",
+            "binary.bib",
+            "latin1.bib",
+            "notes.docx",
+            "agent.bin",
+            "folder.bib",
+        ] {
+            assert!(read(name).is_err(), "{name}");
+        }
+        // The file a link names decides, not the link's name.
+        symlink("agent.bin", repo.join("refs.bib")).unwrap();
+        assert!(read("refs.bib").is_err());
+        assert_eq!(
+            read("sketch.png").unwrap_err(),
+            "Couldn’t read “sketch.png”."
+        );
         fs::remove_dir_all(&repo).unwrap();
     }
 

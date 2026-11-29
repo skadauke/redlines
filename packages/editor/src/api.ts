@@ -363,6 +363,13 @@ export interface EditorOptions {
    */
   citations?: () => Promise<typeof import('@redlines/citations')>;
   /**
+   * Called with the bibliography and style files that a Quarto document's front matter names and
+   * `includes` couldn't read, so the host can say so: the citations that name them show their
+   * keys. Called again each time that list changes, with none once every file is read or none is
+   * named. Default: none.
+   */
+  onBibliographyUnread?: (paths: string[]) => void;
+  /**
    * Loads the engine that draws math (`$x^2$`, `$$ E = mc^2 $$`): TeX in, MathML out (Temml's
    * `renderToString`). It is the host's to import, so that a page that doesn't (the website's
    * embed) never holds it, and it is called only when a document has a formula. Default: none, and

@@ -180,6 +180,12 @@ export const citationsFacet = Facet.define<
   (() => Promise<typeof import('@redlines/citations')>) | null
 >({ combine: (values) => values[0] ?? null });
 
+/** Told of the files a document names for its citations that couldn't be read (`onBibliographyUnread`). */
+export const bibliographyUnreadFacet = Facet.define<
+  (paths: string[]) => void,
+  ((paths: string[]) => void) | null
+>({ combine: (values) => values[0] ?? null });
+
 const setBibliography = StateEffect.define<Loaded | null>();
 
 const loadedField = StateField.define<Loaded | null>({
@@ -292,6 +298,8 @@ const bibliographyLoader = ViewPlugin.fromClass(
     view: EditorView;
     token = 0;
     stamp = '';
+    /** The files last told of as unread, so that the same are told of once. */
+    told = '';
     readonly focus = () => void this.load();
 
     constructor(view: EditorView) {
@@ -310,7 +318,17 @@ const bibliographyLoader = ViewPlugin.fromClass(
       this.view.dom.removeEventListener('focusin', this.focus);
     }
 
+    /** Tells the host of the files that couldn't be read when they differ from those told of last
+     * (none, once they are read or no longer named). */
+    tell(unread: string[]) {
+      const told = unread.join('\n');
+      if (told === this.told) return;
+      this.told = told;
+      this.view.state.facet(bibliographyUnreadFacet)?.(unread);
+    }
+
     clear() {
+      this.tell([]);
       this.stamp = '';
       if (this.view.state.field(loadedField, false)) {
         this.view.dispatch({ effects: setBibliography.of(null) });
@@ -335,8 +353,12 @@ const bibliographyLoader = ViewPlugin.fromClass(
           return;
         }
         const paths = [...refs.files, ...(refs.csl ? [refs.csl] : [])];
-        const texts = await Promise.all(paths.map((path) => host.read(path)));
+        const texts = await Promise.all(paths.map((path) => host.read(path).catch(() => null)));
         if (token !== this.token) return;
+        // A file that can't be read is said once, never passed over in silence: the chips would
+        // show keys for no reason the person can see.
+        const unread = paths.filter((_, i) => texts[i] === null);
+        this.tell(unread);
         const stamp = JSON.stringify([refs, texts]);
         if (stamp === this.stamp) return;
         this.stamp = stamp;

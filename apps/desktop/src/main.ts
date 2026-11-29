@@ -117,6 +117,7 @@ import { askDevNote } from './ui/dev-note.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
 import { createUntrackedSheet } from './ui/untracked-sheet.ts';
 import { createNotifications } from './ui/notifications.ts';
+import { namedFileReader, unreadMessage } from './named-files.ts';
 import { tooBroadNotice } from './project-notice.ts';
 import { createRecovery, tauriRecoveryLink, type Recovery } from './recovery.ts';
 import { simulateFailure, tauriCrashLink, watchCrashes, type CrashWatch } from './crash.ts';
@@ -367,6 +368,11 @@ function includedFile(path: string): string | null {
   return document && project !== null ? localImagePath(path, document, project) : null;
 }
 
+/** The text of a file the open document names: an include, its bibliography or its style. */
+const readNamed = namedFileReader({ ready: () => projectKnown, resolve: includedFile, host });
+/** The card that says a bibliography couldn't be read, while it shows. */
+let unreadCard: { close(): void } | null = null;
+
 /** The size of each local image file, read from its header once and kept until it is saved again. */
 const imageSizes = createImageSizes((paths) => host.imageSizes(paths));
 /** The images the preview has drawn, which are looked at again when the window regains the focus. */
@@ -535,27 +541,23 @@ const editor = createEditor(element('#editor'), {
   },
   // The formatter of citations is loaded only when a document names a bibliography.
   citations: () => import('@redlines/citations'),
+  // A bibliography or style that can't be read is said once, in a card that a read closes.
+  onBibliographyUnread: (paths) => {
+    if (paths.length === 0) {
+      unreadCard?.close();
+      unreadCard = null;
+      return;
+    }
+    unreadCard = notifications.show({ key: 'bibliography-unread', text: unreadMessage(paths) });
+  },
   // Math is drawn as MathML by Temml, loaded when a document has a formula.
   math: () => import('temml').then((module) => module.default),
   // An include of a Quarto document (`{{< include _part.qmd >}}`) is read and opened as a file of
   // its own, as a local image is found: relative to the document, and only inside its project (a
   // browser tab's one folder in memory has no path of its own).
   includes: {
-    read: async (path) => {
-      // The project is found a moment after the document opens: an include asked for before that
-      // waits for it, and isn't "not found" for being early (#1175).
-      await projectKnown;
-      const file = includedFile(path);
-      if (file === null) return null;
-      try {
-        // The file plugin reads only the files the person opened or saved: the app allows this one
-        // as it allows a document that the sidebar lists, if it is inside the document's project.
-        await host.allowDocument(file);
-        return await host.read(file);
-      } catch {
-        return null;
-      }
-    },
+    // Its bibliography and style are read by the same path (named-files.ts).
+    read: readNamed,
     open: (path) => {
       const file = includedFile(path);
       if (file === null) return;
@@ -1907,6 +1909,7 @@ const commands: MenuCommands = {
       name: doc?.name ?? 'Untitled',
       path: doc?.path ?? null,
       images: readImageForWord,
+      files: (path) => readNamed(path).then((text) => text ?? undefined),
       show: (options) => void notifications.show(options),
       canReveal: isTauri,
     }).catch((error: unknown) => {

@@ -498,6 +498,7 @@ pub fn run() {
             remote_image::fetch_remote_image,
             images::image_sizes,
             project::allow_document,
+            project::read_named_file,
             image_files::pick_images,
             image_files::add_images,
             image_files::add_pasted_image,
