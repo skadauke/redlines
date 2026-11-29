@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { WORD_LOOK } from '@redlines/word/look';
 import { DEFAULT_FONTS } from './copy-html.ts';
 import { documentHtml, documentText } from './document-html.ts';
+import { pageFormulas } from './document-math.ts';
 
 const LEDGER = [
   '<!-- redlines',
@@ -414,7 +415,7 @@ describe('a page’s formulas and inline HTML, as the Clean view draws them (#15
     renderToString: (tex: string, options?: { displayMode?: boolean }) =>
       `<math${options?.displayMode ? ' display="block"' : ''}><mi>${tex}</mi></math>`,
   };
-  const page = (source: string) => documentHtml(source, 'clean', { math });
+  const page = (source: string) => documentHtml(source, 'clean', { formulas: pageFormulas(math) });
 
   it('draws an inline formula and a display as the editor does, in its boxes', () => {
     const html = page(
@@ -447,7 +448,10 @@ describe('a page’s formulas and inline HTML, as the Clean view draws them (#15
     expect(html).toContain('costs $5 and $6');
     expect(html.match(/rl-math-formula/g)).toHaveLength(2);
     // Without an engine, a formula is its source as written, and still no Markdown.
-    expect(documentHtml('Both $a_1 * b_1$ here.')).toContain('Both $a_1 * b_1$ here.');
+    const plain = documentHtml('Both $a_1 * b_1$ here.', 'clean', {
+      formulas: pageFormulas(null),
+    });
+    expect(plain).toContain('Both $a_1 * b_1$ here.');
   });
 
   it('writes a formula in an image’s alt text as its source', () => {

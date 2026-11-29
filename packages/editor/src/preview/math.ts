@@ -204,27 +204,6 @@ export function loadedMathEngine(state: EditorState): MathEngine | null {
   return state.field(engineField, false) ?? null;
 }
 
-const escapeHtml = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-/**
- * A formula as HTML in the boxes and classes the editor draws it in (`MathWidget`), for a page that
- * is not the editor (a print): MathML, its equation's number after it, or its TeX as text where the
- * engine fails.
- */
-export function formulaHtml(range: MathRange, engine: MathEngine, number?: string): string {
-  const { tex, display, block } = range;
-  let drawn: string;
-  try {
-    drawn = engine.renderToString(tex, { displayMode: display, throwOnError: false });
-  } catch {
-    drawn = escapeHtml(tex);
-  }
-  const className = `rl-math${display ? ' rl-math-display' : ''}${block ? ' rl-math-block' : ''}`;
-  const label = number ? `<span class="rl-math-number">(${escapeHtml(number)})</span>` : '';
-  return `<span class="${className}" role="math" aria-label="${escapeHtml(tex)}"><span class="rl-math-formula">${drawn}</span>${label}</span>`;
-}
-
 class MathWidget extends WidgetType {
   readonly range: MathRange;
   readonly engine: MathEngine;
