@@ -181,8 +181,10 @@ export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
   imageInSelection,
+  imageSources,
   setImageAlt,
   setImageSrc,
+  setImageSrcs,
   type ImageElement,
 } from './image-size.ts';
 /** Whether the parse has a node at `pos` other than the document: what the journeys ask of a far jump. */
