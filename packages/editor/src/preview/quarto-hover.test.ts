@@ -105,6 +105,25 @@ describe('the card of a citation', () => {
     expect(card?.querySelector('.rl-xref-card-hint')?.textContent).toMatch(
       /^(⌘|Ctrl)-click to go$/,
     );
+    // Read once, from the chip: the card is hidden from a screen reader.
+    expect(card?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('gives a screen reader the full reference, and offers Command-click only where it goes', async () => {
+    const editor = editorWith();
+    await ready(editor);
+    const knuth = link(editor, '(Knuth 1984)');
+    expect(knuth.getAttribute('aria-description')).toBe(
+      'Knuth, Donald E. 1984. The TeXbook. Addison-Wesley.',
+    );
+    expect(knuth.getAttribute('aria-label')).toBe(
+      'Citation: (Knuth 1984). Click to edit, Command-click to go to its reference',
+    );
+    const nobody = link(editor, '(nobody2001?)');
+    expect(nobody.getAttribute('aria-description')).toBe(
+      'The bibliography has no entry “nobody2001”.',
+    );
+    expect(nobody.getAttribute('aria-label')).toBe('Citation: (nobody2001?). Click to edit');
   });
 
   it('says the bibliography lacks a key, with nowhere to go', async () => {

@@ -13,6 +13,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
+import { clickName } from './links.ts';
 
 /** What a link's card shows, built when it shows: its body, and whether ⌘-click goes anywhere. */
 export interface LinkCard {
@@ -25,8 +26,6 @@ export const linkCards = new WeakMap<HTMLElement, (view: EditorView) => LinkCard
 
 /** How long the pointer rests on a link before its card shows, in ms: a link's hint's pause. */
 const DELAY = 400;
-
-const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** The card shown: where its link starts, and what it shows. */
 interface Shown {
@@ -55,14 +54,16 @@ const cardField = StateField.define<Shown | null>({
             create(view) {
               const dom = document.createElement('div');
               dom.className = 'rl-xref-card';
-              dom.setAttribute('role', 'tooltip');
+              // What it says is the link's own description already (its `aria-description`), so
+              // it isn't read twice, as a link's hint isn't.
+              dom.setAttribute('aria-hidden', 'true');
               const card = shown.build(view);
               if (card) {
                 dom.append(card.body);
                 if (card.goes) {
                   const hint = document.createElement('div');
                   hint.className = 'rl-xref-card-hint';
-                  hint.textContent = `${isMac() ? '⌘' : 'Ctrl'}-click to go`;
+                  hint.textContent = `${view.state.facet(clickName)} to go`;
                   dom.append(hint);
                 }
               }

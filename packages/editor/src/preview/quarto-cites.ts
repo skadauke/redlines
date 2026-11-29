@@ -262,12 +262,24 @@ function missingHint(keys: string[]): string {
   return `The bibliography has no entries ${named.slice(0, -1).join(', ')} and ${named.at(-1)}.`;
 }
 
+const contexts = new WeakMap<Text, { loaded: Loaded; context: Context }>();
+
+/** The context the citations of `doc` are printed in, made once for each text and bibliography:
+ * every chip's card and description asks for it. */
+function contextOf(loaded: Loaded, doc: Text): Context {
+  const kept = contexts.get(doc);
+  if (kept?.loaded === loaded) return kept.context;
+  const context = loaded.context(read(doc).flatMap((citation) => citation.keys));
+  contexts.set(doc, { loaded, context });
+  return context;
+}
+
 /** The card of a citation (quarto-hover.ts): the full reference of each work it cites, as the list
  * prints it, and for a key the bibliography lacks, that it lacks it. None without a bibliography. */
 function citationCard(view: EditorView, keys: readonly string[]): LinkCard | null {
   const loaded = view.state.field(loadedField, false) ?? null;
   if (!loaded) return null;
-  const context = loaded.context(read(view.state.doc).flatMap((citation) => citation.keys));
+  const context = contextOf(loaded, view.state.doc);
   const body = document.createElement('div');
   const missing: string[] = [];
   let known = false;
@@ -370,11 +382,14 @@ class CiteWidget extends WidgetType {
       strong.textContent = piece.text;
       link.append(strong);
     }
+    // What the card shows is the chip's description, for a screen reader, and Command-click is
+    // offered only where it goes somewhere.
+    const card = citationCard(view, this.keys);
+    const goes = card?.goes ? ', Command-click to go to its reference' : '';
     link.setAttribute('role', 'link');
-    link.setAttribute(
-      'aria-label',
-      `Citation: ${text}. Click to edit, Command-click to go to its reference`,
-    );
+    link.setAttribute('aria-label', `Citation: ${text}. Click to edit${goes}`);
+    const described = card?.body.textContent?.trim();
+    if (described) link.setAttribute('aria-description', described);
     // The full reference shows on hover, and ⌘-click goes to its entry in the list.
     const keys = this.keys;
     linkCards.set(link, (shown) => citationCard(shown, keys));
