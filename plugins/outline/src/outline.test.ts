@@ -4,7 +4,7 @@
 // and is reached from the keyboard.
 
 import { forceParsing } from '@codemirror/language';
-import { createEditor, type Editor } from '@redlines/editor';
+import { createEditor, type Editor, includeTextsField } from '@redlines/editor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOutline, type OutlineGeometry, type OutlineOptions } from './outline.ts';
 
@@ -59,7 +59,11 @@ interface Mounted {
 
 const mounted: Mounted[] = [];
 
-function mount(doc = DOC, options: Partial<OutlineOptions> = {}): Mounted {
+function mount(
+  doc = DOC,
+  options: Partial<OutlineOptions> = {},
+  editorOptions: Partial<Parameters<typeof createEditor>[1]> = {},
+): Mounted {
   const host = document.createElement('div');
   host.className = 'rl-main';
   const scroller = document.createElement('div');
@@ -68,7 +72,7 @@ function mount(doc = DOC, options: Partial<OutlineOptions> = {}): Mounted {
   scroller.append(parent);
   host.append(scroller);
   document.body.append(host);
-  const editor = createEditor(parent, { doc, author });
+  const editor = createEditor(parent, { doc, author, ...editorOptions });
   forceParsing(editor.view, editor.view.state.doc.length, 10_000);
   // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection.
   editor.view.focus = () => {};
@@ -101,6 +105,32 @@ const key = (el: Element, name: string) =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
 
 describe('the outline', () => {
+  it('lists an included file’s headings at its include line, and goes there without the caret (#1358)', async () => {
+    const doc = '# Title\n\nIntro.\n\n{{< include _part.qmd >}}\n\n## After\n\nEnd.\n';
+    const { editor, nav } = mount(
+      doc,
+      {},
+      {
+        dialect: 'pandoc',
+        includes: {
+          read: () => Promise.resolve('## Part one\n\nText.\n\n### Part two\n'),
+          open: () => {},
+        },
+      },
+    );
+    await vi.waitFor(() => expect(editor.view.state.field(includeTextsField).size).toBe(1));
+    settle();
+    const outline = nav()!;
+    expect(names(outline)).toEqual(['Title', 'Part one', 'Part two', 'After']);
+    editor.view.dispatch({ selection: { anchor: doc.length } });
+    const dispatch = vi.spyOn(editor.view, 'dispatch');
+    buttons(outline)[1]!.click();
+    // The page goes to the include; the caret stays, or the include would show its source.
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect((dispatch.mock.calls[0]?.[0] as { effects?: unknown }).effects).toBeDefined();
+    expect(editor.view.state.selection.main.head).toBe(doc.length);
+  });
+
   it('lists the headings as buttons in a landmark, and a short line for each', () => {
     const { nav } = mount();
     const outline = nav()!;
