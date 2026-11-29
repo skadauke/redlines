@@ -108,6 +108,7 @@ import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
+import { blockSelection } from './block-selection.ts';
 import { selectionEdgeScroll } from './edge-scroll.ts';
 import { tableReach } from './table/reach.ts';
 import { tableWidths } from './table/widths.ts';
@@ -143,10 +144,20 @@ import { caretKeys } from './tracked/caret.ts';
 import { clipboard, plainPastes } from './tracked/clipboard.ts';
 import { unmetIn } from './tracked/colors.ts';
 import { trackedChanges, visibleSelection } from './tracked/decorations.ts';
-import { breakCorrection } from './tracked/break-correction.ts';
+import { breakCorrection, doubleSpacePeriod } from './tracked/break-correction.ts';
 import { correctText } from './tracked/corrections.ts';
 import { wordAt } from './tracked/word-at.ts';
 import { typingExtensions } from './tracked/smart-typing.ts';
+import {
+  createSpellingCache,
+  forgetSpelling,
+  ignoreSpelling,
+  learnSpelling,
+  spelling,
+  type SpellingCache,
+  spellingAt,
+  spellingSuggestions,
+} from './spelling/spelling.ts';
 import {
   authorFacet,
   chooseViewEffects,
@@ -225,6 +236,7 @@ export { indentReason } from './blocks/tab.ts';
 export { disabledReasonOf } from './commands.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 export type { TwinHere } from './blocks/twin.ts';
+export { checkNow as checkSpellingNow } from './spelling/spelling.ts';
 export { currentChange, setCurrentChange, type CurrentChange } from './tracked/bar-layer.ts';
 export { barClickHandlers } from './tracked/bar-switch.ts';
 export { pastHidden } from './tracked/decorations.ts';
@@ -442,7 +454,15 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   /** Whom the host was asked about, so that it is asked once, and a record it ignores is no loop. */
   const asked = new Set<string>();
   let typing = options.typing;
-  const typingNow = () => (typing ? typingExtensions(typing) : []);
+  /** The spell checker's answers, kept while the editor lives: switched off and on, it asks nothing again. */
+  const spellingCache: SpellingCache = createSpellingCache();
+  const typingNow = () =>
+    typing
+      ? [
+          typingExtensions(typing, !!options.spelling),
+          typing.spellCheck && options.spelling ? spelling(options.spelling, spellingCache) : [],
+        ]
+      : [];
   const markdownSupport = markdown({
     extensions: [GFM, tabItems, tableMarkers, frontMatter, scriptTags, htmlInline, emojiCodes],
     codeLanguages: options.codeLanguages,
@@ -464,6 +484,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     blockKeys(),
     // After the keys, which it watches the break of, as an update listener.
     breakCorrection(options.correctWord, () => typing?.spellCheck === true),
+    doubleSpacePeriod(options.doubleSpacePeriod),
     // Before the clipboard's, so that an image pasted or dropped is the host's before it is text.
     images(
       options.onImageFiles,
@@ -492,6 +513,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableFill(),
     tableMouse(),
     longSelection,
+    blockSelection(),
     selectionEdgeScroll,
     tableReach(),
     tableWidths(),
@@ -1115,6 +1137,11 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     },
     wordAt: (pos) => wordAt(view, pos),
     pickCorrection: (at, replaced, text) => correctText(view, at, replaced, text, true),
+    spellingAt: (pos) => spellingAt(view.state, pos),
+    spellingSuggestions: (pos) => spellingSuggestions(view, pos),
+    ignoreSpelling: (word, kind) => ignoreSpelling(view, word, kind),
+    forgetSpelling: (word) => forgetSpelling(view, word),
+    learnSpelling: (word) => learnSpelling(view, word),
     refreshImages: () => view.dispatch({ effects: refreshImagesEffect.of(null) }),
     localImages: (inView) => localImageSources(view.state, inView ? view.viewport : undefined),
     imageSpot: (at) => imageSpot(view, at, options.onNotice),

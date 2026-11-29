@@ -423,7 +423,9 @@ describe('rich text', () => {
           /<!--|Nothing to install|Can agents answer|<!-- redlines|k3x9|in every editor/,
         );
       }
-      expect(data.getData('text/html')).toContain('<p>Each agent suggests in its own name.</p>');
+      expect(data.getData('text/html')).toMatch(
+        /<p[^>]*>Each agent suggests in its own name\.<\/p>/,
+      );
     }
   });
 

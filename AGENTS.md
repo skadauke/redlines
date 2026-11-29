@@ -144,7 +144,9 @@ repo root.
   build, system, trace and the document's shape, never its text) and **Reveal Log**; Help has both.
   Builds that aren't releases (no `redlines_release` cfg) also keep `dev.log` there
   (`src-tauri/src/dev_log.rs`, `src/dev-log.ts`): refusals, alerts, errors, agent runs, slow
-  keystrokes, and Help › Write to Log… (a note and a snapshot, no document text, no secrets).
+  keystrokes, and entries in `entries/` beside it: Write to Log… (Help, the sidebar's bug button,
+  ⌥⇧⌘L) saves a note, screenshots, the whole document and the window's state, and each refusal and
+  "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`).
   In `pnpm tauri dev`, `__simulateFailure('throw' | 'reject' | 'hang' | 'panic' | 'terminate')` in
   the page's console makes each happen
 - Recovery (`apps/desktop/src-tauri/src/recovery.rs`, `src/recovery.ts`): while a document has

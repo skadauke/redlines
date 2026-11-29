@@ -127,6 +127,18 @@ alignment change, one mark at the end of the header row, is among the operations
 marks, rows and columns around it: every order of deciding it reads alike, and the pair model,
 `table-cols-random` and `table-rows-random` fail on a decision of it that is refused.
 
+A table that holds another person's pending change is moved by moving the blocks it passes the
+other way, and is never itself deleted and written again (format §3.14, #1373): the fine write of
+the table's own move left their change in the deleted text and its newest text in the copy, so that
+accepting the move decided it. `block-move-table-held.test.ts` moves such a table, with their
+insertion, deletion or substitution in a cell, up and down past one and two blocks, and holds every
+order of the two changes alike, their row as they left it, and the body back byte for byte on
+rejecting the move from its card (`rejectMarks` of its group), and the moves that still ask; the
+writer keeps a move only where its card decides it as one change (`decidesAsAMove`), which is what
+found two moves in a row tangling (the review of #1459). `block-move-random.test.ts` draws such
+tables among paragraphs, headings, lists, other people's changes and the mover's own, moves the
+table to any gap and then again, and holds each card to give its file back byte for byte.
+
 ### The session harness: `packages/collab-sim`
 
 Seeded live sessions over the real format library, with an oracle that runs on every confirmed
