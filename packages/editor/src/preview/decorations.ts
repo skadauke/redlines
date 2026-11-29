@@ -192,6 +192,8 @@ interface LineStyle {
   hang?: number;
   /** The monospace columns the line's leading whitespace is drawn as wide as, if it is indented. */
   indent?: number;
+  /** The monospace columns a callout's box in a list item starts at, the item's text's. */
+  box?: number;
 }
 
 /**
@@ -290,6 +292,17 @@ class Builder {
   }
 
   /**
+   * The lines `open` to `close` (1-based) of a Quarto callout: in a list item, their box starts
+   * where the item's text does, the opening fence's hang, rather than at the column's edge (#1538).
+   */
+  boxInItem(open: number, close: number): void {
+    const { doc } = this.state;
+    const hang = this.lines.get(doc.line(open).from)?.hang;
+    if (!hang) return;
+    for (let n = open; n <= close; n++) this.style(doc.line(n)).box = hang;
+  }
+
+  /**
    * The leading whitespace of a list line, in the monospace font, drawn `cols` columns wide: its
    * source's width is scaled to it (the font size of a space is its width).
    */
@@ -303,12 +316,15 @@ class Builder {
   }
 
   finish(): DecorationSet {
-    for (const [from, { classes, hang, indent }] of this.lines) {
+    for (const [from, { classes, hang, indent, box }] of this.lines) {
       if (hang) classes.add('rl-hang');
+      if (box) classes.add('rl-callout-in-item');
       if (indent !== undefined) this.drawIndent(this.state.doc.lineAt(from), indent);
       if (!classes.size) continue;
       const spec = { class: [...classes].join(' ') };
-      const attributes: Record<string, string> = hang ? { style: `--rl-hang: ${hang}` } : {};
+      const styles = [hang ? `--rl-hang: ${hang}` : '', box ? `--rl-box: ${box}` : ''];
+      const style = styles.filter((one) => one !== '').join('; ');
+      const attributes: Record<string, string> = style ? { style } : {};
       // The lines of code and front matter are never spell checked.
       if (classes.has('rl-codeblock') || classes.has('rl-frontmatter')) {
         Object.assign(attributes, UNCHECKED);
@@ -734,6 +750,7 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
     },
   });
   const quarto = quartoCalloutBoxes(state);
+  for (const box of quarto) b.boxInItem(box.open, box.close);
   for (const { line, spacing, below, apart, clip, spacer } of spacings(
     read.reading,
     leaves,
