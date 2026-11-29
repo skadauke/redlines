@@ -30,6 +30,7 @@ export type SaveChoice = 'save' | 'discard' | 'cancel';
 
 /** The answer to "This file changed on disk since you opened it" when saving. */
 export type OverwriteChoice = 'overwrite' | 'saveAs' | 'cancel';
+export type SaveFailedChoice = 'saveAs' | 'ok';
 
 /**
  * The images to add to a document (#308): files the app was given, which a drop on the window or
@@ -89,6 +90,19 @@ export interface Host {
    * FileExistsError rather than replace a file.
    */
   rename(from: string, to: string): Promise<void>;
+  /**
+   * Asks where to move the document at `path` (File › Move To…, #1350): the save panel, starting
+   * from the file's name and folder. Resolves to the path chosen, or null for Cancel. Nothing is
+   * written.
+   */
+  chooseMoveTarget(path: string): Promise<string | null>;
+  /**
+   * Moves the window's document from `from` to `to`, in any folder, which keeps the window's
+   * permission to use it. Rejects with FileExistsError rather than replace a file. Resolves to a
+   * sentence when the document was copied to `to` and the original couldn't be removed (across
+   * volumes), else null.
+   */
+  moveFile(from: string, to: string): Promise<string | null>;
   /** Whether a file is there; false also for one the app may not ask about. */
   exists(path: string): Promise<boolean>;
   /** Shows the file in Finder. */
@@ -189,6 +203,12 @@ export interface Host {
   askToDiscardDraft(): Promise<boolean>;
   /** Asks what to do when saving would replace changes made to the file elsewhere. */
   askToOverwrite(name: string): Promise<OverwriteChoice>;
+  /**
+   * Says, in a sheet of the window, that the named document couldn't be saved, and `why`, in
+   * plain words (#1443): a gray card alone is easily missed, and the edits are then at risk.
+   * Resolves to 'saveAs' when the person chooses Save As…, 'ok' otherwise.
+   */
+  tellSaveFailed(name: string, why: string): Promise<SaveFailedChoice>;
   /**
    * Asks whether to save a document that has no file yet before an image is added to it, which is
    * saved in the project’s folder for images. Resolves to true for Save…, false for Cancel.
@@ -492,6 +512,20 @@ function createTauriHost(): Host {
     },
     read: async (path) => decodeText(await readFile(path)),
     write,
+    async chooseMoveTarget(path) {
+      const chosen = await saveDialog({
+        defaultPath: await savePanelStart(path, null),
+        filters: panelFilters(path),
+      });
+      return chosen ?? null;
+    },
+    async moveFile(from, to) {
+      try {
+        return await invoke<string | null>('move_file', { from, to });
+      } catch (error) {
+        throw error === 'exists' ? new FileExistsError(to) : new Error(String(error));
+      }
+    },
     async rename(from, to) {
       try {
         await invoke('rename_file', { from, to });
@@ -586,6 +620,16 @@ function createTauriHost(): Host {
         },
       );
       return answer === 'Save As…' ? 'saveAs' : answer === 'Overwrite' ? 'overwrite' : 'cancel';
+    },
+    async tellSaveFailed(name, why) {
+      // Save As… is the default, as for `askToOverwrite`: the choice that puts the edits in a file.
+      // OK is Esc's, and leaves them in the window.
+      const answer = await message(why, {
+        title: `“${name}” couldn’t be saved.`,
+        kind: 'error',
+        buttons: { ok: 'Save As…', cancel: 'OK' },
+      });
+      return answer === 'Save As…' ? 'saveAs' : 'ok';
     },
     async askToSaveForImage() {
       const answer = await message(
@@ -747,6 +791,16 @@ function createBrowserHost(): Host {
       files.delete(from);
       return Promise.resolve();
     },
+    // A tab's one folder in memory has no other folder: the path is typed.
+    chooseMoveTarget: (path) => Promise.resolve(window.prompt('Move to', path) || null),
+    moveFile: (from, to) => {
+      const text = files.get(from);
+      if (text === undefined) return Promise.reject(new Error(`${from} does not exist`));
+      if (files.has(to)) return Promise.reject(new FileExistsError(to));
+      files.set(to, text);
+      files.delete(from);
+      return Promise.resolve(null);
+    },
     exists: (path) => Promise.resolve(files.has(path)),
     // There is no Finder in a tab.
     reveal: () => Promise.resolve(),
@@ -899,6 +953,12 @@ function createBrowserHost(): Host {
         window.confirm(`“${name}” changed since you opened it. Overwrite it?`)
           ? 'overwrite'
           : 'cancel',
+      ),
+    tellSaveFailed: (name, why) =>
+      Promise.resolve(
+        window.confirm(`“${name}” couldn’t be saved. ${why}\n\nSave it as a new file?`)
+          ? 'saveAs'
+          : 'ok',
       ),
     // Another tab, with its own folder in memory: it starts from sample.md, whatever was asked (a
     // file or a line), so no tab is ever opened for either (`windowStart`). It can't be given text,

@@ -35,7 +35,7 @@ export function setupPrompt(input: PromptInput): string {
     '2. Make the Gateway reachable on that network only: keep gateway.bind on loopback and set gateway.tailscale.mode to serve. Do not use funnel. Keep Gateway auth on.',
     '3. Redlines will connect as a node and offer tools named by an MCP server. Make sure gateway.nodes.pluginTools.enabled is not false and mcp.tools.call.v1 is not denied. Never approve system.run or any command other than mcp.tools.call.v1 for it.',
     '4. Make a setup code for a full-access, non-limited device with `openclaw qr --remote --setup-code-only` (or Devices > Connect a device in the Control UI) and send it to me as the only thing in a message by itself. It works once.',
-    '5. When Redlines connects, tell me the pending device request’s id and the code I’ll see (the first characters of its device id), wait for my yes, then run `openclaw devices approve <id>` and `openclaw nodes approve <id>`.',
+    '5. When Redlines connects, it asks twice, one request after the other, with the same code: first to chat with you, then for its tools as a node. For each, tell me the pending request’s id and the code I’ll see (the first characters of its device id), wait for my yes, then approve it: `openclaw devices approve <id>` for the first, and `openclaw devices approve <id>` and `openclaw nodes approve <id>` for the second. Both must be approved within 10 minutes of the setup code, so keep watching for the second.',
     `6. Make the Redlines tools available to ${input.agent} only, and only for runs I start from Redlines; tell me how you did that. Then tell me the name I should type after @, and what you changed.`,
   ].join('\n');
 }
@@ -50,7 +50,7 @@ export function localPrompt(input: PromptInput): string {
     '',
     '1. Redlines will connect as a node and offer tools named by an MCP server. Make sure gateway.nodes.pluginTools.enabled is not false and mcp.tools.call.v1 is not denied. Never approve system.run or any command other than mcp.tools.call.v1 for it.',
     '2. Make a setup code for a full-access, non-limited device with `openclaw qr --setup-code-only` (or Devices > Connect a device in the Control UI) and send it to me as the only thing in a message by itself. It works once.',
-    '3. If Redlines’ request needs an approval, tell me its id, wait for my yes, then run `openclaw devices approve <id>` and `openclaw nodes approve <id>`.',
+    '3. Redlines asks twice, one request after the other: first to chat, then for its tools as a node. If a request needs an approval, tell me its id, wait for my yes, then run `openclaw devices approve <id>`, and for the second also `openclaw nodes approve <id>`.',
     `4. Make the Redlines tools available to ${input.agent} only, and only for runs I start from Redlines; tell me how you did that. Then tell me the name I should type after @, and what you changed.`,
   ].join('\n');
 }

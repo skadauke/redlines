@@ -6,6 +6,7 @@
 
 import type { AgentInfo } from '@redlines/plugin-api';
 import type { AgentScope } from '@redlines/plugin-api';
+import { attachSuggestion, fitField } from '../field.ts';
 import { renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import type { AskChoice, AskTurn } from '../ask/session.ts';
@@ -175,14 +176,14 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     toEnd();
   });
 
-  const grow = () => {
-    field.style.height = 'auto';
-    const style = getComputedStyle(field);
-    const line = parseFloat(style.lineHeight) || 20;
-    const limit = line * MAX_LINES;
-    field.style.height = `${Math.min(field.scrollHeight, limit)}px`;
-    field.style.overflowY = field.scrollHeight > limit ? 'auto' : 'hidden';
-  };
+  /** As high as the text, up to its most lines; no scroll bar until it passes them (#1380). */
+  const grow = () => fitField(field, MAX_LINES);
+  // The next question the agent suggests, or before any answer one of the empty chat's, in gray
+  // in the empty field; Tab takes it (#1380).
+  const suggestion = attachSuggestion(field, {
+    placeholder: () => 'Ask about this document',
+    changed: () => grow(),
+  });
 
   const busy = () => view.pending !== null;
 
@@ -484,6 +485,11 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
         }
       }
       paintLive();
+      // The last answer's suggestion, or before any answer the empty chat's first.
+      const answered = next.turns.filter((turn) => turn.ended === undefined);
+      suggestion.set(
+        answered.length === 0 ? (SUGGESTIONS[0] ?? null) : (answered.at(-1)?.next ?? null),
+      );
       paintPicker();
       paintSend();
       if (!menu.hidden) paintMenu();
@@ -503,6 +509,7 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
       toEnd();
     },
     destroy() {
+      suggestion.destroy();
       document.removeEventListener('pointerdown', away, true);
       document.removeEventListener('keydown', escape, true);
       root.remove();
