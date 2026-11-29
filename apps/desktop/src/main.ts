@@ -265,7 +265,8 @@ function sessionStatus(): string | undefined {
   if (!session) return undefined;
   if (sessionState === 'offline') return 'Offline: your edits are kept';
   if (sessionState === 'ended') return 'No longer in the session';
-  // Which window this is, as Word numbers the windows of one document ("Window 2").
+  // Which window this is, as Word numbers the windows of one document ("Window 2"): 1 to N, the
+  // highest the number of windows open.
   if (sessionPeers === 0) return undefined;
   return session.number === null ? `In ${sessionPeers + 1} windows` : `Window ${session.number}`;
 }
@@ -293,6 +294,8 @@ async function beginSession(path: string, follow = false): Promise<void> {
       sessionPeers = peers.length;
       render();
     },
+    // The windows were numbered again: one before this one closed (#1349).
+    onNumber: () => render(),
     tracking: () => editor.getUiState().tracking,
     onTracking: (on) => {
       if (editor.getUiState().kind === 'plain-only' || on === editor.getUiState().tracking) return;

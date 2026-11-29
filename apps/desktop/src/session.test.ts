@@ -30,6 +30,7 @@ class FakeApp {
   ports(label: string): SessionPorts {
     return {
       label,
+      joinOrder: true,
       join: async (path) => {
         let held = this.sessions.get(path);
         const fresh = !held;
@@ -410,6 +411,42 @@ describe('what the windows are called', () => {
     expect(ordinalOf('doc-12')).toBe(13);
   });
 
+  it('numbers the windows 1 to N in the order they opened, closing up when one closes (#1349)', async () => {
+    const app = new FakeApp();
+    const heard: Record<string, (number | null)[]> = {};
+    const on = async (label: string, doc: string) => {
+      const editor = editorFor(doc);
+      heard[label] = [];
+      const session = await joinSession(app.ports(label), editor, {
+        path: PATH,
+        person: { handle: 'ada', name: 'Ada' },
+        save: () => Promise.resolve(editor.getDoc()),
+        onNumber: (n) => heard[label]!.push(n),
+      });
+      return { label, editor, session };
+    };
+    // Labels count every window the app ever made; the numbers count those open.
+    const one = await on('doc-4', BASE);
+    const two = await on('doc-7', '');
+    const three = await on('doc-9', '');
+    const numbers = () => [one, two, three].map((w) => w.session.number);
+    expect(numbers()).toEqual([1, 2, 3]);
+    // The middle one closes: the last moves up, once the leader has heard it left.
+    await two.session.stop();
+    await until(() => three.session.number === 2);
+    expect(one.session.number).toBe(1);
+    expect(heard['doc-9']).toEqual([2]);
+    expect(heard['doc-4']).toEqual([]);
+    // A fourth opens after them.
+    const four = await on('doc-12', '');
+    expect(four.session.number).toBe(3);
+    // The first, which leads, closes: the others move up, and the next leads.
+    await one.session.stop();
+    await until(() => three.session.number === 1 && four.session.number === 2);
+    await until(() => three.session.leading);
+    expect([three, four].map((w) => w.session.number)).toEqual([1, 2]);
+  }, 10_000);
+
   it('gives each window a name that every window shows it by, through a handover', async () => {
     const app = new FakeApp();
     const peers: Record<string, { name: string }[]> = {};
@@ -434,15 +471,16 @@ describe('what the windows are called', () => {
     for (const w of [one, two, three]) w.editor.view.dispatch({ selection: { anchor: 2 } });
     await wait(250);
     expect(peers['doc-1']).toEqual(
-      expect.arrayContaining([{ name: 'Ada (window 3)' }, { name: 'Ada (window 4)' }]),
+      expect.arrayContaining([{ name: 'Ada (window 2)' }, { name: 'Ada (window 3)' }]),
     );
-    // The leader closes; the next one hosts. Window 3 is still window 3, in the same color.
+    // The leader closes; the next one hosts, and the windows are numbered again as they rejoin
+    // (#1349): window 2 is window 1 now, and window 3 is window 2.
     await one.session.stop();
     await wait(400);
     for (const w of [two, three]) w.editor.view.dispatch({ selection: { anchor: 3 } });
     await wait(250);
-    expect(peers['doc-2']).toEqual(expect.arrayContaining([{ name: 'Ada (window 4)' }]));
-    expect(peers['doc-3']).toEqual(expect.arrayContaining([{ name: 'Ada (window 3)' }]));
+    expect(peers['doc-2']).toEqual(expect.arrayContaining([{ name: 'Ada (window 2)' }]));
+    expect(peers['doc-3']).toEqual(expect.arrayContaining([{ name: 'Ada (window 1)' }]));
   });
 });
 
