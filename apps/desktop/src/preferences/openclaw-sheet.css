@@ -268,7 +268,13 @@
 
 .rl-oc-foot-buttons {
   display: flex;
+  flex: none;
   gap: 8px;
+}
+
+/* A long note beside them never folds a button's words onto two lines. */
+.rl-oc-foot-buttons > button {
+  white-space: nowrap;
 }
 
 .rl-oc-link {

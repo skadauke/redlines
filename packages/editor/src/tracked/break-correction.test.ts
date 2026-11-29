@@ -358,13 +358,13 @@ describe('answers that come late or out of order', () => {
       const { editor, questions } = load('One teh', { tracking: false });
       atEnd(editor);
       press(editor, 'Enter');
-      type(editor, 'and wrd');
+      type(editor, 'wrd');
       press(editor, 'Enter');
       expect(questions.map((q) => q.word)).toEqual(['teh', 'wrd']);
       const order = reversed ? [1, 0] : [0, 1];
       const answers = ['the', 'word'];
       for (const i of order) await questions[i]!.answer(answers[i]!);
-      expect(docText(editor)).toBe('One the\n\nand word\n\n');
+      expect(docText(editor)).toBe('One the\n\nword\n\n');
     }
   });
 
@@ -372,12 +372,12 @@ describe('answers that come late or out of order', () => {
     const { editor, questions } = load('One teh', { tracking: false });
     atEnd(editor);
     press(editor, 'Enter');
-    type(editor, 'and wrd');
+    type(editor, 'wrd');
     press(editor, 'Enter');
     editor.view.dispatch({ changes: { from: 7, insert: 'x' }, userEvent: 'input.type' });
     await questions[1]!.answer('word');
     await questions[0]!.answer('the');
-    expect(docText(editor)).toBe('One tehx\n\nand word\n\n');
+    expect(docText(editor)).toBe('One tehx\n\nword\n\n');
   });
 
   it('drop once the editor went to Plain and back, which leaves no break', async () => {
@@ -572,5 +572,222 @@ describe('a Return that asks nothing', () => {
       userEvent: 'input.break',
     });
     expect(correctWord).not.toHaveBeenCalled();
+  });
+});
+
+// #1440: WebKit corrected a word as it was typed only while it checked the document's spelling,
+// which the editor now does itself (#1391). A space or punctuation that ends a word asks the host,
+// as Return does.
+describe('a word ended with a space or punctuation', () => {
+  it('asks for the word, and corrects it after the space, with the caret where it was', async () => {
+    const { editor, questions } = load('Hello ', { tracking: false });
+    atEnd(editor);
+    type(editor, 'teh ');
+    expect(questions.map(({ word, before }) => [word, before])).toEqual([['teh', 'Hello ']]);
+    await questions[0]!.answer('the');
+    expect(docText(editor)).toBe('Hello the ');
+    expect(editor.view.state.selection.main.head).toBe(10);
+  });
+
+  it('corrects at a period, a comma and the other ends of a phrase', async () => {
+    for (const end of ['.', ',', ';', ':', '!', '?', ')', '”']) {
+      const { editor, questions } = load('Hello ', { tracking: false });
+      atEnd(editor);
+      type(editor, `teh${end}`);
+      expect(
+        questions.map((q) => q.word),
+        end,
+      ).toEqual(['teh']);
+      await questions[0]!.answer('the');
+      expect(docText(editor)).toBe(`Hello the${end}`);
+    }
+  });
+
+  it('asks nothing for an apostrophe, which may be inside a word, or a letter or a digit', () => {
+    const { editor, correctWord } = load('Hello ', { tracking: false });
+    atEnd(editor);
+    type(editor, "don't x1");
+    expect(correctWord).toHaveBeenCalledTimes(1);
+    expect(correctWord.mock.calls[0]?.[0]).toBe("don't");
+  });
+
+  it('asks nothing in code, where the characters mean themselves', () => {
+    const { editor, correctWord } = load('Use `teh` here', { tracking: false });
+    editor.view.dispatch({ selection: { anchor: 8 } });
+    type(editor, ' ');
+    expect(correctWord).not.toHaveBeenCalled();
+  });
+
+  it('makes the person’s text replacement, as the system gives it for the word', async () => {
+    const { editor, questions } = load('Hello ', { tracking: false });
+    atEnd(editor);
+    type(editor, 'omw ');
+    await questions[0]!.answer('On my way!');
+    expect(docText(editor)).toBe('Hello On my way! ');
+  });
+
+  it('is taken back first by Undo, which leaves the word as it was typed', async () => {
+    const { editor, questions } = load('Hello ', { tracking: false });
+    atEnd(editor);
+    type(editor, 'teh ');
+    await questions[0]!.answer('the');
+    expect(docText(editor)).toBe('Hello the ');
+    undo(editor.view);
+    expect(docText(editor)).toBe('Hello teh ');
+    // The caret stays after the space, as it was when the word was typed.
+    expect(editor.view.state.selection.main.head).toBe(10);
+    // The second Undo takes back the typing.
+    undo(editor.view);
+    expect(docText(editor)).toBe('Hello ');
+    redo(editor.view);
+    expect(docText(editor)).toBe('Hello teh ');
+    redo(editor.view);
+    expect(docText(editor)).toBe('Hello the ');
+  });
+
+  it('changes the text of your own insertion with Track Changes on, which stays one', async () => {
+    const { editor, questions } = load('Hello ', { tracking: true });
+    atEnd(editor);
+    type(editor, 'teh ');
+    await questions[0]!.answer('the');
+    expect(body(editor)).toBe('Hello <!--ins b2b2-->the <!--/b2b2-->');
+    expect(Object.keys(editor.getParsed().ledger.marks)).toEqual(['b2b2']);
+  });
+
+  it('makes a correction of text that was there a tracked change, as typing over it would', async () => {
+    const { editor, questions } = load('Hello teh', { tracking: true });
+    atEnd(editor);
+    type(editor, ' ');
+    expect(questions.map((q) => q.word)).toEqual(['teh']);
+    await questions[0]!.answer('the');
+    const marks = editor.getParsed().marks;
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every((mark) => mark.entry.by === 'ada')).toBe(true);
+    // The text that was there stays in the file, as the old side of a substitution.
+    expect(marks.some((mark) => mark.kind === 'sub' || mark.kind === 'del')).toBe(true);
+    expect(body(editor)).not.toBe('Hello the ');
+  });
+
+  it('drops an answer for a word that was typed on, or whose space was taken back', async () => {
+    const { editor, questions } = load('Hello ', { tracking: false });
+    atEnd(editor);
+    type(editor, 'teh ');
+    editor.view.dispatch({ changes: { from: 9, to: 10 }, userEvent: 'delete.backward' });
+    type(editor, 's');
+    await questions[0]!.answer('the');
+    expect(docText(editor)).toBe('Hello tehs');
+  });
+
+  it('asks nothing while spell check is off', () => {
+    const { editor, correctWord } = load('Hello ', {
+      tracking: false,
+      typing: { spellCheck: false, smartPunctuation: false, closePairs: false },
+    });
+    atEnd(editor);
+    type(editor, 'teh ');
+    expect(correctWord).not.toHaveBeenCalled();
+  });
+});
+
+describe('a word that is no word to correct', () => {
+  it('asks nothing for a citation’s key, a name or an acronym', () => {
+    const { editor, correctWord } = load('See ', { tracking: false });
+    atEnd(editor);
+    type(editor, '@teh iPhone NASA ');
+    expect(correctWord).not.toHaveBeenCalled();
+    type(editor, 'teh ');
+    expect(correctWord.mock.calls.map((call) => call[0])).toEqual(['teh']);
+  });
+
+  it('asks nothing in inline math, display math or the front matter', () => {
+    for (const [doc, at] of [
+      ['See $x teh$ now', 'teh'],
+      ['Before\n\n$$\nx teh\n$$\n\nAfter', 'teh'],
+      ['---\ntitle: teh\n---\n\nText', 'teh'],
+    ] as const) {
+      const { editor, correctWord } = load(doc, { tracking: false });
+      editor.view.dispatch({ selection: { anchor: doc.indexOf(at) + at.length } });
+      type(editor, ' ');
+      expect(correctWord, doc).not.toHaveBeenCalled();
+    }
+  });
+
+  it('corrects no word the person ignored, before the ask or while it was on its way', async () => {
+    const checker = { check: (texts: readonly string[]) => Promise.resolve(texts.map(() => [])) };
+    const { editor, questions, correctWord } = load('Hello ', {
+      tracking: false,
+      spelling: checker,
+    });
+    atEnd(editor);
+    editor.ignoreSpelling('teh');
+    type(editor, 'teh ');
+    expect(correctWord).not.toHaveBeenCalled();
+    type(editor, 'wrd ');
+    expect(questions.map((q) => q.word)).toEqual(['wrd']);
+    editor.ignoreSpelling('wrd');
+    await questions[0]!.answer('word');
+    expect(docText(editor)).toBe('Hello teh wrd ');
+  });
+
+  it('never corrects inside another person’s deleted text', () => {
+    // Bo deleted "teh" with Track Changes on.
+    const bo = { handle: 'bo', name: 'Bo Chen' };
+    const first = load('Hello teh world', { tracking: true, author: bo });
+    first.editor.view.dispatch({ changes: { from: 6, to: 9 }, userEvent: 'delete.backward' });
+    const doc = first.editor.getDoc();
+    // The deleted text is the marker's own (format §3), drawn struck, and the page's text has none.
+    const marker = '<!--del b2b2 teh-->';
+    expect(doc).toContain(marker);
+    const { editor, correctWord } = load(doc, { tracking: true });
+    // The caret right after Bo's deleted "teh", where the page shows it struck before it.
+    editor.view.dispatch({ selection: { anchor: doc.indexOf(marker) + marker.length } });
+    type(editor, ' ');
+    expect(correctWord.mock.calls.map((call) => call[0])).not.toContain('teh');
+  });
+});
+
+describe('two spaces after a word', () => {
+  /** An editor whose host says "Add period with double-space" is `on.value`. */
+  const withPeriod = (doc: string, on: { value: boolean }, options: Partial<EditorOptions> = {}) =>
+    load(doc, { tracking: false, ...options, doubleSpacePeriod: () => on.value });
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('make the first a period, as a step of its own that Undo takes back to the two spaces', async () => {
+    const { editor } = withPeriod('Hello world', { value: true });
+    atEnd(editor);
+    type(editor, '  ');
+    await flush();
+    expect(docText(editor)).toBe('Hello world. ');
+    expect(editor.view.state.selection.main.head).toBe(13);
+    undo(editor.view);
+    expect(docText(editor)).toBe('Hello world  ');
+  });
+
+  it('stay two spaces after punctuation, in code, or with the setting off', async () => {
+    const on = { value: true };
+    for (const [doc, at] of [
+      ['End.', 4],
+      ['Use `x y` here', 7],
+    ] as const) {
+      const { editor } = withPeriod(doc, on);
+      editor.view.dispatch({ selection: { anchor: at } });
+      type(editor, '  ');
+      await flush();
+      expect(docText(editor), doc).toBe(`${doc.slice(0, at)}  ${doc.slice(at)}`);
+    }
+    on.value = false;
+    const { editor } = withPeriod('Hello world', on);
+    atEnd(editor);
+    type(editor, '  ');
+    await flush();
+    expect(docText(editor)).toBe('Hello world  ');
+  });
+
+  it('make the period your own insertion’s text with Track Changes on', async () => {
+    const { editor } = withPeriod('Hello ', { value: true }, { tracking: true });
+    atEnd(editor);
+    type(editor, 'world  ');
+    await flush();
+    expect(body(editor)).toBe('Hello <!--ins b2b2-->world. <!--/b2b2-->');
   });
 });

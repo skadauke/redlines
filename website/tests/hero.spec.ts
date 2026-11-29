@@ -234,7 +234,8 @@ for (const width of [320, 375, 768, 921, 960, 1120]) {
     await page.setViewportSize({ width, height: 900 });
     await open(page);
     await sheet(page).getByRole('button', { name: 'Review' }).click();
-    const bar = sheet(page).locator('.rl-review-panel');
+    // Measured once it is placed (#1418): until then it is transparent, where CSS alone puts it.
+    const bar = sheet(page).locator('.rl-review-panel[data-placed]');
     await expect(bar).toBeVisible();
     const box = (await bar.boundingBox())!;
     const frame = (await sheet(page).boundingBox())!;

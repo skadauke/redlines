@@ -40,6 +40,8 @@ export interface ZoomCheckContext {
 
 /** The text sizes of the check, and, for each, the editor widths of design's table (CSS px). */
 const RAIL_TABLE: { size: number; beside: number; dots: number }[] = [
+  // The least size with notes beside the text (#1389): below it, the rail is dots at any width.
+  { size: 0.67, beside: 796, dots: 644 },
   { size: 0.8, beside: 884, dots: 703 },
   { size: 1, beside: 1020, dots: 793 },
   { size: 1.25, beside: 1275, dots: 992 },
@@ -255,6 +257,10 @@ export async function runZoomCheck({
       if (wide.length) spill.push({ size, width, wide: wide.map((e) => e.className) });
     }
     report('nothing-spills-at-the-largest-sizes', spill);
+
+    // 4. Below 67%, to 25% (#1389): the rail is dots however wide the editor, nothing spills, the
+    // column, a table, a picture and math are the text's size, and a point maps to its letter.
+    report('small-sizes', await smallSizes({ editor, setSize, setWidth }));
     editor.setDoc(sample);
     scroller.scrollTop = 0;
   }
@@ -307,6 +313,123 @@ export async function runZoomCheck({
   }
   await zoom?.ask(1);
   console.warn(`ZOOM-CHECK done ${passed} passed, ${failed} failed`);
+}
+
+/** A document with what scales with the text: a comment (the rail), a table, a picture and math. */
+function smallDoc(picture: string): string {
+  return [
+    '# Small text',
+    '',
+    'A paragraph with <!--cmt c7mw-->a comment<!--/c7mw--> on it, and $x^2 + y^2$ in it.',
+    '',
+    ...TABLE_DOC.split('\n').slice(2, 6),
+    '',
+    `![A wide picture](${picture})`,
+    '',
+    'A paragraph after the picture, long enough to wrap at the small sizes as at the large ones, more or less.',
+    '',
+    // Taller than the window at every size, as a document worth making small is.
+    ...Array.from({ length: 120 }, (_, i) => [`Filler paragraph ${i + 1}.`, '']).flat(),
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    'marks:',
+    '  c7mw: {by: ada, at: 2026-11-28T10:00Z}',
+    'comments:',
+    '  c7mw:',
+    '    by: ada',
+    '    at: 2026-11-28T10:00Z',
+    '    text: A note that is as tall at 25% as at 100%.',
+    '-->',
+    '',
+  ].join('\n');
+}
+
+/** The sizes below the window zoom's 80% that put the rail in its dots (#1389). */
+const SMALL_SIZES = [0.5, 0.33, 0.25];
+
+async function smallSizes({
+  editor,
+  setSize,
+  setWidth,
+}: {
+  editor: Editor;
+  setSize: (size: number) => Promise<void>;
+  setWidth: (width: number) => Promise<void>;
+}): Promise<unknown[]> {
+  const failures: unknown[] = [];
+  const canvas = document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 60;
+  const paint = canvas.getContext('2d');
+  if (paint) {
+    paint.fillStyle = '#c33';
+    paint.fillRect(0, 0, 1200, 60);
+  }
+  editor.setDoc(smallDoc(canvas.toDataURL('image/png')));
+  editor.setViewMode('redlines');
+  const content = editor.view.contentDOM;
+  const { scrollDOM } = editor.view;
+  const compact = () =>
+    editor.view.dom.querySelector('.rl-rail')?.classList.contains('rl-rail-compact') === true;
+  await setSize(1);
+  await setWidth(1800);
+  const tableAt1 = parseFloat(
+    getComputedStyle(content.querySelector('.rl-tbl') ?? content).fontSize,
+  );
+  for (const size of SMALL_SIZES) {
+    await setSize(size);
+    // A window wide enough for the notes at every size above: the size alone makes them dots.
+    await setWidth(1800);
+    if (!(await settled(compact))) failures.push({ size, width: 1800, compact: false });
+    const width = textWidth(content);
+    if (Math.abs(width - COLUMN * size) > 1)
+      failures.push({ size, column: width, expected: COLUMN * size });
+    for (const narrow of [1800, 360]) {
+      await setWidth(narrow);
+      if (scrollDOM.scrollWidth > scrollDOM.clientWidth + 1)
+        failures.push({
+          size,
+          narrow,
+          scroll: scrollDOM.scrollWidth,
+          client: scrollDOM.clientWidth,
+        });
+    }
+    await setWidth(1800);
+    const picture = content.querySelector('img:not(.cm-widgetBuffer)');
+    await settled(() => (picture?.getBoundingClientRect().width ?? 0) > 0);
+    const pictureWidth = picture?.getBoundingClientRect().width ?? -1;
+    if (!picture || pictureWidth > textWidth(content) + 1 || pictureWidth <= 0)
+      failures.push({
+        size,
+        picture: pictureWidth,
+        column: textWidth(content),
+      });
+    const table = content.querySelector('.rl-tbl');
+    const tableSize = parseFloat(getComputedStyle(table ?? content).fontSize);
+    if (!table || Math.abs(tableSize - tableAt1 * size) > 1)
+      failures.push({ size, table: tableSize, expected: tableAt1 * size });
+    const math = content.querySelector<HTMLElement>('.rl-math-formula');
+    const body = parseFloat(
+      getComputedStyle(content.querySelector('.cm-line') ?? content).fontSize,
+    );
+    if (math && parseFloat(getComputedStyle(math).fontSize) > body * 1.5)
+      failures.push({ size, math: getComputedStyle(math).fontSize, body });
+    // The place of a letter of the paragraph after the picture maps back to it, which is where a click goes (a
+    // real click at these sizes is the zoom journey's, journeys/tests/zoom.spec.ts).
+    const text = editor.view.state.doc.toString();
+    const at = text.indexOf('long enough') + 5;
+    const box = editor.view.coordsAtPos(at);
+    if (!box) failures.push({ size, click: 'no box' });
+    else {
+      const x = box.left + 0.5;
+      const y = (box.top + box.bottom) / 2;
+      const found = editor.view.posAtCoords({ x, y });
+      if (found !== at) failures.push({ size, posAtCoords: found, expected: at, x, y });
+    }
+  }
+  return failures;
 }
 
 const NOT_IN_THE_APP = ['there is no app zoom: run this in `pnpm tauri dev`'];
