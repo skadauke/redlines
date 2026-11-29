@@ -12,34 +12,28 @@ test.describe('Ask, with the selection starting above the window', () => {
     const text = await j.text();
     // From the start of paragraph 3 to the end of paragraph 45: the caret, and the view, at the end.
     await j.place(text.indexOf('Paragraph 3 of'), text.indexOf('Paragraph 45 of') + 16);
-    // The view follows the end of the selection, as it does for a person who dragged down. Lines far
-    // down are drawn at estimated heights until they are measured, so a scroll to where the end is
-    // thought to be can stop short (387 px on CI, 531 here): scroll by where it is seen to be, until
-    // the end of the selection is in the window.
-    const end = j.page.getByText('Paragraph 45 of the plan.');
-    const scrollBy = (dy: number) =>
-      j.page.evaluate((dy) => {
-        for (
-          let el = document.querySelector('.cm-editor')?.parentElement;
-          el;
-          el = el.parentElement
-        ) {
-          if (/auto|scroll/.test(getComputedStyle(el).overflowY)) {
-            el.scrollTop += dy;
-            return;
-          }
-        }
-      }, dy);
+    // The view goes to the end of the selection, as a person who dragged down sees it: by the
+    // wheel, as far as the editor says the end is from the middle of the window. A scroll set by
+    // script was undone under load (#1378): the page opens at the text size the journey asks for,
+    // and the text size's correction holds the reading place against any scroll but the person's
+    // own, until it settles.
+    const endAt = text.indexOf('Paragraph 45 of') + 16;
     const height = j.page.viewportSize()!.height;
+    // Where the editor draws the end, or null while it isn't drawn (far down).
+    const endAtY = () =>
+      j.page.evaluate(
+        (pos): number | null => window.__redlines!.editor.view.coordsAtPos(pos)?.top ?? null,
+        endAt,
+      );
+    await j.page.mouse.move(640, height / 2);
     await expect(async () => {
-      const box = await end.boundingBox();
-      if (!box) await scrollBy(600);
-      else if (box.y + box.height <= 0 || box.y >= height - 40) await scrollBy(box.y - height / 2);
+      const top = await endAtY();
+      if (top === null) await j.page.mouse.wheel(0, height);
+      else if (top < 0 || top >= height - 120) await j.page.mouse.wheel(0, top - height / 2);
       await j.settle();
-      const now = await end.boundingBox();
-      expect(now, 'the end of the selection is drawn').not.toBeNull();
-      expect(now!.y + now!.height, 'the end is below the top of the window').toBeGreaterThan(0);
-      expect(now!.y, 'the end is above the bottom of the window').toBeLessThan(height - 40);
+      const now = (await endAtY()) ?? Infinity;
+      expect(now, 'the end is below the top of the window').toBeGreaterThan(0);
+      expect(now, 'the end is above the bottom of the window').toBeLessThan(height - 120);
     }).toPass({ timeout: 15_000 });
     // The pane the text scrolls in: the nearest ancestor of the editor that scrolls.
     const scrolled = () =>

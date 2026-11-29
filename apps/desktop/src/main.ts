@@ -24,10 +24,14 @@ import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
   createEditor,
   dropProjectImage,
+  edgeScroll,
+  type EdgeScroll,
   editorDocumentHtml,
+  imageSources,
   leaveProjectImage,
   overProjectImage,
   PLAIN_ONLY_TRACKING,
+  setImageSrcs,
   type Author,
   type CropRect,
   type EditorTyping,
@@ -45,6 +49,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { watchAgentsChanged } from './agent-changes.ts';
+import { agentsUnavailable, noAgents } from './agents-available.ts';
 import {
   acpAgents,
   createProcesses,
@@ -89,6 +94,12 @@ import {
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
 import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
+import {
+  carriedText,
+  localPictureLinks,
+  PICTURES_NOT_CARRIED,
+  type Carried,
+} from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage } from './print.ts';
 import { exportToWord } from './word-export.ts';
 import { openWord } from './word-import.ts';
@@ -108,10 +119,13 @@ import {
   type Settings,
 } from './settings.ts';
 import { followScrollbar } from './scrollbar.ts';
+import { bubbleSizeIn, chatHint, SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
+import { showChatTip } from './ui/chat-tip.ts';
 import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
+import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import { createDevLog, tauriDevLogLink } from './dev-log.ts';
 import { runTour } from './onboarding.ts';
@@ -121,7 +135,7 @@ import sampleDocument from './sample.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
 import { createUntrackedSheet } from './ui/untracked-sheet.ts';
-import { createNotifications } from './ui/notifications.ts';
+import { createNotifications, PASSING_MS } from './ui/notifications.ts';
 import { namedFileReader, unreadMessage } from './named-files.ts';
 import { tooBroadNotice } from './project-notice.ts';
 import { createRecovery, tauriRecoveryLink, type Recovery } from './recovery.ts';
@@ -221,6 +235,7 @@ if (devLog.enabled) {
   devLog.watchKeys(document);
 }
 const notifications = createNotifications(app);
+const documentNotice = createDocumentNotice(notifications);
 
 let doc: DocumentState | null = null;
 /** Tells the runs that the document changed; set once they are made. */
@@ -271,7 +286,8 @@ function sessionStatus(): string | undefined {
   if (!session) return undefined;
   if (sessionState === 'offline') return 'Offline: your edits are kept';
   if (sessionState === 'ended') return 'No longer in the session';
-  // Which window this is, as Word numbers the windows of one document ("Window 2").
+  // Which window this is, as Word numbers the windows of one document ("Window 2"): 1 to N, the
+  // highest the number of windows open.
   if (sessionPeers === 0) return undefined;
   return session.number === null ? `In ${sessionPeers + 1} windows` : `Window ${session.number}`;
 }
@@ -303,6 +319,8 @@ async function beginSession(path: string, follow = false): Promise<void> {
       sessionPeers = peers.length;
       render();
     },
+    // The windows were numbered again: one before this one closed (#1349).
+    onNumber: () => render(),
     tracking: () => editor.getUiState().tracking,
     onTracking: (on) => {
       if (editor.getUiState().kind === 'plain-only' || on === editor.getUiState().tracking) return;
@@ -384,6 +402,51 @@ let unreadCard: { close(): void } | null = null;
 
 /** The size of each local image file, read from its header once and kept until it is saved again. */
 const imageSizes = createImageSizes((paths) => host.imageSizes(paths));
+
+/** How long the images wait for their sizes before they are drawn anyway, in ms. */
+const SIZES_WAIT_MS = 400;
+
+/**
+ * Asks the sizes of the local images `srcs`, as the document at `document` writes them, found in
+ * `root`, and waits for the answers (a moment at most), so that each picture is drawn with its box
+ * the first time and the page doesn't move as it loads (#1367). The sizes are kept: a later draw
+ * has them at once.
+ */
+function knowImageSizes(
+  srcs: readonly string[],
+  document: string | null = imageDocument,
+  root: string | null = imageFolder,
+): Promise<void> {
+  if (document === null || root === null) return Promise.resolve();
+  const files = srcs
+    .map((src) => localImagePath(src, document, root))
+    .filter((file): file is string => file !== null);
+  if (files.length === 0) return Promise.resolve();
+  // A size known already is an answer at once.
+  const answered = Promise.all(files.map((file) => Promise.resolve(imageSizes.of(file)))).then(
+    () => {},
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<void>((done) => {
+    timer = setTimeout(done, SIZES_WAIT_MS);
+  });
+  return Promise.race([answered, waited]).finally(() => clearTimeout(timer));
+}
+
+/** How long typing pauses before the images of the lines in view are asked their sizes, in ms. */
+const SIZES_PAUSE_MS = 250;
+let sizesTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * After an edit, once typing pauses: the sizes of the images in view that the text has newly
+ * written (a path typed or changed, an agent's edit), asked before the caret leaves the path and
+ * the picture is drawn. Only the lines in view are read, so a long document costs nothing.
+ */
+function askImageSizesSoon(): void {
+  clearTimeout(sizesTimer);
+  sizesTimer = setTimeout(() => void knowImageSizes(editor.localImages(true)), SIZES_PAUSE_MS);
+}
+
 /** The images the preview has drawn, which are looked at again when the window regains the focus. */
 const imageWatch = createImageWatch((paths) => host.imageStamps(paths));
 
@@ -454,6 +517,8 @@ async function refreshSavedImages(): Promise<void> {
   const changed = await imageWatch.check();
   if (changed.length) {
     imageSizes.forget(changed);
+    // Drawn again with their new sizes, not first without one.
+    await knowImageSizes(editor.localImages());
     editor.refreshImages();
   }
 }
@@ -598,8 +663,9 @@ const editor = createEditor(element('#editor'), {
     controller.markEdited(text);
     crashes?.documentChanged();
     recovery?.changed();
-    // Images the text shows now are watched once the typing pauses.
+    // Images the text shows now are watched once the typing pauses, and new ones asked their sizes.
     imageWatch.settle();
+    askImageSizesSoon();
     // A run whose comment is gone, taken back with Undo or however, stops.
     runsSawChange();
   },
@@ -677,8 +743,12 @@ const webAccess = {
       signal.addEventListener('abort', stopped, { once: true });
     }),
 };
-const agents =
-  !isTauri && import.meta.env.DEV
+// On Windows the app has no agents yet (agents-available.ts): nothing looks for one or runs one,
+// and Ask, the chat and the @ picker say so.
+const noAgentsHere = isTauri ? agentsUnavailable() : null;
+const agents = noAgentsHere
+  ? noAgents(noAgentsHere)
+  : !isTauri && import.meta.env.DEV
     ? // A plain page has no agent programs: in development a scripted one stands in, which answers
       // an Ask with a canned answer, so that the bubble can be seen and checked in a browser.
       await import('./dev-agents.ts').then(({ createDevAgents }) => createDevAgents(webAccess))
@@ -712,7 +782,7 @@ const agents =
       );
 // An agent added or removed by another window, or one that Preferences has updated, signed in or
 // found changed, is looked for again at the next comment box.
-if (isTauri) acpAgents.watch(() => agents.forget());
+if (isTauri && !noAgentsHere) acpAgents.watch(() => agents.forget());
 watchAgentsChanged(() => agents.forget());
 /**
  * The agents found when a comment box last opened, for its @ picker, which can't wait for them.
@@ -744,8 +814,10 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
     // The default agent comes first in the list (#528).
     agents: () => defaultFirst(knownAgents, loadSettings().defaultAgent),
     agentsOnly,
+    // On Windows, a row that says agents aren't there yet.
+    ...(noAgentsHere ? { unavailable: noAgentsHere } : {}),
     // For someone with no OpenClaw agent yet: a last row that opens its setup, a window of its own.
-    ...(isTauri
+    ...(isTauri && !noAgentsHere
       ? {
           connectOpenClaw: () => {
             void invoke('open_openclaw_setup').catch((error: unknown) => {
@@ -775,6 +847,8 @@ const imageAdding: ImageAdding = {
   folderName: () => loadSettings().imageFolderName,
   saveFirst: async () => (await host.askToSaveForImage()) && (await controller.saveAs()),
   addImages: (path, folder, source) => host.addImages(path, folder, source),
+  // Their sizes are known before their links are written, so that each is drawn with its box.
+  beforeInsert: (srcs) => knowImageSizes(srcs),
   notice: (message) => notice.flash(message),
 };
 
@@ -937,7 +1011,45 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
   author: () => author.handle,
   // Save for a document with no file opens its dialog in the folder Preferences name, if any.
   newDocumentFolder: () => loadSettings().newDocumentFolder,
+  // Save As into another folder takes the pictures along (#1350), in the app, which copies them.
+  ...(isTauri ? { carryPictures } : {}),
 });
+
+/**
+ * Copies the document's local pictures to where the document saved at `to` finds them, and points
+ * the links that had to change at the copies (an edit, tracked as any is). A notification says what
+ * was copied. Resolves to whether a link changed.
+ */
+async function carryPictures(from: string, to: string): Promise<boolean> {
+  const links = localPictureLinks(imageSources(editor.view.state));
+  if (links.length === 0) return false;
+  let carried: Carried;
+  try {
+    carried = await invoke<Carried>('carry_images', {
+      from,
+      to,
+      links,
+      folder: loadSettings().imageFolderName,
+    });
+  } catch (error) {
+    // Said, and stays: the new file's pictures are missing until they are copied by hand.
+    console.error('Could not take the pictures along', error);
+    notifications.show({ text: PICTURES_NOT_CARRIED, key: 'pictures-along' });
+    return false;
+  }
+  const relink = new Map(carried.relinked.map(({ from: was, to: now }) => [was, now]));
+  const changed = relink.size > 0 ? setImageSrcs(editor.view, relink) : 0;
+  const text = carriedText(carried, changed);
+  if (text) {
+    notifications.show({
+      text,
+      key: 'pictures-along',
+      // A picture left behind stays said until it is read.
+      ...(carried.refused.length === 0 ? { timeout: PASSING_MS } : {}),
+    });
+  }
+  return changed > 0;
+}
 
 /** The document the runs were last told of. */
 let shownGeneration = controller.generation;
@@ -1001,7 +1113,8 @@ function showDocument(state: DocumentState): void {
     void refreshRecent();
   }
   recovery?.follow(state);
-  notice.setStanding(state.notice, () => controller.dismissNotice());
+  // What the document says of itself is a notification in the corner, as all news is (#1325).
+  documentNotice.set(state.notice, () => controller.dismissNotice());
   // The plugins' data is the document's: another document, or the same at another path.
   documentData.follow(controller.generation, state.path);
   reportWindow();
@@ -1049,6 +1162,31 @@ function insidePage(at: { x: number; y: number }): boolean {
   return at.x >= box.left && at.x <= box.right && at.y >= box.top && at.y <= box.bottom;
 }
 
+/**
+ * The page's scroll while an image is dragged out of the sidebar and held at its edge, as every
+ * drag's is (#1364), and where the pointer was last.
+ */
+let imageScroll: { scroll: EdgeScroll; at: { x: number; y: number } } | null = null;
+
+function imageDragAt(at: { x: number; y: number }): void {
+  if (!imageScroll) {
+    const scroll = edgeScroll(editor.view, {
+      onScroll: () => {
+        const last = imageScroll?.at;
+        if (last && insidePage(last)) overProjectImage(editor.view, last.y);
+      },
+    });
+    imageScroll = { scroll, at };
+  }
+  imageScroll.at = at;
+  imageScroll.scroll.move(at.x, at.y);
+}
+
+function imageDragEnd(): void {
+  imageScroll?.scroll.stop();
+  imageScroll = null;
+}
+
 const sidebar = createSidebar(app, {
   host,
   chat: chat.el,
@@ -1086,14 +1224,19 @@ const sidebar = createSidebar(app, {
     over: (at) => {
       if (insidePage(at)) overProjectImage(editor.view, at.y);
       else leaveProjectImage(editor.view);
+      imageDragAt(at);
     },
     drop: (at, path) => {
+      imageDragEnd();
       if (insidePage(at)) {
         dropProjectImage(editor.view, at.y, path);
         editor.view.focus();
       } else leaveProjectImage(editor.view);
     },
-    leave: () => leaveProjectImage(editor.view),
+    leave: () => {
+      imageDragEnd();
+      leaveProjectImage(editor.view);
+    },
   },
   onResize: (sidebarWidth) => changeSettings({ sidebarWidth }),
   onClose: () => {
@@ -1133,7 +1276,12 @@ async function findProject(path: string): Promise<void> {
     if (!allowed || doc?.path !== path) return;
     // The home folder and what is above it is no project: only the document's own folder loads
     // its images, which paste and crop write there (#451).
-    imageFolder = root.tooBroad ? dirname(path) : root.folder;
+    const folder = root.tooBroad ? dirname(path) : root.folder;
+    // Drawn once, each with its box: not first without a size, and again when it comes. The folder
+    // is the preview's only after the wait, so that nothing drawn meanwhile is drawn without one.
+    await knowImageSizes(editor.localImages(), path, folder);
+    if (doc?.path !== path) return;
+    imageFolder = folder;
     editor.refreshImages();
     imageWatch.settle();
   } catch (error) {
@@ -1292,6 +1440,33 @@ const ask = createAsk(editor, {
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
   openInChat: () => openChat(),
+  // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
+  keepInChat: (text) => {
+    chat.keepDraft(text);
+    notice.flash('The text you asked about is gone. Your question is in Chat.');
+  },
+  // The bubble's size, and the hint, once, that every ask is kept in Chat (#1378).
+  bubbleSize: bubbleSizeIn(localStorage),
+  closed: chatHint({
+    store: localStorage,
+    // A tip on the sidebar's Chat tab, in the tour's look; a closed sidebar opens first, and the
+    // tip comes once it has slid in.
+    show: (text) => {
+      const wasOpen = settings.sidebarOpen;
+      if (!wasOpen) {
+        changeSettings({ sidebarOpen: true });
+        render();
+      }
+      const put = () =>
+        showChatTip({
+          anchor: () => document.getElementById('rl-sidebar-tab-chat'),
+          container: app,
+          text,
+        });
+      if (wasOpen) put();
+      else setTimeout(put, SIDEBAR_SLIDE_MS);
+    },
+  }),
   notice: (message) => notice.flash(message),
   // Only agents: an @ of a person means nothing in a question to an agent.
   attachToField: (field) => attachAgentPicker(field, true),
@@ -1417,6 +1592,8 @@ function openPreferencesPane(pane: RequestedPane): void {
 /** Opens the folder of agent logs in Finder (Help ▸ Show Agent Logs, and a failed run's line). */
 function showAgentLogs(): void {
   if (!isTauri) return notice.flash('The agent logs are in the app.');
+  // On Windows there are no agents, and no logs of theirs.
+  if (noAgentsHere) return notice.flash(noAgentsHere);
   invoke('agent_logs_open').catch((error: unknown) => {
     console.error('Could not open the agent logs', error);
     notice.flash('Couldn’t open the agent logs.');
