@@ -44,7 +44,15 @@ export {
   keepAsComment,
   parseAnswer,
 } from './ask/index.ts';
-export type { Ask, AskDeps, AskOptions, AskSession, AskState, AskTurn } from './ask/index.ts';
+export type {
+  Ask,
+  AskDeps,
+  AskOptions,
+  AskSession,
+  AskState,
+  AskTurn,
+  BubbleSize,
+} from './ask/index.ts';
 export {
   createChat,
   documentPassages,
