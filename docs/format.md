@@ -3806,9 +3806,11 @@ deletion.
   joins her own insertion, §3.6), and one whose marks can't stand at the old place as they are (the
   decision would change the original view): there the marks in the copy go with its insertion, as in
   any insertion. A copy that holds a mark reaching out of it (a comment or a deletion across its
-  edge) is decided as an insertion and a deletion too, but either half still decides the whole move,
-  and accepting a change in the copy still writes the kept copy again, so that every order reads
-  alike. A replacement whose old text takes in one half of a move and not the other (§3.12) drops the
+  edge) is decided as an insertion and a deletion too. Where the mark runs out across the copy's end,
+  either half still decides the whole move, and accepting a change in the copy still writes the kept
+  copy again, so that every order reads alike; where it runs in across the copy's start, the copy
+  can't be read on its own, and each half is decided alone, as in any move with no marks in its
+  copy. A replacement whose old text takes in one half of a move and not the other (§3.12) drops the
   move's link: the two are an insertion and a deletion from then on, since no decision in the old
   text could reach the kept copy. What another person writes so is not carried back by rejecting the
   move, and is listed in #1517: an insertion at the copy's first or last character, which stands
