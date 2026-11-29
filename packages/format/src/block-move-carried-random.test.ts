@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { blockRunAt, trackedBlockMove } from './block-move.ts';
 import { applyChanges } from './changes.ts';
+import { addComment } from './comments.ts';
 import { rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import { carriedMoves } from './moved-blocks.ts';
@@ -95,12 +96,44 @@ describe('the move of blocks edited in its copy, on random documents', () => {
           ? { from: from + word.length, to: from + word.length, insert: ' zest' }
           : { from, to: from + word.length, insert: kind === 1 ? '' : 'zest' };
       const label = `seed ${seed} gap ${gap.index} edit ${kind} ${JSON.stringify(body)}`;
+      const cy = { handle: 'cy', name: 'Cy Park', email: 'cy@example.org' };
       let after: string;
       try {
         after = applyChanges(moved, trackedEdit(moved, edit, { ...context(bo), random: ids }));
       } catch (error) {
         if (error instanceof EditError || error instanceof Untrackable) continue;
         throw error;
+      }
+      // Now and then a second edit, nested in or over the first: Cy's comment, deletion or insertion
+      // on a word of the copy as it reads now (Bo's own word, where he typed one).
+      const second = Math.floor(random() * 4);
+      if (second < 3) {
+        const now = newestView(after);
+        const zest = now.text.lastIndexOf('zest');
+        const at = zest !== -1 ? zest : now.text.lastIndexOf(word);
+        if (at !== -1) {
+          const ctx = { ...context(cy), random: ids };
+          const whole = { from: now.map.toSource(at, 1), to: now.map.toSource(at + 4, -1) };
+          try {
+            const changes =
+              second === 0
+                ? addComment(after, whole, 'A note.', ctx).changes
+                : second === 1
+                  ? trackedEdit(after, { ...whole, insert: '' }, ctx)
+                  : trackedEdit(
+                      after,
+                      {
+                        from: now.map.toSource(at + 2, 1),
+                        to: now.map.toSource(at + 2, 1),
+                        insert: 'vy',
+                      },
+                      ctx,
+                    );
+            after = applyChanges(after, changes);
+          } catch (error) {
+            if (!(error instanceof EditError) && !(error instanceof Untrackable)) throw error;
+          }
+        }
       }
       written++;
       expect(parse(after).warnings, label).toEqual([]);
@@ -111,15 +144,16 @@ describe('the move of blocks edited in its copy, on random documents', () => {
           after,
           rejectAll(after, (mark) => mark.entry.by === 'ada'),
         );
-        for (const mark of parse(after).marks.filter((m) => m.entry.by === 'bo')) {
+        for (const mark of parse(after).marks.filter((m) => m.entry.by !== 'ada')) {
           expect(
             parse(rejected).marks.map((m) => m.id),
-            `${label}: Bo's ${mark.id} kept`,
+            `${label}: ${mark.entry.by}'s ${mark.id} kept`,
           ).toContain(mark.id);
         }
         expect(originalView(rejected).text, label).toBe(originalView(text).text);
       }
-      if (marksIn(after) <= 5) expectEveryOrderAlike(label, after);
+      if (process.env['DBG'] === String(seed)) console.log(`AFTER\n${after}`);
+      if (marksIn(after) <= 6) expectEveryOrderAlike(label, after);
     }
     expect(written, 'documents written').toBeGreaterThan(0);
     expect(carried, 'moves that carry the edit').toBeGreaterThan(0);

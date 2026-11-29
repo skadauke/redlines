@@ -8,6 +8,9 @@ import { blockRunAt, trackedBlockMove } from './block-move.ts';
 import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
 import { accept, acceptAll, reject, rejectAll } from './decide.ts';
+import { addHighlight } from './highlights.ts';
+import { carriedMoves } from './moved-blocks.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { parse } from './parse.ts';
 import {
   ada,
@@ -226,5 +229,174 @@ describe('a moved block that another person then edits in its copy (#1463)', () 
     const { after } = editedCopy(ada, '', ' and new');
     expectEveryOrderRead('own', after);
     expectEveryOrderAlike('own', after, exactly);
+  });
+});
+
+const cy = { handle: 'cy', name: 'Cy Park', email: 'cy@example.org' };
+
+/** A step in the copy: the newest view's last `find`, from `at` on for `length` characters,
+ * replaced by `insert`; or a comment or a highlight over the whole of `find`. */
+interface Step {
+  by: typeof ada;
+  find: string;
+  at?: number;
+  length?: number;
+  insert?: string;
+  note?: 'cmt' | 'hl';
+}
+
+/** Ada moves the block `target` down past the next one, up past the one before, or to the end of
+ * the file, then the steps are made in the copy. A CRLF file has CRLF throughout. */
+function scenario(
+  blocks: string[],
+  target: string,
+  steps: Step[],
+  up: boolean | 'end' = false,
+  crlf = false,
+) {
+  const plain = file(`${blocks.join('\n\n')}\n`, {});
+  const before = crlf ? plain.replace(/\r?\n/g, '\r\n') : plain;
+  const view = newestView(before);
+  const from = view.text.indexOf(target);
+  const run = blockRunAt(before, {
+    from: view.map.toSource(from, 1),
+    to: view.map.toSource(from, 1),
+  })!;
+  const gap =
+    up === 'end'
+      ? run.gaps.at(-1)!
+      : run.gaps.find((g) => g.index === (up ? run.first - 1 : run.last + 2))!;
+  let text = applyChanges(
+    before,
+    trackedBlockMove(before, run, gap, { ...context(ada), random: source(7) })!.changes,
+  );
+  steps.forEach((step, i) => {
+    const now = newestView(text);
+    const at = now.text.lastIndexOf(step.find) + (step.at ?? 0);
+    const to = at + (step.note ? step.find.length : (step.length ?? 0));
+    const range = { from: now.map.toSource(at, 1), to: now.map.toSource(to, -1) };
+    const ctx = { ...context(step.by), random: source(11 + i) };
+    const changes =
+      step.note === 'cmt'
+        ? addComment(text, range, 'A note.', ctx).changes
+        : step.note === 'hl'
+          ? addHighlight(text, range, ctx).changes
+          : trackedEdit(text, { ...range, insert: step.insert ?? '' }, ctx);
+    text = applyChanges(text, changes);
+  });
+  return { before, after: text };
+}
+
+// The cases the review of #1495 found: a mark on or in another person's insertion in the copy
+// (accepting the insertion left the move's insertion split, and the original view read its words
+// twice), a list item (whose kept copy holds the next item's bullet), the file's last block (whose
+// deletion holds the break in front), and a CRLF file.
+describe('marks on and in another person’s change in the copy, and other shapes (#1463)', () => {
+  const P = ['## Notes', 'Two old words.', 'Next paragraph.', 'Last.'];
+  const L = ['## Notes', '- alpha one\n- beta two\n- gamma three', 'Last.'];
+  const andNew: Step = { by: bo, find: 'Two old words.', at: 7, insert: ' and new' };
+  const cases: [string, string[], string, Step[], boolean?, boolean?][] = [
+    ['a comment on Bo’s insertion', P, 'Two old', [andNew, { by: bo, find: 'new', note: 'cmt' }]],
+    ['a highlight on Bo’s insertion', P, 'Two old', [andNew, { by: bo, find: 'new', note: 'hl' }]],
+    [
+      'Cy’s deletion in Bo’s insertion',
+      P,
+      'Two old',
+      [andNew, { by: cy, find: 'and ', length: 4 }],
+    ],
+    [
+      'Cy’s comment across Ada’s and Bo’s text',
+      P,
+      'Two old',
+      [andNew, { by: cy, find: 'old and', note: 'cmt' }],
+    ],
+    [
+      'Cy’s insertion in Bo’s insertion',
+      P,
+      'Two old',
+      [andNew, { by: cy, find: 'and new', at: 3, insert: ' very' }],
+    ],
+    [
+      'Bo’s insertion in a list item',
+      L,
+      'alpha one',
+      [{ by: bo, find: 'alpha one', at: 5, insert: ' new' }],
+    ],
+    [
+      'Bo’s substitution in a list item',
+      L,
+      'alpha one',
+      [{ by: bo, find: 'one', length: 3, insert: 'eins' }],
+    ],
+    [
+      'Bo’s insertion in the file’s last block, moved up',
+      P,
+      'Last.',
+      [{ by: bo, find: 'Last.', at: 4, insert: ' word' }],
+      true,
+    ],
+    ['Bo’s insertion in a paragraph of a CRLF file', P, 'Two old', [andNew], false, true],
+    [
+      'Bo’s insertion in a table of a CRLF file',
+      [
+        '## Roadmap',
+        '| A | B |\n| --- | --- |\n| Q1 | Ada |\n| Q3 | Bo |',
+        'A paragraph.',
+        'Last.',
+      ],
+      '| A |',
+      [{ by: bo, find: '| Q3 | Bo', at: 9, insert: ' and Cy' }],
+      false,
+      true,
+    ],
+  ];
+  for (const [label, blocks, target, steps, up, crlf] of cases) {
+    it(`${label}: carried, alike in every order, and the move rejected keeps the marks`, () => {
+      const { before, after } = scenario(blocks, target, steps, up, crlf);
+      expect(parse(after).warnings).toEqual([]);
+      expect(carriedMoves(after, parse(after)), 'carried').toHaveLength(1);
+      expectEveryOrderRead(label, after);
+      expectEveryOrderAlike(label, after, exactly);
+      const rejected = applyChanges(after, rejectAll(after, byAda));
+      expect(originalView(rejected).text).toBe(originalView(before).text);
+      const kept = parse(rejected).marks.map((m) => m.id);
+      for (const mark of parse(after).marks.filter((m) => m.entry.by !== 'ada')) {
+        expect(kept, `${mark.id} kept`).toContain(mark.id);
+      }
+    });
+  }
+
+  // A third person's edit that is widened over the copy takes the move's insertion into the old
+  // text of a replacement, and not its kept copy: the move's link goes, and every order still reads
+  // alike (an accepted change in that old text could not reach the kept copy).
+  it('an edit widened over the copy drops the move’s link, and reads alike in every order', () => {
+    // block-move-carried-random seed 63: Cy's deletion of Bo's word is widened over two headings.
+    const { after } = scenario(
+      [
+        '## delta beta',
+        '## delta delta',
+        '| gamma | beta |\n| --- | --- |\n| alpha | alpha |',
+        '## delta kappa',
+      ],
+      'delta delta',
+      [
+        { by: bo, find: 'delta delta', length: 5, insert: 'zest' },
+        { by: cy, find: 'zest', length: 4 },
+      ],
+      'end',
+    );
+    expect(payloadMarksOf(parse(after)).length, 'the copy in an old text').toBeGreaterThan(0);
+    expect(parse(after).warnings).toEqual([]);
+    expectEveryOrderRead('widened', after);
+    expectEveryOrderAlike('widened', after, exactly);
+    const all = [...parse(after).marks, ...payloadMarksOf(parse(after)).map((found) => found.mark)];
+    const top = new Set(parse(after).marks.map((mark) => mark.id));
+    for (const mark of all) {
+      const partner = mark.entry.move;
+      if (partner === undefined) continue;
+      expect(top.has(mark.id), `${mark.id} and its partner where they stand`).toBe(
+        top.has(partner),
+      );
+    }
   });
 });

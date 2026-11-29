@@ -32,7 +32,14 @@ import { idsIn, newId } from './ids.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
-import { intact, ledgerFor, payloadFile, payloadIdsOf, payloadOfFile } from './payload-marks.ts';
+import {
+  intact,
+  ledgerFor,
+  payloadFile,
+  payloadIdsOf,
+  payloadMarksOf,
+  payloadOfFile,
+} from './payload-marks.ts';
 import { decodePayload, encodePayload } from './payload.ts';
 import { shapeOf, unitsOf } from './widen-units.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
@@ -119,11 +126,47 @@ export function widen(
    * holds the mark whole, is tried before the unit is given with the mark left out (#265). */
   beside = false,
 ): Widened {
-  const done = withDialect(ctx.dialect, () => widenIn(text, edits, ctx, beside));
+  const done = unlinkTakenMoves(
+    text,
+    withDialect(ctx.dialect, () => widenIn(text, edits, ctx, beside)),
+  );
   heard.push(done.unit);
   // What nobody took in this turn of the event loop was a try that was not written: it is dropped.
   if (heard.length === 1) queueMicrotask(() => (heard.length = 0));
   return done;
+}
+
+/**
+ * A replacement whose old text takes in one half of a move of blocks and not the other (the copy,
+ * with the changes in it, but not the kept copy at the old place): the two are no move from then on,
+ * and the link between them is dropped, so that they are decided as an insertion and a deletion
+ * are (format §3.14). A decision in the old text could not reach the kept copy, and one order of
+ * deciding them would read otherwise than another (#1463).
+ */
+function unlinkTakenMoves(text: string, done: Widened): Widened {
+  const read = parse(done.text);
+  const top = new Set(read.marks.map((mark) => mark.id));
+  const all = [...read.marks, ...payloadMarksOf(read).map((found) => found.mark)];
+  const exists = new Set(all.map((mark) => mark.id));
+  const apart = all.filter((mark) => {
+    const partner = mark.entry.move;
+    if (partner === undefined || mark.entry.group === undefined) return false;
+    if (
+      mark.payload === 'row' ||
+      mark.payload === 'col' ||
+      /^(?:row|col)=/.test(mark.payload ?? '')
+    )
+      return false;
+    return exists.has(partner) && top.has(mark.id) !== top.has(partner);
+  });
+  if (apart.length === 0) return done;
+  const ledger = structuredClone(read.ledger);
+  for (const mark of apart) {
+    const entry = ledger.marks[mark.id];
+    if (entry) delete entry.move;
+  }
+  const after = applyChanges(done.text, setLedger(done.text, ledger));
+  return { ...done, text: after, changes: changesBetween(text, after) };
 }
 
 /** The units `widen` wrote since the last `drainWidenings`, in this turn of the event loop. */
