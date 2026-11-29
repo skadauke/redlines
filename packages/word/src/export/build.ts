@@ -374,7 +374,15 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   }
   const moves = movesOf(parsed.marks, text);
   const inserted = insertions(parsed.marks, moves);
-  const blocks = markdownBlocks(text);
+  const dropped = new Set<string>();
+  const blocks = markdownBlocks(text, dropped);
+  if (dropped.size > 0) {
+    const names = [...dropped].map((name) => `<${name}>`).join(', ');
+    report.push({
+      kind: 'html',
+      message: `The Word file doesn't keep these HTML tags (${names}); the text inside them is in it.`,
+    });
+  }
 
   // A half of a move is written as an insertion or a deletion, and its id is remembered, so that
   // the part can be patched into `w:moveTo` and `w:moveFrom` once `docx` has written it.
