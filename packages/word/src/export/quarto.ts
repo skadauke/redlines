@@ -123,7 +123,7 @@ interface FenceLine {
 const BARE: FenceLine = { lead: '', blank: '', opens: '', core: '', trail: '' };
 
 function fenceLine(line: string): FenceLine {
-  const found = /^((?:[ \t]*>)*[ \t]*)((?:<!--[^>]*?-->)*)(.*?)((?:<!--[^>]*?-->)*)[ \t]*$/.exec(
+  const found = /^((?:[ \t]*>)*[ \t]*)((?:<!--[^>]*?-->)*)(.*?)((?:<!--[^>]*?-->)*)[ \t]*\r?$/.exec(
     line,
   );
   if (!found) return { ...BARE, core: line };

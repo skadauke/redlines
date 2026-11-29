@@ -28,6 +28,14 @@ describe('a callout where its fence is not alone on its line (#1458)', () => {
     expect(texts(xml)).toContain('Next item');
   });
 
+  it('is a box in a list item of a file with CRLF line ends', async () => {
+    const xml = await documentOf(
+      '- An item\r\n\r\n  ::: {.callout-note}\r\n  In an item.\r\n  :::\r\n\r\n- Next item\r\n',
+    );
+    expect(tables(xml)).toHaveLength(1);
+    expect(texts(xml)).not.toContain(':::');
+  });
+
   it('is a box in a quote, its text still the quote’s', async () => {
     const xml = await documentOf('> ::: {.callout-tip}\n> In a quote.\n> :::\n\nAfter.\n');
     expect(tables(xml)).toHaveLength(1);
