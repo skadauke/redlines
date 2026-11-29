@@ -504,6 +504,11 @@ function highlight(note: Note, color: string): DecorationSet {
 const COMPACT_MARGIN = 24;
 
 /**
+ * The least text size at which the notes are drawn beside the text (#1389): below it, 50% and less,
+ * the rail is its dots, as in a narrow window.
+ */
+export const NOTES_LEAST = 0.67;
+/**
  * Whether the editor, `width` px wide, shows the notes as dots (design §5.7). The column is
  * `column` px at the theme's size, times `textScale`; with notes beside it, it gives up width, down
  * to two-thirds of that, before the rail shrinks to dots. The rail, its gap and the least margins
@@ -516,6 +521,9 @@ export function railCompact(at: {
   textScale: number;
   compact: boolean;
 }): boolean {
+  // A note keeps its own size below 100% (it can't shrink past 13 px), so under small text it would
+  // stand far taller than the lines it is beside: the rail is dots, however wide the window.
+  if (at.textScale < NOTES_LEAST - 1e-9) return true;
   const noteScale = Math.max(1, at.textScale);
   const keeps =
     (2 * (at.column * at.textScale)) / 3 +

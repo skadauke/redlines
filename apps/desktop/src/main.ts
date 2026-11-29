@@ -911,7 +911,14 @@ const review = createReview(editor, {
           // As for images: a folder too broad to be a project is no place to look (#451).
           return root.tooBroad ? null : root.folder;
         },
-        realPath: (path) => invoke<string>('real_path', { path }),
+        // A tab's folder is in memory, where a path is what it is: a file that isn't there has none.
+        realPath: isTauri
+          ? (path) => invoke<string>('real_path', { path })
+          : async (path) => {
+              const name = path.replace(/^\/+/, '');
+              if (name === '' || (await host.exists(name))) return path;
+              throw new Error(`${path} does not exist`);
+            },
         // A document opens in a window, and an image or a PDF in its default app; any other
         // file, which could be a program or an archive, opens nothing, and says so.
         opensIn: opensFromLink,
@@ -1826,6 +1833,12 @@ const textZoom = followTextZoom(window, {
   // This window's own: a zoom never changes the default that new windows open at.
   save: (textSize) => {
     settings = { ...settings, textSize };
+    // The menu's Larger and Smaller Text are enabled by the size: told of it now, not at the next
+    // render, which a change of the text size isn't (#1389).
+    if (menuState) {
+      menuState = { ...menuState, textSize };
+      nativeMenu?.update(menuState);
+    }
   },
   holdRail: (held) => review.holdRail(held),
   say: (text) => notice.flash(text),

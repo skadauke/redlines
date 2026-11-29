@@ -176,8 +176,6 @@ export const undoKeys = (nothing?: (redo: boolean) => void): readonly KeyBinding
     return binding;
   });
 
-export const undoKeymap: readonly KeyBinding[] = undoKeys();
-
 /**
  * The selection of a redo with each end that is strictly inside hidden text moved out of
  * it (#461): a caret to the nearer edge, a range's ends outward. A place at an edge of hidden text,
