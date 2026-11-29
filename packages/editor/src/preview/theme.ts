@@ -467,8 +467,6 @@ export const baseThemeSpec: ThemeSpec = {
   // as bands of selection over each line of its text (#1365). The frame is as big as the picture,
   // so a click, a double-click and the handles' hover are the same.
   '.cm-content img': { pointerEvents: 'none', WebkitUserDrag: 'none' },
-  // A picture a click selected is drawn with its outline alone: none of its own selection tint.
-  '.rl-image-selected img': { userSelect: 'none', WebkitUserSelect: 'none' },
   '.rl-image img': { maxWidth: '100%', height: 'auto', verticalAlign: 'middle' },
   '.rl-image-own': { display: 'block', textAlign: 'center', padding: `${s(6)} 0`, textIndent: '0' },
   '.rl-image-own.rl-image-left': { textAlign: 'left' },
@@ -485,8 +483,12 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-image:not(.rl-image-own) .rl-image-frame img': { display: 'block', margin: '0' },
   '.rl-image-missing': { color: 'var(--rl-ink-2)' },
   // A click selects the image: a very faint outline, and its handles (#1195).
+  // A picture a click selected is drawn with its outline alone: none of the browser's own selection
+  // tint, nor of the lines Live Text finds in it (#1365).
   '.rl-image-selected img': {
     outline: '1px solid color-mix(in srgb, var(--rl-ink-3) 40%, transparent)',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
   },
   '.rl-image-selected .rl-image-handle': { opacity: '1' },
   '&.rl-image-is-selected .cm-line::selection, &.rl-image-is-selected .cm-line *::selection': {

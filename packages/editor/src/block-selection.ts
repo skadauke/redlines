@@ -70,7 +70,7 @@ function lineDecorations(state: EditorState): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   const mark = Decoration.line({ class: 'rl-sel-whole' });
   for (const block of wholeBlocks(state)) {
-    for (let pos = block.lines.from; pos <= block.lines.to; ) {
+    for (let pos = block.lines.from; pos <= block.lines.to;) {
       const line = state.doc.lineAt(pos);
       ranges.push(mark.range(line.from));
       pos = line.to + 1;
@@ -133,9 +133,9 @@ function drawnLines(view: EditorView, from: number, to: number): HTMLElement[] {
   const start = Math.max(from, viewport.from);
   const end = Math.min(to, viewport.to);
   if (start > end) return lines;
-  for (let pos = start; pos <= end; ) {
+  for (let pos = start; pos <= end;) {
     const line = view.state.doc.lineAt(pos);
-    let node: Node | null = null;
+    let node: Node | null;
     try {
       node = view.domAtPos(line.from).node;
     } catch {
@@ -206,14 +206,23 @@ const bands = layer({
   },
 });
 
+/** The selection's gray in a window without the focus, as the browser draws its own. */
+const INACTIVE = 'color-mix(in srgb, GrayText 28%, transparent)';
+
 const theme = EditorView.baseTheme({
   // The band: the system's selection color, as the table's selected cells, while the keyboard is
   // in the text; gray in a window without the focus; none while the keyboard is elsewhere in it.
   '.rl-sel-bands': { pointerEvents: 'none' },
   '.rl-sel-band': { position: 'absolute', backgroundColor: 'Highlight', display: 'none' },
   '&.cm-focused .rl-sel-band, &.rl-window-inactive .rl-sel-band': { display: 'block' },
-  '&.rl-window-inactive .rl-sel-band': {
-    backgroundColor: 'color-mix(in srgb, GrayText 28%, transparent)',
+  '&.rl-window-inactive .rl-sel-band': { backgroundColor: INACTIVE },
+  // A table's selected cells, the same.
+  '&.rl-window-inactive .rl-tc:has(.rl-sel)': {
+    backgroundImage: `linear-gradient(${INACTIVE}, ${INACTIVE})`,
+    color: 'inherit',
+  },
+  '&.rl-window-inactive .rl-tc:not(:first-child):has(.rl-sel)::before': {
+    backgroundColor: INACTIVE,
   },
   // Its parts get no tint of their own, and nothing in it draws a box of its own over the band.
   '.cm-line.rl-sel-whole::selection, .cm-line.rl-sel-whole *::selection': {

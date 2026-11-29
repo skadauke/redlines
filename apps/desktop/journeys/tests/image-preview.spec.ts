@@ -151,7 +151,7 @@ test.describe('images in Preview @blocks', () => {
     await j.caretAtEnd();
     const image = j.page.locator('.rl-image');
     await expect(image).toHaveCount(1);
-    await image.dblclick({ force: true });
+    await image.dblclick();
     expect(await j.page.evaluate(() => window.__redlinesImages!.opened)).toEqual([]);
     expect(await j.selectedText(), 'the image is selected, no word').toBe(
       '![A cat](https://example.com/cat.png)',
