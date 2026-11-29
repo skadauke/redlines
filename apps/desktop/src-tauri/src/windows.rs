@@ -257,16 +257,18 @@ impl Registry {
     }
 
     /// Notes what a window holds. A window whose document is a file has no more use for the text it
-    /// was opened for (`WindowStart::text`).
-    fn report(&mut self, label: &str, path: Option<String>, dirty: bool) {
-        if let Some(entry) = self.entry_mut(label) {
-            if path.is_some() {
-                entry.start.text = None;
-            }
-            entry.path = path;
-            entry.dirty = dirty;
-            entry.reported = true;
+    /// was opened for (`WindowStart::text`). Says whether the window is now edited, when that
+    /// changed, for its close button to show (`macos::show_edited`); None when it didn't.
+    fn report(&mut self, label: &str, path: Option<String>, dirty: bool) -> Option<bool> {
+        let entry = self.entry_mut(label)?;
+        if path.is_some() {
+            entry.start.text = None;
         }
+        entry.path = path;
+        let changed = entry.dirty != dirty;
+        entry.dirty = dirty;
+        entry.reported = true;
+        changed.then_some(dirty)
     }
 
     /// Whether the window's document is the file at `path`, as the window last said.
@@ -689,23 +691,31 @@ pub fn window_document(
     dirty: bool,
 ) {
     let app = window.app_handle();
-    report_held(&windows, window.label(), path, dirty, |path| {
+    let edited = report_held(&windows, window.label(), path, dirty, |path| {
         crate::file_scope::held(app, path)
     });
+    // A Mac window with unsaved edits has a dot in its close button (#1348). Windows and Linux
+    // have none.
+    #[cfg(target_os = "macos")]
+    if let Some(edited) = edited {
+        macos::show_edited(&window, edited);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = edited;
 }
 
 /// Notes what a window says it holds: the file as its document only when `held` says the window
 /// may hold it. The page names the file, and the app believes it only for a file the window was
-/// given.
+/// given. Says whether the window is now edited, when that changed (`Registry::report`).
 fn report_held(
     windows: &Windows,
     label: &str,
     path: Option<String>,
     dirty: bool,
     held: impl FnOnce(&str) -> bool,
-) {
+) -> Option<bool> {
     let path = path.filter(|path| held(path));
-    windows.lock().report(label, path, dirty);
+    windows.lock().report(label, path, dirty)
 }
 
 /// The windows, the frontmost first.
@@ -830,8 +840,8 @@ pub mod macos {
     use dispatch2::DispatchQueue;
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
     use objc2::{MainThreadMarker, sel};
-    use objc2_app_kit::{NSApplication, NSApplicationTerminateReply};
-    use tauri::{AppHandle, Emitter, Manager};
+    use objc2_app_kit::{NSApplication, NSApplicationTerminateReply, NSWindow};
+    use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
     use super::Windows;
 
@@ -909,6 +919,22 @@ pub mod macos {
                 c"Q@:@".as_ptr(),
             );
         }
+    }
+
+    /// Shows the dot in the window's close button while its document has unsaved edits, as every
+    /// Mac app does (`NSWindow.documentEdited`), or takes it away. AppKit wants it on the main
+    /// thread.
+    pub fn show_edited(window: &WebviewWindow, edited: bool) {
+        let target = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            let Ok(raw) = target.ns_window() else {
+                return;
+            };
+            // SAFETY: Tauri gives the `NSWindow` of a window that is open, and this is its main
+            // thread.
+            let ns_window: &NSWindow = unsafe { &*raw.cast::<NSWindow>() };
+            ns_window.setDocumentEdited(edited);
+        });
     }
 
     /// Tells AppKit whether the app may terminate. Saying yes runs the delegate's
@@ -1137,6 +1163,33 @@ mod tests {
         let mut named = WITHOUT_DOCUMENT.to_vec();
         named.sort_unstable();
         assert_eq!(labels, named);
+    }
+
+    #[test]
+    fn says_which_windows_are_edited_when_that_changes_for_their_close_buttons() {
+        // Two windows of one document, and a third of another (#1348).
+        let mut registry = registry_of(&["doc-1", "doc-2", "doc-3"]);
+        let plan = || Some("/docs/plan.md".to_owned());
+        assert_eq!(registry.report("doc-1", plan(), false), None);
+        assert_eq!(registry.report("doc-1", plan(), true), Some(true));
+        assert_eq!(registry.report("doc-2", plan(), true), Some(true));
+        // Typing on: the dot is on already.
+        assert_eq!(registry.report("doc-1", plan(), true), None);
+        let edited = |registry: &Registry| -> Vec<String> {
+            registry
+                .list(Instant::now())
+                .into_iter()
+                .filter(|window| window.dirty)
+                .map(|window| window.label)
+                .collect()
+        };
+        assert_eq!(edited(&registry), ["doc-1", "doc-2"]);
+        // ⌘S in either window saves for both, and each says so.
+        assert_eq!(registry.report("doc-2", plan(), false), Some(false));
+        assert_eq!(registry.report("doc-1", plan(), false), Some(false));
+        assert!(edited(&registry).is_empty());
+        // A window the registry doesn't have has no button to change.
+        assert_eq!(registry.report("doc-9", plan(), true), None);
     }
 
     #[test]

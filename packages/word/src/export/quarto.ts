@@ -274,18 +274,24 @@ function previousLine(lines: string[], from: number): string {
 }
 
 /**
- * The bibliography and the style a document's front matter names, read through the same reader as
- * its pictures (the files beside the document). The paths that couldn't be read are `unread`.
+ * The bibliography and the style a document's front matter names, read through the reader of the
+ * files it names, or else through the same reader as its pictures (the files beside the document).
+ * The paths that couldn't be read are `unread`.
  */
 export async function readBibliography(
   text: string,
-  options: { images?: (path: string) => Uint8Array | undefined | Promise<Uint8Array | undefined> },
+  options: {
+    files?: (path: string) => string | undefined | Promise<string | undefined>;
+    images?: (path: string) => Uint8Array | undefined | Promise<Uint8Array | undefined>;
+  },
 ): Promise<{ citations?: Citations; unread: string[] }> {
   const refs = bibliographyRefs(text);
   if (!refs) return { unread: [] };
   const unread: string[] = [];
   const read = async (path: string): Promise<string | undefined> => {
     try {
+      const file = await options.files?.(path);
+      if (file !== undefined) return file;
       const bytes = await options.images?.(path);
       if (bytes) return new TextDecoder().decode(bytes);
     } catch {
