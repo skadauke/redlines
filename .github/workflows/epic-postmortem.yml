@@ -118,6 +118,10 @@ jobs:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.epic == '')
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # An hourly run and a dispatch never both post.
+    concurrency:
+      group: epic-main-check
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
@@ -142,21 +146,21 @@ jobs:
             --search 'in:title "Postmortem: Epic #"' --json number,title \
             --jq '.[] | select(.title | test("^Postmortem: Epic #[0-9]+$")) | "\(.number) \(.title | ltrimstr("Postmortem: Epic #"))"' |
           while read -r issue epic; do
-            if gh api "repos/$GITHUB_REPOSITORY/issues/$issue/comments" --paginate --jq '.[].body' |
-              grep -qF "$mark"; then
-              continue
-            fi
             check="$RUNNER_TEMP/check-$epic.md"
-            node scripts/epic-scorecard.mjs "$epic" --main-check > "$check"
-            [ -s "$check" ] || continue
-            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$check"
-            if grep -q '^\*\*Main stayed green\.\*\*' "$check"; then
-              body="$RUNNER_TEMP/body-$issue.md"
-              gh api "repos/$GITHUB_REPOSITORY/issues/$issue" --jq .body > "$body"
-              if grep -qF -- "$line" "$body"; then
-                # `gh issue edit` trips over Projects (classic); the REST call doesn't.
-                LINE="$line" perl -0pi -e 's/\Q$ENV{LINE}\E/"- [x]" . substr($ENV{LINE}, 5)/e' "$body"
-                gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$issue" -F "body=@$body" > /dev/null
-              fi
+            # The check's comment, once; a later run only retries the tick.
+            gh api "repos/$GITHUB_REPOSITORY/issues/$issue/comments" --paginate \
+              --jq ".[] | select(.body | contains(\"$mark\")) | .body" > "$check"
+            if [ ! -s "$check" ]; then
+              node scripts/epic-scorecard.mjs "$epic" --main-check > "$check"
+              [ -s "$check" ] || continue
+              gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$check"
+            fi
+            grep -q '^\*\*Main stayed green\.\*\*' "$check" || continue
+            body="$RUNNER_TEMP/body-$issue.md"
+            gh api "repos/$GITHUB_REPOSITORY/issues/$issue" --jq .body > "$body"
+            if grep -qF -- "$line" "$body"; then
+              # `gh issue edit` trips over Projects (classic); the REST call doesn't.
+              LINE="$line" perl -0pi -e 's/\Q$ENV{LINE}\E/"- [x]" . substr($ENV{LINE}, 5)/e' "$body"
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$issue" -F "body=@$body" > /dev/null
             fi
           done

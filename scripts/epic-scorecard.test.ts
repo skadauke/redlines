@@ -16,6 +16,7 @@ import {
   readSummary,
   summarize,
   time,
+  toPr,
 } from './epic-scorecard.mjs';
 import fixture from './epic-scorecard.fixture.json' with { type: 'json' };
 
@@ -163,6 +164,40 @@ describe("the lanes' model", () => {
     expect(md).toContain(
       '| Sent back, by model | Opus 5.5: 1 of 1 (100%); Sonnet 5.5: 0 of 1 (0%) | n/a |',
     );
+  });
+});
+
+describe('send-backs', () => {
+  const node = (items: { __typename: string; createdAt: string; label?: { name: string } }[]) => ({
+    number: 1,
+    headRefName: 'e1500-a-one',
+    createdAt: '2026-01-01T10:00:00Z',
+    mergedAt: '2026-01-01T18:00:00Z',
+    url: 'https://github.com/o/r/pull/1',
+    timelineItems: { nodes: items },
+    commits: { nodes: [{ commit: { message: 'x\n\nCo-Authored-By: Claude Opus 5.5 <a@b>' } }] },
+  });
+  const draft = (at: string) => ({ __typename: 'ConvertToDraftEvent', createdAt: at });
+  const label = (at: string, name = 'sent-back') => ({
+    __typename: 'LabeledEvent',
+    createdAt: at,
+    label: { name },
+  });
+
+  it('count a draft and a sent-back label, and the model', () => {
+    const pr = toPr(node([draft('2026-01-01T11:00:00Z'), label('2026-01-01T14:00:00Z')]));
+    expect(pr).toMatchObject({ number: 1, sendBacks: 2, model: 'Opus 5.5' });
+  });
+
+  it('count a label and a draft within 30 minutes once, and a quick relabel once', () => {
+    const together = [label('2026-01-01T11:00:00Z'), draft('2026-01-01T11:20:00Z')];
+    expect(toPr(node(together)).sendBacks).toBe(1);
+    const relabel = [label('2026-01-01T11:00:00Z'), label('2026-01-01T11:05:00Z')];
+    expect(toPr(node(relabel)).sendBacks).toBe(1);
+  });
+
+  it('leave other labels out', () => {
+    expect(toPr(node([label('2026-01-01T11:00:00Z', 'journeys')])).sendBacks).toBe(0);
   });
 });
 

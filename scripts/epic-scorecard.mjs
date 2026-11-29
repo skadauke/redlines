@@ -357,7 +357,8 @@ export function formatScorecard(current, previous = null, repo = 'skadauke/redli
     '',
     "- CI counts the `CI` workflow's `pull_request` runs on each PR's head branch while it was open. " +
       "Minutes per PR divide by every PR merged into the Epic's branch and every lane PR into main.",
-    '- Send-backs count a PR made a draft again, and each time it was labelled `sent-back`. A ' +
+    '- Send-backs count a PR made a draft again, and each time it was labelled `sent-back`; ' +
+      'those within 30 minutes of the one before are one send-back. A ' +
       'review that sent a PR back while it was still a draft is seen only through the label: put it ' +
       "on the PR with the findings. The model is the one its commits' `Co-Authored-By` lines name.",
     "- macOS minutes read the jobs of the Epic's PR runs, pushes to its branch, and the dispatched, " +
@@ -480,7 +481,8 @@ export function readSummary(markdown) {
  * @typedef {{ name: string, labels?: string[], conclusion: string | null, created_at: string,
  *   started_at: string | null, completed_at: string | null }} ApiJob
  * @typedef {{ number: number, headRefName: string, createdAt: string, mergedAt: string,
- *   url: string, timelineItems: { nodes: { __typename: string, label?: { name: string } }[] },
+ *   url: string, timelineItems: { nodes: { __typename: string, createdAt?: string,
+ *     label?: { name: string } }[] },
  *   commits: { nodes: { commit: { message: string } }[] } }} ApiPr
  * @typedef {{ pageInfo: { hasNextPage: boolean, endCursor: string | null }, nodes: ApiPr[] }} PrPage
  * @typedef {{ title: string, state: string, open: { totalCount: number },
@@ -578,24 +580,48 @@ class GitHub {
 // A filtered timeline's totalCount counts every item, so the events themselves are counted.
 const PR_FIELDS = `number headRefName createdAt mergedAt url
   timelineItems(itemTypes: [CONVERT_TO_DRAFT_EVENT, LABELED_EVENT], first: 100) {
-    nodes { __typename ... on LabeledEvent { label { name } } } }
+    nodes { __typename ... on ConvertToDraftEvent { createdAt }
+      ... on LabeledEvent { createdAt label { name } } } }
   commits(first: 50) { nodes { commit { message } } }`;
 
 /** The label the coordinator puts on a PR it sends back, which the scorecard counts. */
 export const SENT_BACK = 'sent-back';
 
+/** Send-back events this close together are one send-back: a label and a draft, or a relabel. */
+const SAME_SEND_BACK = 30 * MINUTE;
+
+/**
+ * How many times a PR was sent back: each draft conversion and each `sent-back` label, with those
+ * within 30 minutes of the one before counted once.
+ * @param {ApiPr['timelineItems']['nodes']} items
+ */
+export function sendBacksOf(items) {
+  const times = items
+    .filter(
+      (item) =>
+        item.__typename === 'ConvertToDraftEvent' ||
+        (item.__typename === 'LabeledEvent' && item.label?.name === SENT_BACK),
+    )
+    .map((item) => Date.parse(item.createdAt ?? ''))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  let count = 0;
+  let last = -Infinity;
+  for (const time of times) {
+    if (time - last > SAME_SEND_BACK) count += 1;
+    last = time;
+  }
+  return count;
+}
+
 /** @param {ApiPr} node @returns {Pr} */
-const toPr = (node) => ({
+export const toPr = (node) => ({
   number: node.number,
   headRefName: node.headRefName,
   createdAt: node.createdAt,
   mergedAt: node.mergedAt,
   url: node.url,
-  sendBacks: node.timelineItems.nodes.filter(
-    (item) =>
-      item.__typename === 'ConvertToDraftEvent' ||
-      (item.__typename === 'LabeledEvent' && item.label?.name === SENT_BACK),
-  ).length,
+  sendBacks: sendBacksOf(node.timelineItems.nodes),
   model: modelOf(node.commits.nodes.map((c) => c.commit.message)),
 });
 
