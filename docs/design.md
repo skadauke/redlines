@@ -1519,7 +1519,7 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   alone. A notification says how many pictures were copied and how many links changed. When the
   pictures can't be copied at all, a notification that stays says the new file's pictures will
   show as missing; when the links pointed at the copies can't be written, the document's notice
-  says so, and Save writes them. Mending a move made in Finder is to come (#1350).
+  says so, and Save writes them.
 - **File › Move To…** (#1350) moves the document's file to the place the save panel chooses, in
   any folder, as Finder would (across volumes, a copy and then the original removed), and never
   over a file that is there. Its pictures go along as for Save As. When links had to change and
