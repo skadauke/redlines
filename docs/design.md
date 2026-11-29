@@ -1162,9 +1162,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   too, and scrolls the document at the window's edge as in any text (#1159). The cells are drawn in
   the system's selection color with the text highlight hidden; both looks of Redlines draw them the
   same. When the editor loses the focus (another field, another window, the window inactive) they
-  turn a quiet gray, as an inactive text selection does, and a grip's menu keeps them blue. Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
-  nothing. ⌘A is the cell's text, then the whole table,
-  then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
+  turn a quiet gray, as an inactive text selection does, and a grip's menu keeps them blue.
+  Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
+  nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
   rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ clear every selected
   cell as one change (tracked, a deletion in each, in one group and one step to undo, the cells
   staying selected). Pressed again, with whole rows, whole columns or the whole table selected and
