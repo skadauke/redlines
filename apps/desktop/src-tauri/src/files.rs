@@ -151,13 +151,15 @@ pub fn reveal_in_finder(app: AppHandle, window: WebviewWindow, path: String) -> 
     reveal(file).map_err(|error| format!("{path}: {error}"))
 }
 
+/// Shows `file` in the system's file manager: selected in Finder or Explorer, or its folder
+/// opened elsewhere. Every reveal goes through here, so that each system gets its own program.
 #[cfg(target_os = "macos")]
-fn reveal(file: &Path) -> io::Result<()> {
+pub(crate) fn reveal(file: &Path) -> io::Result<()> {
     run(std::process::Command::new("open").arg("-R").arg(file))
 }
 
 #[cfg(windows)]
-fn reveal(file: &Path) -> io::Result<()> {
+pub(crate) fn reveal(file: &Path) -> io::Result<()> {
     let mut select = std::ffi::OsString::from("/select,");
     select.push(file);
     // Explorer exits with 1 even when it worked.
@@ -168,7 +170,7 @@ fn reveal(file: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn reveal(file: &Path) -> io::Result<()> {
+pub(crate) fn reveal(file: &Path) -> io::Result<()> {
     run(std::process::Command::new("xdg-open").arg(file.parent().unwrap_or(file)))
 }
 
@@ -553,5 +555,39 @@ mod tests {
         assert!(check_names(from, Path::new("/etc/outline.md")).is_err());
         assert!(check_names(from, Path::new("/docs/")).is_err());
         assert!(check_names(from, Path::new("/docs/..")).is_err());
+    }
+
+    /// Every Rust source of the app, with its path.
+    fn sources(folder: &Path, found: &mut Vec<(std::path::PathBuf, String)>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                found.push((path, text));
+            }
+        }
+    }
+
+    // Finder's `open -R` is the Mac's alone. Every reveal of a file goes through `reveal`, which
+    // gives each system its own program: the logs' too (#1390).
+    #[test]
+    fn only_reveal_shows_a_file_in_finder() {
+        let mut found = Vec::new();
+        sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+        );
+        let finder = format!("\"{}\"", "-R");
+        let named: Vec<_> = found
+            .iter()
+            .filter(|(path, text)| text.contains(&finder) && !path.ends_with("src/files.rs"))
+            .map(|(path, _)| path.display().to_string())
+            .collect();
+        assert!(
+            named.is_empty(),
+            "reveal a file with files::reveal: {named:?}"
+        );
     }
 }

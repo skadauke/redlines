@@ -1,6 +1,6 @@
 # Checks the workspace (type checks, lint, tests, formatting), that the desktop app's Rust code
-# and the `redlines` program compile cleanly and pass their tests, and that the Mac app's Quick Look
-# extension builds and runs. Changes that touch only docs, the website or Markdown files skip it,
+# and the `redlines` program compile cleanly and pass their tests, on Linux, and compile for
+# Windows, and that the Mac app's Quick Look extension builds and runs. Changes that touch only docs, the website or Markdown files skip it,
 # except the skill's files, which are Markdown that a test checks against its source
 # (apps/desktop/src/skills.node.test.ts); the website has its own workflow, website.yml. A later
 # pattern of `paths` brings a file back that an earlier `!` pattern left out.
@@ -373,6 +373,61 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test
 
+  # The app and the `redlines` program compile for Windows (#1390): a `cargo check` of each, with
+  # no tests and nothing built or run, so that the line between what is shared and what is the
+  # Mac's holds (docs/platforms.md). It runs when the Rust job does, and in every full run.
+  windows:
+    needs: changes
+    if: ${{ needs.changes.outputs.skip != 'true' && needs.changes.outputs.rust == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.changes.outputs.ref }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/desktop/src-tauri
+            apps/desktop/redlines
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The program carries the command line's TypeScript, bundled for QuickJS.
+      - name: Bundle the command line
+        run: pnpm --filter redlines bundle
+
+      - name: Check the redlines program
+        working-directory: apps/desktop/redlines
+        run: cargo check --locked
+
+      # The app's build embeds the frontend and wants the program for its target
+      # (bundle.externalBin); a check needs neither to be real.
+      - name: Stand in for the frontend and the program
+        run: |
+          mkdir -p apps/desktop/dist apps/desktop/src-tauri/binaries
+          echo '<!doctype html>' > apps/desktop/dist/index.html
+          : > apps/desktop/src-tauri/binaries/redlines-x86_64-pc-windows-msvc.exe
+
+      - name: Check the app
+        working-directory: apps/desktop/src-tauri
+        run: cargo check
+
   # The journeys, the middle tier (journeys.yml), only for a dispatch with `mac: true`: they run on
   # the dev Mac, whose WebKit draws the baselines.
   journeys:
@@ -387,7 +442,7 @@ jobs:
   # is what lets the next scheduled run skip a head that has already been through one. A cancelled
   # run writes nothing (it tested nothing); a skipped job counts as passing.
   record:
-    needs: [changes, check, quicklook, desktop, journeys]
+    needs: [changes, check, quicklook, desktop, windows, journeys]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.skip != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

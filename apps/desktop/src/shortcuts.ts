@@ -4,6 +4,8 @@
 // command's id to a key, or to "" for none (`Settings.shortcuts`). The menu bar, the editor's keys
 // and the Shortcuts pane in Preferences all read the same map, so a change works at once (#551).
 
+import { currentSystem, systemName, type System } from './system.ts';
+
 /** A command that has, or can be given, a key. */
 export interface ShortcutEntry {
   /** `command:<id>` for a registered command, else the menu and the row's text: `File/Save`. */
@@ -95,19 +97,47 @@ function hasCommandModifier(key: string): boolean {
   return /^(?:(?:Ctrl|Alt|Shift|Mod)-)*(?:Ctrl|Alt|Mod)-/.test(key);
 }
 
-/** The keys macOS keeps for itself, which no command may take. */
-const RESERVED: Readonly<Record<string, string>> = {
-  'Mod-q': 'Quit',
-  'Mod-h': 'Hide',
-  'Mod-m': 'Minimize',
-  'Mod-Space': 'Spotlight',
-  'Ctrl-ArrowUp': 'Mission Control',
-  'Ctrl-ArrowDown': 'Application windows',
-  'Mod-w': 'Close',
-  'Alt-Mod-h': 'Hide Others',
-  'Ctrl-Mod-f': 'Full Screen',
-  'Mod-Tab': 'the app switcher',
-  'Mod-`': 'window switching',
+/**
+ * The keys each system keeps for itself, which no command may take. Off the Mac, `Mod` is Ctrl, as
+ * it is for the editor's keymap, and the Windows or Super key, which the system keeps, never makes
+ * a command's key.
+ */
+const RESERVED: Readonly<Record<System, Readonly<Record<string, string>>>> = {
+  mac: {
+    'Mod-q': 'Quit',
+    'Mod-h': 'Hide',
+    'Mod-m': 'Minimize',
+    'Mod-Space': 'Spotlight',
+    'Ctrl-ArrowUp': 'Mission Control',
+    'Ctrl-ArrowDown': 'Application windows',
+    'Mod-w': 'Close',
+    'Alt-Mod-h': 'Hide Others',
+    'Ctrl-Mod-f': 'Full Screen',
+    'Mod-Tab': 'the app switcher',
+    'Mod-`': 'window switching',
+  },
+  windows: {
+    'Mod-q': 'Quit',
+    'Mod-w': 'Close',
+    'Alt-F4': 'Close',
+    'Alt-Tab': 'the app switcher',
+    'Alt-Space': 'the window menu',
+    'Alt-Shift-Tab': 'the app switcher',
+  },
+  linux: {
+    'Mod-q': 'Quit',
+    'Mod-w': 'Close',
+    'Alt-F4': 'Close',
+    'Alt-Tab': 'the app switcher',
+    'Alt-`': 'window switching',
+    'Alt-Space': 'the window menu',
+    'Alt-F2': 'Run a Command',
+    'Alt-Mod-ArrowLeft': 'workspace switching',
+    'Alt-Mod-ArrowRight': 'workspace switching',
+    'Alt-Mod-ArrowUp': 'workspace switching',
+    'Alt-Mod-ArrowDown': 'workspace switching',
+    'Alt-Mod-t': 'the terminal',
+  },
 };
 
 /** The standard items the system draws and handles, so that their keys are theirs. */
@@ -143,12 +173,13 @@ export function assess(
   overrides: ShortcutOverrides,
   id: string,
   key: string,
+  system: System = currentSystem(),
 ): Assessment {
   const wanted = normalizeKey(key);
   if (!hasCommandModifier(wanted)) return { kind: 'needs-modifier' };
-  const reserved = RESERVED[wanted] ?? SYSTEM[wanted];
+  const reserved = RESERVED[system][wanted] ?? SYSTEM[wanted];
   const own = entries.find((entry) => entry.id === id);
-  // Quit keeps the key it comes with; every other command is refused the keys macOS holds.
+  // Quit keeps the key it comes with; every other command is refused the keys the system holds.
   if (reserved && !(own?.locked && own.default === wanted))
     return { kind: 'reserved', owner: reserved };
   if (keyOf(entries, overrides, id) === wanted) return { kind: 'same' };
@@ -163,13 +194,17 @@ export function assess(
 }
 
 /** The sentence that says why a key is refused, or what it would take from another command. */
-export function explain(assessment: Assessment, key: string): string | null {
+export function explain(
+  assessment: Assessment,
+  key: string,
+  system: System = currentSystem(),
+): string | null {
   const drawn = displayKey(key);
   switch (assessment.kind) {
     case 'needs-modifier':
-      return 'A shortcut needs ⌘, ⌃ or ⌥.';
+      return system === 'mac' ? 'A shortcut needs ⌘, ⌃ or ⌥.' : 'A shortcut needs Ctrl or Alt.';
     case 'reserved':
-      return `${drawn} is kept by macOS for ${assessment.owner}.`;
+      return `${drawn} is kept by ${systemName(system)} for ${assessment.owner}.`;
     case 'conflict':
       return `${drawn} is ${assessment.with.title}’s.`;
     default:
@@ -259,15 +294,21 @@ type Recorded =
 /**
  * Reads a key press for a recorder: Esc cancels and ⌫ with no modifier clears, a modifier alone
  * waits, and anything else is the key, by its position (Option changes the character a key types).
+ * Off the Mac, Ctrl is `Mod`, as in the editor's keymap and the menu bar's "Cmd or Ctrl", and a key
+ * with the Windows or Super key is the system's: it waits.
  */
-export function recordKey(event: {
-  code: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}): Recorded {
+export function recordKey(
+  event: {
+    code: string;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    altKey: boolean;
+    shiftKey: boolean;
+  },
+  system: System = currentSystem(),
+): Recorded {
   const { code } = event;
+  if (system !== 'mac' && event.metaKey) return { kind: 'wait' };
   const bare = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
   if (code === 'Escape' && bare) return { kind: 'cancel' };
   if ((code === 'Backspace' || code === 'Delete') && bare) return { kind: 'clear' };
@@ -276,11 +317,12 @@ export function recordKey(event: {
   else if (/^Digit\d$/.test(code)) name = code.slice(5);
   else if (/^F\d{1,2}$/.test(code)) name = code;
   if (!name) return { kind: 'wait' };
+  const mac = system === 'mac';
   const modifiers = [
-    event.ctrlKey ? 'Ctrl' : '',
+    event.ctrlKey && mac ? 'Ctrl' : '',
     event.altKey ? 'Alt' : '',
     event.shiftKey ? 'Shift' : '',
-    event.metaKey ? 'Mod' : '',
+    (mac ? event.metaKey : event.ctrlKey) ? 'Mod' : '',
   ].filter(Boolean);
   return { kind: 'key', key: [...modifiers, name].join('-') };
 }

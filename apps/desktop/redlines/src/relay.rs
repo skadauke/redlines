@@ -2,15 +2,32 @@
 //! agent's stdin to the app's socket and the socket to the agent's stdout, until either closes. Any
 //! bytes, as they come, with no JavaScript: the app is the server.
 
-use crate::{os_reason, print_error};
+#[cfg(unix)]
+use crate::os_reason;
+use crate::print_error;
+#[cfg(unix)]
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(unix)]
 use std::thread;
 
 /// The exit code when the app isn't there.
 const UNREACHABLE: i32 = 1;
 
+/// Off Unix there is no socket to the app yet: agents run only on macOS and Linux
+/// (docs/platforms.md).
+#[cfg(not(unix))]
+pub fn run(socket: &str) -> i32 {
+    print_error(&format!(
+        "redlines: can't reach the app at {socket}: the relay runs on macOS and Linux only"
+    ));
+    UNREACHABLE
+}
+
+#[cfg(unix)]
 pub fn run(socket: &str) -> i32 {
     let connected = UnixStream::connect(socket).and_then(|app| Ok((app.try_clone()?, app)));
     let (from_app, to_app) = match connected {
@@ -36,6 +53,7 @@ pub fn run(socket: &str) -> i32 {
 
 /// Copies until the reader ends or the writer stops taking it. Each piece is passed on at once,
 /// though it may not end a line, so stdout's buffer never holds an answer back.
+#[cfg(unix)]
 fn pipe(mut from: impl Read, mut to: impl Write) {
     let mut piece = [0; 64 * 1024];
     loop {
