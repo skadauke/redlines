@@ -8,6 +8,7 @@
 
 import { type Extension, Facet, StateEffect, StateField } from '@codemirror/state';
 import {
+  type BlockInfo,
   BlockType,
   Direction,
   EditorView,
@@ -367,11 +368,10 @@ function visualLine(
   const around = view.lineBlockAt(pos);
   // A block widget in front of the line (the room the space above a block is counted by, #1502)
   // makes its block a composite one: the line of text is the part of it that holds `pos`.
-  const block = Array.isArray(around.type)
-    ? (around.type.find(
-        (part) => part.type === BlockType.Text && part.from <= pos && pos <= part.to,
-      ) ?? around)
-    : around;
+  const parts: readonly BlockInfo[] = typeof around.type === 'number' ? [around] : around.type;
+  const block =
+    parts.find((part) => part.type === BlockType.Text && part.from <= pos && pos <= part.to) ??
+    around;
   // Only a line of text drawn together with others: not a block widget's range around it.
   const joined =
     block.type === BlockType.Text && (block.from < line.from || block.to > line.to)
