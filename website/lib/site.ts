@@ -58,11 +58,11 @@ export const aiDocs = {
   points: [
     'Open any `.md` file and read it formatted, with tables, images, task lists and syntax-colored code. HTML that GitHub draws, such as inline tags and collapsible sections, is drawn the same way.',
     'Edit it like a document: a toolbar you summon with the wrench, for formatting, tables, lists and images, with every command in a searchable palette, find and replace, a file sidebar. Move a block with ⌥↑ and ⌥↓, or drag it to a drop line.',
-    'Drop images from Finder, align them, crop them to a copy in your images folder, and let an agent write their alt text. Their sizes are known before they load, so the page doesn’t jump.',
+    'Drop images from Finder, align them, crop them to a copy in your images folder, and let an agent write their alt text. Their sizes are known before they load, so the page doesn’t jump. Save As and Move To take them along.',
     'Open a Word or Google Docs `.docx` with its tracked changes, comments and pictures, or export to Word with real tracked changes and comments. Copy out to either keeps headings, lists, checklists, tables with their alignment, code and pictures. Pasted in, headings, lists, tables and code arrive as clean Markdown.',
     'Print, or Export as PDF: the document as it reads, set for paper.',
     'Press Space on a Markdown file in Finder, Mail or Spotlight for a preview that shows it as it reads, with a line saying what is waiting in it for review. It comes with the app.',
-    'R Markdown and Quarto files (`.Rmd`, `.qmd`) open in the app and preview the same way: fenced divs, callouts, cross-references and code chunks are drawn, and review works the way it does in prose.',
+    'R Markdown and Quarto files (`.Rmd`, `.qmd`) open in the app and preview the same way: fenced divs, callouts, columns, cross-references, math and code chunks are drawn, citations print from your bibliography, and review works the way it does in prose. Export a Quarto document to Word with its citations, works cited, callouts and includes, and its tracked changes and comments.',
     'Long documents stay quick to scroll and type in. If a crash is caught, your document is recovered.',
     'Switch between Clean, Redlines and Plain from the page icon. Text and code files open in Plain, with syntax colors.',
     'It stays a `.md` file in your repo: agents and git read it, and other Markdown tools show the newest text.',
@@ -93,7 +93,7 @@ type CompareRow = {
 
 export const compare = {
   title: `How ${name} compares`,
-  body: `What ${name} has built, and what it plans. Other products as of November 2026, from their documentation. VS Code includes the Live Share, GitHub Copilot and Quarto extensions. The first three rows are the ones only ${name} has.`,
+  body: `What ${name} has built, and what it plans. Other products as of November 2026, from their documentation. VS Code includes the Live Share, GitHub Copilot and Quarto extensions. The first four rows are the ones only ${name} has.`,
   /** Under the table. */
   note: `Live collaboration with AI means an agent that works in the document as itself. In Word and Google Docs, the AI’s edits count as yours. Windows of one Mac can share a document today; until live sessions between people come, people share a ${name} file as they share any file. Word and Google Docs files open with their changes and comments, and export to Word keeps them.`,
   /** The table's scrolling box and the features column, named for screen readers only. */

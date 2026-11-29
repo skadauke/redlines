@@ -1986,6 +1986,24 @@ item's, because a marker can't stand between two items:
 `- one`, `- two`, `- three` without `- two` is `- one`⏎`- <!--del k3x9 two\n- -->`⏎`  three`. The
 break that goes is the one after the blocks, or the one before them when that is the stronger of
 the two, so that the last item of a list and the paragraph after it stay a list and a paragraph.
+When the deleted block is the first block of an item and the block after it is the same item's
+next block, under a blank line and indented to the item's text, the item stays: its marker stays
+in front of the deletion, the deletion takes the blank line and the item's indentation, and the
+block after becomes the item's first. `- one`, `- two`, `  Three.` (a loose item with a second
+paragraph) without `two` is `- one`⏎⏎`- <!--del k3x9 two\n\n  -->`⏎`  Three.`, which reads as
+`- Three.` in the newest view. Before, the item's marker went with the text: the block after
+became the item above's, or left the list, and the marker's line, an HTML block, parted it from
+the item above in the file alone (#1510). The marker goes with the text as before, and the item
+with it, where:
+
+- the block after has no blank line in front of it;
+- the block's first line would be a thematic break once it follows the marker (`* ***`, which
+  outranks the item, and leaves the list);
+- the item's text starts with a heading's `#`s or a task box, which stay in front of the opener,
+  whose payload can't then hold the blank line;
+- the range takes the item's marker too;
+- no fine form of the change is written that way: it is written as before, and where that reads
+  otherwise than its newest view (micromark), the change is widened (§3.12).
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
 in the file) is written after the marker, never before it: the newest view has nothing there, so
@@ -3503,6 +3521,26 @@ The break follows the closer as a plain line break, or is the blank line that fo
 already, so that no blank line is added to the file. A text that ends in two or more line breaks, a
 delimiter, a risky line or an atomic block, or that is only line breaks, keeps the closer rule below
 (`widen.ts`, `tryRung`).
+
+Whether a new text ends in indented code is read from the new text itself, not only from the
+unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the
+unit's container: its last line is code when it stands four columns or more past the content of
+the nearest item of the new text that holds it, after a blank line. A closer at the end of that
+line would be code. Where the old prefix's reading missed it (the code is what moved) and nothing
+but blank lines and the code stands under the item's line, the closer stands alone on the next
+line, at that item's content column, as after a fence; any other such end is no place for a closer
+at that rung. That line is then a line of the newest view, so the closer has a place there only where a
+blank line follows the unit already; with text right after the code, the unit is not written at
+that rung, and the next one decides. A list whose container holds any blocks, at the top of the
+document or in quotes and nothing else, may become several lists in its new text (an outdent out of
+a nested list splits its parent), so the list around the item takes the change there, its closer
+after the text that follows the code; that write is kept only where micromark reads its file as
+the newest view, since a closer alone at the margin in front of the next item of the list would
+start a new list there. The columns are counted after the quote markers in a quote (a CRLF break
+included), and after every marker of a line of items (`- - x` is two items, the inner one's
+content after both), but for a thematic break (`- * * *` is one item that holds a rule). The opener's scaffold, a blank
+line or none, follows the tightness that the new text gives what is left of the container, which
+the outdent may change: the gate reads it both ways and keeps the one that reads as intended.
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of

@@ -31,6 +31,16 @@
       ]
     },
     {
+      "feature": "Quarto files to Word, with tracked changes",
+      "redlines": "built",
+      "others": [
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
       "feature": "Tracked changes (suggestions)",
       "redlines": "built",
       "others": [
@@ -66,16 +76,6 @@
       "others": [
         false,
         true,
-        false,
-        true
-      ]
-    },
-    {
-      "feature": "Edits R Markdown and Quarto files",
-      "redlines": "built",
-      "others": [
-        false,
-        false,
         false,
         true
       ]
