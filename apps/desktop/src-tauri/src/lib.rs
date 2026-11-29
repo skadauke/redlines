@@ -514,6 +514,7 @@ pub fn run() {
             dev_log::dev_log_dropped,
             dev_log::dev_log_snapshot,
             spelling::correct_word,
+            spelling::period_substitution,
             spelling::spelling_check,
             spelling::spelling_guesses,
             spelling::spelling_learn,

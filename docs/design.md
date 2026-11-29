@@ -154,10 +154,12 @@ otherwise.
   plain edit. A correction never crosses a hidden marker: the text on either side is corrected
   apart, or the word is left as typed. ⌘Z right after a correction undoes it first, as in other Mac
   apps. Code, URLs and front matter are never corrected, nor spell checked outside Plain, and Plain
-  isn't corrected. A word ended with Return or Shift-Return is corrected too, though the editor
-  handles those keys itself: it asks the system for the word's correction, makes the break at once,
-  and makes the correction as a step of its own (⌘Z takes it back before the Return) only if the
-  word is still there when the answer comes; Tab, the arrows, clicks and ⌘ keys correct nothing.
+  isn't corrected. Since the editor checks spelling itself, it also makes the system's corrections
+  as you type (#1440): a word ended with a space, punctuation, Return or Shift-Return gets macOS's
+  autocorrection, or your text replacement for it, while each is on in System Settings. The editor
+  asks the system for the word's correction, puts the space or the break in at once, and makes the
+  correction as a step of its own (⌘Z takes it back first) only if the word is still there when
+  the answer comes; an apostrophe, Tab, the arrows, clicks and ⌘ keys correct nothing.
 - **A calm screen.** One document and little else. The comment rail appears only when a document
   has comments, and the review bar only when you ask for it (§5.6).
 - **Color means a person.** Text and controls are grays; color shows who changed or commented on
@@ -1201,7 +1203,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   and deletes the text outside the table as a selection is deleted, never joining across the
   table; one that covers a whole table deletes it as a block. Delete, Backspace, Return and typing
   all work, the last two writing after the deleting. The reached cells are drawn in the system's
-  selection color.
+  selection color. Any other block a selection across blocks covers whole is drawn the same way, as
+  one band across the column under its text, its parts with no tint of their own and a picture in
+  it with one tint and no outline or handles; blocks on lines that follow on each other (a list's
+  items) are one band, and a struck block beside them is in it; a block covered in part keeps the
+  text's tint; in an editor that has lost the focus the bands are the cells' quiet gray (#1368,
+  #1470).
 - **Cells.** A selection whose two ends are in two different cells of one table is a rectangle of
   cells: every cell in the rows and columns between, both included. It is the ordinary selection and
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
@@ -1265,7 +1272,7 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   Left", "Delete 3 Columns"), each a step to undo with its selection back; the caret goes to the
   new column, in its row. Delete Table (no default key) follows Delete Column in the menu and
   deletes the whole table the caret or the selection is in. A column's handle is the same pill, turned
-  (22 × 6 px, growing to 28 × 9), drawn as the picture's resize handles are: white, with a dark hairline and a soft shadow, in both themes, just above the column at the table's top edge; a click selects the column (⇧ extends)
+  (22 × 6 px, a light gray under the pointer), drawn as the picture's resize handles are: white, with a dark hairline and a soft shadow, in both themes, just above the column at the table's top edge; a click selects the column (⇧ extends)
   when it is released, and a right-click selects it and opens its menu (Insert Left and Right, Delete, Delete Table, Move Left and Right, the four
   alignments with the caret's column checked, Clear Contents); a drag moves the columns, and the
   others selected with them, to any boundary, the last included, with a vertical drop line and the
@@ -1289,7 +1296,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   go. The press must go 24 px before the table can drop anywhere, so that a shaking hand moves
   nothing. A Quarto or Pandoc caption (a `:` paragraph after the table) moves with it. With Track
   Changes on it goes to any gap too: a tracked move of a table is written with its rows unsplit
-  (format §3.14, #1279). It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
+  (format §3.14, #1279). A table that holds another person's pending change stays where it is, and
+  the blocks it passes move the other way (#1373): the same file once accepted, so the card and the
+  double underline are the moved paragraph's, not the table's, for now; #1463 will draw it as the
+  table moving. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
   A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
   the pointer, Return runs it and Escape closes the menu.
 - **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (no default key:
@@ -1519,8 +1529,9 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image
   shows at once. The caret ends at the end of the links, as after any paste. The preview draws an
   image whenever the selection has no end inside its syntax: a click on it selects it (an outline
-  and its handles, its Markdown or HTML hidden; the source shows in Plain), and the caret steps over
-  it as one unit with the arrows. Several images go in as links a space apart, and nothing else
+  and its handles, its Markdown or HTML hidden; the source shows in Plain; the picture takes no
+  pointer, its frame does, so that macOS's Live Text never lays selectable lines over the text in
+  it, #1365), and the caret steps over it as one unit with the arrows. Several images go in as links a space apart, and nothing else
   is written. A dropped file, or an image file copied in Finder, keeps its name, and pasted image
   data, which has none worth keeping, gets one made of the time (`image-2026-11-12-153012.png`). A
   name that is taken gets `-2`, `-3` and on, and no file is ever replaced; an image that is in the
@@ -2377,6 +2388,13 @@ Agent edits are animated, like a streaming chat answer.
 - **A chat panel** in the sidebar (§8.7). Its scope is the document it is attached to or, for a
   chat with none, the folder (a project or repository). The selection is what Ask is about.
 - **Answers cite the text,** with links to ranges in the document. Chat never shows raw markers.
+  An answer marks each passage it used `[1]` and lists it under Sources, as Ask's do, and both
+  are links (#1381): a click selects the passage in the document and scrolls to it, found as Ask
+  finds it. A passage in another file (`[2] notes/plan.md: "…"`) opens that file, in a new window at
+  the passage's line when it is a document, in its own app when it is a picture or a PDF, and
+  nowhere otherwise, saying why. A passage no longer in the document says so in its line, and is
+  no link; one no longer in its file opens the file at its top, and says so. A chat read again
+  later works the same, since the links are worked out as the answer is drawn.
 - **Edits follow the agent's level** (§8.2). In Propose, the panel shows each proposal as a diff
   with Apply and Suggest. A chat answer can also be posted to the document as a comment thread.
 - **Ask** is a question about a selection, answered beside it without opening the panel:
@@ -2384,10 +2402,11 @@ Agent edits are animated, like a streaming chat answer.
     toolbar (§5.1), first in the bar. A small box opens at the selection for the
     question, and an empty first question means "Explain this in the context of the document." (A
     Return in an empty follow-up field asks nothing.) The default agent answers, and @ picks
-    another, as in a comment. The bubble shows which agent answers and, where the agent lists
-    models (§8.6), a model list at its lower left (#836): it starts at Preferences' choice for
+    another, as in a comment. The bubble shows which agent answers, with its model, at its lower
+    left (#836): a click opens the agent menu the chat has (below, #1379), the agents with each
+    one's models in a submenu, so that one click picks both. It starts at Preferences' choice for
     that agent, a pick holds for the follow-ups in that bubble, and Default names none, so
-    Preferences' choice applies. An agent that lists no models shows its name alone. Not in Plain, where a selection
+    Preferences' choice applies. Not in Plain, where a selection
     holds markers that no answer could be about. (Fix, shorten and rephrase are not part of it.)
   - **The same access and guardrails as a comment's run:** the agent reads what the Agents pane
     allows (the document, or its folder), the first time it is asked in a folder the same question
@@ -2944,8 +2963,12 @@ bubble does ("Claude", the capitalized handle, §8.6), with the model beside it 
   optional list of `efforts`. The first version lists the models only: Codex's list in
   `plugins/agent-codex` is now GPT-6.2 Sol, GPT-6.2 Astra, GPT-6.1 Terra and GPT-6 Luna, and the
   efforts, and reading the list from `codex debug models`, are for a later change. An agent's models
-  open under its name in the menu, in place, as the sidebar is too narrow for a flyout.
-- **Ask's bubble uses the same menu,** replacing its model list: one picker, one place to learn.
+  open in a submenu beside the menu when the pointer rests on its name (#1379), so that one click
+  picks the agent and its model; a click on the agent's name picks it with Preferences' model. By
+  keyboard the arrows move, → opens the submenu and ← closes it, Return picks and Esc closes. The
+  menu and its submenu hang over the window, so the sidebar's width doesn't hold them.
+- **Ask's bubble uses the same menu,** replacing its model list: one picker, one place to learn
+  (`plugins/agents/src/agent-menu.ts`, #1379).
 
 **The sidebar's foot.** A bar at the bottom of the sidebar, in both views, in the sidebar's own
 type (`--rl-size-ui`) and grays, with three things:

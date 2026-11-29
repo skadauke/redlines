@@ -411,7 +411,22 @@ Your own pending changes don't count:
     that was there (its `#`s, bullet or `> ` are older), is a block change with a mark, below; and
     where your insertion starts it, its opener would have to move, so it is refused: "Your new text
     starts this block, and would have to move. Accept or reject your new text and its line breaks
-    first." Where the block can't change for its own sake, whatever its marks (a heading is one line;
+    first." Except for an indent change of a bullet's item outside a quote (not a numbered item, whose number reads otherwise under text, nor a task, whose box would stand before a marker's line) whose text your insertion
+    starts, right after the bullet or after your own pending indent change there, with older text
+    after it on the item's line (#1444): the
+    indentation keeps the bullet, so the opener need not move. Its change's opener stands at the end
+    of the item's line and your insertion's alone on the line under it, at the column of the item's
+    text, as typing after an indent change writes them (§3.3), and the item's lines, theirs
+    included, move together. Indented back to where it was, the change goes with its line break,
+    and your insertion's opener comes up after the bullet, its own line break kept; rejecting an
+    indent change does the same with whatever opener stands after it, anyone's insertion, deletion,
+    substitution, comment or highlight (other block changes are still rejected after it is decided:
+    "This change of a block's type can't be rejected while another change starts the block"). Not
+    where your insertion is all the item's text: rejecting it would leave an empty nested item,
+    which Markdown reads as text or a setext underline, so it is decided first, as before (and the
+    editor widens the indent change to the list). So Tab, a letter, Shift-Tab, a letter and Tab at an item's start leave
+    one indent change and your insertion, never a replacement of the list. Where the block can't
+    change for its own sake, whatever its marks (a heading is one line;
     a line of it would start a block of its own; it is in a list item or a quote), the refusal says
     that, as it does for any block.
   - *Marks near the block.* The marks that stand in its lines, and in the lines between it and the
@@ -3756,8 +3771,26 @@ deletion.
   Where no fine form reads alike, a table is never widened across another person's pending changes,
   since a replacement that holds them in its old text would turn them into plain text when it is
   accepted: the person is asked first and the move is made untracked (§3.13), as for any edit no unit
-  can hold. (A format change of another person's in a block the move passes, or in the table, is
-  such a case.)
+  can hold. (A format change of another person's in a block the move passes is such a case; a table
+  that holds another person's change is moved as the next rule says.)
+- **A table that holds another person's pending change stays where it is (#1373).** Its move is
+  written as the blocks it passes moving the other way, to where the table was, put in on either
+  side of the break there: the same file once accepted, one change of the mover's (a deletion and
+  an insertion in one group, linked as a move), and nothing in the table is touched. Their change
+  stays theirs, at its place, and is decided on its own; accepting or rejecting the move never
+  decides it, and every order of the decisions reads alike. The table itself is never deleted and
+  written again, which would leave their change in the deleted text and its newest text in the
+  copy, and accepting the move would then decide it. The write is kept only where its card decides
+  it as one change: rejecting its group gives the file back byte for byte, and accepting it gives the
+  plain move. The person is asked first, as above, where no such write is known yet (#1463):
+  - the blocks it passes hold a pending change, anyone's, the mover's own included, which a fine
+    move of them would rewrite (#1052);
+  - an HTML block, a fence or a thematic break is among them, whose closer would be left alone on
+    its line, or would be read as their text;
+  - the table is moved up past a block with a heading right after it, or is the first block of the
+    file moved down, or the last moved up, where the blocks would need a marker beside its rows;
+  - a second move of the table, right after the first, would write into the first one's insertion,
+    so that neither card decides its own move.
 - **Pending changes in the blocks.** Where the blocks a move takes out hold a pending change (an
   insertion, deletion, replacement, split or format change, whoever made it), the move is written as
   the widened replacement at once: the fine write would put the deletions among the markers of

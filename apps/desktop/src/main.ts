@@ -15,6 +15,7 @@ import {
   createAsk,
   createChat,
   createLiveLines,
+  documentPassages,
   createMacAgents,
   createRuns,
   defaultFirst,
@@ -62,6 +63,7 @@ import {
   listedAcpAgents,
 } from './agent-host.ts';
 import { openCitation, opensFromLink } from './citation-open.ts';
+import { openPassageFile } from './chat-sources.ts';
 import { reportIconRotation } from './dock-icon.ts';
 import { createDocumentData, createShelf, memoryStorage } from './document-data.ts';
 import {
@@ -583,6 +585,21 @@ let recovery: Recovery | null = null;
 const untrackedAnswers = createUntrackedAnswers();
 
 /**
+ * The system's "Add period with double-space", as the app last said: asked at the start and each
+ * time the window takes the focus, after a visit to System Settings.
+ */
+let periodSubstitution = false;
+if (isTauri) {
+  const askPeriod = () =>
+    void invoke<boolean>('period_substitution').then(
+      (on) => (periodSubstitution = on),
+      () => {},
+    );
+  askPeriod();
+  window.addEventListener('focus', askPeriod);
+}
+
+/**
  * Where a refusal or a question happened, for the dev log (#1388): the text around the selection,
  * with its marks and their entries, the selection, Track Changes, the view and the document's hash.
  */
@@ -727,11 +744,14 @@ const editor = createEditor(element('#editor'), {
   // Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
   // app, and the bundled dictionary where the app has none, and in a plain browser.
   spelling: isTauri ? systemSpellChecker(() => bundledSpellChecker()) : bundledSpellChecker(),
-  // A word ended with Return gets the system's correction, which only the app can ask for; a plain
+  // A word ended with a space, punctuation or Return gets the system's correction (its
+  // autocorrection, or a text replacement), which only the app can ask for; a plain
   // browser has none. Asked only while Preferences' spell check is on (the editor sees to that).
   correctWord: isTauri
     ? (word, before) => invoke<string | null>('correct_word', { word, before })
     : undefined,
+  // Two spaces after a word make a period, while the system's setting says so (#1440).
+  doubleSpacePeriod: isTauri ? () => periodSubstitution : undefined,
   showLineBreakMarks: settings.showLineBreakMarks,
   markupView: settings.markupView,
   onChange: (text) => {
@@ -1321,6 +1341,31 @@ const chat = createChat({
   showLog: () => showAgentLogs(),
   openPreferences: () => openAgentPreferences(),
   openLink: (address) => openAddress(address),
+  // A cited passage (#1381): one in this document is selected, one in another file opens it.
+  passages: documentPassages(
+    () => editor.view,
+    (file, quote) =>
+      void openPassageFile(
+        {
+          documentPath: () => controller.state.path,
+          projectFolder: async (path) => {
+            const root = await projectOf(path);
+            return root.tooBroad ? null : root.folder;
+          },
+          realPath: (path) =>
+            isTauri ? invoke<string>('real_path', { path }) : Promise.resolve(path),
+          opensIn: opensFromLink,
+          allowDocument: (path) => host.allowDocument(path),
+          read: (path) => host.read(path),
+          openInNewWindow,
+          openDefault: (path, root) => host.openDefault(path, root),
+          notice: (message) => notice.flash(message),
+        },
+        file,
+        quote,
+      ),
+    (message) => notice.flash(message),
+  ),
 });
 
 /** Whether the client point is over the document's page, beside the sidebar and under the title bar. */
