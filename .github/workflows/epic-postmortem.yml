@@ -107,6 +107,7 @@ jobs:
             echo "- [ ] **The coordinator's memory** updated"
             echo "- [ ] **Main still green 24 hours after the merge** (the hourly check comments, and ticks this when it was)"
             echo "- [ ] **The issues left in the milestone** moved out of it, each with a comment"
+            echo "- [ ] **The backlog swept**: every open issue judged against main. What is done is closed with its evidence, a question only Stephan can answer goes on his decisions list with the label needs-stephan, and what is still wanted is labelled lane-ready, with its area"
             echo
             cat "$card"
           } > "$body"
