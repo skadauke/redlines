@@ -254,7 +254,10 @@ The window, on the desktop:
   it, and nothing of the YAML front matter. It is black on white in every theme, in the theme's own
   faces at 11 pt; links print as their words, underlined, with no address (the PDF keeps them live);
   images fit the page, tables and code wrap, headings stay with what follows, and rows and images
-  are not split. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
+  are not split. Only a short list item or quote with no list in it is kept whole on a page, so that
+  a long one breaks as a paragraph does and leaves no gap; blank blocks at the end print nothing,
+  so the last page is the one with the last line; and ligatures are off, so that text copied or
+  searched in the PDF reads as written. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
   for Word and the Word export share) into a container that only paper shows, not printed from the
   editor, which draws only the lines in view. Export as PDF writes the same pages to a file chosen
   in a save panel, with no print dialog. Saving a
