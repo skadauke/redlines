@@ -110,6 +110,7 @@ import {
   neighbours,
   unreadDelimiters,
 } from './emphasis-orders.ts';
+import { emptiesItemInDecisions, takingEmptiedItem } from './emptied-item.ts';
 import {
   codeSpanAt,
   inspectPlace,
@@ -5665,6 +5666,10 @@ function editsWidening(
   }
   const behind = edits.length === 1 ? lineBreakBehind(text, edits[0]!, ctx) : undefined;
   if (behind) edits = behind;
+  // A deletion that empties the first item of a list right under a line of text takes the item
+  // (#1509): Markdown has no empty item there.
+  const taking = edits.length === 1 ? takingEmptiedItem(text, edits[0]!) : undefined;
+  if (taking) edits = [taking];
   // A block's start typed into an empty item is a block of its own in the newest view, and the file
   // reads it as text of the item (#583): the whole item is written as a replacement.
   if (edits.some((edit) => startsBlockInEmptyItem(text, edit))) {
@@ -5817,6 +5822,9 @@ export function readsOtherAtBoundary(
   // stands and otherwise once the deletion is rejected: the unit is replaced (#1104).
   if (edits.some((edit) => afterBareDeletion(text, edit.from))) return true;
   if (hardBreakBesideDeletionReadsOtherwise(text, edits, changes)) return true;
+  // A deletion that leaves a decision emptying a list item right under a line of text, which the
+  // file reads as an item and its newest view as the underline or more of that text (#1509).
+  if (emptiesItemInDecisions(text, edits, changes)) return true;
   // A closer's line between indented code and an item that starts at a number other than 1: micromark
   // reads the item after the closer as a list, and as text after the code without it (#601).
   if (
