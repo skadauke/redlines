@@ -328,6 +328,28 @@ function containerAt(
   return { type, lead, syntax: item[0] };
 }
 
+/**
+ * Whether any character from `from` to `to` is older text: in no marker, and in no insertion,
+ * deletion or substitution, which a decision can take away.
+ */
+function olderTextIn(parsed: Parsed, from: number, to: number): boolean {
+  const away: Range[] = [];
+  for (const mark of parsed.marks) {
+    for (const segment of mark.segments) {
+      away.push(segment.open);
+      if (segment.carrier) away.push(segment.carrier);
+      if (segment.close) away.push(segment.close);
+      if (mark.kind === 'ins' || mark.kind === 'del' || mark.kind === 'sub')
+        away.push(segment.content);
+    }
+  }
+  for (let at = from; at < to; at++) {
+    if (/\s/.test(parsed.text[at] ?? '')) continue;
+    if (!away.some((range) => at >= range.from && at < range.to)) return true;
+  }
+  return false;
+}
+
 /** The block of `paragraph`, as the lines of a paragraph range it. */
 function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText = false): Block {
   const { text, parsed } = reader;
@@ -390,11 +412,21 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
   // Your own new text starts the block right after the item's syntax, or after your own pending
   // indent change there: anything else is decided first, as before.
   if (texts.length) {
+    // Only where older text follows your insertion in the item's line: an item that is all your
+    // own text would be left empty by rejecting it, a nested empty item, which reads as text or a
+    // setext underline. Your own pending deletions and other insertions aren't older text.
+    const last = texts.at(-1)!.segment;
+    const from = last.close?.to ?? last.content.to;
+    if (!olderTextIn(parsed, from, lineEnd(text, from))) throw refused(AT_START_OWN);
     const first = texts[0]!.segment.open.from;
     const after = own
       ? own.segment.open.from < first
       : first === line + container.lead + container.syntax.length;
     if (!after) throw refused(AT_START_OWN);
+    // A bullet's item only: a numbered item's number and a task's box change how its text and
+    // the markers' lines read (a number other than 1 under text, a box before a marker's line), so
+    // those are decided first, and widened as before.
+    if (!/^[-*+][ \t]+$/.test(container.syntax)) throw refused(AT_START_OWN);
     head = Math.max(head, textAt);
   }
   if (text.startsWith('<!--', head)) throw refused(AT_START);
@@ -1168,10 +1200,11 @@ function planIndent(
           // On the item's line, alone, with your text's opener alone on the line under it at the
           // column of the item's text, as typing after the change writes them (format §3.3).
           const column = ' '.repeat(target + block.syntax.length);
+          const eol = eolOf(text, reader.parsed.ledgerRange);
           changes.push({
             from: first.open.from,
             to: first.open.from,
-            insert: `${open}\n${column}`,
+            insert: `${open}${eol}${column}`,
           });
         } else changes.push({ from: block.head, to: block.head, insert: open });
         // The number of a first item of a sublist is 1.

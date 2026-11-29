@@ -2125,3 +2125,43 @@ describe('indenting and outdenting an item of a list in a quote (#171, #172)', (
     }
   });
 });
+
+describe('an indent change of an item your own new text starts (#1444)', () => {
+  const OWN = '- one\n- <!--ins k3x9-->\n  an<!--/k3x9-->two\n- three';
+  const own = (body: string) => file(body, { k3x9: 'ada' });
+
+  it('writes the change in front of your text, which moves with the item, and back again', () => {
+    const text = own(OWN);
+    const tabbed = changed(text, rangeOf(text, 'two'), indent(1));
+    expect(bodyOf(tabbed).trimEnd()).toBe(
+      '- one\n  - <!--fmt m2bd was=indent=0-->\n    <!--ins k3x9-->\n    an<!--/k3x9-->two<!--/m2bd-->\n- three',
+    );
+    expectEveryOrderAlike('tabbed', tabbed);
+    const back = changed(tabbed, rangeOf(tabbed, 'two'), indent(-1));
+    expect(bodyOf(back).trimEnd()).toBe(OWN);
+  });
+
+  it('keeps a CRLF file CRLF', () => {
+    const text = own(OWN).replaceAll(/\r?\n/g, '\r\n');
+    const tabbed = changed(text, rangeOf(text, 'two'), indent(1));
+    expect(tabbed).toContain('<!--fmt m2bd');
+    expect(/(^|[^\r])\n/.test(tabbed)).toBe(false);
+  });
+
+  it('is decided first where your text is all the item, or the item is numbered or a task', () => {
+    const AT_START_OWN =
+      'Your new text starts this block, and would have to move. Accept or reject your new text and its line breaks first.';
+    for (const body of [
+      '- one\n- <!--ins k3x9-->\n  new<!--/k3x9-->\n- three',
+      '1. one\n2. <!--ins k3x9-->\n   an<!--/k3x9-->two\n3. three',
+      '- [ ] one\n- [ ] <!--ins k3x9-->\n  an<!--/k3x9-->two',
+    ]) {
+      const text = own(body);
+      const at = text.indexOf('<!--/k3x9-->');
+      expect(
+        message(() => changed(text, { from: at, to: at }, indent(1))),
+        body,
+      ).toBe(AT_START_OWN);
+    }
+  });
+});
