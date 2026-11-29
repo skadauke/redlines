@@ -16,6 +16,7 @@ import {
 } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
+import { leadAt, plainPress, pressToSource } from './press-source.ts';
 
 /**
  * The attributes at the end of a heading's line: braces that hold an id, a class or a key, after a
@@ -48,11 +49,17 @@ export class ChipWidget extends WidgetType {
     return other.text === this.text;
   }
 
-  override toDOM(): HTMLElement {
+  override toDOM(view: EditorView): HTMLElement {
     const chip = document.createElement('span');
     chip.className = 'rl-attr-chip';
     chip.textContent = this.text;
+    // A click puts the caret at the start of what the braces hold.
+    pressToSource(view, chip, (state, from) => leadAt(state, from, /^\{[ \t]*/));
     return chip;
+  }
+
+  override ignoreEvent(event: Event): boolean {
+    return plainPress(event);
   }
 }
 
@@ -153,7 +160,7 @@ const theme = EditorView.baseTheme({
     borderRadius: '5px',
     padding: '0 0.4em',
     lineHeight: '1.4',
-    cursor: 'default',
+    cursor: 'text',
   },
 });
 

@@ -28,6 +28,7 @@ import {
   WidgetType,
 } from '@codemirror/view';
 import { parsedField, viewModeField } from '../tracked/field.ts';
+import { leadAt, plainPress, pressToSource } from './press-source.ts';
 import { blanked, targetsOf } from './quarto-refs.ts';
 
 /** What the host gives to draw math: TeX in, MathML out. */
@@ -222,7 +223,7 @@ class MathWidget extends WidgetType {
     return this.range.block ? 48 : -1;
   }
 
-  override toDOM(): HTMLElement {
+  override toDOM(view: EditorView): HTMLElement {
     const { tex, display, block } = this.range;
     const box = document.createElement(block ? 'div' : 'span');
     box.className = `rl-math${display ? ' rl-math-display' : ''}${block ? ' rl-math-block' : ''}`;
@@ -245,7 +246,13 @@ class MathWidget extends WidgetType {
       label.textContent = `(${this.number})`;
       box.append(label);
     }
+    // A click puts the caret at the start of the formula's TeX, after its dollars.
+    pressToSource(view, box, (state, from) => leadAt(state, from, /^\$\$?\s*/));
     return box;
+  }
+
+  override ignoreEvent(event: Event): boolean {
+    return plainPress(event);
   }
 }
 
