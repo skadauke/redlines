@@ -143,6 +143,37 @@ describe('an item whose text a pending deletion empties (#1445)', () => {
     );
   });
 
+  it('ends at the next line without a blank line, where that line is outside the item (#1508)', () => {
+    // The marker's line is an HTML block, which takes no lazy line: a line without the item's
+    // whole prefix is no text of it, blank line or not.
+    for (const [label, body, newest] of [
+      ['the next item', '- One\n- <!--del c8hx Two-->\n- Three', '- One\n- \n- Three\n'],
+      [
+        'a heading under the list',
+        '- Alpha\n  - Beta\n  - <!--del c8hx Gamma-->\n## Owners',
+        '- Alpha\n  - Beta\n  - \n## Owners\n',
+      ],
+      ['a numbered list', '1. One\n2. <!--del c8hx Two-->\n3. Three', '1. One\n2. \n3. Three\n'],
+      ['in a quote', '> - One\n> - <!--del c8hx Two-->\n> - Three', '> - One\n> - \n> - Three\n'],
+      ['text at the margin', '- One\n- <!--del c8hx Two-->\nThree', '- One\n- \nThree\n'],
+      ['CRLF', '- One\r\n- <!--del c8hx Two-->\r\n- Three', '- One\r\n- \r\n- Three\n'],
+      [
+        'two emptied items',
+        '- One\n- <!--del c8hx Two-->\n- <!--del c8hz Three-->\n- Four',
+        '- One\n- \n- \n- Four\n',
+      ],
+    ] as const) {
+      const text = file(body, ['c8hx', 'c8hz']);
+      expect(newestView(text).text, label).toBe(newest);
+      expect(readsAsNewest(text), label).toBe(true);
+      expectSound(label, text);
+    }
+    // The item's own text, with its whole prefix, is still the opener's: it comes up to the bullet.
+    const own = file('- One\n- <!--del c8hx Two -->\n  Three', ['c8hx']);
+    expect(newestView(own).text).toBe('- One\n- Three\n');
+    expectSound('the item’s own text', own);
+  });
+
   it('counts a tab of the block after it to the next stop of four, as CommonMark does', () => {
     // `\tThree.` is in the item (its text starts at column 2): it is the item's text, as it was.
     const tab = file('- One\n\n- <!--del c8hx Two-->\n\n\tThree.', ['c8hx']);

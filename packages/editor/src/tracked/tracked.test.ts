@@ -396,6 +396,23 @@ describe('marker lines', () => {
     expect(visibleText(load(tab))).toContain('Note: The importer.');
   });
 
+  it('leaves the next item or heading on its own line, with no blank line between (#1508)', () => {
+    // The marker's line is an HTML block, which takes no lazy line: what follows without the
+    // item's whole prefix is no text of the item.
+    const item = load(withLedger('- One\n- <!--del c3c3 Two-->\n- Three', { c3c3: 'bo' }));
+    const lines = [...item.view.contentDOM.querySelectorAll('.cm-line')].map((l) => l.textContent);
+    expect(lines.some((line) => line?.includes('Two') && line.includes('Three'))).toBe(false);
+    expect(lines.some((line) => line?.includes('Three'))).toBe(true);
+    const heading = load(
+      withLedger('- Alpha\n  - Beta\n  - <!--del c3c3 Gamma-->\n## Owners', { c3c3: 'bo' }),
+    );
+    const owners = [...heading.view.contentDOM.querySelectorAll('.rl-h2')];
+    expect(owners.map((h) => h.textContent)).toEqual(['Owners']);
+    // The item's own text, with its whole prefix, still comes up to its bullet.
+    const own = withLedger('- One\n- <!--del c3c3 Note: -->\n  The importer.', { c3c3: 'bo' });
+    expect(visibleText(load(own))).toContain('Note: The importer.');
+  });
+
   it('keeps the look of the block under a hidden marker line', () => {
     const doc = withLedger('Intro.\n\n<!--ins b2b2-->\n\n## A new heading<!--/b2b2-->', {
       b2b2: 'ada',

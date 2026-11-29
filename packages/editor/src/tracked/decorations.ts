@@ -944,18 +944,18 @@ function hideMarkerLines(
       const all = [...markers];
       const carried = [...parts];
       const absorbing: number[] = [];
-      // Past a blank line, only a line with the container's whole prefix is in it (no lazy line
-      // goes on a paragraph there): a block outside it, such as a heading after a list whose last
-      // item's text is all deleted, is no text of the item, and stays a block of its own, as the
-      // format reads it (no carrier, #1445).
+      // Only a line with the container's whole prefix is in it: no lazy line goes on a paragraph
+      // past a blank line, nor on the opener's line, a marker alone (an HTML block). A block outside
+      // it, such as a heading after a list whose last item's text is all deleted, or the next item
+      // of the list, is no text of the item, and stays a block of its own, as the format reads it
+      // (no carrier, #1445, #1508).
       const prefix = continuationPrefix(before);
       let outside = false;
       let next = n + 1;
       for (;;) {
-        const from = next;
         while (next <= doc.lines && BLANK.test(doc.line(next).text)) next++;
         if (next > doc.lines) break;
-        if (next > from && !holdsPrefix(doc.line(next).text, prefix)) {
+        if (!holdsPrefix(doc.line(next).text, prefix)) {
           outside = true;
           break;
         }

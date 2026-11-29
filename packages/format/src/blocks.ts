@@ -190,7 +190,6 @@ export function carrierEnd(text: string, from: number, to: number, index?: LineI
   let position = text.indexOf('\n', to);
   if (position === -1) return to;
   position++;
-  const first = position;
   // The blank lines, then the first line of the block.
   for (;;) {
     const next = text.indexOf('\n', position);
@@ -201,12 +200,12 @@ export function carrierEnd(text: string, from: number, to: number, index?: LineI
   const prefix = continuationPrefix(before);
   let matched = 0;
   while (matched < prefix.length && text[position + matched] === prefix[matched]) matched++;
-  // Past a blank line, a block is in the container only with its whole prefix (no lazy line goes on
-  // a paragraph there): a block outside it, such as a heading after a list whose last item's text
-  // is all deleted, is no block the opener starts, and the blank line is the item's end (#1445).
-  if (position > first && !holdsPrefix(text.slice(position, lineEnd(text, position)), prefix)) {
-    return to;
-  }
+  // A block is in the container only with its whole prefix. Past a blank line no lazy line goes on
+  // a paragraph; and the opener's own line, a marker alone, is an HTML block, which takes no lazy
+  // line either. A block outside it (a heading after a list whose last item's text is all deleted,
+  // the next item of the list) is no block the opener starts: the opener has no carrier there
+  // (#1445, #1508).
+  if (!holdsPrefix(text.slice(position, lineEnd(text, position)), prefix)) return to;
   return position + matched;
 }
 

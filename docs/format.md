@@ -1391,14 +1391,17 @@ The importer ships in April.
 - The line break after the opener, the blank line if there is one, and the container prefix of the
   block's lines (`> `, the content indentation of a list item) belong to the opener, not to the
   text. They are hidden in every view, and they go with the opener when its mark is accepted,
-  rejected or replaced by its payload. Past a blank line, the block is the opener's only where its
-  line has the whole container prefix, counted in columns as CommonMark counts them (a tab to the
-  next stop of four): a block outside the container (a heading at the margin after a list, the next
-  item of a loose list) is no block of the opener's, and the opener has no carrier. So another
-  person's deletion of the whole text of an item that follows another item
-  (`  - <!--del k3x9 Gamma-->` under `  - Beta`) leaves an empty item that ends at the blank line,
-  in the file and in its newest view, and the heading after the list stays a heading (#1445). (An
-  emptied first child is #1509, and the same rule without the blank line #1508.) Text typed in front
+  rejected or replaced by its payload. The block is the opener's only where its line has the whole
+  container prefix, counted in columns as CommonMark counts them (a tab to the next stop of four),
+  past a blank line or not: no lazy line goes on a paragraph past a blank line, and the opener's
+  own line, a marker alone, is an HTML block, which takes no lazy line either. A block outside the
+  container (a heading at the margin after a list, the next item of the list) is no block of the
+  opener's, and the opener has no carrier. So another person's deletion of the whole text of an
+  item that follows another item (`  - <!--del k3x9 Gamma-->` under `  - Beta`) leaves an empty
+  item that ends there, in the file and in its newest view: the heading after the list stays a
+  heading, with or without a blank line before it (#1445), and `- One⏎- <!--del k3x9 Two-->⏎- Three`
+  reads as three items, the second empty (#1508). (An emptied first child is #1509.) Text typed in
+  front
   of the opener of another person's
   change of the block's type, quote or indent goes behind it, at the start of the block's text
   (§2.6). Marks that start one block stand one after the other, each
