@@ -405,6 +405,13 @@ class WidthPlugin {
   private readonly style: HTMLStyleElement;
   private readonly onResize = () => this.measure();
   private readonly onFonts = () => this.measure();
+  /**
+   * Watches the text column, which a change of the text size narrows or widens, and its type, which
+   * it makes larger or smaller: neither is an update of the editor, nor always a change of its
+   * geometry that it hears of (#1389).
+   */
+  private readonly columnWatch: ResizeObserver | null;
+  private seenColumn = '';
 
   private get environment(): WidthEnvironment {
     return this.view.state.facet(widthEnvironment);
@@ -417,6 +424,18 @@ class WidthPlugin {
     view.dom.append(this.style);
     window.addEventListener('resize', this.onResize);
     document.fonts?.addEventListener?.('loadingdone', this.onFonts);
+    this.columnWatch =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver((entries) => {
+            const width = entries[0]?.contentRect.width ?? 0;
+            const column = `${Math.round(width)} ${getComputedStyle(view.contentDOM).fontSize}`;
+            // Its height changes with every line typed: only its width and its type matter.
+            if (column === this.seenColumn) return;
+            this.seenColumn = column;
+            this.checkEnvironment();
+          });
+    this.columnWatch?.observe(view.contentDOM);
     this.measure();
   }
 
@@ -513,6 +532,7 @@ class WidthPlugin {
     this.cancelPause();
     window.removeEventListener('resize', this.onResize);
     document.fonts?.removeEventListener?.('loadingdone', this.onFonts);
+    this.columnWatch?.disconnect();
     this.style.remove();
   }
 }
