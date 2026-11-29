@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { expectSound, readsAsNewest } from './oracle.ts';
 import { encodePayload } from './payload.ts';
 import { parse } from './parse.ts';
 import { newestView, originalView, reviewView, threadEntries } from './views.ts';
@@ -117,6 +118,29 @@ describe('newestView', () => {
     expect(newest.text).toBe('😀 x é\n');
     expect(newest.map.toSource(3)).toBe(text.indexOf('-->x<') + 3);
     expect(newest.map.fromSource(text.indexOf('é'))).toBe(newest.text.indexOf('é'));
+  });
+});
+
+describe('an item whose text a pending deletion empties (#1445)', () => {
+  const text = file('## Outdent\n\n- Alpha\n  - Beta\n  - <!--del c8hx Gamma-->\n\n## Owners', [
+    'c8hx',
+  ]);
+
+  it('is an empty item that ends at the blank line, and the heading after it stays a heading', () => {
+    expect(newestView(text).text).toBe('## Outdent\n\n- Alpha\n  - Beta\n  - \n\n## Owners\n');
+    expect(originalView(text).text).toBe(
+      '## Outdent\n\n- Alpha\n  - Beta\n  - Gamma\n\n## Owners\n',
+    );
+  });
+
+  it('reads as its newest view (micromark), and so does every order of deciding it', () => {
+    expect(readsAsNewest(text)).toBe(true);
+    expectSound('the emptied item', text);
+    // The next item of a loose list, which the blank line makes loose, the same.
+    expectSound(
+      'the emptied loose item',
+      file('- One\n- <!--del c8hx Two-->\n\n- Three', ['c8hx']),
+    );
   });
 });
 

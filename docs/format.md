@@ -1375,7 +1375,11 @@ The importer ships in April.
 
 - The line break after the opener, the blank line if there is one, and the container prefix of the
   block's lines (`> `, the content indentation of a list item) belong to the opener, not to the
-  text. They are hidden in every view, and they go with the opener when its mark is accepted,
+  text. Past a blank line, the block is the opener's only where its line has the whole container
+  prefix: a block outside the container (a heading at the margin after a list, the next item of a
+  loose list) is no block of the opener's, and the opener has no carrier. So another person's deletion of an item's whole text (`  - <!--del k3x9 Gamma-->`)
+  leaves an empty item that ends at the blank line, in the file and in its newest view, and the
+  heading after the list stays a heading (#1445). They are hidden in every view, and they go with the opener when its mark is accepted,
   rejected or replaced by its payload. Text typed in front of the opener of another person's
   change of the block's type, quote or indent goes behind it, at the start of the block's text
   (§2.6). Marks that start one block stand one after the other, each

@@ -190,6 +190,7 @@ export function carrierEnd(text: string, from: number, to: number, index?: LineI
   let position = text.indexOf('\n', to);
   if (position === -1) return to;
   position++;
+  const first = position;
   // The blank lines, then the first line of the block.
   for (;;) {
     const next = text.indexOf('\n', position);
@@ -200,6 +201,10 @@ export function carrierEnd(text: string, from: number, to: number, index?: LineI
   const prefix = continuationPrefix(before);
   let matched = 0;
   while (matched < prefix.length && text[position + matched] === prefix[matched]) matched++;
+  // Past a blank line, a block is in the container only with its whole prefix (no lazy line goes on
+  // a paragraph there): a block outside it, such as a heading after a list whose last item's text
+  // is all deleted, is no block the opener starts, and the blank line is the item's end (#1445).
+  if (position > first && matched < prefix.length) return to;
   return position + matched;
 }
 

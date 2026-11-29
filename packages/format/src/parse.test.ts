@@ -465,6 +465,21 @@ describe('the carrier of an opener that starts a block (format §3.3)', () => {
     expect(codes(parsed)).toEqual([]);
   });
 
+  it('is not there past a blank line before a block outside the opener’s container (#1445)', () => {
+    // Another person's deletion empties the last item of a nested list: the heading after the blank
+    // line is no block of the item's, and the blank line is the item's end, not a carrier.
+    const nested = parse(
+      withLedger('- Alpha\n  - Beta\n  - <!--del c8hx Gamma-->\n\n## Owners', entries('c8hx')),
+    );
+    expect(opener(nested, 'c8hx').segment.carrier).toBeUndefined();
+    // Nor before the next item of the list, which a blank line makes loose.
+    const loose = parse(withLedger('- One\n- <!--del c8hx Two-->\n\n- Three', entries('c8hx')));
+    expect(opener(loose, 'c8hx').segment.carrier).toBeUndefined();
+    // A block in the item after the blank line is the item's own, with its indentation.
+    const own = parse(withLedger('- <!--del c8hx Note: -->\n\n  The importer.', entries('c8hx')));
+    expect(opener(own, 'c8hx').open).toBe('<!--del c8hx Note: -->\n\n  ');
+  });
+
   it('is not there for a marker with text on its line, a split, or a table mark', () => {
     const body = [
       'a <!--ins k3x9-->b<!--/k3x9-->',

@@ -356,6 +356,26 @@ describe('marker lines', () => {
     expect(atomic(editor)).toContainEqual([0, end]);
   });
 
+  it('leaves the block after an item whose text is all deleted where it is (#1445)', () => {
+    // Bo's deletion empties the last item; the heading after the blank line is outside the list.
+    const doc = withLedger(
+      '## Outdent\n\n- Alpha\n  - Beta\n  - <!--del c3c3 Gamma-->\n\n## Owners\n\nAda and Bo.',
+      { c3c3: 'bo' },
+    );
+    const editor = load(doc);
+    const lines = [...editor.view.contentDOM.querySelectorAll('.cm-line')].map(
+      (line) => line.textContent,
+    );
+    // The heading is a line of its own, after the emptied item, and drawn as a heading (the caret
+    // is on the first one, whose marks show).
+    expect(lines.some((line) => line?.includes('Gamma') && line.includes('Owners'))).toBe(false);
+    const headings = [...editor.view.contentDOM.querySelectorAll('.rl-h2')];
+    expect(headings.map((heading) => heading.textContent)).toEqual(['## Outdent', 'Owners']);
+    // An item's own text after the blank line still comes up to its bullet.
+    const own = withLedger('- <!--del c3c3 Note: -->\n\n  The importer.', { c3c3: 'bo' });
+    expect(visibleText(load(own))).toContain('Note: The importer.');
+  });
+
   it('keeps the look of the block under a hidden marker line', () => {
     const doc = withLedger('Intro.\n\n<!--ins b2b2-->\n\n## A new heading<!--/b2b2-->', {
       b2b2: 'ada',
