@@ -240,6 +240,10 @@ The window, on the desktop:
   window opened for text (Ask's Open in New Window) can't be asked in its first moment, before its
   page has said what it holds: a quit or a restart is refused then, as a Cancel would be, with a
   notice to try again (§8.5).
+- **The close button shows unsaved edits.** On the Mac, a window whose document has unsaved edits
+  has a dot in its red close button, as every Mac document window does, and it goes when the
+  document is saved, in every window of the document (`NSWindow.documentEdited`, set from what the
+  window reports, `src-tauri/src/windows.rs`). Windows and Linux have no such dot.
 - **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
