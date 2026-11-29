@@ -2277,28 +2277,60 @@ describe('a document in a session of windows', () => {
     expect(host.asked).toBe(1);
   });
 
-  it('writes the file before the leader closes, with other windows left, and asks nothing', async () => {
+  it('hands over without a write or a question when the leader closes with other windows left (#1347)', async () => {
     const { host, controller, editor } = setup({ '/docs/plan.md': 'One\n' });
     await controller.open('/docs/plan.md');
     controller.enterSession(session(true));
     editor.type('One\nTwo\n');
     expect(await controller.confirmDiscard()).toBe(true);
     expect(host.asked).toBe(0);
-    expect(host.writes).toEqual([{ path: '/docs/plan.md', text: 'One\nTwo\n' }]);
+    expect(host.writes).toEqual([]);
   });
 
-  it('asks when the leader’s save did not happen, and does not close on it', async () => {
-    const { host, controller, editor } = setup({ '/docs/plan.md': 'One\n' });
-    await controller.open('/docs/plan.md');
-    controller.enterSession(session(true));
-    editor.type('One\nTwo\n');
-    // The file changed elsewhere meanwhile, and the person says no to overwriting it.
-    host.files.set('/docs/plan.md', 'Elsewhere\n');
-    host.overwriteChoice = 'cancel';
-    host.choice = 'cancel';
-    expect(await controller.confirmDiscard()).toBe(false);
-    expect(host.writes).toEqual([]);
-    expect(host.asked).toBe(1);
+  it('asks the leader that is left, once, after the other window closed without one (#1347)', async () => {
+    const leader = setup({ '/docs/plan.md': 'One\n' });
+    await leader.controller.open('/docs/plan.md');
+    const mine = { ...session(true), members: 2 };
+    leader.controller.enterSession(mine);
+    const other = setup();
+    other.controller.followSession('/docs/plan.md');
+    other.editor.setDoc('One\n');
+    other.controller.sessionLoaded();
+    other.controller.enterSession(session(false));
+    // Both windows show the edits, which neither has saved.
+    leader.editor.type('One\nTwo\n');
+    other.editor.type('One\nTwo\n');
+    expect(leader.state()?.dirty).toBe(true);
+    expect(other.state()?.dirty).toBe(true);
+    expect(await other.controller.confirmDiscard()).toBe(true);
+    expect(other.host.asked).toBe(0);
+    // The other window is gone: the leader is the last.
+    mine.members = 1;
+    leader.host.choice = 'cancel';
+    expect(await leader.controller.confirmDiscard()).toBe(false);
+    expect(leader.host.asked).toBe(1);
+    expect(leader.host.writes).toEqual([]);
+  });
+
+  it('asks once per document when the app quits: in the leader, never in the others (#1347)', async () => {
+    const leader = setup({ '/docs/plan.md': 'One\n' });
+    await leader.controller.open('/docs/plan.md');
+    leader.controller.enterSession(session(true));
+    leader.editor.type('One\nTwo\n');
+    const other = setup();
+    other.controller.followSession('/docs/plan.md');
+    other.editor.setDoc('One\n');
+    other.controller.sessionLoaded();
+    other.controller.enterSession(session(false));
+    other.editor.type('One\nTwo\n');
+    const toFront = vi.fn(() => Promise.resolve());
+    expect(await other.controller.confirmQuit(toFront)).toBe(true);
+    expect(other.host.asked).toBe(0);
+    expect(toFront).not.toHaveBeenCalled();
+    leader.host.choice = 'cancel';
+    expect(await leader.controller.confirmQuit(toFront)).toBe(false);
+    expect(leader.host.asked).toBe(1);
+    expect(toFront).toHaveBeenCalledOnce();
   });
 
   it('keeps what the leader says the file holds when the session’s text arrives after it', () => {
