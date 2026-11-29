@@ -2,8 +2,18 @@
 // opens a small menu of Edit and Delete. Nobody else's comment has one (format §4: edits are only
 // its author's). Deleting a thread that others have replied to asks first, in the note.
 
+import type { Time } from '@redlines/format';
 import { icon } from './icons.ts';
+import { formatTime } from './people.ts';
 import { button, element } from './shared.ts';
+
+/** "(edited)", after an entry's text, with when as its hint: in a note, and in the toolbar's card. */
+export function editedMark(at: Time): HTMLElement {
+  const mark = element('span', 'rl-note-edited', '(edited)');
+  const when = formatTime(at);
+  if (when) mark.title = `Edited ${when}`;
+  return mark;
+}
 
 export interface EntryMenuActions {
   edit(): void;
