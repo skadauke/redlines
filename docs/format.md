@@ -3903,10 +3903,12 @@ A comment thread is anchored in the body and stored in the ledger under the same
 - **Deleting** is its author's too, and is not tracked. A reply is deleted on its own. The author
   of a thread's first comment deletes the thread: its replies, whoever wrote them, and its anchor,
   whose text stays.
-- **In a merge** (§7.3), a comment's or a reply's `text` and `edited` are taken together, from
-  the side whose `edited` is later (with no edit on one side, from the side that edited). An edit
-  against a deletion keeps the comment with its edit, as any change against a removal does; a
-  thread kept so whose anchor the other side's deletion took is detached.
+- **Edits and deletions meet the same way wherever they meet.** In a session, and in a merge
+  (§7.4), a comment's or a reply's `text` and `edited` are taken together, from the side whose
+  `edited` is later (with no edit on one side, from the side that edited). A deletion beats an
+  edit made against the same text, of a thread or of a reply: the comment is gone, as someone
+  meant it to be. A thread that the other side changed otherwise (a new reply, a like, a resolve)
+  stays, as any change against a removal does.
 - **A thread leaves the file** only when someone deletes it. A thread whose anchor is gone, for
   example after a hand edit, is kept and shown as detached until someone deletes it.
 
@@ -4367,7 +4369,8 @@ conflict-marker lines.
   code. The driver merges the body with git's own three-way merge, and the rest by meaning:
   - the ledger as sets keyed by id or handle: additions from both sides, field-by-field merges of
     changes to the same entry, then the canonical layout (§5.7). Times only break ties, such as a
-    resolve and a reply made in the same minute;
+    resolve and a reply made in the same minute. A comment's text and `edited` go together, and a
+    deletion of a comment or a reply beats an edit of it (§4);
   - history blocks by union, plus a `merge` save;
   - duplicate ids and handles renamed, and table deletion positions recomputed (§3.7).
 

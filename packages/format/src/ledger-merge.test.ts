@@ -154,7 +154,7 @@ describe('mergeLedgers', () => {
     expect([t?.text, t?.edited, t?.likes.length]).toEqual(['Zebra, the first edit.', T(10), 1]);
   });
 
-  it('takes a reply’s text and `edited` together, and keeps an edited reply the other side deleted', () => {
+  it('takes a reply’s text and `edited` together, and a deletion beats an edit', () => {
     const replied = more(base, { op: 'reply', thread: 'c8d2', reply: reply('r5tw', 'bo', 5) });
     const edit = (text: string, minute: number) =>
       more(replied, {
@@ -171,14 +171,22 @@ describe('mergeLedgers', () => {
       const r = merged.threads.get('c8d2')?.replies[0];
       expect([r?.text, r?.edited]).toEqual(['A later one.', T(20)]);
     }
-    // An edit against a deletion: the reply stays, with its edit (format §4).
+    // An edit against a deletion: the deletion wins, in both orders, as in a session (format §4).
     const deleted = more(replied, { op: 'removeReply', thread: 'c8d2', id: 'r5tw' });
     for (const merged of [
       mergeLedgers(replied, deleted, ours).ledger,
       mergeLedgers(replied, ours, deleted).ledger,
     ]) {
-      expect(merged.threads.get('c8d2')?.replies.map((r) => r.text)).toEqual(['Zed, earlier.']);
+      expect(merged.threads.get('c8d2')?.replies).toEqual([]);
     }
+    // A thread too: edited on one side, deleted on the other, with an edit of a reply in it.
+    const editedThread = more(ours, {
+      op: 'setThread',
+      thread: { ...thread('c8d2'), text: 'Edited.', edited: T(30) },
+    });
+    const gone = more(replied, { op: 'removeThread', id: 'c8d2' });
+    expect(mergeLedgers(replied, editedThread, gone).ledger.threads.has('c8d2')).toBe(false);
+    expect(mergeLedgers(replied, gone, editedThread).ledger.threads.has('c8d2')).toBe(false);
   });
 
   it('merges the same entry field by field', () => {
