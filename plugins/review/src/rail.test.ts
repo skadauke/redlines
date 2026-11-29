@@ -2424,6 +2424,15 @@ describe('railCompact', () => {
     },
   );
 
+  it('is dots below 67%, however wide the editor, where a note would dwarf its lines (#1389)', () => {
+    for (const textScale of [0.5, 0.33, 0.25]) {
+      expect(railCompact({ width: 4000, column: 680, textScale, compact: false })).toBe(true);
+    }
+    // At 67% the notes are beside the text where there is room.
+    expect(railCompact({ width: 644, column: 680, textScale: 0.67, compact: false })).toBe(false);
+    expect(railCompact({ width: 643, column: 680, textScale: 0.67, compact: false })).toBe(true);
+  });
+
   it('brings the notes back from dots only with 24 px to spare', () => {
     expect(railCompact({ width: 817, column: 680, textScale: 1, compact: true })).toBe(true);
     expect(railCompact({ width: 818, column: 680, textScale: 1, compact: true })).toBe(false);

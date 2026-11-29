@@ -125,6 +125,7 @@ function commands() {
     save: vi.fn(),
     saveAs: vi.fn(),
     rename: vi.fn(),
+    moveTo: vi.fn(),
     revealInFinder: vi.fn(),
     openAnotherWindow: vi.fn(),
     print: vi.fn(),

@@ -31,12 +31,10 @@ import { shownBar } from './items.ts';
 import { type DrawnPanel, drawPanel, type PanelHandlers, type SpellingRows } from './panel.ts';
 import { type AppCommand, entriesOf, type Entry } from './palette.ts';
 import { drawSearch, type Search } from './search.ts';
-import { type ToolbarSpelling, SPELLING_WAIT_MS, within } from './spelling.ts';
 import { installStyle } from './styles.ts';
 
 export type { ToolbarClipboard } from './edit.ts';
 export { pageClipboard } from './edit.ts';
-export type { ToolbarSpelling } from './spelling.ts';
 export type { AppCommand, Control } from './palette.ts';
 export { formatShortcut } from './shortcuts.ts';
 export { MENUS, shownBar } from './items.ts';
@@ -52,8 +50,6 @@ export interface ToolbarOptions {
   tooltipMs?: number;
   /** How the Edit items reach the clipboard. Without it, Cut, Copy and Paste are left out. */
   clipboard?: ToolbarClipboard;
-  /** The spell checker, for suggestions on a right-click on a misspelled word. Default: none. */
-  spelling?: ToolbarSpelling;
   /**
    * Whether a right-click in the text opens the toolbar. Default: true. Where false, the browser's
    * own menu stays. ⇧ with the right-click always shows that one, which has what the toolbar
@@ -189,8 +185,6 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
   let spelling: { rows: SpellingRows; from: number; to: number } | null = null;
   /** The review card the toolbar holds, over the bar. */
   let bubble: HTMLElement | null = null;
-  /** Counts the toolbar's openings, so that an answer that comes late knows its own. */
-  let opening = 0;
   let placeAgain: () => void = () => {};
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
   /** The palette, while the person is searching: it takes the bar's place in the card. */
@@ -358,7 +352,12 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     learn() {
       const held = spelling;
       choose();
-      if (held) void Promise.resolve(options.spelling?.learn?.(held.rows.word)).catch(() => {});
+      if (held) editor.learnSpelling(held.rows.word);
+    },
+    ignore() {
+      const held = spelling;
+      choose();
+      if (held) editor.ignoreSpelling(held.rows.word, held.rows.kind);
     },
     hint,
   };
@@ -517,7 +516,6 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
 
   function close(refocus = false): void {
     hideHint();
-    opening++;
     if (how === null) return;
     const hadFocus = panel.contains(doc.activeElement);
     // The keyboard goes back to the text, unless it is in another field, which keeps it.
@@ -606,11 +604,6 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
   view.contentDOM.addEventListener('keydown', onWriting);
 
   // The right-click.
-  const rowsOf = (word: string, suggestions: readonly string[]): SpellingRows => ({
-    word,
-    suggestions,
-    canLearn: options.spelling?.learn !== undefined,
-  });
 
   /**
    * What a right-click at (x, y) opens, and what ⇧⌘P opens at the caret or the selection (`how`
@@ -618,18 +611,17 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
    * spelling rows, for the caret's word (the selection stays as it is). The menu key is a
    * right-click at the caret.
    */
-  async function openContext(
+  function openContext(
     x: number,
     y: number,
     fromKeyboard: boolean,
     summoned: 'context' | 'keyboard' = 'context',
     target: Element | null = null,
-  ): Promise<void> {
+  ): void {
     // A docked toolbar comes back when this one goes: it is the person's to put away.
     const wasDocked = how === 'docked';
     close();
     redock = wasDocked;
-    const mine = ++opening;
     let at = view.state.selection.main.head;
     if (!fromKeyboard) {
       at = view.posAtCoords({ x, y }, false);
@@ -637,34 +629,23 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       moveSelectionTo(editor, at);
     }
     const card = options.bubbleAt?.({ pos: at, target: fromKeyboard ? null : target }) ?? null;
-    const found = options.spelling?.enabled() ? editor.wordAt(at) : null;
-    // The text the word was found in: a suggestion is for the word where it was, and not for text
-    // that moved while the checker thought.
-    const foundIn = view.state.doc;
-    let rows: typeof spelling = null;
-    if (found && options.spelling) {
-      const asked = options.spelling.suggest(found.word, found.before);
-      const answer = await within(asked, SPELLING_WAIT_MS, 'late' as const).catch(() => null);
-      if (mine !== opening) return;
-      const held = (suggestions: readonly string[]) => ({
-        rows: rowsOf(found.word, suggestions),
-        from: found.from,
-        to: found.to,
-      });
-      if (answer === 'late') {
-        // The toolbar opens without them, and takes them in if they come while it is open.
-        void asked.then(
-          (late) => {
-            if (mine !== opening || how === null || !late || view.state.doc !== foundIn) return;
-            respell(held(late));
+    // What the spell checker flagged there, with its suggestions, which came with the underline: the
+    // bar never waits for them.
+    const flag = editor.spellingAt(at);
+    const rows: typeof spelling = flag
+      ? {
+          rows: {
+            word: flag.word,
+            kind: flag.kind,
+            suggestions: flag.suggestions ?? [],
+            ...(flag.suggestions ? {} : { looking: true }),
+            canLearn: flag.kind === 'spelling' && flag.learnable,
+            ...(flag.message ? { message: flag.message } : {}),
           },
-          () => {},
-        );
-      } else if (answer) {
-        rows = held(answer);
-      }
-    }
-    if (mine !== opening) return;
+          from: flag.from,
+          to: flag.to,
+        }
+      : null;
     open(
       summoned,
       fromKeyboard
@@ -678,6 +659,22 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     );
     // From the keyboard, the keyboard goes into the toolbar.
     if (fromKeyboard) drawn?.entry()?.focus();
+    // Guesses still on their way (a right-click right after the word was drawn): taken in when
+    // they come, for the word where it was.
+    if (rows && flag && !flag.suggestions) {
+      const held = rows;
+      const foundIn = view.state.doc;
+      void editor.spellingSuggestions(at)?.then(
+        (suggestions) => {
+          if (spelling !== held || view.state.doc !== foundIn) return;
+          respell({ ...held, rows: { ...held.rows, suggestions, looking: false } });
+        },
+        () => {
+          if (spelling !== held) return;
+          respell({ ...held, rows: { ...held.rows, looking: false } });
+        },
+      );
+    }
   }
 
   // The last press of the mouse in the text. A menu event after a press, at the same place, is the
@@ -698,7 +695,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       lastPress !== null &&
       event.timeStamp - lastPress.at < PRESS_MS &&
       Math.hypot(event.clientX - lastPress.x, event.clientY - lastPress.y) <= PRESS_PX;
-    void openContext(
+    openContext(
       event.clientX,
       event.clientY,
       !pressed && event.buttons === 0,
@@ -773,7 +770,6 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
   const failed = (what: 'cut' | 'copy' | 'paste') =>
     options.notice(what === 'paste' ? NO_TEXT : `Couldn’t ${what}.`);
   const show = (): boolean => {
-    opening++;
     switch (keyAction({ how, atBottom }, panel.contains(doc.activeElement))) {
       case 'hide':
         close(true);
@@ -787,14 +783,12 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
         view.focus();
         return true;
       case 'show-at-caret':
-        // What a right-click at the caret or the selection opens. (It opens at once unless the
-        // spell checker is asked about a word, which it waits for a moment.)
-        void openContext(0, 0, true, 'keyboard');
+        // What a right-click at the caret or the selection opens.
+        openContext(0, 0, true, 'keyboard');
         return true;
     }
   };
   const toggle = (): boolean => {
-    opening++;
     redock = false;
     if (wrench({ how, atBottom }).how === 'docked') open('docked', () => {});
     else close();

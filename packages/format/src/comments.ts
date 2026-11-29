@@ -9,12 +9,20 @@ import { aroundFences } from './div-ends.ts';
 import { awayFromIncludes, type AroundInclude } from './include.ts';
 import { recordIds } from './edits-widen.ts';
 import { EditError } from './errors.ts';
-import { addPerson, commitEdit, markerRanges, visibleText, workingLedger } from './edit-support.ts';
+import {
+  addPerson,
+  changesBetween,
+  commitEdit,
+  markerRanges,
+  visibleText,
+  workingLedger,
+} from './edit-support.ts';
 import type { MarkerRange } from './edit-support.ts';
 import { anchorRange, assertRange, checkAnchor } from './anchors.ts';
 import type { AnchorWords } from './anchors.ts';
 import { idsIn, newId } from './ids.ts';
 import { parse } from './parse.ts';
+import { scan } from './scan.ts';
 import {
   besideDelimiter,
   decisionsHold,
@@ -323,6 +331,67 @@ export function reopen(text: string, threadId: string): TextChange[] {
   delete open.resolved;
   replaceThread(ledger, open);
   return commitEdit(text, [], ledger);
+}
+
+/**
+ * Anchors a detached thread on `range` (format §4). A detached thread is one with no anchor at all,
+ * as a hand edit leaves it: the parser warns `orphan-thread` of it. One anchored in the old text of
+ * a pending replacement is not detached (§3.12), and is left where it is, as is any thread with an
+ * anchor. The markers are placed as a new comment's are, under the thread's own id, and its `quote`
+ * becomes the text they cover. A marker of the thread's id left in the text without its pair (a
+ * stray closer, say) is taken away in the same change, so that no old marker pairs with the new
+ * ones. The thread keeps its author, time, replies and state.
+ *
+ * @throws RangeError when the range lies outside the text.
+ * @throws EditError when there is no such thread, or where a comment can't be anchored there.
+ */
+export function attachThread(
+  text: string,
+  threadId: string,
+  range: Range,
+  ctx: EditContext,
+): TextChange[] {
+  const parsed = parse(text);
+  const thread = findThread(text, parsed, threadId);
+  const detached = parsed.warnings.some(
+    (warning) => warning.code === 'orphan-thread' && warning.id === thread.id,
+  );
+  if (!detached) return [];
+  assertRange(text, range);
+  // The thread's stray markers, outside the ledger: taken away first, and the range with them.
+  const ledgerStart = parsed.ledgerRange?.from ?? text.length;
+  const strays = scan(text)
+    .markers.filter((marker) => marker.id === thread.id && marker.to <= ledgerStart)
+    .map(({ from, to }) => ({ from, to, insert: '' }));
+  const clean = applyChanges(text, strays);
+  const map = (at: number, side: 1 | -1) => {
+    let shifted = at;
+    for (const { from, to } of strays) {
+      if (to <= at) shifted -= to - from;
+      else if (from < at) shifted -= side === 1 ? at - from : 0;
+    }
+    return shifted;
+  };
+  const from = map(range.from, -1);
+  const on = { from, to: Math.max(from, map(range.to, 1)) };
+  // The markers a new comment would have there, with a new id that is then the thread's own: ids
+  // are all four characters, so the markers keep their length and place. The new id is taken
+  // nowhere else in the text, so renaming it in the whole text renames only these markers.
+  const made = addComment(clean, on, thread.text, ctx);
+  const placed = applyChanges(clean, made.changes)
+    .replaceAll(`<!--cmt ${made.id}-->`, `<!--cmt ${thread.id}-->`)
+    .replaceAll(`<!--/${made.id}-->`, `<!--/${thread.id}-->`);
+  const now = parse(placed);
+  const quote = now.ledger.comments.find((each) => each.id === made.id)?.quote;
+  const ledger = workingLedger(now.ledger);
+  ledger.comments = ledger.comments.filter((each) => each.id !== made.id);
+  const attached: Thread = { ...thread };
+  if (quote === undefined) delete attached.quote;
+  else attached.quote = quote;
+  replaceThread(ledger, attached);
+  const after = applyChanges(placed, commitEdit(placed, [], ledger));
+  checkAnchor(after, thread.id, on.from !== on.to, IN_CODE);
+  return changesBetween(text, after);
 }
 
 /**

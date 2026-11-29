@@ -112,6 +112,13 @@ export function realWriters(): RealWriters {
         { author: ctx.author, time: ctx.time, ...(ctx.random ? { random: ctx.random } : {}) },
       ).changes;
     },
+    attach(text, thread, range, ctx) {
+      return writeReview(
+        text,
+        { op: 'attach', thread, range },
+        { author: ctx.author, time: ctx.time, ...(ctx.random ? { random: ctx.random } : {}) },
+      ).changes;
+    },
     decide(text: string, decision, mark: MarkRange, seen, guard) {
       const op = { op: 'decide' as const, decision, ids: [mark.id], seen: [seen] };
       if (guard && guardDecision(text, op).apply.length === 0) return null;

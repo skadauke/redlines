@@ -330,7 +330,9 @@ describe('the panes', () => {
     expect(now().textSize).toBe(1.1);
     expect(shown()).toBe('110%');
     for (let i = 0; i < 10; i++) smaller?.click();
-    expect(now().textSize).toBe(0.8);
+    // Below 80%, to 25% (#1389).
+    expect(now().textSize).toBe(0.25);
+    expect(shown()).toBe('25%');
     expect(smaller?.disabled).toBe(true);
     // Past the window zoom's 200%, to 400%: the text goes twice as far.
     for (let i = 0; i < 20; i++) larger?.click();
