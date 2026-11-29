@@ -62,11 +62,27 @@ export function createDevAgents(
         return;
       }
       const cited = firstSentence(seen.text.replace(/^ +\d+\t/gm, ''));
+      // A question that asks for a long answer gets one, longer than the bubble, which scrolls (#1378).
+      if (/\blong\b/i.test(request.prompt.split('\n').at(-1) ?? '')) {
+        const paragraph =
+          'This is a long scripted answer, for development, so that the bubble has more to show than it has room for.';
+        yield {
+          type: 'done',
+          finalText: `${Array.from({ length: 12 }, (_, at) => `Part ${at + 1} of 12. ${paragraph}`).join('\n\n')} It cites the first sentence [1].\n\nSources:\n[1] "${cited}"`,
+        };
+        return;
+      }
       yield {
         type: 'done',
         finalText: `This is a scripted answer, for development. It says it read the document, and cites its first sentence [1].\n\nSources:\n[1] "${cited}"`,
       };
       return;
+    }
+    // A comment about the importer has the agent say what it is doing for a while, so that a
+    // journey can see the run's live line in its note.
+    if (/\bimporter\b/i.test(request.prompt)) {
+      yield { type: 'status', text: 'Searching the importer' };
+      await new Promise((resolve) => setTimeout(resolve, 4000));
     }
     await tools.call('reply', { text: 'Scripted reply, for development.' });
     yield { type: 'done' };

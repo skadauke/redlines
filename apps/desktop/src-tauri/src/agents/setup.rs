@@ -27,7 +27,7 @@ use std::time::{Duration, Instant, SystemTime};
 use serde::Serialize;
 
 use super::allowed::Agent;
-use super::process::{STOP_GRACE, command_for, group_is_alive, group_of, signal_group};
+use super::process::{STOP_GRACE, command_for, group_is_alive, group_of, signal_group, start};
 use super::which::Programs;
 
 /// How a program was installed, as its path says.
@@ -315,10 +315,9 @@ impl Setups {
             if running.contains_key(&agent) {
                 return Err(format!("{} is already being set up.", agent.title()));
             }
-            let child = command_for(&line.program, &line.args, environment)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
+            let mut command = command_for(&line.program, &line.args, environment);
+            command.stdout(Stdio::piped()).stderr(Stdio::piped());
+            let child = start(&mut command)
                 .map_err(|error| format!("Couldn't run {}: {error}", line.shown()))?;
             running.insert(agent, group_of(&child));
             child

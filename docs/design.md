@@ -527,7 +527,10 @@ Redlines covers everything in the Markdown Guide's
   column), resize it, with its aspect kept; an aligned image has no handle on the edge it is
   anchored to (#798); the image follows the pointer as it is dragged, and
   one Undo takes the size back. A large image fits the text column and a small one keeps its own
-  size (it is never scaled up unless it is dragged larger). The size is stored as `<img width>`
+  size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
+  app reads every local image's size from its file's header when the document opens, before an
+  added image's link is written, and when a typed path pauses, so a picture never appears flat and
+  then grows, and keeps its shape at every width and zoom (#1367). The size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
   right) is the tag's `align`. A new size is tracked as a substitution of the whole image
@@ -1031,6 +1034,16 @@ mode has no counterpart in the desktop app.
     shown until that text is posted or cleared.
   - Filters: open, resolved, for you, assigned to me, people and agents, and search. Unread threads
     get a dot.
+- **A comment whose text is gone stays, and says so** (#1376, format §4). While a deletion of its
+  words is pending, the note is as it was, and the comment's tint covers the struck words. Once the
+  deletion is accepted (or the insertion it was on rejected), the comment is a point, a small dot
+  where the words were, and its note begins with a line in grays: "On deleted text" and the old
+  words struck through, from `quote`, cut after two lines, with all of it as the hint. Undone, or
+  with the deletion rejected, the note is as it was. A thread with no anchor at all, as a hand
+  edit leaves it, sits at the end of the document, and its line says "Detached", its quote, and
+  offers Attach to Selection, grayed while nothing is selected, which anchors the thread on the
+  selection as one step to undo. One anchored in a pending replacement's old text is not
+  detached: its note sits at the replacement, as it was.
 - **A new comment's box can open with text in it** (`startComment(initialText)` on the review
   plugin; the website's scripted agent uses it to open the box with a question). The text goes only
   into an empty box: a draft that Escape set aside on that anchor comes back as it does today, and a
@@ -1171,9 +1184,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   (#1364): it moves the page's own scroller on every frame while the pointer is near or past the
   edge of what can be seen, faster the deeper past it. The cells are drawn in
   the system's selection color with the text highlight hidden; both looks of Redlines draw them the
-  same. Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
-  nothing. ⌘A is the cell's text, then the whole table,
-  then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
+  same. When the editor loses the focus (another field, another window, the window inactive) they
+  turn a quiet gray, as an inactive text selection does, and a grip's menu keeps them blue.
+  Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
+  nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
   rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ clear every selected
   cell as one change (tracked, a deletion in each, in one group and one step to undo, the cells
   staying selected). Pressed again, with whole rows, whole columns or the whole table selected and
@@ -1491,6 +1505,21 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   all of it is still there; what was typed in it stays, and the links go after it. A document that
   was replaced meanwhile gets none of the links, and the person is told, the files being where they
   were saved.
+- **Save As takes the pictures along** (#1350). When Save As puts a document in another folder,
+  the app copies its local pictures, never moves them, since another document may show them.
+  A picture whose link stays inside the document's folder (`images/a.png`) is copied to the same
+  path beside the new document, so its link doesn't change. One whose link leads out of the folder
+  (`../images/a.png`, or a path from the root) is copied into the new place's folder for images,
+  and its link is pointed at the copy, which the Save As writes too. A reference-style picture
+  (`![a][r]`) goes along by its link definition (`[r]: ../images/a.png`), which is pointed at the
+  copy the same way. The new link is an edit of the address alone, as any edit is: tracked when
+  Track Changes is on, nested in another person's pending change when it is inside one, and with
+  Track Changes off, asked about before it is written in their change, which is never dropped
+  unasked. A picture the new place reaches already, or that isn't in the old project, is left
+  alone. A notification says how many pictures were copied and how many links changed. When the
+  pictures can't be copied at all, a notification that stays says the new file's pictures will
+  show as missing; when the links pointed at the copies can't be written, the document's notice
+  says so, and Save writes them. Move To… and mending a move made in Finder are to come (#1350).
 - **Where images go** (#523) is one folder for the project, Preferences › Editor › Images: `images`
   (the name can be changed) in the project folder the sidebar shows, which is the repository's root,
   or the document's own folder where it is in no repository. Every document of the project saves
@@ -1620,7 +1649,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", and its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Printing and Export to Word don't hold it yet (the Word export's list is #1363), #1354);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", and its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Printing and Export to Word don't hold it yet (the Word export's list is #1363), #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption, an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -2309,10 +2338,20 @@ Agent edits are animated, like a streaming chat answer.
     that it changes nothing.
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
     live line while it works (what it is doing, with Stop), then the answer. The selection stays
-    tinted while it is open. Esc or a press elsewhere closes it, and stops a run still going; a
-    press on one of the rail's notes, which the bubble made room around, closes it once that click
-    is over, and not at the press, so that the notes don't move from under the pointer and the
-    click lands. A failure stays on the line with its log, and with a button that opens
+    tinted while it is open. It stays until Esc or its close button (×, in its upper right corner)
+    closes it, which stops a run still going: a press elsewhere, in the text or on one of the
+    rail's notes, leaves it, and so does the end of an answer (#1378). The answer scrolls inside
+    the bubble once the bubble is about half the window high, with a scroll bar that is always
+    drawn, in the theme's grays; the question, the live line, the actions and the field stay in
+    view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
+    and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
+    120 px high, never past the window, and the app keeps the size for the next bubble. The first
+    time a person closes a bubble that has an answer, the sidebar opens if it is closed and a tip
+    in the onboarding tour's look points at its Chat tab: "Every ask is kept in Chat.", with OK.
+    It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no
+    answer leaves it for later. A question typed and not sent is never dropped: Esc, the close
+    button or another question keep it for the next Ask on the same text, and when the text it
+    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with a button that opens
     Preferences where they can put it right (the agent is signed out or too old), as a comment's
     run does. Where the rail shows its notes, the rail lays the bubble out among them, level with
     the start of the selection, as it does a new comment's box (§5.7): the notes around it go up
@@ -2783,20 +2822,16 @@ the text:
 - An Ask writes its question and its answer into the document's chat, as one turn marked "Asked
   about", with the selected passage quoted, so the chat is the full record of every question put to
   an agent about the document, and an answer that was only glanced at can be found again.
-- **The answer shows briefly in the main window,** in Ask's bubble (§8.5), so that the writer keeps
-  their focus: the bubble is a short view of the turn, and it goes by itself once the answer is
-  complete, after 4 seconds and the answer's words at 200 a minute (at most 90 seconds), the rule
-  of a notification's time on screen (#1185). The pointer on it holds it, and a second after the
-  pointer leaves it goes; a follow-up being typed holds it, and a field emptied again lets it go;
-  a failure or the first-run question on its line holds it. Only an answer starts the time, so a
-  follow-up's answer starts it again. **Open in Chat** (the bubble's action, first of its four)
+- **The answer shows in the main window,** in Ask's bubble (§8.5), so that the writer keeps their
+  focus: the bubble is a view of the turn, and it stays until the person closes it, by Esc or its
+  close button (#1378; it went by itself before, and an answer was too easily lost). **Open in Chat** (the bubble's action, first of its four)
   closes it and opens the sidebar at the chat's newest message, with the keyboard in the
   composer. Make Comment, Open in New Window and Copy stay as they are.
 - **A follow-up in the bubble is the chat's next turn,** and the chat's next message is a follow-up
   of the Ask: one conversation, and the agent sees the earlier turns whichever started them.
 - **Read-only holds.** An Ask's turn is read-only whatever the chat's level becomes, and the chat
   marks it so.
-- Esc or a press elsewhere closes the bubble, and stops a run still going, as before. An Ask that
+- Esc or the close button closes the bubble, and stops a run still going. An Ask that
   was never answered has no turn in the chat; a chat message that is stopped or fails stays in the
   history as an unanswered turn ("Stopped", or the failure's one line), is never sent to an agent
   as an answer, and is in the column with the words the person wrote.
@@ -2860,7 +2895,7 @@ list's search finds a question again by its words.
 1. The sidebar's Chat view with the document's chat: the column, the composer, answers rendered as
    Markdown, the picker with the agents and their models, the live line, history kept per document
    in the app's data, Stop, Retry and Copy. Read-only.
-2. Ask writing its turn into the chat, with the bubble that goes by itself and Open in Chat (written).
+2. Ask writing its turn into the chat, with Open in Chat (written).
 3. The sidebar's foot.
 4. Later: edits at the document's level, chats with none, the chat list, Start Over, folding old
    turns, answers that cite with links to ranges, Codex's efforts.
@@ -2875,8 +2910,8 @@ list's search finds a question again by its words.
 - **A document moved by another program:** its chat is not followed, as written above.
 - **One continuous chat per document,** with Start Over keeping the earlier sessions.
 - **Ask's bubble goes by itself** once the answer is complete, after a time that follows the
-  answer's length (a base plus about 200 words a minute, the rule of #1185), never while the
-  pointer is on it or it holds a follow-up.
+  answer's length. (Undone by #1378, after build 22's Test Drive: the bubble stays until Esc or its
+  close button, and a hint says once that every ask is kept in Chat.)
 
 ## 9. Integrations
 
