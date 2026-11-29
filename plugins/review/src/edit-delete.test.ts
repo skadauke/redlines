@@ -92,6 +92,17 @@ describe('your own comments and replies', () => {
     expect(menu.hidden).toBe(true);
   });
 
+  it('leave an open note out of Tab, so that Tab goes straight to Reply, Resolve and the ⋯', () => {
+    const { editor } = mount(doc);
+    const mine = () => notes(editor)[0]!;
+    expect(mine().classList).toContain('rl-note-compact');
+    expect(mine().tabIndex).toBe(0);
+    const at = editor.getDoc().indexOf('importer');
+    editor.view.dispatch({ selection: { anchor: at + 2 } });
+    expect(mine().classList).not.toContain('rl-note-compact');
+    expect(mine().tabIndex).toBe(-1);
+  });
+
   it('edit a comment in place: Save writes the text and `edited`, and the card says edited', () => {
     const posted = vi.fn<(comment: PostedComment) => void>();
     const { editor } = mount(doc, { review: { onPosted: posted } });

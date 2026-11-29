@@ -1990,6 +1990,16 @@ class NoteView {
     this.dot.addEventListener('click', () => rail.pin(note.id));
   }
 
+  /**
+   * Makes the card compact or whole. A compact card is a stop for Tab, which opens it over its
+   * neighbors as the pointer does. A whole one isn't: its Reply, Resolve and ⋯ are, so Tab reaches
+   * them, and a run's Stop, at once. It can still hold the keyboard, as it does after Return opens it.
+   */
+  private setCompact(compact: boolean, thread: boolean): void {
+    this.dom.classList.toggle(COMPACT, compact);
+    if (thread) this.dom.tabIndex = compact ? 0 : -1;
+  }
+
   /** Whether a box in the note is open: a reply's, or one editing your comment. */
   get writing(): boolean {
     return (!!this.box && !this.box.dom.hidden) || !!this.editing;
@@ -2045,7 +2055,7 @@ class NoteView {
     // new comment, and one whose thread has a footer, such as a run's live line.
     const whole = selected || open || this.writing || note.id === NEW_COMMENT || !!note.orphan;
     // The footer is asked for only when the note is drawn: the one it has now counts until then.
-    this.dom.classList.toggle(COMPACT, !whole && !this.footer);
+    this.setCompact(!whole && !this.footer, !!note.thread);
     this.dot.className = `rl-note-dot ${color(note.by)}`;
     this.dot.classList.toggle('rl-note-dot-selected', selected);
     this.setOpen(open);
@@ -2192,9 +2202,7 @@ class NoteView {
     }
     if (note.thread) this.setFooter(this.rail.options.extras?.footer?.(note.id) ?? null);
     else this.setFooter(null);
-    this.dom.classList.toggle(COMPACT, !whole && !this.footer);
-    // A compact card is a stop for Tab, which opens it over its neighbors as the pointer does.
-    if (note.thread) this.dom.tabIndex = 0;
+    this.setCompact(!whole && !this.footer, !!note.thread);
     const view = this.dom.ownerDocument.defaultView;
     view?.requestAnimationFrame(() => this.fitReplyLine());
   }
