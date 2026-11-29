@@ -23,6 +23,16 @@ function firstSentence(text: string): string {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * A moment on a status line, so that it can be seen. A journey that must see each line (the
+ * demo's) puts a hold on the page, and the run waits until it is let go, not for a time that a busy
+ * machine might miss.
+ */
+function linger(ms: number): Promise<unknown> {
+  const hold = (window as { __redlinesDemoHold?: () => Promise<void> }).__redlinesDemoHold;
+  return hold ? hold() : pause(ms);
+}
+
 export function createDevAgents(
   web: Pick<MacAgentsOptions, 'web' | 'askWeb' | 'allowWeb'> = {},
 ): MacAgents {
@@ -96,9 +106,9 @@ export function createDevAgents(
       await tools.call('status', { text: answer.status[0] });
       await tools.call('view', {});
       // Moments, so that each line can be seen, as a real agent's are.
-      await pause(900);
+      await linger(900);
       await tools.call('status', { text: answer.status[1] });
-      await pause(600);
+      await linger(600);
       const edit = await tools.call('str_replace', { old_str: answer.old, new_str: answer.new });
       await tools.call('reply', {
         text: edit.isError ? `I couldn’t edit §3: ${edit.text}` : answer.reply,

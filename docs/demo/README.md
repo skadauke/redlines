@@ -42,7 +42,7 @@ presenter's Mac, from an installed release build, start to finish, twice in a ro
    > `loadFile`, and the true answer cites `packages/editor/src/line-breaks.ts:169`, where it splits
    > the file at CRLF, CR and LF. The importer handles CRLF, so the agent's change makes §3 say
    > where, rather than fixing it. The cited file opens in a new window, in Plain, at that line.
-   > Accept the change from its card (hover it) or from the review bar (⌥⌘]).
+   > Accept the change from its card (hover it or click it), or from Review › Review Changes.
 
 ## The journey
 
@@ -53,11 +53,18 @@ holds that answer to this repository's code. The journey takes a screenshot at e
 when a step refuses (a notice other than Track Changes' own), asks (a question, an alert or a
 sheet), flickers (the status line shown more than once in a run) or shows raw markup.
 
-It runs on every Epic's branch and before every Test Drive, in all four looks:
+It runs on every Epic's branch and before every Test Drive, in all four looks. From the root of a
+checkout, the demo alone (it is tagged `@demo`):
 
 ```sh
-JOURNEYS_PROJECTS=all pnpm journeys -- tests/demo.spec.ts
+pnpm journeys -- -g @demo                         # the light look
+JOURNEYS_PROJECTS=all pnpm journeys -- -g @demo   # all four looks
 ```
+
+(The `--` keeps pnpm from reading `-g` as its own option.)
+
+The scripted agents hold each status line until the journey has seen it, so a busy machine can't
+make it miss one; every wait is for the page's state, never for a time.
 
 Step 1 is the website's, which its own checks cover (`website/`, `npm run test:e2e`). What the
 journey can't show, the real agents and the installed build, is the Test Drive's first section.

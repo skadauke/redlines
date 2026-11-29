@@ -27,6 +27,41 @@ declare global {
   }
 }
 
+/**
+ * How long a step that waits on the page's own work may take (an agent's run, the list of agents):
+ * a state to wait for, given time enough for a busy machine.
+ */
+const RUN_MS = 20_000;
+
+/**
+ * Holds each of the scripted agent's status lines until the journey has seen it
+ * (`linger` in dev-agents.ts): the run waits for the journey, not for a time a busy machine misses.
+ */
+async function holdStatusLines(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const held = window as { __redlinesDemoHold?: () => Promise<void>; __demoLetGo?: () => void };
+    held.__redlinesDemoHold = () =>
+      new Promise<void>((resolve) => {
+        held.__demoLetGo = resolve;
+      });
+  });
+}
+
+/** Lets the held status line go, once the run is waiting on it. */
+async function letGo(j: Journey): Promise<void> {
+  await j.page.waitForFunction(
+    () => typeof (window as { __demoLetGo?: () => void }).__demoLetGo === 'function',
+    undefined,
+    { timeout: RUN_MS },
+  );
+  await j.page.evaluate(() => {
+    const held = window as { __demoLetGo?: () => void };
+    const go = held.__demoLetGo;
+    held.__demoLetGo = undefined;
+    go?.();
+  });
+}
+
 /** Notices the demo's own steps bring: turning Track Changes on says so. */
 const EXPECTED_NOTICES = new Set(['Track Changes is on']);
 
@@ -74,7 +109,7 @@ async function ask(j: Journey, quote: string, agent: 'Claude' | 'Codex'): Promis
   await expect(box).toBeFocused();
   await j.type(`@${agent.slice(0, 2)}`, 'fast');
   const option = j.page.getByRole('option', { name: agent });
-  await expect(option).toBeVisible();
+  await expect(option).toBeVisible({ timeout: RUN_MS });
   await j.press('Enter');
   await j.type('does the importer handle CRLF? If not, fix this section.', 'fast');
   await expect(box).toHaveValue(
@@ -114,13 +149,16 @@ async function answered(
   shot: string,
 ): Promise<void> {
   const line = j.page.locator('.rl-live-line');
-  await expect(line.locator('.rl-live-line-name')).toHaveText(agent);
-  await expect(line.locator('.rl-live-line-text')).toHaveText(status[0]);
+  const run = { timeout: RUN_MS };
+  await expect(line.locator('.rl-live-line-name')).toHaveText(agent, run);
+  await expect(line.locator('.rl-live-line-text')).toHaveText(status[0], run);
   await j.shot(`${shot}-status`);
-  await expect(line.locator('.rl-live-line-text')).toHaveText(status[1]);
+  await letGo(j);
+  await expect(line.locator('.rl-live-line-text')).toHaveText(status[1], run);
+  await letGo(j);
   const said = j.page.locator('.rl-note-item', { hasText: reply });
-  await expect(said).toBeVisible();
-  await expect(line).toHaveCount(0);
+  await expect(said).toBeVisible(run);
+  await expect(line).toHaveCount(0, run);
   const citation = said.locator('a.rl-citation');
   await expect(citation).toHaveText(`${CITED}:169`);
   // The whole thread in the window, as the presenter scrolls to read it.
@@ -140,6 +178,7 @@ test.describe('the beta demo @demo', () => {
       settings: { consent: { 'claude|': 'folder', 'codex|': 'folder' } },
     });
     await watch(j.page);
+    await holdStatusLines(j.page);
     // The repository's files the demo needs beside the doc: its picture, and the cited source.
     await j.page.evaluate(
       ([picture, path, source]) => {
@@ -155,8 +194,13 @@ test.describe('the beta demo @demo', () => {
     await j.page.evaluate((text) => window.__redlines!.openFile('line-endings.md', text), DOC);
 
     // 2. The design doc, drawn: headings, a table, code in quiet colors, and its picture.
-    await expect(j.content.locator('.cm-line', { hasText: 'Line endings' }).first()).toBeVisible();
-    await expect(j.page.locator('.cm-content img:not(.cm-widgetBuffer)').first()).toBeVisible();
+    await expect(j.content.locator('.cm-line', { hasText: 'Line endings' }).first()).toBeVisible({
+      timeout: RUN_MS,
+    });
+    // The picture, once it has loaded.
+    await expect(j.page.locator('.cm-content img:not(.cm-widgetBuffer)').first()).toBeVisible({
+      timeout: RUN_MS,
+    });
     await noRawMarkup(j, 'the doc');
     await j.shot('demo-2-doc');
     const table = j.content.locator('.rl-tbl').first();
