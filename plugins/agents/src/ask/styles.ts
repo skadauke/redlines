@@ -12,6 +12,13 @@ const px = (n: number) => `calc(${n}px * var(--rl-note-scale, 1))`;
 
 /** The width of the rail's notes, which the bubble has too, at the theme's own size. */
 export const BUBBLE_WIDTH = 248;
+/** The narrowest and widest the person can make the bubble, at the theme's own size (#1378). */
+export const BUBBLE_MIN_WIDTH = 200;
+export const BUBBLE_MAX_WIDTH = 720;
+/** The lowest the person can make the bubble, in pixels of the window. */
+export const BUBBLE_MIN_HEIGHT = 120;
+/** How high the bubble grows before its exchange scrolls: about half the window (#1378). */
+export const BUBBLE_MAX_HEIGHT = '50vh';
 
 /** The class of the bubble while the rail lays it out among its notes (`AskOptions.pinToRail`). */
 export const RAILED = 'rl-qa-railed';
@@ -21,8 +28,11 @@ export const ASK_STYLE = `
   position: absolute;
   z-index: 5;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   width: ${px(BUBBLE_WIDTH)};
   max-width: calc(100vw - ${px(32)});
+  max-height: ${BUBBLE_MAX_HEIGHT};
   padding: ${px(6)} ${px(10)} ${px(9)};
   border: 1px solid var(--rl-rule);
   border-radius: ${px(8)};
@@ -41,6 +51,39 @@ export const ASK_STYLE = `
 .rl-qa.${RAILED} {
   z-index: auto;
 }
+/* Everything but the exchange keeps its height; the exchange scrolls when the bubble is full. */
+.rl-qa > * { flex: none; }
+.rl-qa > .rl-qa-exchange {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* The scroll bar sits in the bubble's padding, clear of the text. */
+  margin-right: ${px(-6)};
+  padding-right: ${px(6)};
+}
+/*
+ * A scroll bar that is always drawn, in the theme's grays, so that an answer longer than the bubble
+ * shows that it goes on: the Mac's own hides until the wheel turns.
+ */
+.rl-qa-exchange::-webkit-scrollbar { width: 8px; }
+/* The track starts under the close button, which is in the same corner. */
+.rl-qa-exchange::-webkit-scrollbar-track { margin-top: ${px(20)}; background: transparent; }
+.rl-qa-exchange::-webkit-scrollbar-thumb {
+  border: 2px solid var(--rl-page);
+  border-radius: 4px;
+  background-color: var(--rl-ink-3);
+}
+/* The close button, in the corner; the first line of the bubble stops short of it. */
+.rl-qa > .rl-qa-close.rl-note-icon { position: absolute; top: ${px(3)}; right: ${px(3)}; }
+.rl-qa-exchange > .rl-qa-turn:first-child > .rl-qa-question { padding-right: ${px(16)}; }
+.rl-qa-fresh .rl-qa-composer textarea { width: calc(100% - ${px(18)}); }
+/* The edges that resize the bubble: the right, the bottom, and their corner. */
+.rl-qa-edge { position: absolute; z-index: 1; touch-action: none; }
+.rl-qa-edge-right { top: ${px(8)}; right: -3px; bottom: ${px(8)}; width: 6px; cursor: ew-resize; }
+.rl-qa-edge-bottom { left: ${px(8)}; right: ${px(8)}; bottom: -3px; height: 6px; cursor: ns-resize; }
+.rl-qa-edge-corner { right: -3px; bottom: -3px; width: ${px(12)}; height: ${px(12)}; cursor: nwse-resize; }
 .rl-qa-question {
   margin: ${px(2)} 0 ${px(4)};
   color: var(--rl-ink-2);

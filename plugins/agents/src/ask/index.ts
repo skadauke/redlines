@@ -1,9 +1,9 @@
 // Ask (issue #324): select text, choose Ask, and type a question in a small box at the selection. The
 // default agent answers in a bubble beside the selection, citing the passages it used; the @ picks
 // another agent, as in a comment. Nothing is written to the file or its ledger: the agent is given
-// tools that read, and the document it reads refuses a write (session.ts); the bubble goes on Esc or
-// a click elsewhere, and what the person keeps of an answer, as a comment, a document or text, is
-// kept only when they ask (actions.ts).
+// tools that read, and the document it reads refuses a write (session.ts); the bubble stays until Esc
+// or its close button (#1378), and what the person keeps of an answer, as a comment, a document or
+// text, is kept only when they ask (actions.ts).
 
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -13,17 +13,16 @@ import type { AgentInfo } from '@redlines/plugin-api';
 import type { PinnedElement } from '@redlines/review';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
-import { type Bubble, createBubble } from './bubble.ts';
+import { type Bubble, type BubbleSize, createBubble } from './bubble.ts';
 import { placeBubble } from './place.ts';
 import { type AskDeps, type AskSession, type AskTurn, createAskSession } from './session.ts';
 import { askTheme, RAILED } from './styles.ts';
-import { BASE_MS, shownFor } from './timing.ts';
 import { askTarget, setTarget, targetOf } from './target.ts';
 
 export { exchangeAsMarkdown, keepAsComment } from './actions.ts';
 export { findQuote, parseAnswer, quoteFinder, selectionText } from './answer.ts';
 export { createAskSession, EXPLAIN, askText } from './session.ts';
-export { shownFor } from './timing.ts';
+export type { BubbleSize } from './bubble.ts';
 export type { AskDeps, AskSession, AskState, AskTurn } from './session.ts';
 
 export interface AskOptions extends AskDeps {
@@ -68,6 +67,21 @@ export interface AskOptions extends AskDeps {
    * when Preferences can put the failure right. Without it, such a failure offers no way there.
    */
   openPreferences?: () => void;
+  /**
+   * Where the size the person gives the bubble by its edges is kept, for the next bubble and the
+   * next launch (#1378). Without it, the size is kept for as long as Ask is.
+   */
+  bubbleSize?: { load(): BubbleSize | null; save(size: BubbleSize): void };
+  /**
+   * Keeps a question typed in a bubble and not sent, whose text went from the document, in the
+   * document's chat, unsent (#1378). Without it, the question is kept for an Ask on that text.
+   */
+  keepInChat?: (text: string) => void;
+  /**
+   * The person closed a bubble, by Esc or its close button; `kept` says whether it had an answer,
+   * which is in the document's chat. The host may say once that every ask is kept there (#1378).
+   */
+  closed?: (info: { kept: boolean }) => void;
 }
 
 export interface Ask {
@@ -86,16 +100,6 @@ export interface Ask {
 
 const RAW = 'Ask works on the text as it reads. Show Clean or Redlines first.';
 const NOTHING = 'Select some text to ask about.';
-
-/** A note in the comment rail: the review interface's own classes (`rl-rail` holds the notes). */
-const RAIL_NOTE = '.rl-rail .rl-note';
-
-/**
- * How long the bubble waits, after a press in one of the rail's notes, for the click that press
- * makes, before it closes anyway: a press that is dragged, or that the page takes for a scroll,
- * may never click. A press held longer than this closes it too.
- */
-const CLICK_WAIT_MS = 1500;
 
 /** The most characters of the selected text the agent is told; it can read the document for the rest. */
 const QUOTE_LIMIT = 2000;
@@ -123,10 +127,8 @@ interface Open {
   opening: boolean;
   /** The rail's hold on the bubble, while the rail lays it out among its notes. */
   pin: PinnedElement | null;
-  /** The timer that closes the bubble once its answer has been read (#1194), and the answer it is for. */
-  leaving: { timer: ReturnType<typeof setTimeout>; answers: number } | null;
-  /** How many answers the bubble has shown for, so that only a new one starts the time. */
-  timed: number;
+  /** Where the text it is about starts, following the edits: what a question kept is found by. */
+  at: number;
   unsubscribe: () => void;
 }
 
@@ -140,8 +142,38 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
   const doc = view.dom.ownerDocument;
   const win = doc.defaultView ?? window;
   let open: Open | null = null;
-  /** Takes away what waits for a click to close the bubble (`closeAfterClick`), if anything does. */
-  let stopWaiting: (() => void) | null = null;
+  /**
+   * The questions typed and not sent, by the text they were about and where it starts (#1378): a
+   * bubble that goes, by Esc, its close button or another question, keeps its field's text, and
+   * the next Ask on the same text, at the same place, starts with it. The places follow the edits,
+   * and two passages of the same words ("TODO" twice) keep a question each. They are kept in
+   * memory, for this document, and not past a reload.
+   */
+  const drafts: { quote: string; at: number; text: string }[] = [];
+  const draftAt = (quote: string, at: number) =>
+    drafts.findIndex((draft) => draft.quote === quote && draft.at === at);
+  const forget = (quote: string, at: number) => {
+    const found = draftAt(quote, at);
+    if (found >= 0) drafts.splice(found, 1);
+  };
+  /** The size the person gave the bubble, when no host keeps it. */
+  let sizeHere: BubbleSize | null = null;
+  const loadSize = (): BubbleSize | null => {
+    if (!options.bubbleSize) return sizeHere;
+    try {
+      return options.bubbleSize.load();
+    } catch {
+      return sizeHere;
+    }
+  };
+  const saveSize = (size: BubbleSize) => {
+    sizeHere = size;
+    try {
+      options.bubbleSize?.save(size);
+    } catch {
+      // Kept for as long as Ask is, then.
+    }
+  };
 
   /** The finder of the passages in the document as it is now, made once for each text. */
   let finder: { doc: typeof view.state.doc; find: ReturnType<typeof quoteFinder> } | null = null;
@@ -199,7 +231,6 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       canOpenChat: options.openInChat !== undefined,
     });
     place();
-    followTime(open);
   };
 
   /**
@@ -210,6 +241,28 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
    */
   let placing = false;
   let placeAgain = false;
+
+  /**
+   * The room the bubble added under the editor's scroller, in pixels. The scroller is as high as the
+   * document, and clips what hangs past its end: under the last lines of a short document a bubble
+   * would be cut off there, its edges and its field out of reach (#1378). It adds the room it needs
+   * as padding at the scroller's foot (the rail holds its notes by the scroller's least height,
+   * which is the rail's to write), and takes it away when it goes.
+   */
+  let roomAdded = 0;
+  const makeRoom = (bubble: HTMLElement) => {
+    const scroller = view.scrollDOM;
+    const without = scroller.clientHeight - roomAdded;
+    const needed = Math.ceil(bubble.offsetTop + bubble.offsetHeight + 16);
+    const room = Math.max(0, needed - without);
+    if (room === roomAdded) return;
+    scroller.style.paddingBottom = room > 0 ? `${room}px` : '';
+    roomAdded = room;
+  };
+  const giveRoomBack = () => {
+    if (roomAdded > 0) view.scrollDOM.style.paddingBottom = '';
+    roomAdded = 0;
+  };
 
   /** Places the bubble: the rail lays it out among its notes, or it hangs by the selection. */
   const placeOnce = () => {
@@ -229,7 +282,11 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
         place();
       },
     );
-    if (!pin) return placeBubble(view, mine.bubble.el, range);
+    if (!pin) {
+      placeBubble(view, mine.bubble.el, range);
+      return makeRoom(mine.bubble.el);
+    }
+    giveRoomBack();
     mine.pin = pin;
     mine.bubble.el.classList.add(RAILED);
   };
@@ -258,104 +315,38 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     // Esc closes the bubble, unless something nearer the key took it: the @ picker, or a text box.
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
     event.preventDefault();
+    closeByPerson();
+  };
+
+  /** Esc or the close button: the person put the bubble away. */
+  function closeByPerson(): void {
+    if (!open) return;
+    const kept = open.session.state.turns.length > 0;
     close(true);
-  };
-  /**
-   * Closes the bubble once the click that a press has made is delivered, and not at the press. A
-   * bubble the rail lays out has the notes around it make room, and when it goes they slide back to
-   * their places within a moment (180 ms): closed at the press, it would leave the press, on Reply,
-   * Resolve, Accept or Reject of a note that had been pushed aside, ending over another element,
-   * and the click would go nowhere. The click is heard here first (the listener is the document's,
-   * in the capture phase, so that a note that stops the click doesn't keep it from the bubble),
-   * and the bubble goes in a task of its own after it, when the note has heard it. A press that
-   * makes no click closes it after a while.
-   */
-  const closeAfterClick = (mine: Open) => {
-    stopWaiting?.();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const closeNow = () => {
-      stopWaiting?.();
-      if (open === mine) close();
-    };
-    const clicked = () => {
-      clearTimeout(timer);
-      timer = setTimeout(closeNow, 0);
-    };
-    doc.addEventListener('click', clicked, { capture: true, once: true });
-    timer = setTimeout(closeNow, CLICK_WAIT_MS);
-    stopWaiting = () => {
-      clearTimeout(timer);
-      doc.removeEventListener('click', clicked, true);
-      stopWaiting = null;
-    };
-  };
-
-  const onPress = (event: PointerEvent) => {
-    const { target } = event;
-    if (!open || !(target instanceof Node)) return;
-    // The web's card is not the document: its buttons answer the question the bubble is waiting on
-    // (Allow Once, for the web, #529), and a press on them leaves the bubble open.
-    if (target instanceof Element && target.closest('.rl-notification[data-key^="web-access"]'))
-      return;
-    // The person went back to the bubble: whatever waited for a click leaves it open.
-    // The bubble's agent menu hangs in the page's body, and is the bubble's too (#1379).
-    if (
-      open.bubble.el.contains(target) ||
-      (target instanceof Element && target.closest('.rl-agent-menu'))
-    )
-      return stopWaiting?.();
-    // In one of the rail's notes the bubble waits for the click, if the rail holds it: it is the
-    // bubble's going that moves the notes. Not held, it moves none, and goes at once.
-    if (open.pin && target instanceof Element && target.closest(RAIL_NOTE)) closeAfterClick(open);
-    else close();
-  };
-
-  /** Takes away the timer that closes the bubble, if one is running. */
-  function clearLeaving(mine: Open): void {
-    if (mine.leaving) clearTimeout(mine.leaving.timer);
-    mine.leaving = null;
+    options.closed?.({ kept });
   }
 
   /**
-   * The bubble goes by itself, so that the writer keeps their focus (#1194): once an answer is
-   * complete, after a time that follows its length (`shownFor`), and never while the pointer is on
-   * it or it holds a follow-up. The answer stays in the chat. A new question, a failure or the
-   * first-run question stops the clock, and the next answer starts it again.
+   * Puts the bubble away. `gone` says that the text it was about is no longer in the document: a
+   * question typed and not sent goes to the chat then, where it can still be sent.
    */
-  function followTime(mine: Open): void {
-    const { state } = mine.session;
-    const busy = state.pending !== null || state.line !== null;
-    if (busy) return clearLeaving(mine);
-    if (state.turns.length === 0 || state.turns.length === mine.timed) return;
-    mine.timed = state.turns.length;
-    arm(mine, shownFor(state.turns.at(-1)?.answer ?? ''));
-  }
-
-  function arm(mine: Open, ms: number): void {
-    clearLeaving(mine);
-    const timer = setTimeout(() => {
-      mine.leaving = null;
-      if (open !== mine) return;
-      // Held by the pointer or a follow-up: it is armed again when they let go.
-      if (mine.bubble.el.matches(':hover') || mine.bubble.written) return;
-      close(mine.bubble.el.contains(doc.activeElement));
-    }, ms);
-    mine.leaving = { timer, answers: mine.timed };
-  }
-
-  function close(refocus = false): void {
+  function close(refocus = false, gone = false): void {
     if (!open) return;
     const closing = open;
     open = null;
-    stopWaiting?.();
-    clearLeaving(closing);
+    const typed = closing.bubble.draft;
+    forget(closing.quote, closing.at);
+    if (typed.trim() !== '') {
+      if (gone && options.keepInChat) options.keepInChat(typed);
+      else drafts.push({ quote: closing.quote, at: closing.at, text: typed });
+    }
     closing.unsubscribe();
     closing.session.close();
     // The notes go back to their places, if the rail had made room for the bubble.
     closing.pin?.release();
+    giveRoomBack();
     closing.bubble.destroy();
     doc.removeEventListener('keydown', onKey);
-    doc.removeEventListener('pointerdown', onPress, true);
     win.removeEventListener('resize', place);
     if (view.state.field(askTarget, false)) view.dispatch({ effects: setTarget.of(null) });
     if (refocus) view.focus();
@@ -407,7 +398,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
         if (open) open.lastQuestion = { text, answers: session.state.turns.length };
         session.ask(text);
       },
-      close: () => close(true),
+      close: closeByPerson,
       stop: () => session.stop(),
       // One click picks the agent and its model (#1379).
       pick: (agent, model) => {
@@ -471,6 +462,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
         });
       },
       resized: place,
+      sized: saveSize,
       ...(options.attachToField ? { attachToField: options.attachToField } : {}),
       focusDocument: () => view.focus(),
     });
@@ -481,26 +473,16 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       bubble,
       quote,
       generation: options.document.generation(),
-      lastQuestion: { text: '', answers: 0 },
+      // A question typed in an earlier bubble on this text, and not sent, is in the field again.
+      lastQuestion: { text: drafts[draftAt(quote, range.from)]?.text ?? '', answers: 0 },
+      at: range.from,
       opening: false,
       pin: null,
-      leaving: null,
-      timed: 0,
       unsubscribe: session.subscribe(render),
     };
     open = opened;
-    // The pointer on the bubble holds it; letting go gives the answer a short moment more. A
-    // follow-up being typed holds it, and a field emptied again lets it go.
-    const settle = () => {
-      if (open !== opened || opened.timed === 0) return;
-      if (opened.bubble.written || opened.bubble.el.matches(':hover')) clearLeaving(opened);
-      else arm(opened, BASE_MS);
-    };
-    bubble.el.addEventListener('pointerenter', settle);
-    bubble.el.addEventListener('pointerleave', settle);
-    bubble.el.addEventListener('input', settle);
+    bubble.setSize(loadSize());
     doc.addEventListener('keydown', onKey);
-    doc.addEventListener('pointerdown', onPress, true);
     win.addEventListener('resize', place);
     render();
     // The agents the menu lists, which the session asks for too.
@@ -518,11 +500,20 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     askTarget,
     askTheme,
     EditorView.updateListener.of((update) => {
+      // The places of the questions kept, and of the open one, follow the edits.
+      if (update.docChanged) {
+        for (const draft of drafts) draft.at = update.changes.mapPos(draft.at, 1);
+        if (open) open.at = update.changes.mapPos(open.at, 1);
+      }
       if (!open) return;
       // Another document took this one's place: its questions are about text that is gone.
-      if (options.document.generation() !== open.generation) return close();
+      if (options.document.generation() !== open.generation) {
+        close();
+        drafts.length = 0;
+        return;
+      }
       // The target went with its text, or the layout moved: the bubble keeps up.
-      if (!targetOf(update.state)) return close();
+      if (!targetOf(update.state)) return close(false, true);
       if (update.docChanged || update.geometryChanged || update.viewportChanged) place();
     }),
   ]);
