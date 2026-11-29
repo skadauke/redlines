@@ -554,6 +554,20 @@ let crashes: CrashWatch | null = null;
 let recovery: Recovery | null = null;
 const untrackedAnswers = createUntrackedAnswers();
 
+/**
+ * The system's "Add period with double-space", as the app last said: asked at the start and each
+ * time the window takes the focus, after a visit to System Settings.
+ */
+let periodSubstitution = false;
+if (isTauri) {
+  const askPeriod = () =>
+    void invoke<boolean>('period_substitution').then(
+      (on) => (periodSubstitution = on),
+      () => {},
+    );
+  askPeriod();
+  window.addEventListener('focus', askPeriod);
+}
 const editor = createEditor(element('#editor'), {
   doc: '',
   commandKeys: shortcutBook.commandKeys,
@@ -654,6 +668,8 @@ const editor = createEditor(element('#editor'), {
   correctWord: isTauri
     ? (word, before) => invoke<string | null>('correct_word', { word, before })
     : undefined,
+  // Two spaces after a word make a period, while the system's setting says so (#1440).
+  doubleSpacePeriod: isTauri ? () => periodSubstitution : undefined,
   showLineBreakMarks: settings.showLineBreakMarks,
   markupView: settings.markupView,
   onChange: (text) => {

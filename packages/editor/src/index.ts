@@ -140,7 +140,7 @@ import { caretKeys } from './tracked/caret.ts';
 import { clipboard, plainPastes } from './tracked/clipboard.ts';
 import { unmetIn } from './tracked/colors.ts';
 import { trackedChanges, visibleSelection } from './tracked/decorations.ts';
-import { breakCorrection } from './tracked/break-correction.ts';
+import { breakCorrection, doubleSpacePeriod } from './tracked/break-correction.ts';
 import { correctText } from './tracked/corrections.ts';
 import { wordAt } from './tracked/word-at.ts';
 import { typingExtensions } from './tracked/smart-typing.ts';
@@ -478,6 +478,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     blockKeys(),
     // After the keys, which it watches the break of, as an update listener.
     breakCorrection(options.correctWord, () => typing?.spellCheck === true),
+    doubleSpacePeriod(options.doubleSpacePeriod),
     // Before the clipboard's, so that an image pasted or dropped is the host's before it is text.
     images(
       options.onImageFiles,

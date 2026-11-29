@@ -398,6 +398,22 @@ fn guesses_in(window: &str, word: &str, before: &str) -> Option<Vec<String>> {
     }
 }
 
+/// Whether the system's "Add period with double-space" is on (System Settings › Keyboard › Text
+/// Input), which WebKit followed while it checked the document's spelling: the editor makes the
+/// period itself now (#1440). Asked when a window starts and when it takes the focus. Elsewhere,
+/// off.
+#[tauri::command]
+pub fn period_substitution() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        objc2_app_kit::NSSpellChecker::isAutomaticPeriodSubstitutionEnabled()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 /// The event that tells every window a word was learned, so that each takes its underline away
 /// and asks about it no more (`src/system-spelling.ts`). Its payload is the word.
 pub const LEARNED_EVENT: &str = "spelling-learned";

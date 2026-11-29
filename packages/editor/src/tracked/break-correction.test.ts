@@ -745,3 +745,49 @@ describe('a word that is no word to correct', () => {
     expect(correctWord.mock.calls.map((call) => call[0])).not.toContain('teh');
   });
 });
+
+describe('two spaces after a word', () => {
+  /** An editor whose host says "Add period with double-space" is `on.value`. */
+  const withPeriod = (doc: string, on: { value: boolean }, options: Partial<EditorOptions> = {}) =>
+    load(doc, { tracking: false, ...options, doubleSpacePeriod: () => on.value });
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('make the first a period, as a step of its own that Undo takes back to the two spaces', async () => {
+    const { editor } = withPeriod('Hello world', { value: true });
+    atEnd(editor);
+    type(editor, '  ');
+    await flush();
+    expect(docText(editor)).toBe('Hello world. ');
+    expect(editor.view.state.selection.main.head).toBe(13);
+    undo(editor.view);
+    expect(docText(editor)).toBe('Hello world  ');
+  });
+
+  it('stay two spaces after punctuation, in code, or with the setting off', async () => {
+    const on = { value: true };
+    for (const [doc, at] of [
+      ['End.', 4],
+      ['Use `x y` here', 7],
+    ] as const) {
+      const { editor } = withPeriod(doc, on);
+      editor.view.dispatch({ selection: { anchor: at } });
+      type(editor, '  ');
+      await flush();
+      expect(docText(editor), doc).toBe(`${doc.slice(0, at)}  ${doc.slice(at)}`);
+    }
+    on.value = false;
+    const { editor } = withPeriod('Hello world', on);
+    atEnd(editor);
+    type(editor, '  ');
+    await flush();
+    expect(docText(editor)).toBe('Hello world  ');
+  });
+
+  it('make the period your own insertion’s text with Track Changes on', async () => {
+    const { editor } = withPeriod('Hello ', { value: true }, { tracking: true });
+    atEnd(editor);
+    type(editor, 'world  ');
+    await flush();
+    expect(body(editor)).toBe('Hello <!--ins b2b2-->world. <!--/b2b2-->');
+  });
+});

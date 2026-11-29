@@ -76,6 +76,7 @@ const COMMANDS: &[&str] = &[
     "open_window",
     "opened_files",
     "paste_in_field",
+    "period_substitution",
     "pick_images",
     "print_window",
     "project_root",

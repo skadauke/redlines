@@ -509,6 +509,7 @@ pub fn run() {
             dev_log::dev_log_write,
             dev_log::dev_log_reveal,
             spelling::correct_word,
+            spelling::period_substitution,
             spelling::spelling_check,
             spelling::spelling_guesses,
             spelling::spelling_learn,

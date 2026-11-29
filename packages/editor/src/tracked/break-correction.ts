@@ -152,6 +152,62 @@ function standsAlone(state: EditorState, word: Range): boolean {
   return !AFTER_WORD.test(shownText(state, shownRuns(state, word.to, lineEnd)));
 }
 
+/** Text that ends with a word, or a number, and the two spaces typed after it. */
+const DOUBLE_SPACE = /[\p{L}\p{N}] {2}$/u;
+
+/**
+ * The Mac's "Add period with double-space" (#1440): a space typed after a space that follows a
+ * word makes the first one a period, as WebKit did while it checked the document's spelling. The
+ * space goes in first; the period is a correction of its own, which ⌘Z takes back to the two
+ * spaces, and which follows Track Changes as typing does. Asked of `enabled` at each space, and
+ * made only in prose (`autocorrects`).
+ */
+export function doubleSpacePeriod(enabled: (() => boolean) | undefined): Extension {
+  if (!enabled) return [];
+  return ViewPlugin.fromClass(
+    class {
+      readonly view: EditorView;
+      constructor(view: EditorView) {
+        this.view = view;
+      }
+
+      update(update: ViewUpdate): void {
+        if (!update.docChanged) return;
+        const typed = update.transactions.some(
+          (tr) => tr.isUserEvent('input.type') && typedSpace(tr),
+        );
+        if (!typed) return;
+        const { state } = update;
+        const { main } = state.selection;
+        if (state.selection.ranges.length !== 1 || !main.empty || this.view.composing) return;
+        const line = state.doc.lineAt(main.head);
+        const cell = cellText(state, main.head);
+        const runs = shownRuns(state, cell?.from ?? line.from, main.head);
+        const text = shownText(state, runs);
+        if (!DOUBLE_SPACE.test(text)) return;
+        const first = pointAt(runs, text.length - 2, 1);
+        const at = { from: first, to: first + 1 };
+        if (state.sliceDoc(at.from, at.to) !== ' ' || !autocorrects(state, at.from, at.to)) return;
+        // After the space's own update, as a step of its own.
+        const doc = state.doc;
+        queueMicrotask(() => {
+          if (this.view.state.doc !== doc || !enabled()) return;
+          correctText(this.view, at, ' ', '.', false);
+        });
+      }
+    },
+  );
+}
+
+/** Whether `tr` typed one space, and nothing else the page shows. */
+function typedSpace(tr: Transaction): boolean {
+  let typed = '';
+  tr.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
+    typed += inserted.toString();
+  });
+  return typed.replace(MARKERS, '').replace(/\n+$/, '') === ' ';
+}
+
 /**
  * Asks `correctWord` about the word a Return or Shift-Return ends, while `enabled`, and makes the
  * answer as a correction of its own.

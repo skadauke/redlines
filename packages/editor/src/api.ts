@@ -307,6 +307,12 @@ export interface EditorOptions {
    */
   correctWord?: (word: string, before: string) => Promise<string | null>;
   /**
+   * Whether the system's "Add period with double-space" is on, asked at each space typed after a
+   * space that follows a word: then the first space becomes a period, as a correction of its own
+   * (#1440). Default: none, and two spaces stay two spaces.
+   */
+  doubleSpacePeriod?: () => boolean;
+  /**
    * Whether an inserted or a deleted line break shows its mark in Redlines (design §5.5): a small
    * pilcrow (¶) at the break, or a struck one for each line break deleted. Default: false, and the
    * change bar marks the line; deleted text that held line breaks is drawn with a space between
