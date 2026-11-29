@@ -8,6 +8,7 @@ export {
   continuationPrefix,
   frontMatterEnd,
   holdsPrefix,
+  itemUnderText,
   openerRange,
 } from './blocks.ts';
 export { deletedBlocks, deletedTable } from './deleted-blocks.ts';
@@ -109,7 +110,7 @@ export {
   widenedFirstEdits,
 } from './track.ts';
 export type { TrackedEdits } from './track.ts';
-export { emptiedFormats } from './emptied-formats.ts';
+export { emptiedFormats, standsWhole } from './emptied-formats.ts';
 export { DIV_IN_ITEM, DIV_IN_ITEM_ASK } from './inline.ts';
 export { rangeEdge, untrackedEdit } from './untracked.ts';
 export type { UntrackedContext } from './untracked.ts';

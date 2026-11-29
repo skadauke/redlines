@@ -14,6 +14,7 @@ import {
 } from './decide.ts';
 import { EditError } from './errors.ts';
 import { encodeValue } from './format-ops.ts';
+import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, randomDocument, seeded } from './random-docs.ts';
 import {
@@ -462,15 +463,19 @@ describe('accepting a split does not make its break the carrier of an opener (fo
     }
   }
 
-  it('is refused for a mark that is not a comment or a highlight, which a move would change', () => {
-    // Bo’s insertion starts at the item; accepting only the split would leave its opener last on
-    // the line of the bullet.
+  it('is written for a mark that is not a comment or a highlight, whose opener has no carrier there', () => {
+    // Bo’s insertion starts at the item; accepting only the split leaves its opener last on the
+    // line of the bullet. The line under it, at the margin, is no text of the item (no lazy line
+    // goes on the opener's line, an HTML block, #1508): the opener has no carrier there, so the
+    // file reads as its newest view, and the decision, once refused, is written (#1508).
     const text = file('1. <!--ins k3x9--><!--split s3vb-->\nEnter twice<!--/k3x9--> to start.', {
       s3vb: 'ada',
       k3x9: 'bo',
     });
-    expect(() => accept(text, 's3vb')).toThrow(EditError);
-    // Deciding both works.
+    const accepted = applyChanges(text, accept(text, 's3vb'));
+    expect(newestView(accepted).text).toBe(newestView(text).text);
+    expectSound('the split accepted', accepted);
+    // Deciding both works, as it did.
     const all = applyChanges(text, acceptAll(text));
     expect(newestView(all).text).toBe(newestView(text).text);
   });

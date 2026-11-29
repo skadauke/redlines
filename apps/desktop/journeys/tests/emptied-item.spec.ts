@@ -42,3 +42,43 @@ test.describe('an item another person’s deletion empties', () => {
     });
   }
 });
+
+// The same with no blank line after the emptied item (#1508): the marker's line takes no lazy
+// line, so the next item and the heading are drawn on their own lines, as the file reads them.
+const TIGHT = [
+  '- One',
+  '- <!--del c8hx Two-->',
+  '- Three',
+  '',
+  '- Alpha',
+  '  - Beta',
+  '  - <!--del c8hz Gamma-->',
+  '## Owners',
+  '',
+  '<!-- redlines',
+  'version: 1',
+  'people:',
+  '  bo: {name: Bo Chen}',
+  'marks:',
+  '  c8hx: {by: bo, at: 2026-11-20T10:00Z}',
+  '  c8hz: {by: bo, at: 2026-11-20T10:00Z}',
+  '-->',
+  '',
+].join('\n');
+
+test.describe('an item another person’s deletion empties, with no blank line after it', () => {
+  for (const view of ['redlines', 'clean'] as const) {
+    test(`draws the next item and the heading on their own lines, in ${view}`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: TIGHT, tracking: false, view });
+      const three = j.content.locator('.cm-line', { hasText: 'Three' });
+      await expect(three).toHaveCount(1);
+      await expect(three).not.toContainText('Two');
+      const owners = j.content.locator('.cm-line', { hasText: 'Owners' });
+      await expect(owners).toHaveText('Owners');
+      await expect(owners).toHaveClass(/rl-h2/);
+      await j.shot(`emptied-item-tight-${view}`);
+    });
+  }
+});
