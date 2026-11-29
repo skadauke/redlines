@@ -48,6 +48,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { watchAgentsChanged } from './agent-changes.ts';
+import { agentsUnavailable, noAgents } from './agents-available.ts';
 import {
   acpAgents,
   createProcesses,
@@ -115,6 +116,7 @@ import { checkSpellingAgain, systemSpelling } from './system-spelling.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
+import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import {
   createDevLog,
@@ -133,6 +135,7 @@ import { askDevNote } from './ui/dev-note.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
 import { createUntrackedSheet } from './ui/untracked-sheet.ts';
 import { createNotifications } from './ui/notifications.ts';
+import { namedFileReader, unreadMessage } from './named-files.ts';
 import { tooBroadNotice } from './project-notice.ts';
 import { createRecovery, tauriRecoveryLink, type Recovery } from './recovery.ts';
 import { simulateFailure, tauriCrashLink, watchCrashes, type CrashWatch } from './crash.ts';
@@ -231,6 +234,7 @@ if (devLog.enabled) {
   devLog.watchKeys(document);
 }
 const notifications = createNotifications(app);
+const documentNotice = createDocumentNotice(notifications);
 
 let doc: DocumentState | null = null;
 /** Tells the runs that the document changed; set once they are made. */
@@ -391,6 +395,11 @@ function includedFile(path: string): string | null {
   const project = imageFolder ?? (isTauri ? null : '');
   return document && project !== null ? localImagePath(path, document, project) : null;
 }
+
+/** The text of a file the open document names: an include, its bibliography or its style. */
+const readNamed = namedFileReader({ ready: () => projectKnown, resolve: includedFile, host });
+/** The card that says a bibliography couldn't be read, while it shows. */
+let unreadCard: { close(): void } | null = null;
 
 /** The size of each local image file, read from its header once and kept until it is saved again. */
 const imageSizes = createImageSizes((paths) => host.imageSizes(paths));
@@ -603,27 +612,23 @@ const editor = createEditor(element('#editor'), {
   },
   // The formatter of citations is loaded only when a document names a bibliography.
   citations: () => import('@redlines/citations'),
+  // A bibliography or style that can't be read is said once, in a card that a read closes.
+  onBibliographyUnread: (files) => {
+    if (files.length === 0) {
+      unreadCard?.close();
+      unreadCard = null;
+      return;
+    }
+    unreadCard = notifications.show({ key: 'bibliography-unread', text: unreadMessage(files) });
+  },
   // Math is drawn as MathML by Temml, loaded when a document has a formula.
   math: () => import('temml').then((module) => module.default),
   // An include of a Quarto document (`{{< include _part.qmd >}}`) is read and opened as a file of
   // its own, as a local image is found: relative to the document, and only inside its project (a
   // browser tab's one folder in memory has no path of its own).
   includes: {
-    read: async (path) => {
-      // The project is found a moment after the document opens: an include asked for before that
-      // waits for it, and isn't "not found" for being early (#1175).
-      await projectKnown;
-      const file = includedFile(path);
-      if (file === null) return null;
-      try {
-        // The file plugin reads only the files the person opened or saved: the app allows this one
-        // as it allows a document that the sidebar lists, if it is inside the document's project.
-        await host.allowDocument(file);
-        return await host.read(file);
-      } catch {
-        return null;
-      }
-    },
+    // Its bibliography and style are read by the same path (named-files.ts).
+    read: readNamed,
     open: (path) => {
       const file = includedFile(path);
       if (file === null) return;
@@ -735,8 +740,12 @@ const webAccess = {
       signal.addEventListener('abort', stopped, { once: true });
     }),
 };
-const agents =
-  !isTauri && import.meta.env.DEV
+// On Windows the app has no agents yet (agents-available.ts): nothing looks for one or runs one,
+// and Ask, the chat and the @ picker say so.
+const noAgentsHere = isTauri ? agentsUnavailable() : null;
+const agents = noAgentsHere
+  ? noAgents(noAgentsHere)
+  : !isTauri && import.meta.env.DEV
     ? // A plain page has no agent programs: in development a scripted one stands in, which answers
       // an Ask with a canned answer, so that the bubble can be seen and checked in a browser.
       await import('./dev-agents.ts').then(({ createDevAgents }) => createDevAgents(webAccess))
@@ -770,7 +779,7 @@ const agents =
       );
 // An agent added or removed by another window, or one that Preferences has updated, signed in or
 // found changed, is looked for again at the next comment box.
-if (isTauri) acpAgents.watch(() => agents.forget());
+if (isTauri && !noAgentsHere) acpAgents.watch(() => agents.forget());
 watchAgentsChanged(() => agents.forget());
 /**
  * The agents found when a comment box last opened, for its @ picker, which can't wait for them.
@@ -802,8 +811,10 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
     // The default agent comes first in the list (#528).
     agents: () => defaultFirst(knownAgents, loadSettings().defaultAgent),
     agentsOnly,
+    // On Windows, a row that says agents aren't there yet.
+    ...(noAgentsHere ? { unavailable: noAgentsHere } : {}),
     // For someone with no OpenClaw agent yet: a last row that opens its setup, a window of its own.
-    ...(isTauri
+    ...(isTauri && !noAgentsHere
       ? {
           connectOpenClaw: () => {
             void invoke('open_openclaw_setup').catch((error: unknown) => {
@@ -1059,7 +1070,8 @@ function showDocument(state: DocumentState): void {
     void refreshRecent();
   }
   recovery?.follow(state);
-  notice.setStanding(state.notice, () => controller.dismissNotice());
+  // What the document says of itself is a notification in the corner, as all news is (#1325).
+  documentNotice.set(state.notice, () => controller.dismissNotice());
   // The plugins' data is the document's: another document, or the same at another path.
   documentData.follow(controller.generation, state.path);
   reportWindow();
@@ -1483,6 +1495,8 @@ function openPreferencesPane(pane: RequestedPane): void {
 /** Opens the folder of agent logs in Finder (Help ▸ Show Agent Logs, and a failed run's line). */
 function showAgentLogs(): void {
   if (!isTauri) return notice.flash('The agent logs are in the app.');
+  // On Windows there are no agents, and no logs of theirs.
+  if (noAgentsHere) return notice.flash(noAgentsHere);
   invoke('agent_logs_open').catch((error: unknown) => {
     console.error('Could not open the agent logs', error);
     notice.flash('Couldn’t open the agent logs.');
@@ -1985,6 +1999,7 @@ const commands: MenuCommands = {
       name: doc?.name ?? 'Untitled',
       path: doc?.path ?? null,
       images: readImageForWord,
+      files: (path) => readNamed(path).then((text) => text ?? undefined),
       show: (options) => void notifications.show(options),
       canReveal: isTauri,
     }).catch((error: unknown) => {

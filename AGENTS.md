@@ -255,6 +255,9 @@ repo root.
   (every journey in the light look, the smoke journeys in the other three). It skips docs, the website and Markdown, as `ci.yml` does (but for the sample document). Every run uploads
   `journeys-test-results` (screenshots, and the picture got, the approved one and the diff for a
   failed comparison) and `look-review` (the pictures in order, with INDEX.md).
+- The `windows` job of `ci.yml` runs `cargo check` on the app and the `redlines` program for
+  Windows, when the Rust job runs: what is the Mac's alone, and what is shared, is listed in
+  [docs/platforms.md](docs/platforms.md). Code for one system adds its row there.
 - The `quicklook` job of `ci.yml` runs on macOS, only in a dispatch with `-f mac=true` and when its
   flag is set: it builds the Quick Look extension and checks it (`scripts/build-quicklook --check`).
   The release build compiles the Swift too, so a break is caught there at the latest.
