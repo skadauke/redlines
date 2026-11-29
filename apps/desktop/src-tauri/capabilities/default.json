@@ -98,6 +98,7 @@
     "allow-set-appearance",
     "allow-set-zoom",
     "allow-show-images",
+    "allow-period-substitution",
     "allow-spelling-check",
     "allow-spelling-guesses",
     "allow-spelling-learn",

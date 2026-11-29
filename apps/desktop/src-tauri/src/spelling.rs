@@ -310,9 +310,9 @@ pub fn window_closed(window: &str) {
     let _ = window;
 }
 
-/// The system's correction of `word`, which a Return ended (`before` is the block's text up to it),
-/// or nothing: not a word, no correction, or "Correct spelling automatically" off in System
-/// Settings. A plain function command, which Tauri runs on the main thread, where AppKit's spell
+/// The system's correction of `word`, which a Return, a space or punctuation ended (`before` is
+/// the block's text up to it): its autocorrection, or the person's text replacement for it. Or
+/// nothing: not a word, no correction, or both off in System Settings. A plain function command, which Tauri runs on the main thread, where AppKit's spell
 /// checker is meant to be used. Elsewhere it answers nothing.
 #[tauri::command]
 pub fn correct_word(window: tauri::WebviewWindow, word: String, before: String) -> Option<String> {
@@ -398,6 +398,22 @@ fn guesses_in(window: &str, word: &str, before: &str) -> Option<Vec<String>> {
     }
 }
 
+/// Whether the system's "Add period with double-space" is on (System Settings › Keyboard › Text
+/// Input), which WebKit followed while it checked the document's spelling: the editor makes the
+/// period itself now (#1440). Asked when a window starts and when it takes the focus. Elsewhere,
+/// off.
+#[tauri::command]
+pub fn period_substitution() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        objc2_app_kit::NSSpellChecker::isAutomaticPeriodSubstitutionEnabled()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 /// The event that tells every window a word was learned, so that each takes its underline away
 /// and asks about it no more (`src/system-spelling.ts`). Its payload is the word.
 pub const LEARNED_EVENT: &str = "spelling-learned";
@@ -468,19 +484,32 @@ mod macos {
         }
     }
 
-    /// Whether the system's "Correct spelling automatically" is on.
+    /// Whether the system makes either correction as you type: "Correct spelling automatically",
+    /// or the text replacements of System Settings › Keyboard (#1440). WebKit made them while it
+    /// checked the document, which it no longer does; the editor asks here instead.
     pub fn automatic_correction_enabled() -> bool {
         NSSpellChecker::isAutomaticSpellingCorrectionEnabled()
+            || NSSpellChecker::isAutomaticTextReplacementEnabled()
     }
 
-    /// What the shared spell checker finds in the query's text: the corrections it makes on its
-    /// own (`NSTextCheckingTypeCorrection`), and the misspelled words, which it gives no
-    /// replacement for here, only for `suggest`.
+    /// What the shared spell checker finds in the query's text, as the system's settings allow:
+    /// the corrections it makes on its own (`NSTextCheckingTypeCorrection`) and the misspelled
+    /// words, whose correction `suggest` gives, while "Correct spelling automatically" is on; and
+    /// the person's text replacements (`NSTextCheckingTypeReplacement`), while they are on.
     pub fn check(query: &super::Query, tag: isize) -> Vec<super::Found> {
         let checker = NSSpellChecker::sharedSpellChecker();
         let text = NSString::from_str(&query.text);
         let range = NSRange::new(0, text.length());
-        let types = NSTextCheckingType::Correction.0 | NSTextCheckingType::Spelling.0;
+        let mut types = 0;
+        if NSSpellChecker::isAutomaticSpellingCorrectionEnabled() {
+            types |= NSTextCheckingType::Correction.0 | NSTextCheckingType::Spelling.0;
+        }
+        if NSSpellChecker::isAutomaticTextReplacementEnabled() {
+            types |= NSTextCheckingType::Replacement.0;
+        }
+        if types == 0 {
+            return Vec::new();
+        }
         // SAFETY: the options are none and the orthography and word count are none and null: the
         // arguments the method documents as optional.
         let results = unsafe {
@@ -500,11 +529,13 @@ mod macos {
                 let at = result.range();
                 let (start, len) = (at.location, at.length);
                 match result.resultType() {
-                    NSTextCheckingType::Correction => Some(super::Found::Correction {
-                        start,
-                        len,
-                        text: result.replacementString()?.to_string(),
-                    }),
+                    NSTextCheckingType::Correction | NSTextCheckingType::Replacement => {
+                        Some(super::Found::Correction {
+                            start,
+                            len,
+                            text: result.replacementString()?.to_string(),
+                        })
+                    }
                     NSTextCheckingType::Spelling => Some(super::Found::Misspelled { start, len }),
                     _ => None,
                 }
@@ -1017,6 +1048,26 @@ mod tests {
         let started = std::time::Instant::now();
         let guessed = guesses_in("test-window", "recieve", "to ");
         eprintln!("one word's guesses: {:?}, {:?}", guessed, started.elapsed());
+    }
+
+    /// Asks the real checker for a text replacement and an autocorrection end to end, as a word a
+    /// space ends asks (#1440): run by hand, as both follow this Mac's settings and replacements.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "asks the system's spell checker, whose answer depends on the Mac's settings"]
+    fn the_system_gives_a_text_replacement_and_an_autocorrection() {
+        use objc2_app_kit::NSSpellChecker;
+        eprintln!(
+            "autocorrect {}, replacements {}, period {}",
+            NSSpellChecker::isAutomaticSpellingCorrectionEnabled(),
+            NSSpellChecker::isAutomaticTextReplacementEnabled(),
+            NSSpellChecker::isAutomaticPeriodSubstitutionEnabled(),
+        );
+        eprintln!("omw: {:?}", correct_word_in("test-window", "omw", "I am "));
+        eprintln!(
+            "recieving: {:?}",
+            correct_word_in("test-window", "recieving", "I am ")
+        );
     }
 
     #[test]

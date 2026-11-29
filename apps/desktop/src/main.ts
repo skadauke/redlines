@@ -585,6 +585,21 @@ let recovery: Recovery | null = null;
 const untrackedAnswers = createUntrackedAnswers();
 
 /**
+ * The system's "Add period with double-space", as the app last said: asked at the start and each
+ * time the window takes the focus, after a visit to System Settings.
+ */
+let periodSubstitution = false;
+if (isTauri) {
+  const askPeriod = () =>
+    void invoke<boolean>('period_substitution').then(
+      (on) => (periodSubstitution = on),
+      () => {},
+    );
+  askPeriod();
+  window.addEventListener('focus', askPeriod);
+}
+
+/**
  * Where a refusal or a question happened, for the dev log (#1388): the text around the selection,
  * with its marks and their entries, the selection, Track Changes, the view and the document's hash.
  */
@@ -721,11 +736,14 @@ const editor = createEditor(element('#editor'), {
   // Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
   // app, and the bundled dictionary where the app has none, and in a plain browser.
   spelling: isTauri ? systemSpellChecker(() => bundledSpellChecker()) : bundledSpellChecker(),
-  // A word ended with Return gets the system's correction, which only the app can ask for; a plain
+  // A word ended with a space, punctuation or Return gets the system's correction (its
+  // autocorrection, or a text replacement), which only the app can ask for; a plain
   // browser has none. Asked only while Preferences' spell check is on (the editor sees to that).
   correctWord: isTauri
     ? (word, before) => invoke<string | null>('correct_word', { word, before })
     : undefined,
+  // Two spaces after a word make a period, while the system's setting says so (#1440).
+  doubleSpacePeriod: isTauri ? () => periodSubstitution : undefined,
   showLineBreakMarks: settings.showLineBreakMarks,
   markupView: settings.markupView,
   onChange: (text) => {
