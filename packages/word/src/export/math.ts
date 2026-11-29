@@ -33,6 +33,9 @@ const FILL = '';
 const FIRST = 0xe100;
 const LAST = 0xf8ff;
 
+/** The characters a token starts and ends with, which a text that has its own can't take. */
+export const TOKEN_CHARACTERS = /[\uE000-\uE002]/;
+
 /** A token in written text: its index, as one private character after the start. */
 const TOKEN = /([-])*/g;
 

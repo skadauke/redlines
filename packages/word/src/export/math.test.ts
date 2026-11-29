@@ -152,6 +152,13 @@ describe('Export to Word writes formulas as equations (#1362)', () => {
     expect(document.match(/<m:oMath>/g)).toHaveLength(2);
   });
 
+  it('keeps a text that holds the tokens’ own characters whole, its formulas as TeX', async () => {
+    const text = 'Odd  and  marks, $x^2$ too.\n';
+    const { document } = await exported(text);
+    expect(document).toContain('Odd  and  marks, $x^2$ too.');
+    expect(document).not.toContain('<m:oMath>');
+  });
+
   it('keeps TeX it can’t write, and a formula in a tracked change, and says so', async () => {
     const ledger = [
       '<!-- redlines',
@@ -213,6 +220,33 @@ describe('a formula comes back from Word (#1362)', () => {
     shapes.forEach((tex, i) =>
       expect(omml({ tex: read[i]!, display: false })).toBe(omml({ tex, display: false })),
     );
+  });
+
+  it('with the keyboard’s characters for Temml’s look-alikes, and a prime as TeX’s', async () => {
+    const back = await roundTrip("Changed: $a-b*c \\cdot d$ and $f'$.\n", (xml) =>
+      xml.replace('>Changed: <', '>Edited: <'),
+    );
+    expect(back).toBe("Edited: $a-b*c\\cdot d$ and $f'$.\n");
+  });
+
+  it('says so when part of an equation has no TeX form', async () => {
+    const parts = readParts(await exportDocx('A $x$ here.\n'));
+    const r = (text: string) => `<m:r><m:t>${text}</m:t></m:r>`;
+    const cases = [
+      `<m:oMath><m:phant><m:e>${r('x')}</m:e></m:phant></m:oMath>`,
+      `<m:oMath><m:unknown>${r('y')}</m:unknown></m:oMath>`,
+      '<m:oMath></m:oMath>',
+      `<m:oMath><m:f><m:num>${r('1')}</m:num><m:den/></m:f></m:oMath>`,
+    ];
+    for (const omath of cases) {
+      const xml = (partText(parts, 'word/document.xml') ?? '').replace(
+        /<m:oMath>.*?<\/m:oMath>/s,
+        omath,
+      );
+      setPartText(parts, 'word/document.xml', xml.replace('>A <', '>The <'));
+      const { report } = importDocx(writeParts(parts));
+      expect(report.entries.map((entry) => entry.kind)).toContain('equation');
+    }
   });
 
   it('as TeX, unescaped, when it stayed TeX', async () => {

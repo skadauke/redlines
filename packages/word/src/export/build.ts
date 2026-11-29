@@ -47,7 +47,7 @@ import { alignsOf, blockWas, completeChanges, oldFormat, opsOf } from './changes
 import { drawnSize, loadImage } from './images.ts';
 import type { ImageSource, LoadedImage } from './images.ts';
 import { movesOf, patchMoves } from './moves.ts';
-import { Formulas, mathTokens, writeEquations } from './math.ts';
+import { Formulas, mathTokens, TOKEN_CHARACTERS, writeEquations } from './math.ts';
 import { isQuarto, quartoToMarkdown, readBibliography } from './quarto.ts';
 import { openClean } from './open-clean.ts';
 import type { MoveHalf, MoveRevision } from './moves.ts';
@@ -343,10 +343,13 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const quarto = isQuarto(source);
   const { citations, unread } = quarto ? await readBibliography(source, given) : { unread: [] };
   // Formulas are Word equations (math.ts): each stands as a token until the document is written.
-  const formulas = new Formulas();
+  // A text that holds the tokens' own private characters can't have tokens: its formulas stay TeX.
+  const formulas = TOKEN_CHARACTERS.test(source) ? undefined : new Formulas();
   const text = quarto
     ? quartoToMarkdown(source, citations, formulas)
-    : mathTokens(source, formulas);
+    : formulas
+      ? mathTokens(source, formulas)
+      : source;
   const options: ExportOptions = quarto ? { ...given, carriers: false } : given;
   const parsed = parse(text);
   const ledger: Ledger = parsed.ledger;
@@ -1191,7 +1194,8 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const xml = partText(parts, 'word/document.xml');
   if (xml !== undefined) {
     const moved = moveRevisions.length > 0 ? patchMoves(xml, moveRevisions) : xml;
-    const patched = writeEquations(completeChanges(moved), formulas, report);
+    const changed = completeChanges(moved);
+    const patched = formulas ? writeEquations(changed, formulas, report) : changed;
     if (patched !== xml) {
       setPartText(parts, 'word/document.xml', patched);
     }

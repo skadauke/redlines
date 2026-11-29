@@ -557,16 +557,28 @@ class Reader {
           break;
         case 'm:oMath':
           // An equation is a formula, `$…$`, as the export wrote it (#1362).
-          out.push({ ...this.plainRun(texOf(child), ctx), math: 'inline' });
+          out.push({ ...this.plainRun(this.equation(child), ctx), math: 'inline' });
           break;
         case 'm:oMathPara':
           for (const math of kids(child, 'm:oMath')) {
-            out.push({ ...this.plainRun(texOf(math), ctx), math: 'display' });
+            out.push({ ...this.plainRun(this.equation(math), ctx), math: 'display' });
           }
           break;
         default:
       }
     }
+  }
+
+  /** An equation's TeX; the report says when a part of one had none. */
+  private equation(oMath: XmlElement): string {
+    const { tex, lost } = texOf(oMath);
+    if (lost) {
+      this.note(
+        'equation',
+        'Part of an equation has no TeX form: it was left out, or read as its text.',
+      );
+    }
+    return tex;
   }
 
   private plainRun(text: string, ctx: Tracked): Run {

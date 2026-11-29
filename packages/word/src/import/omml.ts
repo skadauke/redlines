@@ -81,9 +81,26 @@ function char(c: string): string {
       return '\\: ';
     case ' ':
       return '\\, ';
+    // Temml's look-alikes of the keyboard's characters, which TeX writes as those.
+    case '\u2212':
+      return '-';
+    case '\u2217':
+      return '*';
+    case '\u22c5':
+      return '\\cdot ';
     default:
       return c;
   }
+}
+
+/** How many parts of the equation being read had no TeX form: left out, or read as their text. */
+let lost = 0;
+
+/** A part an element must have; one that is missing or empty is a loss. */
+function need(element: XmlElement, name: string): string {
+  const tex = arg(kid(element, name));
+  if (tex === '') lost++;
+  return tex;
 }
 
 const group = (tex: string) => (/^(?:\\[a-zA-Z]+|[^\\{}\s])$/u.test(tex) ? tex : `{${tex}}`);
@@ -130,15 +147,19 @@ function node(element: XmlElement): string {
   switch (element.name) {
     case 'm:r':
       return run(element);
-    case 'm:sSup':
-      return `${group(arg(kid(element, 'm:e')))}^${group(arg(kid(element, 'm:sup')))}`;
+    case 'm:sSup': {
+      const base = group(need(element, 'm:e'));
+      const sup = need(element, 'm:sup');
+      // A prime is TeX's `'`.
+      return /^′+$/u.test(sup) ? `${base}${"'".repeat([...sup].length)}` : `${base}^${group(sup)}`;
+    }
     case 'm:sSub':
-      return `${group(arg(kid(element, 'm:e')))}_${group(arg(kid(element, 'm:sub')))}`;
+      return `${group(need(element, 'm:e'))}_${group(need(element, 'm:sub'))}`;
     case 'm:sSubSup':
-      return `${group(arg(kid(element, 'm:e')))}_${group(arg(kid(element, 'm:sub')))}^${group(arg(kid(element, 'm:sup')))}`;
+      return `${group(need(element, 'm:e'))}_${group(need(element, 'm:sub'))}^${group(need(element, 'm:sup'))}`;
     case 'm:f': {
-      const num = arg(kid(element, 'm:num'));
-      const den = arg(kid(element, 'm:den'));
+      const num = need(element, 'm:num');
+      const den = need(element, 'm:den');
       // A fraction with no bar, out of the parentheses that make it a binomial.
       return value(kid(element, 'm:fPr'), 'm:type') === 'noBar'
         ? `\\genfrac{}{}{0pt}{}{${num}}{${den}}`
@@ -147,7 +168,7 @@ function node(element: XmlElement): string {
     case 'm:rad': {
       const hidden = value(kid(element, 'm:radPr'), 'm:degHide');
       const degree = arg(kid(element, 'm:deg'));
-      const body = arg(kid(element, 'm:e'));
+      const body = need(element, 'm:e');
       return hidden === '1' || hidden === 'on' || degree === ''
         ? `\\sqrt{${body}}`
         : `\\sqrt[${degree}]{${body}}`;
@@ -237,16 +258,22 @@ function node(element: XmlElement): string {
     case 'm:sPre':
       return `{}_{${arg(kid(element, 'm:sub'))}}^{${arg(kid(element, 'm:sup'))}}${arg(kid(element, 'm:e'))}`;
     case 'm:phant':
+      lost++;
       return '';
     default:
-      // Properties (`m:oMathParaPr`, `m:ctrlPr`…) and what this doesn't know: its text.
-      return element.name.endsWith('Pr') ? '' : [...textOf(element)].map(char).join('');
+      // Properties (`m:oMathParaPr`, `m:ctrlPr`…), and what this doesn't know: its text.
+      if (element.name.endsWith('Pr')) return '';
+      lost++;
+      return [...textOf(element)].map(char).join('');
   }
 }
 
 /** The TeX of an `m:oMath`, its spaces trimmed. */
-export function texOf(oMath: XmlElement): string {
-  return sequence(kids(oMath))
+export function texOf(oMath: XmlElement): { tex: string; lost: boolean } {
+  lost = 0;
+  const tex = sequence(kids(oMath))
     .replace(/[ \t]+/g, ' ')
     .trim();
+  // An empty equation is Word's placeholder.
+  return { tex, lost: lost > 0 || tex === '' };
 }
