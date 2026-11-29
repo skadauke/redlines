@@ -159,4 +159,25 @@ describe('a list replaced beside a place that reads wrongly already (#1372)', ()
       }
     }
   });
+
+  // A replacement that the shapes allow, but whose closer would land in indented code and read as
+  // its text (the #1482 hole), is held by the reading check too: beside the Outdent section it is
+  // written so that no marker reads as text, or not written.
+  it('writes no replacement whose closer reads as text in code, beside such a place', () => {
+    const code = '1. alpha\n   - one\n     > quoted\n   - two\n\n         code here\n2. next\n';
+    const text = `${outdent}\n${code}${ledger}`;
+    const at = text.indexOf('two');
+    let done;
+    try {
+      done = trackedFormat(
+        text,
+        { from: at, to: at },
+        { kind: 'indent', by: -1 },
+        context(ada, IDS),
+      );
+    } catch {
+      return;
+    }
+    expect(readAs(bodyOf(applyChanges(text, done.changes)))).not.toContain('&lt;!--');
+  });
 });

@@ -3542,7 +3542,10 @@ empties an item, which a reader takes as no item; another person's pending delet
 row or column, whose line below the table is a block of the file and none of the view) is held to
 the shape of its lists only where the replacement touches it: each top-level block of the file and
 of the view is compared with its words, the runs where the two differ are the file's differences,
-and the replacement may leave each of them, or mend it, and must add none (#1372). Otherwise of
+and the replacement may leave each of them, or mend it, and must add none; micromark's reading of
+the file with the replacement is held the same way, run by run against the newest view, so that a
+closer the shapes allow but micromark reads as text (in indented code) is not written (#1372).
+Otherwise of
 the next larger one: a block, then its list item, its list, and the quote that holds it. A unit holds
 every mark it touches whole: a comment, a highlight or a change that starts in the unit and ends
 outside it takes the blocks it spans into the unit. A unit of more than eight top-level blocks

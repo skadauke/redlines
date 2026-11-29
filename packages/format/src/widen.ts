@@ -908,6 +908,12 @@ function failure(
       )
     )
       return 'shape';
+    // The shapes allow it: micromark reads the file with the replacement otherwise than its newest
+    // view in no run that the file did not have (a closer in indented code is read as its text, in
+    // the review of #1441).
+    const readRuns = (file: string) =>
+      shapeDifferences(readTokens(bodyOf(file)), readTokens(newestView(file).text));
+    if (!noNewDifference(readRuns(after), readRuns(text))) return 'shape read';
   }
   if (paragraphBreaks(originalView(after).text) !== paragraphBreaks(originalView(text).text)) {
     return 'original';
@@ -1194,6 +1200,30 @@ function stretchOf(
       ),
     );
   return across(from) || across(to) ? undefined : here;
+}
+
+/** The HTML that micromark, with GFM, reads `source` as, comments left out, as its tags and the
+ * lines of text between them: white space kept, as in code. */
+function readTokens(source: string): string[] {
+  return micromark(source, {
+    allowDangerousHtml: true,
+    extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
+    htmlExtensions: [
+      gfmAutolinkLiteralHtml(),
+      gfmStrikethroughHtml(),
+      gfmTableHtml(),
+      gfmTaskListItemHtml(),
+    ],
+  })
+    .replace(/<!--[^]*?-->/g, '')
+    .split(/(<[^>]*>|\n)/)
+    .filter((token) => token !== '' && token !== '\n');
+}
+
+/** A file's body, before its ledger. */
+function bodyOf(file: string): string {
+  const range = parse(file).ledgerRange;
+  return range ? file.slice(0, range.from) : file;
 }
 
 /** The HTML that micromark, with GFM, reads `source` as, with comments and white space folded. */
