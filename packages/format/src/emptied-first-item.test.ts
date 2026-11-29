@@ -67,6 +67,19 @@ describe('a deletion that empties the first item under a line of text (#1509)', 
     expectSound('beside', out);
   });
 
+  it('an item that holds more than the deleted text keeps it (#1510)', () => {
+    for (const [body, newest] of [
+      // A second line of its text.
+      ['- Alpha\n  - Gamma\n    more\n- Beta', '- Alpha\n  - more\n- Beta'],
+      // A paragraph after a blank line, which comes up to the marker.
+      ['- Alpha\n  - Gamma\n\n    Three.', '- Alpha\n  - Three.'],
+    ] as const) {
+      const out = deleted(file(body), 'Gamma');
+      expect(newestView(out).text.trimEnd(), body).toBe(newest);
+      expectSound(body, out);
+    }
+  });
+
   it('an empty item under a heading stays, which Markdown holds', () => {
     const out = deleted(file('## Head\n- Gamma\n- Beta'), 'Gamma');
     expectSound('heading', out);

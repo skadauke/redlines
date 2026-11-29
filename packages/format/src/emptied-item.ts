@@ -57,6 +57,24 @@ function firstItemUnderText(
 }
 
 /**
+ * Whether the item whose line ends at `end` holds more after it, in its own indentation (`own`):
+ * more lines of its text, or a block after a blank line, which the item keeps as its first
+ * (format §3.4, #1510). A list right under its line is no text of it: it goes up with the item.
+ */
+function holdsMore(text: string, end: number, own: string): boolean {
+  let at = nextLineStart(text, end);
+  let blank = false;
+  while (at < text.length && BLANK.test(text.slice(at, lineEnd(text, at)))) {
+    blank = true;
+    at = nextLineStart(text, at);
+  }
+  if (at >= text.length || own === '') return false;
+  const line = text.slice(at, lineEnd(text, at));
+  if (!line.startsWith(own) || line.startsWith('<!-- redlines')) return false;
+  return blank || !ITEM_LINE.test(`\n${line.slice(own.length)}`);
+}
+
+/**
  * A deletion that leaves the first item of a list right under a line of text with no text: the
  * item's line, without its markers, only its prefix and marker, and the lines of the openers that
  * stand alone between it and the text (format §3.3) nothing but their prefix. The deletion is taken
@@ -83,6 +101,7 @@ export function takingEmptiedItem(text: string, edit: TextChange): TextChange | 
   const lines = left(start).split('\n');
   if (lines.slice(1).some((line) => !/^[ \t>]*$/.test(line))) return undefined;
   const lead = PREFIX.exec(lines[0]!)![0];
+  if (holdsMore(text, end, continuationPrefix(lead))) return undefined;
   const breakStart = text[start - 2] === '\r' ? start - 2 : start - 1;
   if (!firstItemUnderText(text, { start: breakStart, end: start }, lead)) return undefined;
   return { from: breakStart, to: end, insert: '' };

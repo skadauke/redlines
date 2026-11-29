@@ -1571,7 +1571,9 @@ and the lines of openers alone that stand on it, so that the item goes with the 
 front of it, as it does at the end of a list: `- Alpha`, `  - Gamma`, `- Beta` without `Gamma` is
 `- Alpha<!--del k3x9 \n  - Gamma-->`⏎`- Beta`, which reads as `- Alpha`⏎`- Beta` in the newest
 view, whether `Gamma` went at once or one character at a time. The editor does the same with Track
-Changes off. Under a heading, a rule or a fence an empty item is an item, and stays. A deletion
+Changes off. An item that holds more than the deleted text keeps it: more lines of its text, or a block
+after a blank line, which comes up to its marker as above (#1510). A list right under its line goes
+up with it. Under a heading, a rule or a fence an empty item is an item, and stays. A deletion
 whose write leaves a decision of a mark beside it that empties such an item (Tab on `two`, `new `
 typed, then `two` deleted: rejecting the insertion alone leaves the item empty under `one`), where
 the file reads an item and the newest view none, is written as a replacement of its unit (§3.12),
