@@ -65,6 +65,26 @@ export const NOT_WATCHED =
 export const TRACKING_FOR_EVERYONE =
   'Track Changes is on, because this file asks everyone to track their changes.';
 const CHANGED_NOT_UTF8 = 'This file changed on disk and is no longer UTF-8 text.';
+/** Why a window that doesn't lead its document's session couldn't save (#1443). */
+export const SESSION_DID_NOT_SAVE =
+  'The window that writes this document’s file didn’t save it. Your edits are still here, in every window of the document.';
+
+/**
+ * Why a file couldn't be written, in plain words, from the system's error (#1443). The edits stay
+ * in the window, which the sentence says.
+ */
+export function whyNotWritten(error: unknown): string {
+  const said = error instanceof Error ? error.message : String(error);
+  const kept = 'Your edits are still here. Save As… puts them in a new file.';
+  if (/denied|not permitted|EACCES|EPERM|read-only|EROFS/i.test(said)) {
+    return `Redlines isn’t allowed to write it, or the disk is read-only. ${kept}`;
+  }
+  if (/No such file|not found|ENOENT|ENOTDIR/i.test(said)) {
+    return `Its folder isn’t there any more. ${kept}`;
+  }
+  if (/space|ENOSPC|quota|EDQUOT/i.test(said)) return `The disk is full. ${kept}`;
+  return `Something went wrong while writing it. ${kept}`;
+}
 const UNTITLED = 'Untitled';
 
 /** What the controller needs of the editor. */
@@ -301,8 +321,8 @@ export class DocumentController {
     if (this.#session && !this.#session.leading) {
       const text = await this.#session.save();
       if (text === null) {
-        this.#update({ notice: `Couldn’t save ${this.#state.name}.` });
-        return false;
+        this.#say(`Couldn’t save ${this.#state.name}.`);
+        return this.#saveFailed(SESSION_DID_NOT_SAVE);
       }
       this.savedBySession(text);
       return true;
@@ -324,10 +344,20 @@ export class DocumentController {
       await this.#host.write(path, text);
     } catch (error) {
       this.#fail(`Couldn’t save ${this.#state.name}.`, error);
-      return false;
+      return this.#saveFailed(whyNotWritten(error));
     }
     this.#saved(path, text);
     return true;
+  }
+
+  /**
+   * A Save the person asked for didn't happen: a sheet says so and why, besides the card, which
+   * is easily missed (#1443). Save As… from it asks where to put the edits instead. Resolves to
+   * whether they are saved.
+   */
+  async #saveFailed(why: string): Promise<boolean> {
+    const choice = await this.#host.tellSaveFailed(this.#state.name, why);
+    return choice === 'saveAs' ? this.saveAs() : false;
   }
 
   /** Asks where to save, then saves there. Resolves to whether it saved. */
@@ -849,6 +879,15 @@ export class DocumentController {
   /** Says in a notice what didn't work; the details, often technical, go to the console. */
   #fail(message: string, error: unknown): void {
     console.error(message, error);
+    this.#say(message);
+  }
+
+  /**
+   * Shows `message` as the document's notice. The same one again, such as a second failed Save, is
+   * shown anew: the notice goes for a moment, so that its card comes back if it was closed.
+   */
+  #say(message: string): void {
+    if (this.#state.notice === message) this.#update({ notice: null });
     this.#update({ notice: message });
   }
 

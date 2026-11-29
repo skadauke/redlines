@@ -11,6 +11,8 @@ import {
   type DocumentSession,
   isEdited,
   NOT_WATCHED,
+  SESSION_DID_NOT_SAVE,
+  whyNotWritten,
   TRACKING_FOR_EVERYONE,
   type DocumentState,
 } from './document.ts';
@@ -24,6 +26,7 @@ import {
   type Host,
   type OverwriteChoice,
   type SaveChoice,
+  type SaveFailedChoice,
 } from './host.ts';
 
 /** A host over an in-memory folder, with a watcher the test fires by hand. */
@@ -165,6 +168,13 @@ class FakeHost implements Host {
   askToOverwrite() {
     this.overwriteAsked++;
     return Promise.resolve(this.overwriteChoice);
+  }
+  /** What the save-failed sheets said, and the answer they get. */
+  failures: string[] = [];
+  failedChoice: SaveFailedChoice = 'ok';
+  tellSaveFailed(_name: string, why: string) {
+    this.failures.push(why);
+    return Promise.resolve(this.failedChoice);
   }
   askToDiscardDraft() {
     this.draftAsked++;
@@ -1098,6 +1108,59 @@ describe('the view a save records (format §5.6)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await controller.save()).toBe(false);
     expect(state()?.dirty).toBe(true);
+  });
+
+  it('says in a sheet why a Save failed, besides the card, and offers Save As… (#1443)', async () => {
+    const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    editor.type('Two\n');
+    const write = host.write.bind(host);
+    host.write = () => Promise.reject(new Error('No space left on device (os error 28)'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await controller.save()).toBe(false);
+    expect(host.failures).toHaveLength(1);
+    expect(host.failures[0]).toContain('The disk is full.');
+    expect(state()?.notice).toBe('Couldn’t save plan.md.');
+    // Save As… from the sheet puts the edits in a new file, which can be written.
+    host.failedChoice = 'saveAs';
+    host.write = (path, text) =>
+      path === '/docs/plan.md' ? Promise.reject(new Error('x')) : write(path, text);
+    host.saveAsPath = '/docs/copy.md';
+    expect(await controller.save()).toBe(true);
+    expect(host.files.get('/docs/copy.md')).toBe('Two\n');
+    expect(state()?.path).toBe('/docs/copy.md');
+  });
+
+  it('shows the card again when the same Save fails again (#1443)', async () => {
+    const host = new FakeHost();
+    host.files.set('/docs/plan.md', 'One\n');
+    const editor = fakeEditor();
+    const notices: (string | null)[] = [];
+    let last: string | null = null;
+    const controller = new DocumentController(host, editor, (s) => {
+      if (s.notice !== last) notices.push(s.notice);
+      last = s.notice;
+    });
+    editor.onChange((text) => controller.markEdited(text));
+    await controller.open('/docs/plan.md');
+    editor.type('Two\n');
+    host.write = () => Promise.reject(new Error('disk full'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await controller.save();
+    await controller.save();
+    // The notice goes for a moment and comes back, which shows its card anew.
+    expect(notices).toEqual(['Couldn’t save plan.md.', null, 'Couldn’t save plan.md.']);
+    expect(host.failures).toHaveLength(2);
+  });
+
+  it('says in plain words why a file couldn’t be written (#1443)', () => {
+    const why = (message: string) => whyNotWritten(new Error(message));
+    expect(why('Permission denied (os error 13)')).toContain('isn’t allowed to write it');
+    expect(why('Read-only file system (os error 30)')).toContain('read-only');
+    expect(why('No such file or directory (os error 2)')).toContain('folder isn’t there');
+    expect(why('No space left on device (os error 28)')).toContain('disk is full');
+    expect(why('something odd')).toContain('Something went wrong');
+    for (const message of ['x', 'Permission denied']) expect(why(message)).toContain('Save As…');
   });
 
   it('goes in with Track Changes, which a save records too and a switch never does', async () => {
@@ -2239,7 +2302,7 @@ describe('a document in a session of windows', () => {
   });
 
   it('says so when the leader could not save', async () => {
-    const { controller, editor, state } = setup();
+    const { host, controller, editor, state } = setup();
     controller.followSession('/docs/plan.md');
     editor.setDoc('One\n');
     controller.sessionLoaded();
@@ -2247,6 +2310,8 @@ describe('a document in a session of windows', () => {
     editor.type('Two\n');
     expect(await controller.save()).toBe(false);
     expect(state()?.notice).toContain('Couldn’t save');
+    // And in a sheet, which the card alone isn't (#1443).
+    expect(host.failures).toEqual([SESSION_DID_NOT_SAVE]);
   });
 
   it('does not watch the file, or take what the leader wrote as a change on disk', async () => {
