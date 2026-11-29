@@ -3870,7 +3870,11 @@ deletion.
   copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
   builds wrote it, and as typing at the copy's very start or end still joins it until #1517), and one
   whose marks can't stand at the old place as they are (the decision would change the original view):
-  there the marks in the copy go with its insertion, as in any insertion. A copy that holds a mark
+  there the marks in the copy go with its insertion, as in any insertion. That is the cost of the
+  joining at the edges for now: once the mover has typed at the copy's first or last character,
+  another person's change in the copy is decided as before, and rejecting the move takes it away
+  with the copy, or leaves their insertion at the new place (#1517). Typing right before or after
+  their insertion, inside the copy, is no edge of it, and the move stays carried. A copy that holds a mark
   reaching out of it (a comment or a deletion across its edge) is decided as an insertion and a
   deletion too. Where the mark runs out across the copy's end, either half still decides the whole
   move, and accepting a change in the copy still writes the kept copy again, so that every order

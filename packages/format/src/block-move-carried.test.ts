@@ -274,6 +274,64 @@ describe('a moved block that another person then edits in its copy (#1463)', () 
       expect(bodyOf(rejected).trimEnd()).toBe(bodyOf(before).trimEnd());
     });
   }
+
+  // Her typing right before or after another person's insertion in the copy is no edge of the copy:
+  // it is a change of its own, and the move stays carried (the re-check of #1512, which joined it to
+  // a piece of the move's insertion, so that rejecting the move left Bo's text at the new place).
+  const T = [
+    '## Roadmap',
+    '| A | B |\n| --- | --- |\n| Q1 | Ada |\n| Q3 | Bo |',
+    'A paragraph.',
+    'Last.',
+  ];
+  const nextTo: [string, string[], string, Step[], string][] = [];
+  for (const bias of [1, -1] as const) {
+    const bos = { by: bo, find: 'Two old words.', at: 7, insert: ' and new' };
+    nextTo.push(
+      [
+        `before Bo’s insertion (${bias})`,
+        P,
+        'Two old',
+        [bos, { by: ada, find: 'Two old and new', at: 7, insert: 'X', bias }],
+        'Two oldX and new words.',
+      ],
+      [
+        `after Bo’s insertion (${bias})`,
+        P,
+        'Two old',
+        [bos, { by: ada, find: 'Two old and new', at: 15, insert: 'X', bias }],
+        'Two old and newX words.',
+      ],
+      [
+        `after Bo’s insertion in a cell (${bias})`,
+        T,
+        '| A |',
+        [
+          { by: bo, find: 'Bo |', at: 2, insert: ' and Cy' },
+          { by: ada, find: 'Bo and Cy |', at: 9, insert: 'X', bias },
+        ],
+        '| Q3 | Bo and CyX |',
+      ],
+    );
+  }
+  for (const [label, blocks, target, steps, back] of nextTo) {
+    it(`Ada's typing ${label} in her copy is a change of its own, and the move is carried`, () => {
+      const { after } = scenario(blocks, target, steps);
+      expect(carriedMoves(after, parse(after)), 'carried').toHaveLength(1);
+      expectEveryOrderAlike(label, after, exactly);
+      const group = parse(after).marks.find((mark) => mark.entry.move)!.entry.group;
+      const card = parse(after)
+        .marks.filter((mark) => mark.entry.group === group)
+        .map((mark) => mark.id);
+      const rejected = applyChanges(after, rejectMarks(after, card));
+      expect(newestView(rejected).text).toContain(back);
+      expect(
+        parse(rejected)
+          .marks.map((mark) => mark.entry.by)
+          .sort(),
+      ).toEqual(['ada', 'bo']);
+    });
+  }
 });
 
 const P = ['## Notes', 'Two old words.', 'Next paragraph.', 'Last.'];

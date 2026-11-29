@@ -420,8 +420,16 @@ function ownContainerAt(plan: Plan, position: number): Container | undefined {
   for (const container of plan.containers) {
     if (position < container.open.from || position > container.close.to) continue;
     const { content } = container;
-    // A move's copy is joined only by text typed at its very start or end.
-    const atEdge = position <= content.from || position >= content.to;
+    // A move's copy is joined only by text typed at its very start or end: the first piece's start
+    // or the last piece's end, not at another person's insertion that splits it (#1512 review).
+    const segments = container.mark.segments;
+    const first = segments[0];
+    const last = segments.at(-1);
+    const atEdge =
+      (first !== undefined &&
+        position <= (first.carrier?.to ?? first.content.from) &&
+        content.from === (first.carrier?.to ?? first.content.from)) ||
+      (last?.close !== undefined && position >= last.close.from && content.to === last.close.from);
     if (!container.own && !(container.edges && atEdge)) continue;
     const rank =
       position >= content.from && position <= content.to
