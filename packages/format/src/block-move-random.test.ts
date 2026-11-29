@@ -81,4 +81,68 @@ describe('the tracked move of blocks on random documents', () => {
       expect(written, 'documents written').toBeGreaterThan(0);
     }, 600_000);
   }
+
+  // A table that holds another person's pending change, among paragraphs and headings (some with
+  // their changes too), moved to any gap (#1373): where written, the table's row with Bo's change
+  // is in the file as he left it, and every order of decisions reads alike.
+  it(`a table that holds another person's change: sound where written (${runs} documents)`, () => {
+    const marks = [
+      (id: string) => `Bo<!--ins ${id}--> and Ada<!--/${id}-->`,
+      (id: string) => `Bo<!--del ${id}  and Ada-->`,
+      (id: string) => `<!--sub ${id} Ada-->Bo<!--/${id}-->`,
+    ];
+    const blocks = [
+      () => 'A paragraph.',
+      () => '## A heading',
+      () => 'Two <!--ins m2bd-->new<!--/m2bd--> words.',
+      () => '- an item\n- another',
+    ];
+    let written = 0;
+    for (let seed = 1; seed <= runs; seed++) {
+      const random = seeded(seed * 13 + 5);
+      const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+      const row = `| Q3 | Quarto | ${pick(marks)('k3x9')} |`;
+      const table = `| Quarter | Theme | Lead |\n| --- | --- | --- |\n| Q1 | Review | Ada |\n${row}`;
+      const parts = Array.from({ length: 2 + Math.floor(random() * 3) }, () => pick(blocks)());
+      parts.splice(Math.floor(random() * (parts.length + 1)), 0, table);
+      const body = parts.join('\n\n');
+      const ids: Record<string, string> = { k3x9: 'bo' };
+      if (body.includes('m2bd')) ids['m2bd'] = 'bo';
+      const text = `${body}\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n${Object.entries(
+        ids,
+      )
+        .map(([id, by]) => `  ${id}: {by: ${by}, at: 2026-11-19T14:05Z}\n`)
+        .join('')}-->\n`;
+      if (parse(text).warnings.length > 0) continue;
+      const view = newestView(text);
+      const at = view.text.indexOf('| Quarter');
+      const run = blockRunAt(text, {
+        from: view.map.toSource(at, 1),
+        to: view.map.toSource(at, 1),
+      });
+      if (!run || run.kind !== 'table' || run.gaps.length === 0) continue;
+      const gap = run.gaps[Math.floor(random() * run.gaps.length)]!;
+      const label = `seed ${seed} gap ${gap.index} ${JSON.stringify(body)}`;
+      let after: string;
+      try {
+        const result = trackedBlockMove(text, run, gap, {
+          ...context(ada),
+          random: (n) => Uint8Array.from({ length: n }, () => Math.floor(random() * 19)),
+        });
+        if (!result || result.changes.length === 0) continue;
+        after = applyChanges(text, result.changes);
+      } catch (error) {
+        if (error instanceof EditError || error instanceof Untrackable) continue;
+        throw error;
+      }
+      written++;
+      expect(parse(after).warnings, label).toEqual([]);
+      expect(after, `${label}: Bo's row`).toContain(row);
+      expect(originalView(after).text, label).toBe(originalView(text).text);
+      // Every order, where the decisions are few enough to try them all here (a deeper draw on
+      // GitHub's runners tries more documents).
+      if (readsAsNewest(text) && marksIn(after) <= 5) expectEveryOrderRead(label, after);
+    }
+    expect(written, 'documents written').toBeGreaterThan(0);
+  }, 600_000);
 });

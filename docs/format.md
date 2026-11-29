@@ -3758,6 +3758,16 @@ deletion.
   accepted: the person is asked first and the move is made untracked (§3.13), as for any edit no unit
   can hold. (A format change of another person's in a block the move passes, or in the table, is
   such a case.)
+- **A table that holds another person's pending change stays where it is (#1373).** Its move is
+  written as the blocks it passes moving the other way, to where the table was, put in on either
+  side of the break there: the same file once accepted, one change of the mover's (a deletion and
+  an insertion in one group, linked as a move), and nothing in the table is touched. Their change
+  stays theirs, at its place, and is decided on its own; accepting or rejecting the move never
+  decides it, and every order of the decisions reads alike. The table itself is never deleted and
+  written again, which would leave their change in the deleted text and its newest text in the
+  copy, and accepting the move would then decide it. Where the blocks it passes hold a pending change
+  themselves, or no such write reads alike (a table moved up past a block, with a heading right
+  after it, would need a marker after its last row), the person is asked first, as above.
 - **Pending changes in the blocks.** Where the blocks a move takes out hold a pending change (an
   insertion, deletion, replacement, split or format change, whoever made it), the move is written as
   the widened replacement at once: the fine write would put the deletions among the markers of

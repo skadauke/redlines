@@ -218,6 +218,8 @@ interface Plan {
   /** The edits are the file's own text, markers and all, taken out and put in again: they can't go
    * through the writers of typed text, which refuse markup. */
   verbatim?: boolean;
+  /** The siblings that the run passes move, the other way, and the run stays where it is. */
+  passes?: boolean;
 }
 
 /**
@@ -432,11 +434,19 @@ function plansOf(
     build(text, read, first, last, g, true, verbatim, plain),
   ];
   // The siblings that the run passes move the other way, to where the run was.
-  plans.push(
+  const passing =
     g < first
       ? build(text, read, g, first - 1, last + 1, true, verbatim, plain)
-      : build(text, read, last + 1, g - 1, first, false, verbatim, plain),
-  );
+      : build(text, read, last + 1, g - 1, first, false, verbatim, plain);
+  plans.push(passing && { ...passing, passes: true });
+  // They may be put in on the other side of the break there, as the run may: a table that holds
+  // another person's pending change then stays where it is, and nothing in it moves (#1373). Only
+  // where they hold no pending change themselves, which a fine move of them could not carry (#1052).
+  const across =
+    g < first
+      ? build(text, read, g, first - 1, last + 1, false, verbatim, plain)
+      : build(text, read, last + 1, g - 1, first, true, verbatim, plain);
+  if (across && !across.pending) plans.push({ ...across, passes: true });
   const [primary, ...others] = plans.filter((plan): plan is Plan => plan !== undefined);
   if (!primary) return [];
   const joins = joinsLists(read.siblings, first, last, g);
@@ -547,6 +557,32 @@ export function trackedBlockMove(
     const [plan] = plans;
     if (!plan) return undefined;
     const group = ctx.group ?? newId(idsIn(text), ctx.random);
+    // A table that holds another person's pending change stays where it is: only the blocks it
+    // passes move, the other way, so that their change is never decided by the move (#1373).
+    const held =
+      run.kind === 'table' &&
+      parse(text).marks.some(
+        (mark) =>
+          mark.kind !== 'cmt' &&
+          mark.kind !== 'hl' &&
+          mark.entry.by !== ctx.author.handle &&
+          mark.segments.some(
+            (segment) =>
+              segment.open.from < run.to && (segment.close ?? segment.open).to > run.from,
+          ),
+      );
+    if (held) {
+      for (const next of plans.filter((other) => other.passes && !other.joins && !other.pending)) {
+        try {
+          const { changes } = trackedEdits(text, next.source, { ...ctx, group });
+          if (insideCode(text, changes) || !readsAs(text, next.source, changes)) continue;
+          return { changes: linkMove(text, changes, group), moved: next.moved };
+        } catch (error) {
+          if (!(error instanceof EditError)) throw error;
+        }
+      }
+      return { changes: widenMove(text, plan.view, ctx, run).changes, moved: plan.moved };
+    }
     if (plan.pending && !plan.joins) {
       // Text that holds pending changes goes one way only: the blocks from the old place to the
       // new replaced, with the changes kept in the old text. The fine write puts deletions among
