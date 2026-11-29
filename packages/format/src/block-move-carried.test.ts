@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { blockRunAt, trackedBlockMove } from './block-move.ts';
 import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
-import { accept, acceptAll, reject, rejectAll } from './decide.ts';
+import { accept, acceptAll, reject, rejectAll, rejectMarks } from './decide.ts';
 import { addHighlight } from './highlights.ts';
 import { carriedMoves } from './moved-blocks.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -250,7 +250,33 @@ describe('a moved block that another person then edits in its copy (#1463)', () 
       );
     });
   }
+
+  // Her typing at the copy's very start or end joins the move's insertion, as before: written
+  // beside it, it would be left at the new place when the move is rejected (` More.Last.`, the
+  // review of #1512). The move carries text beside its copy only with #1517.
+  for (const [where, at, text, bias] of [
+    ['start', 0, 'Hey ', 1],
+    ['start', 0, 'Hey ', -1],
+    ['end', 14, ' More.', -1],
+    ['end', 14, ' More.', 1],
+  ] as const) {
+    it(`Ada's typing at the copy's ${where} (${bias}) goes with the move when it is rejected from its card`, () => {
+      const { before, after } = scenario(P, 'Two old', [
+        { by: ada, find: 'Two old words.', at, insert: text, bias },
+      ]);
+      expectEveryOrderRead(where, after);
+      expectEveryOrderAlike(where, after, exactly);
+      const group = parse(after).marks.find((mark) => mark.entry.move)!.entry.group;
+      const card = parse(after)
+        .marks.filter((mark) => mark.entry.group === group)
+        .map((mark) => mark.id);
+      const rejected = applyChanges(after, rejectMarks(after, card));
+      expect(bodyOf(rejected).trimEnd()).toBe(bodyOf(before).trimEnd());
+    });
+  }
 });
+
+const P = ['## Notes', 'Two old words.', 'Next paragraph.', 'Last.'];
 
 const cy = { handle: 'cy', name: 'Cy Park', email: 'cy@example.org' };
 
@@ -263,6 +289,8 @@ interface Step {
   length?: number;
   insert?: string;
   note?: 'cmt' | 'hl';
+  /** For an insertion: which side of the markers at the place it goes, as the caret's side. */
+  bias?: 1 | -1;
 }
 
 /** Ada moves the block `target` down past the next one, up past the one before, or to the end of
@@ -294,7 +322,10 @@ function scenario(
     const now = newestView(text);
     const at = now.text.lastIndexOf(step.find) + (step.at ?? 0);
     const to = at + (step.note ? step.find.length : (step.length ?? 0));
-    const range = { from: now.map.toSource(at, 1), to: now.map.toSource(to, -1) };
+    const range =
+      to === at
+        ? { from: now.map.toSource(at, step.bias ?? 1), to: now.map.toSource(at, step.bias ?? 1) }
+        : { from: now.map.toSource(at, 1), to: now.map.toSource(to, -1) };
     const ctx = { ...context(step.by), random: source(11 + i) };
     const changes =
       step.note === 'cmt'

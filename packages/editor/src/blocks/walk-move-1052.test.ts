@@ -75,10 +75,12 @@ describe('walk seed 150: ⌥↑ on the first row of a table, with a deletion in 
 describe('walk seed 159: ⌥↓, Return, then Tab on an item with a sublist', () => {
   // The item the move wrote is the copy of a move, which is no insertion of the mover's to edit
   // (format §3.14, #1463): Return's split in it is a change of her own, so the move is carried, and
-  // Tab, which no fine form writes there, is widened to the items it changes, with the move's marks
-  // in its old text (where only the copy is, the link is dropped). Before, Tab edited the copy's
-  // text as the mover's own insertion (#1202, which was a refusal), and rejecting the move took the
-  // Tab away with it. The caret stays where it was typed, in the item's text (`caretKeptInLine`,
+  // Tab, which no fine form writes there, is widened to the items it changes. Its old text is plain,
+  // the move's own marks taken in as the mover rejects them; where the move's deletion stands outside
+  // the replacement (the seed's three lists), it is left as a lone mark beside it, so that the move
+  // is two cards from then on. Every order still reads alike. Before, Tab edited the copy's text as
+  // the mover's own insertion (#1202, which was a refusal), and rejecting the move took the Tab away
+  // with it. The caret stays where it was typed, in the item's text (`caretKeptInLine`,
   // #1441). The task list and the plain list below, whose Tab the fine form writes, are as they
   // were.
   scriptRows([
