@@ -5,7 +5,7 @@
 // marks cover it: it never reads a marker itself, `parse` from @redlines/format does, and an atom is
 // covered by a mark when it lies in the mark's content.
 
-import { frontMatterEnd } from '@redlines/format';
+import { frontMatterEnd, htmlHandling } from '@redlines/format';
 import { gfm } from 'micromark-extension-gfm';
 import { parse, postprocess, preprocess } from 'micromark';
 import type { Event, Token } from 'micromark-util-types';
@@ -55,6 +55,8 @@ interface ListContext {
   level: number;
   /** Tells one ordered list from another, so each one numbers from 1. */
   instance: number;
+  /** Tells one list from the next, of any kind: the outermost list's count. */
+  group: number;
   /** The first block of its item: the one that shows the bullet or the number. */
   first: boolean;
 }
@@ -242,8 +244,25 @@ function outsideComments(html: string, from: number): { text: string; from: numb
   return pieces;
 }
 
-/** The blocks of `text`, front matter left out. */
-export function markdownBlocks(text: string): Block[] {
+/**
+ * The inline tags whose loss needs no word: the export draws them (`sub`, `sup`, a picture's
+ * `img`), or what they mark is plain in a Word file too (a link's or a line's tag, bold and
+ * italic). Every other tag the export leaves out is reported (#1456).
+ */
+const UNREPORTED = new Set(['sub', 'sup', 'img', 'br', 'wbr', 'a', 'b', 'strong', 'i', 'em']);
+
+/** A tag as an inline piece of HTML starts: its name, lowercase, or null for no tag (a comment). */
+function tagName(html: string): string | null {
+  return /^<\/?([a-zA-Z][a-zA-Z0-9-]*)/.exec(html)?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * The blocks of `text`, front matter left out. The names of the inline tags it leaves out that a
+ * person would miss go in `dropped`, for the report (#1456): the ones GitHub and the editor drop
+ * (an unknown tag, `<u>`), and the elements they draw that the export doesn't (`<kbd>`, `<mark>`,
+ * `<span>`), whose text stays.
+ */
+export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
   const events = eventsOf(text);
   const frontEnd = Math.max(0, frontMatterEnd(text));
   const blocks: Block[] = [];
@@ -263,8 +282,9 @@ export function markdownBlocks(text: string): Block[] {
   let header = false;
   let row: TableBlock['rows'][number] | null = null;
   let cell: TableCell | null = null;
-  const lists: { ordered: boolean; instance: number }[] = [];
+  const lists: { ordered: boolean; instance: number; group: number }[] = [];
   let instances = 0;
+  let groups = 0;
   let quote = 0;
   let newItem = false;
   let inCode = false;
@@ -284,7 +304,13 @@ export function markdownBlocks(text: string): Block[] {
     if (!list) return null;
     const first = newItem;
     newItem = false;
-    return { ordered: list.ordered, level: lists.length - 1, instance: list.instance, first };
+    return {
+      ordered: list.ordered,
+      level: lists.length - 1,
+      instance: list.instance,
+      group: list.group,
+      first,
+    };
   };
   const startLeaf = (type: Leaf['type'], token: Token): Leaf => ({
     type,
@@ -334,6 +360,7 @@ export function markdownBlocks(text: string): Block[] {
           lists.push({
             ordered: token.type === 'listOrdered',
             instance: token.type === 'listOrdered' ? ++instances : 0,
+            group: lists.length === 0 ? ++groups : (lists[lists.length - 1]?.group ?? groups),
           });
           break;
         case 'listItemPrefix':
@@ -486,7 +513,27 @@ export function markdownBlocks(text: string): Block[] {
             sink.push(picture);
             break;
           }
-          const tag = /^<(\/?)(sub|sup)>$/.exec(slice());
+          const html = slice();
+          const name = tagName(html);
+          // The tags GFM escapes (`<title>`, `<script>` and the others) are shown as written, as
+          // text; a tag GitHub drops goes, and is reported, its text staying.
+          if (name && sink && htmlHandling(name) === 'text') {
+            sink.push({
+              kind: 'text',
+              text: html,
+              from: token.start.offset,
+              to: token.end.offset,
+              exact: true,
+              fmt: fmt(),
+              link: links[links.length - 1] ?? null,
+            });
+            break;
+          }
+          const handling = name ? htmlHandling(name) : null;
+          if (name && (handling === 'unwrap' || handling === 'inline') && !UNREPORTED.has(name)) {
+            dropped?.add(name);
+          }
+          const tag = /^<(\/?)(sub|sup)>$/.exec(html);
           if (tag) {
             const step = tag[1] ? -1 : 1;
             if (tag[2] === 'sub') sub = Math.max(0, sub + step);

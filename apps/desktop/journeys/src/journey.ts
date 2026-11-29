@@ -42,6 +42,11 @@ interface StartOptions {
   textSize?: number;
   /** Shows the word count in the corner. Default: hidden, for a quiet window. */
   wordCount?: boolean;
+  /**
+   * Spell check, whose underlines the page draws with its bundled dictionary. Default: off, for a
+   * quiet window, so that no baseline shows a name or a word the dictionary lacks underlined.
+   */
+  spelling?: boolean;
   /** The page's query, such as `?models` (the scripted agent lists models). */
   query?: string;
   /**
@@ -496,17 +501,23 @@ async function openPage(page: Page, look: JourneyOptions, options: StartOptions)
   await page.emulateMedia({ colorScheme: look.scheme, reducedMotion: 'reduce' });
   // The settings the page reads at its start, in its own storage: the look, and a quiet window.
   await page.addInitScript(
-    ([scheme, textSize, showWordCount, more]) => {
+    ([scheme, textSize, showWordCount, spellCheck, more]) => {
       try {
         localStorage.setItem(
           'redlines.settings',
-          JSON.stringify({ ...more, appearance: scheme, textSize, showWordCount }),
+          JSON.stringify({ spellCheck, ...more, appearance: scheme, textSize, showWordCount }),
         );
       } catch {
         // A page without storage keeps its defaults.
       }
     },
-    [look.scheme, look.textSize, options.wordCount === true, options.settings ?? {}] as const,
+    [
+      look.scheme,
+      look.textSize,
+      options.wordCount === true,
+      options.spelling === true,
+      options.settings ?? {},
+    ] as const,
   );
   // A dev server that has not seen a dependency before reloads the page once when it finds it, which
   // destroys the context under a wait: a start is tried again.

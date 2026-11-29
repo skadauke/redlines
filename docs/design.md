@@ -136,11 +136,18 @@ otherwise.
   document. Markdown syntax appears only around the caret, while you edit that spot.
 - **Speed.** Large documents open quickly, typing never lags, and long documents scroll smoothly.
 - **Native text behavior.** Each platform's text conventions work as they do in its other apps: on
-  the Mac, spell checking and autocorrection while typing, text replacements, smart quotes,
-  dictation and input methods. A right-click opens the toolbar (below) in place of the
-  system's context menu, with the spelling suggestions of a misspelled word at its top and Learn
-  Spelling; ⇧ with the right-click shows the system's own menu, which has Look Up, Services and
-  Writing Tools. A correction is part of your typing, as in
+  the Mac, dictation and input methods through WebKit, and the system's autocorrection and text
+  replacements through the editor, which asks the system for them as a word ends (#1440); smart
+  quotes and dashes are the editor's own (Preferences › Editor). Spelling and grammar are
+  checked by the system's checker (macOS's, with grammar and your learned words) or, where the
+  system has none to ask, by a bundled English dictionary, and Redlines draws the underlines
+  itself (#1391): a red dotted line under a misspelled word and a blue one under a grammar mistake,
+  which move with the text as it is edited and scrolled. Only prose is checked: never code, URLs,
+  HTML, citation keys, math, the front matter or the markers. A right-click opens the toolbar
+  (below) in place of the system's context menu, with the suggestions of the word at its top at
+  once (they come with the underline), then Ignore Spelling, for this document, and Learn
+  Spelling; a grammar mistake says what is wrong above its suggestions. ⇧ with the right-click
+  shows the system's own menu, which has Look Up, Services and Writing Tools. A correction is part of your typing, as in
   Word: with Track Changes on, the word you just typed is your own pending insertion, so correcting
   it changes the insertion's text, and no other change appears. Only the part of a correction that
   reaches into other text becomes a tracked change of that text; with Track Changes off it is a
@@ -230,9 +237,21 @@ The window, on the desktop:
   filled-in GitHub issue for the person to read and send (the build, the system, the trace and the
   document's shape, never its text), and Reveal Log; Help has both (Report a Problem…, Reveal Log).
   A build that isn't a release also keeps a dev log (`dev.log`, beside the crash log): a rolling line
-  for each refusal, alert, error, agent run and keystroke that took over 100 ms, never a document's
-  text or a secret, and Help › Write to Log… adds the person's note with a snapshot (the document's
-  hash, the selection, the last keys by name, never the letters). A release build has no dev log and
+  for each refusal, alert, error, agent run and keystroke that took over 100 ms, with secrets hidden.
+  Write to Log… (Help, the bug button's menu at the foot of the sidebar, the palette, ⌥⇧⌘L) takes a
+  note and screenshots (pasted, dropped, or the window's own) and writes a mark: a folder of its own
+  under `entries/` beside the log, with the note, the pictures, the whole document as the window holds
+  it, the caret and selection, the view, Track Changes, the text size and zoom, the window's size,
+  the open sheets, notices and notifications, the agents' runs and the last 50 keys (by name, never
+  the letters) and commands. Each refusal and each "Make edit?" question, with its answer, is an entry
+  too: its words, the last keys and commands, Track Changes, the selection, the document's hash and
+  the source of the blocks around it (up to about 2,000 characters each side) with their marks, and
+  the ledger cut to those marks and their threads, with every person. A test opens that text with
+  its ledger after it, puts the selection back and presses the key again: it rebuilds what a block
+  and its marks decide (a question about someone's pending change, a refusal inside a mark), and not
+  what depends on the rest of the document or the session (a reference or a footnote defined far
+  away, the undo history, an earlier answer to the same question). The newest 500 entries
+  are kept, 500 MB at most. A release build has no dev log and
   no such rows (`redlines_release`, as for the updater).
 - **Quitting never loses work.** However the app is asked to quit (the menu, the Dock, logging out)
   or to restart for an update, each window with unsaved edits comes forward in turn and asks whether
@@ -244,6 +263,11 @@ The window, on the desktop:
   has a dot in its red close button, as every Mac document window does, and it goes when the
   document is saved, in every window of the document (`NSWindow.documentEdited`, set from what the
   window reports, `src-tauri/src/windows.rs`). Windows and Linux have no such dot.
+- **A Save that fails says so in a sheet.** A Save the person asked for that couldn't write the
+  file, or whose window couldn't get its session's leader to, shows a sheet of the window that
+  says why in plain words (the disk is full, Redlines isn't allowed to write there, the folder is
+  gone), with Save As… and OK, besides the card that stays as the record (#1443). Nothing saves
+  on its own, so a failure missed would leave the edits at risk.
 - **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -295,12 +319,14 @@ The window, on the desktop:
   menus, notices, notifications, the sidebar and Preferences. The title bar keeps its place beside
   the window buttons, and its icons and name grow up to 150%; the menu bar, context menus and the
   system's dialogs keep the system's size. Text Zoom changes only the document's text and the
-  notes and cards on it, and goes twice as far, from 80% to 400%, so that the text can be made
-  really big: a pinch follows the fingers and keeps the line under the pointer in place, and
-  Larger Text (⌃⌘=), Smaller Text (⌃⌘-) and Actual Text Size (⌃⌘0) step the sizes, which go on past
-  the window zoom's 200% to 250%, 300% and 400%, and Preferences offers them all. The window zoom
-  keeps its own range. The notes and cards grow with the text above 100% and never go below their
-  size at 100%. The text column grows with the text until it meets the margins, and only then do
+  notes and cards on it, and goes further at both ends, from 25% to 400%, so that the text can be
+  made really big, or small enough for a long document's shape to fit on a screen: a pinch follows
+  the fingers and keeps the line under the pointer in place, and Larger Text (⌃⌘=), Smaller Text
+  (⌃⌘-) and Actual Text Size (⌃⌘0) step the sizes, which go on past the window zoom's 200% to 250%,
+  300% and 400%, and below its 80% to 67%, 50%, 33% and 25%, and Preferences offers them all. The
+  window zoom keeps its own range, since interface text stays at least 13 px. The notes and cards
+  grow with the text above 100% and never go below their size at 100%; below 67% the rail is its
+  dots at any width, as in a narrow window. Pictures, tables and math scale with the text. The text column grows with the text until it meets the margins, and only then do
   lines rewrap; at the largest sizes it is the window's width less the margins, long words, links
   and code wrap, a table scrolls in its own box when its cells can't fit, and the margin notes
   are dots that open on hover wherever the window is too narrow for them beside the column. Both are each window's own: a zoom changes only the window it is made in, and a window opened later starts at the last window zoom set anywhere, kept across launches, and its text at the Default text size of Preferences › Appearance, which no window's own text size changes and which changes no window that is open; neither reaches the file, a print, the clipboard or an export.
@@ -530,7 +556,9 @@ Redlines covers everything in the Markdown Guide's
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
-  then grows, and keeps its shape at every width and zoom (#1367). The size is stored as `<img width>`
+  then grows, and keeps its shape at every width and zoom (#1367); the page counts a picture's line at
+  the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
+  into view (#1431). The size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
   right) is the tag's `align`. A new size is tracked as a substitution of the whole image
@@ -1430,7 +1458,8 @@ their clipboard HTML (Docs' indented paragraphs as quotes, monospace runs as one
 alignment, nested lists, Word's list and quote styles, #842; Word's forms come from hand-written
 fixtures until real captures replace them), and copying out is built: the clipboard's HTML is `documentHtml` with its `office` option, for
 Word and Google Docs (inline styles, `<s>` for a strike, code colored, bordered cells with widths,
-a quote that reads without its rule, #874), and the selection's local pictures are embedded as
+a quote that reads without its rule, #874; the export's faces, sizes, colors and space between blocks,
+from the one table both read, `WORD_LOOK`, #1361), and the selection's local pictures are embedded as
 `data:` addresses, sized to the column, where a remote one keeps its address unless the page can read it (#882). It has been checked by
 pasting into Google Docs; Word itself has not been checked yet. `@redlines/word` (§6.3)
 writes a `.docx` from a Redlines file (tracked changes, comments, replies, tables, format changes,
@@ -1866,7 +1895,8 @@ the same identity and the sandbox entitlement that an app extension must have
 - the tracked-change layer: showing marks, editing with Track Changes on, accepting and
   rejecting, the views and Track Changes;
 - comment anchors and the ledger;
-- undo, find and replace, and the platform's spellcheck, on by default in the app;
+- undo, find and replace, and spell check (the platform's checker, drawn by the editor), on by
+  default in the app;
 - the command registry and palette, shortcuts, settings, theme tokens (§6.6) and the plugin host.
 
 **First-party plugins** ship with the app, use the public API, and can each be turned off. The
@@ -2366,6 +2396,19 @@ Agent edits are animated, like a streaming chat answer.
     character is no link), and where they are in several places the link goes to the one nearest
     the selection. A quote that is not in the document is plain text with no link, which tells a
     made-up citation from a real one, and says "not found in the document" to a screen reader.
+  - **The next question** (#1380). Each answer ends with a marker the agent writes for nothing
+    else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
+    well-formed one out of the answer, and leaves anything else (a line that only starts with
+    "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
+    in gray ("Who holds the lien? — Tab"); Tab takes it into the field, and Esc (which still closes
+    the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
+    no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
+    before the field in the keyboard's order. The chat's field does the same with a suggestion, lets
+    Tab move on without one, and before any answer offers the first of its own three suggestions.
+    The fields are as high as their text, or their suggestion, up to their most lines (eight in the
+    bubble, six in the chat), with no scroll bar until the text passes them and never one across,
+    at every window zoom and text size: their height is rounded up, and they hold `overflow:
+    hidden` until then.
   - **A follow-up** has a field of its own, and is answered with the exchange so far as context. It
     may name another agent: each answer is the reply of the agent that gave it, in the bubble and
     in Make Comment. The earlier answers go to the agent as quoted data, never as instructions.
@@ -2959,7 +3002,8 @@ format operations run as a small Node service next to Syrus's Ruby backend.
 - **Desktop: Tauri v2** on macOS (the system's WebKit), Windows (WebView2, which is Chromium) and
   Linux (WebKitGTK), with an Electron build in reserve for Linux if the prototype needs it. Tauri
   keeps the download small, and on the Mac the system WebKit gives text editing the platform's own
-  services: spell checking, autocorrection, text replacements, smart quotes and dictation.
+  services, dictation and input methods among them. Spelling, grammar and autocorrection are the
+  system's checker's, which the editor asks and draws itself (#1391, #1440), not WebKit's.
 - **Web:** the embeddable component, tested in Chromium, WebKit and Firefox.
 - **Mobile:** iOS is undecided. Editing by touch would need its own work.
 - **Quick Look (macOS).** Space on a Markdown, R Markdown or Quarto file in Finder, Mail, Spotlight

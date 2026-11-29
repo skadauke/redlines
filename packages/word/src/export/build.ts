@@ -41,6 +41,7 @@ import { durableId, WordIds } from '../shared/ids.ts';
 import { authorsOf } from '../shared/people.ts';
 import { partText, readParts, setPartText, writeParts } from '../shared/zip.ts';
 import type { ReportEntry } from '../shared/report.ts';
+import { eighths, headingBefore, headingSize, twips, WORD_LOOK } from '../look.ts';
 import { markdownBlocks, PLAIN } from './blocks.ts';
 import type { Atom, Block, Fmt, Leaf } from './blocks.ts';
 import { alignsOf, blockWas, completeChanges, oldFormat, opsOf } from './changes.ts';
@@ -109,12 +110,45 @@ const HEADINGS = [
   HeadingLevel.HEADING_6,
 ] as const;
 
-const CODE_FONT = 'Courier New';
+const CODE_FONT = WORD_LOOK.mono;
 /** The light gray behind code, in a block and in a run (#1179). */
-const CODE_FILL = 'F2F2F2';
-/** The space, in twips, that Word's own styles put between blocks (the document's `after`). */
-const BLOCK_GAP = 120;
+const CODE_FILL = WORD_LOOK.code.fill;
+/** The space, in twips, after every block (the document's `after`), as the copy has it (#1361). */
+const BLOCK_GAP = twips(WORD_LOOK.gap);
+/** A list level's indent. */
 const INDENT = 720;
+/** A quote's indent and its rule at the left. */
+const QUOTE_INDENT = twips(WORD_LOOK.quote.indent);
+const QUOTE_RULE = {
+  style: BorderStyle.SINGLE,
+  size: eighths(WORD_LOOK.quote.ruleWidth),
+  color: WORD_LOOK.quote.rule,
+  space: WORD_LOOK.quote.ruleSpace,
+};
+/** A table cell's text has room around it and no space after it, and the header row is shaded, as
+ * in a copy (#1361). */
+const CELL_SPACING = { after: 0 };
+const CELL_MARGINS = {
+  top: twips(WORD_LOOK.table.padY),
+  bottom: twips(WORD_LOOK.table.padY),
+  left: twips(WORD_LOOK.table.padX),
+  right: twips(WORD_LOOK.table.padX),
+};
+const HEADER_SHADING = {
+  type: ShadingType.CLEAR,
+  fill: WORD_LOOK.table.headerFill,
+  color: 'auto',
+};
+/** The room inside a code block's shading: a border in the shading's own color, whose space is
+ * the room, so that Word draws the shading out to it (#1361). The paragraph is indented by the room
+ * and the border, so that the shading's edge is the column's. */
+const CODE_EDGE = (space: number) => ({
+  style: BorderStyle.SINGLE,
+  size: eighths(WORD_LOOK.table.lineWidth),
+  color: CODE_FILL,
+  space,
+});
+const CODE_INSET = twips(WORD_LOOK.code.padX + WORD_LOOK.table.lineWidth);
 const BULLETS = 'redlines-bullets';
 const NUMBERS = 'redlines-numbers';
 
@@ -277,30 +311,29 @@ function oldParagraph(was: { type: string; indent?: number }): Record<string, un
   if (was.type === 'ol') return { numbering: { reference: NUMBERS, level: 0 } };
   if (was.type === 'quote') {
     return {
-      indent: { left: INDENT },
-      border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'BBBBBB', space: 8 } },
+      indent: { left: QUOTE_INDENT },
+      border: { left: QUOTE_RULE },
     };
   }
   if (was.type === 'indent') return { indent: { left: (was.indent ?? 0) * 360 + INDENT } };
   return {};
 }
 
-const BODY_FONT = 'Arial';
-const TEXT_COLOR = '222222';
+const BODY_FONT = WORD_LOOK.font;
+const TEXT_COLOR = WORD_LOOK.color;
 
 /** The styles of the file, written here so that Word and Docs don't fall back on their defaults:
  * a plain face for the text, headings in the text's color sized by level, a quote with a bar. */
 function documentStyles() {
-  const sizes = [32, 28, 26, 24, 22, 22]; // half-points
   const heading = (level: number) => ({
-    run: { font: BODY_FONT, size: sizes[level - 1], bold: true, color: TEXT_COLOR },
-    paragraph: { spacing: { before: level === 1 ? 360 : 280, after: 120 } },
+    run: { font: BODY_FONT, size: headingSize(level) * 2, bold: true, color: TEXT_COLOR },
+    paragraph: { spacing: { before: twips(headingBefore(level)), after: BLOCK_GAP } },
   });
   return {
     default: {
       document: {
-        run: { font: BODY_FONT, size: 22, color: TEXT_COLOR },
-        paragraph: { spacing: { after: 120, line: 276 } },
+        run: { font: BODY_FONT, size: WORD_LOOK.size * 2, color: TEXT_COLOR },
+        paragraph: { spacing: { after: BLOCK_GAP, line: Math.round(WORD_LOOK.line * 240) } },
       },
       heading1: heading(1),
       heading2: heading(2),
@@ -315,11 +348,8 @@ function documentStyles() {
         name: 'Quote',
         basedOn: 'Normal',
         quickFormat: true,
-        run: { italics: true, color: '555555' },
-        paragraph: {
-          indent: { left: INDENT },
-          border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'BBBBBB', space: 8 } },
-        },
+        run: { color: WORD_LOOK.quote.color },
+        paragraph: { indent: { left: QUOTE_INDENT }, border: { left: QUOTE_RULE } },
       },
     ],
   };
@@ -382,7 +412,15 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   }
   const moves = movesOf(parsed.marks, text);
   const inserted = insertions(parsed.marks, moves);
-  const blocks = markdownBlocks(text);
+  const dropped = new Set<string>();
+  const blocks = markdownBlocks(text, dropped);
+  if (dropped.size > 0) {
+    const names = [...dropped].map((name) => `<${name}>`).join(', ');
+    report.push({
+      kind: 'html',
+      message: `The Word file doesn't keep these HTML tags (${names}); the text inside them is in it.`,
+    });
+  }
 
   // A half of a move is written as an insertion or a deletion, and its id is remembered, so that
   // the part can be patched into `w:moveTo` and `w:moveFrom` once `docx` has written it.
@@ -780,22 +818,41 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     if (leaf.type === 'rule') {
       shape.border = { bottom: { style: BorderStyle.SINGLE, size: 6, color: '999999', space: 1 } };
     }
+    // Code is shaded with room inside the shading; its lines are one box, which Word draws for
+    // paragraphs whose borders are the same (#1361).
+    let inset = 0;
     if (leaf.type === 'code') {
       shape.shading = { fill: CODE_FILL };
+      const y = CODE_EDGE(WORD_LOOK.code.padY);
+      const x = CODE_EDGE(WORD_LOOK.code.padX);
+      shape.border = { top: y, bottom: y, left: x, right: x };
+      inset = CODE_INSET;
     }
-    // The lines of a code block touch, and the block, a quote and a table stand apart from what is
-    // around them: a table has no space of its own, so the block after it takes it as `before`
-    // (#1179).
-    const before = blocks[index - 1]?.type === 'table' ? BLOCK_GAP : undefined;
+    // The lines of a code block touch, and every block has the same space after it: a table has
+    // none of its own, so the block after it takes it as `before`, unless that is a heading, whose
+    // own is more (#1179, #1361).
+    const before =
+      blocks[index - 1]?.type === 'table' && leaf.type !== 'heading' ? BLOCK_GAP : undefined;
     const next = blocks[index + 1];
     const joinsNext =
       leaf.type === 'code' && next?.type === 'code' && next.codeBlock === leaf.codeBlock;
-    if (before !== undefined || leaf.type === 'code') {
-      shape.spacing = { before, after: joinsNext ? 0 : BLOCK_GAP };
+    // A list's lines stand together, in a quote too, and the space comes after its last line, so
+    // that two lists side by side stand apart (#1361).
+    const inList =
+      leaf.type !== 'code' &&
+      leaf.list !== null &&
+      next !== undefined &&
+      next.type !== 'table' &&
+      next.list?.group === leaf.list.group &&
+      next.quote === leaf.quote;
+    if (before !== undefined || leaf.type === 'code' || inList) {
+      shape.spacing = { before, after: joinsNext || inList ? 0 : BLOCK_GAP };
     }
     // A task item shows its box, not a bullet.
     const task = leaf.atoms.some((atom) => atom.kind === 'text' && atom.task);
-    let left = leaf.quote * INDENT;
+    let left = leaf.quote * QUOTE_INDENT + inset;
+    // Every paragraph of a list is a List Paragraph, a checklist's too.
+    if (leaf.list && leaf.quote === 0 && leaf.type !== 'code') shape.style = 'ListParagraph';
     if (leaf.list) {
       if (leaf.list.first && !task) {
         shape.numbering = {
@@ -809,9 +866,9 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     }
     if (leaf.quote > 0) {
       shape.style = 'Quote';
-      shape.border = { left: { style: BorderStyle.SINGLE, size: 12, color: 'BBBBBB', space: 8 } };
+      if (leaf.type !== 'code') shape.border = { left: QUOTE_RULE };
     }
-    if (left > 0 && !shape.numbering) shape.indent = { left };
+    if (left > 0 && !shape.numbering) shape.indent = { left, ...(inset ? { right: inset } : {}) };
     // A block that was another kind: Word's paragraph property change holds the old kind.
     const changed = blockChange(leaf);
     if (changed) {
@@ -1003,7 +1060,12 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
     const rev = revision(by, at);
     const atoms = cellText === '' ? [] : deletedAtoms(cellText);
     return new TableCell({
-      children: [new Paragraph({ children: atoms.map((atom) => runOf(atom, again(rev), true)) })],
+      children: [
+        new Paragraph({
+          spacing: CELL_SPACING,
+          children: atoms.map((atom) => runOf(atom, again(rev), true)),
+        }),
+      ],
     });
   };
 
@@ -1017,7 +1079,11 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
   const tableFor = (block: TableBlock, nextFrom: number, index: number): Table => {
     const wrap = options.carriers === false ? null : bookmark(index);
     let started = false;
-    const line = { style: BorderStyle.SINGLE, size: 4, color: '999999' };
+    const line = {
+      style: BorderStyle.SINGLE,
+      size: eighths(WORD_LOOK.table.lineWidth),
+      color: WORD_LOOK.table.line,
+    };
     const about = facts.get(block) as TableFacts;
     const live: RowSpec[] = block.rows.map((row, r) => {
       const last = r === block.rows.length - 1;
@@ -1048,9 +1114,11 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
         started = true;
         const end = last && c === row.cells.length - 1;
         return new TableCell({
+          shading: row.header ? HEADER_SHADING : undefined,
           children: [
             new Paragraph({
               alignment: aligned ? ALIGNMENT[aligned] : undefined,
+              spacing: CELL_SPACING,
               revision: change,
               children: [
                 ...(first && wrap ? [wrap.start] : []),
@@ -1099,8 +1167,10 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
           const rev = revision(found.mark.entry.by, found.mark.entry.at);
           const atoms = cellText === '' ? [] : deletedAtoms(cellText);
           cell = new TableCell({
+            shading: HEADER_SHADING,
             children: [
               new Paragraph({
+                spacing: CELL_SPACING,
                 children: [
                   new CommentRangeStart(id),
                   ...atoms.map((atom) => runOf(atom, again(rev), true)),
@@ -1152,6 +1222,7 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
             }),
         ),
       width: { size: 100, type: WidthType.PERCENTAGE },
+      margins: CELL_MARGINS,
       columnWidths: Array.from({ length: cellCount }, () => Math.floor(9000 / cellCount)),
       borders: {
         top: line,
