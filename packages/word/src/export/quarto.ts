@@ -75,7 +75,8 @@ const NAMES: Record<string, string> = {
 /** Whether a text has Quarto's own syntax: a callout, a cross-reference target or a code chunk. */
 export function isQuarto(text: string): boolean {
   return (
-    /^:{3,}\s*\{[^}]*\.(?:callout-|columns?\b)/m.test(text) ||
+    // A callout, or columns, in a quote or an item and after a change's markers too (#1458).
+    /^[ \t>]*(?:<!--[^>]*?-->)*:{3,}\s*\{[^}]*\.(?:callout-|columns?\b)/m.test(text) ||
     /\{[^{}]*#(?:sec|fig|tbl|eq|lst)-[\w:.-]+[^{}]*\}/.test(text) ||
     /^[ \t]*\{\{<\s*include\s/m.test(text) ||
     /^ {0,3}(?:`{3,}|~{3,})\{[a-z]+/m.test(text) ||
@@ -117,6 +118,35 @@ function escapeMarkdown(text: string): string {
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** A line that may be a div's fence: in a quote or an item, between the markers of a change. */
+interface FenceLine {
+  /** The quote marks and the indentation before it. */
+  lead: string;
+  /** The lead as a blank line of the same quote or item. */
+  blank: string;
+  /** The markers of the format before and after it, and what stands between them. */
+  opens: string;
+  core: string;
+  trail: string;
+}
+
+const BARE: FenceLine = { lead: '', blank: '', opens: '', core: '', trail: '' };
+
+function fenceLine(line: string): FenceLine {
+  const found = /^((?:[ \t]*>)*[ \t]*)((?:<!--[^>]*?-->)*)(.*?)((?:<!--[^>]*?-->)*)[ \t]*\r?$/.exec(
+    line,
+  );
+  if (!found) return { ...BARE, core: line };
+  const lead = found[1]!;
+  return {
+    lead,
+    blank: lead.includes('>') ? lead.replace(/[ \t]+$/, '') : '',
+    opens: found[2]!,
+    core: found[3]!,
+    trail: found[4]!,
+  };
 }
 
 /** A heading's text, to put a callout's title from. */
@@ -201,7 +231,7 @@ export function quartoToMarkdown(
   const out: string[] = [];
   // The open divs: a callout, a row of columns and a column are boxes in Word (boxes.ts), and the
   // fences of any other are dropped.
-  const divs: ('callout' | 'columns' | 'column' | 'refs' | null)[] = [];
+  const divs: ({ kind: 'callout' | 'columns' | 'column' | 'refs'; at: FenceLine } | null)[] = [];
   // The list of works cited (#1363), as the editor draws it: where `::: {#refs}` stands, or else at
   // the end under its heading. None without a bibliography read, or with `suppress-bibliography`.
   const list = listOptions(text);
@@ -226,19 +256,26 @@ export function quartoToMarkdown(
   const put = (line: string) => {
     out.push(line);
   };
-  /** A paragraph of its own, that boxes.ts makes a box of. */
-  const mark = (marker: string) => {
-    put('');
-    put(marker);
-    put('');
+  /**
+   * A paragraph of its own, that boxes.ts makes a box of, in the quote or the item its fence stood
+   * in, with the markers of a change that stood around the fence (#1458).
+   */
+  const mark = (marker: string, at: FenceLine = BARE) => {
+    put(at.blank);
+    put(`${at.lead}${at.opens}${marker}${at.trail}`);
+    put(at.blank);
   };
+  /** A fence that is dropped: nothing but the markers of a change around it, if any. */
+  const drop = (at: FenceLine) =>
+    put(at.opens || at.trail ? `${at.lead}${at.opens}${at.trail}` : at.blank);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (i < first || code[i]) {
       put(line);
       continue;
     }
-    const open = OPEN_DIV.exec(line);
+    const at = fenceLine(line);
+    const open = OPEN_DIV.exec(at.core);
     if (open) {
       const attributes = open[2]!;
       const callout = CALLOUT.exec(attributes);
@@ -253,37 +290,38 @@ export function quartoToMarkdown(
             : /^\{\s*#refs\b/.test(attributes)
               ? 'refs'
               : null;
-      divs.push(kind);
-      if (columns) mark(boxes.columnsOpen());
+      divs.push(kind ? { kind, at } : null);
+      if (columns) mark(boxes.columnsOpen(), at);
       else if (column) {
         const width = /\bwidth="?(\d+(?:\.\d+)?)%"?/.exec(attributes)?.[1];
-        mark(boxes.columnOpen(width === undefined ? null : Number(width)));
-      } else if (!callout) put('');
+        mark(boxes.columnOpen(width === undefined ? null : Number(width)), at);
+      } else if (!callout) drop(at);
       if (callout) {
         const type = callout[1]! as CalloutType;
-        mark(boxes.calloutOpen(type));
+        mark(boxes.calloutOpen(type), at);
+        const empty = (n: number) => fenceLine(lines[n] ?? '').core.trim() === '';
         let title = /\btitle="([^"]*)"/.exec(attributes)?.[1] ?? null;
         if (title === null) {
           // A title is the first heading of the callout.
           let next = i + 1;
-          while (next < lines.length && lines[next]!.trim() === '') next++;
-          const heading = HEADING.exec(lines[next] ?? '');
+          while (next < lines.length && empty(next)) next++;
+          const heading = HEADING.exec(fenceLine(lines[next] ?? '').core);
           if (heading && !code[next]) {
             title = heading[1]!;
             i = next;
           }
         }
-        put(`**${prose(title ?? type[0]!.toUpperCase() + type.slice(1))}**`);
-        put('');
-        while (lines[i + 1]?.trim() === '') i++;
+        put(`${at.lead}**${prose(title ?? type[0]!.toUpperCase() + type.slice(1))}**`);
+        put(at.blank);
+        while (i + 1 < lines.length && empty(i + 1)) i++;
       }
       continue;
     }
-    if (CLOSE_DIV.test(line) && divs.length > 0) {
-      const kind = divs.pop();
-      if (kind === 'refs') putList(list.title);
-      else if (kind) mark(boxes.close(kind));
-      else put('');
+    if (CLOSE_DIV.test(at.core) && divs.length > 0) {
+      const div = divs.pop();
+      if (div?.kind === 'refs') putList(list.title);
+      else if (div) mark(boxes.close(div.kind), at);
+      else drop(at);
       continue;
     }
     // A display formula, on a line or across lines: its TeX as a paragraph, numbered.
