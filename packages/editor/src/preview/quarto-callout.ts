@@ -292,7 +292,7 @@ export function quartoCalloutDecorations(state: EditorState): DecorationSet {
     if (!onOpen) {
       const parts = heading ? headingTitle(state, callout) : null;
       // The fence's indent in a list item stays, drawn as the item's (decorations.ts).
-      const start = first.from + (/^[ \t]*/.exec(first.text)?.[0].length ?? 0);
+      const start = first.from + first.text.search(/\S/);
       const widget = new QuartoTitleWidget(callout, folded, parts, start === first.from);
       ranges.push(Decoration.replace({ widget }).range(start, first.to));
     }

@@ -322,8 +322,8 @@ class Builder {
       if (indent !== undefined) this.drawIndent(this.state.doc.lineAt(from), indent);
       if (!classes.size) continue;
       const spec = { class: [...classes].join(' ') };
-      const styles = [hang ? `--rl-hang: ${hang}` : '', box ? `--rl-box: ${box}` : ''];
-      const style = styles.filter((one) => one !== '').join('; ');
+      let style = hang ? `--rl-hang: ${hang}` : '';
+      if (box) style += `; --rl-box: ${box}`;
       const attributes: Record<string, string> = style ? { style } : {};
       // The lines of code and front matter are never spell checked.
       if (classes.has('rl-codeblock') || classes.has('rl-frontmatter')) {

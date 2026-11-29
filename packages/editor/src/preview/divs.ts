@@ -116,17 +116,6 @@ export function divsOf(doc: Text): Div[] {
 /** A heading's text: its marks, a closing sequence and an attribute block are not in it. */
 const HEADING = /^([ \t]*)#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*(?:\{[^}]*\})?$/d;
 
-/** The width of a line's leading spaces, with tab stops every 4 columns. */
-function indentOf(text: string): number {
-  let cols = 0;
-  for (const char of text) {
-    if (char === ' ') cols++;
-    else if (char === '\t') cols += 4 - (cols % 4);
-    else break;
-  }
-  return cols;
-}
-
 /**
  * The heading on the line after a div's opening fence, which titles a callout without `title=`:
  * where its text is, and the text. It is indented as the fence is, give or take three columns, so
@@ -135,19 +124,15 @@ function indentOf(text: string): number {
 export function titleHeading(
   doc: Text,
   div: Div,
-): { line: number; from: number; to: number; text: string } | null {
+): { from: number; to: number; text: string } | null {
   if (div.open + 1 >= div.close) return null;
   const line = doc.line(div.open + 1);
   const found = HEADING.exec(line.text);
   const text = found?.indices?.[2];
-  if (!found?.[2] || !text) return null;
-  if (indentOf(line.text) > indentOf(doc.line(div.open).text) + 3) return null;
-  return {
-    line: line.number,
-    from: line.from + text[0],
-    to: line.from + text[1],
-    text: found[2],
-  };
+  // (A fence is indented by spaces alone; a tab is four columns.)
+  const indent = found?.[1]?.replace(/\t/g, '    ').length ?? 0;
+  if (!found?.[2] || !text || indent > doc.line(div.open).text.search(/\S/) + 3) return null;
+  return { from: line.from + text[0], to: line.from + text[1], text: found[2] };
 }
 
 /** The callouts among `divs`, with their titles read from `doc`. */

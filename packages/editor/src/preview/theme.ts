@@ -587,12 +587,12 @@ export const baseThemeSpec: ThemeSpec = {
   // columns in at the text's size (a heading's columns are wider), and its lines start inside the
   // box's padding. A line indented past the box hangs there as it would outside one: its leading
   // whitespace, drawn `--rl-hang` columns wide, starts that far before the padding's end.
-  '.rl-callout.rl-callout-in-item': {
+  '.rl-callout-in-item': {
     marginLeft: `calc(var(--rl-box) * 0.6 * var(--rl-size-body) * var(--rl-text-scale, 1))`,
     paddingLeft: s(16),
     textIndent: '0',
   },
-  '.rl-callout.rl-callout-in-item.rl-hang': {
+  '.rl-callout-in-item.rl-hang': {
     paddingLeft: `calc(${s(16)} + (var(--rl-hang) - var(--rl-box)) * ${MONO})`,
     textIndent: `calc(var(--rl-hang) * -${MONO})`,
   },
