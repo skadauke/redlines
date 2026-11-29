@@ -733,6 +733,11 @@ export interface Editor {
   redo(): boolean;
   /** Draws the images again, for a host whose `resolveImage` would answer differently now. */
   refreshImages(): void;
+  /**
+   * The local images the document shows, as its text writes their paths (decoded), each once: what
+   * a host asks the sizes of before it draws them (`imageSize`, #1367).
+   */
+  localImages(): string[];
   focus(): void;
   /** Removes the editor from the page. */
   destroy(): void;

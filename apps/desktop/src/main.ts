@@ -374,6 +374,31 @@ function includedFile(path: string): string | null {
 
 /** The size of each local image file, read from its header once and kept until it is saved again. */
 const imageSizes = createImageSizes((paths) => host.imageSizes(paths));
+
+/** How long the images wait for their sizes before they are drawn anyway, in ms. */
+const SIZES_WAIT_MS = 400;
+
+/**
+ * Asks the size of every local image the document shows, and waits for the answers (a moment at
+ * most), so that each picture is drawn with its box the first time and the page doesn't move as it
+ * loads or comes into view (#1367). The sizes are kept: a later draw has them at once.
+ */
+function knowImageSizes(): Promise<void> {
+  const document = imageDocument;
+  const root = imageFolder;
+  if (document === null || root === null) return Promise.resolve();
+  const files = editor
+    .localImages()
+    .map((src) => localImagePath(src, document, root))
+    .filter((file): file is string => file !== null);
+  if (files.length === 0) return Promise.resolve();
+  // A size known already is an answer at once.
+  const answered = Promise.all(files.map((file) => Promise.resolve(imageSizes.of(file)))).then(
+    () => {},
+  );
+  return Promise.race([answered, new Promise<void>((done) => setTimeout(done, SIZES_WAIT_MS))]);
+}
+
 /** The images the preview has drawn, which are looked at again when the window regains the focus. */
 const imageWatch = createImageWatch((paths) => host.imageStamps(paths));
 
@@ -444,6 +469,8 @@ async function refreshSavedImages(): Promise<void> {
   const changed = await imageWatch.check();
   if (changed.length) {
     imageSizes.forget(changed);
+    // Drawn again with their new sizes, not first without one.
+    await knowImageSizes();
     editor.refreshImages();
   }
 }
@@ -1128,6 +1155,9 @@ async function findProject(path: string): Promise<void> {
     // The home folder and what is above it is no project: only the document's own folder loads
     // its images, which paste and crop write there (#451).
     imageFolder = root.tooBroad ? dirname(path) : root.folder;
+    // Drawn once, each with its box: not first without a size, and again when it comes.
+    await knowImageSizes();
+    if (doc?.path !== path) return;
     editor.refreshImages();
     imageWatch.settle();
   } catch (error) {
