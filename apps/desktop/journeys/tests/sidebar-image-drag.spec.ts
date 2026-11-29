@@ -1,5 +1,6 @@
 // An image file dragged from the sidebar lands between blocks, linked by its path (#681, #1198: with
-// the pointer, since the app's web view sends the page no HTML drag events).
+// the pointer, since the app's web view sends the page no HTML drag events); a double-click on it
+// opens it in Preview (#1393), here the development page's stand-in.
 
 import { expect, test } from '../src/journey.ts';
 
@@ -101,5 +102,34 @@ test.describe('an image dragged from the sidebar', () => {
     await expect(j.page.locator('.rl-drop-line')).toHaveCount(0);
     await j.page.mouse.up();
     expect(await j.text()).toBe(DOC);
+  });
+
+  test('a double-click on the row opens the picture in Preview, and writes nothing', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'clean' });
+    await j.page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 90;
+      const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), 'image/png'));
+      window.__redlinesImages!.replace('red.png', blob);
+    });
+    await j.press('Meta+s');
+    await j.press('Control+Meta+s');
+    const image = j.page.locator('.rl-sidebar-image', { hasText: 'red.png' });
+    await expect(image).toBeVisible();
+    await expect(image).toHaveAttribute(
+      'title',
+      'Drag into the document to insert it, or double-click to edit it in Preview',
+    );
+    await image.dblclick();
+    await expect
+      .poll(() => j.page.evaluate(() => window.__redlinesImages!.opened))
+      .toEqual(['red.png']);
+    await expect(j.page.locator('.rl-sidebar-drag')).toHaveCount(0);
+    await expect(j.page.locator('.rl-drop-line')).toHaveCount(0);
+    expect(await j.text()).toBe(DOC);
+    await j.shot('image-double-clicked');
   });
 });
