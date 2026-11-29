@@ -254,7 +254,10 @@ The window, on the desktop:
   it, and nothing of the YAML front matter. It is black on white in every theme, in the theme's own
   faces at 11 pt; links print as their words, underlined, with no address (the PDF keeps them live);
   images fit the page, tables and code wrap, headings stay with what follows, and rows and images
-  are not split. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
+  are not split. Only a short list item or quote with no list in it is kept whole on a page, so that
+  a long one breaks as a paragraph does and leaves no gap; blank blocks at the end print nothing,
+  so the last page is the one with the last line; and ligatures are off, so that text copied or
+  searched in the PDF reads as written. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
   for Word and the Word export share) into a container that only paper shows, not printed from the
   editor, which draws only the lines in view. Export as PDF writes the same pages to a file chosen
   in a save panel, with no print dialog. Saving a
@@ -814,11 +817,15 @@ mode has no counterpart in the desktop app.
   A refusal is kept only where every write would leave the file wrong, and, for now, where the
   unit a widened edit would replace has another person's pending mark at its edge ([hardening](hardening.md)).
 - **Track changes for everyone,** like Word's "For Everyone", is what the setting means: everyone
-  who opens such a file starts with Track Changes on, under a notice that says so. Without an app
+  who opens such a file starts with Track Changes on, and a notification in the lower-right corner
+  says so, as all news that must not interrupt does; like the others a document gives of itself
+  (that it changed on disk or was moved, that it couldn't be saved), it stays until its cross closes
+  it (#1325). The line under the title bar is only for a passing word on what was just done or
+  refused, such as "Track Changes is on" after the toggle. Without an app
   that enforces roles, anyone can still turn it off, which changes the file for everyone, so the
   notice makes that a deliberate choice. A file that comes to ask while it is open, when the window
   reloads it from disk (the change came by git or a shared folder), is read as one that is opened:
-  Track Changes turns on, under the same notice, and nothing is written, since the file asks
+  Track Changes turns on, with the same notification, and nothing is written, since the file asks
   already. A file that stops asking leaves the window's Track Changes as it is, so that nobody's
   tracking is switched off under them; the next switch they make is recorded at the next save.
   A window with unsaved edits doesn't reload, and so reads nothing until it does. There is no "Just
@@ -1159,7 +1166,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
   in the cell first, then cells, then a cell at a time, growing or shrinking), and Undo making one
   all work. A drag that leaves the table goes on selecting the text outside it, over another table
-  too, and scrolls the document at the window's edge as in any text (#1159). The cells are drawn in
+  too, and scrolls the document at the window's edge as in any text (#1159). One edge scroll serves
+  every drag, a selection, a block, a table and its rows and columns, and a picture from the sidebar
+  (#1364): it moves the page's own scroller on every frame while the pointer is near or past the
+  edge of what can be seen, faster the deeper past it. The cells are drawn in
   the system's selection color with the text highlight hidden; both looks of Redlines draw them the
   same. Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
   nothing. ⌘A is the cell's text, then the whole table,
@@ -1642,7 +1652,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default, and nothing prints a list of references);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", and its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Printing and Export to Word don't hold it yet (the Word export's list is #1363), #1354);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -2128,7 +2138,11 @@ one session on one Mac, with no network, no account and no invitation.
   while text moves; nothing of it is stored. Beside the document's name, set apart from it in
   regular italic where the name is bold, the title bar says which window this is, "Window 2", as
   Word numbers the windows of one document (a tab with no number of its own says "In 2 windows"),
-  or that edits are kept while the session can't be reached.
+  or that edits are kept while the session can't be reached. The windows of a document are
+  numbered 1 to N in the order they opened, so the highest number is how many are open: when one
+  closes the numbers close up (closing window 2 of three leaves 1 and 2), and the last one left
+  shows none (#1349). The name on a window's caret flag in the others carries the same number,
+  taken from the windows open when the flag is drawn.
 - **Track Changes is the document's.** Turning it on or off in one window turns it on or off in
   every window of the document, with the toggle and the "Track Changes on" notice in each. A window
   that joins takes the leader's setting. The window says it to the others as an event between
