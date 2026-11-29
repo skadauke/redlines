@@ -57,7 +57,7 @@ export class Formulas {
 /** `$x^2$`, as pandoc reads it: no space inside the dollars, no digit after the closing one. */
 export const INLINE_MATH = /(?<![\\$])\$(?![\s$])((?:\\.|[^$\\\n])*?)(?<![\s\\])\$(?![\d$])/g;
 /** `$$ … $$`, on one line or across lines of one paragraph. */
-const DISPLAY_MATH = /(?<!\\)\$\$((?:\\.|[^$\\]|\$(?!\$))+?)\$\$/g;
+export const DISPLAY_MATH = /(?<!\\)\$\$((?:\\.|[^$\\]|\$(?!\$))+?)\$\$/g;
 const LEDGER = /\n<!-- redlines\n[\s\S]*$/;
 
 /** The stretches of `text` that are never math: front matter, code, the ledger, comments. */
@@ -408,6 +408,21 @@ function convert(element: XmlElement): string {
   }
 }
 
+/**
+ * `text` with each formula as the text of its equation's runs, as Word shows it flat: what an
+ * equation and the TeX it came from have alike, so that a block that came back from Word unedited
+ * is known for the block of the file it was (import/map.ts).
+ */
+export function flatMath(text: string): string {
+  const flat = (tex: string, display: boolean) => {
+    const xml = omml({ tex, display });
+    return xml ? [...xml.matchAll(/<m:t[^>]*>([^<]*)<\/m:t>/g)].map((m) => m[1]).join('') : tex;
+  };
+  return text
+    .replace(DISPLAY_MATH, (_all, tex: string) => flat(tex.trim(), true))
+    .replace(INLINE_MATH, (_all, tex: string) => flat(tex, false));
+}
+
 /** A formula as an `m:oMath`, or null when it can't be written as one. */
 export function omml(formula: Formula): string | null {
   const root = mathml(formula);
@@ -427,6 +442,36 @@ const PARAGRAPH = /<w:p(?: [^>]*)?>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g;
 const RUN_OR_CHANGE =
   /<w:r>(?:(?!<\/w:r>)[\s\S])*?<\/w:r>|<w:(?:ins|del|moveTo|moveFrom)(?: [^>]*)?>|<\/w:(?:ins|del|moveTo|moveFrom)>/g;
 const RUN_TEXT = /<(w:t|w:delText)(?: [^>]*)?>([^<]*)<\/\1>/;
+
+/** The properties a paragraph's `w:tabs` comes after, in the schema's order (§17.3.1.26). */
+const BEFORE_TABS = [
+  'pStyle',
+  'keepNext',
+  'keepLines',
+  'pageBreakBefore',
+  'framePr',
+  'widowControl',
+  'numPr',
+  'suppressLineNumbers',
+  'pBdr',
+  'shd',
+];
+
+/** A paragraph with `tabs` in its properties, where the schema puts them. */
+function withTabStops(paragraph: string, tabs: string): string {
+  const props = /<w:pPr>((?:(?!<\/w:pPr>)[\s\S])*)<\/w:pPr>/.exec(paragraph);
+  if (!props)
+    return paragraph.replace(/^<w:p(?: [^>]*)?>/, (open) => `${open}<w:pPr>${tabs}</w:pPr>`);
+  // The paragraph mark's own run properties come last, and are no place to look.
+  const inner = props[1]!.split(/<w:rPr>|<w:sectPr|<w:pPrChange/)[0]!;
+  let at = 0;
+  for (const name of BEFORE_TABS) {
+    const element = new RegExp(`<w:${name}\\b[^>]*?(?:/>|>[\\s\\S]*?</w:${name}>)`).exec(inner);
+    if (element) at = Math.max(at, element.index + element[0].length);
+  }
+  const start = props.index + '<w:pPr>'.length;
+  return paragraph.slice(0, start + at) + tabs + paragraph.slice(start + at);
+}
 
 /** The text width of the written page, in twips: its width less its margins. */
 function textWidth(xml: string): number {
@@ -471,9 +516,7 @@ export function writeEquations(xml: string, formulas: Formulas, report: ReportEn
     if (formula.number === undefined) return paragraph.replace(only, wrap('oMathPara', math));
     const width = textWidth(xml);
     const tabs = `<w:tabs><w:tab w:val="center" w:pos="${Math.round(width / 2)}"/><w:tab w:val="right" w:pos="${width}"/></w:tabs>`;
-    const withTabs = paragraph.includes('<w:pPr>')
-      ? paragraph.replace('<w:pPr>', `<w:pPr>${tabs}`)
-      : paragraph.replace(/^<w:p(?: [^>]*)?>/, (open) => `${open}<w:pPr>${tabs}</w:pPr>`);
+    const withTabs = withTabStops(paragraph, tabs);
     const number = `<w:r><w:tab/><w:t xml:space="preserve">(${escape(formula.number)})</w:t></w:r>`;
     return withTabs.replace(only, `<w:r><w:tab/></w:r>${math}${number}`);
   });

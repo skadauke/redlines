@@ -56,6 +56,8 @@ export function codeSpan(text: string): string {
   return `${fence}${pad}${text}${pad}${fence}`;
 }
 
+/** A display formula on one line, and the attributes after it (`{#eq-mass}`). */
+const DISPLAY_IN_LINE = /(?<!\\)\$\$((?:\\.|[^$\\]|\$(?!\$))+?)\$\$(?:[ \t]*(\{[^{}]*\}))?/g;
 const CALLOUT = /\.callout-(note|tip|warning|important|caution)\b/;
 const REFERENCE = /(?<![\w@/.\\])@((?:sec|fig|tbl|eq|lst)-[\w:.-]*\w)/g;
 
@@ -174,10 +176,18 @@ export function quartoToMarkdown(text: string, citations?: Citations, formulas?:
   const prose = (line: string) =>
     outsideSpans(line, (plain) =>
       cite(
-        plain.replace(
-          INLINE_MATH,
-          (_all, tex: string) => formulas?.token({ tex, display: false }) ?? codeSpan(tex),
-        ),
+        plain
+          // A display in a quote or an item, with the number of its label.
+          .replace(DISPLAY_IN_LINE, (all, tex: string, attributes: string | undefined) => {
+            const id = ID.exec(attributes ?? '')?.[1];
+            const number = id ? numbers.get(id)?.replace(/^\D+/, '') : undefined;
+            const token = formulas?.token({ tex: tex.trim(), display: true, number });
+            return token ?? `${codeSpan(tex.trim())}${number ? `    (${number})` : ''}`;
+          })
+          .replace(
+            INLINE_MATH,
+            (_all, tex: string) => formulas?.token({ tex, display: false }) ?? codeSpan(tex),
+          ),
       )
         .replace(REFERENCE, (_all, id: string) => label(id))
         .replace(/(?<![\\^])\^([^\s^]+)\^/g, '<sup>$1</sup>')

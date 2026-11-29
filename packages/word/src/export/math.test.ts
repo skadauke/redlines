@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readSource } from '../carriers/index.ts';
 import { parseXml } from '../import/xml.ts';
 import type { ReportEntry } from '../shared/report.ts';
-import { partText, readParts } from '../shared/zip.ts';
+import { importDocx } from '../import/import.ts';
+import { partText, readParts, setPartText, writeParts } from '../shared/zip.ts';
 import { exportDocx } from './build.ts';
 import { Formulas, mathTokens, omml } from './math.ts';
 
@@ -170,5 +171,72 @@ describe('Export to Word writes formulas as equations (#1362)', () => {
     const math = report.filter((entry) => entry.kind === 'math');
     expect(math).toHaveLength(1);
     expect(math[0]?.message).toMatch(/^2 formulas are written as their TeX/);
+  });
+});
+
+describe('a formula comes back from Word (#1362)', () => {
+  /** Exports `text`, changes the written document as Word would, and imports it again. */
+  async function roundTrip(text: string, edit: (xml: string) => string = (xml) => xml) {
+    const parts = readParts(await exportDocx(text));
+    setPartText(parts, 'word/document.xml', edit(partText(parts, 'word/document.xml') ?? ''));
+    return importDocx(writeParts(parts)).markdown;
+  }
+
+  const TEXT = 'Where $\\frac{a}{b}$ and $x_1$ here.\n\n$$ E = mc^2 $$\n\nNext.\n';
+
+  it('as it was written, inline and as a display, when Word left it alone', async () => {
+    expect(await roundTrip(TEXT)).toBe(TEXT);
+  });
+
+  it('as it was written when Word changed another block, and as TeX in a block it changed', async () => {
+    const elsewhere = await roundTrip(TEXT, (xml) => xml.replace('>Next.<', '>Then.<'));
+    expect(elsewhere).toBe(TEXT.replace('Next.', 'Then.'));
+    const here = await roundTrip(TEXT, (xml) => xml.replace('>Where <', '>Here <'));
+    expect(here).toContain('Here $\\frac{a}{b}$ and $x_1$ here.');
+    expect(here).toContain('$$ E = mc^2 $$');
+  });
+
+  it('as TeX from an equation of the shapes the export writes', async () => {
+    const shapes = [
+      '\\sqrt[3]{y}',
+      '\\binom{n}{k}',
+      '\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}',
+      '\\sum_{i=1}^{n} x_i',
+      '\\hat{x}',
+      '\\alpha_i^2',
+    ];
+    const text = `Changed: ${shapes.map((tex) => `$${tex}$`).join(', ')}.\n`;
+    const back = await roundTrip(text, (xml) => xml.replace('>Changed: <', '>Edited: <'));
+    const read = [...back.matchAll(/\$([^$]+)\$/g)].map((m) => m[1]!);
+    expect(read).toHaveLength(shapes.length);
+    // Each reads as the same equation again.
+    shapes.forEach((tex, i) =>
+      expect(omml({ tex: read[i]!, display: false })).toBe(omml({ tex, display: false })),
+    );
+  });
+
+  it('as TeX, unescaped, when it stayed TeX', async () => {
+    const back = await roundTrip('A $\\undefinedcommand{x}$ here.\n', (xml) =>
+      xml.replace('>A $', '>The $'),
+    );
+    expect(back).toBe('The $\\undefinedcommand{x}$ here.\n');
+  });
+
+  it('from a numbered Quarto display, as its TeX', async () => {
+    const back = await roundTrip('---\ntitle: T\n---\n\n$$ E = mc^2 $$ {#eq-mass}\n');
+    expect(back).toContain('$E=mc^2$');
+    expect(back).toContain('(1)');
+  });
+
+  it('numbers a display in a quote, with its tab stops where the schema puts them', async () => {
+    const { document, report } = await exported(
+      '---\ntitle: T\n---\n\n> $$ E = mc^2 $$ {#eq-mass}\n\nSee @eq-mass.\n',
+    );
+    const numbered =
+      /<w:p>(?:(?!<\/w:p>).)*\(1\)(?:(?!<\/w:p>).)*<\/w:p>/s.exec(document)?.[0] ?? '';
+    expect(numbered).toMatch(/<w:pPr><w:pStyle w:val="Quote"\/>(?:<[^>]*>)*?<w:tabs>/);
+    expect(numbered).toContain('<m:oMath>');
+    expect(document).not.toContain('{#eq');
+    expect(report.filter((entry) => entry.kind === 'math')).toEqual([]);
   });
 });

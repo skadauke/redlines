@@ -5,6 +5,7 @@
 // a format change); units with one state make one mark; a deletion followed by an insertion by
 // the same person is one substitution (import.md, "Mapping Word revisions to Redlines marks").
 
+import { DISPLAY_MATH, INLINE_MATH } from '../export/math.ts';
 import type { Ctx, ThreadState } from './context.ts';
 import { payload } from './context.ts';
 import type { Inline, ImageRun, NoteReference, Revision, Run, RunFormat } from './model.ts';
@@ -58,6 +59,21 @@ function key(state: State): string {
 
 /** Text that is only text: what Markdown would read as syntax is escaped. */
 function escapeText(text: string): string {
+  // A formula, such as one the export kept as its TeX, stays TeX: nothing in it is escaped (#1362).
+  if (text.includes('$')) {
+    const spans = new RegExp(`${DISPLAY_MATH.source}|${INLINE_MATH.source}`, 'g');
+    let out = '';
+    let at = 0;
+    for (const found of text.matchAll(spans)) {
+      out += escapePlain(text.slice(at, found.index)) + found[0];
+      at = found.index + found[0].length;
+    }
+    if (at > 0) return out + escapePlain(text.slice(at));
+  }
+  return escapePlain(text);
+}
+
+function escapePlain(text: string): string {
   return text
     .replaceAll('\\', '\\\\')
     .replace(/[`*_[\]<>~|]/g, (c) => `\\${c}`)
@@ -333,6 +349,11 @@ export class InlineWriter {
       }
       const run = item.run;
       if (!run) continue;
+      if (run.math) {
+        const tex = run.math === 'display' ? `$$${run.text}$$` : `$${run.text}$`;
+        pieces.push({ text: tex, kind: 'raw', flags: [] });
+        continue;
+      }
       const flags = flagsOf(run.format);
       if (run.format.code) {
         const last = pieces.at(-1);
