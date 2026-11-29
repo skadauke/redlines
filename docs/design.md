@@ -1605,7 +1605,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default, and nothing prints a list of references);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default, and nothing prints a list of references);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -1929,7 +1929,13 @@ naming the folder that holds it as its own project. Where a document sits direct
 folder, that is the folder shown, and these limits reach as far down as it goes, though the images
 the preview loads stop at the document's own folder (#451). A link in a project that leads out of
 it is no more known than the file it leads to, and anything else asked of gets one refusal, which
-says nothing of whether the path is there. No window goes to an `asset:` URL itself. A drop on a
+says nothing of whether the path is there. No window goes to an `asset:` URL itself. The files a
+Quarto document names and reads with it, its bibliography (`.bib`, `.bibtex` or CSL JSON `.json`),
+its CSL style (`.csl`) and its includes (`.qmd`, `.Rmd`, `.md`, `.markdown`), a window may read but
+not open or write: the app gives it their text alone, for a UTF-8 file of those extensions and no
+others (not a `.toml` or an `.env` beside the document) inside a project folder a sidebar shows,
+under the sidebar's limits and through no link out of it, for the editor and for Export to Word
+alike (#1353). A drop on a
 window adds nothing of itself: a document dropped opens as one from Finder does, and is the
 window's, with its project's
 images, as any document the person opens is (but for the file that the window's own document icon
