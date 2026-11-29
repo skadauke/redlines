@@ -144,6 +144,9 @@ class FakeHost implements Host {
   allowDocument() {
     return Promise.resolve();
   }
+  readNamed() {
+    return Promise.reject(new Error('none'));
+  }
   allowImages() {
     return Promise.resolve(false);
   }

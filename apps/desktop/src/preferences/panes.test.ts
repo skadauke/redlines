@@ -1266,6 +1266,16 @@ describe('the panes', () => {
     expect(filled.container.textContent).toBe('Claude: Signed in');
   });
 
+  it('says agents aren’t available on Windows, and never fills the pane there', () => {
+    const agentsPane = vi.fn();
+    const { container } = draw('agents', {
+      agentsPane,
+      agentsUnavailable: 'Agents aren’t available on Windows yet.',
+    });
+    expect(container.textContent).toBe('Agents aren’t available on Windows yet.');
+    expect(agentsPane).not.toHaveBeenCalled();
+  });
+
   it('adds the settings that plugins contribute to their pane, and nothing else', () => {
     const values = new Map<string, boolean | number | string>();
     const { container } = draw('editor', {
