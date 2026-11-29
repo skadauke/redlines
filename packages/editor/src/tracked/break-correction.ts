@@ -23,7 +23,7 @@ import { blockAt } from '../blocks/structure.ts';
 import { tablesField } from '../table/model.ts';
 import { correctText, pointAt, shownRuns, shownText } from './corrections.ts';
 import { autocorrects } from './smart-typing.ts';
-import { ignoredWords } from '../spelling/spelling.ts';
+import { isIgnored } from '../spelling/spelling.ts';
 
 /** What the host is asked: the correction of `word`, or null. `before` is the block up to it. */
 type CorrectWord = (word: string, before: string) => Promise<string | null>;
@@ -130,7 +130,7 @@ function wordBeforeCaret(
   // A citation's key (`@smith2020`), and a name or an acronym (`iPhone`, `NASA`), are left as
   // they are; so is a word the person ignored or learned.
   if (text[found.index - 1] === '@' || OWN_CASE.test(found[0].slice(1))) return null;
-  if (ignoredWords(state).has(found[0])) return null;
+  if (isIgnored(state, 'spelling', found[0])) return null;
   const after = shownText(state, shownRuns(state, head, cell?.to ?? line.to));
   if (AFTER_WORD.test(after)) return null;
   const from = pointAt(runs, found.index, 1);
@@ -249,7 +249,7 @@ export function breakCorrection(
         if (this.destroyed || !this.asks.delete(ask)) return;
         if (!text || text === ask.word || /[\r\n]/.test(text) || !enabled()) return;
         // Ignored or learned while the answer was on its way.
-        if (ignoredWords(this.view.state).has(ask.word)) return;
+        if (isIgnored(this.view.state, 'spelling', ask.word)) return;
         // The Return was taken back: nothing is made that would cut the redo of it off.
         if (ask.broke.to <= ask.broke.from) return;
         if (!standsAlone(this.view.state, ask)) return;

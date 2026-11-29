@@ -175,15 +175,45 @@ pub enum Checked {
     },
 }
 
-/// A word or a stretch to underline, as the page reads it (`SpellingIssue` in the editor).
+/// A word or a stretch to underline, as the page reads it (`SpellingIssue` in the editor). A
+/// misspelled word comes without its guesses, which are slow to work out: the page asks for them
+/// apart, word by word (`spelling_guesses`).
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Issue {
     pub from: usize,
     pub to: usize,
     pub kind: &'static str,
-    pub suggestions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestions: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+/// How long one check may take: the texts it hasn't reached by then are left for the page to ask
+/// about again.
+const CHECK_BUDGET: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// The issues of each of `texts`, in order, as `check` finds them, until `budget` has passed since
+/// the first: at least one text is checked, and the rest wait for the next call.
+pub fn check_within(
+    texts: &[String],
+    budget: std::time::Duration,
+    now: impl Fn() -> std::time::Instant,
+    mut check: impl FnMut(&str) -> Vec<Issue>,
+) -> Vec<Vec<Issue>> {
+    let started = now();
+    let mut checked = Vec::new();
+    for text in texts.iter().take(MAX_TEXTS) {
+        if !checked.is_empty() && now().duration_since(started) >= budget {
+            break;
+        }
+        checked.push(if text.encode_utf16().count() > MAX_TEXT_UNITS {
+            Vec::new()
+        } else {
+            check(text)
+        });
+    }
+    checked
 }
 
 /// The text of `start`–`start + len` in UTF-16 units of `text`, or None outside it.
@@ -206,27 +236,23 @@ fn kept(flagged: &str, offered: impl IntoIterator<Item = String>) -> Vec<String>
     kept
 }
 
-/// The issues of `text` from what the checker found in it: each misspelled word with the guesses
-/// `guess` gives for its range, each grammar mistake with its corrections. Ranges outside the
-/// text, or empty, are left out.
-pub fn issues_of(
-    text: &str,
-    found: Vec<Checked>,
-    guess: impl Fn(usize, usize) -> Vec<String>,
-) -> Vec<Issue> {
+/// The issues of `text` from what the checker found in it: each misspelled word, whose guesses are
+/// asked for apart, and each grammar mistake with its corrections. Ranges outside the text, or
+/// empty, are left out.
+pub fn issues_of(text: &str, found: Vec<Checked>) -> Vec<Issue> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut issues = Vec::new();
     for item in found {
         match item {
             Checked::Misspelled { start, len } => {
-                let Some(word) = units_of(&units, start, len).filter(|w| !w.is_empty()) else {
+                if units_of(&units, start, len).is_none_or(|w| w.is_empty()) {
                     continue;
-                };
+                }
                 issues.push(Issue {
                     from: start,
                     to: start + len,
                     kind: "spelling",
-                    suggestions: kept(&word, guess(start, len)),
+                    suggestions: None,
                     message: None,
                 });
             }
@@ -243,7 +269,7 @@ pub fn issues_of(
                     from: start,
                     to: start + len,
                     kind: "grammar",
-                    suggestions: kept(&flagged, corrections),
+                    suggestions: Some(kept(&flagged, corrections)),
                     message: Some(message).filter(|m| !m.is_empty()),
                 });
             }
@@ -313,12 +339,12 @@ fn correct_word_in(window: &str, word: &str, before: &str) -> Option<String> {
     }
 }
 
-/// The misspelled words and grammar mistakes of each of `texts`, the prose of a block each, with
-/// their suggestions, from the system's checker: the editor underlines them (#1391). A plain
-/// function command, which Tauri runs on the main thread, where AppKit's spell checker is meant to
-/// be used. At most `MAX_TEXTS` are read, and a text longer than `MAX_TEXT_UNITS` has no issues.
-/// Elsewhere it answers nothing, and the page checks with its own dictionary.
-#[tauri::command]
+/// The misspelled words and grammar mistakes of each of `texts`, the prose of a block each, from
+/// the system's checker: the editor underlines them (#1391). Run off the main thread (`async`), so
+/// that a check never holds the app's windows up, and for `CHECK_BUDGET` at most: it answers the
+/// texts it reached, and the page asks about the rest again. Elsewhere it answers nothing, and the
+/// page checks with its own dictionary.
+#[tauri::command(async)]
 pub fn spelling_check(window: tauri::WebviewWindow, texts: Vec<String>) -> Option<Vec<Vec<Issue>>> {
     check_in(window.label(), &texts)
 }
@@ -328,39 +354,68 @@ fn check_in(window: &str, texts: &[String]) -> Option<Vec<Vec<Issue>>> {
     #[cfg(target_os = "macos")]
     {
         let tag = macos::tag_of(window);
-        Some(
-            texts
-                .iter()
-                .take(MAX_TEXTS)
-                .map(|text| {
-                    if text.encode_utf16().count() > MAX_TEXT_UNITS {
-                        Vec::new()
-                    } else {
-                        issues_of(text, macos::find(text, tag), |start, len| {
-                            macos::guesses_at(text, start, len, tag)
-                        })
-                    }
-                })
-                .collect(),
-        )
+        Some(check_within(
+            texts,
+            CHECK_BUDGET,
+            std::time::Instant::now,
+            |text| issues_of(text, macos::find(text, tag)),
+        ))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (window, texts, MAX_TEXTS, MAX_TEXT_UNITS);
+        let _ = (window, texts, CHECK_BUDGET);
         None
     }
 }
 
-/// Adds `word` to the person's dictionary, so that no app flags it again: the menu's Learn
-/// Spelling. Only a word is learned: nothing else a page sends goes into the dictionary.
-#[tauri::command]
-pub fn spelling_learn(word: String) {
+/// The system checker's guesses for a misspelled `word`, best first, without the word itself and
+/// at most a handful; `before` is the block's text up to it, for its language. Asked word by word,
+/// as the page needs them, and off the main thread. None for what is no word, and elsewhere.
+#[tauri::command(async)]
+pub fn spelling_guesses(
+    window: tauri::WebviewWindow,
+    word: String,
+    before: String,
+) -> Option<Vec<String>> {
+    guesses_in(window.label(), &word, &before)
+}
+
+/// `spelling_guesses` for the window labelled `window`, whose spell document it uses.
+fn guesses_in(window: &str, word: &str, before: &str) -> Option<Vec<String>> {
+    let query = query(word, before)?;
     #[cfg(target_os = "macos")]
-    if is_word(&word) {
-        macos::learn(&word);
+    {
+        let tag = macos::tag_of(window);
+        Some(kept(
+            word,
+            macos::guesses_at(&query.text, query.start, query.len, tag),
+        ))
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = word;
+    {
+        let _ = (window, query);
+        None
+    }
+}
+
+/// The event that tells every window a word was learned, so that each takes its underline away
+/// and asks about it no more (`src/system-spelling.ts`). Its payload is the word.
+pub const LEARNED_EVENT: &str = "spelling-learned";
+
+/// Adds `word` to the person's dictionary, so that no app flags it again: the menu's Learn
+/// Spelling. Only a word is learned: nothing else a page sends goes into the dictionary. Every
+/// window is told, as the word is spelled right in each of them now.
+#[tauri::command]
+pub fn spelling_learn(app: tauri::AppHandle, word: String) {
+    if !is_word(&word) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    macos::learn(&word);
+    use tauri::Emitter;
+    if let Err(error) = app.emit(LEARNED_EVENT, &word) {
+        eprintln!("Could not tell the windows a word was learned: {error}");
+    }
 }
 
 /// Registers the switch as on. First thing in `run`, before the app is built: WebKit reads it once,
@@ -763,20 +818,11 @@ mod tests {
         assert_eq!(answer, Some("the".to_string()));
     }
 
-    fn no_guess(_: usize, _: usize) -> Vec<String> {
-        Vec::new()
-    }
-
     #[test]
-    fn a_misspelled_word_is_flagged_with_the_checkers_guesses_for_its_range() {
-        let text = "I saw teh cat";
+    fn a_misspelled_word_is_flagged_without_guesses_which_are_asked_for_apart() {
         let issues = issues_of(
-            text,
+            "I saw teh cat",
             vec![Checked::Misspelled { start: 6, len: 3 }],
-            |start, len| {
-                assert_eq!((start, len), (6, 3));
-                vec!["the".into(), "ten".into()]
-            },
         );
         assert_eq!(
             issues,
@@ -784,7 +830,7 @@ mod tests {
                 from: 6,
                 to: 9,
                 kind: "spelling",
-                suggestions: vec!["the".into(), "ten".into()],
+                suggestions: None,
                 message: None,
             }]
         );
@@ -792,30 +838,12 @@ mod tests {
 
     #[test]
     fn the_word_itself_and_what_is_empty_or_repeated_are_left_out_of_a_handful() {
-        let issues = issues_of(
-            "teh",
-            vec![Checked::Misspelled { start: 0, len: 3 }],
-            |_, _| {
-                ["teh", "", "the", "the", "tea", "ten", "tech", "tee", "tel"]
-                    .map(String::from)
-                    .to_vec()
-            },
-        );
+        let offered =
+            ["teh", "", "the", "the", "tea", "ten", "tech", "tee", "tel"].map(String::from);
         assert_eq!(
-            issues[0].suggestions,
+            kept("teh", offered),
             ["the", "tea", "ten", "tech", "tee"].map(String::from)
         );
-    }
-
-    #[test]
-    fn a_misspelled_word_with_no_guess_is_still_flagged() {
-        let issues = issues_of(
-            "zxq",
-            vec![Checked::Misspelled { start: 0, len: 3 }],
-            no_guess,
-        );
-        assert_eq!(issues.len(), 1);
-        assert!(issues[0].suggestions.is_empty());
     }
 
     #[test]
@@ -828,7 +856,6 @@ mod tests {
                 message: "Use “an” before a vowel.".into(),
                 corrections: vec!["an apple".into(), "a apple".into()],
             }],
-            no_guess,
         );
         assert_eq!(
             issues,
@@ -836,7 +863,7 @@ mod tests {
                 from: 6,
                 to: 13,
                 kind: "grammar",
-                suggestions: vec!["an apple".into()],
+                suggestions: Some(vec!["an apple".into()]),
                 message: Some("Use “an” before a vowel.".into()),
             }]
         );
@@ -845,9 +872,8 @@ mod tests {
     #[test]
     fn ranges_are_in_utf16_units_and_never_past_the_text() {
         // The emoji takes two units: "teh" starts at 3.
-        let text = "\u{1f600} teh";
         let issues = issues_of(
-            text,
+            "\u{1f600} teh",
             vec![
                 Checked::Misspelled { start: 3, len: 3 },
                 Checked::Misspelled { start: 5, len: 3 },
@@ -857,7 +883,6 @@ mod tests {
                     len: 2,
                 },
             ],
-            no_guess,
         );
         assert_eq!(
             issues.iter().map(|i| (i.from, i.to)).collect::<Vec<_>>(),
@@ -867,17 +892,70 @@ mod tests {
 
     #[test]
     fn an_issue_is_sent_as_the_editor_reads_it() {
-        let issue = Issue {
+        let word = Issue {
             from: 1,
             to: 4,
             kind: "spelling",
-            suggestions: vec!["the".into()],
+            suggestions: None,
             message: None,
         };
         assert_eq!(
-            serde_json::to_string(&issue).unwrap(),
-            r#"{"from":1,"to":4,"kind":"spelling","suggestions":["the"]}"#
+            serde_json::to_string(&word).unwrap(),
+            r#"{"from":1,"to":4,"kind":"spelling"}"#
         );
+        let grammar = Issue {
+            from: 1,
+            to: 4,
+            kind: "grammar",
+            suggestions: Some(vec!["an".into()]),
+            message: Some("Use “an”.".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&grammar).unwrap(),
+            r#"{"from":1,"to":4,"kind":"grammar","suggestions":["an"],"message":"Use “an”."}"#
+        );
+    }
+
+    #[test]
+    fn a_check_stops_when_its_time_is_up_and_leaves_the_rest_for_the_next() {
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        // Each text takes 60 ms, by a clock the test keeps.
+        let clock = Cell::new(start);
+        let texts: Vec<String> = (0..10).map(|n| format!("text {n}")).collect();
+        let checked = check_within(
+            &texts,
+            Duration::from_millis(150),
+            || clock.get(),
+            |_| {
+                clock.set(clock.get() + Duration::from_millis(60));
+                Vec::new()
+            },
+        );
+        // 0, 60 and 120 ms are within the time; at 180 ms the check stops.
+        assert_eq!(checked.len(), 3);
+        // One text is always checked, however slow.
+        let slow = check_within(&texts, Duration::ZERO, Instant::now, |_| Vec::new());
+        assert_eq!(slow.len(), 1);
+    }
+
+    #[test]
+    fn checks_and_guesses_run_off_the_main_thread() {
+        // A plain `#[tauri::command]` runs on the main thread, where a slow check would hold every
+        // window up; `async` runs it on a thread of Tauri's pool.
+        let source = include_str!("spelling.rs");
+        for name in ["spelling_check", "spelling_guesses"] {
+            let at = source
+                .find(&format!("pub fn {name}("))
+                .expect("the command is there");
+            let before = &source[..at];
+            let attribute = before.rfind("#[tauri::command").expect("it is a command");
+            assert!(
+                source[attribute..at].starts_with("#[tauri::command(async)]"),
+                "{name} is not async"
+            );
+        }
     }
 
     /// Asks the real checker, which answers by the Mac's settings and language: run by hand.
@@ -902,6 +980,7 @@ mod tests {
     fn elsewhere_the_command_answers_nothing() {
         assert_eq!(correct_word_in("main", "recieving", "Hello "), None);
         assert_eq!(check_in("main", &["I recieve it".into()]), None);
+        assert_eq!(guesses_in("main", "recieve", "I "), None);
     }
 
     /// Asks the real checker for guesses, which depend on the Mac's settings: run by hand.
@@ -918,7 +997,10 @@ mod tests {
         eprintln!("{checked:#?}");
         let typo = &checked[0][0];
         assert_eq!((typo.from, typo.to, typo.kind), (5, 14, "spelling"));
-        assert!(typo.suggestions.contains(&"receiving".to_string()));
+        // Its guesses are asked for apart.
+        assert_eq!(typo.suggestions, None);
+        let guessed = guesses_in("test-window", "recieving", "I am ").unwrap();
+        assert!(guessed.contains(&"receiving".to_string()));
         assert!(checked[1].is_empty());
         // "a" in the second sentence, by its place in the text, not in the sentence.
         let grammar = &checked[2][0];
@@ -926,9 +1008,32 @@ mod tests {
             (grammar.from, grammar.to, grammar.kind),
             (23, 24, "grammar")
         );
-        assert_eq!(grammar.suggestions, vec!["an".to_string()]);
+        assert_eq!(grammar.suggestions, Some(vec!["an".to_string()]));
         assert!(grammar.message.is_some());
     }
+    /// Times a check of 40 paragraphs full of names, and a guess, against the real checker: run by
+    /// hand, with `--nocapture`, to see what a check costs (#1391's review).
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "asks the system's spell checker, and times it"]
+    fn a_check_of_forty_paragraphs_full_of_names_is_quick() {
+        let paragraph = "Kadauke met Wojciech, Siobhan and Nguyen in Ouagadougou to recieve the \
+                         Grzegorz report, which Thiruvananthapuram and Llanfairpwllgwyngyll teh team wrote.";
+        let texts: Vec<String> = (0..40).map(|n| format!("{paragraph} ({n})")).collect();
+        let started = std::time::Instant::now();
+        let checked = check_in("test-window", &texts).unwrap();
+        let took = started.elapsed();
+        let flagged: usize = checked.iter().map(Vec::len).sum();
+        eprintln!(
+            "check: {} of 40 paragraphs, {flagged} flags, {took:?}",
+            checked.len()
+        );
+        assert!(took < std::time::Duration::from_millis(400));
+        let started = std::time::Instant::now();
+        let guessed = guesses_in("test-window", "recieve", "to ");
+        eprintln!("one word's guesses: {:?}, {:?}", guessed, started.elapsed());
+    }
+
     #[test]
     fn run_registers_the_defaults_before_it_builds_the_app() {
         // `run` in lib.rs: the registration comes before the builder, whose `setup` opens the

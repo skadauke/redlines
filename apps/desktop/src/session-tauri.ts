@@ -11,6 +11,8 @@ export function tauriSessionPorts(): SessionPorts {
   const window = getCurrentWebviewWindow();
   return {
     label: window.label,
+    // The app keeps the windows in the order they joined (src-tauri/src/session.rs).
+    joinOrder: true,
     join: (path) => invoke<Joined>('session_join', { path }),
     walStart: (path, epoch, base) => invoke('session_wal_start', { path, epoch, base }),
     walAppend: (path, epoch, lines) => invoke('session_wal_append', { path, epoch, lines }),

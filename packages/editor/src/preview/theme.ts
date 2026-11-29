@@ -215,7 +215,8 @@ export const baseThemeSpec: ThemeSpec = {
     backgroundSize: '4px 3px',
   },
   '.rl-spelling': {
-    backgroundImage: 'radial-gradient(circle at 2px 1.5px, var(--rl-red) 1px, transparent 1.4px)',
+    backgroundImage:
+      'radial-gradient(circle at 2px 1.5px, var(--rl-spelling) 1px, transparent 1.4px)',
   },
   '.rl-grammar': {
     backgroundImage:

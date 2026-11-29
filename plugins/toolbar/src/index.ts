@@ -357,7 +357,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     ignore() {
       const held = spelling;
       choose();
-      if (held) editor.ignoreSpelling(held.rows.word);
+      if (held) editor.ignoreSpelling(held.rows.word, held.rows.kind);
     },
     hint,
   };
@@ -637,7 +637,8 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
           rows: {
             word: flag.word,
             kind: flag.kind,
-            suggestions: flag.suggestions,
+            suggestions: flag.suggestions ?? [],
+            ...(flag.suggestions ? {} : { looking: true }),
             canLearn: flag.kind === 'spelling' && flag.learnable,
             ...(flag.message ? { message: flag.message } : {}),
           },
@@ -658,6 +659,22 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     );
     // From the keyboard, the keyboard goes into the toolbar.
     if (fromKeyboard) drawn?.entry()?.focus();
+    // Guesses still on their way (a right-click right after the word was drawn): taken in when
+    // they come, for the word where it was.
+    if (rows && flag && !flag.suggestions) {
+      const held = rows;
+      const foundIn = view.state.doc;
+      void editor.spellingSuggestions(at)?.then(
+        (suggestions) => {
+          if (spelling !== held || view.state.doc !== foundIn) return;
+          respell({ ...held, rows: { ...held.rows, suggestions, looking: false } });
+        },
+        () => {
+          if (spelling !== held) return;
+          respell({ ...held, rows: { ...held.rows, looking: false } });
+        },
+      );
+    }
   }
 
   // The last press of the mouse in the text. A menu event after a press, at the same place, is the

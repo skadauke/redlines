@@ -221,7 +221,7 @@ describe('Ask in the comment rail', () => {
     expect(crowded(boxes(editor))).toBe(false);
   });
 
-  it('is open through a press on a note it pushed aside, and the click on Resolve lands', async () => {
+  it('stays open through a press on a note it pushed aside, and the click on Resolve lands', async () => {
     const { editor, ask: asking } = await mount();
     openAsk(editor, asking, 'delta');
     await frame();
@@ -242,15 +242,15 @@ describe('Ask in the comment rail', () => {
     expect(tops(editor)).toEqual([95, 195, 395 - GAP - NOTE, 395 + 200 + GAP]);
     resolve.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     resolve.click();
-    // The note heard its click, which resolved its thread, and the bubble goes after it.
+    // The note heard its click, which resolved its thread, and the bubble stays (#1378).
     expect(resolved()).toBeDefined();
-    expect(bubble()).not.toBeNull();
     await tick();
-    expect(bubble()).toBeNull();
+    expect(bubble()).not.toBeNull();
     await frame();
-    // Epsilon's note is gone with its thread (resolved comments are hidden), and the rest are back
-    // at their texts.
-    expect(tops(editor)).toEqual([95, 195, 395]);
+    // Epsilon's note is gone with its thread (resolved comments are hidden), and gamma's is still
+    // above the bubble, which is still held.
+    expect(tops(editor)).toEqual([95, 195, 395 - GAP - NOTE]);
+    expect(crowded(boxes(editor))).toBe(false);
   });
 
   describe('where the rail shows no note in full', () => {

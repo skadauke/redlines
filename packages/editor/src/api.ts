@@ -38,6 +38,12 @@ export interface IncludeHost {
   documentPath?(): string | null;
 }
 
+/** A file named for a document's citations that can't be used: unread, or holding no entry. */
+export interface BibliographyTrouble {
+  path: string;
+  problem: 'unread' | 'empty';
+}
+
 /** The dialect of a Markdown file (format §9.1): GitHub's, or pandoc's in `.qmd` and `.Rmd`. */
 export type MarkdownDialect = 'gfm' | 'pandoc';
 
@@ -370,6 +376,13 @@ export interface EditorOptions {
    */
   citations?: () => Promise<typeof import('@redlines/citations')>;
   /**
+   * Called with the bibliography and style files that a Quarto document's front matter names and
+   * that can't be used: `includes` couldn't read them, or a bibliography holds no entry that can be
+   * read. The host says so: the citations that name them show their keys. Called again each time
+   * that list changes, with none once every file is used or none is named. Default: none.
+   */
+  onBibliographyUnread?: (files: BibliographyTrouble[]) => void;
+  /**
    * Loads the engine that draws math (`$x^2$`, `$$ E = mc^2 $$`): TeX in, MathML out (Temml's
    * `renderToString`). It is the host's to import, so that a page that doesn't (the website's
    * embed) never holds it, and it is called only when a document has a formula. Default: none, and
@@ -503,8 +516,11 @@ export interface SpellingIssue {
   from: number;
   to: number;
   kind: 'spelling' | 'grammar';
-  /** The replacements, best first: none for a word the checker has no guess for. */
-  suggestions: readonly string[];
+  /**
+   * The replacements, best first: none for a word the checker has no guess for. Left out for a
+   * misspelled word whose guesses the checker gives apart (`SpellChecker.suggest`).
+   */
+  suggestions?: readonly string[];
   /** For grammar: what is wrong, in a sentence. */
   message?: string;
 }
@@ -514,8 +530,16 @@ export interface SpellingIssue {
  * a bundled dictionary elsewhere. The editor draws what it finds itself.
  */
 export interface SpellChecker {
-  /** The issues of each text, in order: each is a paragraph, a heading or a table cell. */
+  /**
+   * The issues of each text, in order: each is a paragraph, a heading or a table cell. A checker
+   * whose time ran out answers the first texts only, and is asked about the rest again.
+   */
   check(texts: readonly string[]): Promise<readonly (readonly SpellingIssue[])[]>;
+  /**
+   * The guesses for a misspelled word that `check` gave without them, best first; `before` is the
+   * block's text before it, for its language. The editor asks as soon as the word is drawn.
+   */
+  suggest?(word: string, before: string): Promise<readonly string[]>;
   /** Adds a word to the person's dictionary. Without it, Learn Spelling is not offered. */
   learn?(word: string): Promise<void> | void;
 }
@@ -525,7 +549,8 @@ export interface SpellingFlag {
   kind: 'spelling' | 'grammar';
   /** The flagged text, as the page shows it. */
   word: string;
-  suggestions: readonly string[];
+  /** Left out while a misspelled word's guesses are still being asked for. */
+  suggestions?: readonly string[];
   message?: string;
 }
 
@@ -773,8 +798,20 @@ export interface Editor {
    * without a `spelling` checker. `learnable` says whether Learn Spelling can be offered.
    */
   spellingAt(pos: number): (SpellingFlag & Range & { learnable: boolean }) | null;
-  /** Ignore Spelling: the word is underlined no more in this editor. */
-  ignoreSpelling(word: string): void;
+  /**
+   * The suggestions of what is flagged at a position, asked for if they aren't known yet
+   * (`spellingAt` has them once they are); null where nothing is flagged.
+   */
+  spellingSuggestions(pos: number): Promise<readonly string[]> | null;
+  /**
+   * Ignore Spelling, and Ignore Grammar with `kind` 'grammar': the word, or the grammar mistake's
+   * text, is underlined no more in this editor.
+   */
+  ignoreSpelling(word: string, kind?: 'spelling' | 'grammar'): void;
+  /**
+   * A word learned in another window: underlined no more, and no answer that flagged it is kept.
+   */
+  forgetSpelling(word: string): void;
   /** Learn Spelling: the checker adds the word to the person's dictionary, and it is underlined no more. */
   learnSpelling(word: string): void;
   /**
@@ -787,6 +824,12 @@ export interface Editor {
   redo(): boolean;
   /** Draws the images again, for a host whose `resolveImage` would answer differently now. */
   refreshImages(): void;
+  /**
+   * The local images the document shows, as its text writes their paths (decoded), each once: what
+   * a host asks the sizes of before it draws them (`imageSize`, #1367). With `inView`, those of the
+   * lines drawn now and near them only, which costs nothing in a long document.
+   */
+  localImages(inView?: boolean): string[];
   focus(): void;
   /** Removes the editor from the page. */
   destroy(): void;

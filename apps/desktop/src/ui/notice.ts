@@ -1,14 +1,11 @@
-// Notices: one slim line under the title bar, never a dialog. A standing notice, such as a conflict
-// with the file on disk, stays until it is dismissed; a passing one, such as "Track Changes on",
-// shows for a moment and then gives the line back.
-
-import { icon } from './icons.ts';
+// Notices: one slim line under the title bar, never a dialog, for a moment: a passing word on what
+// was just done or refused, such as "Track Changes on", which then gives the line back. What the
+// document says of itself, which stays until it is dismissed, is a notification instead
+// (`document-notice.ts`, #1325).
 
 const PASSING_MS = 2400;
 
 export interface Notice {
-  /** Shows a notice that stays until `onDismiss` runs from its close button, or null to clear it. */
-  setStanding(text: string | null, onDismiss?: () => void): void;
   /** Shows a notice for a moment. */
   flash(text: string): void;
   destroy(): void;
@@ -20,39 +17,19 @@ export function createNotice(container: HTMLElement): Notice {
   box.setAttribute('role', 'status');
   box.hidden = true;
   const text = document.createElement('span');
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'rl-notice-close';
-  close.setAttribute('aria-label', 'Dismiss');
-  close.append(icon('close', 12));
-  box.append(text, close);
+  box.append(text);
   container.append(box);
 
-  let standing: { text: string; onDismiss?: () => void } | null = null;
-  let passing: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const render = () => {
-    const shown = passing ?? standing?.text ?? null;
-    box.hidden = shown === null;
-    text.textContent = shown ?? '';
-    close.hidden = passing !== null || !standing?.onDismiss;
-  };
-
-  close.addEventListener('click', () => standing?.onDismiss?.());
-
   return {
-    setStanding(next, onDismiss) {
-      standing = next === null ? null : { text: next, onDismiss };
-      render();
-    },
     flash(next) {
       clearTimeout(timer);
-      passing = next;
-      render();
+      text.textContent = next;
+      box.hidden = false;
       timer = setTimeout(() => {
-        passing = null;
-        render();
+        box.hidden = true;
+        text.textContent = '';
       }, PASSING_MS);
     },
     destroy() {

@@ -18,6 +18,8 @@ export interface SpellingRows {
   suggestions: readonly string[];
   /** Whether the word can be learned: the host has a dictionary to add it to. */
   canLearn: boolean;
+  /** The checker's guesses are on their way: said in their place until they come. */
+  looking?: boolean;
   /** For grammar: what is wrong, said above the suggestions. */
   message?: string;
 }
@@ -162,7 +164,9 @@ function spellingBlock(rows: SpellingRows, handlers: PanelHandlers): HTMLElement
     said.textContent = rows.message;
     block.append(said);
   }
-  if (rows.suggestions.length === 0 && rows.kind === 'spelling') {
+  if (rows.looking) {
+    block.append(row('rl-toolbar-none', 'Looking for Guesses…', null));
+  } else if (rows.suggestions.length === 0 && rows.kind === 'spelling') {
     block.append(row('rl-toolbar-none', 'No Guesses Found', null));
   }
   for (const suggestion of rows.suggestions) {

@@ -18,6 +18,7 @@ import redline from '../../src-tauri/icons/family/redline.png';
 import '@redlines/themes/fonts.css';
 import '@redlines/themes/tokens.css';
 import './about.css';
+import notices from '../../src-tauri/notices/third-party-notices.txt?raw';
 
 const isTauri = '__TAURI_INTERNALS__' in window;
 
@@ -52,6 +53,16 @@ const about: About = isTauri
 element('name').textContent = about.name;
 element('version').textContent = about.version ? versionLine(about) : '';
 element('copyright').textContent = COPYRIGHT;
+
+// Acknowledgements: the notices of what the app includes, in place of the About panel, until Done.
+element('notices-text').textContent = notices;
+const showNotices = (shown: boolean) => {
+  element('notices').hidden = !shown;
+  document.querySelector<HTMLElement>('.rl-about')!.hidden = shown;
+  element(shown ? 'notices-text' : 'acknowledgements').focus();
+};
+element('acknowledgements').addEventListener('click', () => showNotices(true));
+element('notices-done').addEventListener('click', () => showNotices(false));
 
 /** The mark the app's icon shows now, which this one starts on. */
 const start = isTauri

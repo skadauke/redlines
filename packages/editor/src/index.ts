@@ -95,7 +95,7 @@ import { longLines } from './long-lines.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
 import { quartoDivs } from './preview/quarto-div.ts';
-import { citationsFacet, quartoCites } from './preview/quarto-cites.ts';
+import { bibliographyUnreadFacet, citationsFacet, quartoCites } from './preview/quarto-cites.ts';
 import { quartoHeadingAttributes } from './preview/quarto-heading-attrs.ts';
 import { quartoRefs } from './preview/quarto-refs.ts';
 import { quartoScripts } from './preview/quarto-script.ts';
@@ -107,6 +107,7 @@ import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
+import { selectionEdgeScroll } from './edge-scroll.ts';
 import { tableReach } from './table/reach.ts';
 import { tableWidths } from './table/widths.ts';
 import { tableGhosts } from './table/ghosts.ts';
@@ -129,6 +130,7 @@ import {
   refreshImagesEffect,
 } from './preview/image.ts';
 import { emojiCodes } from './preview/emoji.ts';
+import { localImageSources } from './image-sources.ts';
 import { htmlInline } from './preview/html-inline.ts';
 import { scriptTags } from './preview/script.ts';
 import { baseTheme } from './preview/theme.ts';
@@ -143,11 +145,14 @@ import { correctText } from './tracked/corrections.ts';
 import { wordAt } from './tracked/word-at.ts';
 import { typingExtensions } from './tracked/smart-typing.ts';
 import {
+  createSpellingCache,
+  forgetSpelling,
   ignoreSpelling,
   learnSpelling,
   spelling,
   type SpellingCache,
   spellingAt,
+  spellingSuggestions,
 } from './spelling/spelling.ts';
 import {
   authorFacet,
@@ -444,7 +449,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   const asked = new Set<string>();
   let typing = options.typing;
   /** The spell checker's answers, kept while the editor lives: switched off and on, it asks nothing again. */
-  const spellingCache: SpellingCache = new Map();
+  const spellingCache: SpellingCache = createSpellingCache();
   const typingNow = () =>
     typing
       ? [
@@ -501,6 +506,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableFill(),
     tableMouse(),
     longSelection,
+    selectionEdgeScroll,
     tableReach(),
     tableWidths(),
     quartoRefs(),
@@ -516,6 +522,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.openImage ? imageOpening(options.openImage) : [],
     options.includes ? includeFacet.of(options.includes) : [],
     options.citations ? citationsFacet.of(options.citations) : [],
+    options.onBibliographyUnread ? bibliographyUnreadFacet.of(options.onBibliographyUnread) : [],
     options.math ? mathFacet.of(options.math) : [],
     quartoIncludes(),
     quartoOutputs(),
@@ -1118,9 +1125,12 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     wordAt: (pos) => wordAt(view, pos),
     pickCorrection: (at, replaced, text) => correctText(view, at, replaced, text, true),
     spellingAt: (pos) => spellingAt(view.state, pos),
-    ignoreSpelling: (word) => ignoreSpelling(view, word),
+    spellingSuggestions: (pos) => spellingSuggestions(view, pos),
+    ignoreSpelling: (word, kind) => ignoreSpelling(view, word, kind),
+    forgetSpelling: (word) => forgetSpelling(view, word),
     learnSpelling: (word) => learnSpelling(view, word),
     refreshImages: () => view.dispatch({ effects: refreshImagesEffect.of(null) }),
+    localImages: (inView) => localImageSources(view.state, inView ? view.viewport : undefined),
     imageSpot: (at) => imageSpot(view, at, options.onNotice),
     focus: () => view.focus(),
     destroy: () => {
@@ -1244,3 +1254,4 @@ function pasteIntoField(view: EditorView, text: string): boolean {
 
 export { moveBlocks, moveBlocksReason, moveRunTo, runOfSelection } from './blocks/move.ts';
 export { dragBlockAt } from './blocks/drag.ts';
+export { edgeScroll, type EdgeScroll, pageScroller } from './edge-scroll.ts';

@@ -1,13 +1,15 @@
 // The prose a spell checker reads (#1391): the text the page shows of each paragraph, heading and
-// table cell, without what isn't prose. Code, URLs, HTML, comments, citation keys, math, shortcodes
-// and the front matter are never sent, and neither is the ledger, Plain, nor the markers of tracked
-// changes, which the page hides (`shownRuns`). Markdown's marks (`**`, `#`, `>`, `[` and `](`) are
-// left out, so that `un**believ**able` is one word; anything else left out becomes a space, so that
-// it parts the words on either side as it does on the page.
+// table cell, without what isn't prose. Code, URLs, HTML, comments, citation keys, math (inline, or
+// a display, in its own block or in a paragraph), shortcodes and the front matter are never sent,
+// and neither is the ledger, Plain, nor the markers of tracked changes, which the page hides
+// (`shownRuns`). Markdown's marks (`**`, `#`, `>`, `[` and `](`) are left out, so that
+// `un**believ**able` is one word; anything else left out becomes a space, so that it parts the
+// words on either side as it does on the page.
 
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { Range } from '@redlines/format';
+import { mathOf } from '../preview/math.ts';
 import { tablesField } from '../table/model.ts';
 import { shownRuns } from '../tracked/corrections.ts';
 import { bodyEnd, parsedField, viewModeField } from '../tracked/field.ts';
@@ -62,8 +64,6 @@ const NOT_PROSE = new Set([
 const NOT_PROSE_TEXT = [
   // A citation key, narrative or in brackets: `@smith2020`, `[@doe99, p. 3]`'s key.
   /(?<![\p{L}\p{N}_.@])@[\p{L}\p{N}_][\p{L}\p{N}_:.#$%&+?<>~/-]*/gu,
-  // Inline math.
-  /\$[^\s$](?:[^$\n]*[^\s$])?\$/g,
   // A Quarto shortcode, and attributes: `{{< include x.qmd >}}`, `{#fig-a .wide}`.
   /\{\{<[^\n]*?>\}\}/g,
   /\{[#.][^}\n]*\}/g,
@@ -90,6 +90,11 @@ function leftOut(state: EditorState, from: number, to: number): { range: Range; 
       return undefined;
     },
   });
+  // Math, inline or a display, as the preview reads it (preview/math.ts).
+  for (const math of mathOf(state.doc)) {
+    if (math.to > from && math.from < to)
+      out.push({ range: { from: math.from, to: math.to }, mark: false });
+  }
   const text = state.sliceDoc(from, to);
   for (const pattern of NOT_PROSE_TEXT) {
     pattern.lastIndex = 0;
