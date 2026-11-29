@@ -11,6 +11,8 @@ import {
   type DocumentSession,
   isEdited,
   NOT_WATCHED,
+  SESSION_DID_NOT_SAVE,
+  whyNotWritten,
   PICTURE_LINKS_NOT_SAVED,
   TRACKING_FOR_EVERYONE,
   type DocumentState,
@@ -25,6 +27,7 @@ import {
   type Host,
   type OverwriteChoice,
   type SaveChoice,
+  type SaveFailedChoice,
 } from './host.ts';
 
 /** A host over an in-memory folder, with a watcher the test fires by hand. */
@@ -120,6 +123,20 @@ class FakeHost implements Host {
     this.renames.push({ from, to });
     return Promise.resolve();
   }
+  /** Where the Move To panel says to move to, or null for Cancel. */
+  moveTarget: string | null = null;
+  /** What a move says when the original couldn't be removed, or null. */
+  moveLeft: string | null = null;
+  chooseMoveTarget() {
+    return Promise.resolve(this.moveTarget);
+  }
+  moveFile(from: string, to: string) {
+    if (this.files.has(to)) return Promise.reject(new FileExistsError(to));
+    this.files.set(to, this.files.get(from) ?? '');
+    this.files.delete(from);
+    this.renames.push({ from, to });
+    return Promise.resolve(this.moveLeft);
+  }
   exists(path: string) {
     return Promise.resolve(this.files.has(path));
   }
@@ -169,6 +186,13 @@ class FakeHost implements Host {
   askToOverwrite() {
     this.overwriteAsked++;
     return Promise.resolve(this.overwriteChoice);
+  }
+  /** What the save-failed sheets said, and the answer they get. */
+  failures: string[] = [];
+  failedChoice: SaveFailedChoice = 'ok';
+  tellSaveFailed(_name: string, why: string) {
+    this.failures.push(why);
+    return Promise.resolve(this.failedChoice);
   }
   askToDiscardDraft() {
     this.draftAsked++;
@@ -443,6 +467,111 @@ describe('DocumentController', () => {
     expect(state()?.dirty).toBe(false);
     // The original keeps its own links.
     expect(host.files.get('/docs/plan.md')).toBe('One ![](../images/a.png)\n');
+  });
+
+  it('moves the file to another folder, and its pictures with it (#1350)', async () => {
+    const carried: [string, string][] = [];
+    const { host, editor, controller, state } = setup(
+      { '/docs/plan.md': 'One ![](../images/a.png)\n' },
+      {
+        carryPictures: (from, to) => {
+          carried.push([from, to]);
+          editor.type('One ![](images/a.png)\n');
+          return Promise.resolve(true);
+        },
+      },
+    );
+    await controller.open('/docs/plan.md');
+    host.moveTarget = '/elsewhere/plan.md';
+    expect(await controller.moveTo()).toBe(true);
+    expect(host.renames).toEqual([{ from: '/docs/plan.md', to: '/elsewhere/plan.md' }]);
+    expect(state()?.path).toBe('/elsewhere/plan.md');
+    expect(carried).toEqual([['/docs/plan.md', '/elsewhere/plan.md']]);
+    // A clean document: the move writes the new links too.
+    expect(host.files.get('/elsewhere/plan.md')).toBe('One ![](images/a.png)\n');
+    expect(host.files.has('/docs/plan.md')).toBe(false);
+    expect(state()?.dirty).toBe(false);
+  });
+
+  it('writes nothing else unasked when the moved document has unsaved edits (#1350)', async () => {
+    const { host, editor, controller, state } = setup(
+      { '/docs/plan.md': 'One ![](../images/a.png)\n' },
+      {
+        carryPictures: () => {
+          editor.type('One, edited ![](images/a.png)\n');
+          return Promise.resolve(true);
+        },
+      },
+    );
+    await controller.open('/docs/plan.md');
+    editor.type('One, edited ![](../images/a.png)\n');
+    host.moveTarget = '/elsewhere/plan.md';
+    const writes = host.writes.length;
+    expect(await controller.moveTo()).toBe(true);
+    expect(host.writes.length).toBe(writes);
+    expect(host.files.get('/elsewhere/plan.md')).toBe('One ![](../images/a.png)\n');
+    expect(state()?.dirty).toBe(true);
+    expect(state()?.notice).toBe(PICTURE_LINKS_NOT_SAVED);
+  });
+
+  it('moves or renames nothing while the document is open in another window too (#1350)', async () => {
+    const session = (leading: boolean, members: number): DocumentSession => ({
+      leading,
+      confirmed: true,
+      members,
+      save: () => Promise.resolve(null),
+    });
+    for (const [leading, members] of [
+      [true, 2],
+      [false, 1],
+    ] as const) {
+      const { host, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+      await controller.open('/docs/plan.md');
+      controller.enterSession(session(leading, members));
+      host.moveTarget = '/elsewhere/plan.md';
+      expect(await controller.moveTo()).toBe(false);
+      expect(state()?.notice).toBe('Close the document’s other windows to move it.');
+      expect(await controller.rename('notes')).toBe(false);
+      expect(state()?.notice).toBe('Close the document’s other windows to rename it.');
+      expect(host.renames).toEqual([]);
+      expect(state()?.path).toBe('/docs/plan.md');
+    }
+    // The leader alone in its session moves as a window alone does.
+    const { host, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    controller.enterSession(session(true, 1));
+    host.moveTarget = '/elsewhere/plan.md';
+    expect(await controller.moveTo()).toBe(true);
+    expect(state()?.path).toBe('/elsewhere/plan.md');
+  });
+
+  it('is at the copy, and says so, when the original couldn’t be removed (#1350)', async () => {
+    const { host, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    host.moveTarget = '/Volumes/Other/plan.md';
+    host.moveLeft =
+      'Copied to /Volumes/Other/plan.md, but the original at /docs/plan.md couldn’t be removed.';
+    expect(await controller.moveTo()).toBe(true);
+    expect(state()?.path).toBe('/Volumes/Other/plan.md');
+    expect(state()?.notice).toBe(host.moveLeft);
+  });
+
+  it('moves nothing on Cancel, to the same place, or over a file that is there (#1350)', async () => {
+    const { host, controller, state } = setup({
+      '/docs/plan.md': 'One\n',
+      '/elsewhere/plan.md': 'Theirs\n',
+    });
+    await controller.open('/docs/plan.md');
+    host.moveTarget = null;
+    expect(await controller.moveTo()).toBe(false);
+    host.moveTarget = '/docs/plan.md';
+    expect(await controller.moveTo()).toBe(false);
+    host.moveTarget = '/elsewhere/plan.md';
+    expect(await controller.moveTo()).toBe(false);
+    expect(state()?.notice).toBe('There is already a file called plan.md there.');
+    expect(host.files.get('/elsewhere/plan.md')).toBe('Theirs\n');
+    expect(state()?.path).toBe('/docs/plan.md');
+    expect(host.renames).toEqual([]);
   });
 
   it('says so when the links pointed at the copies can’t be written (#1350)', async () => {
@@ -1153,6 +1282,110 @@ describe('the view a save records (format §5.6)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await controller.save()).toBe(false);
     expect(state()?.dirty).toBe(true);
+  });
+
+  it('says in a sheet why a Save the person asked for failed, and offers Save As… (#1443)', async () => {
+    const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    editor.type('Two\n');
+    const write = host.write.bind(host);
+    host.write = () => Promise.reject(new Error('No space left on device (os error 28)'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await controller.save({ tell: true })).toBe(false);
+    expect(host.failures).toHaveLength(1);
+    expect(host.failures[0]).toContain('The disk is full.');
+    expect(state()?.notice).toBe('Couldn’t save plan.md.');
+    // Save As… from the sheet puts the edits in a new file, which can be written.
+    host.failedChoice = 'saveAs';
+    host.write = (path, text) =>
+      path === '/docs/plan.md' ? Promise.reject(new Error('x')) : write(path, text);
+    host.saveAsPath = '/docs/copy.md';
+    expect(await controller.save({ tell: true })).toBe(true);
+    expect(host.files.get('/docs/copy.md')).toBe('Two\n');
+    expect(state()?.path).toBe('/docs/copy.md');
+  });
+
+  it('says why again when the Save As… chosen from the sheet fails too (#1443)', async () => {
+    const { host, editor, controller } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    editor.type('Two\n');
+    host.write = () => Promise.reject(new Error('Permission denied (os error 13)'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Save As… the first time, OK the second.
+    const answers: SaveFailedChoice[] = ['saveAs', 'ok'];
+    host.tellSaveFailed = (_name: string, why: string) => {
+      host.failures.push(why);
+      return Promise.resolve(answers.shift() ?? 'ok');
+    };
+    expect(await controller.save({ tell: true })).toBe(false);
+    expect(host.failures).toHaveLength(2);
+    for (const why of host.failures) expect(why).toContain('isn’t allowed to write it');
+  });
+
+  it('says it in the card alone for a save nobody asked for here (#1443)', async () => {
+    // The session's leader saving for another window, or an agent's run before it starts.
+    const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    controller.enterSession({
+      leading: true,
+      confirmed: true,
+      members: 2,
+      save: () => Promise.resolve(null),
+    });
+    editor.type('Two\n');
+    host.write = () => Promise.reject(new Error('No space left on device'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await controller.save()).toBe(false);
+    expect(host.failures).toEqual([]);
+    expect(state()?.notice).toBe('Couldn’t save plan.md.');
+  });
+
+  it('says why in a sheet when the close question’s Save fails (#1443)', async () => {
+    const { host, editor, controller } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    editor.type('Two\n');
+    host.choice = 'save';
+    host.write = () => Promise.reject(new Error('Read-only file system (os error 30)'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The window stays open, and says why.
+    expect(await controller.confirmDiscard()).toBe(false);
+    expect(host.failures).toHaveLength(1);
+    expect(host.failures[0]).toContain('read-only');
+  });
+
+  it('shows the card again when the same Save fails again (#1443)', async () => {
+    const host = new FakeHost();
+    host.files.set('/docs/plan.md', 'One\n');
+    const editor = fakeEditor();
+    const notices: (string | null)[] = [];
+    let last: string | null = null;
+    const controller = new DocumentController(host, editor, (s) => {
+      if (s.notice !== last) notices.push(s.notice);
+      last = s.notice;
+    });
+    editor.onChange((text) => controller.markEdited(text));
+    await controller.open('/docs/plan.md');
+    editor.type('Two\n');
+    host.write = () => Promise.reject(new Error('disk full'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await controller.save({ tell: true });
+    await controller.save({ tell: true });
+    // The notice goes for a moment and comes back, which shows its card anew.
+    expect(notices).toEqual(['Couldn’t save plan.md.', null, 'Couldn’t save plan.md.']);
+    expect(host.failures).toHaveLength(2);
+  });
+
+  it('says in plain words why a file couldn’t be written (#1443)', () => {
+    const why = (message: string) => whyNotWritten(new Error(message));
+    expect(why('Permission denied (os error 13)')).toContain('isn’t allowed to write it');
+    expect(why('Read-only file system (os error 30)')).toContain('read-only');
+    expect(why('No such file or directory (os error 2)')).toContain('folder isn’t there');
+    expect(why('No space left on device (os error 28)')).toContain('disk is full');
+    // Words that only look like one: a folder called "workspace", a name that isn't "found".
+    expect(why('Couldn’t write /Users/ada/workspace/plan.md')).toContain('Something went wrong');
+    expect(why('Item not found in the list')).toContain('Something went wrong');
+    expect(why('something odd')).toContain('Something went wrong');
+    for (const message of ['x', 'Permission denied']) expect(why(message)).toContain('Save As…');
   });
 
   it('goes in with Track Changes, which a save records too and a switch never does', async () => {
@@ -2294,14 +2527,19 @@ describe('a document in a session of windows', () => {
   });
 
   it('says so when the leader could not save', async () => {
-    const { controller, editor, state } = setup();
+    const { host, controller, editor, state } = setup();
     controller.followSession('/docs/plan.md');
     editor.setDoc('One\n');
     controller.sessionLoaded();
     controller.enterSession(session(false, { save: () => Promise.resolve(null) }));
     editor.type('Two\n');
+    // A save nobody asked for here: the card alone.
     expect(await controller.save()).toBe(false);
+    expect(host.failures).toEqual([]);
+    // Asked for in this window: the sheet shows in it, which the card alone isn't (#1443).
+    expect(await controller.save({ tell: true })).toBe(false);
     expect(state()?.notice).toContain('Couldn’t save');
+    expect(host.failures).toEqual([SESSION_DID_NOT_SAVE]);
   });
 
   it('does not watch the file, or take what the leader wrote as a change on disk', async () => {

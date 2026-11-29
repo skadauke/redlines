@@ -66,6 +66,12 @@ repo root.
   `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
   `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
+- `node scripts/unused.mjs` lists what nothing uses: source files no entry point reaches, exports
+  nothing imports, and dependencies no file of their package names, from the workspace's own
+  TypeScript parser (no other tool). The entry points an import graph can't see (pages, bundles,
+  configs, scripts, tests) are declared in its `ENTRIES`; add one when you add an entry. It is a
+  list to read, not a check: a name can be used where imports don't show it. Rust's dead code is
+  clippy's (`-D warnings` denies `dead_code`)
 - `pnpm build`: `pnpm -r build` (builds the `redlines` program and the desktop frontend; needs
   Rust)
 - **Once in a new worktree, after `pnpm install`: `scripts/build-redlines` in `apps/desktop`.**
@@ -138,7 +144,9 @@ repo root.
   build, system, trace and the document's shape, never its text) and **Reveal Log**; Help has both.
   Builds that aren't releases (no `redlines_release` cfg) also keep `dev.log` there
   (`src-tauri/src/dev_log.rs`, `src/dev-log.ts`): refusals, alerts, errors, agent runs, slow
-  keystrokes, and Help › Write to Log… (a note and a snapshot, no document text, no secrets).
+  keystrokes, and entries in `entries/` beside it: Write to Log… (Help, the sidebar's bug button,
+  ⌥⇧⌘L) saves a note, screenshots, the whole document and the window's state, and each refusal and
+  "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`).
   In `pnpm tauri dev`, `__simulateFailure('throw' | 'reject' | 'hang' | 'panic' | 'terminate')` in
   the page's console makes each happen
 - Recovery (`apps/desktop/src-tauri/src/recovery.rs`, `src/recovery.ts`): while a document has
@@ -276,8 +284,10 @@ repo root.
   open, as `ci.yml`'s schedule does), on pull requests that touch Quarto code, and by hand.
 - `website.yml`: builds and checks the embed (its size budget and tests), runs the site's checks,
   builds `website/` (no deploy) with `REQUIRE_EMBED=1` and runs the smoke test, on changes to
-  `website/**`, `apps/website-embed/**`, the icon masters, `docs/design.md`, the lockfile or the
-  workflow itself, and, on main only, to the packages and plugins the embed bundles.
+  `website/**`, `apps/website-embed/**`, the icon masters, `docs/design.md`, the packages and
+  plugins the embed bundles (its workspace dependencies and theirs, which
+  `apps/website-embed/src/workflows.test.ts` holds the lists to), the lockfile or the workflow
+  itself.
 - `release.yml`: on a published release tagged `v<version>`, builds the universal Mac app, signs,
   notarizes and staples it and its disk image, attaches them with the update and its manifest
   (`latest.json`, written and checked by `apps/desktop/scripts/update-manifest.ts`) to the release,
