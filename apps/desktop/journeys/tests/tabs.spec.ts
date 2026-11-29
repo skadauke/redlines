@@ -52,6 +52,10 @@ test('two tabs show one document, each with its own Undo, and the other goes on 
   page,
 }) => {
   test.setTimeout(90_000);
+  // A quiet window, as `start` gives the other journeys: no spelling underlines in the picture.
+  await page.addInitScript(() => {
+    localStorage.setItem('redlines.settings', JSON.stringify({ spellCheck: false }));
+  });
   await page.goto('/two-windows.html');
   const left = await frameOf(page, /session=host/);
   const right = await frameOf(page, /join=/);

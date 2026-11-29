@@ -6,16 +6,24 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../src/journey.ts';
 
-/** The page in the look of the run (what `start` does for the other journeys), with a quiet window. */
+/**
+ * The page in the look of the run (what `start` does for the other journeys): its scheme and text
+ * size, with a quiet window, no word count and no spelling underlines.
+ */
 async function open(page: Page, url: string): Promise<void> {
-  const scheme = test.info().project.name.startsWith('dark') ? 'dark' : 'light';
+  const look = test.info().project.name;
+  const scheme = look.startsWith('dark') ? 'dark' : 'light';
+  const textSize = look.endsWith('-200') ? 2 : 1;
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-  await page.addInitScript((appearance) => {
-    localStorage.setItem(
-      'redlines.settings',
-      JSON.stringify({ appearance, textSize: 1, showWordCount: false }),
-    );
-  }, scheme);
+  await page.addInitScript(
+    ([appearance, textSize]) => {
+      localStorage.setItem(
+        'redlines.settings',
+        JSON.stringify({ appearance, textSize, showWordCount: false, spellCheck: false }),
+      );
+    },
+    [scheme, textSize] as const,
+  );
   await page.goto(url);
 }
 

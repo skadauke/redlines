@@ -88,6 +88,25 @@ async function changed(j: Journey, a: Buffer, b: Buffer, rows: Row[]): Promise<n
       };
       const first = await draw(a);
       const second = await draw(b);
+      // The selection's color as drawn: the system's Highlight, which is translucent, over the page.
+      // It is a light blue in the light themes and a dark one in the dark (#1160's check was the
+      // light one's alone).
+      const rgba = (css: string) => (css.match(/[\d.]+/g) ?? []).map(Number);
+      const probe = document.createElement('div');
+      probe.style.backgroundColor = 'Highlight';
+      const { contentDOM } = window.__redlines!.editor.view;
+      contentDOM.append(probe);
+      const [hr = 0, hg = 0, hb = 0, ha = 1] = rgba(getComputedStyle(probe).backgroundColor);
+      probe.remove();
+      let page = [255, 255, 255];
+      for (let el: Element | null = contentDOM; el; el = el.parentElement) {
+        const [r = 0, g = 0, b = 0, alpha = 1] = rgba(getComputedStyle(el).backgroundColor);
+        if (alpha > 0.5) {
+          page = [r, g, b];
+          break;
+        }
+      }
+      const drawn = [hr, hg, hb].map((c, i) => c * ha + page[i]! * (1 - ha));
       return rows.map((row) => {
         const s = first.scale;
         const box = [
@@ -100,9 +119,9 @@ async function changed(j: Journey, a: Buffer, b: Buffer, rows: Row[]): Promise<n
         const two = second.context.getImageData(...box).data;
         let count = 0;
         for (let i = 0; i < one.length; i += 4) {
-          // The system's selection color, and a pixel the screenshot before did not have of it.
+          // The selection's color, and a pixel the screenshot before did not have of it.
           const blue = (d: Uint8ClampedArray) =>
-            d[i + 2]! > 235 && d[i]! > 150 && d[i]! < 205 && d[i + 1]! > 190 && d[i + 1]! < 230;
+            drawn.every((c, at) => Math.abs(d[i + at]! - c) < 25);
           if (blue(two) && !blue(one)) count++;
         }
         return count;
