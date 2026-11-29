@@ -13,6 +13,7 @@ import {
   acceptMarks,
   addComment,
   addHighlight,
+  attachThread,
   parse,
   reject,
   rejectAll,
@@ -37,6 +38,8 @@ export type ReviewOp =
   | { op: 'reply'; thread: string; body: string }
   | { op: 'resolve'; thread: string }
   | { op: 'reopen'; thread: string }
+  /** A detached thread anchored again, on `range` (format §4). */
+  | { op: 'attach'; thread: string; range: Range }
   /** `seen` holds the signature of each mark as the person saw it (see `markSignature`). */
   | {
       op: 'decide';
@@ -69,6 +72,8 @@ export type ReviewRequest =
   | { op: 'reply'; thread: string; body: string }
   | { op: 'resolve'; thread: string }
   | { op: 'reopen'; thread: string }
+  /** A detached thread anchored again, on `range` (format §4). */
+  | { op: 'attach'; thread: string; range: Range }
   | {
       op: 'decide';
       decision: 'accept' | 'reject';
@@ -164,6 +169,10 @@ export function writeReview(
       break;
     case 'reopen':
       changes = reopen(text, request.thread);
+      op = request;
+      break;
+    case 'attach':
+      changes = attachThread(text, request.thread, request.range, ctx);
       op = request;
       break;
     case 'decide': {

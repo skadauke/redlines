@@ -1034,6 +1034,16 @@ mode has no counterpart in the desktop app.
     shown until that text is posted or cleared.
   - Filters: open, resolved, for you, assigned to me, people and agents, and search. Unread threads
     get a dot.
+- **A comment whose text is gone stays, and says so** (#1376, format §4). While a deletion of its
+  words is pending, the note is as it was, and the comment's tint covers the struck words. Once the
+  deletion is accepted (or the insertion it was on rejected), the comment is a point, a small dot
+  where the words were, and its note begins with a line in grays: "On deleted text" and the old
+  words struck through, from `quote`, cut after two lines, with all of it as the hint. Undone, or
+  with the deletion rejected, the note is as it was. A thread with no anchor at all, as a hand
+  edit leaves it, sits at the end of the document, and its line says "Detached", its quote, and
+  offers Attach to Selection, grayed while nothing is selected, which anchors the thread on the
+  selection as one step to undo. One anchored in a pending replacement's old text is not
+  detached: its note sits at the replacement, as it was.
 - **A new comment's box can open with text in it** (`startComment(initialText)` on the review
   plugin; the website's scripted agent uses it to open the box with a question). The text goes only
   into an empty box: a draft that Escape set aside on that anchor comes back as it does today, and a
