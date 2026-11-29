@@ -29,7 +29,8 @@ const QUOTE_CLIP = 'inset(var(--rl-clip-top, 0px) -100vw var(--rl-clip-bottom, 0
 
 /** The tint of a selection in an editor that has lost the focus: the ink, faint on the page, as
  * near the system's inactive text selection (a light gray, a dark one in dark themes) as tokens go. */
-const INACTIVE_SELECTION = 'color-mix(in srgb, var(--rl-ink, #1d1d1f) 15%, var(--rl-page, #fff))';
+export const INACTIVE_SELECTION =
+  'color-mix(in srgb, var(--rl-ink, #1d1d1f) 15%, var(--rl-page, #fff))';
 
 /**
  * A rule for each kind of space: above a block's first line, below the text of the line above
@@ -482,6 +483,11 @@ export const baseThemeSpec: ThemeSpec = {
   // Images: no frame. One on a line of its own is centered, at most as wide as the text column;
   // inline, it sits in the text. A missing one is its alt text, quietly.
   '.rl-image': { position: 'relative' },
+  // The pointer is the frame's, never the picture's: WebKit's Live Text finds the text in a picture
+  // the pointer rests on and lays selectable lines over it, which a click on the picture then drew
+  // as bands of selection over each line of its text (#1365). The frame is as big as the picture,
+  // so a click, a double-click and the handles' hover are the same.
+  '.cm-content img': { pointerEvents: 'none', WebkitUserDrag: 'none' },
   '.rl-image img': { maxWidth: '100%', height: 'auto', verticalAlign: 'middle' },
   '.rl-image-own': { display: 'block', textAlign: 'center', padding: `${s(6)} 0`, textIndent: '0' },
   '.rl-image-own.rl-image-left': { textAlign: 'left' },
@@ -498,8 +504,12 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-image:not(.rl-image-own) .rl-image-frame img': { display: 'block', margin: '0' },
   '.rl-image-missing': { color: 'var(--rl-ink-2)' },
   // A click selects the image: a very faint outline, and its handles (#1195).
+  // A picture a click selected is drawn with its outline alone: none of the browser's own selection
+  // tint, nor of the lines Live Text finds in it (#1365).
   '.rl-image-selected img': {
     outline: '1px solid color-mix(in srgb, var(--rl-ink-3) 40%, transparent)',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
   },
   '.rl-image-selected .rl-image-handle': { opacity: '1' },
   '&.rl-image-is-selected .cm-line::selection, &.rl-image-is-selected .cm-line *::selection': {

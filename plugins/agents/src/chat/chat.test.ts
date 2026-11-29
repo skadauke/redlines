@@ -90,7 +90,8 @@ describe('the chat of a document', () => {
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
     chat.el.querySelector<HTMLElement>('.rl-chat-who')!.click();
-    expect(chat.el.querySelector('.rl-chat-menu-note')?.textContent).toBe(reason);
+    // The agent menu hangs in the page's body (#1379).
+    expect(document.querySelector('.rl-agent-note')?.textContent).toBe(reason);
     expect(claude.requests).toHaveLength(0);
   });
 
@@ -197,15 +198,17 @@ describe('the chat of a document', () => {
     const { chat, claude, store } = setup();
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() =>
-      expect(chat.el.querySelector('.rl-chat-who-name')?.textContent).toBe('Claude'),
+      expect(chat.el.querySelector('.rl-chat-who .rl-agent-name')?.textContent).toBe('Claude'),
     );
     chat.el.querySelector<HTMLElement>('.rl-chat-who')!.click();
-    const names = () =>
-      [...chat.el.querySelectorAll('.rl-chat-item-name')].map((e) => e.textContent);
-    // The agent's models open under it.
-    expect(names()).toEqual(['Claude', 'Default', 'Opus', 'Sonnet']);
-    [...chat.el.querySelectorAll<HTMLElement>('.rl-chat-sub')][2]!.click();
-    expect(chat.el.querySelector('.rl-chat-who-model')?.textContent).toBe('· Sonnet');
+    const names = (selector: string) =>
+      [...document.querySelectorAll(`${selector} .rl-agent-item-name`)].map((e) => e.textContent);
+    // The agents, and the agent's models in a submenu on hover (#1379).
+    expect(names('.rl-agent-menu:not(.rl-agent-submenu)')).toEqual(['Claude']);
+    document.querySelector('.rl-agent-row')!.dispatchEvent(new Event('pointerenter'));
+    expect(names('.rl-agent-submenu')).toEqual(['Default', 'Opus', 'Sonnet']);
+    [...document.querySelectorAll<HTMLElement>('.rl-agent-model-row')][2]!.click();
+    expect(chat.el.querySelector('.rl-chat-who .rl-agent-model')?.textContent).toBe('· Sonnet');
     send(chat, 'Q');
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     expect(claude.requests.at(-1)?.model).toBe('sonnet');
