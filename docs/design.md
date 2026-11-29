@@ -188,11 +188,12 @@ The window, on the desktop:
   R Markdown and Quarto files, and text and code files (format §9.1), leaving out hidden files and
   what `.gitignore` ignores; text and code files are in the secondary ink, and Preferences › General
   can leave them out (all but the open one). The project's images are listed after the documents
-  and before the folders (#681): a row is dragged into the document, never opened (§5.10). No
-  other file is listed. A folder that is the home folder, a folder above it or the disk's root is
-  never taken as a project (#451): a document directly in it opens on its own, the sidebar has no
-  folder, and a notice says why. A repository at home is passed over the same way, and the
-  document's own folder is the project. A window never gets more of the disk than its sidebar
+  and before the folders (#681): a row is dragged into the document, never opened as one (§5.10),
+  and a double-click on it opens the picture in Preview to edit, as one on a picture in the text
+  does (#1393). No other file is listed. A folder that is the home folder, a folder above it or
+  the disk's root is never taken as a project (#451): a document directly in it opens on its own,
+  the sidebar has no folder, and a notice says why. A repository at home is passed over the same
+  way, and the document's own folder is the project. A window never gets more of the disk than its sidebar
   shows, so none of these is listed, read or opened through the project commands. The sidebar's
   edge resizes it, down to closed (#721). Choosing a document opens it in the same window, and ⌘-click
   opens it in a new one, as does a click while an agent is working in the window. A text or code
@@ -325,10 +326,13 @@ The window, on the desktop:
   time. The pen is named Track Changes and pressed (`aria-pressed`) while Track Changes is on; its
   menu is Review.
 - **The outline button** (#1193). The first of the three icons at the right of the title bar, left
-  of the eye, opens the outline as a window under the button, over the page, and puts it away
-  (pressed while it shows). It lists every heading, goes to one on a click and then goes away, and
-  goes away on Esc or a press elsewhere. It reaches the outline at every text size: the outline in
-  the left margin has no room at the largest sizes, and the window does not depend on the margin.
+  of the eye, opens the outline as a window under the button, over the page (pressed while it
+  shows). As the menus beside it do, the window opens when the pointer rests on the button, without
+  taking the focus from the text, and goes soon after the pointer has left both (#1392); a click
+  pins it open and puts the keyboard in it, and a second click puts it away. It lists every
+  heading, goes to one on a click and then goes away, and goes away on Esc or a press elsewhere.
+  It reaches the outline at every text size: the outline in the left margin has no room at the
+  largest sizes, and the window does not depend on the margin.
   (It took the place of the wrench, which showed the toolbar docked: the toolbar is summoned as
   below, and Preferences keeps it docked.)
 - **A toolbar, shown only when summoned** (#504). It is summoned two ways, and Preferences can keep
@@ -348,12 +352,12 @@ The window, on the desktop:
   Editor › Show the toolbar at the bottom keeps it docked from the start, for those who want it
   always shown. Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
-  small card in one row: **Ask | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
-  Ask. Each name opens a menu on a click (hovering from one open menu to another switches menus),
+  small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
+  Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘A, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
   with a header, then one line for each item: icon, name and shortcut, with no descriptions.
   Related actions share a line (Accept | Reject). Insert holds Link, Image, Table, Code Block,
   Quote and Callout (and a place for Collapsible Section, which appears when its command is
-  registered); Review holds Comment, Highlight, Accept | Reject (the change at the selection),
+  registered); Review holds Highlight, Accept | Reject (the change at the selection),
   and Review Changes; Format holds Bold, Italic, Strikethrough, Code, Subscript, Superscript and
   Clear Formatting; Edit holds Cut, Copy and Paste. **List** (#506) is in the bar, between Review
   and Format, only where the selection holds a paragraph or a list item (anywhere in it, not only
@@ -1511,7 +1515,7 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 - **A paste never creates marks from the clipboard's content.** Pasted text that holds Redlines
   markup is pasted as its newest text, without the markers or the ledger, so a paste can't forge
   someone else's change. Copy works the same way: Clean and Redlines, in either look, copy the newest text, and Plain
-  copies the source. With Track Changes on, the pasted text is the paster's own insertion.
+  copies the source. With Track Changes on, the pasted text is the paster's own insertion. A copy that starts at the first letter of a heading, a list item, a task or a quote and goes on past its line takes the block's hidden markers along, so that the paste keeps its style, as a copy that holds a paragraph's end does in Word; one within the line, or from inside the text, is the text alone (#1360).
 - **Fonts:** each of a theme's fonts has a twin with the same character widths that Word and
   Google Docs both have (§6.6). The PDF embeds Redlines' own fonts, and Copy for Word and exports
   name the twins, so a page breaks its lines in the same places in the PDF, Word and Google Docs.

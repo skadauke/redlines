@@ -26,7 +26,7 @@ import { createSidebarResize } from './sidebar-resize.ts';
 export const SIDEBAR_COVERS = '(max-width: 599.98px)';
 
 export interface SidebarOptions {
-  host: Pick<Host, 'list' | 'allowDocument'>;
+  host: Pick<Host, 'list' | 'allowDocument' | 'openDefault'>;
   /** Opens a document, in this window or in a new one. */
   openFile(path: string, how: { newWindow: boolean }): void;
   /**
@@ -382,12 +382,17 @@ export function createSidebar(container: HTMLElement, options: SidebarOptions): 
     }
     if (entry.path === current) button.setAttribute('aria-current', 'page');
     if (!entry.isDir && !isDocument(entry.name)) {
-      // An image is not opened: it is dragged into the document, which links it by its path (#681).
+      // An image is not opened here: it is dragged into the document, which links it by its path
+      // (#681), and a double-click opens it in Preview to edit, as one on the picture in the text
+      // does (#1393).
       button.classList.add('rl-sidebar-image');
+      button.title = options.imageDrag
+        ? 'Drag into the document to insert it, or double-click to edit it in Preview'
+        : 'Double-click to edit it in Preview';
       if (options.imageDrag) {
-        button.title = 'Drag into the document to insert it';
         button.addEventListener('pointerdown', (event) => beginImageDrag(event, button, entry));
       }
+      button.addEventListener('dblclick', () => openImage(entry));
     } else {
       button.addEventListener('click', (event) => {
         if (entry.isDir) toggle(entry.path);
@@ -396,6 +401,17 @@ export function createSidebar(container: HTMLElement, options: SidebarOptions): 
     }
     item.append(button);
     return item;
+  };
+
+  /**
+   * Opens an image in Preview through the app, which opens only an image inside a project folder
+   * a sidebar shows (`open_default`); its line is shown when it says no.
+   */
+  const openImage = (entry: FileEntry) => {
+    if (shown === null) return;
+    options.host.openDefault(entry.path, shown).catch((error: unknown) => {
+      options.notice(error instanceof Error ? error.message : String(error));
+    });
   };
 
   /** Ends the image drag that is going on, if any. */
