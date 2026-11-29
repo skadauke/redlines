@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { blockRunAt, trackedBlockMove } from './block-move.ts';
 import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
-import { accept, acceptAll, reject, rejectAll } from './decide.ts';
+import { accept, acceptAll, reject, rejectAll, rejectMarks } from './decide.ts';
 import { addHighlight } from './highlights.ts';
 import { carriedMoves } from './moved-blocks.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -225,12 +225,116 @@ describe('a moved block that another person then edits in its copy (#1463)', () 
     expect(newestView(rejected).text.trimEnd()).toBe(newestView(before).text.trimEnd());
   });
 
-  it('Ada’s own typing in the copy, which joins her insertion, is decided with it as before', () => {
-    const { after } = editedCopy(ada, '', ' and new');
-    expectEveryOrderRead('own', after);
-    expectEveryOrderAlike('own', after, exactly);
-  });
+  // The mover's own edits in her copy are changes of their own, as in a moved row (§3.7): they don't
+  // join the move's insertion, so rejecting the move takes the copy back with them pending.
+  for (const [label, word, insert] of cases) {
+    it(`Ada's own ${label} in her copy is a change of its own, and goes back with the block`, () => {
+      const { before, moved, after } = editedCopy(ada, word, insert);
+      expectEveryOrderRead(label, after);
+      expectEveryOrderAlike(label, after, exactly);
+      const group = parse(moved).marks.find((mark) => mark.entry.move)!.entry.group;
+      const own = parse(after).marks.filter((mark) => mark.entry.group !== group);
+      expect(own.length, 'a mark of its own').toBeGreaterThan(0);
+      // The kept copy is untouched by the edit.
+      const deletion = (text: string) =>
+        parse(text).marks.find((mark) => mark.kind === 'del' && mark.entry.group === group)!
+          .payload;
+      expect(deletion(after)).toBe(deletion(moved));
+      const insertion = parse(after).marks.find((mark) => mark.kind === 'ins' && mark.entry.move)!;
+      const rejected = applyChanges(after, reject(after, insertion.id));
+      expect(parse(rejected).marks.map((mark) => mark.id)).toEqual(own.map((mark) => mark.id));
+      const edited =
+        word === '' ? `Two old${insert} words.` : 'Two old words.'.replace(word, insert);
+      expect(newestView(rejected).text.trimEnd()).toBe(
+        newestView(before).text.trimEnd().replace('Two old words.', edited),
+      );
+    });
+  }
+
+  // Her typing at the copy's very start or end joins the move's insertion, as before: written
+  // beside it, it would be left at the new place when the move is rejected (` More.Last.`, the
+  // review of #1512). The move carries text beside its copy only with #1517.
+  for (const [where, at, text, bias] of [
+    ['start', 0, 'Hey ', 1],
+    ['start', 0, 'Hey ', -1],
+    ['end', 14, ' More.', -1],
+    ['end', 14, ' More.', 1],
+  ] as const) {
+    it(`Ada's typing at the copy's ${where} (${bias}) goes with the move when it is rejected from its card`, () => {
+      const { before, after } = scenario(P, 'Two old', [
+        { by: ada, find: 'Two old words.', at, insert: text, bias },
+      ]);
+      expectEveryOrderRead(where, after);
+      expectEveryOrderAlike(where, after, exactly);
+      const group = parse(after).marks.find((mark) => mark.entry.move)!.entry.group;
+      const card = parse(after)
+        .marks.filter((mark) => mark.entry.group === group)
+        .map((mark) => mark.id);
+      const rejected = applyChanges(after, rejectMarks(after, card));
+      expect(bodyOf(rejected).trimEnd()).toBe(bodyOf(before).trimEnd());
+    });
+  }
+
+  // Her typing right before or after another person's insertion in the copy is no edge of the copy:
+  // it is a change of its own, and the move stays carried (the re-check of #1512, which joined it to
+  // a piece of the move's insertion, so that rejecting the move left Bo's text at the new place).
+  const T = [
+    '## Roadmap',
+    '| A | B |\n| --- | --- |\n| Q1 | Ada |\n| Q3 | Bo |',
+    'A paragraph.',
+    'Last.',
+  ];
+  const nextTo: [string, string[], string, Step[], string][] = [];
+  for (const bias of [1, -1] as const) {
+    const bos = { by: bo, find: 'Two old words.', at: 7, insert: ' and new' };
+    nextTo.push(
+      [
+        `before Bo’s insertion (${bias})`,
+        P,
+        'Two old',
+        [bos, { by: ada, find: 'Two old and new', at: 7, insert: 'X', bias }],
+        'Two oldX and new words.',
+      ],
+      [
+        `after Bo’s insertion (${bias})`,
+        P,
+        'Two old',
+        [bos, { by: ada, find: 'Two old and new', at: 15, insert: 'X', bias }],
+        'Two old and newX words.',
+      ],
+      [
+        `after Bo’s insertion in a cell (${bias})`,
+        T,
+        '| A |',
+        [
+          { by: bo, find: 'Bo |', at: 2, insert: ' and Cy' },
+          { by: ada, find: 'Bo and Cy |', at: 9, insert: 'X', bias },
+        ],
+        '| Q3 | Bo and CyX |',
+      ],
+    );
+  }
+  for (const [label, blocks, target, steps, back] of nextTo) {
+    it(`Ada's typing ${label} in her copy is a change of its own, and the move is carried`, () => {
+      const { after } = scenario(blocks, target, steps);
+      expect(carriedMoves(after, parse(after)), 'carried').toHaveLength(1);
+      expectEveryOrderAlike(label, after, exactly);
+      const group = parse(after).marks.find((mark) => mark.entry.move)!.entry.group;
+      const card = parse(after)
+        .marks.filter((mark) => mark.entry.group === group)
+        .map((mark) => mark.id);
+      const rejected = applyChanges(after, rejectMarks(after, card));
+      expect(newestView(rejected).text).toContain(back);
+      expect(
+        parse(rejected)
+          .marks.map((mark) => mark.entry.by)
+          .sort(),
+      ).toEqual(['ada', 'bo']);
+    });
+  }
 });
+
+const P = ['## Notes', 'Two old words.', 'Next paragraph.', 'Last.'];
 
 const cy = { handle: 'cy', name: 'Cy Park', email: 'cy@example.org' };
 
@@ -243,6 +347,8 @@ interface Step {
   length?: number;
   insert?: string;
   note?: 'cmt' | 'hl';
+  /** For an insertion: which side of the markers at the place it goes, as the caret's side. */
+  bias?: 1 | -1;
 }
 
 /** Ada moves the block `target` down past the next one, up past the one before, or to the end of
@@ -274,7 +380,10 @@ function scenario(
     const now = newestView(text);
     const at = now.text.lastIndexOf(step.find) + (step.at ?? 0);
     const to = at + (step.note ? step.find.length : (step.length ?? 0));
-    const range = { from: now.map.toSource(at, 1), to: now.map.toSource(to, -1) };
+    const range =
+      to === at
+        ? { from: now.map.toSource(at, step.bias ?? 1), to: now.map.toSource(at, step.bias ?? 1) }
+        : { from: now.map.toSource(at, 1), to: now.map.toSource(to, -1) };
     const ctx = { ...context(step.by), random: source(11 + i) };
     const changes =
       step.note === 'cmt'
