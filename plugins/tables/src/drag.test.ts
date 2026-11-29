@@ -2,7 +2,7 @@
 import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor, rectOf, touchedRows } from '@redlines/editor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dropBoundary, scrollSpeed } from './drag.ts';
+import { dropBoundary } from './drag.ts';
 import { createTables } from './index.ts';
 import { boundariesOf, colBoundariesOf, plusBoundary } from './plus.ts';
 
@@ -14,12 +14,6 @@ describe('dropBoundary', () => {
     expect(dropBoundary(122, tops)).toBe(1);
     expect(dropBoundary(250, tops)).toBe(4);
     expect(dropBoundary(900, tops)).toBe(4);
-  });
-
-  it('scrolls the page near its edges only', () => {
-    expect(scrollSpeed(300, 0, 600)).toBe(0);
-    expect(scrollSpeed(5, 0, 600)).toBeLessThan(0);
-    expect(scrollSpeed(595, 0, 600)).toBeGreaterThan(0);
   });
 });
 

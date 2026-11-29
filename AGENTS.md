@@ -115,6 +115,13 @@ repo root.
   `apps/desktop/scripts/app-windows` screenshots a built `Redlines.app`'s own windows (it needs
   Screen Recording for the terminal, once). Baselines are drawn by WebKit on macOS, as the app is;
   a journey is a `tests/*.spec.ts` file in the package (not a vitest test). `apps/desktop/two-windows.html` (dev only) is the page twice, side by side, as two tabs of one session: `journeys/tests/tabs.spec.ts` drives it.
+- PR screenshots (`gh` can't upload images): `node scripts/pr-screenshots.mjs add <file>...`
+  pushes them to the one branch `pr-screenshots`, in a folder named after your branch (or
+  `--folder <name>`), and prints the `…/blob/pr-screenshots/<folder>/<file>?raw=true` link for each
+  to put in the PR's body. It never touches your working tree and never force-pushes. Make no
+  other screenshot branches. `fold` folds old `screenshots/*` branches into it, rewrites the links
+  to them in every issue, PR and comment, and deletes them; an open Epic's (`screenshots/e<n>-…`)
+  wait for `fold --all` at the Epic's close. `--dry-run` shows what it would do
 - Checks in WebKit, which happy-dom can't make: in `apps/desktop`, `VITE_BLOCK_CHECK=1 pnpm dev`
   (block editing), `VITE_TABLE_CHECK=1 pnpm dev` (tables: layout, presses, keys, typing, the
   cost of a keystroke), `VITE_STRUCK_CHECK=1 pnpm dev` (deleted and replaced blocks, the caret
@@ -286,6 +293,14 @@ repo root.
   build without them says loudly what it lacks. Dependencies are installed and the app compiled
   before any credential is unpacked, and third-party actions are pinned to commits. It checks that
   the `redlines` program in the signed app runs with an empty environment.
+- An Epic's final PR closes only what its lane PRs fixed: `node scripts/epic-fixes.mjs <n>` (Node
+  24, no install) prints the `Fixes #N` lines for it, one for each issue a PR merged into
+  `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close
+  nothing). It names as problems, and exits 1 for, an issue in the milestone labelled
+  `fixed-on-epic` that no lane PR fixes, and a final PR (from `epic/<n>` into main, or
+  `--final <pr>`) that closes more or fewer than that. It also lists each fixed issue whose
+  newest comment says it isn't done ("still open", "is left", "not started"), to read before
+  the merge.
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.
