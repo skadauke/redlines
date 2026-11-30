@@ -37,6 +37,10 @@ identifier stand on, on APFS), and the birth time. Run on an APFS volume of this
   Finder renamed it is the identity the app saw the last time it looked at the file, and every save
   by the app or by an agent (which the watcher sees) is such a look. A rename in Finder is then the
   one case where the path is gone and the file is the same.
+- **The path rule wins.** If something else is saved at a renamed document's old path (a new file
+  made there, a sync client putting back what was moved), that file gets the chat kept under that
+  path: the path is the first key, and the identity is looked at only when the path holds no chat.
+  The chat is the old path's whichever file stands there; the person can delete it from its row.
 - **A copy is a new document.** It has no chat, which is right: a chat is about the copy's own text from
   now on.
 - **Two things between two looks lose it.** A document renamed while Redlines is closed, and then saved
@@ -47,7 +51,9 @@ identifier stand on, on APFS), and the birth time. Run on an APFS volume of this
 ## The rule
 
 1. A chat file keeps, beside the path it is kept under, the identity of the file it is about: the inode and
-   the birth time. Not the device number, which macOS gives a volume when it mounts it, and which is not
+   the birth time, to the nanosecond: a system that gives a freed inode to the next file (Linux) is
+   told apart by the birth time, though a file made in the same tick of a coarse clock can share both.
+   Not the size, which an editor that saves in place changes while the inode stays. Not the device number, which macOS gives a volume when it mounts it, and which is not
    the same after a restart. Not in the document: a plain Markdown file stays byte for byte as it was
    written (format §5.6, §9.2).
 2. When a document is opened: the chat of its path; else the chat whose identity is this file's, when

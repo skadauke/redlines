@@ -80,6 +80,7 @@ jobs:
       rust: ${{ steps.flags.outputs.rust }}
       quicklook: ${{ steps.flags.outputs.quicklook }}
       ui: ${{ steps.flags.outputs.ui }}
+      notices: ${{ steps.flags.outputs.notices }}
     steps:
       # What to test, and how much. Pull requests and pushes to an Epic branch are thin.
       - name: Choose the commit to test
@@ -206,6 +207,9 @@ jobs:
           else
             flag quicklook '^(apps/desktop/quicklook/|packages/format/|apps/desktop/scripts/build-quicklook)'
           fi
+          # The notices list the npm packages too (#1744): a dependency bump touches only the lockfile
+          # and package.json files, which the rust flag doesn't see.
+          flag notices '^(pnpm-lock\.yaml|package\.json|(apps|packages|plugins)/[^/]+/package\.json|apps/desktop/quicklook/package\.json|apps/desktop/scripts/(make-notices|notice-texts/)|apps/desktop/src-tauri/notices/)'
           flag ui '^(apps/desktop/src/|apps/desktop/journeys/|plugins/|packages/editor/|packages/format/)'
 
   check:
@@ -233,6 +237,14 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # About Redlines' Acknowledgements (#1656, #1744): the desktop job checks them when Rust code
+      # changes; an npm-only change (the lockfile, a package.json) is checked here. The script reads
+      # `cargo metadata` (cargo is on the runner's PATH) for the crates.
+      - name: Acknowledgements list every shipped package
+        if: ${{ needs.changes.outputs.notices == 'true' }}
+        working-directory: apps/desktop
+        run: node scripts/make-notices.ts --check
 
       - name: Type-check
         run: pnpm typecheck

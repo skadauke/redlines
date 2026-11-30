@@ -843,7 +843,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/inline.ts',
     'STUCK_SHORTCODE',
     'widen',
-    'a marker between a word and an emoji shortcode, a refusal the scanner first reads in its new words: widened, else asked about (#1601)',
+    "a marker between a word and an emoji shortcode: a closer takes the shortcode in, and an edit's opener the word in front (#1601); where a marker, a bracket or an emphasis delimiter is in the way the fine form refuses it, and the writer widens the edit, else asks about it; a format's edge is refused",
   ],
   [
     'packages/format/src/track.ts',
@@ -1056,6 +1056,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'This chat’s history couldn’t be read, so the cha',
     'info',
     'a notice that tells, or shows an error that has its own tier',
+  ],
+  [
+    'plugins/agents/src/chat/index.ts',
+    'Couldn’t attach the chats.',
+    'info',
+    'a notice that tells: the chats of a document that moved could not be attached (#1592)',
+  ],
+  [
+    'plugins/agents/src/chat/index.ts',
+    'Couldn’t delete the chats.',
+    'info',
+    'a notice that tells: the chats of a document that moved could not be deleted (#1592)',
+  ],
+  [
+    'plugins/agents/src/chat/index.ts',
+    'added.length === 1 ? `Attached 1 chat from ${set.name}.` : `',
+    'info',
+    'a notice that tells what Attach did (#1592)',
   ],
   [
     'plugins/agents/src/chat/index.ts',

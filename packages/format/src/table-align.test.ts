@@ -2038,8 +2038,8 @@ describe('a plain column operation beside a pending alignment change (format §3
       expect(allowed).toBeGreaterThan(100);
     }, 60_000);
 
-    // The scan that reads the markers pairs the backticks of a paragraph, and the halves of a raw comment, across the
-    // cells and the rows of a table, as Markdown readers do not. A column operation that rewrites the mark (a cell that
+    // The scan that reads the markers pairs the halves of a raw comment across the cells and the rows of a table, as
+    // Markdown readers do not; its backticks pair within a cell, as GFM's do (#376). A column operation that rewrites the mark (a cell that
     // keeps its place and is the last gets its old row written again, one that moves is cut out and written at its place)
     // takes it out of the reading of the edit's own check of the marks that stay: it was removed, and written again.
     // It must still be read afterwards, as every other change is: where it is not, the file keeps the marker as text, and
@@ -2055,27 +2055,29 @@ describe('a plain column operation beside a pending alignment change (format §3
       text: (bodyOf(text).match(/<!--fmt /g) ?? []).length,
     });
 
-    it('where the scan would pair the backticks of two cells and read the mark no more: refused, as beside any other change', () => {
-      // The backtick that ends the cell of b closes the one before it. Taking that column away pairs the first with
-      // the backtick that ends a row below, which puts the mark at the end of the header inside a code span.
+    it('where backticks stand alone in two cells and a row below: they pair with nothing, and every operation is made (#376)', () => {
+      // GFM cuts the row at its pipes before it reads code, so the backtick in the cell of a and the one in the cell of b
+      // are no code span, and nor are the first and the backtick that ends a row below, once that column is taken away.
+      // Before, the scan paired them across the cells and the rows, read the mark at the end of the header as in code,
+      // and refused the deletion.
       const lone = '| `a | b` | c |\n| - | - | - |\n| x | y | z` |';
       const text = align(file(lone), [0], 'center', bo, ['k3x9']).after;
       expect(headerLine(text)).toMatch(/^\| `a \| b` \| c<!--fmt k3x9 /);
       expect(readMarks(text)).toEqual({ marks: ['k3x9'], entries: ['k3x9'], text: 1 });
-      // Beside another change at the end of the last cell, the same deletion is refused in these words.
+      // Beside another change at the end of the last cell, the same deletion is made, and the change is read.
       const bare = file(lone);
       const at = bare.indexOf('c |') + 1;
       const typed = applyChanges(
         bare,
         trackedEdit(bare, { from: at, to: at, insert: 'Q' }, context(bo, ['b7cd'])),
       );
-      expect(said(() => plain(typed, { kind: 'deleteCols', cols: [1] }))).toBe(HIDDEN_BY_DELETING);
-      // Beside the alignment change it is refused too, and nothing is written. (The `verify` of the deletion makes this
-      // check: without it the deletion is made, and the marker is left in the file as text with no entry.)
-      expect(said(() => plain(text, { kind: 'deleteCols', cols: [1] }))).toBe(HIDDEN_BY_DELETING);
-      // The others leave the mark read, and are made: the one that goes with its column, the last column going, one put
-      // in, one moved.
+      expect(parse(plain(typed, { kind: 'deleteCols', cols: [1] })).marks.map((m) => m.id)).toEqual(
+        ['b7cd'],
+      );
+      // Every operation leaves the mark read, and is made: the column of b going, the one that goes with its column,
+      // the last column going, one put in, one moved.
       for (const shape of [
+        { kind: 'deleteCols', cols: [1] },
         { kind: 'deleteCols', cols: [0] },
         { kind: 'deleteCols', cols: [2] },
         { kind: 'insertCols', after: 0 },
@@ -2093,18 +2095,19 @@ describe('a plain column operation beside a pending alignment change (format §3
       }
     });
 
-    it('where the text of a column put in, an agent’s, pairs a backtick with one below and takes the mark into code: refused', () => {
+    it('where the text of a column put in, an agent’s, is a backtick that a row below has one of too: made, the mark read (#376)', () => {
       // Putting columns in writes the old row again in the mark and leaves its cell where it is, so the mark is no more
-      // looked at than when it moves; only the text of a new column can change what the backticks pair with.
+      // looked at than when it moves; only the text of a new column could change what the backticks pair with, and a
+      // backtick pairs within its cell (GFM). Before, the scan paired it with the one below and took the mark into code.
       const lone = '| a | c |\n| - | - |\n| x | z` |';
       const text = align(file(lone), [0], 'center', bo, ['k3x9']).after;
       expect(readMarks(text)).toEqual({ marks: ['k3x9'], entries: ['k3x9'], text: 1 });
       const shape = (head: string): Shape => ({ kind: 'insertCols', after: 0, texts: [[head]] });
-      expect(said(() => plain(text, shape('`')))).toBe(HIDDEN_BY_EDITING);
-      // A text that pairs with nothing is made, and read.
-      const made = plain(text, shape('new'));
-      expect(readMarks(made)).toEqual({ marks: ['k3x9'], entries: ['k3x9'], text: 1 });
-      expectPlain('a text put in', text, shape('new'), false, made);
+      for (const head of ['`', 'new']) {
+        const made = plain(text, shape(head));
+        expect(readMarks(made), head).toEqual({ marks: ['k3x9'], entries: ['k3x9'], text: 1 });
+        expectPlain(`a text put in, ${head}`, text, shape(head), false, made);
+      }
     });
 
     it('where the scan would pair the halves of a comment across the cells and read the mark no more: refused', () => {
@@ -2533,8 +2536,9 @@ describe('an alignment change that the file a plain column operation made does n
   const HIDDEN_BY_DELETING =
     'This decision would hide other changes in code or an HTML comment, where they would no longer be read. Decide the changes next to it first.';
   const MARK_OF = (row: string) => markFor(row, 'k3x9');
-  // The mark of the header's last cell inside the code span that the first backtick makes with the one below.
-  const INSIDE = file(`| \`a | c${MARK_OF('| - | - |')} |\n| - | - |\n| x | z\` |`, { k3x9: 'bo' });
+  // The mark of the header's last cell inside a code span of that cell. (Backticks in two cells, or in two rows,
+  // pair with nothing, #376.)
+  const INSIDE = file(`| a | \`c${MARK_OF('| - | - |')}\` |\n| - | - |\n| x | z |`, { k3x9: 'bo' });
   const OUTSIDE = file(`| a | c${MARK_OF('| - | - |')} |\n| - | - |\n| x | z |`, { k3x9: 'bo' });
 
   it('is refused, in the words of an edit or of a decision, when the scan does not read it', () => {
@@ -4937,14 +4941,12 @@ describe('a point alignment change beside a column change, as a merge leaves the
       expect(parse(applyChanges(both, rejectAll(both))).marks).toEqual([]);
     });
   });
-  describe('a column that comes back with a backtick the mark would then stand inside', () => {
-    // Bo deletes the second column, whose header cell ends in a backtick and whose pair is in a row below: with the
-    // column gone the backtick is alone, and Ada's mark ends the header's one cell. Rejecting the deletion brings the
-    // column back and the mark, carried to the end of the new last cell, would stand between the two backticks, in
-    // code, where it is not read: its entry would be lost with it, and nothing said. The decision is refused, in
-    // the words of every decision that would hide a change, and is possible once the alignment change is accepted.
-    const HIDES =
-      'This decision would hide other changes in code or an HTML comment, where they would no longer be read. Decide the changes next to it first.';
+  describe('a column that comes back with a backtick, another standing alone in a row below', () => {
+    // Bo deletes the second column, whose header cell ends in a backtick, and a row below has another: with the column
+    // gone the backtick is alone, and Ada's mark ends the header's one cell. Rejecting the deletion brings the column
+    // back and the mark, carried to the end of the new last cell, stands after the backtick of that cell, which pairs
+    // with nothing in another cell or row (GFM, #376): it is read, and the decision is made. Before, the scan paired
+    // the two backticks, read the mark as in code, and refused the decision.
     const base = file('| a | b` |\n| - | - |\n| c | d |\n| e` | f |');
     const deleted = applyChanges(
       base,
@@ -4956,41 +4958,45 @@ describe('a point alignment change beside a column change, as a merge leaves the
     );
     const merged = entry(deleted.replace('| a |', `| a${markFor('| - | - |')} |`), 'k3x9', 'ada');
 
-    it('refuses to reject the deletion, and the mark is not lost', () => {
+    it('rejects the deletion, the mark read at the end of the column that comes back', () => {
       expect(
         parse(merged)
           .marks.map((mark) => mark.id)
           .sort(),
       ).toEqual(['c2dd', 'k3x9']);
-      expect(said(() => reject(merged, 'c2dd'))).toBe(HIDES);
+      const rejected = decide(merged, reject, 'c2dd');
+      expect(trim(rejected)).toMatch(
+        /^\| a \| b`<!--fmt k3x9 [^\n]*--> \|\n\| - \| - \|\n\| c \| d \|\n\| e` \| f \|$/,
+      );
+      expect(parse(rejected).marks.map((mark) => mark.id)).toEqual(['k3x9']);
+      expect(Object.keys(parse(rejected).ledger.marks)).toEqual(['k3x9']);
       // Accepting the deletion leaves the mark where it is, read.
       const accepted = decide(merged, accept, 'c2dd');
       expect(parse(accepted).marks.map((mark) => mark.id)).toEqual(['k3x9']);
       expect(Object.keys(parse(accepted).ledger.marks)).toEqual(['k3x9']);
     });
 
-    it('accepts all, and rejects all only once the alignment change is accepted', () => {
+    it('accepts all, and rejects all', () => {
       // Accept all writes the newest table, the mark gone with its entry.
       const accepted = applyChanges(merged, acceptAll(merged));
       expect(trim(accepted)).toBe('| a |\n| - |\n| c |\n| e` |');
       expect(parse(accepted).marks).toEqual([]);
       expect(Object.keys(parse(accepted).ledger.marks)).toEqual([]);
-      // Reject all rejects the deletion, which would carry the mark between the two backticks: refused in the words of
-      // every decision that would hide a change, which say to decide the changes next to it first. Nothing is written.
-      expect(said(() => rejectAll(merged))).toBe(HIDES);
-      // With the alignment change accepted first, both are possible, and rejecting all gives back the table as it was.
+      // Reject all gives back the table as it was.
+      expect(trim(applyChanges(merged, rejectAll(merged)))).toBe(trim(base));
+      // So it does with the alignment change accepted first.
       const first = decide(merged, accept, 'k3x9');
       expect(trim(applyChanges(first, acceptAll(first)))).toBe('| a |\n| - |\n| c |\n| e` |');
       expect(trim(applyChanges(first, rejectAll(first)))).toBe(trim(base));
     });
 
-    it('is possible once the alignment change is decided, and reads alike in every order', () => {
+    it('reads alike in every order, and only the mark’s rejection is refused where one column can’t take it', () => {
       const first = decide(merged, accept, 'k3x9');
       const done = decide(first, reject, 'c2dd');
       expect(trim(done)).toContain('| a | b` |');
       expectEveryOrderAlike('the merge', merged, exactly);
-      // Every decision is possible but the one that would hide the mark, and the rejection of the mark (in the file
-      // and in the file with the deletion accepted), which the table's one column and its two-cell old row can't take.
+      // Every decision is possible but the rejection of the mark (in the file and in the file with the deletion
+      // accepted), which the table's one column and its two-cell old row can't take.
       const refused: string[] = [];
       const seen = new Set<string>();
       const walk = (state: string, path: string) => {
@@ -5013,7 +5019,7 @@ describe('a point alignment change beside a column change, as a merge leaves the
       };
       walk(merged, '');
       expect(refused.map((line) => line.replace(/^.*?: /, '')).toSorted()).toEqual(
-        [HIDES, LOST, LOST].toSorted(),
+        [LOST, LOST].toSorted(),
       );
     }, 60_000);
   });
