@@ -332,6 +332,7 @@ applies its inverse:
 | `was=fence=ATTRIBUTES`     | Quarto callout's type or title changed in a `.qmd`; `ATTRIBUTES` is the old text of the opening fence's attributes, a value as above (§3.3, "Quarto callouts") |
 | `was=indent=N`             | List item indented or outdented; `N` is the number of spaces that were in front of its bullet |
 | `was=indent=N was=ol=SYNTAX` | A numbered item indented to be the first of a new sublist, which is written `1.`; `SYNTAX` is the number it had (`3.\x20`). Rejecting moves it back and writes that number |
+| `was=TYPE was=column=N`    | A list item's type changed to one with a wider marker (`- ` to `1. `), and the lines under it moved with its text; `N` is the column its text started at past its bullet's indentation. Rejecting writes the old marker and moves those lines back ("Blocks", below) |
 | `align=SPEC`               | Table column alignment changed; `SPEC` is the old delimiter row, a value as above. A point at the end of the header row's last cell (§3.7); other tools write a range around the table |
 
 - Block types: `p`, `h1`–`h6`, `ul`, `ol`, `task`, `quote`, `indent=N`, `callout-TYPE` (an alert's
@@ -921,24 +922,40 @@ away.
   its text would make a bulleted or numbered item a task, and where the block after the blank line is
   indented far enough to become the new list item's.
 - A list item changes between the types of list (`ul`, `ol`, `task`) wherever it is, nested or not,
-  except where a numbered item after it and the lines under it would then be read into it, where
-  the lines under it would no longer be indented enough to be its own, or where a narrower bullet
-  would take in lines under it that stand between the two content columns (a bullet two columns in,
-  under `1. `, is a list of its own, and an item of `- [ ] `; so are a quote, a fence and a line of
-  HTML there, each read at the column it starts at, its quote markers included): "This item can't
-  get a narrower bullet: lines under it that are not part of it now would be read as part of it."
-  (the wider direction has its own words, above). The change would read a line it does not write
-  otherwise, and it is refused, not repaired, with Track Changes off as on. A line of text under a
-  line of a child's paragraph, a child's fence and what its HTML holds read the same either way
-  and are no reason. The lines of the item's own paragraph count as the lines they are, at every
-  indent of the item: a line of text there stays lazy, and one that starts a block at a column
-  between the two content columns (`  1. target` with `    - a` under it) refuses, with Track
-  Changes on as off. A child of the item (not of a child) four
-  columns or more past the content column of one type and less than four past the other's is a
-  block in one and indented code or more of the paragraph in the other: `1. target` with
-  `      - a` under it, three columns past its text, loses the child as a narrower bullet, and
-  refuses with the same words. A number other than 1 can't interrupt a paragraph, so a lazy `2. a`
-  reads alike in both and is no reason. A numbered item that doesn't
+  except where a numbered item after it and the lines under it would then be read into it. Where
+  its marker gets wider (`- ` to `1. `), its text starts a column further in, and the lines under
+  it, which would no longer be indented enough to be its own, move with the text, in the same
+  change: every line of its own paragraph after the first and every line of the item under it
+  that isn't blank gets the columns the marker gained, and the mark closes at the end of the last
+  of them. The item's lines are those CommonMark reads as its: the lines at its text's column or
+  further in, and a lazy line at any indent that goes on a paragraph of the item (its own or a
+  child's), with the lines after it at its text's column again; the item ends at a blank line
+  followed by a line short of its text, and at a line short of it that starts a block or follows no
+  paragraph. The mark is
+  `was=ul was=column=2`, where `N` of `column=N` is the column its text started at past its
+  bullet's indentation (the old marker's width). Rejecting writes the old marker and moves those
+  lines back; accepting takes the mark away. With Track Changes off the lines move the same way.
+  Where they can't move and read as they did, the change is refused, with Track Changes off as on,
+  in the old words, "This item can't get a wider bullet: the lines under it would no longer be
+  indented enough to be its own.": a lazy line that a reading could take as the underline of a
+  heading (`===`, `---`) or, starting with a number, as the next item of the numbered list; a line
+  indented with a tab; a `---` or `===` line right under the item's text at its column, which makes
+  it a heading; and, tracked, code under the item (a fence's last line takes no closer, and an
+  indented code block takes no marker). Where its marker gets narrower (`1. ` to `- `), lines under it that
+  stand between the two content columns would be read otherwise (a bullet two columns in, under
+  `1. `, is a list of its own, and an item of `- [ ] `; so are a quote, a fence and a line of HTML
+  there, each read at the column it starts at, its quote markers included; and a child three
+  columns past the text of `1. `, four past that of `- `, would be code): there the new marker
+  gets the spaces that keep its text at the old column, `-  ` for `1. `, and nothing under it
+  moves. Rejecting writes the old marker back, as for any type. More than four spaces after a
+  marker would start code, so an item whose text starts further in than that is refused, and so
+  is a numbered item that doesn't start at 1 where nothing shows it is an item (no item of its list
+  above it, and no blank line under text that isn't code): a bullet there would start a list where
+  the number is read as text. Both say: "This
+  item can't get a narrower bullet: lines under it that are not part of it now would be read as
+  part of it." A line of text under a line of a child's paragraph, a child's fence and what its
+  HTML holds read the same either way, and the marker is the one the serializer writes there. A
+  number other than 1 can't interrupt a paragraph, so a lazy `2. a` reads alike in both. A numbered item that doesn't
   start at 1 can't interrupt text: outdenting one right after text is refused, and so is outdenting
   an item that has no item under it when its old sibling, numbered otherwise than 1, would become
   its first child right under its text; and so is outdenting one whose next item at its own
@@ -3920,7 +3937,16 @@ not the block's, and a join onto a setext heading inside a list or a quote is st
 read otherwise: after a closing fence, a table, a bare list marker or an emphasis delimiter or
 backslash that ends the new text, it stands alone on the line after, with the container's prefix,
 and at the top level, where a blank line follows, in that blank line, with the payload ending in the
-unit's line break (§3.5).
+unit's line break (§3.5). In a `.qmd` a `:::` line is a risky line, a div's fence that no marker may
+follow (§3.1, rule 9), but for a bare `:::` that ends a unit starting a list item and closes no div
+opened in the item's lines before it: pandoc reads that line as text, and the closer ends it as it
+ends any text (`- <!--sub k3x9 one-->⏎  one⏎  :::<!--/k3x9-->`). Alone on the line after, inside a
+tight item, the closer would be a block the newest view lacks (#1777). A fence in an item opens
+and closes only divs in the item, so the item's lines tell. An opening fence that ends such a unit is
+text too where nothing of the item follows the unit (no line of the item, nor a line the paragraph
+could take lazily): no fence closes it, and pandoc reads a div that no fence closes as text
+(`  ::: {.callout-tip}<!--/k3x9-->`, #1789). Where more of the item follows, a fence there may close
+it, and the closer stays alone on the line after.
 
 **With Track Changes off** an edit that can't be made without deciding other people's pending
 changes in its unit is made after an alert (§3.13), and decides them: the unit is written as the
