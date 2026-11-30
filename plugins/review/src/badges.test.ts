@@ -256,6 +256,41 @@ describe('a crowded block’s badge', () => {
     expect(IDS.some((id) => folded(noteFor(editor, id)))).toBe(false);
   });
 
+  it('keeps the panel open when the first card of the block is resolved', async () => {
+    const { editor } = mount(doc(IDS));
+    layOut(editor);
+    await frame();
+    click(badges(editor)[0]!);
+    await frame();
+    expect(open(noteFor(editor, 'c4gp'))).toBe(true);
+    button(noteFor(editor, 'c2dk'), 'Resolve').click();
+    await frame();
+    await tick();
+    // The badge is keyed by the block's new first note, and the others are still shown.
+    expect(badges(editor)).toHaveLength(1);
+    expect(badges(editor)[0]!.getAttribute('aria-expanded')).toBe('true');
+    expect(open(noteFor(editor, 'c4gp'))).toBe(true);
+    expect(editor.view.dom.querySelector<HTMLElement>('.rl-badge-panel')!.hidden).toBe(false);
+  });
+
+  it('moves the keyboard to the first card after the badge is opened from the keyboard', async () => {
+    const { editor } = mount(doc(IDS));
+    layOut(editor);
+    await frame();
+    const [badge] = badges(editor);
+    // A click with no pointer, as Enter or Space on a button makes.
+    badge!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    await frame();
+    expect(noteFor(editor, 'c2dk').contains(document.activeElement)).toBe(true);
+    // A pointer's click leaves the keyboard where it was.
+    badge!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    await frame();
+    (document.activeElement as HTMLElement | null)?.blur();
+    badge!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    await frame();
+    expect(noteFor(editor, 'c2dk').contains(document.activeElement)).toBe(false);
+  });
+
   it('has no badges where the rail is dots', async () => {
     const { editor } = mount(doc(IDS));
     layOut(editor);
