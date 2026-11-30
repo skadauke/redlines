@@ -271,7 +271,8 @@ The window, on the desktop:
   process ending, a panic, the last run's macOS crash report and a page that stops answering are
   written to a crash log in the app's log folder, and a gray notification offers Report…, a
   filled-in GitHub issue for the person to read and send (the build, the system, the trace and the
-  document's shape, never its text), and Reveal Log; Help has both (Report a Problem…, Reveal Log).
+  document's shape, never its text, but for the lines around the refusals the person chooses to
+  include, below), and Reveal Log; Help has both (Report a Problem…, Reveal Log).
   A build that isn't a release also keeps a dev log (`dev.log`, beside the crash log): a rolling line
   for each refusal, alert, error, agent run and keystroke that took over 100 ms, with secrets hidden.
   Write to Log… (Help, the bug button's menu at the foot of the sidebar, the palette, ⌥⇧⌘L) takes a
@@ -290,8 +291,20 @@ The window, on the desktop:
   again: it rebuilds what a block and its marks decide (a question about someone's pending change, a
   refusal inside a mark), and not what depends on the rest of the document or the session (a
   reference or a footnote defined far away, the undo history, an earlier answer to the same
-  question). The newest 500 entries are kept, 500 MB at most. A release build has no dev log and
-  no such rows (`redlines_release`, as for the updater).
+  question). The newest 500 entries are kept, 500 MB at most. A release build has no dev log, no
+  Write to Log… and no such rows (`redlines_release`, as for the updater), but it keeps the refusal
+  and "Make edit?" entries (#1562), on the Mac, in a folder of its own, `refusals/entries/` beside
+  the crash log, so that its pruning never reaches the `dev/` of a test build on the same Mac: the
+  newest 200, 16 MB at most, each with its words and the text around it with its marks and their
+  ledger entries, and with no keys or commands, no line of the log, and no file name, length or
+  hash of the document. Nothing sends them. Report a Problem asks, in a sheet like the alert's
+  (Include, Leave Out, Cancel; Return leaves them out), whether to put the newest five in its
+  report, and says how many of them the link has room for. Only if the person says Include are
+  they read into it: the app gives the page just the words, Track Changes, the view and the text
+  around the selection of each, and the report holds, after what failed, as many as fit the link,
+  newest first, each with as many of the lines around it as fit. The report is a public GitHub
+  issue, which the person reads in the issue form before sending it, and its last line says whether
+  any of the document's text is in it.
 - **Quitting never loses work.** However the app is asked to quit (the menu, the Dock, logging out)
   or to restart for an update, each window with unsaved edits comes forward in turn and asks whether
   to save them. Cancel stops there and keeps every window open. Closing the last window quits. A
@@ -2280,6 +2293,20 @@ the format. It does two things:
   reach the live editor through it, so the app is the only writer to an open document and an
   agent's edit can't race the person's typing.
 
+A command on a file that is open in Redlines goes through the app too (#1351). The app listens on a
+socket of its own in its support folder (`cli/s`, `0600` in a folder only its user enters), and the
+command asks it first: when a window holds the file, the command reads what the window shows,
+unsaved edits and all, and hands it the edit, which lands as the agent's step, placed on what the
+person typed meanwhile, as the agent's tracked changes; the file is written when it is saved there,
+and the command says so on stderr. When the app isn't running or no window holds the file, the
+command reads and writes the file as before. A window that holds the file and doesn't answer (it is
+opening, or busy) fails the command, which says to run it again: the file is never written behind
+an open window. The app serves only programs of its own user, and the program waits longer for an
+answer than the app waits for a window, so a command that says its edit wasn't taken never has it
+land later. A socket's path is limited to 103 bytes on the Mac: where the support folder's path is
+longer (a very long account name), the app doesn't listen, and every command writes the file as
+before. `REDLINES_APP_SOCKET` names another socket, or none.
+
 Preferences › General › Command line › Install links `/usr/local/bin/redlines` to the app's copy,
 and makes that folder if it is missing. macOS puts `/usr/local/bin` on every shell's `PATH`
 (`/etc/paths`), so `redlines` then works in any new Terminal window, and the pane says so and where
@@ -2857,7 +2884,12 @@ Agent edits are animated, like a streaming chat answer.
     drawn, in the theme's grays; the question, the live line, the actions and the field stay in
     view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
     and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
-    120 px high, never past the window, and the app keeps the size for the next bubble. It opens
+    120 px high, never past the window, and the app keeps the size for the next bubble. It is
+    never lower than its own parts need (#1589): the live line, the actions, the field and the
+    agent row, and of what was said the newest turn from its question down to two lines of its
+    answer, under the agent's name (all of it, when it is shorter), so that a bubble made small
+    keeps its question and the start of its answer in view and nothing hangs out of its box over
+    the text behind it; a field of more lines, or a live line, makes it taller. It opens
     400 px wide (#1590), as wide as the margin beside the text column leaves it where that is
     less, and under the selection, within the column, where the margin leaves less than a note's
     width. It is moved by its top edge, where the pointer is a hand, as Find's bar is moved by

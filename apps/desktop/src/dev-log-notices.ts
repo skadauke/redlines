@@ -7,7 +7,8 @@
 // - an edit that was widened to keep the file and the document alike (#1188) refused nothing: it is
 //   a `note` line, with no entry (it was 10 of the 30 entries of build 23's log);
 // - any other notice ("Copied the answer.", "Couldn’t open the image.") is its alert line alone.
-// A release build keeps no log: it shows the notice and nothing else.
+// A release build keeps no log, and keeps the refusals (#1562): each is an entry, with the text
+// around it and no keys, for Report a Problem to offer; every other notice it shows and nothing else.
 
 import { type Editor, isWidenedNotice } from '@redlines/editor';
 import { textAround } from './dev-log-context.ts';
@@ -60,7 +61,7 @@ export function logNotices(
     };
   }
   const refuse = (message: string) => {
-    if (devLog.enabled) void context().then((read) => devLog.writeRefusal(message, read));
+    if (devLog.keepsRefusals) void context().then((read) => devLog.writeRefusal(message, read));
     notice.flash(message);
   };
   return {

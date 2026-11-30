@@ -22,6 +22,11 @@ General › Command line › Install puts it on the PATH (it links `/usr/local/b
 `~/.local/bin/redlines` without an administrator's password). If `redlines` isn't found, ask your
 person to install it there. Give the file as an absolute path.
 
+When the file is open in Redlines, a command works on what its window shows, your person's unsaved
+edits included, and your edit lands there at once; the file on disk changes when they save. The
+command says so on stderr. Read the file with `redlines view`, never from the disk, so that you see
+what they see.
+
 ## Who you are
 
 {{who}}

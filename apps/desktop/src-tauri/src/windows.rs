@@ -453,6 +453,26 @@ impl Windows {
         known
     }
 
+    /// The window whose document is the file at `path`, the frontmost first, whatever links lead
+    /// to it: both sides are compared as their real paths (#1351). The command line reaches the
+    /// windows on Unix alone (`command_line/documents.rs`).
+    #[cfg(unix)]
+    pub fn holding(&self, path: &std::path::Path) -> Option<String> {
+        let held: Vec<(String, String)> = self
+            .lock()
+            .entries
+            .iter()
+            .filter_map(|entry| Some((entry.label.clone(), entry.path.clone()?)))
+            .collect();
+        let real = |path: &std::path::Path| {
+            std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        };
+        let wanted = real(path);
+        held.into_iter()
+            .find(|(_, held)| real(std::path::Path::new(held)) == wanted)
+            .map(|(label, _)| label)
+    }
+
     /// The windows' documents, as each last said or was opened for.
     pub fn documents(&self) -> Vec<String> {
         self.lock()
@@ -1851,5 +1871,24 @@ mod tests {
             .unwrap()
             .clone();
         assert!(main["tabbingIdentifier"].is_string());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_the_window_holding_a_file_by_its_real_path() {
+        let folder = std::env::temp_dir().join(format!("rl-holding-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let folder = std::fs::canonicalize(&folder).unwrap();
+        let file = folder.join("plan.md");
+        std::fs::write(&file, "Plan\n").unwrap();
+        let link = folder.join("link.md");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let windows = Windows::with_document("doc-1", file.to_str().unwrap());
+        assert_eq!(windows.holding(&file).as_deref(), Some("doc-1"));
+        // A command given the link reaches the same window.
+        assert_eq!(windows.holding(&link).as_deref(), Some("doc-1"));
+        assert_eq!(windows.holding(&folder.join("other.md")), None);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

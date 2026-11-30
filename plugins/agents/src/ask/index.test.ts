@@ -6,6 +6,7 @@ import type { PinnedElement } from '@redlines/review';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeProvider, fakeRelay, type FakeScript } from '../fake-provider.ts';
 import { createMacAgents } from '../mac-agents.ts';
+import { fakeLayout } from './fake-layout.ts';
 import { type Ask, createAsk, type AskOptions } from './index.ts';
 import type { AskTurn } from './session.ts';
 
@@ -1847,6 +1848,33 @@ describe('the bubble’s size (#1378)', () => {
     expect(kept.at(-1)).toEqual({ width: 200, height: 120 });
     dragEdge('right', 5000, 0);
     expect(kept.at(-1)?.width).toBe(Math.min(720, window.innerWidth - 16));
+  });
+
+  it('is never made lower than its field and agent row need, and two lines of its answer (#1589)', async () => {
+    const kept: { width: number; height: number | null }[] = [];
+    const { editor } = mount({
+      bubbleSize: { load: () => null, save: (size) => kept.push(size) },
+    });
+    start(editor);
+    ask('When does it ship?');
+    await answered();
+    sized(248, 300);
+    bubble()!.style.paddingBottom = '9px';
+    // What is not the exchange is 128 high, with the padding under it 137; the question over two
+    // lines and the agent's name are 62, and two lines of the answer, at the theme's own size,
+    // are 38.
+    const chrome = fakeLayout(bubble()!, {
+      all: 188,
+      shown: 120,
+      actions: 28,
+      composer: 80,
+      turn: { block: 188, answerAt: 62, answer: 126 },
+    });
+    dragEdge('corner', -500, -500);
+    expect(kept.at(-1)).toEqual({ width: 200, height: chrome + 9 + 62 + 38 });
+    // Higher than the least is the person's own.
+    dragEdge('bottom', 0, 400);
+    expect(kept.at(-1)?.height).toBe(300 + 400);
   });
 
   it('opens at the size kept, at the text size, and at its own when none is', () => {

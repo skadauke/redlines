@@ -52,3 +52,73 @@ describe('redlinesMain', () => {
     );
   });
 });
+
+describe('a file open in the running Redlines (#1351)', () => {
+  it('asks the app over the host, and hands it the edit instead of writing the file', async () => {
+    const files = { '/docs/plan.md': PLAIN };
+    const out: string[] = [];
+    const lines: unknown[] = [];
+    const shown = PLAIN.replace('importer', 'new importer');
+    const appCall = (line: string) => {
+      const asked = JSON.parse(line) as { open?: string; apply?: string };
+      lines.push(asked);
+      if (asked.open !== undefined) return JSON.stringify({ text: shown });
+      return JSON.stringify({ ok: true, dropped: 0 });
+    };
+    Object.assign(globalThis, { __host: { ...host(files, out), appCall } });
+    const code = await globalThis.redlinesMain([
+      ...['str-replace', '/docs/plan.md', '--old', 'March', '--new', 'April'],
+      ...['--as', 'claude-ada', '--name', 'Claude', '--for', 'ada'],
+    ]);
+    expect(code).toBe(0);
+    expect(files['/docs/plan.md']).toBe(PLAIN);
+    expect(lines[0]).toEqual({ open: '/docs/plan.md' });
+    expect(lines[1]).toMatchObject({ agent: 'Claude' });
+    expect((lines[1] as { apply: string }).apply).toContain('new importer');
+  });
+
+  it('writes the file when the app has it not open, or isn’t running', async () => {
+    for (const answer of [JSON.stringify({ open: false }), null]) {
+      const files = { 'plan.md': PLAIN };
+      const out: string[] = [];
+      Object.assign(globalThis, { __host: { ...host(files, out), appCall: () => answer } });
+      const code = await globalThis.redlinesMain([
+        ...['str-replace', 'plan.md', '--old', 'March', '--new', 'April'],
+        ...['--as', 'claude-ada', '--for', 'ada'],
+      ]);
+      expect(code).toBe(0);
+      expect(files['plan.md']).toContain('April');
+    }
+  });
+
+  it('fails, and writes nothing, when the window holding the file doesn’t answer', async () => {
+    const files = { 'plan.md': PLAIN };
+    const out: string[] = [];
+    const appCall = () => JSON.stringify({ error: 'The window is busy.' });
+    Object.assign(globalThis, { __host: { ...host(files, out), appCall } });
+    const code = await globalThis.redlinesMain([
+      ...['str-replace', 'plan.md', '--old', 'March', '--new', 'April'],
+      ...['--as', 'claude-ada', '--for', 'ada'],
+    ]);
+    expect(code).toBe(1);
+    expect(out.join('')).toBe('The window is busy. Run the command again.\n');
+    expect(files['plan.md']).toBe(PLAIN);
+  });
+
+  it('fails when the app answers the edit with why it can’t take it', async () => {
+    const files = { 'plan.md': PLAIN };
+    const out: string[] = [];
+    const appCall = (line: string) =>
+      line.startsWith('{"open"')
+        ? JSON.stringify({ text: PLAIN })
+        : JSON.stringify({ error: 'The window closed.' });
+    Object.assign(globalThis, { __host: { ...host(files, out), appCall } });
+    const code = await globalThis.redlinesMain([
+      ...['str-replace', 'plan.md', '--old', 'March', '--new', 'April'],
+      ...['--as', 'claude-ada', '--for', 'ada'],
+    ]);
+    expect(code).toBe(1);
+    expect(out.join('')).toContain("Redlines didn't take the edit: The window closed.");
+    expect(files['plan.md']).toBe(PLAIN);
+  });
+});

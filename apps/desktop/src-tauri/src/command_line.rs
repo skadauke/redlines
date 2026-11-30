@@ -22,6 +22,10 @@ mod administrator;
 #[cfg(target_os = "macos")]
 use administrator::as_administrator;
 
+// The documents open in the app, as a command reaches them (#1351).
+#[cfg(unix)]
+pub mod documents;
+
 const PROGRAM: &str = "redlines";
 
 /// The folder macOS puts on every shell's `PATH` (`/etc/paths`), where the command line is linked.
