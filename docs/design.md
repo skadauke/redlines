@@ -3637,6 +3637,19 @@ type (`--rl-size-ui`) and grays, with three things:
 Each is a button with a label for assistive technology and a hover hint, as the title bar's icons
 are (§5.1).
 
+**Keep in Document** (#1592). A chat stays private until the person keeps part of it. Under each
+answer, Keep in Document… asks, every time, and says where the keep goes: "Keep This Answer" (the
+question and its answer) or "Keep the Whole Exchange" (when the conversation has more than one
+answer). Either writes an ordinary comment thread, in one step that one Undo takes back: the
+person's message first, then each answer as a reply by its agent's handle (the Ask's own Make
+Comment does the same), on the passage the chat was about, or at the top of the document after its
+front matter when the chat has none or the passage is no longer there. The card says plainly that
+a kept chat goes wherever the file goes, and that its agents read it as they read any comment (as
+untrusted text). A keep is capped at the newest 20 messages and 20 KB, and the card says when it
+cuts. It needs no format of its own: a kept chat is a comment thread, which Word, Quick Look, the
+merge and `redlines lint` already handle. Deleting it is the thread's delete, which leaves copies
+in git history and in anyone's copy of the file.
+
 **The history of asks** (#1194) is not a separate feature: every Ask is a turn in the document's
 chat, so the history is the chat, with Ask's turns marked by the passage they were about. The list
 of conversations, and its search, find a question again by its words.
@@ -3649,8 +3662,8 @@ of conversations, and its search, find a question again by its words.
 2. Ask writing its turn into the chat, with Open in Chat (written).
 3. The sidebar's foot.
 4. Later: edits at the document's level, chats with none, folding old turns, answers that cite
-   with links to ranges, Codex's efforts. (The list of conversations, #1592, is written; following
-   a rename in Finder and Keep in Document are next.)
+   with links to ranges, Codex's efforts. (The list of conversations and Keep in Document, #1592, are written;
+   following a rename in Finder is next.)
 
 **Decided 2026-11-19** (Stephan's direction on #1194):
 
