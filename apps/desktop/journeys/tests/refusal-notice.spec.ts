@@ -19,12 +19,10 @@ test.describe('a refusal from a command says why in a notice @views', () => {
     expect(await j.cmText()).toBe(DOC);
   });
 
-  test('Show Outline in a document with one heading', async ({ start }) => {
-    const j = await start({ doc: '# Only\n\nText.\n', tracking: false, view: 'clean' });
-    await j.caretAfter('Text');
+  test('Show Outline in a document with no heading', async ({ start }) => {
+    const j = await start({ doc: 'Just text.\n\nMore text.\n', tracking: false, view: 'clean' });
+    await j.caretAfter('Just text');
     await j.press('Control+Meta+o');
-    await expect(j.page.locator('.rl-notice')).toHaveText(
-      'The outline needs a document with two headings.',
-    );
+    await expect(j.page.locator('.rl-notice')).toHaveText('The outline needs a heading.');
   });
 });
