@@ -120,6 +120,7 @@ export {
 } from './track.ts';
 export type { TrackedEdits } from './track.ts';
 export { emptiedFormats, standsWhole } from './emptied-formats.ts';
+export { SYNTAX_ONLY } from './inline.ts';
 export { tierOfCode } from './refusals.ts';
 export { rangeEdge, untrackedEdit } from './untracked.ts';
 export type { UntrackedContext } from './untracked.ts';

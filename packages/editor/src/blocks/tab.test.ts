@@ -501,7 +501,9 @@ describe('Escape, then Tab', () => {
 });
 
 describe('an unsound empty item the file already holds is an ordinary line', () => {
-  // Undo and Redo bring it back as it was; the file never loses it, whatever the caret is on.
+  // Undo and Redo bring it back as it was; the file never loses it, whatever the caret is on. With
+  // Track Changes on, a word typed in it is written as the item's line typed again from the end of
+  // the line above (#1706, #1652), which every order of decisions reads alike.
   scriptRows(
     both([
       {
@@ -509,11 +511,7 @@ describe('an unsound empty item the file already holds is an ordinary line', () 
         doc: '- one⏎  - ‸',
         keys: [{ type: 'x' }, 'Mod-z'],
         off: { file: '- one⏎  - ', caret: '- one⏎  - ‸' },
-        // The format takes no typing in a line of syntax alone, in a file that holds one already.
-        on: {
-          file: '- one⏎  - ',
-          refusal: "Changes on a line made only of formatting symbols can't be tracked.",
-        },
+        on: { file: '- one⏎  - ' },
       },
       {
         name: 'a nested empty numbered item, typed in and Undone',
@@ -527,10 +525,7 @@ describe('an unsound empty item the file already holds is an ordinary line', () 
         doc: '- one⏎  - ‸',
         keys: [{ type: 'x' }, 'Mod-z', 'Mod-y'],
         off: { file: '- one⏎  - x' },
-        on: {
-          file: '- one⏎  - ',
-          refusal: "Changes on a line made only of formatting symbols can't be tracked.",
-        },
+        on: { file: '- one<sub ⏎  - ><split>⏎  - x </sub>' },
       },
     ]),
   );

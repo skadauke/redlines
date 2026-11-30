@@ -136,9 +136,10 @@ describe('the acknowledgements the app ships', () => {
 
   it('read as a Markdown document of Redlines, with nothing left that is not a notice', () => {
     expect(parse(markdown).warnings).toEqual([]);
-    expect(markdown).not.toMatch(/^={3,}$/m);
+    // A license's own underline (the Mozilla license's) is its text; the file's banners are not.
+    expect(markdown).not.toMatch(/^={78}$/m);
     // One heading for each banner of the text file, and the title.
-    const banners = NOTICES.split('\n').filter((line) => /^={3,}$/.test(line)).length;
+    const banners = NOTICES.split('\n').filter((line) => /^={78}$/.test(line)).length;
     const headings = markdown.split('\n').filter((line) => /^## /.test(line));
     expect(headings.length).toBe(banners / 2);
     expect(markdown.split('\n').filter((line) => /^# /.test(line))).toEqual(['# Acknowledgements']);

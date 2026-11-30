@@ -3,7 +3,14 @@
 
 import { ChangeSet } from '@codemirror/state';
 import { dialectFacet, type Author, type Editor } from '@redlines/editor';
-import { addComment, applyChanges, type EditContext, type Person, reply } from '@redlines/format';
+import {
+  addComment,
+  applyChanges,
+  EditError,
+  type EditContext,
+  type Person,
+  reply,
+} from '@redlines/format';
 import { fitReply, joinReply } from '@redlines/agent-tools';
 import { agentHandle } from '../runs.ts';
 import { EXPLAIN, type AskTurn } from './session.ts';
@@ -48,6 +55,11 @@ interface KeepAsComment {
   turns: readonly AskTurn[];
   author: Author;
   now?: () => Date;
+  /**
+   * Writes each answer whole, as the person saw it, and not cut to what an agent's reply may be: a
+   * chat's keep (#1592), which has its own cap on the exchange.
+   */
+  whole?: boolean;
 }
 
 /**
@@ -84,14 +96,33 @@ export function keepAsComment(editor: Editor, keep: KeepAsComment): string {
   };
   const made = addComment(text, keep.range, questionText(first.question), by(me));
   apply(made.changes);
-  apply(reply(text, made.id, replyText(first.answer), by(personOfAgent(first.agent, keep.author))));
+  const answerText = (turn: AskTurn) => (keep.whole ? turn.answer.trim() : replyText(turn.answer));
+  apply(reply(text, made.id, answerText(first), by(personOfAgent(first.agent, keep.author))));
   for (const turn of rest) {
     apply(reply(text, made.id, questionText(turn.question), by(me)));
-    apply(reply(text, made.id, replyText(turn.answer), by(personOfAgent(turn.agent, keep.author))));
+    apply(reply(text, made.id, answerText(turn), by(personOfAgent(turn.agent, keep.author))));
   }
   // Not typing, so Track Changes leaves it alone; Undo takes the whole thread back at once.
   view.dispatch({ changes: total, userEvent: 'review.comment' });
   return made.id;
+}
+
+/**
+ * Whether a comment can be anchored on `range` of the editor's text, which is tried and not written:
+ * the same write `keepAsComment` makes, on a copy of the text.
+ */
+export function canAnchor(editor: Editor, range: { from: number; to: number }, author: Author) {
+  try {
+    addComment(editor.view.state.doc.toString(), range, 'x', {
+      author: personOf(author),
+      time: ledgerTime(new Date()),
+      dialect: editor.view.state.facet(dialectFacet),
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof EditError) return false;
+    throw error;
+  }
 }
 
 /** `text` on one line, for a title. */

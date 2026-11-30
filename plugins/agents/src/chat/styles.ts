@@ -49,6 +49,15 @@ const CHAT_STYLE = `
 .rl-chat-confirm button { padding: 4px 12px; border: 1px solid var(--rl-ink-3); border-radius: 6px; background: var(--rl-page); color: var(--rl-ink); font: inherit; cursor: default; }
 .rl-chat-confirm-yes { font-weight: 700; }
 .rl-chat-confirm button:hover { background: var(--rl-pressed); }
+.rl-chat-keep { left: 10px; }
+.rl-chat-keep .rl-chat-confirm { width: auto; padding: 8px 8px 6px; }
+.rl-chat-keep-line { margin: 0 0 6px; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); overflow-wrap: anywhere; }
+.rl-chat-keep-where { padding-left: 8px; border-left: 2px solid var(--rl-rule); }
+.rl-chat-keep-warn { color: var(--rl-ink); }
+.rl-chat-keep-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.rl-chat-keep-actions button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.rl-chat-keep-choice { font-weight: 700; }
+.rl-chat-keep-note { color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); font-weight: 400; }
 .rl-chat-log { flex: 1; min-height: 0; padding: 4px 14px 12px; overflow-y: auto; overflow-x: hidden; box-sizing: border-box; outline: none; }
 .rl-chat-msg { margin: 0 0 14px; min-width: 0; overflow-wrap: anywhere; }
 .rl-chat-mine { display: flex; justify-content: flex-end; }
