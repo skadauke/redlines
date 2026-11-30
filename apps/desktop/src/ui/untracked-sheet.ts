@@ -12,6 +12,10 @@ import type {
 } from '@redlines/editor';
 import type { UntrackedAnswers } from '../untracked-answers.ts';
 
+/** How long the sheet waits before a key or a click answers it: the key that raised it may still
+ * be down, and a Return typed fast was meant for the text. */
+const SETTLE_MS = 150;
+
 interface UntrackedSheetOptions {
   /** The window the sheet is attached to. */
   container: HTMLElement;
@@ -74,7 +78,9 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
       cancel.focus();
       // The key that raised the sheet may still be down: its release must not answer it.
       const opened = Date.now();
-      const settled = () => Date.now() - opened > 150;
+      const settled = () => Date.now() - opened > SETTLE_MS;
+      // Once it answers keys, the sheet says so (`data-ready`), for a check that presses one.
+      setTimeout(() => sheet.setAttribute('data-ready', ''), SETTLE_MS + 10);
 
       const done = (answer: UntrackedAnswer) => {
         if (answer === 'make' && check.checked) answers.skip(options.path());
