@@ -1229,6 +1229,39 @@ export function inPendingRow(table: TableRead, text: string, at: number): boolea
 }
 
 /**
+ * The parts of `wanted` that lie inside one row of `table`, each the range cut to the text of that
+ * row (between its outer pipes): the row it starts in first, then the row it ends in, then those
+ * between. A comment that no rows that are not pending can hold is anchored on one of these, inside
+ * one row, as the old refusal asked (format §3.12, #1601). An end outside the table counts as the
+ * first row or the last.
+ */
+export function rowPieces(table: TableRead, text: string, wanted: Range): Range[] {
+  const last = table.rows.length - 1;
+  const rowOf = (at: number, outside: number) => {
+    const index = table.rows.findIndex((row) => row.from <= at && at <= row.to);
+    return index === -1 ? outside : index;
+  };
+  const a = rowOf(wanted.from, wanted.from < table.from ? 0 : -1);
+  const b = rowOf(wanted.to, wanted.to > table.to ? last : -1);
+  if (a === -1 || b === -1 || b < a) return [];
+  const order = [a, b];
+  for (let i = a + 1; i < b; i++) order.push(i);
+  const pieces: Range[] = [];
+  for (const index of new Set(order)) {
+    const row = table.rows[index];
+    if (!row) continue;
+    const line = text.slice(row.from, row.to);
+    const first = line.search(/[^\s|]/);
+    const end = line.search(/[^\s|][\s|]*$/);
+    if (first === -1 || end === -1) continue;
+    const from = Math.max(wanted.from, row.from + first);
+    const to = Math.min(wanted.to, row.from + end + 1);
+    if (from < to) pieces.push({ from, to });
+  }
+  return pieces;
+}
+
+/**
  * The ranges that a highlight or a comment on `wanted` is widened to, for a table with a row
  * inserted or moved and pending, smallest first: each end that is in a row is taken to the text of a
  * row that is not pending, above for the start and below for the end, so that no decision of a row
