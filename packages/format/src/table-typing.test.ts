@@ -17,8 +17,9 @@ import {
   expectNoDecisionRefused,
   file,
 } from './test-helpers.ts';
-import { trackedEdit, trackedEdits } from './track.ts';
+import { fineEdit, trackedEdit, trackedEdits } from './track.ts';
 import { untrackedEdit } from './untracked.ts';
+import { expectEveryOrderRead } from './oracle.ts';
 import { newestView, originalView } from './views.ts';
 import type { TextChange } from './types.ts';
 
@@ -164,6 +165,21 @@ describe('a cell is one line (rule 1)', () => {
     const escaped = file(FRUIT.replace('Apples', 'App\\les'));
     const slash = at(escaped, 'App\\', 4);
     expect(bodyOf(plain(escaped, type(slash, '|')))).toContain('| App\\|les |');
+  });
+
+  it('writes a typed pipe as the editor sends it, beside a lone backtick that it would pair (#1791 review)', () => {
+    // A code span typed after `d` pairs with the backtick before `e`. The pipe in it is escaped
+    // before a form is chosen, so the raw pipe and the editor's `\\|` are written alike (a
+    // replacement of the table), and read as the newest view. The fine writer alone refuses it, as
+    // it did before the pipe was escaped for it: its fine form would read otherwise.
+    const table = file('| h0 | h1 |\n| --- | --- |\n| bb | bb |\n| d`e |  |');
+    const after = at(table, 'd`e', 1);
+    const ctx = () => context(ada, ['k3x9', 'w8nn']);
+    const raw = applyChanges(table, trackedEdit(table, type(after, '`|`'), ctx()));
+    const sent = applyChanges(table, trackedEdit(table, type(after, '`\\|`'), ctx()));
+    expect(raw).toBe(sent);
+    expectEveryOrderRead('tracked', raw);
+    expect(() => fineEdit(table, type(after, '`|`'), ctx())).toThrow(EditError);
   });
 
   it('refuses a replacement that takes a pipe or a line break away', () => {

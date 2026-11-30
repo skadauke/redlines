@@ -5710,7 +5710,7 @@ export function widenedFirstEdits(
 ): TrackedEdits {
   return withDialect(ctx.dialect, () => {
     // Spaces typed at the start of an item's text are left out (format §3.2).
-    const spaced = itemStartSpacesAll(text, edits);
+    const spaced = itemStartSpacesAll(text, cellEdits(text, edits));
     if (spaced.length === 0) return { ...NO_EDITS };
     return widenedAtOnce(text, spaced, ctx) ?? editsWidening(text, spaced, ctx, true);
   });
@@ -5788,6 +5788,13 @@ function editsWidening(
   widening: boolean,
 ): TrackedEdits {
   edits = edits.map((edit) => wholeCharacters(text, edit));
+  // Text typed into a cell is written as a cell holds it, a pipe `\|` and a line break `<br>`
+  // (§3.7), before any form is chosen: the edit is then the one the editor's cell filter sends.
+  const raw = edits;
+  edits = cellEdits(text, edits);
+  // An escape that the format wrote, not the caller: its fine write is held to how a reader of the
+  // file reads it, as a widening write is, so that a pipe the base refused is never written wrong.
+  const escaped = edits.some((edit, i) => edit.insert !== raw[i]?.insert);
   // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
   // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edits = itemStartSpacesAll(text, edits);
@@ -5866,6 +5873,9 @@ function editsWidening(
         // backslash, which reads otherwise in some order of decisions: the fine write is no write
         // (#265), and the unit is replaced.
         if (!widening && hardBreakBesideDeletionReadsOtherwise(text, edits, written.changes)) {
+          throw new ReadsOtherwise();
+        }
+        if (!widening && escaped && readsOtherAtBoundary(text, asked, written.changes)) {
           throw new ReadsOtherwise();
         }
         if (widening && readsOtherAtBoundary(text, asked, written.changes)) {
