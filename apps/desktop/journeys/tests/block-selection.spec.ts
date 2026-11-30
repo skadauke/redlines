@@ -243,6 +243,7 @@ test.describe('a selection across blocks @selection', () => {
       ),
     );
     await select(j, '## Copy out', 'After the picture');
+    await j.shot('selected-across-blocks');
     expect(await bandColor(j.page), 'the bands are drawn').not.toBeNull();
     expect(await whiteBetween(j.page), 'no white between the bands, or the table’s cells').toEqual(
       [],
