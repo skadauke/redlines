@@ -34,8 +34,8 @@ The extensions list the types of the files they take (`QLSupportedContentTypes`)
 file's own type against them exactly. A `.qmd` file has Quarto's type where nobody else claims the
 extension, and another app's type where one does (#1359): the extensions list the types that are
 written down below, and any more that the environment names in QUICK_LOOK_EXTRA_TYPES, words
-separated by spaces, commas or semicolons. The release workflow sets it from a setting kept outside the
-repository, so that the repository never names another app's type, and nothing here prints what it
+separated by spaces, commas or semicolons. The release workflow sets it from a secret of the `release`
+environment, so that the repository never names another app's type, and nothing here prints what it
 holds: a check says how many types it counted, and a refusal doesn't say what was refused. Where it
 isn't set, the checks hold an extension to the types written down here, and take more after them as
 the release's.

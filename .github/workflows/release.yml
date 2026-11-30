@@ -34,14 +34,14 @@
 #   TAURI_SIGNING_PRIVATE_KEY   the updater's signing key, whose public key is in tauri.conf.json
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 #
-# One more setting is not a credential, and a release builds without it: QUICK_LOOK_EXTRA_TYPES, other
-# apps' types for `.qmd` files, which the Quick Look extensions list so that Space previews a
-# Quarto file in Redlines whichever app's type the Mac gives it (#1359). The repository never names
-# those types, so they come from a setting. Actions masks a secret in its log and prints a
-# variable's value in the header of each step that takes it, and this repository's logs are public:
-# set it as a secret of the `release` environment, which this workflow takes first, or else as a
-# repository variable (docs/releasing.md, "Quick Look and `.qmd`"). Only the steps that build and
-# check the extensions take it, and neither prints what it holds.
+# One more secret of the `release` environment is not a credential, and a release builds without it:
+# QUICK_LOOK_EXTRA_TYPES, other apps' types for `.qmd` files, which the Quick Look extensions list so
+# that Space previews a Quarto file in Redlines whichever app's type the Mac gives it (#1359). The
+# repository never names those types, so they come from a secret, never a variable: Actions masks a
+# secret in its log and prints a variable's value in the header of each step that takes it, and this
+# repository's logs are public (docs/releasing.md, "Quick Look and `.qmd`"). Only the steps that
+# build and check the extensions take it, and neither prints what it holds. Without it, the
+# extensions list only the types that scripts/build-quicklook writes down.
 #
 # A release of this repository fails without any one of the credentials: it never ships an unsigned
 # app or an app without its update. A test build without them is built anyway, unsigned or not notarized or
@@ -213,14 +213,14 @@ jobs:
       - name: Compile the app
         env:
           CARGO_NET_OFFLINE: true
-          QUICK_LOOK_EXTRA_TYPES: ${{ secrets.QUICK_LOOK_EXTRA_TYPES || vars.QUICK_LOOK_EXTRA_TYPES }}
+          QUICK_LOOK_EXTRA_TYPES: ${{ secrets.QUICK_LOOK_EXTRA_TYPES }}
         run: pnpm exec tauri build --target universal-apple-darwin --no-bundle -- --locked --offline
 
       # The extension's renderer runs in the JavaScriptCore of this runner, on the fixtures of the
       # extension's folder, as it runs in Quick Look, and its layout, Info.plist and entitlements are read.
       - name: Check the Quick Look extension as built
         env:
-          QUICK_LOOK_EXTRA_TYPES: ${{ secrets.QUICK_LOOK_EXTRA_TYPES || vars.QUICK_LOOK_EXTRA_TYPES }}
+          QUICK_LOOK_EXTRA_TYPES: ${{ secrets.QUICK_LOOK_EXTRA_TYPES }}
         run: scripts/build-quicklook --check-only
 
       # From here to the clean-up, the credentials exist. The certificate goes in a keychain of its
@@ -451,7 +451,7 @@ jobs:
       - name: Check the Quick Look extension in the app
         env:
           SIGN: ${{ steps.credentials.outputs.sign }}
-          QUICK_LOOK_EXTRA_TYPES: ${{ secrets.QUICK_LOOK_EXTRA_TYPES || vars.QUICK_LOOK_EXTRA_TYPES }}
+          QUICK_LOOK_EXTRA_TYPES: ${{ secrets.QUICK_LOOK_EXTRA_TYPES }}
         run: |
           set -euo pipefail
           if [ "$SIGN" = true ]; then

@@ -3165,7 +3165,7 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     conforms to plain text before Markdown, so the walk reaches the system's plain-text preview
     first, and no app can take the extension back from another. The extensions therefore list the
     types that can take `.qmd`: Quarto's, the one that earlier builds exported (`md.redlines.quarto`),
-    another Markdown app's that is published, and any that the release's setting names
+    another Markdown app's that is published, and any that the release's secret names
     (`QUICK_LOOK_EXTRA_TYPES`, which keeps other apps' names out of the repository,
     docs/releasing.md; #1359). A type that none lists is another app's claim, which Preferences
     says, naming the app as macOS names it, and which is accepted. Where two extensions claim one

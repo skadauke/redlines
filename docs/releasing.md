@@ -343,15 +343,17 @@ from another. Quick Look then asks only the extension that lists that type (#135
   touches another app's registration (unregistering an app breaks it, and macOS undoes the change
   when it starts or updates). So both extensions list the types that can take `.qmd`: Quarto's,
   `md.redlines.quarto`, the one that iMark declares (`pt.miguelsilva.imark.qmd`), and any the
-  release's setting names.
+  release's secret names.
 - **`QUICK_LOOK_EXTRA_TYPES`** holds the identifiers of other apps' types for `.qmd` that the
   repository doesn't name, separated by spaces, commas or semicolons. Find the one a Mac gives
-  with `mdls -name kMDItemContentType file.qmd`. The release workflow takes it from a **secret of the
-  `release` environment**, else from a repository variable of that name
-  (`gh secret set QUICK_LOOK_EXTRA_TYPES --env release`), and gives it to `scripts/build-quicklook`
-  for the build and its two checks. A secret is masked in the log; a variable's value is printed in
-  the header of each step that takes it, and this repository's logs are public, so use the secret.
-  Neither the script nor the workflow prints what it holds: the checks say how many types they
+  with `mdls -name kMDItemContentType file.qmd`. It is a **secret of the `release` environment**,
+  never a variable (`gh secret set QUICK_LOOK_EXTRA_TYPES --env release`), and the release
+  workflow gives it to `scripts/build-quicklook` for the build and its two checks. Actions masks a
+  secret in its log but prints a variable's value in the header of each step that takes it, and this
+  repository's logs are public, so the workflow reads no variable of that name. The extra types are
+  listed in the shipped extension's `Info.plist` (`QLSupportedContentTypes`), and so are in the
+  public app, as the extension needs them there, though the repository never names them. Neither
+  the script nor the workflow prints what it holds: the checks say how many types they
   counted, and a word the script refuses (it must be an app's own type identifier, not one of the
   Mac's, `public.…` or `com.apple.…`) isn't repeated. Without it, the build lists the types written
   down in the script, and a check run without it accepts what the release added after those.

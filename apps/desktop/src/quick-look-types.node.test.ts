@@ -2,7 +2,7 @@
 // extension for a file by the file's own type, never by what the type conforms to, so a Mac where
 // another app's type wins `.qmd` previews it in Redlines only if the extension lists that type. Two
 // such types are known and written in the script. The others come from the build's environment
-// (QUICK_LOOK_EXTRA_TYPES, a setting of the release workflow), so that the repository never names
+// (QUICK_LOOK_EXTRA_TYPES, a secret of the release environment), so that the repository never names
 // them, and neither the script's output nor its checks may print them. The script's functions are
 // pure Python, so they run here on any system.
 
