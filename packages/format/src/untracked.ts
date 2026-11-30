@@ -15,7 +15,7 @@
 
 import { isPandoc, withDialect } from './dialect.ts';
 import type { MarkdownDialect } from './dialect.ts';
-import { assertWholeCharacters } from './characters.ts';
+import { wholeCharacters } from './characters.ts';
 import { CONTAINER_PREFIX, breakEnd, lineEnd, lineStart, openerRange } from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import { itemStartSpaces } from './item-spaces.ts';
@@ -804,7 +804,7 @@ function editedIn(
       `The edit ${edit.from}-${edit.to} is out of order or outside the text (${text.length} characters)`,
     );
   }
-  assertWholeCharacters(text, edit);
+  edit = wholeCharacters(text, edit);
   // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
   // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edit = itemStartSpaces(text, edit);

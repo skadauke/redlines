@@ -11,7 +11,11 @@
 // (`typing.ts`, #1601). So a refusal of a tracked edit says what can't be tracked, never what to do
 // first; where the edit can't be made without tracking either, those words are the refusal. A block
 // key that Track Changes refuses asks the same, in the words of its refusal, where the key makes an
-// edit with Track Changes off, and Make Edit makes that edit (`blocks/keys.ts`).
+// edit with Track Changes off, and Make Edit makes that edit (`blocks/keys.ts`). An edit that pending
+// changes around it are in the way of (with Track Changes off, any; with it on, another person's
+// line break or changes it would hide in code, `pendingInTheWay`) asks instead whether to accept
+// them: "Making this edit accepts Bo Chen's 1 pending change in this paragraph. Make the edit?"
+// (`acceptPlan` in `typing.ts`, design §3.4).
 //
 // A refusal is found by its file and the first words of its message (or the name of the constant
 // that holds it): the same refusal in another place of the file has the same tier. A new one is
@@ -343,9 +347,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/characters.ts',
-    'This change would cut a character in two: an emo',
+    'This change would write half a character: an emo',
     'keep',
-    'inventory #175',
+    'inventory #175: typing half a character, which no file can hold; an edit that starts or ends inside one takes it whole (#1601)',
   ],
   [
     'packages/format/src/code-edit.ts',

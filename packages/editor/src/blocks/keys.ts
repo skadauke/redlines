@@ -36,6 +36,7 @@ import {
 } from '../tracked/ask.ts';
 import { recordedAs } from '../tracked/intent.ts';
 import {
+  acceptChoices,
   caretKeptFromEnd,
   probeAnnotation,
   refusedEditEffect,
@@ -55,7 +56,7 @@ import {
   textEnd,
   textStart,
 } from './edits.ts';
-import { joinsStep } from '../history/index.ts';
+import { joinsNewestStep, joinsStep } from '../history/index.ts';
 import { nextTextStart, planBackspace, planDelete } from './joins.ts';
 import { wrapCaret } from './wrap-caret.ts';
 import {
@@ -246,6 +247,7 @@ export function applyKeyEdit(
 ): boolean {
   if (edit.refusal) {
     if (edit.untracked && askedUntracked(view, edit.refusal, edit.untracked)) return true;
+    if (edit.accepted && askedAccept(view, edit.accepted)) return true;
     view.dispatch({ effects: refusedEditEffect.of(edit.refusal) });
     return true;
   }
@@ -263,6 +265,7 @@ export function applyKeyEdit(
   const annotations: Annotation<unknown>[] = [isolateHistory.of(isolate)];
   if (edit.untrackedAnswer) annotations.push(untrackedAnswerAnnotation.of(true));
   if (edit.join && !edit.isolateBefore) annotations.push(joinsStep.of(true));
+  if (edit.joinsNewest) annotations.push(joinsNewestStep.of(true));
   if (edit.record ?? edit.userEvent.startsWith('input.break')) {
     annotations.push(returnAnnotation.of(true));
   }
@@ -383,8 +386,60 @@ function askedUntracked(view: EditorView, refusal: string, untracked: KeyEdit): 
 }
 
 /**
- * The edit a key plans (`plan`), and, where Track Changes refuses it and a host can ask, what the
- * key does with Track Changes off (`untracked`), which the person is asked to make instead (#1601).
+ * A key that pending changes around the selection are in the way of: held for the sheet, which asks
+ * whether to accept them ("Making this edit accepts Bo Chen's 1 pending change in this list item.
+ * Make the edit?"), and on Make Edit they are accepted and the key's plan is made on the text they
+ * leave, as one step to undo (design §3.4, #1601). Asked every time. False where there is no host
+ * to ask.
+ */
+function askedAccept(view: EditorView, accepted: NonNullable<KeyEdit['accepted']>): boolean {
+  const { state } = view;
+  if (!state.facet(untrackedAskFacet)) return false;
+  const make = (at: EditorView) => {
+    const spec = {
+      changes: accepted.changes,
+      annotations: [trackedEditAnnotation.of(true), isolateHistory.of('before')],
+      userEvent: 'input.break',
+    };
+    // Nothing is decided for a key that can't be made after all.
+    const planned = accepted.again(at.state.update(spec).state);
+    if (!planned || planned.refusal) return;
+    at.dispatch(spec);
+    const again = accepted.again(at.state);
+    if (again && !again.refusal) applyKeyEdit(at, { ...again, joinsNewest: true });
+  };
+  view.dispatch({
+    effects: heldEditEffect.of({
+      reason: 'accept-pending',
+      words: { title: accepted.title },
+      doc: state.doc,
+      changes: state.changes([]),
+      selection: undefined,
+      annotations: [],
+      scrollIntoView: false,
+      make,
+    }),
+  });
+  return true;
+}
+
+/** Whether the tracked layer would refuse or hold a key's edit in `state`, as its dispatch would. */
+function refusedIn(state: EditorState, edit: KeyEdit): boolean {
+  if (edit.final || edit.plain) return false;
+  const tr = state.update({
+    changes: edit.changes,
+    selection: edit.selection,
+    userEvent: edit.userEvent,
+    ...(edit.widenFirst ? { annotations: widenFirstAnnotation.of(true) } : {}),
+  });
+  return wasHeld(tr) || tr.effects.some((effect) => effect.is(refusedEditEffect));
+}
+
+/**
+ * The edit a key plans (`plan`), and, where it is refused and a host can ask: where accepting the
+ * pending changes around the selection lets the key be made, those changes, which the person is
+ * asked to accept (`accepted`); else, with Track Changes on, what the key does with Track Changes
+ * off (`untracked`), which the person is asked to make instead (#1601).
  */
 function planOrAsk<T extends unknown[]>(
   state: EditorState,
@@ -392,9 +447,21 @@ function planOrAsk<T extends unknown[]>(
   ...rest: T
 ): KeyEdit | null {
   const edit = plan(state, ...rest);
-  if (!edit?.refusal || !state.field(trackingField, false) || !state.facet(untrackedAskFacet)) {
-    return edit;
+  if (!edit?.refusal || !state.facet(untrackedAskFacet)) return edit;
+  // A pending change that accepting lets the key past was what it was refused for: the person is
+  // asked to accept it, and the key is made as it is meant to be, tracked with Track Changes on.
+  const again = (at: EditorState) => plan(at, ...rest);
+  for (const choice of acceptChoices(state)) {
+    const after = state.update({
+      changes: choice.changes,
+      annotations: trackedEditAnnotation.of(true),
+    }).state;
+    const planned = again(after);
+    if (!planned || planned.refusal || planned.changes.length === 0) continue;
+    if (refusedIn(after, planned)) continue;
+    return { ...edit, accepted: { changes: choice.changes, title: choice.words.title, again } };
   }
+  if (!state.field(trackingField, false)) return edit;
   const off = state.update({ effects: setTrackingEffect.of(false) }).state;
   const untracked = plan(off, ...rest);
   return untracked && !untracked.refusal && untracked.changes.length > 0
