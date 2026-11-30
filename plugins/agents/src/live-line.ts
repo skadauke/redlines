@@ -38,7 +38,7 @@ export interface LiveLineActions {
   focusDocument?: () => void;
 }
 
-export interface LiveLineLook {
+interface LiveLineLook {
   /** The agent's author color class, such as `rl-author-3`. Gray without one. */
   color?: string;
 }

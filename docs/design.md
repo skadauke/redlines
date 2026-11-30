@@ -516,7 +516,14 @@ The window, on the desktop:
   as the system's panel has them. It opens once, and Esc and ⌘W close it. A click on its icon
   changes it to the next mark of the family, the old mark fading out and the new one coming in from
   below, with no line drawn across either, in about half a second (a plain crossfade under
-  Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch.
+  Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch. Its
+  Acknowledgements link opens the notices of the software and word lists the app includes, which
+  their licenses ask to be shown, in a window of the app that shows them as a Markdown document: a
+  heading for each package, with what it is and its license, word for word. The window is a
+  document window that is read-only: the person reads, selects, finds and copies, and no key,
+  command or paste edits it (each says why), and "Read only" stands beside its name. It has no file
+  and nothing unsaved, so closing it asks nothing; Save As… writes a copy, which is an ordinary
+  document. It opens once (#1597).
 - **Updates never interrupt.** The app checks for a new release soon after it starts and every few
   hours, and downloads it in the background, once however many windows are open; offline, it says
   nothing and tries again later. The app holds the download, not a window, so closing a window loses
@@ -1456,6 +1463,17 @@ Linux) shows the toolbar at the caret with the keyboard in it, and typing turns 
 over every command that works at the caret and every app command and setting the host offers, each
 with its shortcut. One command registry serves the menus, shortcuts, the palette, plugins and
 agents.
+
+**One rule inserts any block** (#1580). A line of the palette that is a block (a heading, body
+text, a quote, a list, a table, a code block, a callout, a collapsible section, a rule; Insert Image isn't one, since its panel opens after the paragraph would)
+has three keys, which a line at the palette's foot names: ↩ does what the line does (Turn into, for
+a block's type, and Insert for the rest), ⌥↩ writes a new, empty block of that kind above the block
+the caret is in, and ⌘↩ below it. "The block the caret is in" is the top-level one: a caret in a
+list item or a quote goes above or below the whole list or quote, never as one more item. The block
+goes in as an empty paragraph opened there, as Return opens one (no change of the file while it is
+empty), which the command then writes its block on, so a block put at the top of the document, above
+a list, is a heading like any other, tracked like any other, and the caret is in it. There are no
+block handles.
 
 **Your own shortcuts** (#535, #551). Every command's key is in one book: the command's own, and
 over it what the person changed (`settings.shortcuts`, a command's id to a key, or "" for none),
