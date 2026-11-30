@@ -491,7 +491,7 @@ function keepFor(
     widget.linked,
   ]);
   let kept = latest.get(view);
-  if (!kept) latest.set(view, (kept = new Map()));
+  if (!kept) latest.set(view, (kept = new Map<string, Kept>()));
   kept.delete(key);
   kept.set(key, { wrap, frame, img });
   if (kept.size > KEPT) kept.delete(kept.keys().next().value!);

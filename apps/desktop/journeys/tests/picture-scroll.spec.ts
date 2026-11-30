@@ -58,32 +58,23 @@ async function makePictures(page: Page): Promise<void> {
   await page.evaluate(async (sizes) => {
     for (const [path, width, height] of sizes) {
       const canvas = document.createElement('canvas');
-      canvas.width = width as number;
-      canvas.height = height as number;
+      canvas.width = width;
+      canvas.height = height;
       const context = canvas.getContext('2d')!;
-      const gradient = context.createLinearGradient(0, 0, width as number, height as number);
+      const gradient = context.createLinearGradient(0, 0, width, height);
       gradient.addColorStop(0, '#e8d9c4');
       gradient.addColorStop(1, '#8fa3b5');
       context.fillStyle = gradient;
-      context.fillRect(0, 0, width as number, height as number);
-      context.font = `${Math.round((height as number) / 12)}px sans-serif`;
+      context.fillRect(0, 0, width, height);
+      context.font = `${Math.round(height / 12)}px sans-serif`;
       for (let i = 0; i < 40; i++) {
         context.fillStyle = `hsl(${(i * 37) % 360} 40% 50%)`;
-        context.fillRect(
-          (i * 97) % (width as number),
-          (i * 53) % (height as number),
-          40 + i * 3,
-          12 + (i % 5) * 4,
-        );
+        context.fillRect((i * 97) % width, (i * 53) % height, 40 + i * 3, 12 + (i % 5) * 4);
         context.fillStyle = '#222';
-        context.fillText(
-          `${path} line ${i}`,
-          20 + (i % 7) * 30,
-          30 + i * ((height as number) / 45),
-        );
+        context.fillText(`${path} line ${i}`, 20 + (i % 7) * 30, 30 + i * (height / 45));
       }
       const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), 'image/png'));
-      window.__redlinesImages!.replace(path as string, blob);
+      window.__redlinesImages!.replace(path, blob);
     }
   }, SIZES);
 }
