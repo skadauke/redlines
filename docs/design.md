@@ -124,7 +124,15 @@ to Word writes a Quarto document with its tracked changes and comments, and with
 list of works cited from its bibliography, its callouts as boxes, its columns side by side, its
 includes in place and its formulas as Word equations (§5.10). Quarto renders a Redlines file to
 Word too, but as its newest version: pending changes read as accepted, and the comments are left
-out. Several windows of one document on one Mac work, but live collaboration with people means
+out. In the Mac app, File › Render with Quarto… (#1605) does the same to a saved `.qmd` or `.Rmd`
+file when Quarto is installed (where its installers put it, or on the `PATH`; the row is dimmed
+otherwise): it asks for HTML or PDF in a sheet, writes the file's text with every pending change
+accepted (never the file with its marks) beside the document, runs `quarto render` on that copy
+with the login shell's `PATH`, names the result after the document (`notes.qmd` to `notes.html`)
+and opens it. No file of the person's is replaced unless they say so: where a file has that name, a
+sheet asks Replace or Keep Both (which saves `notes 2.html`). A card says that Quarto is working, and
+its Cancel stops Quarto and everything it started; where Quarto fails, its last lines are in a sheet,
+with Reveal Log for the rest. Several windows of one document on one Mac work, but live collaboration with people means
 people on different computers.
 
 Live collaboration with AI means an agent that works in the document as itself. In Word and Google
@@ -283,7 +291,7 @@ The window, on the desktop:
   its pictures along, §5.10), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
   notification), Export to Word… (a save panel, then a notification, never a dialog, that says what Word can't hold; in the
-  development page the file downloads), Print and Export as PDF. The command line has `export-docx <file> [-o out.docx]` and `import-docx`, in a checkout (`pnpm redlines`) and in the program in the app, which loads the Word code only for those two (#1027). A printed page is the document as it reads now, set as a document: every
+  development page the file downloads), Print and Export as PDF, and Render with Quarto… for a Quarto file. The command line has `export-docx <file> [-o out.docx]` and `import-docx`, in a checkout (`pnpm redlines`) and in the program in the app, which loads the Word code only for those two (#1027). A printed page is the document as it reads now, set as a document: every
   pending insertion as plain text and every pending deletion left out (the Original, when the
   window shows that), with no change bar, comment, note or highlight, none of the window around
   it, and nothing of the YAML front matter. It is black on white in every theme, in the theme's own
@@ -587,14 +595,14 @@ Redlines covers everything in the Markdown Guide's
 
 - **Admonitions:** GitHub alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and
   `[!CAUTION]`), shown as boxes with an icon and the type's name as a title, whose menu changes the
-  type. The box is drawn for a quote at the left edge whose first line is the type; a title and a
+  type. The box is drawn for a quote at the left edge whose first line is the type (GitHub reads none in a list item or another quote); a title and a
   fold mark after the type (`> [!info]- A title`) are read, kept as written, and shown with it, and
   a type that GitHub doesn't have is offered in the menu only where the file has it already. The
   title's menu and Paragraph › Alert, which writes a new alert with its body selected, are the ways
   to make one. Changing the type is a block format change ([format §2.6](format.md#26-format-changes),
   "Alerts"): in Redlines the title is in the author's color until it is decided. The source shows
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
-  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title; Quick Look
+  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title, in a list item too, at any depth, under the item's text (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it is in, #1538, #1550); Quick Look
   draws a `.callout-*` div as a quiet labelled box and any other div as its text.
 - **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
   the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
@@ -709,6 +717,12 @@ Redlines covers everything in the Markdown Guide's
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
 - **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists.
+- **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
+  stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
+  rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
+  its own, inside the box, and a wrapped line returns to the box's padding. An alert in a list item
+  is a plain quote that starts with `[!NOTE]`: GitHub reads an alert only at the left edge, and so
+  does Redlines.
 - **Subscript and superscript:** the tags `<sub>` and `<sup>`, in every file type, drawn smaller and
   lowered or raised with the tags hidden unless the caret is in them, like any inline format. They
   are in the Format menu and the toolbar's Format menu (§5.1), and are tracked as format changes (`+sub`, `+sup`). They are the first of a short list of inline HTML tags that the editor
@@ -1086,7 +1100,8 @@ mode has no counterpart in the desktop app.
   anchor, with a thin border and no shadow or fill. At rest a note shows who wrote it and what
   they wrote; times and actions (Reply, Resolve, Accept, Reject) appear on hover or when the note
   is selected. Selecting a note or its anchor draws the note's border in its author's color and
-  darkens the anchor's tint, as in Word, without connector lines.
+  darkens the anchor's tint, as in Word. A card that had to move from its text has a faint line
+  back to it (below).
   - **A card is compact until it is selected** (#1377), so that cards stay near their text when
     there are many: the author, the comment's first two lines (cut with an ellipsis), and in place
     of its replies one line with the newest reply's author and first line and how many there are
@@ -1096,6 +1111,30 @@ mode has no counterpart in the desktop app.
     room. A card being written in, a new comment's, one with a footer (a run's live line), one
     shown from its dot and an Ask bubble are always whole. Where the rail is dots, a card whose
     run is under way shows over the page until the run ends, then goes back to its dot.
+  - **A crowded paragraph's cards fold into one badge** (#1377). The unit is the block the comment
+    is anchored in (a paragraph, a heading, a list item, a table). When even compact cards can't
+    sit within about a third of the visible page of their text, the block's cards fold into one
+    badge in the rail, a pill with a dot in the first author's color and how many notes it holds
+    ("● 3"), level with where its first card would be (or below the cards above it, as a card
+    is). The rule is worked on the page as laid out from its top, each card as near its text as
+    the cards above it allow, and a block folds when one of its cards would sit past that: it
+    knows nothing of the scroll or of the selected note, so the badges don't come and go as the
+    page moves or another card is selected, and a block of one card folds when the blocks before it
+    push it that far (a badge is 24 px, so the blocks after it clear it, not the cards it holds).
+    The pointer on the badge opens the block's cards under it, on a panel (the badge stays; they go
+    a moment after the pointer leaves the badge and the panel); a click keeps them open until a
+    second click; and the selected note's block, while the selection is in it, is open with that card
+    whole and the others compact. A hovered card in it opens in full over the others, and its
+    Reply and Resolve work there. A block keeps all its cards as cards while one of them is written
+    in or has a run's live line, a new comment's and the host's elements (the Ask bubble) are never
+    folded, and a resolved note never folds. The rail as dots has no badges: it already is dots.
+  - **A card, or a badge, that had to move has a faint line back to its text** (#1377): where it
+    sits 12 px (times the text size above 100%) or more from the level of its text, a curve in its
+    author's color, at a low strength, runs from the card's left edge at its first line across
+    the gap to the text column's edge, level with the middle of the line of its anchor. A card
+    level with its text, a folded card and the dots have none, and the lines go while the notes
+    slide, so that none is left behind. This reverses the earlier "without connector lines";
+    they are drawn by one function (`drawLinks`), so that they can be taken out if they don't help.
   - The rail holds comment threads, plus changes that have their author's note. Other changes
     stay inline behind their cards. An agent's edit that is several marks (an edit compared word
     by word, `str_replace`) is one suggestion and has one note, level with its first mark: the
@@ -1944,6 +1983,12 @@ syntax Markdown needs, and never shows them.
   Nothing joins into code, a table or front matter: the caret goes there instead. At the start of
   a list item, the first Backspace takes the bullet off and keeps the text where it is, the second
   joins it to the item above, as in Word.
+- **Backspace keeps the caret on its row.** At a soft wrap one offset is the end of a row and the
+  start of the next, and the caret is drawn at one of them. Backspace over the first character of a
+  wrapped row (or ⌥⌫ or ⌘⌫ back to its start) leaves the caret at the start of that row, where the
+  character was, as in Word, not at the end of the row above; a click on either side of a wrap puts
+  it where it was clicked. With Track Changes on the deleted text stays, as a hidden marker that the
+  browser draws at the end of the row above, and the caret is drawn there too (#1703).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
   at the end of the paragraph above a list takes the first item's marker into it. A list, a quote
@@ -2609,8 +2654,10 @@ Agent edits are animated, like a streaming chat answer.
     else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
     well-formed one out of the answer, and leaves anything else (a line that only starts with
     "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
-    in gray, as its placeholder is, and alone ("Who holds the lien?", with no word about the key,
-    #1591; a screen reader is told that Tab takes it); Tab takes it into the field, and Esc (which
+    alone ("Who holds the lien?", with no word about the key), in the tertiary gray, lighter than
+    any other placeholder, so that it reads as a suggestion and not as typed text (#1591: the one
+    placeholder under 4.5:1, by Stephan's choice; a screen reader is told the question and that Tab
+    takes it); Tab takes it into the field, and Esc (which
     still closes the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
     no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
     before the field in the keyboard's order. The chat's field does the same with a suggestion, lets
