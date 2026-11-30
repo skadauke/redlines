@@ -1,12 +1,15 @@
-// Spaces typed at the start of a list item's text (format §3.10, #1565). CommonMark reads one to
+// Spaces typed at the start of a list item's text (format §3.2, #1565). CommonMark reads one to
 // four spaces after a list item's marker as the marker's own, and five or more as one space and an
 // item whose text is indented code. A space at the start of an item's text therefore shows in no
-// view: where it would make the fifth after the marker, it would turn the item's text into code.
-// Every writer of an edit (with Track Changes on and off, the editor's keys, a paste, an agent)
-// keeps only the spaces that leave the marker four at most, and an edit that is nothing but such
-// spaces writes nothing.
+// view, and every one typed there moves the column the item's text starts at: past four it turns
+// the text into code, and before that it can leave the item's own blocks under it (a nested list
+// indented to the old column) too far in, as code. Every writer of an edit (with Track Changes on
+// and off, the editor's keys, a paste, an agent) therefore keeps a space it starts with there only
+// after a bare marker, which needs one, and keeps one; an edit that is nothing but such spaces
+// writes nothing.
 
-import { lineEnd, lineStart } from './blocks.ts';
+import { HTML_STARTS } from './block-read.ts';
+import { frontMatterEnd } from './blocks.ts';
 import { indentedCodeBlocks } from './indented-code.ts';
 import { markerRanges } from './markers.ts';
 import type { MarkerRange } from './markers.ts';
@@ -18,6 +21,20 @@ import type { TextChange } from './types.ts';
  * items it is nested in, each with the white space after it, then a list marker with nothing after
  * it (as `BARE_MARKER` in `track.ts`). */
 const ENDS_IN_MARKER = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))*[ \t]*(?:[-+*]|\d{1,9}[.)])$/;
+
+/** A tag at the start of a line (after its containers), which may start an HTML block. */
+const TAG = /^ {0,3}<\/?[A-Za-z]/;
+
+/** Where the line that holds `at` starts: after the last line break before it, CR or LF. */
+function startOfLine(text: string, at: number): number {
+  return Math.max(text.lastIndexOf('\n', at - 1), text.lastIndexOf('\r', at - 1)) + 1;
+}
+
+/** Where the line that holds `at` ends: at the first line break after it, CR or LF. */
+function endOfLine(text: string, at: number): number {
+  for (let i = at; i < text.length; i++) if (text[i] === '\n' || text[i] === '\r') return i;
+  return text.length;
+}
 
 /** `text[from, to)` with the markers in it left out. */
 function withoutMarkersIn(
@@ -36,32 +53,52 @@ function withoutMarkersIn(
   return kept + text.slice(at, Math.max(at, to));
 }
 
+/** Whether the line that starts at `start` goes on an HTML block: the first line of its run of
+ * lines (up to a blank one), without its containers, starts one. */
+function inHtmlBlock(text: string, start: number, markers: readonly MarkerRange[]): boolean {
+  let top = start;
+  for (let lines = 0; lines < 200 && top > 0; lines++) {
+    const above = startOfLine(text, top - 1);
+    const line = withoutMarkersIn(text, above, endOfLine(text, above), markers);
+    if (/^[ \t>]*$/.test(line)) break;
+    top = above;
+  }
+  if (top === start) return false;
+  const first = withoutMarkersIn(text, top, endOfLine(text, top), markers).replace(
+    /^(?:[ \t]*>)*[ \t]*/,
+    '',
+  );
+  return TAG.test(first) || HTML_STARTS.some(([opens]) => opens.test(first));
+}
+
 /**
- * `edit` with the spaces it starts with kept only as far as they leave four spaces after the marker
- * of the list item whose text it starts, when it starts one: nothing but containers, the marker and
- * spaces (and markers of changes) before it on its line. Spaces right after the edit count too. The
- * edit as it was anywhere else: in code, an HTML block or a comment, which take the spaces as typed,
- * and where its spaces leave the marker four at most.
+ * `edit` without the spaces it starts with, where it starts the text of a list item whose marker
+ * has white space after it already: nothing but containers, the marker and white space (and markers
+ * of changes) before it on its line, or white space right after it. After a bare marker one space
+ * is kept. The edit as it was anywhere else: in front matter, code, an HTML block or a comment,
+ * which take the spaces as typed.
  */
 export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   const lead = /^ */.exec(edit.insert)![0].length;
   // An edit outside the text is the writer's to refuse, as it is.
   if (lead === 0 || edit.from < 0 || edit.to < edit.from || edit.to > text.length) return edit;
-  const start = lineStart(text, edit.from);
-  const end = lineEnd(text, edit.from);
-  if (edit.to > end) return edit;
+  const start = startOfLine(text, edit.from);
   const markers = markerRanges(parse(text));
-  // `[^]`, not `.`: a file with only CR line breaks has them inside what `lineStart` takes as a line.
-  const before = /^([^]*?)( *)$/.exec(withoutMarkersIn(text, start, edit.from, markers))!;
-  if (!ENDS_IN_MARKER.test(before[1] ?? '')) return edit;
-  const after = /^ */.exec(withoutMarkersIn(text, edit.to, end, markers))![0].length;
-  const keep = Math.max(0, Math.min(lead, 4 - (before[2] ?? '').length - after));
-  if (keep === lead) return edit;
-  // Code, raw HTML and comments take every space as typed.
+  const before = /^([^]*?)([ \t]*)$/.exec(withoutMarkersIn(text, start, edit.from, markers));
+  if (!before || !ENDS_IN_MARKER.test(before[1] ?? '')) return edit;
+  // What stays after the edit, on the line its end is on, comes right after it.
+  const after = /^[ \t]*/.exec(
+    withoutMarkersIn(text, edit.to, endOfLine(text, edit.to), markers),
+  )![0].length;
+  const keep = (before[2] ?? '').length + after === 0 ? 1 : 0;
+  if (keep >= lead) return edit;
+  // Front matter, code, raw HTML and comments take every space as typed.
+  if (edit.from <= frontMatterEnd(text)) return edit;
   const inside = (range: { from: number; to: number }) =>
     range.from < edit.from && edit.from <= range.to;
   if (scan(text).verbatim.some(inside)) return edit;
   if (indentedCodeBlocks(text).some(inside)) return edit;
+  if (inHtmlBlock(text, start, markers)) return edit;
   return { ...edit, insert: edit.insert.slice(lead - keep) };
 }
 

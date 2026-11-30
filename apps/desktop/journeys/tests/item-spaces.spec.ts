@@ -2,7 +2,7 @@
 // it, then a space and a word typed quickly. The space made the fifth after the dash, which
 // Markdown reads as an item whose text is indented code, and the letters came out reversed as the
 // line turned into code under the caret. A space at the start of an item's text shows in no view,
-// so it is left out there (format §3.10), and the word goes in as typed.
+// so it is left out there (format §3.2), and the word goes in as typed.
 
 import { expect, test } from '../src/journey.ts';
 

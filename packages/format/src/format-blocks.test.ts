@@ -1321,10 +1321,13 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
           };
           const label = JSON.stringify([base, op, side, insert]);
           const refusal = message(() => trackedEdit(made, edit, bos()));
-          // At an item's text the spaces past the marker's four are left out (format §3.2, #1565):
-          // four after `- ` are three, and before Ada's opener another rule refuses them first.
-          if (refused && insert === '    ' && base.includes('- Title')) {
-            expect(refusal, label).not.toBe('no error');
+          // Right after the marker (`1. ‸<!--fmt …-->`, before Ada's opener), typed spaces are left
+          // out (format §3.2, #1565): they show in no view, and four would make code. Nothing is
+          // written, so there is nothing to refuse. After her opener the text's own line starts,
+          // and her change is in the way as before.
+          if (insert === '    ' && base.includes('- Title') && side === -1) {
+            expect(refusal, label).toBe('no error');
+            expect(trackedEdit(made, edit, bos()), label).toEqual([]);
           } else if (refused) expect(refusal, label).toBe(DECIDE);
           else expect(refusal, label).not.toBe(DECIDE);
         }

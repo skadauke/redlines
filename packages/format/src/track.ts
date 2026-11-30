@@ -5673,7 +5673,7 @@ export function widenedFirstEdits(
   ctx: EditContext,
 ): TrackedEdits {
   return withDialect(ctx.dialect, () => {
-    // Spaces at the start of an item's text past the marker's four are left out (format §3.10).
+    // Spaces typed at the start of an item's text are left out (format §3.2).
     const spaced = itemStartSpacesAll(text, edits);
     if (spaced.length === 0) return { ...NO_EDITS };
     return widenedAtOnce(text, spaced, ctx) ?? editsWidening(text, spaced, ctx, true);
@@ -5752,8 +5752,8 @@ function editsWidening(
   widening: boolean,
 ): TrackedEdits {
   for (const edit of edits) assertWholeCharacters(text, edit);
-  // Spaces at the start of an item's text past the marker's four are left out (format §3.10): the
-  // fifth would make the item's text indented code, and no view shows a space there (#1565).
+  // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
+  // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edits = itemStartSpacesAll(text, edits);
   if (edits.length === 0) return { ...NO_EDITS };
   if (edits.length === 1 && edits[0]!.from === edits[0]!.to && edits[0]!.insert !== '') {

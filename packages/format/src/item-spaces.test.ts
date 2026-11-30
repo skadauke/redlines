@@ -6,6 +6,7 @@
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { EditError } from './errors.ts';
 import { itemStartSpaces } from './item-spaces.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
@@ -30,8 +31,9 @@ const noCode = (text: string) =>
   expect(micromark(newestView(text).text), text).not.toContain('<pre>');
 
 describe('spaces at the start of an item’s text', () => {
-  // Item lines whose spaces after the marker reach four with the edit's: the spaces past four are
-  // left out, and so is an edit of nothing else.
+  // Item lines whose marker has white space after it already: the spaces the edit starts with are
+  // left out (each would move the column the item's text starts at), and so is an edit of nothing
+  // else.
   const cases: [string, string, string][] = [
     ['-    ‸', ' ', '-    '],
     ['-    ‸', ' Again', '-    Again'],
@@ -39,12 +41,19 @@ describe('spaces at the start of an item’s text', () => {
     ['-    a\n     -    two\n     -    ‸', '  three', '-    a\n     -    two\n     -    three'],
     ['-    ‸abc', ' ', '-    abc'],
     ['-    ‸abc', ' x', '-    xabc'],
-    ['- ‸abc', '     x', '-    xabc'],
+    ['- ‸abc', '     x', '- xabc'],
+    ['- ‸abc', ' ', '- abc'],
     ['-  ‸  abc', ' ', '-    abc'],
-    ['1.   ‸', '  a', '1.    a'],
+    ['1.   ‸', '  a', '1.   a'],
     ['> -    ‸', ' a', '> -    a'],
     ['- -    ‸', ' a', '- -    a'],
     ['* [ ] a\n*    ‸', ' b', '* [ ] a\n*    b'],
+    // The item's own list under it stays at the column its text starts at (#1611's review).
+    ['-   a\n-   ‸\n\n    -  child', ' b', '-   a\n-   b\n\n    -  child'],
+    // A tab after the marker is its white space as well.
+    ['-\t‸', '  x', '-\tx'],
+    // A file with CR line breaks only.
+    ['a\r\r-    ‸', ' x', 'a\r\r-    x'],
   ];
   for (const [body, insert, want] of cases) {
     it(`${JSON.stringify(body)} + ${JSON.stringify(insert)}, Track Changes off`, () => {
@@ -55,11 +64,21 @@ describe('spaces at the start of an item’s text', () => {
     });
   }
 
-  // `1.    a`: four spaces after `1.` and one at the start of the text, which the rule keeps.
-  it('keeps the spaces that leave four after the marker', () => {
-    const { text, edit } = at('- ‸', '  a');
-    expect(untracked(text, edit)).toBe('-   a');
-    expect(itemStartSpaces(text, edit)).toEqual(edit);
+  // A bare marker needs one space before its text, and keeps one of those typed.
+  it('keeps one space after a bare marker', () => {
+    const one = at('- a\n-‸', ' b');
+    expect(itemStartSpaces(one.text, one.edit)).toEqual(one.edit);
+    expect(untracked(one.text, one.edit)).toBe('- a\n- b');
+    const more = at('- a\n-‸', '     b');
+    expect(untracked(more.text, more.edit)).toBe('- a\n- b');
+    noCode(untracked(more.text, more.edit));
+  });
+
+  // A selection from an item's text into the next item, replaced by a space and a word.
+  it('a replacement that reaches into the next item', () => {
+    const text = '-    abc\n-    def';
+    const edit = { from: text.indexOf('abc'), to: text.length, insert: ' x' };
+    expect(untracked(text, edit)).toBe('-    x');
   });
 
   // Anywhere but an item's start, the spaces are text as typed.
@@ -67,15 +86,29 @@ describe('spaces at the start of an item’s text', () => {
     '```\n-    ‸\n```',
     'Text\n\n        -    ‸code',
     '<!-- note\n-    ‸\n-->',
+    '<div>\n-    ‸\n</div>',
+    '- a\n\n  <section>\n  -    ‸\n  </section>',
+    '---\ntitle: x\n-    ‸\n---\n\nText',
     'a -    ‸',
     '-    a‸',
     '- a\n\n    ‸more',
+    'Intro\r\rSome text‸ here',
+    'Intro\r\n\r\nSome\rtext‸ here',
+    'Some text‸ here',
+    '- Some text‸ here',
   ];
   for (const body of asTyped) {
     it(`${JSON.stringify(body)}: the spaces as typed`, () => {
       const { text, edit } = at(body, ' ');
       expect(itemStartSpaces(text, edit)).toEqual(edit);
       expect(untracked(text, edit)).toBe(applyChanges(text, [edit]));
+      // With Track Changes on, the writer's own rules decide (front matter and HTML lines take no
+      // tracked change yet); this rule only stays out of the way, and never throws.
+      try {
+        trackedEdits(text, [edit], context(ada, ['k3x9']));
+      } catch (error) {
+        expect(error).toBeInstanceOf(EditError);
+      }
     });
   }
 

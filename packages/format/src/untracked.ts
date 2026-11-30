@@ -805,8 +805,8 @@ function editedIn(
     );
   }
   assertWholeCharacters(text, edit);
-  // Spaces at the start of an item's text past the marker's four are left out (format §3.10): the
-  // fifth would make the item's text indented code, and no view shows a space there (#1565).
+  // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
+  // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edit = itemStartSpaces(text, edit);
   const typed = inEol(edit.insert, eolOf(text));
   if (typed !== '') assertNoMarkup(typed);

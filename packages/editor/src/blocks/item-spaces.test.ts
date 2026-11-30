@@ -2,7 +2,8 @@
 // Return in a list item never makes indented code (#1565, build 23's Test Drive). Return after
 // `     -    two`, then a space and a word, wrote `     -     word`: a dash with five spaces after
 // it, which Markdown reads as an item whose text is indented code. A space at the start of an
-// item's text shows in no view, so the spaces past the marker's four are left out (format §3.2).
+// item's text shows in no view, and each one moves the column the item's text starts at, so after a
+// marker with a space they are left out (format §3.2).
 //
 // The random part draws lists (bullets and numbers, one to four spaces after each marker, nested
 // to the content column of the item above, tight and loose, lines of only spaces after an item, as
@@ -82,31 +83,41 @@ function generate(seed: number): Drawn {
 
 describe('Return in a list item never makes indented code', () => {
   const seeds = fuzzCount(24);
-  it(`${seeds} random lists, Track Changes on and off`, async () => {
-    const failures: string[] = [];
-    for (let seed = 0; seed < seeds; seed++) {
-      const { doc } = generate(seed);
-      for (const tc of [false, true]) {
-        await settle();
-        const spaces = ' '.repeat([0, 1, 2, 5][seed % 4]!);
-        const name = `seed ${seed}, Track Changes ${tc ? 'on' : 'off'}, ${spaces.length} spaces`;
-        const result = runScript({
-          name,
-          doc,
-          keys: ['Enter', ...typing(`${spaces}word`)],
-          tc,
-          expect: {},
-        });
-        const view = newestView(result.file).text;
-        const say = (what: string) =>
-          failures.push(`${name}: ${what}\n${JSON.stringify(doc)}\n${JSON.stringify(result.file)}`);
-        if (micromark(view).includes('<pre>')) say('code in the newest view');
-        if (/^[ >]*(?:[-*+]|\d{1,9}[.)]) {5,}\S/m.test(bare(result.file))) say('five spaces');
-        if (!/^ *(?:-|\d+\.) {1,4}word$/m.test(view)) say('the word is not an item of its own');
-        if (!/word‸/.test(result.caret)) say(`the caret: ${result.caret}`);
-        if (result.refusals.length > 0) say(`refused: ${result.refusals.join(' ')}`);
+  it(
+    `${seeds} random lists, Track Changes on and off`,
+    async () => {
+      const failures: string[] = [];
+      for (let seed = 0; seed < seeds; seed++) {
+        const { doc } = generate(seed);
+        for (const tc of [false, true]) {
+          await settle();
+          const spaces = ' '.repeat([0, 1, 2, 5][seed % 4]!);
+          const name = `seed ${seed}, Track Changes ${tc ? 'on' : 'off'}, ${spaces.length} spaces`;
+          const result = runScript(
+            {
+              name,
+              doc,
+              keys: ['Enter', ...typing(`${spaces}word`)],
+              tc,
+              expect: {},
+            },
+            { light: true },
+          );
+          const view = newestView(result.file).text;
+          const say = (what: string) =>
+            failures.push(
+              `${name}: ${what}\n${JSON.stringify(doc)}\n${JSON.stringify(result.file)}`,
+            );
+          if (micromark(view).includes('<pre>')) say('code in the newest view');
+          if (/^[ >]*(?:[-*+]|\d{1,9}[.)]) {5,}\S/m.test(bare(result.file))) say('five spaces');
+          if (!/^ *(?:-|\d+\.) {1,4}word$/m.test(view)) say('the word is not an item of its own');
+          if (!/word‸/.test(result.caret)) say(`the caret: ${result.caret}`);
+          if (result.refusals.length > 0) say(`refused: ${result.refusals.join(' ')}`);
+        }
       }
-    }
-    expect(failures).toEqual([]);
-  }, 600_000);
+      expect(failures).toEqual([]);
+      // 60 s for the default size, and 2 s a seed beyond it (a deep run's 300 take minutes).
+    },
+    Math.max(60_000, seeds * 2_000),
+  );
 });
