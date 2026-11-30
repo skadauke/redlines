@@ -1,0 +1,116 @@
+// Deletions of whole lines that start or end on the blank line between blocks (#1675): written as
+// the same deletion a line break later or earlier, or as the replacement of the blocks on both sides
+// of the blank line, never refused where one of them reads alike.
+import { describe, expect, it } from 'vitest';
+import { applyChanges } from './changes.ts';
+import { reject } from './decide.ts';
+import { expectSound } from './oracle.ts';
+import { parse } from './parse.ts';
+import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
+import { fineEdit, trackedEdit } from './track.ts';
+import type { TextChange } from './types.ts';
+import { newestView, originalView } from './views.ts';
+
+const IDS = ['k3x9', 'p7qd', 'm2bd'];
+
+/** The deletion of the view's lines from the start of `from`'s line (the `n`th line, from 0) to the
+ * start of `to`'s, in the file's offsets. */
+function lines(text: string, from: number, to: number): TextChange {
+  const view = newestView(text);
+  const starts = [0];
+  for (let i = 0; i < view.text.length; i++) if (view.text[i] === '\n') starts.push(i + 1);
+  return {
+    from: view.map.toSource(starts[from]!, 1),
+    to: view.map.toSource(starts[to]!, -1),
+    insert: '',
+  };
+}
+
+/** The file after the edit, which reads alike in every order and makes the view the plain edit makes,
+ * and whose marks rejected give the file back. */
+function deleted(
+  text: string,
+  edit: TextChange,
+  write: typeof trackedEdit = trackedEdit,
+  ids = IDS,
+): string {
+  const after = applyChanges(text, write(text, edit, context(ada, ids)));
+  const view = newestView(text);
+  const plain = applyChanges(view.text, [
+    { from: view.map.fromSource(edit.from), to: view.map.fromSource(edit.to), insert: '' },
+  ]);
+  expect(newestView(after).text).toBe(plain);
+  expectSound(JSON.stringify(bodyOf(text)), after);
+  let back = after;
+  for (const id of ids) {
+    if (parse(back).marks.some((mark) => mark.id === id)) {
+      back = applyChanges(back, reject(back, id));
+    }
+  }
+  expect(originalView(back).text).toBe(originalView(text).text);
+  expect(newestView(back).text).toBe(newestView(text).text);
+  return after;
+}
+
+describe('a deletion of whole lines from the blank line above a block (#1675)', () => {
+  it('from the blank line above a quote to the blank line below it is the quote and its break', () => {
+    const text = file('> a one\n\n> b two\n\n> c three');
+    for (const write of [fineEdit, trackedEdit]) {
+      const after = deleted(text, lines(text, 1, 3), write);
+      expect(bodyOf(after).trimEnd()).toBe(
+        '> a one\n\n> <!--del k3x9 b two\\n\\n> -->\n>\n> c three',
+      );
+    }
+  });
+
+  it('from the blank line above a list to the start of the line after it ends at the line before', () => {
+    const text = file('1. a one\n\n- b two\n- c three\n- d four');
+    for (const write of [fineEdit, trackedEdit]) {
+      const after = deleted(text, lines(text, 1, 3), write);
+      expect(bodyOf(after).trimEnd()).toBe(
+        '1. a one<!--del k3x9 \\n\\n- b two-->\n- c three\n- d four',
+      );
+    }
+  });
+
+  it('keeps the numbers of the list after the deleted lines', () => {
+    const text = file('- a one\n\n- b two\n\n3. c three\n\n4. d four');
+    const after = deleted(text, lines(text, 3, 5));
+    expect(newestView(after).text).toBe('- a one\n\n- b two\n\n4. d four\n');
+  });
+
+  it('in a file with CRLF line breaks', () => {
+    const text = file('## a one\r\n\r\n## b two\r\n\r\n## c three\r\n## d four');
+    const after = deleted(text, lines(text, 1, 3));
+    expect(newestView(after).text).toBe('## a one\r\n\r\n## c three\r\n## d four\n');
+  });
+
+  it('beside another person’s pending deletion of a word', () => {
+    const before = file('> a one\n\n> b two\n\n> c three\n\n> d four');
+    const at = before.indexOf('three');
+    const text = applyChanges(
+      before,
+      trackedEdit(before, { from: at, to: at + 5, insert: '' }, context(bo, ['bbbb'])),
+    );
+    deleted(text, lines(text, 1, 3));
+  });
+
+  it('replaces the blocks on both sides of the blank lines where no deletion reads as asked', () => {
+    // From the blank line above the bullets to the start of the last: the bullet that is left comes
+    // right under the numbered item, with no blank line between them. No line break of the deletion
+    // is the same at both ends, and no unit that starts after the blank line holds it: the blocks
+    // around the blank lines are replaced (before, it was refused).
+    const text = file('1. a one\n\n- b two\n- c three\n- d four\n\n- e five');
+    const after = deleted(text, lines(text, 1, 6));
+    expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+    expect(newestView(after).text).toBe('1. a one\n- e five\n');
+  });
+
+  it('joins two quotes where the deletion takes the blank line between them', () => {
+    // From the blank line above the middle quote to the start of the last: the quotes above and
+    // below are one quote in the newest view, as with Track Changes off.
+    const text = file('> a one\n\n> b two\n\n> c three');
+    const after = deleted(text, lines(text, 1, 4));
+    expect(newestView(after).text).toBe('> a one\n> c three\n');
+  });
+});

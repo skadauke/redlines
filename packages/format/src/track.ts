@@ -150,6 +150,7 @@ import {
   indentAfterQuote,
   ordersDifferNear,
   ordersReadOtherwiseNear,
+  readsOtherExactly,
   readsOtherMicromark,
 } from './widen.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
@@ -5850,7 +5851,7 @@ function editsWidening(
   };
   // As typed first; where that reads otherwise next to another mark, each way of writing the change
   // again by a character, until one reads alike in every order of decisions, or none does.
-  const fine = (): TrackedEdits => {
+  const fine = (list = edits, start = first): TrackedEdits => {
     for (let mode = 0; ; mode++) {
       // Each way of writing the change is tried once; a change that reads otherwise in all of them
       // is refused, never tried again.
@@ -5858,7 +5859,7 @@ function editsWidening(
         throw new EditError(NO_FINE_FORM, 'no-legal-placement');
       }
       try {
-        const written = editsOnce(text, edits, mode === 0 ? first : again(), mode);
+        const written = editsOnce(text, list, mode === 0 ? start : again(), mode);
         // A deletion of whole lines written so that the newest view reads a line's prefix otherwise
         // than the edit asked (the list of the block after the deleted ones taken by the block
         // before them, #438): no fine write, and the unit is replaced.
@@ -5866,7 +5867,7 @@ function editsWidening(
         // A hard break typed near another person's pending deletion of a block break or a
         // backslash, which reads otherwise in some order of decisions: the fine write is no write
         // (#265), and the unit is replaced.
-        if (!widening && hardBreakBesideDeletionReadsOtherwise(text, edits, written.changes)) {
+        if (!widening && hardBreakBesideDeletionReadsOtherwise(text, list, written.changes)) {
           throw new ReadsOtherwise();
         }
         if (widening && readsOtherAtBoundary(text, asked, written.changes)) {
@@ -5875,14 +5876,14 @@ function editsWidening(
           // can't be.
           let whole: ReturnType<typeof widenedAtOnce>;
           try {
-            whole = widenedAtOnce(text, edits, again(), false, true);
+            whole = widenedAtOnce(text, list, again(), false, true);
             // A typed edit in a table's cell is held by the table's own unit, which the cells'
             // rungs of the ladder write (#490): where its fine write reads otherwise in some order
             // of decisions, the table that holds the cell is replaced.
             whole ??=
-              edits.every((edit) => scopeOf(text, edit.from, edit.to) === 'cell') &&
-              readsOtherInDecisions(text, edits, written.changes)
-                ? widenedAtOnce(text, edits, again(), true, true)
+              list.every((edit) => scopeOf(text, edit.from, edit.to) === 'cell') &&
+              readsOtherInDecisions(text, list, written.changes)
+                ? widenedAtOnce(text, list, again(), true, true)
                 : undefined;
           } catch {
             // no unit holds it: the fine write stays
@@ -5890,12 +5891,12 @@ function editsWidening(
           if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
           // The whole text of an item's first block, beside another person's change of the block
           // after it, that no unit holds (#1519): that change is decided first.
-          const next = itemFirstBeside(text, edits, true);
+          const next = itemFirstBeside(text, list, true);
           if (next)
             throw decideFirst(
               parse(text),
               next,
-              next.segments[0]!.open.from > lineEnd(text, edits[0]!.to),
+              next.segments[0]!.open.from > lineEnd(text, list[0]!.to),
             );
           // A line break in front of indented text whose markers stand on the line it leaves
           // (#1765) is no fine write: it reads otherwise in some order.
@@ -5942,6 +5943,26 @@ function editsWidening(
   } finally {
     ownNextForm = outer;
   }
+  // A deletion of whole lines that no form writes as asked (the selection starts on the blank line
+  // above a block, #1675) leaves the text that the same deletion a line break later or earlier
+  // leaves: that one is written, where it makes the newest view asked for and reads alike in every
+  // order of decisions. Otherwise the unit is replaced, as before.
+  if (!written && error instanceof EditError && error.message === NO_FINE_FORM) {
+    for (const turned of sameDeletions(text, edits)) {
+      ownNextForm = { allowed: outer.allowed, used: false };
+      try {
+        const done = fine([turned], again());
+        if (sameDeletionReads(text, edits, done.changes)) {
+          written = done;
+          break;
+        }
+      } catch (thrown) {
+        if (!(thrown instanceof EditError)) throw thrown;
+      } finally {
+        ownNextForm = outer;
+      }
+    }
+  }
   if (written) return written;
   // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12).
   if (!widening) throw error;
@@ -5958,6 +5979,65 @@ function editsWidening(
   }
   if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
   throw error;
+}
+
+/**
+ * The deletions that leave the text `edits` leaves, where `edits` is one deletion of whole lines
+ * (from a line's start to the start of a later line): the same deletion a line break later, where
+ * both lines it starts and ends at are blank (it then runs from the start of a line of text to the
+ * start of one), and a line break earlier (from the end of a line to the end of one). Neither moves
+ * past a marker: the characters it moves over are the line breaks alone.
+ */
+function sameDeletions(text: string, edits: readonly TextChange[]): TextChange[] {
+  const [edit] = edits;
+  if (edits.length !== 1 || !edit || edit.insert !== '' || edit.from >= edit.to) return [];
+  const { from, to } = edit;
+  const startsLine = (at: number) => at === 0 || text[at - 1] === '\n';
+  if (!startsLine(from) || !startsLine(to)) return [];
+  const breakAt = (at: number) => /^\r?\n/.exec(text.slice(at, at + 2))?.[0] ?? '';
+  const breakBefore = (at: number) => /\r?\n$/.exec(text.slice(Math.max(0, at - 2), at))?.[0] ?? '';
+  const found: TextChange[] = [];
+  const later = breakAt(from);
+  if (later !== '' && breakAt(to) === later) {
+    found.push({ from: from + later.length, to: to + later.length, insert: '' });
+  }
+  const earlier = breakBefore(from);
+  if (earlier !== '' && breakBefore(to) === earlier) {
+    found.push({ from: from - earlier.length, to: to - earlier.length, insert: '' });
+  }
+  return found;
+}
+
+/**
+ * Whether `changes`, the write of a deletion that `sameDeletions` found for `edits`, makes the
+ * newest view that `edits` ask for, and reads alike in every order of deciding the marks around it
+ * (micromark): a write that the fine checks let through and the file reads otherwise is no write.
+ */
+function sameDeletionReads(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (changes.length === 0) return false;
+  const view = newestView(text);
+  const asked = applyChanges(
+    view.text,
+    edits.map((edit) => ({
+      from: view.map.fromSource(edit.from),
+      to: view.map.fromSource(edit.to),
+      insert: '',
+    })),
+  );
+  const after = applyChanges(text, changes);
+  if (newestView(after).text !== asked || readsOtherExactly(after)) return false;
+  // The paragraphs the write is in, and one on either side: a list item above or below the deleted
+  // lines reads its list from there (an ordered item after a marker's line starts a list of its own).
+  const from = Math.min(...changes.map((change) => change.from));
+  const to = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+  const next = after.indexOf('\n\n', to);
+  const last = next < 0 ? to : next + 2;
+  return !ordersReadOtherwiseNear(after, first, last) && !ordersDifferNear(after, first, last);
 }
 
 /**

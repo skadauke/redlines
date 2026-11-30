@@ -135,12 +135,38 @@ export function widen(
       // link is dropped (below).
       const parsed = parse(text);
       const halves = movesOf(text, parsed);
-      if (halves.size === 0) return widenIn(text, parsed, edits, ctx, beside, halves);
+      const attempt = (gap: boolean): Widened => {
+        if (halves.size === 0) return widenIn(text, parsed, edits, ctx, beside, halves, gap);
+        try {
+          return widenIn(text, parsed, edits, ctx, beside, halves, gap);
+        } catch (error) {
+          if (!(error instanceof Untrackable)) throw error;
+          return widenIn(text, parsed, edits, ctx, beside, new Map(), gap);
+        }
+      };
       try {
-        return widenIn(text, parsed, edits, ctx, beside, halves);
+        return attempt(false);
       } catch (error) {
-        if (!(error instanceof Untrackable)) throw error;
-        return widenIn(text, parsed, edits, ctx, beside, new Map());
+        // A deletion that starts or ends on a blank line between blocks (whole lines selected from
+        // the blank line above a block, #1675) is held by the blocks on both sides of the blank
+        // line: no unit that starts or ends at the blank line holds it.
+        if (
+          !(error instanceof Untrackable) ||
+          error.reason !== 'no-unit' ||
+          !edits.every((edit) => edit.insert === '' && edit.from < edit.to)
+        ) {
+          throw error;
+        }
+        try {
+          const done = attempt(true);
+          // The block on the far side may be read with the next one (an item made a lazy line of
+          // the paragraph above), line breaks and all: such a write is none.
+          if (readsOtherExactly(done.text)) throw error;
+          return done;
+        } catch (again) {
+          if (again instanceof Untrackable) throw error;
+          throw again;
+        }
       }
     }),
   );
@@ -235,6 +261,9 @@ function widenIn(
   beside: boolean,
   /** Where each move of blocks stands, which a unit that takes in a part of it holds whole. */
   halves: ReadonlyMap<string, Range>,
+  /** An edit's end on a blank line between blocks takes the block on the far side of the blank line
+   * in (`acrossGap`). */
+  gap = false,
 ): Widened {
   const view = newestView(text);
   const sorted = edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
@@ -292,8 +321,10 @@ function widenIn(
   const region = replacementText(parsed, text, sourceFrom, sourceTo);
   const units = unitsOf(text, parsed, region);
   const others = (range: Range) => othersIn(parsed, range, ctx);
+  const across = gap ? acrossGap(text, sourceFrom, sourceTo) : undefined;
+  if (gap && !across) throw new Untrackable('no-unit', 'No unit can hold this change.');
   const id = newId(idsIn(text), ctx.random);
-  let rung = rungOf(units, sourceFrom, sourceTo);
+  let rung = across ? rungOf(units, across.from, across.to) : rungOf(units, sourceFrom, sourceTo);
   // Where no unit of its own holds the edit, the unit and the block after it are replaced together.
   let fromSpare = false;
   const boundary =
@@ -448,6 +479,21 @@ function widenIn(
     undefined,
     others({ from: sourceFrom, to: sourceTo }),
   );
+}
+
+/**
+ * The source range `[from, to]` with an end that stands at the start of a blank line moved over the
+ * blank lines to the text beside them: back to the end of the text above, or on to the start of the
+ * text below. Undefined where neither end is on a blank line.
+ */
+function acrossGap(text: string, from: number, to: number): Range | undefined {
+  const blank = (at: number) =>
+    (at === 0 || text[at - 1] === '\n') && /^[ \t]*\r?\n/.test(text.slice(at, at + 80));
+  let a = from;
+  if (blank(from)) while (a > 0 && /\s/.test(text[a - 1] ?? '')) a--;
+  let b = to;
+  if (blank(to)) while (b < text.length && /\s/.test(text[b] ?? '')) b++;
+  return a === from && b === to ? undefined : { from: a, to: b };
 }
 
 /** The people, other than the author, who have pending changes in `range`. */
@@ -1760,6 +1806,32 @@ export function readsOtherAsIs(text: string): boolean {
   const ledger = parsed.ledgerRange;
   const body = ledger ? text.slice(0, ledger.from) : text;
   return micromarkText(body) !== micromarkText(newestView(text).text);
+}
+
+/**
+ * `readsOtherAsIs` with the line breaks read: a soft line break where the newest view has a space
+ * (a marker's line, `4. <!--del x d-->`, made a lazy line of the paragraph above) reads otherwise
+ * here, as the oracle of the suites reads it (format §12). Only white space that Markdown never
+ * shows (before a line break or a closing tag, blank lines) is left out.
+ */
+export function readsOtherExactly(text: string): boolean {
+  const parsed = parse(text);
+  const ledger = parsed.ledgerRange;
+  const body = ledger ? text.slice(0, ledger.from) : text;
+  return exactText(body) !== exactText(newestView(text).text);
+}
+
+function exactText(source: string): string {
+  return micromark(source, {
+    allowDangerousHtml: true,
+    extensions: [gfmStrikethrough(), gfmTable()],
+    htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
+  })
+    .replace(/<!--[^]*?-->/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+(?=<\/|\n|<br \/>)/g, '')
+    .replace(/\n\s*\n/g, '\n')
+    .trim();
 }
 
 function micromarkText(source: string): string {

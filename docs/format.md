@@ -1610,8 +1610,13 @@ nothing: the lines go, and the block after them keeps its own type, as in Word w
 are deleted with their marks. A write of it that the newest view reads with other line prefixes
 than the edit asked for (the deletion of a bullet list and the first item of a numbered list after
 it, written from the bullet's text to the next item's, which keeps the bullet and takes the number)
-is no write: the unit is replaced (§3.12), or, where no unit can be, the change is refused with words
-(#438).
+is no write (#438). Where the lines the deletion starts and ends at begin with the same line break (a
+selection from the blank line above a block to the blank line under it, or from the end of a line
+to the end of another), the same deletion a line break later or earlier leaves the same text: that
+one is written, where it makes the newest view the edit asked for and reads alike in every order of
+deciding the marks of its paragraphs and the paragraph on either side (#1675). Otherwise the unit is
+replaced (§3.12): a deletion that starts or ends on a blank line between blocks is held by the
+blocks on both sides of the blank lines. Only where no unit can be is the change refused with words.
 
 **A join** is a deletion of the break and the second block's prefix:
 `Para<!--del j7mm \n\n## -->Heading text`. A change that starts at the first column of a line with
