@@ -111,7 +111,7 @@ export function assertNoMarkup(text: string): void {
   const found = scan(text);
   if (found.markers.length > 0 || found.ledgers.length > 0) {
     throw new EditError(
-      "This text holds Redlines markup, such as <!--ins …-->, which can't be added as a change. Edit it in the Plain view.",
+      "This text holds Redlines' own marks. Paste it in Plain, or remove the marks first.",
       'markup',
     );
   }
@@ -210,7 +210,7 @@ function joinChanges(
 export function hiddenError(removing: boolean, comment = false): EditError {
   if (removing && comment) {
     return new EditError(
-      'This decision would bring the markers of the comment next to it into code, where they would no longer be read. Delete that comment first.',
+      'Accepting this would lose a comment next to it. Delete or resolve the comment first.',
       'would-hide-marks',
     );
   }

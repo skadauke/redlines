@@ -776,6 +776,29 @@ const groupKey = (forward: boolean, extend: boolean) =>
   });
 
 /**
+ * ⇧← and ⇧→ at a block's edge: the selection's head goes where ← and → take the caret, across the
+ * break to the end of the text above or the start of the text below in one press, over the prefix
+ * between whether it shows or not (design: block editing, "Arrows, clicks, selection"). CodeMirror's
+ * would stop in the prefix, and select the space of a heading's `## ` (walk seed 539, #1321), which
+ * Return or typing then replaced, taking the heading's syntax apart. Inside the text it is
+ * CodeMirror's.
+ */
+const extendKey = (forward: boolean) =>
+  blockKey((view) => {
+    const { state } = view;
+    if (state.selection.ranges.length > 1) return false;
+    const { anchor, head } = state.selection.main;
+    const crossing = (forward ? planArrowRight : planArrowLeft)(
+      state.update({ selection: EditorSelection.cursor(head) }).state,
+    );
+    if (!crossing) return false;
+    const at = crossing.selection.main.head;
+    // At the end of the last block, nowhere to go: the selection stays.
+    if (at === head) return true;
+    return applyKeyEdit(view, { ...crossing, selection: EditorSelection.single(anchor, at) });
+  });
+
+/**
  * ⌘← and ⌃A, ⌘→, ⌃E and End: the visual line's start or end, the block's text on its first or last
  * row. End rests in front of the hidden closers that end the text, where typing leaves the caret
  * (#434): CodeMirror's End goes past them, to a place that the DOM can't tell from the start of
@@ -979,6 +1002,8 @@ export function blockKeys(): Extension {
         { key: 'Alt-Delete', run: deleteKey },
         { key: 'ArrowLeft', run: motionKey(planArrowLeft) },
         { key: 'ArrowRight', run: motionKey(planArrowRight) },
+        { key: 'Shift-ArrowLeft', run: extendKey(false) },
+        { key: 'Shift-ArrowRight', run: extendKey(true) },
         { key: 'Alt-ArrowUp', run: blockKey((view) => moveBlocks(view, true)) },
         { key: 'Alt-ArrowDown', run: blockKey((view) => moveBlocks(view, false)) },
         { key: 'Shift-Alt-ArrowUp', run: paragraphKey(false, true) },

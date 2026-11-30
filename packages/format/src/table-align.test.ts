@@ -94,11 +94,11 @@ const PLACE =
   "A marker can't go at the end of this table's header, where Markdown would read it otherwise. Change the end of its last cell first, then align.";
 /** The refusal of an edit in a file whose ledger a lone `<!--` hides (#483). */
 const HIDES_LEDGER =
-  "The end of this file is inside a code block or a comment that is never closed, or a `<!--` with no `-->` of its own hides its ledger, so Redlines can't write the ledger. Close or remove the `<!--` first.";
+  "This file ends inside an unclosed code block or comment, so changes can't be recorded. Close it, then try again.";
 /** The words of a refusal to align while more changes than are looked at in every order are pending in the header's last cell. */
 const TOO_MANY = "Decide the changes in the last cell of this table's header first, then align.";
 const LOST =
-  "This alignment change can't be rejected, because its table no longer has the columns it had. Accept it, or change the text in Plain with Track Changes off.";
+  "This alignment change can't be rejected: the table has changed since. Accept it, or fix the table in Plain.";
 
 type Shape =
   | { kind: 'align'; cols: number[]; align: TableAlign }

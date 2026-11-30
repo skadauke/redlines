@@ -361,7 +361,7 @@ applies its inverse:
     and turning a format off does nothing to it, with a notice that says so.
   - A format is written only around text whose tags of its name are whole pairs: a stray `</sub>`
     or `<sub>` in the text would pair with the one written, and the change is refused, in words
-    that say so ("This text has a <sub> or <sup> tag without its pair…"). A backslash in front of
+    that say so ("A <sub> or <sup> tag has no partner here…"). A backslash in front of
     the text, which would escape the opening tag, goes into the pair with the character it
     escapes (`<sub>\b</sub>`); text that ends in a backslash, which would escape the closing tag,
     is refused, as it is for the other formats.
@@ -3175,8 +3175,8 @@ it, one per line:
     It is decided after the table's other marks, its columns and the moves of its rows, each on the
     text the ones before leave, so that every order of decisions writes the same bytes. A mark
     whose table has other columns than `SPEC` has, and a mark that no table holds, can be accepted
-    and not rejected: "This alignment change can't be rejected, because its table no longer has
-    the columns it had. Accept it, or change the text in Plain with Track Changes off."
+    and not rejected: "This alignment change can't be rejected: the table has changed since.
+    Accept it, or fix the table in Plain."
   - **One change per table.** The author's own pending alignment change is changed in place, the
     mark staying where it is, and is taken away, with its old row written back as it was, when the
     new alignments are the old ones. Another person's pending alignment change refuses yours: "Bo
@@ -4510,7 +4510,7 @@ front matter in R Markdown and Quarto.
 - A `<!--` with no `-->` of its own, anywhere in the text, opens a comment that runs to the first
   `-->` after it, and in a file with a ledger that is the ledger's own. A reader (and every other
   renderer) then finds no ledger and no marks, though the ledger is in the file. Redlines refuses
-  every edit that writes a change or a ledger in such a file, a tracked edit or a table operation, with "Close or remove the `<!--` first.", so that the file keeps exactly
+  every edit that writes a change or a ledger in such a file, a tracked edit or a table operation, and says the file ends inside a code block or comment that never closes ("Close it, then try again."), so that the file keeps exactly
   one ledger, and the `<!--` stays text until its owner closes or removes it. Once the comment is
   closed, or removed, the ledger is read again and edits write as they always do.
 
