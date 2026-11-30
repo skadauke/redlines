@@ -813,23 +813,26 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     // and deeper they would read as indented code (#1814). With Track Changes on, no mark at the
     // grain of the edit reads so (the blank line stays the text's, and rejecting the new item would
     // leave the list right under the text): the list is replaced whole (format §3.12).
-    const below = blankThenList(state, block, item);
-    if (below !== null) {
-      const insert = `\n${sibling}`;
-      return {
-        changes: [{ from: below, insert }],
-        selection: EditorSelection.single(below + insert.length),
-        userEvent: 'input.break',
-        ...(state.field(trackingField, false) ? { widenFirst: true } : {}),
-      };
-    }
     const at = state.doc.lineAt(block.lines.to).to;
     const insert = `${between}\n${sibling}`;
-    return {
+    const after: KeyEdit = {
       changes: [{ from: at, insert }],
       selection: EditorSelection.single(at + insert.length),
       userEvent: 'input.break',
     };
+    const below = blankThenList(state, block, item);
+    if (below !== null) {
+      const over = `\n${sibling}`;
+      return {
+        changes: [{ from: below, insert: over }],
+        selection: EditorSelection.single(below + over.length),
+        userEvent: 'input.break',
+        // Where the format refuses to replace the list (the only item of a list at the top
+        // level), the key writes what it wrote before.
+        ...(state.field(trackingField, false) ? { widenFirst: true, fallback: after } : {}),
+      };
+    }
+    return after;
   }
   const line = state.doc.lineAt(head);
   if (head === line.to && line.to < block.text.to && !hardBreakAt(state, block, head)) {

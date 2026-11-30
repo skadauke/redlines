@@ -261,8 +261,9 @@ const apartFromList = EditorState.transactionFilter.of((tr) => {
   );
   if (!item || /\S/.test(bare(start.sliceDoc(main.head, line.to)))) return tr;
   const column = bare(line.text).length;
-  // The next line starts an item in it, one that can't interrupt a paragraph.
-  const next = bare(doc.line(line.number + 1).text);
+  // The next line starts an item in it, one that can't interrupt a paragraph: a marker before a
+  // comment's opener is an item with text.
+  const next = doc.line(line.number + 1).text;
   const quotes = /^(?:[ \t]*>)*/.exec(item[1]!)?.[0] ?? '';
   if (!next.startsWith(quotes)) return tr;
   const child = /^([ \t]*)(?:(\d{1,9})[.)]|[-*+])([ \t]+\S)?/.exec(next.slice(quotes.length));

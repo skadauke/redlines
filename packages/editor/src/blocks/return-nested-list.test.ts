@@ -127,5 +127,22 @@ describe('then typing, Backspace and Return again', () => {
       tc: true,
       expect: { caret: '- a⏎  - b⏎⏎‸⏎⏎- c' },
     },
+    {
+      // Shift-Return in an empty item does what Return does.
+      name: 'Shift-Return in the new item, in a quote, Track Changes on',
+      doc: '> 1. plan⏎>⏎> 2. review‸⏎>⏎>    - ship⏎>⏎> 3. beta',
+      keys: ['Enter', 'Shift-Enter'],
+      tc: true,
+      expect: { caret: '> 1. plan⏎>⏎> 2. review⏎>⏎>    - ship⏎>⏎>⏎>‸⏎>⏎> 3. beta' },
+    },
+    {
+      // The format refuses to replace this list ("A line break here can't be tracked."): the key
+      // writes the split it wrote before.
+      name: 'the only item of a list, Track Changes on',
+      doc: '- beta‸⏎⏎   1. delta⏎⏎   2. review',
+      keys: ['Enter'],
+      tc: true,
+      expect: {},
+    },
   ]);
 });
