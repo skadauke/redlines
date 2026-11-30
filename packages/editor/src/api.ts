@@ -509,6 +509,12 @@ export interface EditorOptions {
   onNothingToUndo?: (redo: boolean) => void;
 }
 
+/** An agent's edit placed on newer text (`rebaseAgentEdit`): the text, and what couldn't go. */
+export interface RebasedAgentEdit {
+  text: string;
+  dropped: readonly { removed: string; insert: string }[];
+}
+
 /** What an agent's edit did on the text it met. */
 export interface AgentEditOutcome {
   /** The edit was placed on newer text, not written as it was. */
@@ -640,9 +646,16 @@ export interface Editor {
    * what others wrote since stays: the edit is a push, not a whole-text write. A change of the
    * agent's whose text is gone is left out and told in the outcome; nothing throws for it. The
    * ledger's entries are merged by key, so both writers' marks and comments are kept. With no `base`,
-   * or a document still at it, the edit is `next`, as before.
+   * or a document still at it, the edit is `next`, as before. `placed` is what `rebaseAgentEdit`
+   * gave for this edit on `getDoc()`, for a caller that looked at it first, so that it isn't
+   * worked out twice.
    */
-  applyAgentEdit(next: string, step: AgentStep, base?: string): AgentEditOutcome;
+  applyAgentEdit(
+    next: string,
+    step: AgentStep,
+    base?: string,
+    placed?: RebasedAgentEdit,
+  ): AgentEditOutcome;
   /**
    * The parse of the document as CodeMirror holds it, with LF line breaks, so its offsets are
    * CodeMirror positions. Its `text` matches `getDoc()` only when all the file's line breaks

@@ -1032,10 +1032,11 @@ mode has no counterpart in the desktop app.
   notice makes that a deliberate choice. A file that comes to ask while it is open, when the window
   reloads it from disk (the change came by git or a shared folder), is read as one that is opened:
   Track Changes turns on, with the same notification, and nothing is written, since the file asks
-  already. A file that stops asking leaves the window's Track Changes as it is, so that nobody's
-  tracking is switched off under them; the next switch they make is recorded at the next save.
-  A window with unsaved edits doesn't reload, and so reads nothing until it does. There is no "Just
-  Mine" for now: a person's own tracking, apart from the file's, is left for later.
+  already. So does a window with unsaved edits, which brings the change in under them (§7.3): its
+  notification says what came in, and why Track Changes is on. A file that stops asking leaves the
+  window's Track Changes as it is, so that nobody's tracking is switched off under them; the next
+  switch they make is recorded at the next save. There is no "Just Mine" for now: a person's own
+  tracking, apart from the file's, is left for later.
 - **Roles,** where the embedding app enforces them (Syrus, for example): the owner can turn
   tracking off, other editors have it locked on, and commenters can only comment. Hovering over a
   locked pen says why.
@@ -2046,8 +2047,9 @@ and its reply, so one ⌘Z after a run gives the document back as it was; where 
 between its edits, each stretch is a step, in time order. Your agent's changes from outside, made
 through the `redlines` command line in its name, are a step each when they are nothing but its
 suggestions, comments and replies. Someone is your agent when the file, before the change or after
-it, lists them with `agent: true` and `for:` you. What other apps, people and their agents did
-stays: ⌘Z never takes it back, and a tracked change of theirs is rejected like any. Undo makes no
+it, lists them with `agent: true` and `for:` you. Any other change on disk, by other apps, people
+and their agents, is a step too, "Change on Disk", which ⌘Z takes back whole while the file keeps
+it until ⌘S (§7.3); a tracked change of theirs is also rejected like any. Undo makes no
 mark, with Track Changes on or off, and waits for ⌘S like any edit. Saving records the view in the
 step before it rather than as a step of its own, so one ⌘Z after ⌘S takes back the last edit,
 as it did before.
@@ -2200,7 +2202,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `document.ts` | A name or a move refused: "“a/b.md” isn’t a name a file can have.", "There is already a file called *name*.", "Close the document’s other windows to rename it.", "Couldn’t rename *name*.", "Couldn’t open *name*.", "Redlines opens Markdown and text files." | refusal | top center |
 | `document.ts` | A Save that failed: "Couldn’t save *name*.", why ("The disk is full. Your edits are still here."), "The window that writes this document’s file didn’t save it." | warning | top center |
 | `document.ts` | What the file's place on disk may lose: "This file was moved or deleted. Save to keep it.", "This file changed on disk and is no longer UTF-8 text.", "Redlines can’t watch this file for changes.", "The pictures were copied, but the new file’s links to them couldn’t be saved." | warning | top center |
-| `document.ts` | The file's own setting, or a change that came in: "Track Changes is on, because this file asks everyone to track their changes.", "This file changed on disk. Your unsaved edits are kept." | news | lower right |
+| `document.ts` | The file's own setting, or a change that came in: "Track Changes is on, because this file asks everyone to track their changes.", "Changed on disk: 3 changes, now in your review.", "This file changed on disk. Your unsaved edits are kept." | news | lower right |
 | `pictures-along.ts` | Save As or Move To: "Couldn’t copy the pictures. The new file’s pictures will show as missing.", and a picture left behind ("“big.png” is too large."). | warning | top center |
 | `main.ts` | "Rendering with Quarto…" while it runs. (Cancel) | ask | lower right |
 | `pictures-along.ts` | "A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?" (Copy) | ask | lower right |
@@ -2286,7 +2288,8 @@ the format. It does two things:
 
 - `redlines view|str-replace|comment|reply|accept|reject <file> …` act on the file on disk. This
   is how an agent outside the app, such as a Claude Code session in a terminal, works. The app
-  reloads a file that changed on disk, and keeps unsaved edits.
+  takes a file that changed on disk as a step, and brings it in under unsaved edits as the
+  agent's tracked changes (§7.3).
 - `redlines mcp --relay <socket>` is the pipe from an agent that Redlines started to the running
   app, over a Unix socket made for that run. It runs no JavaScript. The agent's toolbox calls
   reach the live editor through it, so the app is the only writer to an open document and an
@@ -2606,7 +2609,8 @@ one session on one Mac, with no network, no account and no invitation.
   "Edited". Save in any window saves for all of them: the leader writes the file once, whether
   its own window saved or another asked it to (a window that doesn't lead asks), and tells every
   other window what it holds, so that "Edited" clears in each (#1596). An agent's edit, from whichever
-  window runs it (a window that doesn't lead asks the leader to write it), is told the same way (#1625): no window is left saying "Edited" for
+  window runs it (a window that doesn't lead asks the leader to write it), is told the same way (#1625), and so is a change on disk the leader
+  took in, as a step or under unsaved edits (#1352, §7.3): no window is left saying "Edited" for
   a file that holds what it shows, and a window with edits of its own stays edited.
 - **Closing asks once, at the last window.** A window closes without a question while another
   window of the document stays open, and the authority has everything it made: the leader too,
@@ -2673,14 +2677,28 @@ run a public relay, so invitations work everywhere without setup, is an open que
 ### 7.3 Files changed outside Redlines
 
 When an open file changes on disk, because of another editor, a script, an agent writing the file
-directly or a sync service:
+directly, git or a sync service:
 
-- in a file that tracks changes for everyone, Redlines offers to show the outside edits as tracked
-  changes, credited to whoever made them when that is known ("Bo changed this file outside
-  Redlines");
-- otherwise the new text becomes the text, with no marks.
+- **With no unsaved edits,** the new text becomes the text, as one step that ⌘Z takes back
+  (§5.13), and the file keeps it until ⌘S. The step is named for your agents when it is nothing but
+  their work ("Undo Claude's Changes"), and otherwise "Undo Change on Disk".
+- **With unsaved edits,** what changed from the text you last saved to the file's new text comes in
+  under your edits, as tracked changes by its writer, in one step. What touches markup (someone's
+  marks, comments, replies and decisions) comes in as it was written, in their names. Plain text
+  that no one tracked becomes suggestions: by the agent the new marks name, when they are all one
+  agent's, and otherwise by `unknown`, shown as "Changed on disk" (format §2.4). A notification
+  says what came in: "Changed on disk: 3 changes, now in your review.", with ", and 1 change not
+  tracked" for plain edits no suggestion could hold. Your edits stay as they were, and ⌘S writes
+  both without asking, for the file's change is in what it writes. A file that changes back to what
+  it was before, with nothing done since, takes that step back rather than adding its reverse.
+- **Where the change can't be placed among your edits** (both sides changed the same words), or the
+  placing wouldn't hold it whole (a mark of the file's lost, a marker inside another, or rejecting
+  what came in not giving back your view), your edits stay apart from it: "This file changed on disk. Your unsaved edits are kept." Save then asks
+  whether to overwrite the file or save a copy. A plain edit that no suggestion can hold, such as
+  one in front matter, comes in as it was written.
 
-A change from outside isn't undone by ⌘Z (§5.13).
+In a document open in several windows, the window that leads its session looks at the file, and
+what came in reaches every window as one update.
 
 Nothing is written until you accept or edit. A file reformatted by Google Docs' Markdown mode
 opens normally; Redlines' next save puts its markers back where they belong and leaves the rest as
