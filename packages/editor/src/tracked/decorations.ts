@@ -76,6 +76,7 @@ import {
 } from '../table/ghost-table.ts';
 import { textPx } from '../preview/theme.ts';
 import { colorClass, colorsOf, colorTheme } from './colors.ts';
+import { tintRanges } from './tint-ranges.ts';
 import {
   markEnd,
   marksOverlapping,
@@ -1447,7 +1448,12 @@ function draw(
     // A layer with no class, a change in Simple, only takes a bar.
     if (!className) continue;
     const attributes = mark === undefined ? undefined : { 'data-mark': mark };
-    ranges.push(Decoration.mark({ class: className, attributes }).range(from, to));
+    // A comment's or a highlight's tint is a band over the text of each line (#1570), not over a
+    // list item's indent and marker.
+    const pieces = className.startsWith('rl-cmt ') ? tintRanges(doc, from, to) : [{ from, to }];
+    for (const piece of pieces) {
+      ranges.push(Decoration.mark({ class: className, attributes }).range(piece.from, piece.to));
+    }
   }
   for (const { from, to } of model.comments) ranges.push(COMMENT.range(from, to));
   for (const { at, className } of model.rows) {
