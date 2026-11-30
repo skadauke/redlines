@@ -63,7 +63,8 @@ export interface AltText {
 export const NO_IMAGE = 'Select an image to describe it.';
 export const WRITTEN_BY = (agent: string) =>
   `Written by ${agent}. Read it and change it before saving.`;
-const RAW = 'Alt text works on the text as it reads. Show Clean or Redlines first.';
+/** Why Edit Image Alt Text is grayed in Plain, where the picture's Markdown is text (#1601). */
+const RAW = 'Alt text works in Clean or Redlines.';
 const STYLE_ID = 'rl-alt-style';
 
 const px = (n: number) => `calc(${n}px * var(--rl-note-scale, 1))`;
@@ -306,7 +307,12 @@ export function createAltText(editor: Editor, options: AltTextOptions): AltText 
       title: 'Edit Image Alt Text…',
       // Alt text is written in a field of its own, so the key may come from another field.
       runsInFields: true,
-      disabledReason: (state) => (imageInSelection(state) === null ? NO_IMAGE : undefined),
+      disabledReason: (state) =>
+        state.field(viewModeField, false) === 'raw'
+          ? RAW
+          : imageInSelection(state) === null
+            ? NO_IMAGE
+            : undefined,
       run: start,
     },
   ]);
