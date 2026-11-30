@@ -53,8 +53,6 @@ function asParagraph(body: string): string {
   return lines.join('');
 }
 
-const counts: string[] = [];
-
 describe('a table typed or pasted with Track Changes on (#1279)', () => {
   it('is written with its rows one line break apart, and reads as a table in every order', () => {
     const text = file('One.\n\nTwo.\n');
@@ -100,7 +98,6 @@ describe('a tracked move of a table to every gap (#1279)', () => {
           const pdone = trackedBlockMove(para, prun, pgap, { ...context(ada), random: source(7) });
           const pafter = applyChanges(para, pdone!.changes);
           const prefused = expectEveryOrderRead(`${label} (paragraph)`, pafter);
-          counts.push(`${label}: table ${refused.length}, paragraph ${prefused.length}`);
           expect(refused.length, `${label}: refused decisions`).toBeLessThanOrEqual(
             prefused.length,
           );
@@ -168,11 +165,5 @@ describe('a tracked move of a table to every gap (#1279)', () => {
     const newest = newestView(text).text;
     expect(newest.indexOf('| A | B |')).toBeLessThan(newest.indexOf('| C | D |'));
     expect(newest.indexOf('| C | D |')).toBeLessThan(newest.indexOf('One.'));
-  });
-});
-
-describe('the counts', () => {
-  it('are printed', () => {
-    console.log(counts.join('\n'));
   });
 });

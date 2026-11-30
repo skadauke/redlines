@@ -53,7 +53,7 @@ export const imageSizer = Facet.define<ImageSizer, ImageSizer | null>({
 });
 
 /** Find Pictures… for a missing picture's box (`EditorOptions.findPictures`, #1350). */
-export const pictureFinder = Facet.define<() => void, (() => void) | null>({
+const pictureFinder = Facet.define<() => void, (() => void) | null>({
   combine: (values) => values[0] ?? null,
 });
 

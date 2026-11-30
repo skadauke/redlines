@@ -26,9 +26,9 @@ export interface PeerView {
 /** How long a flag shows after its window last moved. */
 export const FLAG_MS = 5000;
 
-export const STYLE_ID = 'rl-sync-style';
+const STYLE_ID = 'rl-sync-style';
 
-export const STYLE = `
+const STYLE = `
 .rl-presence-caret {
   position: relative;
   display: inline-block;
