@@ -120,7 +120,15 @@ by accident.
 
 A comment inside code, in a fenced code block or a code span, is part of the code: it is neither a
 marker nor a ledger, whatever it says, so a document can show examples of both. Readers do not look
-for indented code blocks, and read a marker there as a marker. A fenced code block ends where
+for indented code blocks, and read a marker there as a marker. A code span ends with its paragraph,
+and in the rows of a table with its cell, as GFM reads it (§3.7, "Cells apart"): a backtick in one
+cell never pairs with one in another cell or row, so a marker between them is a marker (#376). The
+rows of a table are, for this, the lines of a block from the first line with a pipe that a
+delimiter row (with a pipe) follows, as micromark reads them: a table's delimiter row is not a
+bullet (`- | -` starts a list item, and no table), and neither it nor the header is a lazy line
+(under a list item's line they are indented, under a quote line they have its `>`). In a row, `\|`
+is one character, in a code span too, and no marker goes between the backslash and the pipe, where
+the pipe would end the cell: a comment's or a highlight's end there goes around both. A fenced code block ends where
 CommonMark ends it: at a closing fence in the same container, indented at most three columns past
 where the container's content starts (the left edge at the top level, a list item's content
 column, the text after the quote markers in a quote); where its container ends (at a line with
@@ -2733,7 +2741,12 @@ it, one per line:
   that ends in an unescaped backslash goes in front of the backslash, since after it the backslash
   would escape the marker and the file would read otherwise than its newest view: the comment moves
   by one character, and nothing is escaped or added (#476; an escaped backslash, an even run of them,
-  stays in front of the point). A comment with a part that stays
+  stays in front of the point). A comment that starts a row with no pipe at its start has its
+  opener at the end of the row above, after its text and any closing pipe (below); where the
+  comment is all in rows that leave, and the row above stays, that opener is the first of those
+  rows', and goes with them: the comment becomes a point where the rule puts one, and the opener is
+  taken off the row above. Before, it stayed there with the closer written in front of it, which
+  hid it after a closing pipe, and the deletion was refused (#295). A comment with a part that stays
   loses only the part in the row, and one with an end in the row keeps its other end, the end that
   left standing where the point goes. A highlight has no point form and goes.
 - **Rules 3 and 4 for columns.** A column with another person's pending change in it, and a column

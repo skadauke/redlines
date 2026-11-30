@@ -135,7 +135,16 @@ export interface RunDeps {
    * or when it gives none, that scope can't be given, and a run at it reads the folder only, and
    * says so.
    */
-  homeReach?: () => Promise<{ home: string; roots: readonly string[] } | null | undefined>;
+  homeReach?: () => Promise<
+    | {
+        home: string;
+        roots: readonly string[];
+        /** Where each link among the roots really leads (`AgentRequest.homeLinks`). */
+        links?: readonly { from: string; to: string }[];
+      }
+    | null
+    | undefined
+  >;
   /**
    * The folders among what an agent may read at that scope that macOS isn't letting Redlines read
    * (Documents, Desktop, Downloads, iCloud Drive, cloud folders, volumes), found by listing each
@@ -536,9 +545,14 @@ export function createRuns(deps: RunDeps): RunController {
    * The home folder and the folders of it for a run at that scope, or none where the host can't
    * name them, and then the run reads the folder only.
    */
-  async function withHome(
-    reach: Reach,
-  ): Promise<{ reach: Reach; home?: { home: string; roots: readonly string[] } }> {
+  async function withHome(reach: Reach): Promise<{
+    reach: Reach;
+    home?: {
+      home: string;
+      roots: readonly string[];
+      links?: readonly { from: string; to: string }[];
+    };
+  }> {
     if (reach.scope !== 'everything') return { reach };
     const home = await Promise.resolve()
       .then(() => deps.homeReach?.())
@@ -645,6 +659,7 @@ export function createRuns(deps: RunDeps): RunController {
       ...(reach.folder === undefined ? {} : { folder: reach.folder }),
       scope: reach.scope,
       ...(home === undefined ? {} : { homeFolder: home.home, homeRoots: home.roots }),
+      ...(home?.links === undefined || home.links.length === 0 ? {} : { homeLinks: home.links }),
       author: { handle: author.handle, name: author.name, for: me },
     };
     running(run, reach.note ?? STARTING);
