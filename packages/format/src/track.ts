@@ -144,6 +144,7 @@ import {
   afterBareDeletion,
   atBlockBoundary,
   atDelimiter,
+  breakAfterIndent,
   delimiterBesideBreak,
   ordersDifferNear,
   ordersReadOtherwiseNear,
@@ -5854,6 +5855,9 @@ function editsWidening(
               next,
               next.segments[0]!.open.from > lineEnd(text, edits[0]!.to),
             );
+          // A line break in front of indented text whose markers stand on the line it leaves
+          // (#1765) is no fine write: it reads otherwise in some order.
+          if (markersAfterIndent(text, edits, written.changes)) throw new ReadsOtherwise();
         }
         return noUnderliningSplit(text, written);
       } catch (error) {
@@ -6050,6 +6054,27 @@ function takesItemFirstLine(text: string, edit: TextChange): boolean {
   return withoutMarkers(rest).trim() === '';
 }
 
+/** A quote's line with the white space of code after its `>`, and markers and nothing else on it. */
+const MARKERS_AFTER_INDENT = /^[ \t>]*>(?: {5}| ?\t| {1,4}\t)[ \t]*(?:<!--[^]*?-->)+[ \t]*$/;
+
+/**
+ * Whether a line break typed in front of indented text after a quote's `>` (`breakAfterIndent`,
+ * #1765) is written with markers on the line it leaves, after the white space of code: blank in
+ * the newest view, that line is text or code in some order of decisions.
+ */
+function markersAfterIndent(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (changes.length === 0 || !breakAfterIndent(text, edits)) return false;
+  const after = applyChanges(text, changes);
+  const first = Math.min(...changes.map((change) => change.from));
+  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const lines = after.slice(lineStart(after, first), lineEnd(after, last)).split(/\r?\n/);
+  return lines.some((line) => MARKERS_AFTER_INDENT.test(line));
+}
+
 /**
  * Whether `changes`, a fine write of `edits`, are at a block's boundary (`atBlockBoundary`) and
  * make a file that micromark reads otherwise than its newest view (#597, #601, #588), or whether
@@ -6076,6 +6101,15 @@ export function readsOtherAtBoundary(
     CLOSER_BEFORE_ITEM.test(applyChanges(text, changes)) &&
     // (The item is outside the paragraph that the change is in, so the whole file is read.)
     readsOtherMicromark(text, changes, true)
+  ) {
+    return true;
+  }
+  // A line break typed in front of indented text, after a quote's `>` (#1765): the
+  // line it leaves is blank in the newest view, and a fine write that puts markers on it, after
+  // the white space of code, makes it a line of text or code in some order of decisions.
+  if (
+    breakAfterIndent(text, edits) &&
+    (markersAfterIndent(text, edits, changes) || readsOtherMicromark(text, changes))
   ) {
     return true;
   }

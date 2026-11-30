@@ -1330,6 +1330,21 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
 }
 
 /**
+ * Whether an edit types a line break in front of text that four or more columns of white space
+ * start after a quote's `>` and its space (`  >     ‸r`, a quote in an item, #1765): the
+ * line it leaves holds only that syntax and white space, a blank line to micromark that ends the
+ * paragraph or the code the text was in, and a fine write's markers on it read otherwise in some
+ * order of decisions. Only these are looked at for it (`readsOtherAtBoundary`).
+ */
+export function breakAfterIndent(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    if (!edit.insert.includes('\n')) return false;
+    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
+    return /^[ \t>]*>(?: {5}| ?\t| {1,4}\t)[ \t]*$/.test(before);
+  });
+}
+
+/**
  * Whether the text before `at` ends in pending deletions that, put back, leave its line a bare list
  * marker (`alpha<!--del k3x9 ⏎*-->`): rejecting them would put whatever is written there behind it.
  */
