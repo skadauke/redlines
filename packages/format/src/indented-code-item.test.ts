@@ -68,7 +68,8 @@ describe('indented code above an item that starts at a number other than 1', () 
 
   it('takes a comment in the item with it, as every replacement does (§3.12)', () => {
     // The comment is in the replacement's old text: rejecting gives it back whole, and accepting
-    // leaves a point comment at the start of the new text, with its thread.
+    // leaves it on the words it was on, which the new text has unchanged, with its thread (#1313).
+    // Before, it was a point comment at the start of the new text.
     const start = file('     a a\n2. review <!--cmt c8d2-->a<!--/c8d2--> a', {}, thread('c8d2'));
     const at = newestView(start).text.indexOf('a a') + 1;
     const changes = trackedEdits(
@@ -82,7 +83,7 @@ describe('indented code above an item that starts at a number other than 1', () 
       '     a a\n2. review <!--cmt c8d2-->a<!--/c8d2--> a',
     );
     const accepted = bodyOf(applyChanges(after, acceptAll(after)));
-    expect(accepted).toMatch(/^<!--cmt c8d2-->\n/);
+    expect(accepted.trimEnd()).toBe('     ax a\n2. review <!--cmt c8d2-->a<!--/c8d2--> a');
     expect(applyChanges(after, acceptAll(after))).toContain('c8d2:');
   });
 });

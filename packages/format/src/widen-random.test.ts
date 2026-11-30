@@ -10,7 +10,8 @@
 //     changes in the unit, which fold into it), in LF and CRLF files; accepting it gives the
 //     intended newest text; the original view is as it was.
 //  4. Ledger: accepting it leaves no entry of the marks that were in its old text, and a comment in
-//     it becomes a point comment; rejecting it leaves every entry; ids are unique.
+//     it stays, on the words it was on or as a point comment (#1313); rejecting it leaves every
+//     entry; ids are unique.
 //  5. Stacked: a second person's edit of the result, widened in its turn, rejects back to it.
 //  6. Never refused: an edit that the fine writer refuses is written or is untrackable.
 
@@ -28,6 +29,15 @@ import { addHighlight } from './highlights.ts';
 import { trackedEdit, trackedEdits } from './track.ts';
 import type { EditContext, Person, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
+
+/** The words a comment is on, as the newest view reads them: its text with the markers in it, and
+ * the old texts and deleted texts they hold, taken out. Empty for a point. */
+function commentedWords(text: string, id: string): string {
+  const from = text.indexOf(`<!--cmt ${id}-->`);
+  const to = text.indexOf(`<!--/${id}-->`, from);
+  if (from === -1 || to === -1) return '';
+  return text.slice(from + `<!--cmt ${id}-->`.length, to).replace(/<!--[^]*?-->/g, '');
+}
 import { Untrackable, traceWidening, widen } from './widen.ts';
 import type { Widened } from './widen.ts';
 
@@ -126,7 +136,7 @@ const people: Person[] = [ada, bo];
 describe('random widened replacements', () => {
   it('are sound, commute, are exact, keep the ledger, stack, and are never refused', () => {
     const total = fuzzCount(300);
-    const seen = { written: 0, untrackable: 0, baseUnsound: 0, held: 0, nested: 0 };
+    const seen = { written: 0, untrackable: 0, baseUnsound: 0, held: 0, nested: 0, ranges: 0 };
     const reasons: Record<string, number> = {};
     const failures: string[] = [];
     const samples: string[] = [];
@@ -195,6 +205,10 @@ describe('random widened replacements', () => {
         expect(rejected, `${label}: reject gives the file back`).toBe(base);
         const accepted = applyChanges(after, accept(after, done.id));
         expect(readAs(newestView(accepted).text), `${label}: accept`).toBe(readAs(intended));
+        // The comments it leaves, on their words or as points, read as no text (#1313).
+        expect(readAs(bodyOf(accepted)), `${label}: accepted reads as its view`).toBe(
+          readAs(newestView(accepted).text),
+        );
         // 4. ledger
         // A comment's entry is its thread, which stays whatever is decided.
         const threads = (ledger: ReturnType<typeof parse>['ledger']) =>
@@ -219,6 +233,13 @@ describe('random widened replacements', () => {
               parse(accepted).marks.map((m) => m.id),
               `${label}: point comment ${id}`,
             ).toContain(id);
+            // A range kept is on the words it was on in the old text, where the author's own changes
+            // are folded (#1313).
+            const words = commentedWords(accepted, id);
+            if (words !== '') {
+              seen.ranges++;
+              expect(words, `${label}: the words of ${id}`).toBe(commentedWords(rejected, id));
+            }
           }
         }
         // 2. commutes
@@ -269,6 +290,8 @@ describe('random widened replacements', () => {
     // Few edits are untrackable, and they say why.
     expect(seen.untrackable / total).toBeLessThan(0.35);
     expect(seen.written).toBeGreaterThan(total / 2);
+    // Comments kept on their words are seen (#1313).
+    if (total >= 100) expect(seen.ranges).toBeGreaterThan(0);
   }, 300_000);
 
   it('writes every edit that the fine writer refuses, or says it is untrackable', () => {

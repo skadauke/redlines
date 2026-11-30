@@ -2098,8 +2098,21 @@ item, a rule under the item, or a heading as its first block, which read otherwi
 widened to a replacement of their unit (§3.12). Where the unit holds another person's change, as
 their deletion of the block after it with a sibling after that, or their insertion at the end of
 the text, no replacement is written either: the deletion is refused, in the words that name whose
-change to decide first ("Decide Bo Chen's change to the block next to this one first."), with
-Track Changes on in the editor as in the library.
+change to decide first ("This edit can't be tracked beside Bo Chen's change to the block next
+to it."), with Track Changes on in the editor as in the library.
+
+The text deleted a key at a time comes to the same write (#1519): the last character, beside the
+author's own pending deletion of the rest of the line (`- T<!--del k3x9 wo-->` and Backspace, or
+Delete in front of `o`), takes that deletion in, and the two are written as the deletion of the
+whole text at once, in the author's mark (`- <!--del k3x9 Two\n\n  -->`⏎`  Three.`). Before, the
+own mark's opener, alone after the marker, was taken for another person's mark cut after a prefix
+(#430), no fine form was written, and the list was replaced, with `Three.` out of the item in the
+newest view.
+
+A task item's box stays in front of the opener, alone on its line as after a bullet (§3.3), and the
+next item's text, where it comes up to the box (`- [ ] <!--del k3x9 Two\n- [ ] -->`⏎`  Three`), is
+on the line after it. GFM reads the box and the text on the next line as the item's, and no reader
+shows that line break: the suites' oracle reads it as the space of `- [ ] Three` (§12).
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
 in the file) is written after the marker, never before it: the newest view has nothing there, so
@@ -3787,8 +3800,15 @@ payload, whoever's they are.
   typed after the replacement's end on its line), the rejection is widened to them: they are rejected
   first, in the old text, and the decision is not refused (#936). The two spaces of a hard break typed at a line's end, where another person's mark starts the next line, are written this way: a substitution whose old text holds that mark.
 - Accepting it leaves the new text. The marks in the payload go with the old text, with their
-  entries; a comment in it becomes a point comment at the start of the new text, as for a deleted
-  block (§3.4, §3.7); a highlight goes.
+  entries; a highlight goes. A comment in it stays on the words it was on, where the new text has
+  them unchanged (#1313): the old text as the newest view reads it and the new text are the same up
+  to the comment's end, or from its start on, so that the edit was elsewhere, and each marker
+  stands as it stood, at the start of a line's text or in it, at its end or before more of it. Its
+  markers are written there as they were, an opener alone on its line before a block's text with
+  the line break after it (§3.3). Otherwise (the edit changed its words, or the line a marker stands
+  on, or the comment is in an old text inside the old text), and where the decision would read
+  otherwise with the markers there, it becomes a point comment at the start of the new text, as for
+  a deleted block (§3.4, §3.7).
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all
@@ -3852,8 +3872,8 @@ refused where the edit can be made without tracking (#1601). The refusals that s
 write sets right: an unreadable ledger, a file that ends inside unclosed code or a comment, Redlines'
 own markup in the new text, and an author nobody named. Another person's pending change in the
 edit's way (their line break taken in or changed with other text, their changes the edit would hide
-in code) is theirs to accept, not to edit around without tracking: it stays a refusal, until the
-question of accepting it covers Track Changes on too. An edit that can't be made without tracking
+in code) is theirs to accept, not to edit around without tracking: the person is asked whether to
+accept it, and the edit is tracked after (below, "With Track Changes on"). An edit that can't be made without tracking
 either is refused in the same words, so that nobody is asked a question whose yes would be refused.
 A block key (Return, Shift-Return, Backspace, Delete, Tab and Shift-Tab, and Indent and Outdent)
 that Track Changes refuses asks the same, in the words of its refusal ("Taking this item out of its
@@ -3880,16 +3900,43 @@ ask again" covers every question of an edit that can't be tracked: a person who 
 want any of them asked.
 
 **With Track Changes off** an edit that §3.10 refuses, because it can't be made without changing the
-pending changes around it, is asked about in the same way, with its own title, "This edit can't be
-made without accepting Bo Chen's 2 pending changes in this paragraph. Make the edit?", Cancel and
-Make Edit, and no "Don't ask again". The pending changes in the smallest unit that holds the edit
-(§3.12), the person's own and other people's, are accepted, and the edit is made on the text that
-results, as one step, so that one Undo gives back the file as it was. It is asked only where that
-unit holds a change to accept: comments and highlights are not changes, and an edit beside them
-alone is written without a question. Rejecting is never chosen for
-the person. It is asked every time, since no answer to it stands for the next edit: the changes are
-gone after the first. Where accepting them doesn't let the edit be made either, the refusal stands as
-before. The same words are used for an input method's composition, asked about when it ends.
+pending changes around it, is asked about in the same way, with its own title, "Making this edit
+accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?", Cancel and Make Edit, and no
+"Don't ask again" (#1601). The pending changes in the smallest unit that holds the edit (§3.12), the
+person's own and other people's, are accepted, and the edit is made on the text that results, as one
+step, so that one Undo gives back the file as it was. Where accepting those doesn't let the edit be
+made, one change of the unit right before it is tried alone, the nearest first, then one of the unit
+right after; then each of them with the unit's own; only then all of the unit before or after, alone
+and with the unit's own, and last all of them. So the smallest set is accepted, and nothing that
+isn't in the edit's way: another person's line break at the end of the paragraph before is in the
+way of a heading typed at the start of this one (#107), and is accepted alone, while another change
+in that paragraph, or in this one, stays pending. A blank line between two units is a paragraph
+break's own (#111), with no unit of its own. The title then says where they are: "next to this
+paragraph", or "here" on a blank line. Where the refusal says what the edit would do to them, the
+title does too: "This edit would hide Bo Chen's pending change inside code. Accept it and make the
+edit?" for a backtick that would make code of them, and "This edit would accept a pending change
+whose author is unknown in this paragraph. Make the edit?" for a change that no ledger entry names.
+It is asked only where those units hold a change to accept: comments and highlights are not changes,
+and an edit beside them alone is written without a question, or refused, as a backslash in front of
+a comment's marker is. Rejecting is never chosen for the person. It is asked every time, since no
+answer to it stands for the next edit: the changes are gone after the first. Where accepting them
+doesn't let the edit be made either, the refusal stands as before. The same words are used for an
+input method's composition, asked about when it ends.
+
+**With Track Changes on** an edit that another person's pending change is in the way of, which no
+unit holds either (their line break taken in or changed together with other text, or their changes
+that the edit would hide in code), is asked about in the same way, never made without tracking: "This
+edit would take in Bo Chen's pending line break. Accept it and make the edit?" Make Edit accepts the
+changes around it, as above, and tracks the edit on the text that results, as one step.
+
+A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
+the same way, with Track Changes on or off, where accepting the pending changes around the caret
+(in the same order: its unit, then the units next to it) lets the key be made: Delete before an item
+whose only text is Bo Chen's deletion, Tab in an empty item that his line break made. Make Edit
+accepts them and makes the key on the text they leave, tracked with Track Changes on, as one step.
+This question comes before the one of making the key without tracking: a change whose acceptance
+lets the key be made was what it was refused for. Where accepting doesn't let the key be made (an
+item emptied under a line of text still reads as that text's underline), the refusal stands.
 
 ### 3.14 Moving blocks
 
@@ -5112,7 +5159,10 @@ R users can still get full fidelity: the R package can run the TypeScript export
   anchors.
 - The test oracle, micromark 4.0.2, reads GitHub Flavored Markdown tables and strikethrough, as
   the file is read (§9.1): a table is one block whose cells, row by row, the tests compare, so that
-  every allowed edit to a table's text can be judged by how the cells read.
+  every allowed edit to a table's text can be judged by how the cells read. It compares the HTML
+  without the comments and without white space that no reader shows: before a line break or a
+  closing tag, the line break after an item's opener (`- <!--ins k3x9-->`⏎`  a`), and the line
+  break after a task item's box there (`- [ ] <!--ins k3x9-->`⏎`  a`, read as `- [ ] a`, #1519).
 - Markup that breaks these rules, for example after a bad merge, is reported, shown with a warning
   and otherwise treated as text, so the document still opens.
 
