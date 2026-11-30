@@ -405,10 +405,8 @@ describe('moving rows (format §3.7)', () => {
     expect(trim(top.after)).toContain('<!--del w8nn row=3 \\| Pears  \\| 5     \\|-->');
   });
 
-  it('refuses a move that changes nothing, and widens moving another person’s inserted or moved row', () => {
-    expect(said(() => edit(file(FRUIT), { kind: 'moveRows', rows: [2], to: 3 }))).toBe(
-      'The rows are already there.',
-    );
+  it('writes nothing, and says nothing, for a move that changes nothing, and widens moving another person’s inserted or moved row', () => {
+    expect(edit(file(FRUIT), { kind: 'moveRows', rows: [2], to: 3 }).changes).toEqual([]);
     const inserted = file(FRUIT.replace('| Pears ', '| <!--ins m2bd row--> Pears'), { m2bd: 'bo' });
     widened(inserted, () => edit(inserted, { kind: 'moveRows', rows: [2], to: 0 }), 'ada');
   });
@@ -468,7 +466,10 @@ describe('moving rows (format §3.7)', () => {
         for (let to = 0; to <= count; to++) {
           let moved: string;
           try {
-            moved = edit(text, { kind: 'moveRows', rows: [row], to }).after;
+            const done = edit(text, { kind: 'moveRows', rows: [row], to });
+            // Rows that stay where they are write nothing.
+            if (done.changes.length === 0) continue;
+            moved = done.after;
           } catch (error) {
             if (error instanceof EditError) continue;
             throw error;
