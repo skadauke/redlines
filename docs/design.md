@@ -2139,7 +2139,10 @@ syntax Markdown needs, and never shows them.
   tracked layer can't hold the lines, the key is written as a replacement of the whole item
   (format §3.12), and only where another person's change ends at the item's edge does it say so in
   words and write nothing (#808, #107). Shift-Tab and the first Backspace in a nested
-  list move what is nested in the item along, as before. A caret right after an item's marker, in
+  list move what is nested in the item along, as before; in an empty item (the one Return opens
+  above a sublist, which is then its own), Shift-Tab moves the sublist along where it would else
+  stand four columns or more past the item's text, which makes it code, and as one substitution
+  that holds the old lines with Track Changes on (#1321). A caret right after an item's marker, in
   front of the hidden opener of a pending change that starts the item's text (where Backspace of
   one's own letter leaves it), is at the item's text for Tab and Shift-Tab, as the view draws it:
   Shift-Tab after Tab, a letter and Backspace takes the indent back, as it does right after the
