@@ -266,6 +266,16 @@ test.describe('comment cards with many comments @views', () => {
     await badge.click();
     const open = j.page.locator('.rl-rail .rl-note-folded.rl-note-open');
     await expect(open).toHaveCount(6);
+    // A click leaves the keyboard where it was: not in a card.
+    expect(await j.page.evaluate(() => !!document.activeElement?.closest('.rl-note'))).toBe(false);
+    await badge.click();
+    await expect(open).toHaveCount(0);
+    // Enter on the badge opens the cards and puts the keyboard on the first.
+    await badge.focus();
+    await j.page.keyboard.press('Enter');
+    await expect(open).toHaveCount(6);
+    await expect(open.first()).toBeFocused();
+    await j.shot('crowd-badge-keyboard-focus');
     await j.shot('crowd-badge-before-resolve');
     await open.first().hover();
     await open.first().getByRole('button', { name: 'Resolve' }).click();

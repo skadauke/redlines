@@ -2445,9 +2445,10 @@ class NoteView {
     this.box?.focus();
   }
 
-  /** Puts the keyboard on the first thing in the card that takes it, as a badge's keyboard open does. */
+  /** Puts the keyboard on the card, as a badge's keyboard open does. */
   focusFirst(): void {
-    this.dom.querySelector<HTMLElement>('button, textarea, [tabindex]')?.focus();
+    // The card itself, which takes the keyboard and shows its actions while it holds it.
+    this.dom.focus();
   }
 
   /** Whether the last post from the note's box was refused. */
