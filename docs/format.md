@@ -3883,8 +3883,12 @@ unit's line break (§3.5). In a `.qmd` a `:::` line is a risky line, a div's fen
 follow (§3.1, rule 9), but for a bare `:::` that ends a unit starting a list item and closes no div
 opened in the item's lines before it: pandoc reads that line as text, and the closer ends it as it
 ends any text (`- <!--sub k3x9 one-->⏎  one⏎  :::<!--/k3x9-->`). Alone on the line after, inside a
-tight item, the closer would be a block the newest view lacks (#1777). A fence in an item closes
-only a div opened in the item, so the unit's own lines tell.
+tight item, the closer would be a block the newest view lacks (#1777). A fence in an item opens
+and closes only divs in the item, so the item's lines tell. An opening fence that ends such a unit is
+text too where nothing of the item follows the unit (no line of the item, nor a line the paragraph
+could take lazily): no fence closes it, and pandoc reads a div that no fence closes as text
+(`  ::: {.callout-tip}<!--/k3x9-->`, #1789). Where more of the item follows, a fence there may close
+it, and the closer stays alone on the line after.
 
 **With Track Changes off** an edit that can't be made without deciding other people's pending
 changes in its unit is made after an alert (§3.13), and decides them: the unit is written as the
