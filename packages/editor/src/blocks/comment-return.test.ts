@@ -101,3 +101,56 @@ describe('Return and typing at the ends of a comment over list items (#1570)', (
     },
   ]);
 });
+
+// Items nested under the line the opener ends (the Test Drive's shape): the new item stays outside
+// the comment, and the opener goes to the first nested item, alone after its marker, its text on
+// the next line. Before, the new item and what was typed in it were in the comment.
+const NESTED = '- OpenClaw‸<!--cmt c3c3-->⏎  - Connection worked!⏎  - Third item<!--/c3c3-->';
+const MOVED = '⏎  - <!--cmt c3c3-->⏎    Connection worked!⏎  - Third item<!--/c3c3-->';
+describe('Return before a comment over nested items (#1570)', () => {
+  scriptRows([
+    {
+      name: 'Return, then typing, Track Changes off',
+      doc: doc(NESTED),
+      keys: ['Enter', { type: 'Added' }],
+      tc: false,
+      expect: { caret: `- OpenClaw⏎- Added‸${MOVED}` },
+    },
+    {
+      name: 'Return, then typing, Track Changes on',
+      doc: doc(NESTED),
+      keys: ['Enter', { type: 'Added' }],
+      tc: true,
+      expect: {
+        caret: `- OpenClaw<ins><split>⏎- Added‸</ins>${MOVED}`,
+        newest: '- OpenClaw⏎- Added⏎  - Connection worked!⏎  - Third item⏎',
+      },
+    },
+    {
+      name: 'Return twice, Track Changes on',
+      doc: doc(NESTED),
+      keys: ['Enter', 'Enter'],
+      tc: true,
+      expect: {},
+    },
+    {
+      name: 'in a loose list, Track Changes on',
+      doc: doc('- OpenClaw‸<!--cmt c3c3-->⏎⏎  - Connection worked!<!--/c3c3-->'),
+      keys: ['Enter', { type: 'Added' }],
+      tc: true,
+      expect: {
+        caret:
+          '- OpenClaw<ins><split>⏎- Added‸</ins>⏎⏎  - <!--cmt c3c3-->⏎    Connection worked!<!--/c3c3-->',
+      },
+    },
+    {
+      name: 'under a task item, Track Changes off',
+      doc: doc('- [ ] OpenClaw‸<!--cmt c3c3-->⏎  - Connection worked!<!--/c3c3-->'),
+      keys: ['Enter', { type: 'Added' }],
+      tc: false,
+      expect: {
+        caret: '- [ ] OpenClaw⏎- [ ] Added‸⏎  - <!--cmt c3c3-->⏎    Connection worked!<!--/c3c3-->',
+      },
+    },
+  ]);
+});

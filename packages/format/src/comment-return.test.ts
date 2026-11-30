@@ -83,6 +83,64 @@ describe('Return in front of a comment that starts with the line break (#1570)',
     }
   });
 
+  // Items nested under the line the opener ends (the Test Drive's shape): the new item stays
+  // outside the comment, and the opener goes to the first nested item, alone after its marker, its
+  // text on the next line (format §3.3), with Track Changes on and off. In front of the new item's
+  // line the opener would take its line break, and the nested item would come up onto it.
+  const nested: [label: string, body: string, before: string, insert: string, file: string][] = [
+    [
+      'items nested under it',
+      '- OpenClaw<!--cmt c3c3-->\n  - Connection worked!\n  - Third item<!--/c3c3-->',
+      '- OpenClaw',
+      '\n- ',
+      '- OpenClaw%\n- \n  - <!--cmt c3c3-->\n    Connection worked!\n  - Third item<!--/c3c3-->',
+    ],
+    [
+      'items nested under a numbered item',
+      '1. OpenClaw<!--cmt c3c3-->\n   - Connection worked!<!--/c3c3-->',
+      '1. OpenClaw',
+      '\n2. ',
+      '1. OpenClaw%\n2. \n   - <!--cmt c3c3-->\n     Connection worked!<!--/c3c3-->',
+    ],
+    [
+      'items nested under it, a loose list',
+      '- OpenClaw<!--cmt c3c3-->\n\n  - Connection worked!<!--/c3c3-->',
+      '- OpenClaw',
+      '\n- ',
+      '- OpenClaw%\n- \n\n  - <!--cmt c3c3-->\n    Connection worked!<!--/c3c3-->',
+    ],
+    [
+      'items nested under it, in a quote',
+      '> - OpenClaw<!--cmt c3c3-->\n>   - Connection worked!<!--/c3c3-->',
+      '> - OpenClaw',
+      '\n> - ',
+      '> - OpenClaw%\n> - \n>   - <!--cmt c3c3-->\n>     Connection worked!<!--/c3c3-->',
+    ],
+    [
+      'items nested under a task item',
+      '- [ ] OpenClaw<!--cmt c3c3-->\n  - Connection worked!<!--/c3c3-->',
+      '- [ ] OpenClaw',
+      '\n- [ ] ',
+      '- [ ] OpenClaw%\n- [ ] \n  - <!--cmt c3c3-->\n    Connection worked!<!--/c3c3-->',
+    ],
+  ];
+  for (const crlf of [false, true]) {
+    for (const [label, raw, before, insert, written] of nested) {
+      for (const tracked of [false, true]) {
+        it(`${label}, Track Changes ${tracked ? 'on' : 'off'}${crlf ? ', CRLF' : ''}`, () => {
+          const eol = crlf ? '\r\n' : '\n';
+          const text = commented(raw.replaceAll('\n', eol));
+          const out = typed(text, before, insert.replaceAll('\n', eol), tracked);
+          const want = written
+            .replace('%', tracked ? '<!--split k3x9-->' : '')
+            .replaceAll('\n', eol);
+          expect(bodyOf(out).trimEnd()).toBe(want);
+          expectSound(label, out);
+        });
+      }
+    }
+  }
+
   it('Return at the comment’s end goes after its closer, as before', () => {
     const text = commented('- one <!--cmt c3c3-->two<!--/c3c3-->');
     expect(bodyOf(typed(text, '- one <!--cmt c3c3-->two', '\n- ', false)).trimEnd()).toBe(
