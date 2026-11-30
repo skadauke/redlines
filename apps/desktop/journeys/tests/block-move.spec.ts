@@ -155,6 +155,56 @@ test.describe('moving blocks @blocks', () => {
     });
   }
 
+  // Bo's move of a paragraph, pending; Ada makes a word of its copy bold, which no fine form writes
+  // there: the replacement takes in the whole move, the old place with the new, so that it is one
+  // change, and the block is never left at both places (#1517). Before, the old place's deletion was
+  // left beside it as a change of its own.
+  const BO_MOVED = [
+    '## Notes',
+    '',
+    '<!--del p9kt Two old words.\\n\\n-->',
+    '',
+    'Next paragraph.',
+    '',
+    '<!--ins jk7d-->',
+    '',
+    'Two old words.<!--/jk7d--><!--split zktk-->',
+    '',
+    'Last.',
+    '',
+    '',
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    '  p9kt: {by: bo, at: 2026-10-31T09:00Z, group: s77m, move: jk7d}',
+    '  jk7d: {by: bo, at: 2026-10-31T09:00Z, group: s77m, move: p9kt}',
+    '  zktk: {by: bo, at: 2026-10-31T09:00Z, group: s77m}',
+    '-->',
+    '',
+  ].join('\n');
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`a format change in a moved block's copy takes in the whole move, ${scheme} (#1517)`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: BO_MOVED, tracking: true, view: 'redlines', scheme });
+      await j.selectText('old', (await j.cmText()).indexOf('Next paragraph.'));
+      await j.press('ControlOrMeta+b');
+      await j.settle();
+      await j.page.mouse.move(5, 5);
+      await j.settle();
+      await j.shot(`copy-bold-${scheme}`);
+      const file = body(await j.text());
+      expect(file, 'one replacement, from the old place').toMatch(/^## Notes\n\n<!--sub \w+ /);
+      expect(file, 'both halves of the move in its old text').toContain('<!-\\-del p9kt');
+      expect(file).toContain('<!-\\-ins jk7d-\\->');
+      expect(file, 'the new text').toContain('Two **old** words.');
+    });
+  }
+
   test('a click in selected blocks puts the caret there, and Escape lets a drag go', async ({
     start,
   }) => {

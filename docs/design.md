@@ -2031,6 +2031,7 @@ same Welcome mode and then runs the tour, at any time.
 - captions of images (resizing and alt text are built, and a figure's caption in a `.qmd`, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
 - a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it: an escape as its character, an underscore inside a word kept, code and formulas as written, a link as its text, a pending deletion's text not there and a row of nothing else left out; a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". A cross-reference whose target isn't in the file reads as Quarto prints one it can't resolve, in bold with a question mark, `?@sec-x` (Quarto's crossref filter yields `Strong("?@" .. label)`, [refs.lua](https://github.com/quarto-dev/quarto-cli/blob/main/src/resources/filters/crossref/refs.lua)), with a card that says the target isn't in this file; it is drawn only once every file the document includes has been read, never in a column's reading view, and a click puts the caret there (an included file opened by itself therefore shows its parent's references so, #1531; Word and Quick Look still print them raw, #1709). ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- Insert › Citation… in a `.qmd` or `.Rmd` (built, #1603): a sheet takes a DOI or words and the service to ask, Crossref (the default), DataCite (datasets, software and the repositories that register their DOIs there) or PubMed (which also takes its own number, `PMID: 31452104` or a PubMed address). Nothing is sent until Look Up, and then only to the one service chosen, by the app (the page can't ask; the app takes no other address); a work is picked from the list, and on Insert its BibTeX entry is added to the document's bibliography and `[@key]` goes in at the caret, tracked while Track Changes is on. A work whose DOI the bibliography has is cited by its key. The key is the first author's family name and year; PubMed's entries carry their `pmid`. The design follows Quarto's visual editor (MIT), whose code isn't copied;
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -3667,6 +3668,20 @@ type (`--rl-size-ui`) and grays, with three things:
 Each is a button with a label for assistive technology and a hover hint, as the title bar's icons
 are (§5.1).
 
+**Keep in Document** (#1592). A chat stays private until the person keeps part of it. Under each
+answer, Keep in Document… asks, every time, and says where the keep goes: "Keep This Answer" (the
+question and its answer) or "Keep the Whole Exchange" (when the conversation has more than one
+answer). Either writes an ordinary comment thread, in one step that one Undo takes back: the
+person's message first, then each answer as a reply by its agent's handle (the Ask's own Make
+Comment does the same), on the passage the chat was about, or at the top of the document after its
+front matter, on the first line a comment can stand on (not a code fence, a table, a rule or indented code), when the chat has none or the passage is no longer there; a document with no such line is offered no keep, and the card says why. Each answer is written whole, as it was drawn, never cut to the length of an agent's reply. The card says plainly that
+a kept chat goes wherever the file goes, and that its agents read it as they read any comment (as
+untrusted text). A keep is capped at the newest 20 messages and 20 KB of questions and answers together (the newest
+message is always kept, however long), and the card says when it cuts; the plan the card showed is
+what is kept. It needs no format of its own: a kept chat is a comment thread, which Word, Quick Look, the
+merge and `redlines lint` already handle. Deleting it is the thread's delete, which leaves copies
+in git history and in anyone's copy of the file.
+
 **The history of asks** (#1194) is not a separate feature: every Ask is a turn in the document's
 chat, so the history is the chat, with Ask's turns marked by the passage they were about. The list
 of conversations, and its search, find a question again by its words.
@@ -3679,8 +3694,8 @@ of conversations, and its search, find a question again by its words.
 2. Ask writing its turn into the chat, with Open in Chat (written).
 3. The sidebar's foot.
 4. Later: edits at the document's level, chats with none, folding old turns, answers that cite
-   with links to ranges, Codex's efforts. (The list of conversations, #1592, is written; following
-   a rename in Finder and Keep in Document are next.)
+   with links to ranges, Codex's efforts. (The list of conversations and Keep in Document, #1592, are written;
+   following a rename in Finder is next.)
 
 **Decided 2026-11-19** (Stephan's direction on #1194):
 

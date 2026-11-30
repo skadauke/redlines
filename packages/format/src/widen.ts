@@ -129,12 +129,57 @@ export function widen(
 ): Widened {
   const done = unlinkTakenMoves(
     text,
-    withDialect(ctx.dialect, () => widenIn(text, edits, ctx, beside)),
+    withDialect(ctx.dialect, () => {
+      // A replacement that takes in a half of a move of blocks takes in both, with the move's splits
+      // (#1517); where no unit holds them all, the unit that holds the edit is written, and the move's
+      // link is dropped (below).
+      const parsed = parse(text);
+      const halves = movesOf(text, parsed);
+      if (halves.size === 0) return widenIn(text, parsed, edits, ctx, beside, halves);
+      try {
+        return widenIn(text, parsed, edits, ctx, beside, halves);
+      } catch (error) {
+        if (!(error instanceof Untrackable)) throw error;
+        return widenIn(text, parsed, edits, ctx, beside, new Map());
+      }
+    }),
   );
   heard.push(done.unit);
   // What nobody took in this turn of the event loop was a try that was not written: it is dropped.
   if (heard.length === 1) queueMicrotask(() => (heard.length = 0));
   return done;
+}
+
+/**
+ * Where each move of blocks stands, by its group: from the first marker of its halves and splits to
+ * the end of the last, and, after a split, to the text after the break it stands for, which goes with
+ * it (format §3.14). A replacement that takes in a half of a move takes in all of it (#1517): its old
+ * text holds the move whole, which is decided there as in the file, and rejecting the replacement
+ * gives it back pending. The moves of a table's rows and columns are not here: they stay in the table.
+ */
+function movesOf(text: string, parsed: Parsed): Map<string, Range> {
+  const groups = new Map<string, MarkRange[]>();
+  for (const mark of parsed.marks) {
+    const group = mark.entry.group;
+    if (group !== undefined) groups.set(group, [...(groups.get(group) ?? []), mark]);
+  }
+  const found = new Map<string, Range>();
+  for (const [group, members] of groups) {
+    if (!members.some((mark) => mark.entry.move !== undefined)) continue;
+    if (members.some((mark) => /^(?:row|col)(?:=|$)/.test(mark.payload ?? ''))) continue;
+    let from = Infinity;
+    let to = -Infinity;
+    for (const mark of members) {
+      const extent = extentOf(mark);
+      // Deciding a split takes its break away or keeps it: the old text holds the break, and the
+      // first character after it, so that the decision there is the decision in the file.
+      const next = mark.kind === 'split' ? /\S/.exec(text.slice(extent.to)) : null;
+      from = Math.min(from, extent.from);
+      to = Math.max(to, next ? extent.to + next.index + 1 : extent.to);
+    }
+    found.set(group, { from, to });
+  }
+  return found;
 }
 
 /**
@@ -184,11 +229,13 @@ export function drainWidenings(): WidenedUnit[] {
 
 function widenIn(
   text: string,
+  parsed: Parsed,
   edits: readonly TextChange[],
   ctx: EditContext,
   beside: boolean,
+  /** Where each move of blocks stands, which a unit that takes in a part of it holds whole. */
+  halves: ReadonlyMap<string, Range>,
 ): Widened {
-  const parsed = parse(text);
   const view = newestView(text);
   const sorted = edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
   const first = sorted[0];
@@ -288,7 +335,7 @@ function widenIn(
   const besides: Rung[] = [];
   let besideTried = false;
   for (let index = 0; rung; index++) {
-    const closed = closure(parsed, units, rung, sourceFrom, sourceTo, region);
+    const closed = closure(parsed, units, rung, sourceFrom, sourceTo, region, halves);
     // A quote in an item and the blocks in it span the same text: each is tried, as the blocks
     // can't be written where the quote starts on the item's marker line (#107).
     const inItem = closed.kind === 'quote' && closed.parent?.kind === 'item';
@@ -564,7 +611,8 @@ function extentOf(mark: MarkRange): Range {
 
 /**
  * A unit must hold every mark it touches whole (format §3.12): a comment, a highlight or a change
- * that starts inside it and ends outside makes it grow to the blocks that hold the mark.
+ * that starts inside it and ends outside makes it grow to the blocks that hold the mark. A half of a
+ * move of blocks makes it grow to the blocks that hold the whole move (`halves`).
  */
 function closure(
   parsed: Parsed,
@@ -573,6 +621,7 @@ function closure(
   spanFrom: number,
   spanTo: number,
   region: Range | undefined,
+  halves: ReadonlyMap<string, Range>,
 ): Rung {
   let rung = start;
   for (let round = 0; round <= parsed.marks.length; round++) {
@@ -582,7 +631,7 @@ function closure(
     for (const mark of parsed.marks) {
       if (!touches(mark, { from: rung.lineFrom, to: rung.to })) continue;
       if (encloses(mark, region)) continue;
-      const extent = extentOf(mark);
+      const extent = halves.get(mark.entry.group ?? '') ?? extentOf(mark);
       if (extent.from < from) {
         from = extent.from;
         grew = true;
