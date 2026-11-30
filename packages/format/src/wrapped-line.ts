@@ -216,7 +216,16 @@ export function wrappedLineStart(
   if (!hard && !/^[ \t]*$/.test(rest)) return undefined;
   // The lines are lines of one paragraph of text.
   const paragraph = wrappedParagraph(text, parsed, markers, from, marker);
-  if (!paragraph || to > paragraph.to) return undefined;
+  if (!paragraph) return undefined;
+  // A tracked deletion that goes on past the paragraph, into the blocks after it, and ends where a
+  // block does, before a blank line or at the end of the body: it starts at the end of the line
+  // above as well, as the refusal of it told the person to do (#1601). The views then read the
+  // blocks after it a blank line under the paragraph's first lines, as the deletion of the text
+  // alone leaves them. Ending inside a block, it would join that block's text to the line above.
+  if (to > paragraph.to) {
+    const blank = ahead && (text.slice(ahead.start, ahead.end).match(/\n/g) ?? []).length >= 2;
+    if (!marker || (ahead !== undefined && !blank)) return undefined;
+  }
   // All the body of an alert, the lines under its type line: removed with the break, the callout
   // would lose its body line, where every view reads an empty quote line (#1112).
   // (A range that starts in the line's prefix takes the prefix too, and the line goes with its break.)
