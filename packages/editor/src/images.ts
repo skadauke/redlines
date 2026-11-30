@@ -9,7 +9,7 @@ import { Facet, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { ImageSpot } from './api.ts';
 import { pageScroller } from './edge-scroll.ts';
-import { dropLine, nearestGap, PROJECT_IMAGE_TYPE } from './image-drop.ts';
+import { dropLine, gapAfter, nearestGap, PROJECT_IMAGE_TYPE } from './image-drop.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
 import { untrackedAskFacet } from './tracked/ask.ts';
@@ -18,7 +18,7 @@ import { RAW_READ_ONLY, rawIsReadOnly, refusedEditEffect } from './tracked/typin
 /** Why an image doesn't go where the caret is in code, which would show the link as it is. */
 export const IMAGE_IN_CODE = "A picture can't go inside code. Put the caret outside it.";
 
-/** Why an image doesn't go where it would never be drawn: front matter, HTML, a comment, display math, the inside of a link's address or of another image. */
+/** Why an image doesn't go where it would never be drawn: front matter, HTML, a comment, display math, the inside of a link's address or of another image. Such a place takes it on its own line after its block (`holdSpot`); this is said only where no such line is. */
 export const IMAGE_NOT_DRAWN = 'An image can’t go here: it wouldn’t be drawn.';
 
 /**
@@ -147,6 +147,121 @@ function undrawn(state: EditorState, pos: number): boolean {
   return insideMath(state, pos);
 }
 
+/** The prefix of a line that is a block's syntax: quote markers, bullets and numbers, a heading's `#`s. */
+const BLOCK_PREFIX =
+  /^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$))[ \t]*)*(?:#{1,6}(?=[ \t]|$)[ \t]*)?/;
+
+/** A line made of syntax alone: a table's delimiter row, a rule, a heading's underline. */
+const SYNTAX_LINE = /^[ \t|:]*(?:[-=*_][ \t|:]*){3,}$/;
+
+/**
+ * Whether a link at `pos` would stand in a block's syntax and break it: in front of a line's quote
+ * marker, bullet, number or a heading's `#`, or among them before the space that ends them, or on a
+ * line that is syntax alone (a table's delimiter row, a rule, a heading's underline). Right after
+ * that space is the block's text, where an image is drawn.
+ */
+function inBlockSyntax(state: EditorState, pos: number): boolean {
+  const line = state.doc.lineAt(pos);
+  // A blank line between blocks: a link there would join the block after it. (The empty last line
+  // of the document takes it as typing there does.)
+  if (line.text.trim() === '' && line.number < state.doc.lines) return true;
+  if (SYNTAX_LINE.test(line.text)) return true;
+  // In or after the closing `#`s of a heading, which would be text then.
+  const closing = /^ {0,3}#{1,6}[ \t].*?([ \t]+#+[ \t]*)$/.exec(line.text);
+  if (closing?.[1] && pos - line.from > line.text.length - closing[1].length) return true;
+  // At the start of an HTML block's first line, which would no longer open it.
+  if (
+    pos === line.from &&
+    /^ {0,3}<[A-Za-z/!?]/.test(line.text) &&
+    within(state, pos, 1, BLOCK_NODES)
+  ) {
+    return true;
+  }
+  // At the end of an HTML block's last line, which the link would join.
+  if (
+    pos === line.to &&
+    within(state, pos, -1, BLOCK_NODES) &&
+    !within(state, pos, 1, BLOCK_NODES)
+  ) {
+    return true;
+  }
+  if (inLinkSyntax(state, pos)) return true;
+  const prefix = BLOCK_PREFIX.exec(line.text)?.[0] ?? '';
+  if (!/[>\-*+\d#]/.test(prefix)) return false;
+  // The end of the markers, without the space after the last one.
+  const markers = prefix.replace(/[ \t]+$/, '').length;
+  const at = pos - line.from;
+  // At the end of the markers: before their space, or at the end of a line that is markers alone.
+  return (
+    at < markers || (at === markers && (markers < prefix.length || markers === line.text.length))
+  );
+}
+
+/** The blocks of HTML, whose first line opens them. */
+const BLOCK_NODES = ['HTMLBlock', 'CommentBlock'];
+
+/**
+ * Whether a link at `pos` would stand in the syntax of a link or an image and break it: anywhere in
+ * an image's own link, and in a link's but in its text (between `[` and `]`, where an image is
+ * drawn): at `](`, in the address, before the `)`.
+ */
+function inLinkSyntax(state: EditorState, pos: number): boolean {
+  for (const side of [-1, 1] as const) {
+    for (
+      let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
+      node;
+      node = node.parent
+    ) {
+      if (node.name !== 'Link' && node.name !== 'Image') continue;
+      if (!(node.from < pos && pos < node.to)) continue;
+      if (node.name === 'Image') return true;
+      // The link's text: from after its `[` to its `]`.
+      const marks = node.getChildren('LinkMark');
+      const open = marks[0];
+      const close = marks.find((mark) => state.sliceDoc(mark.from, mark.to) === ']');
+      if (!open || !close) return false;
+      return !(pos >= open.to && pos <= close.from);
+    }
+  }
+  return false;
+}
+
+/**
+ * The gap between blocks where an image put at `from`–`to` goes instead (#1601): where it would not
+ * be drawn (`undrawn`), or would break a block's syntax (`inBlockSyntax`), the gap after the block it
+ * was put in, if the document takes an image there. Null where it goes where it was put, and in code,
+ * which refuses it with its own reason.
+ */
+export function pictureGap(
+  state: EditorState,
+  from: number,
+  to: number,
+): { pos: number; before: string; after: string } | null {
+  if (inCode(state, from)) return null;
+  const moved =
+    undrawn(state, from) ||
+    undrawn(state, to) ||
+    inBlockSyntax(state, from) ||
+    inBlockSyntax(state, to);
+  if (!moved) return null;
+  const gap = gapAfter(state, to);
+  if (!gap) return null;
+  if (refusal(state, gap.pos, gap.pos, gap) === null) return gap;
+  const tries: { pos: number; before: string; after: string }[] = [];
+  // At the end of a file that is front matter alone, after the closing line's line break: there
+  // the image starts the body, which Track Changes writes.
+  if (gap.before === '\n\n' && state.sliceDoc(gap.pos, gap.pos + 1) === '\n') {
+    tries.push({ pos: gap.pos + 1, before: '\n', after: gap.after });
+  }
+  // In front of a block that Track Changes takes nothing in front of (a list, a quote, a rule, a
+  // fence), the same gap from its other side: at the end of the block above, set apart by a blank
+  // line.
+  let end = gap.pos;
+  while (end > 0 && /\s/.test(state.sliceDoc(end - 1, end))) end--;
+  if (end > 0 && end < gap.pos) tries.push({ pos: end, before: '\n\n', after: '' });
+  return tries.find((place) => refusal(state, place.pos, place.pos, place) === null) ?? null;
+}
+
 /** The nodes that are whole blocks, which a tracked change's marker at a line's start makes of a paragraph. */
 const BLOCKS = new Set(['HTMLBlock', 'CommentBlock']);
 
@@ -212,11 +327,16 @@ function insideMath(state: EditorState, pos: number): boolean {
  * Why the document takes no image in `from`–`to`, or null when it does: in code, where none is
  * drawn, or by what the edit would be refused for, asked of the editing rules themselves so that none is repeated here.
  */
-function refusal(state: EditorState, from: number, to: number): string | null {
+function refusal(
+  state: EditorState,
+  from: number,
+  to: number,
+  wrap?: { before: string; after: string },
+): string | null {
   if (inCode(state, from)) return IMAGE_IN_CODE;
   if (undrawn(state, from)) return IMAGE_NOT_DRAWN;
   const probe = state.update({
-    changes: { from, to, insert: PROBE },
+    changes: { from, to, insert: wrap ? wrap.before + PROBE + wrap.after : PROBE },
     userEvent: 'input.image',
   });
   const refused = probe.effects.find((effect) => effect.is(refusedEditEffect));
@@ -330,7 +450,16 @@ function holdSpot(
   const plugin = view.plugin(spots);
   if (!plugin) return null;
   const { state } = view;
-  const reason = refusal(state, range.from, range.to);
+  // Where it wouldn't be drawn, or would break the syntax around it, the image goes on its own line
+  // after the block it was put in, the nearest place where it is drawn (#1601), and nothing is said.
+  const gap = wrap ? null : pictureGap(state, range.from, range.to);
+  if (gap) {
+    return holdSpot(view, { from: gap.pos, to: gap.pos }, notice, {
+      before: gap.before,
+      after: gap.after,
+    });
+  }
+  const reason = refusal(state, range.from, range.to, wrap);
   if (reason !== null) {
     notice?.(reason);
     return null;

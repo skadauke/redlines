@@ -37,7 +37,12 @@ import {
   withPictureLinks,
 } from '../clipboard/paste-html.ts';
 import { noticeFacet } from '../image-size.ts';
-import { destination as pathDestination, imageFetcherFacet, imageSaverFacet } from '../images.ts';
+import {
+  destination as pathDestination,
+  imageFetcherFacet,
+  imageSaverFacet,
+  pictureGap,
+} from '../images.ts';
 import { place } from '../clipboard/place.ts';
 import { pasteListItems } from '../blocks/keys.ts';
 import { looksLikeItems } from '../blocks/paste.ts';
@@ -533,7 +538,17 @@ async function pasteWithPicturesNow(
   if (view.state.doc === start.doc && !view.state.selection.eq(start.selection)) {
     view.dispatch({ selection: start.selection });
   }
-  if (text) pasteMarkdown(view, text);
+  // Pictures pasted where a picture wouldn't be drawn, or would break the syntax around it, go with
+  // the rest of the paste on lines of their own after the block (#1601), as a pasted file does.
+  const { from, to } = view.state.selection.main;
+  const gap = text && /!\[[^\]]*\]\(/.test(text) ? pictureGap(view.state, from, to) : null;
+  if (text && gap) {
+    view.dispatch({
+      changes: { from: gap.pos, insert: gap.before + text.trim() + gap.after },
+      userEvent: 'input.paste',
+      scrollIntoView: true,
+    });
+  } else if (text) pasteMarkdown(view, text);
   if (parts.length) notice?.(parts.join(' '));
 }
 

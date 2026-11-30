@@ -2466,15 +2466,21 @@ function lineStartMarkers(parsed: Parsed): number {
   ).length;
 }
 
-/** Whether `at` is inside the text of an insertion, as its markers read: the nearest opener in
- * front of it is an insertion's whose closer comes at or after it. */
+/** Whether `at` is inside the text of an insertion, or the new text of a substitution, as their
+ * markers read: an opener of either in front of it whose closer comes at or after it (the nearest
+ * of each kind, a cheap test before the parse). */
 function inInsertion(text: string, at: number): boolean {
-  const opener = text.lastIndexOf('<!--ins ', at);
-  if (opener < 0) return false;
-  const id = /^<!--ins ([a-z0-9]+)-->/.exec(text.slice(opener, opener + 40))?.[1];
-  if (id === undefined) return false;
-  const closer = text.indexOf(`<!--/${id}-->`, opener);
-  return closer >= at;
+  return ['ins', 'sub'].some((kind) => {
+    const opener = text.lastIndexOf(`<!--${kind} `, at);
+    if (opener < 0) return false;
+    const id = new RegExp(`^<!--${kind} ([a-z0-9]+)[ -]`).exec(
+      text.slice(opener, opener + 40),
+    )?.[1];
+    if (id === undefined) return false;
+    const end = text.indexOf('-->', opener);
+    const closer = text.indexOf(`<!--/${id}-->`, opener);
+    return end >= 0 && end + 3 <= at && closer >= at;
+  });
 }
 
 /** `at` moved back over the markers that end right at it: where a caret that stands after the
@@ -2645,7 +2651,10 @@ function ownBlockEdit(
   }
   const parsed = parse(text);
   const me = ctx.author.handle;
-  const mine = parsed.marks.filter((mark) => mark.kind === 'ins' && mark.entry.by === me);
+  // Your own insertions, and the new text of your own substitutions, which is as typed (§2.6).
+  const mine = parsed.marks.filter(
+    (mark) => (mark.kind === 'ins' || mark.kind === 'sub') && mark.entry.by === me,
+  );
   const owned = mine.flatMap((mark) => mark.segments.map((segment) => segment.content));
   if (owned.length === 0) return undefined;
   const newest = newestView(text);

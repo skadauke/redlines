@@ -10,12 +10,12 @@ import { EditError } from './errors.ts';
 import { widenedTableEdit } from './table-widen.ts';
 import { strandedBySplit } from './table-stranded.ts';
 import { Untrackable } from './widen.ts';
-import { addPerson, commitEdit, workingLedger } from './edit-support.ts';
+import { addPerson, changesBetween, commitEdit, workingLedger } from './edit-support.ts';
 import type { CommitOptions } from './edit-support.ts';
 import { idsIn, newId } from './ids.ts';
 import { encodePayload } from './payload.ts';
 import { parse } from './parse.ts';
-import { readTables } from './table.ts';
+import { readLine, readTables } from './table.ts';
 import type { TableAlign, TableDeletionRead, TableRead, TableRowRead } from './table.ts';
 import {
   alignEdit,
@@ -40,11 +40,12 @@ import {
   commentFromAbove,
   commentsOf,
   commentsOfCols,
+  movedCopyAt,
   ruleThree,
   ruleThreeCols,
 } from './table-rules.ts';
 import { deleteTable } from './table-delete.ts';
-import { fillCells } from './table-fill.ts';
+import { fillCells, pipesFor } from './table-fill.ts';
 import {
   addDeletionLines,
   afterRemoval,
@@ -865,6 +866,44 @@ const indexesOf = (table: TableRead): number[] =>
 const staying = (from: number, to: number): ColItem[] =>
   Array.from({ length: Math.max(0, to - from) }, (_, i) => ({ src: from + i }));
 
+/**
+ * A column deleted or moved where a row has fewer cells than the header (format §3.7, "A cell a row
+ * lacks"): the cells the short rows lack are written first, plain, after each one's last character, as
+ * `fillCells` writes them, and the operation is made on the table so filled. Both versions have the
+ * pipes, so they read alike; GFM reads a missing cell as a blank one, and so the filled cell. Null
+ * where a short row is the copy of a pending row move (its kept copy below the table would not have the
+ * pipes) or ends in a marker (the pipes would stand outside the change it ends): the caller does what
+ * it did before.
+ *
+ * @throws EditError when the operation on the filled table is refused.
+ */
+function withRowsFilled(
+  text: string,
+  parsed: Parsed,
+  table: TableRead,
+  run: (filled: string, parsed: Parsed, table: TableRead) => TableEdit,
+): TableEdit | null {
+  const columns = table.aligns.length;
+  const fills: TextChange[] = [];
+  for (const row of table.rows) {
+    const line = readLine(text, row.from, row.to);
+    if (!line.lone && line.cells.length >= columns) continue;
+    const at = row.to;
+    const blocked =
+      text.slice(row.from, at).endsWith('-->') ||
+      movedCopyAt(text, { from: at, to: at, insert: '' }, parsed)?.axis === 'row';
+    if (blocked) return null;
+    const { lead, trail } = pipesFor(text, row, columns - 1, false);
+    fills.push({ from: at, to: at, insert: lead + trail });
+  }
+  const filled = applyChanges(text, fills);
+  const read = parse(filled);
+  const now = readTables(filled, read).find((t) => t.from === table.from);
+  if (!now || isShort(gridOf(filled, now))) return null;
+  const edit = run(filled, read, now);
+  return { ...edit, changes: changesBetween(text, applyChanges(filled, edit.changes)) };
+}
+
 /** Whether a line of the table has fewer cells than the header has columns. */
 const isShort = (grid: Grid): boolean =>
   grid.lines.some((line) => line.lone || line.cells.length < grid.columns);
@@ -1089,8 +1128,14 @@ function deleteCols(
     }
   }
   const grid = gridOf(text, table, parsed);
-  if (ctx && grid.lines.some((line) => cols.some((col) => !line.cells[col] || line.lone))) {
-    throw new EditError(SHORT_ROW, 'no-legal-placement');
+  if (isShort(grid)) {
+    const filled = withRowsFilled(text, parsed, table, (after, read, now) =>
+      deleteCols(after, read, now, cols, ctx),
+    );
+    if (filled) return filled;
+    if (ctx && grid.lines.some((line) => cols.some((col) => !line.cells[col] || line.lone))) {
+      throw new EditError(SHORT_ROW, 'no-legal-placement');
+    }
   }
   const leaving = new Set(cols);
   const final = staying(0, columns).filter((item) => 'src' in item && !leaving.has(item.src));
@@ -1221,7 +1266,13 @@ function moveCols(
     throw new EditError('The columns are already there.', 'no-legal-placement');
   }
   const grid = gridOf(text, table, parsed);
-  if (isShort(grid)) throw new EditError(SHORT_ROW, 'no-legal-placement');
+  if (isShort(grid)) {
+    const filled = withRowsFilled(text, parsed, table, (after, read, now) =>
+      moveCols(after, read, now, cols, to, ctx),
+    );
+    if (filled) return filled;
+    throw new EditError(SHORT_ROW, 'no-legal-placement');
+  }
   const ledger = workingLedger(parsed.ledger);
   const taken = idsIn(text);
   const created: string[] = [];
