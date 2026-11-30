@@ -64,6 +64,18 @@ export interface DroppedImages {
  * What a window was opened for: a file, and a line in it; or text, for an Untitled document that
  * holds it; or the acknowledgements; or none of these.
  */
+/** What the app says of a render with Quarto (`Host.renderWithQuarto`). */
+export interface QuartoRendered {
+  /** The file written, named after the document; null where Quarto failed or was stopped. */
+  path: string | null;
+  /** What Quarto said, its last lines, for a sheet. */
+  log: string;
+  /** The person stopped the render. */
+  cancelled: boolean;
+  /** Quarto said more than `log` has: the rest is in the log that Reveal Log shows. */
+  more: boolean;
+}
+
 export interface WindowStart {
   path: string | null;
   line: number | null;
@@ -131,17 +143,39 @@ export interface Host {
    */
   askQuartoFormat?(name: string): Promise<'html' | 'pdf' | null>;
   /**
+   * The name of the file that rendering the window's document at `path` as `format` would make
+   * beside it (`notes.html`), when a file of that name is there; else null. The app answers for that
+   * one name, and for the window's own document alone.
+   */
+  quartoResultTaken?(path: string, format: 'html' | 'pdf'): Promise<string | null>;
+  /**
+   * Asks in a sheet what to do with the file `name` that is there: replace it, keep both (the
+   * result goes under another name), or null for Cancel.
+   */
+  askQuartoTaken?(name: string): Promise<'replace' | 'keep' | null>;
+  /**
    * Renders the window's document at `path` with Quarto, from `text` (its clean text, every change
    * accepted), beside the document and named after it, and opens the result: the file made, or what
-   * Quarto said where it failed (`log`). Rejects when the app refuses (not the window's own file).
+   * Quarto said where it failed, or `cancelled` where `cancelQuartoRender` stopped it. A file of
+   * the result's name is replaced only when `replace` says so. Rejects when the app refuses (not
+   * the window's own file).
    */
   renderWithQuarto?(
     path: string,
     text: string,
     format: 'html' | 'pdf',
-  ): Promise<{ path: string | null; log: string }>;
-  /** Tells in a sheet that Quarto couldn't render the document, with what it said. */
-  tellQuartoFailed?(name: string, log: string): Promise<void>;
+    replace: boolean,
+  ): Promise<QuartoRendered>;
+  /**
+   * Stops the render under way in this window, with Quarto and all it started: whether there was
+   * one.
+   */
+  cancelQuartoRender?(): Promise<boolean>;
+  /**
+   * Tells in a sheet that Quarto couldn't render the document, with what it said (its last lines).
+   * Where `more` is true the sheet offers Reveal Log, for the rest.
+   */
+  tellQuartoFailed?(name: string, log: string, more: boolean): Promise<void>;
   /**
    * Asks where to save, starting from a file name or a full path, and writes the file there. For a
    * name alone, `folder` is where the dialog starts, if it is still there; without it, or when it
@@ -578,13 +612,37 @@ function createTauriHost(): Host {
       );
       return answer === 'HTML' ? 'html' : answer === 'PDF' ? 'pdf' : null;
     },
-    renderWithQuarto: (path, text, format) =>
-      invoke<{ path: string | null; log: string }>('render_with_quarto', { path, text, format }),
-    async tellQuartoFailed(name, log) {
-      await message(log || 'Quarto said nothing.', {
-        title: `Quarto couldn’t render “${name}”.`,
+    quartoResultTaken: (path, format) =>
+      invoke<string | null>('quarto_result_taken', { path, format }),
+    async askQuartoTaken(name) {
+      // Keep Both is the button Return presses: nothing of the person's is lost by it.
+      const answer = await message(
+        'Do you want to replace it with the new render? Keep Both saves the new one under another name.',
+        {
+          title: `“${name}” already exists.`,
+          kind: 'warning',
+          buttons: { yes: 'Keep Both', no: 'Replace', cancel: 'Cancel' },
+        },
+      );
+      return answer === 'Keep Both' ? 'keep' : answer === 'Replace' ? 'replace' : null;
+    },
+    renderWithQuarto: (path, text, format, replace) =>
+      invoke<QuartoRendered>('render_with_quarto', { path, text, format, replace }),
+    cancelQuartoRender: () => invoke<boolean>('cancel_quarto_render'),
+    async tellQuartoFailed(name, log, more) {
+      const title = `Quarto couldn’t render “${name}”.`;
+      const words = log || 'Quarto said nothing.';
+      if (!more) {
+        await message(words, { title, kind: 'error' });
+        return;
+      }
+      // The sheet has the end of what Quarto said; the rest is in a log.
+      const answer = await message(`${words}\n\nThe rest is in the log.`, {
+        title,
         kind: 'error',
+        buttons: { ok: 'OK', cancel: 'Reveal Log' },
       });
+      if (answer === 'Reveal Log') await invoke('quarto_log_reveal');
     },
     async saveAs(text, suggestedName, folder) {
       const filters = panelFilters(suggestedName);

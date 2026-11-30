@@ -128,8 +128,11 @@ out. In the Mac app, File › Render with Quarto… (#1605) does the same to a s
 file when Quarto is installed (where its installers put it, or on the `PATH`; the row is dimmed
 otherwise): it asks for HTML or PDF in a sheet, writes the file's text with every pending change
 accepted (never the file with its marks) beside the document, runs `quarto render` on that copy
-with the login shell's `PATH`, names the result after the document (`notes.qmd` to `notes.html`,
-replacing the last one) and opens it; where Quarto fails, its own words are in a sheet. Several windows of one document on one Mac work, but live collaboration with people means
+with the login shell's `PATH`, names the result after the document (`notes.qmd` to `notes.html`)
+and opens it. No file of the person's is replaced unless they say so: where a file has that name, a
+sheet asks Replace or Keep Both (which saves `notes 2.html`). A card says that Quarto is working, and
+its Cancel stops Quarto and everything it started; where Quarto fails, its last lines are in a sheet,
+with Reveal Log for the rest. Several windows of one document on one Mac work, but live collaboration with people means
 people on different computers.
 
 Live collaboration with AI means an agent that works in the document as itself. In Word and Google

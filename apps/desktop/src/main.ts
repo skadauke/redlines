@@ -285,6 +285,8 @@ let zoom: PageZoom | null = null;
 let menuState: MenuState | null = null;
 /** Whether Quarto is installed where the app looks for it (File › Render with Quarto…, #1605). */
 let quartoFound = false;
+/** Whether a render with Quarto is under way in this window: it renders one document at a time. */
+let quartoRendering = false;
 /** Whether comments being written wait a moment to be kept (`ReviewOptions.onDraftsPending`). */
 let draftsPending = false;
 
@@ -2400,19 +2402,32 @@ const commands: MenuCommands = {
   },
   renderWithQuarto: () => {
     const path = controller.state.path;
-    if (!isQuartoFile(path)) return;
+    // One render at a time in a window: the app refuses another, and says so in words no one needs.
+    if (!isQuartoFile(path) || quartoRendering) return;
+    quartoRendering = true;
     void renderWithQuarto({
       host,
       path,
       name: controller.state.name,
       // The text as the file has it, with its pending changes: the render takes them accepted.
       text: editor.getDoc(),
-      working: () => notifications.show({ key: 'quarto-render', text: 'Rendering with Quarto…' }),
+      working: (cancel) =>
+        notifications.show({
+          key: 'quarto-render',
+          text: 'Rendering with Quarto…',
+          // Its one button, and Esc on it, stop Quarto and all it started.
+          dismissLabel: 'Cancel',
+          onDismiss: cancel,
+        }),
       say: (words) => notice.flash(words),
-    }).catch((error: unknown) => {
-      console.error('Could not render with Quarto', error);
-      notice.flash('Couldn’t render with Quarto.');
-    });
+    })
+      .catch((error: unknown) => {
+        console.error('Could not render with Quarto', error);
+        notice.flash('Couldn’t render with Quarto.');
+      })
+      .finally(() => {
+        quartoRendering = false;
+      });
   },
   openDocx: () =>
     void openWord({
