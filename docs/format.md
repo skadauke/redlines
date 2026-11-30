@@ -1115,7 +1115,11 @@ at the outer edge of a whole inline construct. A marker never goes:
 2. inside a link destination, title or reference label, between `]` and `(`, or inside the text of
    a collapsed or shortcut reference link (`[text]`, `[text][]`). The text of an inline link is
    fine;
-3. directly before `www.`;
+3. directly before `www.`. A change whose closer would stand there, as when text is typed in front
+   of the address, takes the whole address into the change, as a substitution of it
+   (`see <!--sub k3x9 www.example.com-->xwww.example.com<!--/k3x9--> now`); one whose new text starts
+   with an address starts in front of the character before it; and one that leaves no address
+   after its opener (the first `w` deleted) is written as it is (#1601);
 4. directly after an unescaped backslash. Visible text that ends in a backslash is written `\\`.
    The change takes in what follows instead, so that its closer does not stand there:
 
@@ -1217,8 +1221,12 @@ at the outer edge of a whole inline construct. A marker never goes:
    as the emoji in the file and as written in the newest view. A change whose end would stand there,
    as when text is typed or a word is replaced in front of a shortcode, takes the shortcode into the
    change, as a substitution of it (`Camp <!--sub k3x9 :tent:-->x:tent:<!--/k3x9--> here`), which
-   reads alike in every order of decisions; a change whose start or edge would stand there, such as
-   deleting the character or formatting the shortcode alone, is refused, in words that say so. The
+   reads alike in every order of decisions. A change whose start would stand there, such as
+   deleting the character in front, starts in front of the word that character ends (back to white
+   space, a line's prefix, a bracket or another marker), and its end then takes the shortcode in:
+   `Say <!--sub k3x9 abc:tent:-->ab:tent:<!--/k3x9--> here` (#1601). Where no such word is there (a
+   marker or a bracket right in front), and where a format's edge would stand there (formatting the
+   shortcode alone), the change is refused, in words that say so. The
    letter after a shortcode, where GitHub shows the emoji too, is no place of this rule. A pair of
    emphasis around a shortcode (`*:tent:*`) is a construct (above), and the markers stand outside it. The rule is held where a marker is placed: text that an author types or
    edits inside their own pending insertion keeps the markers it has.

@@ -824,7 +824,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/inline.ts',
     'STUCK_SHORTCODE',
     'widen',
-    'a marker between a word and an emoji shortcode, a refusal the scanner first reads in its new words: widened, else asked about (#1601)',
+    "a marker between a word and an emoji shortcode: a closer takes the shortcode in, and an edit's opener the word in front (#1601); a format's edge, or a word that another marker or a bracket stands in, is widened, else asked about",
   ],
   [
     'packages/format/src/track.ts',

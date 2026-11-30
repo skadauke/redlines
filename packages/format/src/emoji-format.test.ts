@@ -208,14 +208,28 @@ describe('no marker goes between a letter, a digit or punctuation and a shortcod
   const text = 'Say abc:tent: here.\n';
   const at = text.indexOf(':');
 
-  it('refuses to delete or replace the letter in front of one, in words that say why', () => {
-    expect(refusal(() => edit(text, { from: at - 1, to: at, insert: '' }))).toMatch(STUCK);
-    for (const glued of ['Say a9:smile: here.\n', 'Say né:tent: here.\n']) {
+  it('takes the word and the shortcode into the deletion of the letter in front of one (#1601)', () => {
+    // The opener would stand between the letter and the shortcode: the change starts in front of
+    // the word instead, and its closer takes the shortcode in, as the old refusal told the person
+    // to do ("Select the shortcode along with the text before it").
+    const deleted = edit(text, { from: at - 1, to: at, insert: '' });
+    expect(body(deleted)).toBe('Say <!--sub k3x9 abc:tent:-->ab:tent:<!--/k3x9--> here.\n');
+    expect(rejected(deleted)).toBe(text);
+    expect(accepted(deleted)).toBe('Say ab:tent: here.\n');
+    for (const [glued, expected] of [
+      ['Say a9:smile: here.\n', 'Say <!--sub k3x9 a9:smile:-->a:smile:<!--/k3x9--> here.\n'],
+      ['Say né:tent: here.\n', 'Say <!--sub k3x9 né:tent:-->n:tent:<!--/k3x9--> here.\n'],
+      // Punctuation in front goes with the word.
+      ['Say x(ab:tent: y\n', 'Say <!--sub k3x9 x(ab:tent:-->x(a:tent:<!--/k3x9--> y\n'],
+      // A line's own prefix stays out of it: at the start of a block's text the opener goes on the
+      // line before it (format §3.3).
+      ['> ab:tent: y\n', '> <!--sub k3x9 ab:tent:-->\n>\n> a:tent:<!--/k3x9--> y\n'],
+    ] as const) {
       const colon = glued.indexOf(':');
-      expect(
-        refusal(() => edit(glued, { from: colon - 1, to: colon, insert: '' })),
-        glued,
-      ).toMatch(STUCK);
+      const after = edit(glued, { from: colon - 1, to: colon, insert: '' });
+      expect(body(after), glued).toBe(expected);
+      expect(rejected(after), glued).toBe(glued);
+      expect(accepted(after), glued).toBe(glued.slice(0, colon - 1) + glued.slice(colon));
     }
   });
 
@@ -251,11 +265,12 @@ describe('no marker goes between a letter, a digit or punctuation and a shortcod
     expect(accepted(started)).toBe('G:tent: Camp\n');
   });
 
-  it('refuses the opener that would stand between a letter and a shortcode, with words to follow', () => {
-    const why = refusal(() => edit(text, { from: at - 1, to: at, insert: '' }));
-    expect(why).toMatch(STUCK);
-    // Plain is read-only while Track Changes is on, which is when this is said: it is no advice.
-    expect(why).not.toMatch(/Plain/);
+  it('takes the word in front into a shortcode typed right after it (#1601)', () => {
+    const plain = 'Say abc here.\n';
+    const after = edit(plain, { from: 7, to: 7, insert: ':tent:' });
+    expect(body(after)).toBe('Say <!--sub k3x9 abc-->abc:tent:<!--/k3x9--> here.\n');
+    expect(rejected(after)).toBe(plain);
+    expect(accepted(after)).toBe('Say abc:tent: here.\n');
   });
 
   it('takes a space or punctuation typed there, and a word replaced by one that ends in a space', () => {
