@@ -1124,7 +1124,15 @@ at the outer edge of a whole inline construct. A marker never goes:
 2. inside a link destination, title or reference label, between `]` and `(`, or inside the text of
    a collapsed or shortcut reference link (`[text]`, `[text][]`). The text of an inline link is
    fine;
-3. directly before `www.`;
+3. directly before `www.`. A change whose closer would stand there, as when text is typed in front
+   of the address, takes the whole address into the change, as a substitution of it
+   (`see <!--sub k3x9 www.example.com-->xwww.example.com<!--/k3x9--> now`); one whose new text starts
+   with an address starts in front of the character before it; and one that leaves no address
+   after its opener (the first `w` deleted) is written as it is (#1601). These hold where no
+   emphasis delimiter (`*`, `_`, `~`) is near the place or in the change, where the address is no
+   `<www.…>` in angle brackets, and where the marker isn't at the start of a line's text (after a
+   heading's `#`s or a task item's box, where a space typed would be read as text in the file).
+   Elsewhere the fine form refuses the place, and the writer widens the edit to its unit (§3.12);
 4. directly after an unescaped backslash. Visible text that ends in a backslash is written `\\`.
    The change takes in what follows instead, so that its closer does not stand there:
 
@@ -1226,8 +1234,14 @@ at the outer edge of a whole inline construct. A marker never goes:
    as the emoji in the file and as written in the newest view. A change whose end would stand there,
    as when text is typed or a word is replaced in front of a shortcode, takes the shortcode into the
    change, as a substitution of it (`Camp <!--sub k3x9 :tent:-->x:tent:<!--/k3x9--> here`), which
-   reads alike in every order of decisions; a change whose start or edge would stand there, such as
-   deleting the character or formatting the shortcode alone, is refused, in words that say so. The
+   reads alike in every order of decisions. A change whose start would stand there, such as
+   deleting the character in front, starts in front of the word that character ends (back to white
+   space, a line's prefix, a bracket or another marker), and its end then takes the shortcode in:
+   `Say <!--sub k3x9 abc:tent:-->ab:tent:<!--/k3x9--> here` (#1601), where no emphasis delimiter is
+   near (as for `www.`, rule 3). Where no such word is there (a marker or a bracket right in front),
+   or a delimiter is near, the fine form refuses the place, and the writer widens the edit to its
+   unit (§3.12); where a format's edge would stand there (formatting the shortcode alone), the
+   format is refused, in words that say so. The
    letter after a shortcode, where GitHub shows the emoji too, is no place of this rule. A pair of
    emphasis around a shortcode (`*:tent:*`) is a construct (above), and the markers stand outside it. The rule is held where a marker is placed: text that an author types or
    edits inside their own pending insertion keeps the markers it has.
@@ -1704,7 +1718,11 @@ those lines in front of such an item. Another person's pending insertion on thos
 to the newest view and none to the original, is no reason to refuse where none of the lines is one
 of those; a split of theirs is, where the three readings differ, because rejecting it would leave the
 indentation of the line after it behind (#291). The first item may follow front matter and the blank
-lines after it. A refusal says that the changes below are to be decided first,
+lines after it. Where the line right below the first item is an item numbered other than 1, or an
+empty item, the editor's Backspace writes the marker's removal and the blank line that keeps that item
+apart as one replacement of the item's line, which no finer form holds: the list is replaced (§3.12),
+its new text a paragraph and the rest of the list (`<!--sub k3x9 1. one\n2. two-->`⏎`one`⏎⏎`2. two`),
+and every order reads alike (#291). A refusal says that the changes below are to be decided first,
 or that the marker can be taken out with Track Changes off. The editor keeps the first item of a
 list in its list while a line below it would read as text of it, and says so. The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
@@ -3658,7 +3676,8 @@ at that rung. That line is then a line of the newest view, so the closer has a p
 blank line follows the unit already; with text right after the code, the unit is not written at
 that rung, and the next one decides. A list whose container holds any blocks, at the top of the
 document or in quotes and nothing else, may become several lists in its new text (an outdent out of
-a nested list splits its parent), so the list around the item takes the change there, its closer
+a nested list splits its parent), or a paragraph followed by lists (its first item out of the list,
+#291), so the list around the item takes the change there, its closer
 after the text that follows the code; that write is kept only where micromark reads its file as
 the newest view, since a closer alone at the margin in front of the next item of the list would
 start a new list there. The columns are counted after the quote markers in a quote (a CRLF break
@@ -3672,10 +3691,11 @@ line break before a quote line's `>` or right after it, or a `>` deleted, ends t
 new text's last line, `>     two`, stands in a new quote with no item around it, where its
 indentation is code. The new text is read with the unit's prefix in front of its first line, as
 CommonMark and micromark read code in their containers, and a closer at the end of a line of code
-is no place at that rung either. No rung in the quote has a place for one, so such an edit is
-written by a finer form where one reads alike (with CRLF line breaks, the line break right after a
-`>`), and refused otherwise, in the words of the refusal its fine form meets; before, the closer
-was written after the code, which micromark showed as text.
+is no place at that rung either. No rung in the quote has a place for one; the quote itself is the
+rung that holds it, at the top of the document, whose closer stands alone on the line after the
+code, where the quote has ended. A quote whose lines are the same as its list's, or its paragraph's,
+is a rung of its own after them, not the same rung tried again. Before #1692 the closer was written
+after the code, which micromark showed as text, and #1692 refused such an edit.
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of

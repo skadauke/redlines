@@ -339,9 +339,10 @@ its case; each is a bug. The list is what has been found, not a count of what is
   as a lazy line of the item's paragraph, where CommonMark reads a list. Backspace at the first
   item of a list now reads the line below it as the file does (`ownLines` in `blocks/joins.ts`) and
   writes the blank line that keeps it apart (#446); the keys of Return, Tab and Shift-Tab read such
-  a line as the text it is since #600 (format §3.2). Left: at the first line of the file with Track
-  Changes on the key still refuses, since the format has no place for the blank line next to the
-  marker's deletion (#291).
+  a line as the text it is since #600 (format §3.2). At the first line of the file with Track
+  Changes on, the marker's removal and that blank line are written as a replacement of the list
+  (#291); the key still refuses above an underline (`---`), and where another person's change is
+  in the item's line.
 - The last check (`selfCheck`) compares letters and digits, and where the edit takes no line break
   away, where the line breaks fall among them: a line break that an edit lost between lines of
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement
@@ -373,7 +374,6 @@ its case; each is a bug. The list is what has been found, not a count of what is
   holds it (#1519). Next to a rule, a task box or a heading, and a key at a time, it is written and
   reads alike; files that already hold another person's widened replacement with an empty item
   under the text, which new edits no longer write, are not checked.
-- A tracked edit that ends a quote around a list item writes its closer into indented code (#1518).
 - A line break and a quote's prefix typed in front of a paragraph after a blank line, under a quote in
   a list item whose last line is indented code (`- a⏎  > q⏎  >     r⏎⏎‸after`, typing `⏎  > `), is
   written by its fine form, which reads otherwise in some order (found with #1765).
