@@ -223,7 +223,7 @@ describe('citations from the bibliography (#1171)', () => {
     await vi.waitFor(() =>
       expect([...editor.view.dom.querySelectorAll('.rl-ref')].map((e) => e.textContent)).toEqual([
         expect.stringContaining('Knuth, Donald E. 1984a.'),
-        expect.stringContaining('———. 1984b.'),
+        expect.stringContaining('Knuth, Donald E. 1984b.'),
         expect.stringContaining('Lamport, Leslie. 1994.'),
       ]),
     );
@@ -242,6 +242,21 @@ describe('citations from the bibliography (#1171)', () => {
     const at = doc.indexOf(' @knuth1984');
     editor.view.dispatch({ changes: { from: at, to: at + ' @knuth1984'.length } });
     await vi.waitFor(() => expect(inPart()).toEqual(['Knuth (1984)']));
+  });
+
+  it('uses the csl file’s substitute for a repeated author in the list (#1602)', async () => {
+    const bib = `${BIB}\n@article{knuth1984lp, author = {Knuth, Donald E.}, title = {Literate Programming}, year = {1984}}`;
+    const csl =
+      '<style><id>http://www.zotero.org/styles/chicago-author-date</id><bibliography subsequent-author-substitute="———"><layout/></bibliography></style>';
+    const doc =
+      '---\nbibliography: refs.bib\ncsl: s.csl\n---\n\nSee @knuth1984lp and @knuth1984.\n\n::: {#refs}\n:::\n';
+    const editor = withHost(doc, { 'refs.bib': bib, 's.csl': csl });
+    await vi.waitFor(() =>
+      expect([...editor.view.dom.querySelectorAll('.rl-ref')].map((e) => e.textContent)).toEqual([
+        expect.stringContaining('Knuth, Donald E. 1984a.'),
+        expect.stringContaining('———. 1984b.'),
+      ]),
+    );
   });
 
   it('takes the style from the csl file the front matter names', async () => {
