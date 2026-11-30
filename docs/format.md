@@ -2748,7 +2748,12 @@ this table first", a marker that can't follow), the operation is made as Track C
 on the table as the newest view reads it, and written as the replacement of the table (§3.12), with
 other people's pending changes in its old text. A paste that needs more rows or columns than the table has is written the same
 way, and an operation on a table in the new text of another person's pending replacement is written
-into that text (#726). The words stay for what no unit holds (a table that is the whole text, where
+into that text (#726). So is a change of a table's rows, columns or alignment that rejecting a
+pending split in front of the table would strand (#1775): a table pasted after a paragraph with
+Track Changes on is an insertion with a split in front of it, and accepting the insertion and
+rejecting the split joins the header to the paragraph, where the lines are no table and a row's or a
+column's mark could not be decided. The operation is written at the grain of a row or a column where
+rejecting the split leaves every such mark in a table, as the last row inserted below the table does. The words stay for what no unit holds (a table that is the whole text, where
 the closer would stand alone on its line; a marker inside an unclosed comment; a row with no
 leading pipe; a header alignment while the header's row change is pending), where the person is
 asked and the operation or the paste is made without tracking, as §3.13 says (the app asks; a host
@@ -3079,8 +3084,9 @@ it, one per line:
   - **With no text** the operation writes the pipes alone, so that the cell is there to put a caret
     in, and every row then ends in a closing pipe: `| 1 | 2` becomes `| 1 | 2 |  |`. The editor
     does this when an input method starts to compose in the cell.
-  - **Refused:** a pipe or a line break in the text, as in any cell; a cell the row has, and a
-    column the table lacks ("That cell is not one its row lacks."); the header, and a row the
+  - **Refused:** a pipe or a line break in the text, as in any cell; a column the table
+    lacks ("That part of the table is no longer there."); a cell the row has is written as nothing,
+    with no message; the header, and a row the
     table lacks ("That row is no longer there.").
   - **A row at the new place of a move that is not yet decided** (the row with the
     `<!--ins ID row-->` mark, whose old place is kept below the table) would get the pipes in that
