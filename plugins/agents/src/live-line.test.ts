@@ -141,6 +141,28 @@ describe('renderLiveLine', () => {
     );
   });
 
+  it('says what is true of a question that may suggest changes: only suggestions, in the selection (#1593)', () => {
+    const el = renderLiveLine({ ...ASK, readOnly: true, suggests: true }, actions());
+    const note = el.querySelector('.rl-ask-note')?.textContent;
+    expect(note).toBe(
+      'Claude reads files here to answer, and may suggest changes to your selection.',
+    );
+    expect(note).not.toMatch(/changes nothing/);
+    // An agent the person added, which Redlines can't hold to its tools, is told as it was.
+    const GEMINI: LiveLine = {
+      kind: 'asking',
+      agent: 'gemini',
+      agentName: 'Gemini',
+      folder: '/p',
+      readLimit: 'machine',
+      readOnly: true,
+      suggests: true,
+    };
+    expect(renderLiveLine(GEMINI, actions()).querySelector('.rl-ask-note')?.textContent).toBe(
+      'Redlines can’t keep Gemini to one folder: its own settings decide what it reads. It may also act on its own.',
+    );
+  });
+
   it('does not say it of an agent that reads the whole Mac: it says what is true of it', () => {
     const GEMINI: LiveLine = {
       kind: 'asking',

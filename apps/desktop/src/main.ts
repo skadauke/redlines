@@ -90,7 +90,13 @@ import { addImages, type ImageAdding } from './image-add.ts';
 import { croppedFile } from './image-crop.ts';
 import { createImageWatch } from './image-watch.ts';
 import { createImageSizes } from './image-sizes.ts';
-import { localImagePath, localImageUrl, relativeImagePath } from './images.ts';
+import {
+  localImagePath,
+  localPicturePath,
+  localPictureUrl,
+  pictureFolderOf,
+  relativeImagePath,
+} from './images.ts';
 import { exposeForJourneys } from './journey-hook.ts';
 import {
   appMenuModel,
@@ -109,17 +115,17 @@ import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
 import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
 import {
-  carriedText,
+  carryAlong,
   foundText,
   localPictureLinks,
   missingText,
   outsideText,
-  PICTURES_NOT_CARRIED,
   type Carried,
   type Found,
 } from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage, printTitle } from './print.ts';
 import { exportToWord } from './word-export.ts';
+import { isQuartoFile, renderWithQuarto } from './quarto-render.ts';
 import {
   embeddedSources,
   embeddedText,
@@ -152,6 +158,8 @@ import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
+import { installContextMenus } from './ui/context-menu.ts';
+import { fieldSpelling } from './ui/field-spelling.ts';
 import {
   createDevLog,
   documentHash,
@@ -256,6 +264,31 @@ const app = element('.rl-app');
 const main = element('.rl-main');
 const scroller = element('.rl-scroller');
 const notice = createNotice(main);
+// Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
+// app, and the bundled dictionary where the app has none, and in a plain browser. The editor and
+// the text fields' right-click menu share it (#1627).
+const spellChecker = isTauri
+  ? systemSpellChecker(() => bundledSpellChecker())
+  : bundledSpellChecker();
+// What a right-click shows, here and in every window of the app (ui/context-menu.ts, #1575): the
+// system's menu never, a text field's Cut, Copy, Paste and Select All, and what a control offers.
+// Paste is the Mac's own where the host has it, so that what a web page put on the clipboard is
+// converted as ⌘V does it, and the clipboard's text otherwise. A misspelled word in a comment's box
+// has the checker's guesses, Ignore Spelling and Learn Spelling at the top (#1627), through the
+// document's editor, which is made below.
+installContextMenus(document, {
+  ...(host.pasteInDocument
+    ? { paste: () => host.pasteInDocument?.() ?? Promise.resolve(false) }
+    : {}),
+  readText: () => host.readClipboardText(),
+  notice: (message) => notice.flash(message),
+  spelling: fieldSpelling({
+    checker: spellChecker,
+    on: () => settings.spellCheck,
+    ignore: (word) => editor.ignoreSpelling(word),
+    learn: (word) => editor.learnSpelling(word),
+  }),
+});
 // The dev log, in a build that isn't a release (dev-log.ts, #1205): what the person is told, and
 // what the editor refuses, is kept in it, and so are errors and agent runs below.
 const devLog = await createDevLog(isTauri ? tauriDevLogLink() : null);
@@ -283,6 +316,10 @@ let ui: EditorUiState | null = null;
 let zoom: PageZoom | null = null;
 /** What the menu bar was last told, which ⌘+ typed as "+" asks whether its row is enabled. */
 let menuState: MenuState | null = null;
+/** Whether Quarto is installed where the app looks for it (File › Render with Quarto…, #1605). */
+let quartoFound = false;
+/** Whether a render with Quarto is under way in this window: it renders one document at a time. */
+let quartoRendering = false;
 /** Whether comments being written wait a moment to be kept (`ReviewOptions.onDraftsPending`). */
 let draftsPending = false;
 
@@ -420,6 +457,13 @@ const openInNewWindow = (path?: string, line?: number) =>
  * has allowed the page to load from it (`showImages`). Null until then, and in a browser tab.
  */
 let imageFolder: string | null = null;
+/**
+ * The folders the preview loads the document's pictures from: its project's folder and, beside it,
+ * the folder its pictures may come from, the home folder or its drive (#1557). A picture outside the
+ * project shows when it is in the second. Includes and the files a document names stay with the
+ * project (`imageFolder`). Null until the app has allowed the page to load from them.
+ */
+let pictureFolders: readonly string[] | null = null;
 /** Settles when the project of the open document is found (`showImages`): what reads beside it waits. */
 let projectKnown: Promise<void> = Promise.resolve();
 let projectPending = false;
@@ -466,11 +510,11 @@ const SIZES_WAIT_MS = 400;
 function knowImageSizes(
   srcs: readonly string[],
   document: string | null = imageDocument,
-  root: string | null = imageFolder,
+  folders: readonly string[] | null = pictureFolders,
 ): Promise<void> {
-  if (document === null || root === null) return Promise.resolve();
+  if (document === null || folders === null) return Promise.resolve();
   const files = srcs
-    .map((src) => localImagePath(src, document, root))
+    .map((src) => localPicturePath(src, document, folders))
     .filter((file): file is string => file !== null);
   if (files.length === 0) return Promise.resolve();
   // A size known already is an answer at once.
@@ -507,8 +551,10 @@ const imageWatch = createImageWatch((paths) => host.imageStamps(paths));
  */
 function openImageInPreview(src: string): void {
   const document = imageDocument;
-  const root = imageFolder;
-  const path = document && root !== null ? localImagePath(src, document, root) : null;
+  const folders = pictureFolders;
+  const path = document && folders !== null ? localPicturePath(src, document, folders) : null;
+  // The folder that holds it: the project's, or the reach's for one outside the project (#1557).
+  const root = path !== null && folders !== null ? pictureFolderOf(path, folders) : null;
   if (path === null || root === null) {
     notice.flash('Couldn’t open the image.');
     return;
@@ -526,8 +572,8 @@ function openImageInPreview(src: string): void {
  */
 async function cropLocalImage(src: string, crop: CropRect): Promise<string> {
   const document = imageDocument;
-  const root = imageFolder;
-  const path = document && root !== null ? localImagePath(src, document, root) : null;
+  const folders = pictureFolders;
+  const path = document && folders !== null ? localPicturePath(src, document, folders) : null;
   if (document === null || path === null) {
     throw new Error('Only an image in this document’s folder can be cropped.');
   }
@@ -707,9 +753,9 @@ const editor = createEditor(element('#editor'), {
   openLink: (address) => openAddress(address),
   resolveImage: (src) => {
     const path = imageDocument;
-    if (!path || imageFolder === null) return null;
+    if (!path || pictureFolders === null) return null;
     // The URL of an image saved again carries a version, so that it loads from the file again.
-    return localImageUrl(src, path, imageFolder, (file) => {
+    return localPictureUrl(src, path, pictureFolders, (file) => {
       const url = host.imageUrl(file);
       return url === null ? null : imageWatch.url(file, url);
     });
@@ -719,7 +765,8 @@ const editor = createEditor(element('#editor'), {
   imageData: (src) => readImageForAgent(src).catch(() => null),
   imageSize: (src) => {
     const path = imageDocument;
-    const file = path && imageFolder !== null ? localImagePath(src, path, imageFolder) : null;
+    const file =
+      path && pictureFolders !== null ? localPicturePath(src, path, pictureFolders) : null;
     return file === null ? null : imageSizes.of(file);
   },
   // The formatter of citations is loaded only when a document names a bibliography.
@@ -770,9 +817,7 @@ const editor = createEditor(element('#editor'), {
   // Crop… (#624): a cropped copy of the picture goes in the project's folder for images.
   cropImage: isTauri || import.meta.env.DEV ? (src, crop) => cropLocalImage(src, crop) : undefined,
   typing: typingOf(settings),
-  // Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
-  // app, and the bundled dictionary where the app has none, and in a plain browser.
-  spelling: isTauri ? systemSpellChecker(() => bundledSpellChecker()) : bundledSpellChecker(),
+  spelling: spellChecker,
   // A word ended with a space, punctuation or Return gets the system's correction (its
   // autocorrection, or a text replacement), which only the app can ask for; a plain
   // browser has none. Asked only while Preferences' spell check is on (the editor sees to that).
@@ -1143,6 +1188,7 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
     if (path === imageDocument) return;
     imageDocument = path;
     imageFolder = null;
+    pictureFolders = null;
     awaitProject();
   },
   // A change on disk that is nothing but the work of this person's agents is a step to undo.
@@ -1167,37 +1213,27 @@ for (const type of ['beforeinput', 'paste', 'cut', 'drop']) {
 /**
  * Copies the document's local pictures to where the document saved at `to` finds them, and points
  * the links that had to change at the copies (an edit, tracked as any is). A notification says what
- * was copied. Resolves to whether a link changed.
+ * was copied, and asks before a picture from outside the document's project is (#1557). Resolves to
+ * whether a link changed.
  */
-async function carryPictures(from: string, to: string): Promise<boolean> {
-  const links = localPictureLinks(imageSources(editor.view.state));
-  if (links.length === 0) return false;
-  let carried: Carried;
-  try {
-    carried = await invoke<Carried>('carry_images', {
-      from,
-      to,
-      links,
-      folder: loadSettings().imageFolderName,
-    });
-  } catch (error) {
-    // Said, and stays: the new file's pictures are missing until they are copied by hand.
-    console.error('Could not take the pictures along', error);
-    notifications.show({ text: PICTURES_NOT_CARRIED, key: 'pictures-along' });
-    return false;
-  }
-  const relink = new Map(carried.relinked.map(({ from: was, to: now }) => [was, now]));
-  const changed = relink.size > 0 ? setImageSrcs(editor.view, relink) : 0;
-  const text = carriedText(carried, changed);
-  if (text) {
-    notifications.show({
-      text,
-      key: 'pictures-along',
-      // A picture left behind stays said until it is read.
-      ...(carried.refused.length === 0 ? { timeout: PASSING_MS } : {}),
-    });
-  }
-  return changed > 0;
+function carryPictures(from: string, to: string): Promise<boolean> {
+  return carryAlong(
+    {
+      carry: (links, outside) =>
+        invoke<Carried>('carry_images', {
+          from,
+          to,
+          links,
+          folder: loadSettings().imageFolderName,
+          ...(outside ? { outside: true } : {}),
+        }),
+      relink: (links) => setImageSrcs(editor.view, links),
+      show: (options) => void notifications.show(options),
+      holds: (path) => doc?.path === path,
+    },
+    to,
+    localPictureLinks(imageSources(editor.view.state)),
+  );
 }
 
 /**
@@ -1557,6 +1593,7 @@ const projectOf = (path: string) => host.projectRoot(path);
  */
 function showImages(path: string | null): Promise<void> {
   imageFolder = null;
+  pictureFolders = null;
   imageWatch.forget();
   imageSizes.forget();
   editor.refreshImages();
@@ -1570,17 +1607,20 @@ function showImages(path: string | null): Promise<void> {
 
 async function findProject(path: string): Promise<void> {
   try {
-    const [root, allowed] = await Promise.all([projectOf(path), host.allowImages(path)]);
+    const [root, reach] = await Promise.all([projectOf(path), host.allowImages(path)]);
     // Another file may have opened meanwhile.
-    if (!allowed || doc?.path !== path) return;
+    if (reach === null || doc?.path !== path) return;
     // The home folder and what is above it is no project: only the document's own folder loads
-    // its images, which paste and crop write there (#451).
+    // its images, which paste and crop write there (#451). Its pictures may come from further,
+    // anywhere in the reach (#1557).
     const folder = root.tooBroad ? dirname(path) : root.folder;
-    // Drawn once, each with its box: not first without a size, and again when it comes. The folder
-    // is the preview's only after the wait, so that nothing drawn meanwhile is drawn without one.
-    await knowImageSizes(editor.localImages(), path, folder);
+    const folders = reach === folder ? [folder] : [folder, reach];
+    // Drawn once, each with its box: not first without a size, and again when it comes. The folders
+    // are the preview's only after the wait, so that nothing drawn meanwhile is drawn without one.
+    await knowImageSizes(editor.localImages(), path, folders);
     if (doc?.path !== path) return;
     imageFolder = folder;
+    pictureFolders = folders;
     editor.refreshImages();
     imageWatch.settle();
     // A document moved elsewhere may have left its pictures behind (#1350).
@@ -1725,9 +1765,11 @@ function openFilesAndFoldersSettings(): void {
   });
 }
 
-// Ask: a question about the selection, answered in a bubble beside it, which writes nothing to the
-// file. It runs the agents as a comment's run does, with the tools that read; registered here, after
-// the review interface, it follows Add Comment and Highlight in the Format menu.
+// Ask: a question about the selection, answered in a bubble beside it. It runs the agents as a
+// comment's run does, with the tools that read, and one that suggests a change (#1593): a tracked
+// change in the agent's name, in the selection, which the bubble lists to accept or reject. Nothing
+// else is written to the file. Registered here, after the review interface, it follows Add Comment
+// and Highlight in the Format menu.
 const ask = createAsk(editor, {
   agents,
   author,
@@ -1736,6 +1778,8 @@ const ask = createAsk(editor, {
     generation: () => controller.generation,
     read: () => editor.getDoc(),
   },
+  // An agent's change goes in as a comment's run's does: a step to undo, tracked in its name.
+  edits: { apply: (next, step, base) => controller.applyAgentEdit(next, step, base) },
   projectRoot: projectOf,
   settings: agentSettings,
   // An Ask that names no agent goes to the one the person chose in Preferences (#528), unless this
@@ -1815,15 +1859,15 @@ createAltText(editor, {
  */
 async function readImageForWord(src: string): Promise<Uint8Array | undefined> {
   const document = imageDocument;
-  const root = imageFolder ?? (isTauri ? null : '');
-  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || document === null || root === null) return undefined;
+  const folders = pictureFolders ?? (isTauri ? null : ['']);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || document === null || folders === null) return undefined;
   let relative: string;
   try {
     relative = decodeURIComponent(src.replace(/[?#].*$/s, ''));
   } catch {
     return undefined;
   }
-  const path = localImagePath(relative, document, root);
+  const path = localPicturePath(relative, document, folders);
   if (path === null) return undefined;
   try {
     if (isTauri) {
@@ -1849,8 +1893,8 @@ const AGENT_IMAGE_BYTES = 3_670_016;
  */
 async function readImageForAgent(src: string): Promise<{ mimeType: string; data: string }> {
   const document = imageDocument;
-  const root = imageFolder;
-  const path = document && root !== null ? localImagePath(src, document, root) : null;
+  const folders = pictureFolders;
+  const path = document && folders !== null ? localPicturePath(src, document, folders) : null;
   if (path === null) throw new Error('Only an image in this document’s folder can be described.');
   if (isTauri) {
     try {
@@ -2401,6 +2445,35 @@ const commands: MenuCommands = {
       notice.flash('Couldn’t export the PDF.');
     });
   },
+  renderWithQuarto: () => {
+    const path = controller.state.path;
+    // One render at a time in a window: the app refuses another, and says so in words no one needs.
+    if (!isQuartoFile(path) || quartoRendering) return;
+    quartoRendering = true;
+    void renderWithQuarto({
+      host,
+      path,
+      name: controller.state.name,
+      // The text as the file has it, with its pending changes: the render takes them accepted.
+      text: editor.getDoc(),
+      working: (cancel) =>
+        notifications.show({
+          key: 'quarto-render',
+          text: 'Rendering with Quarto…',
+          // Its one button, and Esc on it, stop Quarto and all it started.
+          dismissLabel: 'Cancel',
+          onDismiss: cancel,
+        }),
+      say: (words) => notice.flash(words),
+    })
+      .catch((error: unknown) => {
+        console.error('Could not render with Quarto', error);
+        notice.flash('Couldn’t render with Quarto.');
+      })
+      .finally(() => {
+        quartoRendering = false;
+      });
+  },
   openDocx: () =>
     void openWord({
       host,
@@ -2584,6 +2657,18 @@ let nativeMenu: NativeMenu | null = null;
 /** The documents of Open Recent that are still there: the list the menu shows. */
 let recentShown: readonly string[] = [];
 
+/** Asks whether Quarto is installed, again each time the window comes to the front. */
+function checkQuarto(): void {
+  void host
+    .findQuarto?.()
+    .then((found) => {
+      if (found === quartoFound) return;
+      quartoFound = found;
+      render();
+    })
+    .catch(() => {});
+}
+
 /**
  * Looks again at which of the recent documents are still there, and redraws the menu if that
  * changed. Called when the list changes, anywhere, and when the window gets focus.
@@ -2668,6 +2753,7 @@ function render(): void {
     zoom: zoom?.level() ?? null,
     textSize: settings.textSize,
     hasFile: doc.path !== null,
+    quartoRender: quartoFound && isQuartoFile(doc.path),
     recent: recentShown,
     activeCommands: ui.activeCommands,
     enabledCommands: ui.enabledCommands,
@@ -2988,10 +3074,12 @@ window.addEventListener('focus', () => {
   void sidebar.refresh();
   void refreshRecent();
   void refreshSavedImages();
+  checkQuarto();
 });
 // Undo and Redo are the document's or a field's, by where the keys are: the menu follows them,
 // also when they go to another window, Preferences.
 for (const type of ['focus', 'blur', 'focusin', 'focusout']) window.addEventListener(type, render);
 void refreshRecent();
+checkQuarto();
 render();
 focusEditor();

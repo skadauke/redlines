@@ -148,7 +148,14 @@ export function createChat(options: ChatOptions): Chat {
     },
   });
 
-  const EMPTY: AskState = { turns: [], pending: null, line: null, choice: null };
+  const EMPTY: AskState = {
+    turns: [],
+    pending: null,
+    line: null,
+    choice: null,
+    reach: null,
+    changes: [],
+  };
 
   function draw(state: AskState = current?.session?.state ?? EMPTY): void {
     if (destroyed) return;

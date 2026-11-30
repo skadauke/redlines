@@ -1,3 +1,4 @@
+import { newestView, parse } from '@redlines/format';
 import type { AgentScope, AgentState, ProjectRoot } from '@redlines/plugin-api';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -52,6 +53,10 @@ interface Options {
   doc?: string;
   /** The document's generation, which a test bumps when another document takes its place. */
   generation?: { value: number };
+  /** The host writes an agent's edit (#1593): the steps it was told of, in order. */
+  edits?: { step: { group: string; agent: string }; base: string | undefined }[];
+  /** The words the selection starts with, in the text; it follows the agent's own changes. */
+  selected?: string;
 }
 
 function setup(options: Options = {}) {
@@ -87,6 +92,22 @@ function setup(options: Options = {}) {
   const found = createMacAgents(options.moby ? [...withToolbox, moby] : withToolbox, relay);
   const agents = options.unavailable ? { ...found, unavailable: options.unavailable } : found;
   const doc = { text: options.doc ?? PLAN, reads: 0 };
+  // The selection, in the text the agent reads: it follows the changes the agent makes, as the
+  // editor's does, and a change inside it grows or shrinks it.
+  const first = newestView(doc.text).text;
+  const start = first.indexOf(options.selected ?? 'ships in April');
+  const range = { from: start, to: start + (options.selected ?? 'ships in April').length };
+  const follow = (from: string, to: string) => {
+    let p = 0;
+    while (p < from.length && p < to.length && from[p] === to[p]) p++;
+    let q = 0;
+    while (q < from.length - p && q < to.length - p && from.at(-1 - q) === to.at(-1 - q)) q++;
+    const delta = to.length - from.length;
+    const map = (at: number, end: boolean) =>
+      at <= p ? at : at >= from.length - q ? at + delta : end ? to.length - q : p;
+    range.from = map(range.from, false);
+    range.to = map(range.to, true);
+  };
   const generation = options.generation ?? { value: 0 };
   const consent: Record<string, AgentScope | 'no'> = { ...options.consent };
   const asked: string[] = [];
@@ -118,8 +139,19 @@ function setup(options: Options = {}) {
       ...(options.defaultAgent ? { defaultAgent: () => options.defaultAgent } : {}),
       ...(options.documentAgent ? { documentAgent: () => options.documentAgent } : {}),
       ...(options.chosenModel ? { chosenModel: () => options.chosenModel } : {}),
+      ...(options.edits
+        ? {
+            edits: {
+              apply: (next: string, step: { group: string; agent: string }, base?: string) => {
+                options.edits?.push({ step, base });
+                follow(newestView(doc.text).text, newestView(next).text);
+                doc.text = next;
+              },
+            },
+          }
+        : {}),
     },
-    { quote: 'ships in April' },
+    { quote: 'ships in April', selection: () => ({ ...range }) },
   );
   const states: AskState[] = [];
   session.subscribe((state) => states.push(state));
@@ -1229,5 +1261,333 @@ describe('the default agent and a document’s own (#1595)', () => {
     none.session.ask('What?');
     await done(none.session);
     expect(none.session.state.turns[0]?.agent).toEqual(CLAUDE);
+  });
+});
+
+describe('an Ask that may suggest changes (#1593)', () => {
+  /** An agent that reads the document, makes the changes, and answers. */
+  const changes = (...edits: [string, string][]): FakeScript =>
+    async function* ({ tools }) {
+      await tools.initialize();
+      await tools.call('view', {});
+      for (const [old_str, new_str] of edits) await tools.call('str_replace', { old_str, new_str });
+      yield { type: 'done', finalText: 'Done.' };
+    };
+
+  it('has str_replace among its tools only where the host writes an edit, and the question’s prompt says so', async () => {
+    let listed: string[] = [];
+    const script: FakeScript = async function* ({ tools }) {
+      await tools.initialize();
+      const answer = await tools.send(
+        JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }),
+      );
+      listed = (
+        JSON.parse(answer ?? '{}') as { result: { tools: { name: string }[] } }
+      ).result.tools.map(({ name }) => name);
+      yield { type: 'done', finalText: 'Answer.' };
+    };
+    const writing = setup({ claude: script, edits: [] });
+    writing.session.ask('Can you tighten this?');
+    await done(writing.session);
+    expect(listed).toEqual(['view', 'str_replace', 'status']);
+    expect(lastRequest(writing.claude).systemPrompt).toMatch(/`str_replace`/);
+    // Without a host that writes, as before: the tools that read, and a prompt that says so.
+    const reading = setup({ claude: script });
+    reading.session.ask('Can you tighten this?');
+    await done(reading.session);
+    expect(listed).toEqual(['view', 'status']);
+    expect(lastRequest(reading.claude).systemPrompt).toMatch(/nothing you say is written/);
+  });
+
+  it('writes a change inside the selection as a tracked change in the agent’s name, one step for the question', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(['ships in April', 'ships in May'], ['ships', 'sails']),
+    });
+    session.ask('Can you tighten this?');
+    await done(session);
+    // Each edit is a step of the question's own, which Undo takes back in one.
+    expect(steps).toHaveLength(2);
+    expect(new Set(steps.map(({ step }) => step.group)).size).toBe(1);
+    expect(steps[0]?.step).toMatchObject({ agent: 'Claude' });
+    expect(steps[0]?.base).toBe(PLAN);
+    const marks = parse(doc.text).marks;
+    expect(marks.length).toBeGreaterThan(0);
+    for (const mark of marks) expect(mark.entry.by).toBe('claude-ada');
+    expect(session.state.line).toBeNull();
+    // The changes are listed for the bubble, by their marks, and kept with the turn for the chat.
+    expect(session.state.changes.flatMap(({ ids }) => ids).sort()).toEqual(
+      marks.map(({ id }) => id).sort(),
+    );
+    expect(session.state.changes.map(({ kind }) => kind)).toEqual(['replace', 'replace']);
+    expect(session.state.turns[0]?.changes).toEqual(session.state.changes);
+  });
+
+  it('holds a change outside the selection: the agent is told it is held, nothing is written, and the person is asked once the question is answered', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const told: { isError: boolean; text: string }[] = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: async function* ({ tools }) {
+        await tools.initialize();
+        await tools.call('view', {});
+        told.push(
+          await tools.call('str_replace', {
+            old_str: 'The tests run in CI',
+            new_str: 'The tests run in CI on every pull request',
+          }),
+        );
+        yield { type: 'done', finalText: 'The same phrase is in another paragraph.' };
+      },
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    expect(steps).toHaveLength(0);
+    expect(doc.text).toBe(PLAN);
+    expect(session.state.changes).toEqual([]);
+    // The agent is told in words it can use: not made now, outside the selection, the person is asked.
+    expect(told[0]?.isError).toBe(true);
+    expect(told[0]?.text).toMatch(/outside the selection/i);
+    expect(told[0]?.text).toMatch(/asked/i);
+    // The answer is there, and so is the question of the change.
+    expect(session.state.turns[0]?.answer).toBe('The same phrase is in another paragraph.');
+    expect(session.state.reach).toEqual({
+      agentName: 'Claude',
+      handle: 'claude-ada',
+      count: 1,
+      quotes: ['The tests run in CI'],
+    });
+  });
+
+  it('counts each passage once, and asks nothing of a question whose changes are all in the selection', async () => {
+    const { session } = setup({
+      edits: [],
+      claude: changes(
+        ['The tests run in CI', 'a'],
+        ['The tests run in CI', 'b'],
+        ['importer', 'reader'],
+      ),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    expect(session.state.reach?.count).toBe(2);
+    expect(session.state.reach?.quotes).toEqual(['The tests run in CI', 'importer']);
+    const inside = setup({ edits: [], claude: changes(['ships in April', 'ships in May']) });
+    inside.session.ask('Tighten.');
+    await done(inside.session);
+    expect(inside.session.state.reach).toBeNull();
+  });
+
+  it('writes the held changes, as steps of the question that made them, when the person allows', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(
+        ['ships in April', 'ships in May'],
+        ['The tests run in CI', 'The tests run in CI on every pull request'],
+      ),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    expect(steps).toHaveLength(1);
+    const group = steps[0]?.step.group;
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(2);
+    expect(steps[1]?.step).toEqual({ group, agent: 'Claude' });
+    const marks = parse(doc.text).marks;
+    expect(marks.length).toBeGreaterThan(1);
+    for (const mark of marks) expect(mark.entry.by).toBe('claude-ada');
+    // The change that was held joins the list once it is written.
+    expect(session.state.changes.flatMap(({ ids }) => ids).sort()).toEqual(
+      marks.map(({ id }) => id).sort(),
+    );
+  });
+
+  it('lists the changes of every question of the Ask, and each turn keeps its own', async () => {
+    let asked = 0;
+    const { session } = setup({
+      edits: [],
+      claude: async function* (run) {
+        yield* changes(asked++ === 0 ? ['ships in April', 'ships in May'] : ['ships', 'sails'])(
+          run,
+        );
+      },
+    });
+    session.ask('Tighten this.');
+    await done(session);
+    expect(session.state.changes).toHaveLength(1);
+    // A follow-up's change is listed with the first one, which is in the text, undecided.
+    session.ask('And the verb?');
+    await done(session);
+    expect(session.state.changes).toHaveLength(2);
+    expect(session.state.turns.map((turn) => turn.changes?.length)).toEqual([1, 1]);
+    expect(session.state.changes[0]?.ids).toEqual(session.state.turns[0]?.changes?.[0]?.ids);
+  });
+
+  it('lists what the agent wrote before it was stopped or failed, since it is in the text', async () => {
+    const stopped = setup({
+      edits: [],
+      claude: async function* ({ tools }) {
+        await tools.initialize();
+        await tools.call('view', {});
+        await tools.call('str_replace', { old_str: 'ships in April', new_str: 'ships in May' });
+        yield { type: 'error', message: 'Claude has hit its usage limit.' };
+      },
+    });
+    stopped.session.ask('Tighten this.');
+    await done(stopped.session);
+    expect(stopped.session.state.line).toMatchObject({ kind: 'failed' });
+    expect(stopped.session.state.turns).toEqual([]);
+    expect(stopped.session.state.changes).toHaveLength(1);
+    expect(parse(stopped.doc.text).marks.map(({ id }) => id)).toEqual(
+      stopped.session.state.changes[0]?.ids,
+    );
+  });
+
+  it('judges a change by where its words are, so the words the agent just wrote are inside', async () => {
+    const { session } = setup({
+      edits: [],
+      claude: changes(['ships in April', 'sails in May'], ['sails in May', 'sails in June']),
+    });
+    session.ask('Tighten this.');
+    await done(session);
+    expect(session.state.reach).toBeNull();
+    expect(session.state.changes.length).toBeGreaterThan(0);
+  });
+
+  it('asks about words that are the selection’s, but in another place, even after the agent changed the selected ones', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      doc: 'The importer ships in April.\n\nThe release is in April or later.\n',
+      claude: changes(['ships in April', 'ships in May'], ['April', 'WRONG']),
+    });
+    session.ask('Tighten this.');
+    await done(session);
+    // Only the first change was written, and the second is asked about.
+    expect(steps).toHaveLength(1);
+    expect(doc.text).not.toContain('WRONG');
+    expect(session.state.reach).toMatchObject({ count: 1, quotes: ['April'] });
+  });
+
+  it('counts the paragraphs it asks about, not the changes', async () => {
+    const { session } = setup({
+      edits: [],
+      doc: 'The importer ships in April.\n\nThe tests run in CI, and CD too.\n\nThe docs are done.\n',
+      claude: changes(
+        ['The tests run', 'The checks run'],
+        ['CD too', 'CD as well'],
+        ['docs', 'pages'],
+      ),
+    });
+    session.ask('Reword.');
+    await done(session);
+    expect(session.state.reach?.quotes).toHaveLength(3);
+    expect(session.state.reach?.count).toBe(2);
+  });
+
+  it('drops them when the person says Only the Selection, and writes nothing more', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(['The tests run in CI', 'x']),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    session.answerReach('selection');
+    expect(session.state.reach).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(steps).toHaveLength(0);
+    expect(doc.text).toBe(PLAN);
+  });
+
+  it('drops them when the next question is asked, and when the session is closed', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    // The first question makes a change outside the selection, and the next makes none.
+    let asked = 0;
+    const { session } = setup({
+      edits: steps,
+      claude: async function* (run) {
+        yield* (asked++ === 0 ? changes(['The tests run in CI', 'x']) : answers('Fine.'))(run);
+      },
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    expect(session.state.reach).not.toBeNull();
+    session.ask('And?');
+    expect(session.state.reach).toBeNull();
+    await done(session);
+    session.answerReach('allow');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(steps).toHaveLength(0);
+  });
+
+  it('says so when a held change no longer matches the text it was made for', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(['The tests run in CI', 'x']),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    // Someone changed those words meanwhile.
+    doc.text = 'The importer ships in April.\n\nThe checks run in CI.\n';
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(0);
+    const { line } = session.state;
+    expect(line?.kind).toBe('failed');
+    expect(line?.kind === 'failed' ? line.message : '').toMatch(/no longer/i);
+  });
+
+  it('does not write a held change whose passage changed after the answer, though its words are still there once', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(['The tests run in CI', 'x']),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    // The words are still there, once, but the paragraph around them is another.
+    doc.text = 'The importer ships in April.\n\nThe tests run in CI, then in CD.\n';
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(0);
+    expect(session.state.line?.kind).toBe('failed');
+  });
+
+  it('writes two held changes of one paragraph, though the first alters the paragraph the second is checked against', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      doc: 'The importer ships in April.\n\nThe release is in April or later.\n',
+      claude: changes(['The release', 'The launch'], ['or later', 'or sooner']),
+    });
+    session.ask('Reword.');
+    await done(session);
+    expect(session.state.reach).toMatchObject({ count: 1 });
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(2);
+    expect(newestView(doc.text).text).toContain('The launch is in April or sooner.');
+    expect(session.state.line).toBeNull();
+  });
+
+  it('still skips both held changes of a paragraph the person changed meanwhile', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      doc: 'The importer ships in April.\n\nThe release is in April or later.\n',
+      claude: changes(['The release', 'The launch'], ['or later', 'or sooner']),
+    });
+    session.ask('Reword.');
+    await done(session);
+    doc.text = 'The importer ships in April.\n\nThe release is in April or maybe later.\n';
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(0);
+    expect(session.state.line?.kind).toBe('failed');
   });
 });

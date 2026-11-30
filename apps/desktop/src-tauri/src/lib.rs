@@ -76,6 +76,10 @@ mod files;
 #[cfg(target_os = "macos")]
 mod pdf;
 
+// File › Render with Quarto…: the document rendered by `quarto render`, as it reads with its changes
+// accepted, and whether Quarto is installed.
+mod quarto;
+
 // Dragging the window's file out of it, from the title bar's document icon.
 mod drag;
 
@@ -480,6 +484,11 @@ pub fn run() {
             files::move_file,
             files::reveal_in_finder,
             files::print_window,
+            quarto::quarto_found,
+            quarto::quarto_result_taken,
+            quarto::render_with_quarto,
+            quarto::cancel_quarto_render,
+            quarto::quarto_log_reveal,
             files::export_pdf,
             files::folder_exists,
             files::choose_folder,
