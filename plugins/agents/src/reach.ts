@@ -9,8 +9,10 @@
 // that was kept and is narrower still stands, one that is wider is held to the level, and stands
 // again if the level is widened. A document with no file, or in the home folder itself or in the
 // disk's root, has no folder to read, and is read as the document. An agent that can't be held to
-// less than the machine is always asked, for itself, whatever Preferences say: what it is asked is
-// whether to send it the document, which no level of reading answers, and it has no document alone.
+// less than the machine is asked, for itself, whatever Preferences say, until it has an answer for
+// the folder: what it is asked is whether to send it the document, which no level of reading
+// answers, and it has no document alone. An answer for the home folder that an earlier version kept
+// for it stands as the folder's, and as the home folder's only where Preferences give that.
 
 import type { AgentAccess, AgentScope, ProjectRoot } from '@redlines/plugin-api';
 
@@ -121,17 +123,24 @@ export async function decideReach(input: ReachInput): Promise<Reach | null> {
     : { scope: 'document' };
 
   if (agent.readLimit === 'machine') {
-    // Asked for itself, and always: Preferences' level is what it may read, which it isn't held
-    // to. Only the folder is an answer it can keep; it has no document alone.
+    // Asked for itself, whatever Preferences say: their level is what it may read, which it isn't
+    // held to. The folder is an answer it can keep, and so is the home folder, which an earlier
+    // version offered; it has no document alone, so that is asked again.
     const asked = folder ?? root?.folder ?? '';
+    const kept = input.consent(agent.id, asked);
     let answer: AgentScope | undefined =
-      input.consent(agent.id, asked) === 'folder' ? 'folder' : undefined;
+      kept === 'folder' || kept === 'everything' ? kept : undefined;
     if (answer === undefined) {
       const given = await answeredBy(input, agent.id, asked);
       if (given === null) return null;
       answer = given;
     }
-    const scope = input.home === false && answer === 'everything' ? 'folder' : answer;
+    // The home folder only where the caller can use it and Preferences give it (at the level of
+    // the home folder, or at Ask the first time, where an answer for it stands): otherwise the
+    // folder, as for every other agent.
+    const access = input.access();
+    const homeAllowed = input.home !== false && (access === 'ask' || access === 'everything');
+    const scope = answer === 'everything' && !homeAllowed ? 'folder' : answer;
     if (scope === 'document' || folder === undefined) return atDocument;
     return { scope, folder };
   }
@@ -141,6 +150,13 @@ export async function decideReach(input: ReachInput): Promise<Reach | null> {
 
   let answer = input.consent(ALL_AGENTS, folder);
   if (answer === 'no') answer = undefined;
+  // What this agent alone was asked before one answer was kept for every agent (#1594) stands for
+  // it, and never for another. Where both exist the narrower holds: an agent never reads more than
+  // any answer it gave, so a wider answer another agent gave later can't widen it.
+  const own = input.consent(agent.id, folder);
+  if (own !== undefined && own !== 'no') {
+    answer = answer === undefined ? own : narrower(answer, own);
+  }
   if (input.access() === 'ask' && answer === undefined) {
     const given = await answeredBy(input, ALL_AGENTS, folder);
     if (given === null) return null;

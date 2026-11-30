@@ -20,7 +20,14 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from '../tracked/field.ts';
-import { heldEditEffect, untrackedAnswerAnnotation, untrackedAskFacet } from '../tracked/ask.ts';
+import {
+  answeredAlready,
+  heldEditEffect,
+  runOf,
+  untrackedAnswerAnnotation,
+  untrackedAskFacet,
+  untrackedTitle,
+} from '../tracked/ask.ts';
 import {
   contextFor,
   editSourceFacet,
@@ -128,8 +135,8 @@ function coalesced(text: string, changes: readonly TextChange[]): TextChange[] {
   return [{ from, to, insert: insert + text.slice(at, to) }];
 }
 
-/** The sheet's question for a table operation that no tracked write holds. */
-const UNTRACKED_OPERATION = "This change to the table can't be tracked. Make it without tracking?";
+/** The sheet's question for a table operation that no tracked write holds (#1601). */
+const UNTRACKED_OPERATION = untrackedTitle("This change to the table can't be tracked.");
 
 /** Makes an operation's changes one step to undo, the caret where the operation says; or says why
  * it can't. */
@@ -159,14 +166,20 @@ function perform(
     ? select({ state: next.state } as EditorView, done, changes)
     : EditorSelection.single(done.caret);
   const annotations = [trackedEditAnnotation.of(true), isolateHistory.of('full')];
+  let ran: ReturnType<typeof runOf>[] = [];
   if (done.untracked) {
     // No tracked write holds it: the person is asked, and the operation is made without tracking
     // (design: widen, alert or disable, §3.1), never refused.
     const asker = view.state.facet(untrackedAskFacet);
-    if (asker) {
+    const now = Date.now();
+    if (asker && answeredAlready(view.state, 'untrackable', now, UNTRACKED_OPERATION)) {
+      // Answered already ("Don't ask again", or Make Edit a moment ago): made at once, in the same run.
+      annotations.push(untrackedAnswerAnnotation.of(true));
+      ran = [runOf('untrackable', now, UNTRACKED_OPERATION)];
+    } else if (asker) {
       view.dispatch({
         effects: heldEditEffect.of({
-          reason: 'accept-pending',
+          reason: 'untrackable',
           words: { title: UNTRACKED_OPERATION },
           doc: view.state.doc,
           changes: ChangeSet.of(changes, view.state.doc.length),
@@ -176,8 +189,9 @@ function perform(
         }),
       });
       return true;
+    } else {
+      annotations.push(untrackedAnswerAnnotation.of(true));
     }
-    annotations.push(untrackedAnswerAnnotation.of(true));
   }
   view.dispatch({
     changes,
@@ -185,10 +199,12 @@ function perform(
     userEvent,
     annotations: done.intent ? [...annotations, recordedAs(done.intent)] : annotations,
     // A tracked change made in Clean shows in Redlines, in the look chosen last, as typing's do.
-    effects:
-      tracked && view.state.field(viewModeField) === 'clean'
+    effects: [
+      ...(tracked && view.state.field(viewModeField) === 'clean'
         ? [setViewModeEffect.of(view.state.facet(markupViewFacet))]
-        : [],
+        : []),
+      ...ran,
+    ],
     scrollIntoView: true,
   });
   return true;
