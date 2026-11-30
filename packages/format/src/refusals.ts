@@ -489,7 +489,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'inventory #23: the block types are grayed with these words where the container refuses them (#1601)',
   ],
   ['packages/format/src/format-blocks.ts', 'LOST', 'disable', 'inventory #41'],
-  ['packages/format/src/format-blocks.ts', 'NARROWER', 'widen', 'inventory #36'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'NARROWER',
+    'widen',
+    'inventory #36: a narrower marker keeps the column of the text with spaces after it (`-  ` for `1. `, #1601); only a text more than four spaces past the marker, where those spaces would start code, is refused',
+  ],
   ['packages/format/src/format-blocks.ts', 'NEXT_ITEM', 'widen', 'inventory #34'],
   ['packages/format/src/format-blocks.ts', 'NOT_A_TYPE', 'widen', 'inventory #22'],
   ['packages/format/src/format-blocks.ts', 'NO_PARENT', 'disable', 'inventory #17'],
@@ -516,7 +521,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/format-blocks.ts', 'STACKED', 'widen', 'inventory #40'],
   ['packages/format/src/format-blocks.ts', 'STARTS_BLOCK', 'widen', 'inventory #27'],
   ['packages/format/src/format-blocks.ts', 'TABS', 'widen', 'inventory #20'],
-  ['packages/format/src/format-blocks.ts', 'UNDER_IT', 'widen', 'inventory #35'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'UNDER_IT',
+    'widen',
+    'inventory #35: the lines under the item move with its text in the same change (`was=column=N`, #1601); only a line short of its text, a tab, or a tracked last line that takes no closer is refused',
+  ],
   [
     'packages/format/src/format-blocks.ts',
     'reason',
