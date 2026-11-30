@@ -115,3 +115,52 @@ test.describe('a selection across blocks shows no marks @selection', () => {
     expect((await shown(j)).text, 'the caret in a heading’s marks').toContain('## Copy out');
   });
 });
+
+test.describe('a selection from the keyboard over hidden syntax @selection', () => {
+  const KEYS = [
+    '## Heading two',
+    '',
+    '> A quote here',
+    '',
+    'Text [link](https://example.org/a/long/destination) end.',
+    '',
+  ].join('\n');
+
+  /** What the browser has selected, as text: what a person sees highlighted. */
+  const highlighted = (j: Journey) => j.page.evaluate(() => String(getSelection()));
+
+  test('steps over the marks it hides in one press, and shows the ones it starts in (#1571)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: KEYS, file: 'keys.qmd', tracking: false, view: 'redlines' });
+    const text = await j.cmText();
+    // Shift-→ from the start of a heading selects its #s as they are drawn, a character a press,
+    // and they go when the selection reaches the text.
+    await j.place(0);
+    const seen: string[] = [];
+    for (let n = 0; n < 5; n++) {
+      await j.press('Shift+ArrowRight');
+      seen.push(await highlighted(j));
+    }
+    expect(seen, 'each press selects one more character').toEqual(['#', '##', '## ', 'H', 'He']);
+    // The quote's > the same.
+    const quote = text.indexOf('> A quote');
+    await j.place(quote);
+    seen.length = 0;
+    for (let n = 0; n < 3; n++) {
+      await j.press('Shift+ArrowRight');
+      seen.push(await highlighted(j));
+    }
+    expect(seen, 'the marker, its space, then the text').toEqual(['>', '> ', 'A']);
+    // Shift-← from the heading's text goes over its hidden #s in one press.
+    await j.place(text.indexOf('Heading two') + 11, text.indexOf('Heading two'));
+    await j.press('Shift+ArrowLeft');
+    expect((await j.caret()).head, 'the #s are one step').toBe(0);
+    // And Shift-→ from a link's text over its hidden destination.
+    const link = text.indexOf('[link](');
+    await j.place(link - 5, link + 5);
+    await j.press('Shift+ArrowRight');
+    expect((await j.caret()).head, 'the destination is one step').toBe(text.indexOf(') end') + 1);
+    await j.shot('shift-over-destination');
+  });
+});
