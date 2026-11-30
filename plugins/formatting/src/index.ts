@@ -347,8 +347,8 @@ function containerAt(
  * rather than refused after the click (#1601). A place in a line's indentation or quote marks is
  * read at the line's text, and a caret on either side of it. A selection is grayed where both its
  * ends are in the one container that the format refuses, or where it stays in one list item and
- * reaches a block of the item after its first; a selection of several items, which the format
- * changes as a list, never is.
+ * reaches a block of the item after its first, for any type but another kind of list; a selection
+ * of several items, which the format changes as a list, never is.
  */
 function containerReason(state: EditorState, type: BlockType): string | undefined {
   const body = type === 'p';
@@ -373,7 +373,9 @@ function containerReason(state: EditorState, type: BlockType): string | undefine
   const head = containerAt(first, body, list);
   const tail = containerAt(last, body, list);
   if (head && tail && head.reason === tail.reason && head.at === tail.at) return head.reason;
-  // One item, from its first block into a later one.
+  // One item, from its first block into a later one: but for another kind of list, which changes
+  // the item with every block under it (format §2.6).
+  if (list) return undefined;
   const lastItem = last.find(({ name }) => name === 'ListItem');
   if (tail?.reason === TYPE_INSIDE && lastItem && lastItem.from <= start) return tail.reason;
   const firstItem = first.find(({ name }) => name === 'ListItem');

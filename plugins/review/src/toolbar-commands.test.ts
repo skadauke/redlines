@@ -32,8 +32,8 @@ describe('Accept, Reject and Review Changes', () => {
   it('are grayed away from a change, and say what to do', () => {
     const { editor } = mount(changed);
     editor.view.dispatch({ selection: { anchor: 0 } });
-    expect(reason(editor, 'change.accept')).toMatch(/caret in a tracked change/);
-    expect(reason(editor, 'change.reject')).toMatch(/caret in a tracked change/);
+    expect(reason(editor, 'change.accept')).toBe('Put the caret in a change first.');
+    expect(reason(editor, 'change.reject')).toBe('Put the caret in a change first.');
     // There are changes to review, though not here.
     expect(reason(editor, 'review.start')).toBeUndefined();
   });

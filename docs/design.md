@@ -1801,7 +1801,15 @@ Export as PDF are built.
   asks for files in the system's panel) all do the same. The file is copied into the folder for
   images, never moved, and a link to the copy goes in, relative to
   the document (`![](images/screenshot.png)`), so it works on GitHub and in other editors. A paste
-  goes in at the caret. A dropped file lands between blocks (#674): a block of its own at the gap
+  goes in at the caret. Where the caret is somewhere no image would be drawn (front matter, an HTML
+  block or tag, an HTML comment, display math, a link's address or its `](`, inside another image's
+  link, a pending change's marker), or where the link would break the syntax around it (a heading's
+  `#`s, its closing `#`s, a bullet, a number, a quote's `>`, a rule or a heading's underline, the
+  start or the end of an HTML block, a blank line between blocks), the image goes on a line of its
+  own after the block the caret is in, the nearest place where it is drawn, and nothing is said
+  (#1601). Where Track Changes takes nothing in front of the next block (a list, a quote), it goes
+  at the end of the block above instead, set apart by a blank line. Pictures pasted as HTML, from
+  another app, go there too, with the rest of the paste. In code it is refused, with the reason. A dropped file lands between blocks (#674): a block of its own at the gap
   between top-level blocks nearest the pointer, never in the middle of a paragraph, with a gray drop
   line while files are dragged over the text (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
@@ -2139,7 +2147,10 @@ syntax Markdown needs, and never shows them.
   tracked layer can't hold the lines, the key is written as a replacement of the whole item
   (format §3.12), and only where another person's change ends at the item's edge does it say so in
   words and write nothing (#808, #107). Shift-Tab and the first Backspace in a nested
-  list move what is nested in the item along, as before. A caret right after an item's marker, in
+  list move what is nested in the item along, as before; in an empty item (the one Return opens
+  above a sublist, which is then its own), Shift-Tab moves the sublist along where it would else
+  stand four columns or more past the item's text, which makes it code, and as one substitution
+  that holds the old lines with Track Changes on (#1321). A caret right after an item's marker, in
   front of the hidden opener of a pending change that starts the item's text (where Backspace of
   one's own letter leaves it), is at the item's text for Tab and Shift-Tab, as the view draws it:
   Shift-Tab after Tab, a letter and Backspace takes the indent back, as it does right after the

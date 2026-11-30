@@ -141,6 +141,8 @@ function notedMove(
     if (commented === null) return false;
     // (the fine move: a replacement of the table has no comment that travels)
     const done = fineTableEdit(commented, op(tableAt(commented)), context(mover, ids()));
+    // Rows that stay where they are write nothing (#1601): no move to note.
+    if (done.changes.length === 0) return false;
     let text = applyChanges(commented, done.changes);
     if (!before) {
       commented = note(text, done.rows?.[0] ?? 0);

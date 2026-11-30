@@ -25,6 +25,7 @@ import {
   siblingAfter,
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
+import { openerPastNewItem } from './opener-nested.ts';
 import { itemStartSpaces } from './item-spaces.ts';
 import { accept, changesIn, reject } from './decide.ts';
 import { encodePayload } from './payload.ts';
@@ -56,6 +57,7 @@ import { assertPointsRead } from './align-point.ts';
 import { assertPointHolds } from './table-align.ts';
 import { editMoveCopy } from './table-move-edit.ts';
 import {
+  cellEdits,
   checkTableEdits,
   inMovedCol,
   movedCopyAt,
@@ -668,7 +670,9 @@ function edited(
   half: boolean,
 ): TextChange[] {
   return withDialect(ctx.dialect, () => {
-    const changes = editedIn(text, edit, ctx, half);
+    // A new item between a range's opener and items nested deeper: the opener goes to them, as
+    // Track Changes on writes it (#1570).
+    const changes = openerPastNewItem(text, editedIn(text, edit, ctx, half));
     // A delimiter (`*`, `_`, `~`) taken out or put in a paragraph that holds marks can leave a run that
     // a reader of the file reads otherwise than the newest view, where the same edit in the plain text
     // would not (a marker between a `*` and its neighbor, #265). The format has no fine write then,
@@ -820,9 +824,12 @@ function editedIn(
   // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
   // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edit = itemStartSpaces(text, edit);
-  const typed = inEol(edit.insert, eolOf(text));
-  if (typed !== '') assertNoMarkup(typed);
   const parsed = parse(text);
+  // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
+  const typed =
+    cellEdits(text, [{ ...edit, insert: inEol(edit.insert, eolOf(text)) }], parsed)[0]?.insert ??
+    '';
+  if (typed !== '') assertNoMarkup(typed);
   checkTableEdits(text, [{ ...edit, insert: typed }], parsed);
   // A deletion that takes all the text of a bare row's first or last cell needs the row's outer pipe,
   // written plain, or the table loses a cell (format §3.7, rule 7).

@@ -72,6 +72,9 @@ function typed(text: string, range: Range, op: FormatOp): string {
 const untypedAt = (text: string, at: string, to: BlockType) =>
   typed(text, rangeOf(text, at), block(to));
 
+/** `text` as a pattern that matches it. */
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const message = (run: () => unknown): string => {
   try {
     run();
@@ -243,10 +246,6 @@ describe('block types (format §2.6)', () => {
     );
     // With Track Changes off, the whole list changes together.
     expect(typed(numbered, all(numbered), block('ul'))).toBe('- a\n- b\n- c\n');
-    const parent = '- a\n  - child\n';
-    expect(message(() => changed(parent, rangeOf(parent, 'a'), block('ol')))).toMatch(
-      /lines under it/,
-    );
     // More than six items at a time are too many to check together.
     const six = '- a\n- b\n- c\n- d\n- e\n- f\n- g\n';
     const ids = ctx('m2bd', 'n8fx', 'p7qd', 'd3x9', 'g3rp', 'h4kz', 'k3x9', 'b2c3');
@@ -255,34 +254,115 @@ describe('block types (format §2.6)', () => {
     );
   });
 
-  it('refuses a narrower bullet that would take in a list two columns in (#263)', () => {
+  it('moves the lines under an item with its text when its bullet gets wider (#1601)', () => {
+    // `1. ` puts the text a column further in than `- `: the lines under the item move with it, in
+    // the same change, and rejecting moves them back (`was=column=2`).
+    const parent = '- a\n  - child\n    - grand\n\n  more\n- b\n';
+    const numbered = changed(parent, rangeOf(parent, 'a'), block('ol'));
+    expect(body(numbered)).toBe(
+      '1. <!--fmt m2bd was=ul was=column=2-->\n   a\n   - child\n     - grand\n\n   more<!--/m2bd-->\n- b\n',
+    );
+    expect(rejected(numbered, 'm2bd')).toBe(parent);
+    expect(body(accepted(numbered, 'm2bd'))).toBe(
+      '1. a\n   - child\n     - grand\n\n   more\n- b\n',
+    );
+    expect(formatChange(parse(numbered), parse(numbered).marks[0]!)).toEqual([block('ol')]);
+    expect(untypedAt(parent, 'a', 'ol')).toBe('1. a\n   - child\n     - grand\n\n   more\n- b\n');
+    // A quote and a fence under it, a task, a nested item, a lazy line of its own text, CRLF.
+    for (const [text, to] of [
+      ['- target\n  > q\n', 'ol'],
+      ['- [ ] target\n  - child\n', 'ol'],
+      ['- p\n  - target\n    - child\n', 'ol'],
+      ['- target\nlazy\n  - child\n', 'ol'],
+      ['- target\r\n  - child\r\n', 'ol'],
+    ] as const) {
+      const after = changed(text, rangeOf(text, 'target'), block(to));
+      const id = parse(after).marks[0]!.id;
+      expect(rejected(after, id), JSON.stringify(text)).toBe(text);
+      typed(text, rangeOf(text, 'target'), block(to));
+    }
+    // Your own change goes back whole when the item gets its old type again.
+    const back = changed(numbered, rangeOf(numbered, 'a'), block('ul'));
+    expect(back).toBe(parent);
+    // With Track Changes off a fence under it moves too; with it on, a closer can't end a fence,
+    // and the old words stay.
+    const fence = '- target\n  ```\n  c\n  ```\n';
+    expect(untypedAt(fence, 'target', 'ol')).toBe('1. target\n   ```\n   c\n   ```\n');
+    expect(message(() => changed(fence, rangeOf(fence, 'target'), block('ol')))).toMatch(
+      /wider bullet/,
+    );
+    // A lazy line goes on a paragraph of the item, its own or a child's, at any indent: it is the
+    // item's, and so are the lines after it at the item's text, which move with it (CommonMark's
+    // extent of the item). At the top level, under a sublist, after a quote, and in a nested item.
+    for (const [text, moved] of [
+      ['- target\n  - sub\nlazy\n  - x\n', '1. target\n   - sub\n lazy\n   - x\n'],
+      ['- target\n  - sub\nlazy\n  > q\n', '1. target\n   - sub\n lazy\n   > q\n'],
+      ['- target\n  > q\nlazy\n  - x\n', '1. target\n   > q\n lazy\n   - x\n'],
+      ['- target\nlazy\n  - x\n', '1. target\n lazy\n   - x\n'],
+      ['- target\n  - sub\n lazy\n', '1. target\n   - sub\n  lazy\n'],
+      [
+        '- p\n  - target\n    - sub\n  lazy\n    - x\n',
+        '- p\n  1. target\n     - sub\n   lazy\n     - x\n',
+      ],
+    ] as const) {
+      const after = changed(text, rangeOf(text, 'target'), block('ol'));
+      expect(rejected(after, 'm2bd'), JSON.stringify(text)).toBe(text);
+      expect(body(accepted(after, 'm2bd')), JSON.stringify(text)).toBe(moved);
+      expect(untypedAt(text, 'target', 'ol'), JSON.stringify(text)).toBe(moved);
+    }
+    // A line that starts a block of its own ends the item there: what follows is not moved.
+    const sibling = '- target\n  - sub\n- y\n  - x\n';
+    expect(untypedAt(sibling, 'target', 'ol')).toBe('1. target\n   - sub\n- y\n  - x\n');
+    // An item in a quote doesn't change type at all, as before.
+    const quoted = '> - target\n>   - sub\n> lazy\n>   - x\n';
+    expect(message(() => changed(quoted, rangeOf(quoted, 'target'), block('ol')))).toMatch(
+      /inside a list or a quote/,
+    );
+    // A lazy line that a reading could take as a heading's underline, or as the next item of the
+    // numbered list, can't move with it and read as it did, nor a line indented with a tab.
+    for (const text of [
+      '- target\n  - sub\n===\n  - x\n',
+      '- target\n  - sub\n2. two\n  - x\n',
+      '- target\n\t- child\n',
+    ]) {
+      expect(
+        message(() => changed(text, rangeOf(text, 'target'), block('ol'))),
+        JSON.stringify(text),
+      ).toMatch(/wider bullet/);
+      expect(
+        message(() => untypedAt(text, 'target', 'ol')),
+        JSON.stringify(text),
+      ).toMatch(/wider bullet/);
+    }
+  });
+
+  it('keeps the column of the text with a narrower bullet (#263, #1601)', () => {
     // The bullet at two columns is a list of its own under `1. ` (text at three), and an item of
-    // the item once it is `- ` or `- [ ] `: a line the change does not write would be read otherwise.
-    for (const [head, word] of [
-      ['1. _f_ k, target', 'target'],
-      ['10. word', 'word'],
+    // the item once it is `- ` or `- [ ] `: the bullet gets the spaces that keep the text at three,
+    // `-  `, so that every line under it is read as it was.
+    for (const [head, word, bullet] of [
+      ['1. _f_ k, target', 'target', '-  '],
+      ['10. word', 'word', '-   '],
     ] as const) {
       const text = `${head}\n  - alpha (b)\n`;
       for (const to of ['ul', 'task'] as const) {
         const label = `${head} to ${to}`;
-        expect(
-          message(() => changed(text, rangeOf(text, word), block(to))),
-          label,
-        ).toMatch(/can't get a narrower bullet/);
-        expect(
-          message(() => untypedAt(text, word, to)),
-          `off: ${label}`,
-        ).toMatch(/can't get a narrower bullet/);
+        const after = changed(text, rangeOf(text, word), block(to));
+        const marker = to === 'task' ? `${bullet}[ ] ` : bullet;
+        expect(accepted(after, 'm2bd'), label).toMatch(new RegExp(`^${escape(marker)}`));
+        expect(rejected(after, 'm2bd'), label).toBe(text);
+        expect(untypedAt(text, word, to), `off: ${label}`).toMatch(
+          new RegExp(`^${escape(marker)}`),
+        );
       }
     }
     // What stands under the item at the columns between, in any block, is read at the column it
-    // starts at, quote markers included: a quote, a fence, HTML, a bullet after a child or a blank.
+    // starts at, quote markers included: a quote, a fence, a bullet after a child or a blank.
     const under = [
       '1. target\n  > q\n2. nx\n',
       '1. target\n   - c\n  > q\n',
       '1. target\n\n  > q\n',
       '1. target\n  ```\n  code\n  ```\n',
-      '1. target\n  <div>\n  x\n  </div>\n',
       '1. target\n  - a\n    - b\n',
       '1. target\n  # h\n',
       '1. target\n  ---\n',
@@ -294,48 +374,29 @@ describe('block types (format §2.6)', () => {
     for (const text of under) {
       for (const to of ['ul', 'task'] as const) {
         const label = `${JSON.stringify(text)} to ${to}`;
-        // HTML under the item is refused as HTML before it comes to columns: never written.
-        const says = text.includes('<div>') ? /./ : /narrower bullet/;
-        const tracked = message(() => changed(text, rangeOf(text, 'target'), block(to)));
-        expect(tracked, label).not.toBe('no error');
-        expect(tracked, label).toMatch(says);
-        const off = message(() => untypedAt(text, 'target', to));
-        expect(off, `off: ${label}`).not.toBe('no error');
-        expect(off, `off: ${label}`).toMatch(says);
+        const after = changed(text, rangeOf(text, 'target'), block(to));
+        expect(rejected(after, 'm2bd'), label).toBe(text);
+        typed(text, rangeOf(text, 'target'), block(to));
       }
     }
-    // A lazy line of the item's own paragraph is the line it is: text now, a block in the new item.
-    // At every indent of the item, with Track Changes on and off (the lazy line stands a column
-    // short of the old text and at the new one).
+    // HTML under the item is refused as HTML before it comes to columns: never written.
+    const html = '1. target\n  <div>\n  x\n  </div>\n';
+    expect(message(() => changed(html, rangeOf(html, 'target'), block('ul')))).toMatch(/HTML/);
+    // A lazy line of the item's own paragraph is the line it is, and a line that starts a block
+    // stands where it stood: at every indent of the item, with Track Changes on and off.
     for (const pad of ['', ' ', '  ', '   ']) {
-      for (const lazy of ['- a', '> q', '```', '1. a']) {
+      for (const lazy of ['- a', '> q', '1. a']) {
         for (const wide of [false, true]) {
           const old = wide ? '10. ' : '1. ';
           const text = `${pad}${old}target\n${' '.repeat(pad.length + 2)}${lazy}\n`;
           for (const to of ['ul', 'task'] as const) {
-            const label = `${JSON.stringify(text)} to ${to}`;
-            const tracked = message(() => changed(text, rangeOf(text, 'target'), block(to)));
-            expect(tracked, label).not.toBe('no error');
-            const off = message(() => untypedAt(text, 'target', to));
-            expect(off, `off: ${label}`).not.toBe('no error');
+            changed(text, rangeOf(text, 'target'), block(to));
+            typed(text, rangeOf(text, 'target'), block(to));
           }
         }
       }
     }
-    for (const pad of ['  ', '   ']) {
-      const text = `${pad}1. target\n${pad}  - a\n`;
-      expect(
-        message(() => untypedAt(text, 'target', 'ul')),
-        JSON.stringify(text),
-      ).toMatch(/narrower bullet/);
-      expect(
-        message(() => changed(text, rangeOf(text, 'target'), block('ul'))),
-        'tracked',
-      ).toMatch(/narrower bullet/);
-    }
-    // A child that stands three columns past the old text of `1. ` (or `10. `) is four past the new
-    // one: code or more of the paragraph there, so the child would be lost. A list, a quote and a
-    // fence, at every indent of the item, tracked and off; and two columns past it stays a child.
+    // A child that stands three columns past the old text of `1. ` (or `10. `) stays three past.
     for (const pad of ['', ' ', '  ', '   ']) {
       for (const [head, width] of [
         ['1. ', 3],
@@ -348,54 +409,56 @@ describe('block types (format §2.6)', () => {
               .map((line) => `${pad}${' '.repeat(width + past)}${line}`)
               .join('\n');
           for (const to of ['ul', 'task'] as const) {
-            const label = `${pad}${head}target / ${child} to ${to}`;
             const text = `${pad}${head}target\n${at(3)}\n`;
-            const tracked = message(() => changed(text, rangeOf(text, 'target'), block(to)));
-            expect(tracked, label).toMatch(/narrower bullet/);
-            expect(
-              message(() => untypedAt(text, 'target', to)),
-              `off: ${label}`,
-            ).toMatch(/narrower bullet/);
-            // Two columns past the old text (one past `10. `) it is a child in both.
+            const after = changed(text, rangeOf(text, 'target'), block(to));
+            expect(rejected(after, 'm2bd'), text).toBe(text);
+            typed(text, rangeOf(text, 'target'), block(to));
+            // Two columns past the old text (one past `10. `) it is a child in both, and the
+            // bullet is the one the serializer writes.
             const near = `${pad}${head}target\n${at(width === 3 ? 2 : 1)}\n`;
-            expect(
-              message(() => untypedAt(near, 'target', to)),
-              `near ${label}`,
-            ).not.toMatch(/narrower bullet/);
+            expect(untypedAt(near, 'target', to).slice(pad.length), `near ${text}`).toMatch(
+              to === 'ul' ? /^- target/ : /^- \[ \] target/,
+            );
           }
         }
       }
     }
-    // A child's own children are the child's: their column says nothing about the item's.
-    const nested = '1. target\n   - a\n        - b\n';
-    expect(message(() => untypedAt(nested, 'target', 'ul'))).not.toMatch(/narrower bullet/);
-    // A number other than 1 can't interrupt a paragraph: a lazy `2. a` reads alike in both.
-    for (const pad of ['', ' ', '  ', '   ']) {
-      const lazy = `${pad}1. target\n${pad}    2. a\n`;
+    // A child's own children are the child's, and a lazy `2. a` reads alike in both: the bullet is
+    // the one the serializer writes.
+    expect(untypedAt('1. target\n   - a\n        - b\n', 'target', 'ul')).toMatch(/^- target/);
+    expect(untypedAt('1. target\n    2. a\n', 'target', 'ul')).toMatch(/^- target/);
+    // More spaces than a list item's text can start after are code: those stay refused.
+    const far = '1000000. target\n       - q\n';
+    expect(message(() => changed(far, rangeOf(far, 'target'), block('ul')))).toMatch(
+      /narrower bullet/,
+    );
+    // A number other than 1 that text or code above can read as more of its own, where a bullet
+    // would start a list, stays refused; one that goes on its list, or starts the body, is written.
+    for (const text of [
+      ' bee\n2. target\n  1. a\n    1. a\n',
+      '    * code\n\n2. target\n      1. c\n     ```\n',
+    ]) {
       expect(
-        message(() => untypedAt(lazy, 'target', 'ul')),
-        JSON.stringify(lazy),
-      ).not.toMatch(/narrower bullet/);
+        message(() => changed(text, rangeOf(text, 'target'), block('ul'))),
+        JSON.stringify(text),
+      ).toMatch(/narrower bullet|start a block of its own/);
     }
-    // The other way, a wider item loses what its content column takes in.
-    for (const text of ['- target\n  > q\n', '- target\n  ```\n  c\n  ```\n']) {
-      expect(
-        message(() => changed(text, rangeOf(text, 'target'), block('ol'))),
-        text,
-      ).toMatch(/wider bullet/);
+    for (const text of [
+      '1. a\n2. target\n  > q\n',
+      '2. target\n  > q\n',
+      'Intro\n\n2. target\n  > q\n',
+    ]) {
+      expect(untypedAt(text, 'target', 'ul'), JSON.stringify(text)).toContain('-  target');
     }
-    // Lines that read the same in both are no reason: a lazy line of a child, the fence and the
-    // HTML of a child, a quote at or past the old column, a line outside the item.
+    // Lines that read the same in both are no reason.
     for (const text of [
       '1. target\n   - child\n  lazy of child\n',
       '1. target\n   ```\n  code\n   ```\n',
-      '1. target\n   <div>\n  x\n',
       '1. target\n   > q\n',
       '1. target\n\nafter\n',
-      '1. target\n2. next\n',
       '1. target\n >q\n',
     ]) {
-      // Other rules may still refuse some of these (HTML, a numbered item after); not this one.
+      // Other rules may still refuse some of these (a numbered item after); not this one.
       expect(
         message(() => untypedAt(text, 'target', 'ul')),
         text,
