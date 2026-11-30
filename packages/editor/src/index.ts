@@ -200,6 +200,7 @@ export {
   imageSources,
   setImageAlt,
   setImageSrc,
+  imageSrcsText,
   setImageSrcs,
   type ImageElement,
 } from './image-size.ts';
@@ -247,6 +248,7 @@ export { checkNow as checkSpellingNow } from './spelling/spelling.ts';
 export { currentChange, setCurrentChange, type CurrentChange } from './tracked/bar-layer.ts';
 export { barClickHandlers } from './tracked/bar-switch.ts';
 export { pastHidden } from './tracked/decorations.ts';
+export { tintRanges } from './tracked/tint-ranges.ts';
 export {
   alignCols,
   caretAlign,

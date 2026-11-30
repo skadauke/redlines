@@ -124,6 +124,7 @@ function commands() {
     clearRecent: vi.fn(),
     save: vi.fn(),
     saveAs: vi.fn(),
+    saveCopyWithPictures: vi.fn(),
     rename: vi.fn(),
     moveTo: vi.fn(),
     revealInFinder: vi.fn(),

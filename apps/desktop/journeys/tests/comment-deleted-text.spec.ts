@@ -102,4 +102,37 @@ test.describe('a comment whose text was deleted @review', () => {
     await expect(j.page.locator('.rl-note-place')).toHaveCount(0);
     await j.shot('attached');
   });
+
+  test('a click on the dot that marks its place opens and selects its note (#1578)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: PENDING, tracking: false, view: 'redlines' });
+    await decide(j, 'accept');
+    await j.settle();
+    // The dot: a pin in the comment's color above the text, where its words were.
+    const pin = j.page.locator('.rl-cmt-point');
+    await expect(pin).toHaveCount(1);
+    const dot = await pin.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const size = parseFloat(getComputedStyle(el).fontSize);
+      return { x: box.left, y: box.bottom - 1.12 * size - 2 };
+    });
+    const compact = (await j.page.locator('.rl-rail-compact').count()) > 0;
+    // At rest the note is not selected.
+    await expect(j.page.locator('.rl-note-selected, .rl-note-dot-selected')).toHaveCount(0);
+    await j.page.mouse.click(dot.x, dot.y);
+    await j.settle();
+    if (compact) {
+      // The rail is dots (200% text): the comment's dot is the selected one.
+      await expect(j.page.locator('.rl-note-dot-selected')).toHaveCount(1);
+    } else {
+      // The whole card, selected, as a click on commented text makes it.
+      const card = j.page.locator('.rl-note-selected');
+      await expect(card).toBeVisible();
+      await expect(card).not.toHaveClass(/rl-note-compact/);
+      await expect(card).toContainText('On deleted text');
+      await expect(card).toContainText('Do we still need the exporter?');
+    }
+    await j.shot('dot-clicked');
+  });
 });

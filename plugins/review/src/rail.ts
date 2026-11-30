@@ -16,6 +16,7 @@ import {
   type Extension,
   StateEffect,
   StateField,
+  type Text,
   Transaction,
 } from '@codemirror/state';
 import {
@@ -33,6 +34,7 @@ import {
   pastHidden,
   refusedEditEffect,
   setViewModeEffect,
+  tintRanges,
   viewModeField,
 } from '@redlines/editor';
 import {
@@ -124,6 +126,12 @@ interface Note {
   pos: number;
   /** The anchor's text, tinted more strongly while the note is selected. */
   ranges: Range[];
+  /**
+   * For a comment on a point, from the start of its hidden marker to its anchor (#1578): the caret
+   * anywhere in it is on the comment. A click on its dot puts the caret before the marker, which is
+   * the same place on the page as after it, where `ranges` is.
+   */
+  point?: Range[];
   by: Handle;
   /** A reply being written whose thread is gone: its note keeps it, at the end of the document. */
   orphan?: true;
@@ -222,6 +230,12 @@ export function notesIn(
       by: thread.by,
     };
     const anchor = anchors.get(thread.id);
+    if (anchor && anchor.segments.every((segment) => !segment.close)) {
+      note.point = anchor.segments.map((segment) => ({
+        from: segment.open.from,
+        to: openerEnd(segment),
+      }));
+    }
     if (!anchor) {
       if (orphans.has(thread.id)) note.place = 'detached';
     }
@@ -491,8 +505,9 @@ function selectedNote(state: EditorState, notes: readonly Note[]): Note | null {
   if (clicked) return notes.find((note) => note.id === clicked) ?? null;
   const { head } = state.selection.main;
   let found: Note | null = null;
+  const holds = ({ from, to }: Range) => from <= head && head <= to;
   for (const note of notes) {
-    if (!note.ranges.some(({ from, to }) => from <= head && head <= to)) continue;
+    if (!note.ranges.some(holds) && !note.point?.some(holds)) continue;
     // A resolved note gives way to an open one here too.
     if (found && !found.thread?.resolved && note.thread?.resolved) continue;
     found = note;
@@ -500,12 +515,18 @@ function selectedNote(state: EditorState, notes: readonly Note[]): Note | null {
   return found;
 }
 
-/** The selected note's anchor, tinted again in its author's color. */
-function highlight(note: Note, color: string): DecorationSet {
+/**
+ * The selected note's anchor, tinted again in its author's color: a band over the text of each of
+ * its lines, as the comment's own tint is (`tintRanges`, #1570), and not over a list item's indent
+ * and marker.
+ */
+function highlight(note: Note, color: string, doc: Text): DecorationSet {
   // A resolved thread's text isn't tinted at rest, and when selected it takes a lighter tint.
   const settled = note.thread?.resolved ? ' rl-anchor-resolved' : '';
   const mark = Decoration.mark({ class: `rl-anchor ${color}${settled}` });
-  const ranges = note.ranges.filter(({ from, to }) => from < to);
+  const ranges = note.ranges
+    .filter(({ from, to }) => from < to)
+    .flatMap(({ from, to }) => tintRanges(doc, from, to));
   return Decoration.set(
     ranges.map(({ from, to }) => mark.range(from, to)),
     true,
@@ -1017,7 +1038,7 @@ class Rail {
     const here = new Set(notes.map(({ id }) => id));
     for (const id of this.heightOf.keys()) if (!here.has(id)) this.heightOf.delete(id);
     this.decorations = selected
-      ? highlight(selected, colorClass(state, selected.by))
+      ? highlight(selected, colorClass(state, selected.by), state.doc)
       : Decoration.none;
     this.measure();
   }
