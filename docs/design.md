@@ -662,7 +662,11 @@ Redlines covers everything in the Markdown Guide's
   only the space between blocks above it, so that in a column it lines up with the text beside it
   (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). A
+  picture the editor draws again, because its line changed (a selection across blocks makes it a
+  whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
+  has: the image is handed to the picture that replaces it before the page is painted, so that a
+  selection scrolled past pictures never shows one as an empty box or at another size (#1573). The
   size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
@@ -1372,7 +1376,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   it with one tint and no outline or handles; blocks on lines that follow on each other (a list's
   items) are one band, and a struck block beside them is in it; a block covered in part keeps the
   text's tint; in an editor that has lost the focus the bands are the cells' quiet gray (#1368,
-  #1470).
+  #1470). The bands fill the space between the blocks, so that the selection reads as one region
+  (#1572): the space between two bands is tinted, a band goes on to the table beside it and to the
+  text of the block the selection starts or ends in, the space between that text and a table, or two
+  tables, is tinted too, and no band reaches past the first block the selection covers or the last.
 - **Cells.** A selection whose two ends are in two different cells of one table is a rectangle of
   cells: every cell in the rows and columns between, both included. It is the ordinary selection and
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
