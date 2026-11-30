@@ -265,18 +265,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'info',
     'shows an error or a refusal that has its own tier',
   ],
-  [
-    'packages/editor/src/table/ops.ts',
-    'UNTRACKED_OPERATION',
-    'info',
-    "the sheet's question for a table operation that no tracked write holds (an unclosed `<!--` in its header): the operation is made untracked on Make Edit (§3.13), never refused",
-  ],
-  [
-    'packages/editor/src/table/paste.ts',
-    'PASTE_UNTRACKED',
-    'info',
-    "the sheet's question for a paste that no tracked write holds: made untracked on Make Edit (§3.13), never refused",
-  ],
   ['packages/editor/src/table/stops.ts', 'TEXT_IN_CELLS', 'disable', 'inventory #118'],
   [
     'packages/editor/src/tracked/typing.ts',

@@ -20,7 +20,12 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from '../tracked/field.ts';
-import { heldEditEffect, untrackedAnswerAnnotation, untrackedAskFacet } from '../tracked/ask.ts';
+import {
+  heldEditEffect,
+  untrackedAnswerAnnotation,
+  untrackedAskFacet,
+  untrackedTitle,
+} from '../tracked/ask.ts';
 import {
   contextFor,
   editSourceFacet,
@@ -128,8 +133,8 @@ function coalesced(text: string, changes: readonly TextChange[]): TextChange[] {
   return [{ from, to, insert: insert + text.slice(at, to) }];
 }
 
-/** The sheet's question for a table operation that no tracked write holds. */
-const UNTRACKED_OPERATION = "This change to the table can't be tracked. Make it without tracking?";
+/** The sheet's question for a table operation that no tracked write holds (#1601). */
+const UNTRACKED_OPERATION = untrackedTitle("This change to the table can't be tracked.");
 
 /** Makes an operation's changes one step to undo, the caret where the operation says; or says why
  * it can't. */
@@ -166,7 +171,7 @@ function perform(
     if (asker) {
       view.dispatch({
         effects: heldEditEffect.of({
-          reason: 'accept-pending',
+          reason: 'untrackable',
           words: { title: UNTRACKED_OPERATION },
           doc: view.state.doc,
           changes: ChangeSet.of(changes, view.state.doc.length),

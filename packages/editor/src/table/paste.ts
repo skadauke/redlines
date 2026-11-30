@@ -30,7 +30,12 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from '../tracked/field.ts';
-import { heldEditEffect, untrackedAnswerAnnotation, untrackedAskFacet } from '../tracked/ask.ts';
+import {
+  heldEditEffect,
+  untrackedAnswerAnnotation,
+  untrackedAskFacet,
+  untrackedTitle,
+} from '../tracked/ask.ts';
 import {
   authoredWrite,
   contextFor,
@@ -279,9 +284,10 @@ function compute(
   return { total: rows.compose(cells), steps };
 }
 
-/** The sheet's question for a paste that no tracked write holds. */
-const PASTE_UNTRACKED =
-  "This paste can't be tracked while another person's change is pending in the table. Make it without tracking?";
+/** The sheet's question for a paste that no tracked write holds (#1601). */
+const PASTE_UNTRACKED = untrackedTitle(
+  "This paste can't be tracked beside another person's pending change in the table.",
+);
 
 function write(view: EditorView, plan: Plan): boolean {
   const { state } = view;
@@ -340,7 +346,7 @@ function write(view: EditorView, plan: Plan): boolean {
       // Held for the sheet: Make Edit makes the same paste without tracking, Cancel drops it.
       view.dispatch({
         effects: heldEditEffect.of({
-          reason: 'accept-pending',
+          reason: 'untrackable',
           words: { title: PASTE_UNTRACKED },
           doc: state.doc,
           changes: total,

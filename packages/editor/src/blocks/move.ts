@@ -25,7 +25,12 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from '../tracked/field.ts';
-import { heldEditEffect, untrackedAnswerAnnotation, untrackedAskFacet } from '../tracked/ask.ts';
+import {
+  heldEditEffect,
+  untrackedAnswerAnnotation,
+  untrackedAskFacet,
+  untrackedTitle,
+} from '../tracked/ask.ts';
 import { openBlock, setOpenEffect, takeBackChanges } from './open.ts';
 import {
   authoredWrite,
@@ -263,7 +268,7 @@ export function moveRunTo(
       // Held for the sheet: Make Edit makes the same move without tracking, Cancel drops it.
       view.dispatch({
         effects: heldEditEffect.of({
-          reason: 'accept-pending',
+          reason: 'untrackable',
           words: { title: asking },
           doc: view.state.doc,
           changes: whole,
@@ -297,13 +302,12 @@ export function moveRunTo(
 const UNCLOSED_FENCE =
   'This code block has no closing fence, so it holds everything after it. Close it to move it.';
 
-/** The sheet's question for a move that no tracked write holds. */
-const TOO_MANY_BLOCKS =
-  'This move reaches too many blocks to be tracked. Make it without tracking?';
+/** The sheet's question for a move that no tracked write holds (#1601). */
+const TOO_MANY_BLOCKS = untrackedTitle('This move is too large to be tracked.');
 
 /** The sheet's question for a move whose pending marks would read otherwise than the move (two lists
  * that it brings side by side are one list in the text, two in the file with a marker between). */
-const NOT_MARKABLE = 'Marks would read this move otherwise than it is. Make it without tracking?';
+const NOT_MARKABLE = untrackedTitle("This move would join two lists, so it can't be tracked.");
 
 /** The move as plain edits, in offsets of the text (none when the run is no longer there). */
 function plainMove(

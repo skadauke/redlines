@@ -40,6 +40,7 @@ const intents: Intent[] = [];
 function load(answers: UntrackedAnswer[], asking = true) {
   intents.length = 0;
   const asked: UntrackedReason[] = [];
+  const titles: string[] = [];
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, {
@@ -49,8 +50,9 @@ function load(answers: UntrackedAnswer[], asking = true) {
     ...(asking
       ? {
           askUntracked: {
-            ask: (reason: UntrackedReason) => {
+            ask: (reason: UntrackedReason, words: UntrackedWords) => {
               asked.push(reason);
+              titles.push(words.title);
               return Promise.resolve(answers.shift() ?? 'cancel');
             },
             skip: () => false,
@@ -68,7 +70,7 @@ function load(answers: UntrackedAnswer[], asking = true) {
   });
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: 1 } });
-  return { editor, asked };
+  return { editor, asked, titles };
 }
 
 /** Moves the blocks at the caret to the last gap, as a drag to the end does. */
@@ -81,12 +83,16 @@ const view = (editor: Editor) => newestView(editor.getDoc()).text;
 
 describe('a move that reaches too many blocks to be tracked', () => {
   it('asks first, and moves the blocks untracked on Make Edit', async () => {
-    const { editor, asked } = load(['make']);
+    const { editor, asked, titles } = load(['make']);
     expect(dragToEnd(editor)).toBe(true);
     // Held while the sheet is up.
     expect(editor.getDoc()).toBe(DOC);
     await tick();
-    expect(asked).toEqual(['accept-pending']);
+    // The one question of an edit that can't be tracked, which says why (#1601).
+    expect(asked).toEqual(['untrackable']);
+    expect(titles).toEqual([
+      'This move is too large to be tracked. Make the edit without tracking?',
+    ]);
     expect(view(editor).endsWith('P0.\n')).toBe(true);
     expect(editor.getParsed().marks).toEqual([]);
     // The move made without tracking is recorded as the plain edits it was.
@@ -98,7 +104,7 @@ describe('a move that reaches too many blocks to be tracked', () => {
     const { editor, asked } = load(['cancel']);
     dragToEnd(editor);
     await tick();
-    expect(asked).toEqual(['accept-pending']);
+    expect(asked).toEqual(['untrackable']);
     expect(editor.getDoc()).toBe(DOC);
   });
 });
