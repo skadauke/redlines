@@ -553,10 +553,9 @@ class MissingRefWidget extends WidgetType {
     const label = this.label;
     linkCards.set(link, () => missingCard(label));
     link.setAttribute('role', 'link');
-    link.setAttribute(
-      'aria-label',
-      `Cross-reference ${this.text}, not in this file. Click to edit`,
-    );
+    // As the citation that has no entry reads: what is printed, then what a click does; why it is
+    // missing is the description.
+    link.setAttribute('aria-label', `${this.text}. Click to edit`);
     link.setAttribute('aria-description', missingTarget(label));
     link.addEventListener('mousedown', (event) => pressLink(view, event, link, this.length, null));
     return link;

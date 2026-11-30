@@ -242,7 +242,8 @@ describe('a reference whose target is not in the file (#1531)', () => {
     expect(drawn.map((el) => el.textContent)).toEqual(['?@sec-methods', '?@fig-plot']);
     for (const el of drawn) {
       expect(el.querySelector('strong')?.textContent).toBe(el.textContent);
-      expect(el.getAttribute('aria-label')).toContain('not in this file');
+      expect(el.getAttribute('aria-label')).toBe(`${el.textContent}. Click to edit`);
+      expect(el.getAttribute('aria-description')).toContain('isn’t in this file');
     }
     // Nothing of the source is left beside them: no bare token in the text (the code span's is code).
     expect(editor.view.contentDOM.textContent).not.toMatch(/(?<!\?)@(?:sec-methods|fig-plot)/);
