@@ -435,12 +435,35 @@ export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
             // with the Tab, and the item stands right under the empty one (#1202).
             const closed = closeBlankAbove(state, first.item.line, changes);
             if (!closed || worse(closed)) {
-              return { ...nothing(state), userEvent: 'indent', refusal: READS_OTHERWISE };
+              // The change written into the author's own new text, where that text reads worse
+              // already around it (an empty item under an empty item, from Return): the unit that
+              // holds it, replaced, as the mark's way widens it (#1321, walk seed 597).
+              const unit = ownWidened(state, changes, worse);
+              if (!unit) {
+                return { ...nothing(state), userEvent: 'indent', refusal: READS_OTHERWISE };
+              }
+              changes = unit;
+              intent = undefined;
+              widened = true;
+            } else {
+              changes = closed;
+              widened = false;
             }
-            changes = closed;
-            widened = false;
           } else {
             ({ changes, intent } = again);
+            widened = true;
+          }
+        } else if (changes.every((change) => !change.insert.includes('<!--'))) {
+          // A change that makes no mark (an edit of the author's own new text) in text that reads
+          // wrongly around it already (an empty item under an empty item, from Return, in their
+          // own replacement of the list): the unit replaced where that reads right where this
+          // doesn't, as the mark's way would have widened it (#1321, walk seed 597).
+          const after = applyChanges(text, changes);
+          // (Only where it reads wrongly at all: a file with no problem is read once more.)
+          const unit = readsWorse('', after) ? ownWidened(state, changes, worse) : null;
+          if (unit && readsWorse(applyChanges(text, unit), after)) {
+            changes = unit;
+            intent = undefined;
             widened = true;
           }
         }
@@ -479,6 +502,21 @@ export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
     intent,
     ...kept,
   };
+}
+
+/** `changes` as a replacement of the unit that holds them, where that reads no worse; else null. */
+function ownWidened(
+  state: EditorState,
+  changes: readonly TextChange[],
+  worse: (made: TextChange[]) => boolean,
+): TextChange[] | null {
+  try {
+    const unit = widenedFirstEdits(state.doc.toString(), changes, contextFor(state)).changes;
+    return unit.length && !worse(unit) ? unit : null;
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return null;
+  }
 }
 
 /**
