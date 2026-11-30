@@ -610,9 +610,12 @@ Redlines covers everything in the Markdown Guide's
   `fig-`, alone on its line (`![A pencil sketch](sketch.png){#fig-sketch}`), is drawn with its caption
   under it, "Figure 1: A pencil sketch", centered under the picture, in the style of a table's caption
   and numbered as Quarto numbers figures, as the references to it print (an include's figures among
-  them). The words are the image's alt text, which stays text in the line: the caret goes in them and
-  typing edits them where they are, with the picture still drawn (with Track Changes on, one change
-  of the whole image, as format §3.1 rule 8 has it). The rest of the syntax is hidden. The
+  them; a second figure with the same id is drawn without the label, as the reference reads the
+  first). The words are the image's alt text, which stays text in the line: the caret goes in them
+  and typing edits them where they are, with the picture still drawn (with Track Changes on, one
+  change of the whole image, as format §3.1 rule 8 has it). The emphasis, code, links and math in a
+  caption, a figure's and a table's, are drawn as a paragraph's are, and their marks show only where
+  the caret is in the element (#1626). The rest of the syntax is hidden. The
   attributes after it are a chip in the grays of a heading's (#1586): the figure's id
   (`#fig-sketch`, the other attributes, `width=60%`, being in its source), and a press on it opens
   just the braces, `{#fig-sketch width=60%}`, as source at the body's size, with the picture and the

@@ -39,7 +39,12 @@ const DOC = [
 
 function editorOf(
   doc: string,
-  options: { dialect?: 'gfm' | 'pandoc'; tracking?: boolean; includes?: IncludeHost } = {},
+  options: {
+    dialect?: 'gfm' | 'pandoc';
+    tracking?: boolean;
+    includes?: IncludeHost;
+    math?: () => Promise<{ renderToString(tex: string): string }>;
+  } = {},
 ): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
@@ -50,6 +55,7 @@ function editorOf(
     tracking: options.tracking ?? false,
     resolveImage: (src) => `file:///project/${src}`,
     ...(options.includes ? { includes: options.includes } : {}),
+    ...(options.math ? { math: options.math } : {}),
   });
   forceParsing(editor.view, editor.view.state.doc.length, 10_000);
   editor.view.dispatch({ selection: { anchor: doc.length } });
@@ -224,6 +230,48 @@ describe('a figure with an id', () => {
     editor.view.dispatch(editor.view.state.replaceSelection('Words'), { userEvent: 'input.type' });
     expect(editor.getDoc()).toBe('![Words](empty.png){#fig-empty}\n\nEnd.\n');
     expect(figures(editor)[0]?.textContent).toBe('Figure 1: Words#fig-empty');
+  });
+});
+
+describe('the marks in a figure’s caption (#1626)', () => {
+  const CAPTION =
+    '![A *very* **bold** `code` caption with $x^2$ and a [link](https://example.com)](sketch.png){#fig-x}';
+  const MARKED = ['Intro.', '', CAPTION, '', 'End.', ''].join('\n');
+  const math = () =>
+    Promise.resolve({ renderToString: (tex: string) => `<span class="katex">${tex}</span>` });
+
+  it('are drawn as a paragraph draws them, not shown as marks', async () => {
+    const editor = editorOf(MARKED, { math });
+    await vi.waitFor(() => expect(editor.view.contentDOM.querySelector('.rl-math')).not.toBeNull());
+    const line = figures(editor)[0];
+    expect(line?.querySelector('.rl-em')?.textContent).toBe('very');
+    expect(line?.querySelector('.rl-strong')?.textContent).toBe('bold');
+    expect(line?.querySelector('.rl-code')?.textContent).toBe('code');
+    expect(line?.querySelector('.rl-link')?.textContent).toBe('link');
+    expect(line?.textContent).toBe('Figure 1: A very bold code caption with x^2 and a link#fig-x');
+    expect(line?.textContent).not.toMatch(/[*`[\]]|https/);
+    // The picture is drawn, and the file is as it was written.
+    expect(line?.querySelector('.rl-image img')).not.toBeNull();
+    expect(editor.getDoc()).toBe(MARKED);
+  });
+
+  it('show their marks only where the caret is in the element, as a paragraph’s do', () => {
+    const editor = editorOf(MARKED);
+    editor.view.dispatch({ selection: { anchor: MARKED.indexOf('very') + 1 } });
+    const line = figures(editor)[0];
+    expect(line?.textContent).toContain('A *very* bold code');
+    expect(line?.textContent).not.toContain('**bold**');
+    expect(line?.textContent).not.toContain('`code`');
+    // The picture stays drawn while the caret is in the words.
+    expect(line?.querySelector('.rl-image img')).not.toBeNull();
+  });
+
+  it('are drawn in each look', () => {
+    const editor = editorOf(MARKED);
+    for (const mode of ['redlines', 'simple', 'clean'] as const) {
+      editor.view.dispatch({ effects: setViewModeEffect.of(mode) });
+      expect(figures(editor)[0]?.querySelector('.rl-em')?.textContent, mode).toBe('very');
+    }
   });
 });
 

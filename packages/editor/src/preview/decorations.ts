@@ -599,11 +599,14 @@ function autolink(b: Builder, node: SyntaxNode): void {
   if (url) b.mark(url.from, url.to, 'rl-link', true);
 }
 
-/** An image drawn in place of its syntax, while the selection is elsewhere. */
-function image(b: Builder, node: SyntaxNode): void {
+/**
+ * An image drawn in place of its syntax, while the selection is elsewhere. True where a figure's
+ * words are left as text in the line (#1585), which the marks in them are drawn in (#1626).
+ */
+function image(b: Builder, node: SyntaxNode): boolean {
   // A tag that is no image, or a block that holds more than one, stays source.
   const element = imageOfNode(b.state, node);
-  if (!element) return;
+  if (!element) return false;
   // A picture with attributes has them as a chip after it, and a figure has its caption (#1585,
   // #1586): its words are text, and a caret in them or in the attributes leaves the picture drawn.
   const picture = pictureOf(b.state, node, element);
@@ -615,16 +618,16 @@ function image(b: Builder, node: SyntaxNode): void {
     // Its source shows, and the spell check leaves the path alone.
     const url = node.getChild('URL');
     if (url) b.unchecked(url.from, url.to);
-    return;
+    return false;
   }
   // The ledger is hidden, and what it holds is never fetched.
   const ledger = b.state.field(parsedField).ledgerRange;
-  if (ledger && element.from < ledger.to && element.to > ledger.from) return;
+  if (ledger && element.from < ledger.to && element.to > ledger.from) return false;
   const decoration = imageDecoration(b.state, node);
-  if (!decoration) return;
+  if (!decoration) return false;
   if (!picture) {
     b.push(decoration.range(element.from, element.to));
-    return;
+    return false;
   }
   // The picture stands for `![`, or for `![alt](src)` where there is no caption; a figure's words
   // stay text, and `](sketch.png)` is hidden. The attributes are a chip, or their source while the
@@ -645,6 +648,7 @@ function image(b: Builder, node: SyntaxNode): void {
     );
   }
   b.lineClass(b.state.doc.lineAt(element.from), figure ? 'rl-figure' : 'rl-picture-attrs');
+  return figure !== null;
 }
 
 /**
@@ -738,10 +742,13 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
       else if (name === 'HTMLBlock' && htmlHeading(b, node.node)) return false;
       else if (name === 'HTMLBlock' && htmlBlock(b, node.node)) return false;
       else if (name === 'Image' || name === 'HTMLTag' || name === 'HTMLBlock') {
+        // An image inside a figure's words is text of the caption, as it is written.
+        if (name === 'Image' && node.parent?.name === 'Image') return false;
         // An `<img>` tag is an image too (#526: it is what an image with a size is written as).
         if (imageOfNode(state, node.node)) {
-          image(b, node.node);
-          return false;
+          // The words of a figure are text: the marks in them are visited, and drawn as a
+          // paragraph's are (#1626).
+          return image(b, node.node);
         }
         return true;
       } else if (name === 'URL') {
