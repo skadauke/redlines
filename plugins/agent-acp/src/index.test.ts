@@ -477,8 +477,22 @@ describe('the Agent Client Protocol provider', () => {
       message: 'Gemini stopped: Quota exceeded',
     });
     // As long as stderr's last line may be, and only as it shows.
-    const long = await endsWith(undefined, { code: 1, message: `\u202E${'x'.repeat(300)}` });
-    expect(long).toEqual({ type: 'error', message: `Gemini stopped: ${'x'.repeat(199)}…` });
+    const long = await endsWith(undefined, { code: 1, message: `\u202E${'ab '.repeat(100)}` });
+    expect(long).toEqual({ type: 'error', message: `Gemini stopped: ${'ab '.repeat(66)}a…` });
+    // Never an address or a token that the agent says (#401); plain words and names stay.
+    const said = async (message: string) =>
+      (await endsWith(undefined, { code: -32603, message })) as { message: string };
+    expect(
+      (await said('connect failed: wss://gw.example.ts.net/s3cr3t?token=abc123 refused')).message,
+    ).toBe('Gemini stopped: connect failed: an address refused');
+    const token = 'k3J9sdfhwe83hf9283hfsdkjfh23498sdf';
+    expect((await said(`unauthorized, token ${token} was not accepted`)).message).toBe(
+      'Gemini stopped: unauthorized, token … was not accepted',
+    );
+    // Plain words, and a path, stay as they are.
+    expect((await said('No session found with label: plan-review')).message).toBe(
+      'Gemini stopped: No session found with label: plan-review',
+    );
   });
 
   it('says plainly when the agent needs signing in, or speaks another version', async () => {

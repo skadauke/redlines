@@ -364,9 +364,23 @@ interface AcpState {
  */
 const INTERRUPTION = '[OpenClaw interruption]';
 
+/**
+ * What an agent's words may not carry into a line the window shows and logs (#401): an address (a
+ * Gateway's is the person's own, and may hold a token in its query or path) and a long run of the
+ * characters a token is written in. The words are the agent's, and a Gateway that echoes what it
+ * was given must not make Redlines show it.
+ */
+function scrubbed(text: string): string {
+  return text
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, 'an address')
+    .replace(/[A-Za-z0-9+/_=-]{24,}/g, '…');
+}
+
 /** The first line of an agent's message, as plain words, and no longer than stderr's are kept. */
 function firstLine(text: unknown): string {
-  return typeof text === 'string' ? clip(plain(text.trim().split('\n')[0] ?? ''), 200) : '';
+  return typeof text === 'string'
+    ? clip(scrubbed(plain(text.trim().split('\n')[0] ?? '')), 200)
+    : '';
 }
 
 function errorMessage(error: unknown): string {
