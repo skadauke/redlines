@@ -21,7 +21,9 @@ import {
   viewModeField,
 } from '../tracked/field.ts';
 import {
+  answeredAlready,
   heldEditEffect,
+  runOf,
   untrackedAnswerAnnotation,
   untrackedAskFacet,
   untrackedTitle,
@@ -164,11 +166,17 @@ function perform(
     ? select({ state: next.state } as EditorView, done, changes)
     : EditorSelection.single(done.caret);
   const annotations = [trackedEditAnnotation.of(true), isolateHistory.of('full')];
+  let ran: ReturnType<typeof runOf>[] = [];
   if (done.untracked) {
     // No tracked write holds it: the person is asked, and the operation is made without tracking
     // (design: widen, alert or disable, §3.1), never refused.
     const asker = view.state.facet(untrackedAskFacet);
-    if (asker) {
+    const now = Date.now();
+    if (asker && answeredAlready(view.state, 'untrackable', now, UNTRACKED_OPERATION)) {
+      // Answered already ("Don't ask again", or Make Edit a moment ago): made at once, in the same run.
+      annotations.push(untrackedAnswerAnnotation.of(true));
+      ran = [runOf('untrackable', now, UNTRACKED_OPERATION)];
+    } else if (asker) {
       view.dispatch({
         effects: heldEditEffect.of({
           reason: 'untrackable',
@@ -181,8 +189,9 @@ function perform(
         }),
       });
       return true;
+    } else {
+      annotations.push(untrackedAnswerAnnotation.of(true));
     }
-    annotations.push(untrackedAnswerAnnotation.of(true));
   }
   view.dispatch({
     changes,
@@ -190,10 +199,12 @@ function perform(
     userEvent,
     annotations: done.intent ? [...annotations, recordedAs(done.intent)] : annotations,
     // A tracked change made in Clean shows in Redlines, in the look chosen last, as typing's do.
-    effects:
-      tracked && view.state.field(viewModeField) === 'clean'
+    effects: [
+      ...(tracked && view.state.field(viewModeField) === 'clean'
         ? [setViewModeEffect.of(view.state.facet(markupViewFacet))]
-        : [],
+        : []),
+      ...ran,
+    ],
     scrollIntoView: true,
   });
   return true;

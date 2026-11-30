@@ -4,12 +4,15 @@
 import { newestView } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // No fine or widened write is made for a move this far (a document that only a mock can reach).
+const why = vi.hoisted(() => ({ reason: 'too-large' }));
 vi.mock('@redlines/format', async (importOriginal) => {
   const format = await importOriginal<typeof import('@redlines/format')>();
   return {
     ...format,
     trackedBlockMove: () => {
-      throw new format.Untrackable('too-large', 'This change would replace 12 blocks.', 12);
+      throw why.reason === 'too-large'
+        ? new format.Untrackable('too-large', 'This change would replace 12 blocks.', 12)
+        : new format.Untrackable('no-unit', 'This move would join two lists.');
     },
   };
 });
@@ -33,12 +36,17 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+const reset = () => {
+  why.reason = 'too-large';
+};
+afterEach(reset);
+
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 const DOC = Array.from({ length: 12 }, (_, i) => `P${i}.`).join('\n\n') + '\n';
 
 const intents: Intent[] = [];
 
-function load(answers: UntrackedAnswer[], asking = true) {
+function load(answers: UntrackedAnswer[], asking = true, skip: () => boolean = () => false) {
   intents.length = 0;
   const asked: UntrackedReason[] = [];
   const titles: string[] = [];
@@ -56,7 +64,7 @@ function load(answers: UntrackedAnswer[], asking = true) {
               titles.push(words.title);
               return Promise.resolve(answers.shift() ?? 'cancel');
             },
-            skip: () => false,
+            skip,
           },
         }
       : {}),
@@ -107,5 +115,54 @@ describe('a move that reaches too many blocks to be tracked', () => {
     await tick();
     expect(asked).toEqual(['untrackable']);
     expect(editor.getDoc()).toBe(DOC);
+  });
+});
+
+describe('a move that would join two lists', () => {
+  it('says so in its question', async () => {
+    why.reason = 'no-unit';
+    const { editor, titles } = load(['cancel']);
+    dragToEnd(editor);
+    await tick();
+    expect(titles).toEqual([
+      "This move would join two lists, so it can't be tracked. Make the edit without tracking?",
+    ]);
+    expect(editor.getDoc()).toBe(DOC);
+  });
+});
+
+describe('a move asked about already', () => {
+  it("is made unasked after Don't ask again", async () => {
+    let skipping = false;
+    const { editor, asked } = load(['cancel'], true, () => skipping);
+    dragToEnd(editor);
+    await tick();
+    expect(asked).toEqual(['untrackable']);
+    expect(editor.getDoc()).toBe(DOC);
+    skipping = true;
+    expect(dragToEnd(editor)).toBe(true);
+    await tick();
+    expect(asked).toEqual(['untrackable']);
+    expect(view(editor).endsWith('P0.\n')).toBe(true);
+  });
+
+  it('is not asked when the host skips the question', async () => {
+    const { editor, asked } = load([], true, () => true);
+    expect(dragToEnd(editor)).toBe(true);
+    await tick();
+    expect(asked).toEqual([]);
+    expect(view(editor).endsWith('P0.\n')).toBe(true);
+  });
+
+  it('is asked once for the run', async () => {
+    const { editor, asked } = load(['make']);
+    dragToEnd(editor);
+    await tick();
+    expect(asked).toEqual(['untrackable']);
+    // The caret follows the moved block; move the first of what is left to the end, within the run.
+    editor.view.dispatch({ selection: { anchor: 1 } });
+    expect(dragToEnd(editor)).toBe(true);
+    await tick();
+    expect(asked).toEqual(['untrackable']);
   });
 });

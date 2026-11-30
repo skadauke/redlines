@@ -26,7 +26,9 @@ import {
   viewModeField,
 } from '../tracked/field.ts';
 import {
+  answeredAlready,
   heldEditEffect,
+  runOf,
   untrackedAnswerAnnotation,
   untrackedAskFacet,
   untrackedTitle,
@@ -262,9 +264,15 @@ export function moveRunTo(
   const annotations = [trackedEditAnnotation.of(true), isolateHistory.of('full'), recorded];
   // From the document as it was (the open paragraph in it): taken back, then moved, in one step.
   const whole = back ? back.compose(changes) : changes;
+  let ran: ReturnType<typeof runOf>[] = [];
   if (tracking && untracked) {
     const asker = state.facet(untrackedAskFacet);
-    if (asker) {
+    const now = Date.now();
+    if (asker && answeredAlready(state, 'untrackable', now, asking)) {
+      // Answered already ("Don't ask again", or Make Edit a moment ago): made at once, in the same run.
+      annotations.push(untrackedAnswerAnnotation.of(true));
+      ran = [runOf('untrackable', now, asking)];
+    } else if (asker) {
       // Held for the sheet: Make Edit makes the same move without tracking, Cancel drops it.
       view.dispatch({
         effects: heldEditEffect.of({
@@ -279,8 +287,9 @@ export function moveRunTo(
         }),
       });
       return true;
+    } else {
+      annotations.push(untrackedAnswerAnnotation.of(true));
     }
-    annotations.push(untrackedAnswerAnnotation.of(true));
   }
   view.dispatch({
     changes: whole,
@@ -292,6 +301,7 @@ export function moveRunTo(
         ? [setViewModeEffect.of(state.facet(markupViewFacet))]
         : []),
       ...(back ? [setOpenEffect.of(null)] : []),
+      ...ran,
     ],
     scrollIntoView: true,
   });
