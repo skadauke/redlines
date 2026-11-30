@@ -285,50 +285,100 @@ function blockReason(state: EditorState, to: BlockType, id: string): string | un
     return NOT_IN_ITEM(what);
   }
   if (EMPTY_ITEM.test(state.doc.lineAt(from).text)) return ITEM_NEEDS_TEXT_HINT;
-  return to === 'p' ? undefined : containerReason(atSelection(state));
+  return containerReason(state, to);
+}
+
+/** A container's own blocks: no quote mark, bullet, task box or change's marker on its line. */
+function blocksOf(container: SyntaxNode): SyntaxNode[] {
+  const found: SyntaxNode[] = [];
+  for (let child = container.firstChild; child; child = child.nextSibling) {
+    if (!SYNTAX_NODES.has(child.name)) found.push(child);
+  }
+  return found;
+}
+
+/** What stands on a quote's or an item's line besides its blocks. */
+const SYNTAX_NODES = new Set(['QuoteMark', 'ListMark', 'Task', 'Comment', 'CommentBlock']);
+
+/**
+ * Why the block at a place (`nodes`, innermost first) can't change type for what holds it, and
+ * where that container starts. The format refuses a quote of more than one block, a block inside a
+ * list item or a quote that isn't the item's or the quote's own text, and a nested item for any type
+ * but another kind of list (`list`); Body (`body`) is refused for what holds a quote and for a
+ * nested item, and is Body already in the later blocks of an item (#1601).
+ */
+function containerAt(
+  nodes: readonly SyntaxNode[],
+  body: boolean,
+  list: boolean,
+): { reason: string; at: number } | undefined {
+  const quote = nodes.find(({ name }) => name === 'Blockquote');
+  // A quote in a list item, or in another quote, is a block of its own in there.
+  if (quote && !quote.parent?.type.isTop) return { reason: TYPE_INSIDE, at: quote.from };
+  if (quote) {
+    const inQuote = blocksOf(quote);
+    if (inQuote.length > 1) {
+      const reason = inQuote.every(({ name }) => name === 'Paragraph')
+        ? TYPE_QUOTE_PARAGRAPHS
+        : TYPE_QUOTE_BLOCKS;
+      return { reason, at: quote.from };
+    }
+    if (inQuote[0] && inQuote[0].name !== 'Paragraph')
+      return { reason: TYPE_INSIDE, at: quote.from };
+  }
+  const item = nodes.find(({ name }) => name === 'ListItem');
+  // An item in another item is a block of its own in there: it takes another kind of list, not
+  // Body, a heading or a quote.
+  if (item && !list && item.parent?.parent?.name === 'ListItem') {
+    return { reason: TYPE_INSIDE, at: item.from };
+  }
+  if (body) return undefined;
+  // A block after the first of a list item is a block of its own in there. A place on the item's
+  // own line (its bullet, its box) is the item's first block.
+  const own = item && nodes[nodes.indexOf(item) - 1];
+  const first = item && blocksOf(item)[0];
+  if (own && first && !SYNTAX_NODES.has(own.name) && own.from !== first.from) {
+    return { reason: TYPE_INSIDE, at: own.from };
+  }
+  return undefined;
 }
 
 /**
- * Why the block the selection is in can't change type for what holds it (#1601): the format refuses
- * a quote of more than one block, and a block inside a list item or a quote that isn't the item's or
- * the quote's own text. Read from the syntax tree, so that the command is grayed with the format's
- * words rather than refused after the click.
+ * Why the block type can't change for what holds the selection, as the format says it: grayed
+ * rather than refused after the click (#1601). A place in a line's indentation or quote marks is
+ * read at the line's text, and a caret on either side of it. A selection is grayed where both its
+ * ends are in the one container that the format refuses, or where it stays in one list item and
+ * reaches a block of the item after its first; a selection of several items, which the format
+ * changes as a list, never is.
  */
-function containerReason(nodes: readonly SyntaxNode[]): string | undefined {
-  const blocks = (container: SyntaxNode) => {
-    const found: SyntaxNode[] = [];
-    for (let child = container.firstChild; child; child = child.nextSibling) {
-      // A change's marker on the item's or the quote's line is no block of its own.
-      const marker = child.name === 'Comment' || child.name === 'CommentBlock';
-      if (
-        !marker &&
-        child.name !== 'QuoteMark' &&
-        child.name !== 'ListMark' &&
-        child.name !== 'Task'
-      ) {
-        found.push(child);
-      }
-    }
-    return found;
-  };
-  const quote = nodes.find(({ name }) => name === 'Blockquote');
-  // A quote in a list item, or in another quote, is a block of its own in there.
-  if (quote && !quote.parent?.type.isTop) return TYPE_INSIDE;
-  if (quote) {
-    const inQuote = blocks(quote);
-    if (inQuote.length > 1) {
-      return inQuote.every(({ name }) => name === 'Paragraph')
-        ? TYPE_QUOTE_PARAGRAPHS
-        : TYPE_QUOTE_BLOCKS;
-    }
-    if (inQuote[0] && inQuote[0].name !== 'Paragraph') return TYPE_INSIDE;
+function containerReason(state: EditorState, type: BlockType): string | undefined {
+  const body = type === 'p';
+  const list = type === 'ul' || type === 'ol' || type === 'task';
+  const { from, to } = state.selection.main;
+  // From the first character that isn't space or a quote's mark, as the format reads a range.
+  const lineEnd = state.doc.lineAt(from).to;
+  let start = from;
+  while (start < Math.max(to, lineEnd) && /[ \t>]/.test(state.sliceDoc(start, start + 1))) start++;
+  // To the last character that isn't a line break or space: a selection to the end of a line, or
+  // of the file, ends in the block it takes.
+  let end = to;
+  while (end > start && /\s/.test(state.sliceDoc(end - 1, end))) end--;
+  if (end <= start) {
+    return (
+      containerAt(around(state, start, -1), body, list) ??
+      containerAt(around(state, start, 1), body, list)
+    )?.reason;
   }
-  // A block after the first of a list item is a block of its own in there.
-  const item = nodes.find(({ name }) => name === 'ListItem');
-  const own = item && nodes[nodes.indexOf(item) - 1];
-  if (item && own && blocks(item)[0] !== undefined && blocks(item)[0]!.from !== own.from) {
-    return TYPE_INSIDE;
-  }
+  const first = around(state, start, 1);
+  const last = around(state, end, -1);
+  const head = containerAt(first, body, list);
+  const tail = containerAt(last, body, list);
+  if (head && tail && head.reason === tail.reason && head.at === tail.at) return head.reason;
+  // One item, from its first block into a later one.
+  const lastItem = last.find(({ name }) => name === 'ListItem');
+  if (tail?.reason === TYPE_INSIDE && lastItem && lastItem.from <= start) return tail.reason;
+  const firstItem = first.find(({ name }) => name === 'ListItem');
+  if (head?.reason === TYPE_INSIDE && firstItem && firstItem.to >= end) return head.reason;
   return undefined;
 }
 

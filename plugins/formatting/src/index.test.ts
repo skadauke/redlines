@@ -200,6 +200,59 @@ describe('block types grayed for their container (#1601)', () => {
     });
   }
 
+  // A selection is judged by what the format does with it: items selected together are a list
+  // that changes kind; Body and the edges of a line are grayed where the format refuses them.
+  const ranged: [string, number, number, string, string | undefined][] = [
+    ['- one\n- two\n', 0, 12, 'block.ol', undefined],
+    ['- one\n- two\n', 0, 5, 'block.ol', undefined],
+    ['- one\n- two\n', 6, 11, 'block.task', undefined],
+    ['Intro.\n\n- First.\n- Second.\n\nOutro.\n', 8, 16, 'block.ol', undefined],
+    ['Intro.\n\n- First.\n- Second.\n\nOutro.\n', 8, 16, 'block.task', undefined],
+    ['- a\n  more\n', 0, 3, 'block.ol', undefined],
+    ['> one\n>\n> two\n', 3, 3, 'block.body', PARAGRAPHS],
+    ['> one\n>\n> two\n', 0, 14, 'block.body', PARAGRAPHS],
+    ['> - a\n> - b\n', 4, 4, 'block.body', INSIDE],
+    ['> one\n>\n> two\n', 0, 0, 'block.h1', PARAGRAPHS],
+    ['> one\n>\n> two\n', 8, 8, 'block.h1', PARAGRAPHS],
+    ['- a\n\n  para\n', 5, 11, 'block.ol', INSIDE],
+    ['- a\n\n  para\n', 6, 6, 'block.ul', INSIDE],
+  ];
+  for (const tracking of [false, true]) {
+    it.each(ranged)(`%j %i..%i, %s (tracking ${tracking})`, (doc, anchor, head, id, reason) => {
+      const { editor, refused } = mount(doc, { tracking });
+      select(editor, anchor, head);
+      expect(editor.getUiState().disabledReasons[id]).toBe(reason);
+      const ran = editor.commands.run(id);
+      if (reason) {
+        expect(ran).toBe(false);
+        expect(refused).toEqual([reason]);
+      } else expect(ran).toBe(true);
+    });
+  }
+
+  it('never grays a block type the format makes, at any caret or selection (a sweep)', () => {
+    // Each command run past its gray (its own `run`) on every place: what is grayed is refused.
+    const docs = ['- one\n- two\n', '> one\n>\n> two\n', '> - a\n> - b\n', '- a\n\n  para\n'];
+    const ids = ['block.body', 'block.h1', 'block.quote', 'block.ul', 'block.ol', 'block.task'];
+    for (const doc of docs) {
+      for (const id of ids) {
+        const { editor } = mount(doc);
+        const command = editor.commands.list().find((one) => one.id === id)!;
+        for (let anchor = 0; anchor <= doc.length; anchor += 2) {
+          for (let head = anchor; head <= doc.length; head += 3) {
+            if (editor.getDoc() !== doc) editor.setDoc(doc);
+            select(editor, anchor, head);
+            const reason = editor.getUiState().disabledReasons[id];
+            if (reason === undefined || !/can't change type/.test(reason)) continue;
+            expect(command.run(editor), `${JSON.stringify(doc)} ${anchor}..${head} ${id}`).toBe(
+              false,
+            );
+          }
+        }
+      }
+    }
+  }, 60_000);
+
   it('is not grayed in a list whose items hold a tracked change of type', () => {
     const { editor } = mount('Intro.\n\n- First.\n- Second.\n', { tracking: true });
     select(editor, 'Intro.\n\n- F'.length, 'Intro.\n\n- First.\n- Sec'.length);
