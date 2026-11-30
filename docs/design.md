@@ -1134,8 +1134,10 @@ mode has no counterpart in the desktop app.
   words is pending, the note is as it was, and the comment's tint covers the struck words. Once the
   deletion is accepted (or the insertion it was on rejected), the comment is a point, a small dot
   where the words were, and its note begins with a line in grays: "On deleted text" and the old
-  words struck through, from `quote`, cut after two lines, with all of it as the hint. Undone, or
-  with the deletion rejected, the note is as it was. A thread with no anchor at all, as a hand
+  words struck through, from `quote`, cut after two lines, with all of it as the hint. A click on
+  the dot opens and selects its note, as a click on commented text does (#1578): the caret on
+  either side of the dot's hidden marker is on the comment. Undone, or with the deletion
+  rejected, the note is as it was. A thread with no anchor at all, as a hand
   edit leaves it, sits at the end of the document, and its line says "Detached", its quote, and
   offers Attach to Selection, grayed while nothing is selected, which anchors the thread on the
   selection as one step to undo. One anchored in a pending replacement's old text is not
