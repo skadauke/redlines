@@ -30,7 +30,7 @@ import {
   type TransactionSpec,
 } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
-import { EditError, reject } from '@redlines/format';
+import { EditError, reject, type TextChange } from '@redlines/format';
 import type { ViewMode } from '../api.ts';
 import { lineChanges } from '../diff.ts';
 import { agentCaretFacet } from '../history/caret-facet.ts';
@@ -744,11 +744,17 @@ function removal(state: EditorState, open: OpenBlock): ChangeSet | null {
   const line = doc.lineAt(open.empty.from);
   if (open.item) return itemRemoval(state, line);
   if (open.line) return lineRemoval(state, line);
-  if (!BLANK.test(line.text)) return null;
+  // The split of the author's own that the Return wrote on the line, as it does in a quote, once
+  // the record is gone (a decision made while the block is open: walk seed 374, #1321): the line
+  // goes with it, and its ledger entry.
+  const entry = BLANK.test(line.text) ? [] : ownSplitEntry(state, line);
+  if (!entry) return null;
+  const going = (range: { from: number; to: number }) =>
+    ChangeSet.of([range, ...entry], doc.length);
   const plainBlank = (n: number) => n >= 1 && n <= doc.lines && BLANK.test(doc.line(n).text);
   const n = line.number;
   const tight = tightListAround(state, line);
-  if (tight) return state.changes(tight);
+  if (tight) return going(tight);
   const other = plainBlank(n - 1) ? n - 1 : plainBlank(n + 1) ? n + 1 : n;
   const a = Math.min(n, other);
   const b = Math.max(n, other);
@@ -764,7 +770,36 @@ function removal(state: EditorState, open: OpenBlock): ChangeSet | null {
     from = 0;
     to = doc.length;
   }
-  return from < to ? state.changes({ from, to }) : null;
+  return from < to ? going({ from, to }) : null;
+}
+
+/**
+ * The ledger's edits that take out the entry of the author's own split whose marker is all a blank
+ * line holds besides its container syntax, or null when the line holds anything else. The marker
+ * goes with the line.
+ */
+function ownSplitEntry(state: EditorState, line: Line): TextChange[] | null {
+  const parsed = state.field(parsedField, false);
+  const ledger = parsed?.ledgerRange;
+  if (!parsed || !ledger) return null;
+  const me = state.facet(authorFacet)?.handle;
+  const splits = parsed.marks.filter(
+    (mark) =>
+      mark.kind === 'split' &&
+      mark.segments.some((g) => g.open.from >= line.from && g.open.to <= line.to),
+  );
+  const [split] = splits;
+  if (splits.length !== 1 || !split || split.entry.by !== me) return null;
+  const marker = split.segments.find((g) => g.open.from >= line.from && g.open.to <= line.to)!;
+  const rest =
+    line.text.slice(0, marker.open.from - line.from) + line.text.slice(marker.open.to - line.from);
+  if (!BLANK.test(rest)) return null;
+  try {
+    return reject(state.doc.toString(), split.id).filter((edit) => edit.from >= ledger.from);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return null;
+  }
 }
 
 /** What `itemRemoval` found for a document, so that a file read isn't a parse each time. */
@@ -842,7 +877,10 @@ function lineRemoval(state: EditorState, line: Line): ChangeSet | null {
   const above = doc.line(line.number - 1);
   const parsed = state.field(parsedField, false);
   // The insertion of the author's own that holds the break and the line, whole: its rejection
-  // takes the split and the ledger's entries with it.
+  // takes the split and the ledger's entries with it. Only markers stand between its opener and
+  // the break, each matched to its own `-->` (one pattern across them took in an insertion earlier
+  // on the line, whose rejection took its text out of the file: walk seed 376, #1321), and it
+  // closes on the empty line.
   const made = parsed?.marks.find(
     (mark) =>
       mark.kind === 'ins' &&
@@ -851,8 +889,9 @@ function lineRemoval(state: EditorState, line: Line): ChangeSet | null {
           g.open.from >= above.from &&
           g.open.to <= above.to &&
           g.close !== undefined &&
+          g.close.from >= line.from &&
           g.close.to <= line.to + 1 &&
-          /^(?:<!--[^]*?-->)*(?:\\| {2,})$/.test(doc.sliceString(g.open.to, above.to)),
+          /^(?:<!--(?:(?!-->)[^])*-->)*(?:\\| {2,})$/.test(doc.sliceString(g.open.to, above.to)),
       ),
   );
   if (made) {
@@ -864,10 +903,41 @@ function lineRemoval(state: EditorState, line: Line): ChangeSet | null {
   }
   const syntax = /(?:\\| {2,})$/.exec(above.text)?.[0].length ?? 0;
   const from = above.to - syntax;
-  // Not through the markers of a change, which it would leave in pieces.
-  return doc.sliceString(from, line.to).includes('<!--')
-    ? null
-    : state.changes({ from, to: line.to });
+  if (!doc.sliceString(from, line.to).includes('<!--')) return state.changes({ from, to: line.to });
+  // Markers on the line (the closer of the insertion the break went into, after ⌘Z gave the line
+  // back without the record of its Return: walk seed 376, #1321): never through them, which would
+  // leave them in pieces. The hard break, the line's container syntax and its no-break space go,
+  // and the markers stay where they stand; so does the split of the author's own in front of the
+  // break, with its ledger entry.
+  const space = line.text.lastIndexOf(' ');
+  const prefix = /^[ \t>]*/.exec(line.text)?.[0].length ?? 0;
+  if (space < prefix) return null;
+  const changes = [
+    { from, to: line.from + prefix },
+    { from: line.from + space, to: line.from + space + 1 },
+  ];
+  const me = state.facet(authorFacet)?.handle;
+  const split = parsed?.marks.find(
+    (mark) =>
+      mark.kind === 'split' &&
+      mark.entry.by === me &&
+      mark.segments.some((g) => g.open.to === from),
+  );
+  const ledger = parsed?.ledgerRange;
+  if (!split || !ledger) return state.changes(changes);
+  try {
+    // The rejection of the split takes its marker and its entry; its edits of the body are the
+    // break's, which `changes` makes here, so only the ledger's are kept.
+    const entry = reject(doc.toString(), split.id).filter((edit) => edit.from >= ledger.from);
+    const marker = split.segments.find((g) => g.open.to === from)!.open;
+    return ChangeSet.of(
+      [{ from: marker.from, to: line.from + prefix }, changes[1]!, ...entry],
+      doc.length,
+    );
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return state.changes(changes);
+  }
 }
 
 /**
