@@ -12,16 +12,16 @@
 // same check first without the mark is older than the mark, and is left out only if its shape is one of
 // `OLDER`, each with its issue: a bare header's last cell emptied under a marker, by an edit or a decision
 // (#428), typing over a delimiter of a pending bold (#299), a delimiter run typed next to another person's
-// marks (#265), a comment over a backtick, which makes decisions refused as hiding changes in code (#376),
-// and an entity, a tag or a link that deletions cut beside a comment (#467). A state of a shape that none of them
-// says fails the suite, and so does one where the mark makes another check fail first: an edit written
-// after the mark is held to the walk of every order of decisions that the writer makes (#466), so no state
-// that the mark alone makes unsound is left to draw. A tracked `_` or `*` typed at the start of a bare
-// header makes no valid change (#429), and a key that the mark shapes into a write over a row's pipe is
-// refused (#449): the first leaves the walk (counted: "unwritable"), and the file has no such state for the
-// second. What is left out as older, with the walks that leave, stays under a twentieth of the states.
-// `REDLINES_FUZZ` sets how many tables (6000 before a stage merges), `REDLINES_SEED` the seed, and
-// `REDLINES_FUZZ_STATS` prints the counts by issue.
+// marks (#265), and an entity, a tag or a link that deletions cut beside a comment (#467). A comment over a
+// backtick is no such shape: a code span ends with its cell, as GFM reads it (#376). A state of a shape
+// that none of them says fails the suite, and so does one where the mark makes another check fail first:
+// an edit written after the mark is held to the walk of every order of decisions that the writer makes
+// (#466), so no state that the mark alone makes unsound is left to draw. A tracked `_` or `*` typed at
+// the start of a bare header makes no valid change (#429), and a key that the mark shapes into a write
+// over a row's pipe is refused (#449): the first leaves the walk (counted: "unwritable"), and the file has
+// no such state for the second. What is left out as older, with the walks that leave, stays under a
+// twentieth of the states. `REDLINES_FUZZ` sets how many tables (6000 before a stage merges),
+// `REDLINES_SEED` the seed, and `REDLINES_FUZZ_STATS` prints the counts by issue.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';

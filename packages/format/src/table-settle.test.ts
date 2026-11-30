@@ -1,6 +1,10 @@
 // A comment or a highlight beside a pending change of a table never makes a decision of it impossible
 // (#376, #396): swept over the operations on rows and columns, bare and piped tables, and ranges of the
-// newest view, each ending where an editor puts it.
+// newest view, each ending where an editor puts it. The tables with backticks in their cells, paired in
+// a cell and alone in one, hold that a code span ends with its cell (#376): before, a backtick in one
+// row paired with one in the next, a marker between them was read as in code, and a decision that
+// brought a column or a row back was refused as hiding it, or a comment's closer was written at the
+// start of a row.
 import { expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
@@ -16,9 +20,12 @@ import { newestView } from './views.ts';
 
 type W<T> = T extends unknown ? Omit<T, 'table'> : never;
 const LINES = ['red | Apples | x', '--- | --- | ---', 'a b | c d | e f', 'g h | i j | k l'];
+const TICKS = ['`red` | Ap`ples | x', '--- | --- | ---', 'a `b | c d` | e f', 'g h | `i j` | k l'];
 const LAYOUTS: Record<string, string[]> = {
   bare: LINES,
   piped: LINES.map((l) => `| ${l} |`),
+  'bare, backticks': TICKS,
+  'piped, backticks': TICKS.map((l) => `| ${l} |`),
 };
 const OPS: [string, W<TableOp>][] = [
   ['insRow', { kind: 'insertRows', after: 1, count: 1 }],
@@ -91,6 +98,6 @@ it(
       }
     }
     expect(fails, JSON.stringify(samples, null, 1)).toEqual({});
-    expect(total).toBeGreaterThan(500);
+    expect(total).toBeGreaterThan(1000);
   },
 );

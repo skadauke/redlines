@@ -213,6 +213,8 @@ export interface Verbatim extends Range {
 interface Memo {
   /** Every position in `[from, to)` is in a paragraph that ends at `to`. */
   paragraph: { from: number; to: number };
+  /** The lines in `[from, to)` are one run of lines, and those from `rows` on are a table's. */
+  table: { from: number; to: number; rows: number };
   /** There is no `-->` in the rest of the text. */
   noCommentEnd: boolean;
   /** Where the body starts, after front matter. */
@@ -449,7 +451,12 @@ function scanText(
   const ledgers: LedgerCandidate[] = [];
   const verbatim: Verbatim[] = [];
   const body = front ? bodyStart(text) : 0;
-  const memo: Memo = { paragraph: { from: 0, to: 0 }, noCommentEnd: false, body };
+  const memo: Memo = {
+    paragraph: { from: 0, to: 0 },
+    table: { from: 0, to: 0, rows: 0 },
+    noCommentEnd: false,
+    body,
+  };
   const points: number[] = [];
   let lastPoint = -SAMPLE;
   let stoppedAt: number | undefined;
@@ -630,7 +637,10 @@ function skipCodeSpan(text: string, at: number, length: number, memo: Memo): num
 /** Where the code span opened by `length` backticks, ending at `from`, ends: after the next run of
  * exactly that many, within the paragraph. -1 when there is none. */
 function codeSpanEnd(text: string, from: number, length: number, memo: Memo): number {
-  const limit = paragraphEnd(text, from, memo);
+  let limit = paragraphEnd(text, from, memo);
+  // In a row of a table, a code span ends with its cell (GFM): the cells are split at the pipes
+  // that no backslash escapes before the spans in them are read (#376).
+  if (inTableRow(text, from, memo)) limit = Math.min(limit, cellEnd(text, from));
   let position = from;
   for (;;) {
     const run = text.indexOf('`', position);
@@ -640,6 +650,84 @@ function codeSpanEnd(text: string, from: number, length: number, memo: Memo): nu
     if (end - run === length) return end;
     position = end;
   }
+}
+
+/** A table's delimiter row: cells of dashes, a colon at either end of each, and a pipe. */
+const DELIMITER_ROW = /^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*\r?$/;
+
+/** Whether a line, without markers, is a delimiter row with a pipe in it. */
+export function delimiterRow(line: string): boolean {
+  const bare = line.includes('<!--') ? line.replace(/<!--[^]*?-->/g, '') : line;
+  return bare.includes('|') && DELIMITER_ROW.test(bare);
+}
+
+/**
+ * Whether the line that holds `from` is a row of a table: its run of lines (from the line after a
+ * blank line, or from a line that starts a block, to the next such line) holds a line with a pipe
+ * and a delimiter row right under it, and the line is that header or one under it. Not a Markdown
+ * parser: the shape of a GFM table, as a code span needs it to know where its cell ends.
+ */
+function inTableRow(text: string, from: number, memo: Memo): boolean {
+  const known = memo.table;
+  if (from >= known.from && from < known.to) return from >= known.rows;
+  const lineStart = text.lastIndexOf('\n', from - 1) + 1;
+  // Back to the first line of the run.
+  let start = lineStart;
+  while (start > memo.body) {
+    // A delimiter row of one-dash cells (`- | -`) reads as a bullet to `BLOCK_START`, and starts no block.
+    const line = text.slice(start, lineEndAt(text, start));
+    if (BLOCK_START.test(line) && !delimiterRow(line)) break;
+    const above = text.lastIndexOf('\n', start - 2) + 1;
+    if (BLANK_LINE.test(text.slice(above, start - 1))) break;
+    start = above;
+  }
+  // On to its end, finding the header: the first line with a pipe that a delimiter row follows.
+  let rows = -1;
+  let line = start;
+  let end = lineEndAt(text, line);
+  for (;;) {
+    const next = end + 1;
+    if (next >= text.length) break;
+    const nextEnd = lineEndAt(text, next);
+    const after = text.slice(next, nextEnd);
+    if (BLANK_LINE.test(after)) break;
+    if (rows === -1 && text.slice(line, end).includes('|') && delimiterRow(after)) rows = line;
+    else if (BLOCK_START.test(after)) break;
+    line = next;
+    end = nextEnd;
+  }
+  memo.table = { from: start, to: end + 1, rows: rows === -1 ? end + 1 : rows };
+  return rows !== -1 && from >= rows;
+}
+
+/** Where the cell that holds `from` ends: at the next pipe that no backslash escapes, or at the end
+ * of the line. */
+export function cellEnd(text: string, from: number): number {
+  const end = lineEndAt(text, from);
+  for (let at = text.indexOf('|', from); at !== -1 && at < end; at = text.indexOf('|', at + 1)) {
+    let backslashes = 0;
+    while (text[at - 1 - backslashes] === '\\') backslashes++;
+    if (backslashes % 2 === 0) return at;
+  }
+  return end;
+}
+
+/** Where the rows of a table start in the lines of one block (a paragraph's text): at the first
+ * line with a pipe that a delimiter row follows; the end of the text when there is none. */
+export function tableRowsFrom(text: string): number {
+  if (!text.includes('|') || !text.includes('-')) return text.length;
+  for (let line = 0; line < text.length;) {
+    const end = lineEndAt(text, line);
+    if (end >= text.length) break;
+    if (
+      text.slice(line, end).includes('|') &&
+      delimiterRow(text.slice(end + 1, lineEndAt(text, end + 1)))
+    ) {
+      return line;
+    }
+    line = end + 1;
+  }
+  return text.length;
 }
 
 /** Where the paragraph that holds `from` ends: at its last line's break, or the end of the text.

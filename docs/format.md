@@ -120,7 +120,11 @@ by accident.
 
 A comment inside code, in a fenced code block or a code span, is part of the code: it is neither a
 marker nor a ledger, whatever it says, so a document can show examples of both. Readers do not look
-for indented code blocks, and read a marker there as a marker. A fenced code block ends where
+for indented code blocks, and read a marker there as a marker. A code span ends with its paragraph,
+and in the rows of a table with its cell, as GFM reads it (§3.7, "Cells apart"): a backtick in one
+cell never pairs with one in another cell or row, so a marker between them is a marker (#376). The
+rows of a table are, for this, the lines of a block from the first line with a pipe that a
+delimiter row (with a pipe) follows. A fenced code block ends where
 CommonMark ends it: at a closing fence in the same container, indented at most three columns past
 where the container's content starts (the left edge at the top level, a list item's content
 column, the text after the quote markers in a quote); where its container ends (at a line with

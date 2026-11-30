@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { micromark } from 'micromark';
+import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { describe, expect, it } from 'vitest';
 import { parse } from './parse.ts';
 import { scan } from './scan.ts';
@@ -215,5 +216,40 @@ describe('front matter (format §3.8)', () => {
   it('still finds a comment that closes inside it', () => {
     const text = ['---', 'note: <!-- closed -->', '---', '', `Words ${MARK} here.`].join('\n');
     expect(idsIn(...text.split('\n'))).toEqual(['k3x9']);
+  });
+});
+
+describe('code spans in a table (GFM, #376)', () => {
+  /** What micromark with GFM tables shows of a text. */
+  const read = (text: string) =>
+    micromark(text, {
+      allowDangerousHtml: true,
+      extensions: [gfmTable()],
+      htmlExtensions: [gfmTableHtml()],
+    });
+
+  it('end with their cell: a backtick in one cell pairs with none in another cell or row', () => {
+    const cases: [string, string[]][] = [
+      [`| \`a | ${MARK} | b\` |\n| - | - | - |`, ['k3x9']],
+      [`\`a | ${MARK} | b\`\n--- | --- | ---`, ['k3x9']],
+      [`| \`a | b |\n| - | - |\n| ${MARK} | c\` |`, ['k3x9']],
+      [`> | \`a | b |\n> | - | - |\n> | ${MARK} | c\` |`, ['k3x9']],
+      [`\`a | b\n- | -\n${MARK} | c\``, ['k3x9']],
+      // In its own cell a code span holds the marker, as anywhere.
+      [`| a | \`b ${MARK}\` |\n| - | - |`, []],
+      // An escaped pipe is in the cell.
+      [`| \`a \\| ${MARK}\` | b |\n| - | - |`, []],
+    ];
+    for (const [text, ids] of cases) {
+      expect(idsIn(text), text).toEqual(ids);
+      // As micromark reads it: the marker shows as code exactly where the scan reads code.
+      expect(read(text).includes('&lt;!--ins'), text).toBe(ids.length === 0);
+    }
+  });
+
+  it('reach across lines in a paragraph, as before', () => {
+    expect(idsIn('One `a', `${MARK} b\` two.`)).toEqual([]);
+    // Lines with pipes and no delimiter row are a paragraph.
+    expect(idsIn('One `a | b', `${MARK} | c\` two.`)).toEqual([]);
   });
 });

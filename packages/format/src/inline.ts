@@ -8,6 +8,7 @@ import { HTML_STARTS } from './block-read.ts';
 import { isOlderPunctuation, isPunctuation, runRole } from './flanking.ts';
 import { isBodyStart, lineEnd, lineStart, lineStartKind, prefixLength } from './blocks.ts';
 import { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
+import { cellEnd, tableRowsFrom } from './scan.ts';
 import { isTableRowAt } from './table-rules.ts';
 import type { Range } from './types.ts';
 
@@ -258,10 +259,12 @@ function isEscaped(text: string, index: number): boolean {
   return backslashes % 2 === 1;
 }
 
-/** The text with the inside of every code span replaced by `x`, so that nothing in it is read. */
+/** The text with the inside of every code span replaced by `x`, so that nothing in it is read. In
+ * the rows of a table a code span ends with its cell (GFM), as the scan reads it (#376). */
 function maskCode(text: string): { masked: string; code: Range[] } {
   const code: Range[] = [];
   let masked = text;
+  const rows = tableRowsFrom(text);
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '\\') {
       i++;
@@ -273,7 +276,7 @@ function maskCode(text: string): { masked: string; code: Range[] } {
     const close = new RegExp(`(?<!\`)\`{${run}}(?!\`)`, 'g');
     close.lastIndex = i + run;
     const found = close.exec(text);
-    if (!found) {
+    if (!found || (i >= rows && found.index >= cellEnd(text, i + run))) {
       i += run - 1;
       continue;
     }
