@@ -1580,7 +1580,11 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   reach into the next item), the item splits at the caret and they go between the halves. So
   Return and Tab after an item, then a paste, make the pasted items its sub-items. That holds in
   the empty sub-item that Return and Tab open under a line of text too, which Markdown can't hold
-  until it has text. Pasted nesting keeps
+  until it has text (the file would read its line as the underline of the text above). With Track
+  Changes on, what is typed or pasted there is written against the file, as Return, Tab and the
+  text in one insertion, so that it has the structure an untracked paste has, and rejecting it gives
+  the text back as it was (#1567). An insertion's underline runs under its text, never under the
+  indentation or bullets of its lines. Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
