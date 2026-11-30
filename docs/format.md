@@ -864,7 +864,12 @@ away.
   next to it, as a lazy line. The same holds in the original text, with every pending change
   rejected. A paragraph under a heading, a thematic break or a closing fence is a block of its own,
   also for the marks of other changes (the line is not a line of the block above). A
-  heading is one line, so a paragraph of more than one line doesn't become one. A quote of more than
+  heading is one line, so a paragraph of more than one line becomes one with its lines joined: with
+  Track Changes off each line goes on the one above it after a space (the white space at the seam,
+  a hard break of two spaces among it, and a quote's `> ` go), and tracked, where a format change
+  can't give line breaks back, the block is replaced (§3.12), one change whose old text is the
+  paragraph. A line that ends in a hard break's backslash would read otherwise joined, and is
+  refused: "A heading is one line. Join the lines of this paragraph first." A quote of more than
   one paragraph doesn't change type.
 - A block doesn't change type, indent or quote while a pending change, anyone's and your own
   included, adds or takes away a line break in it or between it and the block before or after it.

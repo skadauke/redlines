@@ -5,7 +5,11 @@ import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import type { BlockType, FormatOp } from './format-ops.ts';
 import { formatChange } from './format-blocks.ts';
-import { fineFormat as trackedFormat, untrackedFormat } from './formatting.ts';
+import {
+  fineFormat as trackedFormat,
+  trackedFormat as trackedFormatOne,
+  untrackedFormat,
+} from './formatting.ts';
 import { parse } from './parse.ts';
 import { fineEdit as trackedEdit, fineEdits as trackedEdits } from './track.ts';
 import {
@@ -474,7 +478,36 @@ describe('block types (format §2.6)', () => {
     }
   });
 
+  it('joins the lines of a paragraph made a heading (#1601)', () => {
+    // A heading is one line. With Track Changes off the lines are joined with a space, a hard break
+    // of two spaces and a quote's `> ` with them; tracked, the line breaks can't be given back by a
+    // change of format, and the block is replaced, one change that rejecting takes back.
+    for (const [text, word, to, joined] of [
+      ['Line one\nline two\n', 'one', 'h2', '## Line one line two\n'],
+      ['Intro\n\none  \ntwo\n  three\n', 'one', 'h1', 'Intro\n\n# one two three\n'],
+      ['Intro\n\n> one\n> two\n', 'one', 'h2', 'Intro\n\n## one two\n'],
+      ['one *it\ntwo* end\n', 'one', 'h3', '### one *it two* end\n'],
+      ['one\r\ntwo\r\n', 'one', 'h2', '## one two\r\n'],
+      ['Intro\n\n- one\n  two\n', 'one', 'h2', 'Intro\n\n## one two\n'],
+    ] as const) {
+      expect(untypedAt(text, word, to), JSON.stringify(text)).toBe(joined);
+    }
+    for (const text of ['Line one\nline two\n', 'one\r\ntwo\r\n', 'Intro\n\none\ntwo\n\nnext\n']) {
+      const range = rangeOf(text, 'one');
+      const { changes, markIds } = trackedFormatOne(text, range, block('h2'), ctx());
+      const after = applyChanges(text, changes);
+      expect(markIds, JSON.stringify(text)).toHaveLength(1);
+      expectEveryDecision('h2', text, after, markIds, { structure: block('h2') });
+      expect(rejected(after, markIds[0]!), JSON.stringify(text)).toBe(text);
+      expect(body(accepted(after, markIds[0]!))).toMatch(/^## (?:Line )?one (?:line )?two/m);
+    }
+    // A line that ends in a hard break's backslash would read otherwise joined: refused as before.
+    const hard = 'Intro\n\none\\\ntwo\n';
+    expect(message(() => untypedAt(hard, 'one', 'h2'))).toContain('A heading is one line');
+  });
+
   it('refuses what it cannot give back the bytes of, or a heading of more than one line', () => {
+    // The fine form of a tracked change can't take line breaks away.
     expect(
       message(() => changed('Line one\nline two\n', rangeOf('Line one', 'one'), block('h2'))),
     ).toContain('A heading is one line');
