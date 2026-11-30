@@ -32,7 +32,7 @@ export type FailureAction =
   | 'try-again'
   | 'reconnect';
 
-export interface Failure {
+interface Failure {
   id: FailureId;
   title: string;
   /** A sentence or two: what happened, and what it does and doesn't mean. */
@@ -45,7 +45,7 @@ export interface Failure {
 }
 
 /** Who the card is about: the computer's name, and the agent's. */
-export interface Subject {
+interface Subject {
   computer?: string;
   agent?: string;
 }
