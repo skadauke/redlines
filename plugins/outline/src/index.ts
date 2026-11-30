@@ -1,13 +1,12 @@
 // The outline (design §6.4): an animated outline of the headings in the left margin, which opens on
-// hover into a list, goes to a heading on a click, and is reached from the keyboard by ⌃⌘O.
+// hover into a list, goes to a heading on a click, and is reached from the keyboard by ⌃⌘O. The title
+// bar's button shows it as a window while the pointer rests on it.
 
 import type { Editor } from '@redlines/editor';
 import type { Plugin } from '@redlines/plugin-api';
 import { createOutline } from './outline.ts';
 
-export { createOutline, FLOATING_EVENT } from './outline.ts';
-export type { OutlineGeometry, OutlineOptions, PaneBox } from './outline.ts';
-export { headingsOf, type Heading } from './headings.ts';
+export { createOutline, HEADINGS_EVENT, NO_HEADINGS } from './outline.ts';
 
 export const plugin: Plugin = {
   manifest: {
@@ -16,10 +15,7 @@ export const plugin: Plugin = {
     version: '0.0.0',
     needs: ['document:read'],
     contributes: {
-      commands: [
-        { id: 'outline.focus', title: 'Show Outline', shortcut: 'Mod-Ctrl-o' },
-        { id: 'outline.toggle', title: 'Outline' },
-      ],
+      commands: [{ id: 'outline.focus', title: 'Show Outline', shortcut: 'Mod-Ctrl-o' }],
     },
   },
   activate: (context) =>

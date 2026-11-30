@@ -6,9 +6,9 @@
 import type { BlockedNotice } from './runs.ts';
 
 /** What a notification's button does: the window knows how. */
-export type BlockedAction = 'privacy-settings' | 'log';
+type BlockedAction = 'privacy-settings' | 'log';
 
-export interface BlockedMessage {
+interface BlockedMessage {
   text: string;
   action?: { label: string; do: BlockedAction };
 }

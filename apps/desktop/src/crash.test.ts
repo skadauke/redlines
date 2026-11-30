@@ -80,7 +80,20 @@ beforeEach(() => {
 afterEach(() => {
   current?.destroy();
   current = null;
+  Reflect.deleteProperty(document, 'visibilityState');
 });
+
+/**
+ * Shows or hides the page as WebKit does when its window is minimized, on another desktop or
+ * covered by others: `document.visibilityState`, and the event that says it changed.
+ */
+function show(visible: boolean): void {
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => (visible ? 'visible' : 'hidden'),
+  });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
 
 const press = (card: HTMLElement | undefined, label: string) =>
   [...(card?.querySelectorAll('button') ?? [])].find((b) => b.textContent === label)?.click();
@@ -98,6 +111,34 @@ describe('errors in the page', () => {
     expect(JSON.stringify(call)).not.toContain('merger');
     expect(call.shape).toMatchObject({ lines: 2 });
     expect(t.cards()[0]?.textContent).toContain('Redlines had a problem');
+  });
+
+  it('does not log the browser’s notice that a ResizeObserver put its notifications off (#1600)', async () => {
+    const t = setup();
+    current = t.watch;
+    // WebKit's words, and Chrome's: no error object, only the message; the page did nothing wrong.
+    for (const message of [
+      'ResizeObserver loop completed with undelivered notifications.',
+      'ResizeObserver loop limit exceeded',
+    ]) {
+      window.dispatchEvent(new ErrorEvent('error', { message }));
+    }
+    await t.flush();
+    expect(t.link.logPage).not.toHaveBeenCalled();
+    expect(t.cards()).toEqual([]);
+    // Any other error is still logged, and so is one that was thrown with these words.
+    window.dispatchEvent(new ErrorEvent('error', { message: 'Script error.' }));
+    window.dispatchEvent(
+      new ErrorEvent('error', {
+        error: new Error('ResizeObserver loop limit exceeded'),
+        message: 'ResizeObserver loop limit exceeded',
+      }),
+    );
+    await t.flush();
+    expect(t.link.logPage.mock.calls.map(([e]) => e.message)).toEqual([
+      'Script error.',
+      'Error: ResizeObserver loop limit exceeded',
+    ]);
   });
 
   it('logs an unhandled rejection and one CodeMirror caught', async () => {
@@ -228,6 +269,50 @@ describe('the heartbeat', () => {
     expect(doing).toContain('typing');
     t.link.slow.mockClear();
     t.advance(1000);
+    t.tick();
+    expect(t.link.slow).not.toHaveBeenCalled();
+  });
+});
+
+describe('timers that run late in a window that is hidden or covered (#1600)', () => {
+  it('are not slow work: WebKit runs them once a second, whatever they asked', () => {
+    const t = setup();
+    current = t.watch;
+    show(false);
+    // A timer of every second, run every two: late by a second each time, for as long as it is hidden.
+    for (let i = 0; i < 5; i++) {
+      t.advance(2000);
+      t.tick();
+    }
+    expect(t.link.slow).not.toHaveBeenCalled();
+    // The beat goes on, and the app counts the window's silence from it.
+    expect(t.link.heartbeat.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('are slow work again once the window is shown, from the second timer on', () => {
+    const t = setup();
+    current = t.watch;
+    show(false);
+    t.advance(2000);
+    t.tick();
+    show(true);
+    // The first timer after the window was shown was still on its slow schedule.
+    t.advance(2000);
+    t.tick();
+    expect(t.link.slow).not.toHaveBeenCalled();
+    // Now a stall is a stall.
+    t.advance(1900);
+    t.tick();
+    expect(t.link.slow).toHaveBeenCalledOnce();
+    expect((t.link.slow.mock.calls[0] as unknown as [number])[0]).toBe(900);
+  });
+
+  it('are not slow work when the window was hidden and shown again between two timers', () => {
+    const t = setup();
+    current = t.watch;
+    show(false);
+    show(true);
+    t.advance(2000);
     t.tick();
     expect(t.link.slow).not.toHaveBeenCalled();
   });

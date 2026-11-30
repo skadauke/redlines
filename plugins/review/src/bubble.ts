@@ -7,7 +7,13 @@
 
 import type { EditorView } from '@codemirror/view';
 import { parsedField } from '@redlines/editor';
-import { type MarkRange, type Thread, rejectReason } from '@redlines/format';
+import {
+  type MarkRange,
+  type Range,
+  type Segment,
+  type Thread,
+  rejectReason,
+} from '@redlines/format';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
 import { deleteQuestion, editedMark, EntryMenu, offerEntryMenu } from './entry-menu.ts';
 import { highlightsAt, toggleHighlight } from './highlight.ts';
@@ -207,7 +213,8 @@ export function threadBubble(
   };
 
   const text = textOf(host.renderText?.(thread) ?? thread.text, thread.edited);
-  card.append(authorLine('rl-bubble', byline(parsed, thread.by, ctx.author), thread.at), text);
+  const head = authorLine('rl-bubble', byline(parsed, thread.by, ctx.author), thread.at);
+  card.append(head, text);
   for (const reply of thread.replies) {
     const item = element('div', 'rl-bubble-reply');
     // Each reply's dot in its author's color, as in the note; the card's is the comment's author's.
@@ -237,11 +244,13 @@ export function threadBubble(
     done(card.closest<HTMLElement>('.rl-toolbar') ?? card);
     host.reply(thread.id);
   });
-  // The comment's ⋯ is the last of the card's actions, as it is of the note's.
+  // The comment's ⋯ ends its own first line, as each reply's ends its own (#1577), and as the
+  // note's does: the card's last row is Resolve and Reply alone. A right-click on the card offers
+  // its menu where the pointer is (#1575).
   if (yours(thread.by)) {
     const menu = menuOf(undefined, text, thread.text);
     menuOfEntry.set(card, menu);
-    actions.append(menu.dom);
+    head.append(menu.dom);
   }
   card.append(actions, error);
   // A right-click offers the ⋯'s menu of your entry under the pointer where it is (#1575), and
@@ -308,18 +317,47 @@ export function highlightAt(view: EditorView, pos: number): MarkRange | null {
 }
 
 function markAt(marks: readonly MarkRange[], kind: 'cmt' | 'hl', pos: number): MarkRange | null {
-  let found: MarkRange | null = null;
+  return segmentAt(marks, kind, pos)?.mark ?? null;
+}
+
+/** The innermost segment of a comment or highlight that holds `pos`, with its mark. */
+function segmentAt(
+  marks: readonly MarkRange[],
+  kind: 'cmt' | 'hl',
+  pos: number,
+): { mark: MarkRange; segment: Segment } | null {
+  let found: { mark: MarkRange; segment: Segment } | null = null;
   let size = Infinity;
   for (const mark of marks) {
     if (mark.kind !== kind) continue;
     for (const segment of mark.segments) {
       const { from, to } = segmentSpan(segment);
       if (pos < from || pos > to || to - from >= size) continue;
-      found = mark;
+      found = { mark, segment };
       size = to - from;
     }
   }
   return found;
+}
+
+/**
+ * The comment or highlight at `pos`, the innermost, by its stretch there: where it stands, markers
+ * included (how wide it is), and the text it is anchored to without them, which a right-click on it
+ * selects (#1576): null where the mark has none (a comment on a point).
+ */
+export function markStretchAt(
+  view: EditorView,
+  kind: 'cmt' | 'hl',
+  pos: number,
+): { mark: MarkRange; span: Range; text: Range | null } | null {
+  const found = segmentAt(view.state.field(parsedField).marks, kind, pos);
+  if (!found) return null;
+  const { content } = found.segment;
+  return {
+    mark: found.mark,
+    span: segmentSpan(found.segment),
+    text: content.to > content.from ? { from: content.from, to: content.to } : null,
+  };
 }
 
 const STYLE_ID = 'rl-bubble-style';
@@ -348,7 +386,7 @@ const STYLE = `
 }
 .rl-bubble-head { display: flex; align-items: center; gap: 7px; min-width: 0; margin-bottom: 4px; white-space: nowrap; }
 .rl-bubble .rl-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background-color: var(--rl-color); }
-.rl-bubble-name { flex: none; max-width: 100%; overflow: hidden; font-weight: 700; text-overflow: ellipsis; }
+.rl-bubble-name { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; }
 .rl-bubble-for { min-width: 0; overflow: hidden; color: var(--rl-ink-2); text-overflow: ellipsis; }
 .rl-bubble-time { flex: none; margin-left: auto; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-bubble-what, .rl-bubble-text { overflow-wrap: anywhere; }
@@ -376,8 +414,8 @@ const STYLE = `
 .rl-bubble-action:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--rl-ink-3); }
 .rl-bubble-action[aria-disabled='true'] { opacity: 0.5; }
 .rl-bubble-error { color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
-/* Your comment's and replies' ⋯ (#1375), as the note has them: an icon among the actions, and at
-   the end of a reply's first line. Its menu is a small card above it, as the toolbar's menus are.
+/* Your comment's and replies' ⋯ (#1375), as the note has them: at the end of the first line of
+   each entry (#1577). Its menu is a small card above it, as the toolbar's menus are.
    The note's own styles are the editor's theme, which doesn't reach the toolbar: these are theirs,
    in the card's sizes. */
 .rl-bubble-more { padding: 0 7px; }
