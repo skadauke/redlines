@@ -327,7 +327,9 @@ The window, on the desktop:
   works cited stands where the editor draws it. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
   for Word and the Word export share) into a container that only paper shows, not printed from the
   editor, which draws only the lines in view. Export as PDF writes the same pages to a file chosen
-  in a save panel, with no print dialog. Saving a
+  in a save panel, with no print dialog. Both give WebKit's print operation one page setup, the
+  page's inch of margin in the print info as well as in the page, so that the dialog's preview shows
+  each page as the PDF has it (#1598). Saving a
   document that has no file yet opens the Save dialog in the default folder for new documents
   (Preferences › General), when one is set and still there; otherwise where macOS last saved. Save
   As of a saved document starts in that document's own folder.
