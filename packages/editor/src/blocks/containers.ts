@@ -15,13 +15,7 @@
 // match or a change is in, or the caret, is open for as long as that is so.
 
 import { syntaxTree } from '@codemirror/language';
-import {
-  type EditorState,
-  type Extension,
-  StateEffect,
-  StateField,
-  type Transaction,
-} from '@codemirror/state';
+import { type EditorState, StateEffect, StateField, type Transaction } from '@codemirror/state';
 import type { Tree } from '@lezer/common';
 
 /** A container of the document. Every position is in the document. */
@@ -282,5 +276,3 @@ export function tagLines(state: EditorState): Set<number> {
   }
   return lines;
 }
-
-export const containers: Extension = foldField;

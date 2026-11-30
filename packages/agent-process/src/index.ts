@@ -37,12 +37,12 @@ export const TOOLBOX_STATUS: ReadonlyMap<string, string | null> = new Map([
   ['status', null],
 ]);
 
-export function versionOf(output: string): string | undefined {
+function versionOf(output: string): string | undefined {
   return /\d+\.\d+\.\d+/.exec(output)?.[0];
 }
 
 /** Whether `version` is at least `minimum`, both as `x.y.z`. */
-export function atLeast(version: string, minimum: string): boolean {
+function atLeast(version: string, minimum: string): boolean {
   const a = version.split('.').map(Number);
   const b = minimum.split('.').map(Number);
   for (let i = 0; i < 3; i++) {
@@ -53,7 +53,7 @@ export function atLeast(version: string, minimum: string): boolean {
 }
 
 /** What a program's status command printed and how it ended. */
-export type StatusResult = { code: number | null; stdout: string };
+type StatusResult = { code: number | null; stdout: string };
 
 /** What differs between agents when checking a program. */
 export interface DetectSpec {
@@ -192,7 +192,7 @@ interface ByHost {
 }
 
 /** How long a program's stdout may stay open after the program ended (an orphan can hold it). */
-export const DRAIN_MS = 100;
+const DRAIN_MS = 100;
 
 /**
  * Runs an agent's program and follows it to the end: `started` with where its log is, once it has
@@ -393,11 +393,4 @@ async function* follow<S>(
   }
 }
 
-export {
-  blockedRead,
-  blockedStatus,
-  homeScope,
-  insideReach,
-  protectedFolder,
-  type RunReach,
-} from './blocked.ts';
+export { blockedRead, blockedStatus, homeScope, type RunReach } from './blocked.ts';

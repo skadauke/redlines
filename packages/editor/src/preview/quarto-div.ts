@@ -11,7 +11,9 @@ import { viewModeField } from '../tracked/field.ts';
 import { divsOf, QUARTO_CALLOUTS, type Div } from './divs.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 import { listMayChange, refsDivDrawn } from './quarto-cites.ts';
+import { quartoColumnEdges } from './quarto-column-edges.ts';
 import {
+  caretIn,
   columnsFrom,
   columnsOfDiv,
   columnsWidget,
@@ -66,18 +68,6 @@ function touchesLines(state: EditorState, from: number, to: number): boolean {
   const start = state.doc.line(from).from;
   const end = state.doc.line(to).to;
   return state.selection.ranges.some((range) => range.from <= end && range.to >= start);
-}
-
-/**
- * Whether a selection is in the lines `from` to `to`, which opens a columns div: a caret there, or a
- * selection with an end there. One that spans the whole div (Select All) leaves it drawn.
- */
-function caretIn(state: EditorState, from: number, to: number): boolean {
-  const start = state.doc.line(from).from;
-  const end = state.doc.line(to).to;
-  return state.selection.ranges.some(
-    (range) => range.from <= end && range.to >= start && !(range.from < start && range.to > end),
-  );
 }
 
 /** The decorations of the divs of `state` that are not callouts. */
@@ -165,5 +155,5 @@ const theme = EditorView.baseTheme({
 
 /** The divs that are not callouts, drawn as a quiet chip and no fences; the columns side by side. */
 export function quartoDivs(): Extension {
-  return [field, theme, quartoColumns(), sourcePresses];
+  return [field, theme, quartoColumns(), quartoColumnEdges(), sourcePresses];
 }

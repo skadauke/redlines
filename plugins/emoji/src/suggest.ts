@@ -16,7 +16,7 @@ import { viewModeField } from '@redlines/editor';
 import { emojiMatches, type EmojiName } from './lookup.ts';
 
 /** The colon and the letters typed after it. */
-export interface Trigger {
+interface Trigger {
   /** The start of the colon, and the caret, which is the end of what was typed. */
   from: number;
   to: number;

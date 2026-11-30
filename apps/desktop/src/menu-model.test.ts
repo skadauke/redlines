@@ -20,6 +20,7 @@ function commands() {
     clearRecent: vi.fn(),
     save: vi.fn(),
     saveAs: vi.fn(),
+    saveCopyWithPictures: vi.fn(),
     rename: vi.fn(),
     moveTo: vi.fn(),
     revealInFinder: vi.fn(),
@@ -203,6 +204,7 @@ describe('the menu model', () => {
       '---',
       ['Save', 'CmdOrCtrl+S'],
       ['Save As…', 'Shift+CmdOrCtrl+S'],
+      ['Save a Copy with Pictures Inside…', undefined],
       ['Rename…', undefined],
       ['Move To…', undefined],
       ['Reveal in Finder', undefined],
@@ -322,6 +324,8 @@ describe('the menu model', () => {
     expect(c.open).toHaveBeenCalledOnce();
     click('File', 'Save');
     expect(c.save).toHaveBeenCalledOnce();
+    click('File', 'Save a Copy with Pictures Inside…');
+    expect(c.saveCopyWithPictures).toHaveBeenCalledOnce();
     click('File', 'Save As…');
     expect(c.saveAs).toHaveBeenCalledOnce();
     click('File', 'Rename…');

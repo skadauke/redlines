@@ -1589,3 +1589,172 @@ describe('the review card of a place (#1190)', () => {
     expect(toolbar.isOpen()).toBe(false);
   });
 });
+
+describe('what a right-click selects (#1576)', () => {
+  const selected = (editor: Editor) => {
+    const { from, to } = editor.view.state.selection.main;
+    return [from, to];
+  };
+  /** A right-click where the pointer is over the offset `pos`. */
+  const clickAt = (editor: Editor, pos: number) => {
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(pos);
+    return rightClick(editor);
+  };
+  const DOC = 'The importer ships here.';
+
+  it('is the word under the pointer, as the Mac selects it, where nothing is marked', () => {
+    const { editor } = mount(DOC);
+    clickAt(editor, 6);
+    expect(selected(editor)).toEqual([4, 12]);
+  });
+
+  it('is the whole of a comment, a change or a highlight that the host finds, not the word in it', () => {
+    const rangeAt = vi.fn(() => ({ from: 4, to: 18 }));
+    const { editor } = mount(DOC, { rangeAt });
+    clickAt(editor, 6);
+    expect(rangeAt).toHaveBeenCalledWith({ pos: 6, target: editor.view.contentDOM });
+    expect(selected(editor)).toEqual([4, 18]);
+  });
+
+  it('is the word again where the host finds no mark', () => {
+    const { editor } = mount(DOC, { rangeAt: () => null });
+    clickAt(editor, 6);
+    expect(selected(editor)).toEqual([4, 12]);
+  });
+
+  it('is the misspelled word itself', async () => {
+    const { editor } = await mountChecked(['world']);
+    clickAt(editor, 8);
+    expect(selected(editor)).toEqual([6, 11]);
+  });
+
+  it('is the whole stretch of a grammar mistake, not the word under the pointer', async () => {
+    const { editor } = await mountChecked(null, { doc: 'I ate a apple today' });
+    clickAt(editor, 10);
+    expect(selected(editor)).toEqual([6, 13]);
+  });
+
+  it('is the narrowest of what marks the place: a misspelled word in a comment is the word', async () => {
+    const { editor } = await mountChecked(['world'], {
+      options: { rangeAt: () => ({ from: 0, to: 17 }) },
+    });
+    clickAt(editor, 8);
+    expect(selected(editor)).toEqual([6, 11]);
+  });
+
+  it('is a mark that is narrower than a misspelled word, where one is in the other', async () => {
+    const { editor } = await mountChecked(['world'], {
+      options: { rangeAt: () => ({ from: 7, to: 9 }) },
+    });
+    clickAt(editor, 8);
+    expect(selected(editor)).toEqual([7, 9]);
+  });
+
+  it('is a selection that the pointer is inside, kept: a mark does not take it', () => {
+    const { editor } = mount(DOC, { rangeAt: () => ({ from: 4, to: 18 }) });
+    editor.view.dispatch({ selection: { anchor: 4, head: 7 } });
+    clickAt(editor, 5);
+    expect(selected(editor)).toEqual([4, 7]);
+  });
+
+  it('is not asked of the keyboard: the toolbar at the caret leaves the selection as it is', () => {
+    const rangeAt = vi.fn(() => ({ from: 4, to: 18 }));
+    const { editor, toolbar } = mount(DOC, { rangeAt });
+    editor.view.dispatch({ selection: { anchor: 6 } });
+    toolbar.show();
+    expect(rangeAt).not.toHaveBeenCalled();
+    expect(selected(editor)).toEqual([6, 6]);
+  });
+});
+
+describe('the palette inserts a block above or below the caret’s (#1580)', () => {
+  const searchBox = () => document.querySelector<HTMLInputElement>('.rl-toolbar-input')!;
+  const type = (text: string) => {
+    searchBox().value = text;
+    searchBox().dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const foot = () => document.querySelector<HTMLElement>('.rl-toolbar-foot')!;
+  const setup = (doc = 'Hello') => {
+    const turned = vi.fn(() => true);
+    const inserted = vi.fn(() => true);
+    const bolded = vi.fn(() => true);
+    const made = mount(doc, {}, [
+      command('block.h2', { title: 'Heading 2', run: turned }),
+      command('block.table', { title: 'Table', run: inserted }),
+      command('format.bold', { title: 'Bold', run: bolded }),
+    ]);
+    const open = vi.spyOn(made.editor, 'openBlock').mockReturnValue(true);
+    made.editor.commands.run('toolbar.show');
+    key(tops()[0]!, 'x');
+    return { ...made, turned, inserted, bolded, open };
+  };
+
+  it('⌥↩ opens a paragraph above and runs the block on it', () => {
+    const { turned, open } = setup();
+    type('heading');
+    key(searchBox(), 'Enter', { altKey: true });
+    expect(open).toHaveBeenLastCalledWith('above');
+    expect(turned).toHaveBeenCalledTimes(1);
+    expect(open.mock.invocationCallOrder[0]!).toBeLessThan(turned.mock.invocationCallOrder[0]!);
+  });
+
+  it('⌘↩ writes below, and a plain ↩ opens nothing', () => {
+    const { turned, open } = setup();
+    type('heading');
+    key(searchBox(), 'Enter', { metaKey: true });
+    expect(open).toHaveBeenLastCalledWith('below');
+    expect(turned).toHaveBeenCalledTimes(1);
+  });
+
+  it('↩ runs the block where it is', () => {
+    const { turned, open } = setup();
+    type('heading');
+    key(searchBox(), 'Enter');
+    expect(open).not.toHaveBeenCalled();
+    expect(turned).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing where no paragraph may be opened', () => {
+    const { turned, open } = setup();
+    open.mockReturnValue(false);
+    type('heading');
+    key(searchBox(), 'Enter', { altKey: true });
+    expect(turned).not.toHaveBeenCalled();
+  });
+
+  it('⌥↩ and ⌘↩ on a line that is no block’s are Return', () => {
+    const { bolded, open } = setup();
+    type('bold');
+    key(searchBox(), 'Enter', { metaKey: true });
+    expect(bolded).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('above front matter nothing is opened, the palette stays, and the foot grays ⌥↩', () => {
+    const { open, turned, toolbar, editor } = setup('---\ntitle: x\n---\n\nBody.\n');
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    type('heading');
+    expect(foot().querySelectorAll('.rl-toolbar-foot-off')).toHaveLength(1);
+    expect(foot().querySelector('.rl-toolbar-foot-off')?.textContent).toContain('Insert above');
+    key(searchBox(), 'Enter', { altKey: true });
+    expect(open).not.toHaveBeenCalled();
+    expect(turned).not.toHaveBeenCalled();
+    expect(toolbar.isOpen()).toBe(true);
+    expect(document.querySelector('.rl-toolbar-input')).not.toBeNull();
+    // Below it still goes.
+    key(searchBox(), 'Enter', { metaKey: true });
+    expect(open).toHaveBeenLastCalledWith('below');
+  });
+
+  it('the foot names the keys: Turn into for a block’s type, Insert for the rest', () => {
+    setup();
+    type('heading');
+    expect(foot().hidden).toBe(false);
+    expect(foot().textContent).toBe('↩Turn into⌥↩Insert above⌘↩Insert below');
+    type('table');
+    expect(foot().textContent).toBe('↩Insert⌥↩Insert above⌘↩Insert below');
+    // Where no block is found there is no foot.
+    type('bold');
+    expect(foot().hidden).toBe(true);
+  });
+});

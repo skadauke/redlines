@@ -77,7 +77,7 @@ import {
 } from './shared.ts';
 import { MARGIN, NOTE_GAP, RAIL_SPACE, RAIL_WIDTH } from './styles.ts';
 
-export interface ThreadExtras {
+interface ThreadExtras {
   /** Turns a comment's text into what the note shows (More, citation links). Default: the text. */
   renderText?(
     entry: { id?: string; by: Handle; text: string; resized(): void },
@@ -124,6 +124,12 @@ interface Note {
   pos: number;
   /** The anchor's text, tinted more strongly while the note is selected. */
   ranges: Range[];
+  /**
+   * For a comment on a point, from the start of its hidden marker to its anchor (#1578): the caret
+   * anywhere in it is on the comment. A click on its dot puts the caret before the marker, which is
+   * the same place on the page as after it, where `ranges` is.
+   */
+  point?: Range[];
   by: Handle;
   /** A reply being written whose thread is gone: its note keeps it, at the end of the document. */
   orphan?: true;
@@ -222,6 +228,12 @@ export function notesIn(
       by: thread.by,
     };
     const anchor = anchors.get(thread.id);
+    if (anchor && anchor.segments.every((segment) => !segment.close)) {
+      note.point = anchor.segments.map((segment) => ({
+        from: segment.open.from,
+        to: openerEnd(segment),
+      }));
+    }
     if (!anchor) {
       if (orphans.has(thread.id)) note.place = 'detached';
     }
@@ -491,8 +503,9 @@ function selectedNote(state: EditorState, notes: readonly Note[]): Note | null {
   if (clicked) return notes.find((note) => note.id === clicked) ?? null;
   const { head } = state.selection.main;
   let found: Note | null = null;
+  const holds = ({ from, to }: Range) => from <= head && head <= to;
   for (const note of notes) {
-    if (!note.ranges.some(({ from, to }) => from <= head && head <= to)) continue;
+    if (!note.ranges.some(holds) && !note.point?.some(holds)) continue;
     // A resolved note gives way to an open one here too.
     if (found && !found.thread?.resolved && note.thread?.resolved) continue;
     found = note;
@@ -524,7 +537,7 @@ const COMPACT_MARGIN = 24;
  * The least text size at which the notes are drawn beside the text (#1389): below it, 50% and less,
  * the rail is its dots, as in a narrow window.
  */
-export const NOTES_LEAST = 0.67;
+const NOTES_LEAST = 0.67;
 /**
  * Whether the editor, `width` px wide, shows the notes as dots (design §5.7). The column is
  * `column` px at the theme's size, times `textScale`; with notes beside it, it gives up width, down

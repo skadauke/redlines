@@ -904,10 +904,11 @@ function aboveAt(state: EditorState, block: Block): number {
 }
 
 /** Return at the start of a block's text: an empty paragraph above it, the caret staying. */
-function returnAtStart(state: EditorState, block: Block, start: number): KeyEdit {
+function returnAtStart(state: EditorState, block: Block, start: number, outside = false): KeyEdit {
   const { doc } = state;
-  const at = aboveAt(state, block);
-  const cont = continuation(state, block);
+  // Outside the block's quotes and items: the paragraph goes above the whole of the top-level block.
+  const at = aboveAt(state, outside ? { ...block, containers: [] } : block);
+  const cont = outside ? '' : continuation(state, block);
   const line = doc.lineAt(at);
   const changes: ChangeSpec[] = [];
   const above = lineAbove(state, line);
@@ -923,6 +924,31 @@ function returnAtStart(state: EditorState, block: Block, start: number): KeyEdit
     open: { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
     caretAt: start,
   };
+}
+
+/**
+ * An empty paragraph opened above or below the top-level block the caret is in, outside its quotes
+ * and its list, with the caret in it: what the command palette's ⌥↩ and ⌘↩ do before a block is
+ * written there. Null where the caret is in no block (a blank line, which is where a block is
+ * written already), and where nothing may go before or after the block (front matter, the ledger).
+ */
+export function planOpenAround(state: EditorState, where: 'above' | 'below'): KeyEdit | null {
+  const { selection } = state;
+  if (selection.ranges.length > 1) return null;
+  const head = selection.main.head;
+  let top = syntaxTree(state).topNode.firstChild;
+  while (top && top.to < head) top = top.nextSibling;
+  if (!top || top.from > head) return null;
+  if (top.name === 'FrontMatter' && where === 'above') return null;
+  const block = blockAt(state, where === 'above' ? top.from : top.to);
+  if (!block) return null;
+  if (where === 'below') return returnAtEnd(state, block, true);
+  const edit: KeyEdit = {
+    ...returnAtStart(state, block, textStart(state, block), true),
+    caretInOpen: true,
+  };
+  delete edit.caretAt;
+  return edit;
 }
 
 /**

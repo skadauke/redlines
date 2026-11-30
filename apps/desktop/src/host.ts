@@ -62,13 +62,19 @@ export interface DroppedImages {
 
 /**
  * What a window was opened for: a file, and a line in it; or text, for an Untitled document that
- * holds it; or none of these.
+ * holds it; or the acknowledgements; or none of these.
  */
 export interface WindowStart {
   path: string | null;
   line: number | null;
   /** The window was opened to join the session of `path`, whose text it takes from its leader. */
   session?: boolean;
+  /**
+   * The window was opened to show the acknowledgements (#1597): the notices of what the app
+   * includes, as a document the person reads and can't edit, which the page makes from the notices
+   * it ships (`acknowledgements.ts`).
+   */
+  acknowledgements?: boolean;
   /**
    * The text of the Untitled document the window starts with, which is unsaved: never an empty
    * string, and null for a window opened for a file or for nothing. A page that reloads asks again
