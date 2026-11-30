@@ -186,13 +186,19 @@ describe('pullRequestsAmong', () => {
       expect(init.headers['authorization']).toBe('Bearer test-token');
       const number = Number(url.split('/').at(-1));
       if (number === 9999) return Promise.resolve(new Response('{}', { status: 404 }));
+      // An issue that was deleted, or moved to another repository, answers 410.
+      if (number === 9998) return Promise.resolve(new Response('{}', { status: 410 }));
       // GitHub sets `pull_request` on the issue of a pull request, and only there.
       const issue = number === 1055 ? { number, pull_request: { url: 'x' } } : { number };
       return Promise.resolve(new Response(JSON.stringify(issue)));
     });
-    const found = await pullRequestsAmong('skadauke', 'redlines', [396, 1055, 9999, 370, 1039]);
+    const found = await pullRequestsAmong(
+      'skadauke',
+      'redlines',
+      [396, 1055, 9999, 9998, 370, 1039],
+    );
     expect(found).toEqual([1055]);
-    expect(asked).toHaveLength(5);
+    expect(asked).toHaveLength(6);
     expect(asked[1]).toBe('https://api.github.com/repos/skadauke/redlines/issues/1055');
   });
 

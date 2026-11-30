@@ -223,7 +223,8 @@ function token() {
 
 /**
  * Which of `numbers` are pull requests: GitHub sets `pull_request` on the issue of a pull request
- * (#1534). A number that names nothing is none. Twenty requests at a time.
+ * (#1534). A number that names nothing (404), or an issue that was deleted or moved to another
+ * repository (410), is none. Twenty requests at a time.
  * @param {string} owner @param {string} name @param {number[]} numbers @returns {Promise<number[]>}
  */
 export async function pullRequestsAmong(owner, name, numbers) {
@@ -243,7 +244,7 @@ export async function pullRequestsAmong(owner, name, numbers) {
             },
           },
         );
-        if (res.status === 404) return false;
+        if (res.status === 404 || res.status === 410) return false;
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}\n${await res.text()}`);
         const issue = /** @type {{ pull_request?: unknown }} */ (await res.json());
         return issue.pull_request !== undefined;
