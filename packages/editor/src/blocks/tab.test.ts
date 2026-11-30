@@ -40,7 +40,7 @@ const both = (rows: Row[]): Script[] =>
   ]);
 
 const NUMBERED_UNDER =
-  "This numbered item can't move there: right after the text above it, Markdown would read it as part of that text. Put a blank line before it, or number it 1.";
+  "This item can't go right under a line of text. Put a blank line before it, or number it 1.";
 const NOT_UNDER_TEXT = "An empty item can't go under a line of text. Type in the item first.";
 const FIRST_ITEM = 'The first item has no item above it to go under.';
 
@@ -388,12 +388,12 @@ describe('Shift-Tab in a list item', () => {
         off: {
           file: '1. one⏎   1. a⏎   2. b',
           refusal:
-            "This item can't be outdented: the numbered item after it would become its first child, and right under its text Markdown would read that item as part of the text. Put a blank line between them, or number it 1.",
+            "This item can't be outdented here: the next item would join its text. Put a blank line between them, or number it 1.",
         },
         on: {
           file: '1. one⏎   1. a⏎   2. b',
           refusal:
-            "This item can't be outdented: the numbered item after it would become its first child, and right under its text Markdown would read that item as part of the text. Put a blank line between them, or number it 1.",
+            "This item can't be outdented here: the next item would join its text. Put a blank line between them, or number it 1.",
         },
       },
       {
