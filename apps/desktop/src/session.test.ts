@@ -606,6 +606,19 @@ describe('what the title says after a save, in every window (#1596)', () => {
     for (const w of all) expect(w.editor.getDoc(), w.label).toBe(file.disk);
   });
 
+  it('keeps every window clean when the agent runs in a window that does not lead (#1625)', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    const [one, , three] = all as [Shown, Shown, Shown];
+    const next = three.editor.getDoc().replace('Second paragraph', 'Second AGENT paragraph');
+    await three.controller.applyAgentEdit(next, { group: 'run-1', agent: 'Claude' });
+    await settled(...all);
+    await until(() => all.every((w) => !w.edited()));
+    expect(file.disk).toBe(next);
+    expect(file.writes).toHaveLength(1);
+    for (const w of all) expect(w.editor.getDoc(), w.label).toBe(file.disk);
+    expect(one.controller.state.dirty).toBe(false);
+  });
+
   it('keeps a window with its own unsaved edits as Edited after an agent writes (#1625)', async () => {
     const { file, all } = await open3('main', 'doc-1');
     const [one, two] = all as [Shown, Shown];

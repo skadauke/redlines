@@ -687,21 +687,28 @@ export async function joinSession(
     save: () => {
       if (leading) return saveNow();
       const id = ++saveIds;
-      return new Promise<string | null>((resolve) => {
-        const timer = setTimeout(() => {
-          waitingSaves.delete(id);
-          resolve(null);
-        }, TIMEOUT);
-        waitingSaves.set(id, (text) => {
-          clearTimeout(timer);
-          resolve(text);
-        });
-        ports.send(leader, EVENTS.save, { from: ports.label, id }).catch(() => {
-          clearTimeout(timer);
-          waitingSaves.delete(id);
-          resolve(null);
-        });
-      });
+      // What this window shows reaches the leader first, or it writes a file that lacks it (#1625).
+      return binding
+        .settled()
+        .catch(() => {})
+        .then(
+          () =>
+            new Promise<string | null>((resolve) => {
+              const timer = setTimeout(() => {
+                waitingSaves.delete(id);
+                resolve(null);
+              }, TIMEOUT);
+              waitingSaves.set(id, (text) => {
+                clearTimeout(timer);
+                resolve(text);
+              });
+              ports.send(leader, EVENTS.save, { from: ports.label, id }).catch(() => {
+                clearTimeout(timer);
+                waitingSaves.delete(id);
+                resolve(null);
+              });
+            }),
+        );
     },
     stop: async () => {
       stopped = true;
