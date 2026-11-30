@@ -75,6 +75,7 @@ const CHAT_STYLE = `
 .rl-chat-composer:focus-within { border-color: var(--rl-ink-3); }
 .rl-chat-field { display: block; width: 100%; min-height: 24px; max-height: 160px; margin: 0; padding: 2px 0; border: 0; outline: none; resize: none; background: transparent; color: var(--rl-ink); font: inherit; line-height: 1.45; box-sizing: border-box; }
 .rl-chat-field::placeholder { color: var(--rl-ink-2); }
+.rl-chat-field[data-suggestion]::placeholder { color: var(--rl-ink-3); }
 .rl-chat-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; }
 .rl-chat-bar .rl-chat-who { font-size: var(--rl-size-ui-small); }
 .rl-chat-send { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: var(--rl-ink); color: var(--rl-page); cursor: default; }

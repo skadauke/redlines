@@ -27,6 +27,7 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import {
+  blockStartAt,
   colorsOf,
   commentRangeOfRect,
   markupViewFacet,
@@ -53,6 +54,7 @@ import { type Anchor, anchorAgain, followAnchor } from './anchors.ts';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
 import { DraftKeeper, type DraftsNow, type KeptDrafts } from './drafts.ts';
 import { deleteQuestion, editedMark, EntryMenu } from './entry-menu.ts';
+import { foldCrowds } from './fold.ts';
 import { firstSentenceEnd, replyPreview } from './reply-preview.ts';
 import { icon, type IconName } from './icons.ts';
 import { authorLine, byline, colorClass, formatTime } from './people.ts';
@@ -77,7 +79,7 @@ import {
   visibleStart,
   setReason,
 } from './shared.ts';
-import { MARGIN, NOTE_GAP, RAIL_SPACE, RAIL_WIDTH } from './styles.ts';
+import { BADGE_HEIGHT, MARGIN, NOTE_GAP, RAIL_GAP, RAIL_SPACE, RAIL_WIDTH } from './styles.ts';
 
 interface ThreadExtras {
   /** Turns a comment's text into what the note shows (More, citation links). Default: the text. */
@@ -397,6 +399,8 @@ export function pinnedNote(
   return below >= 0 ? below : lines.length - 1;
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+
 /** The id of the note a new comment is written in. No mark's id has a space (format §2.3). */
 const NEW_COMMENT = 'new comment';
 
@@ -593,6 +597,25 @@ const POPOVER_CLOSE_MS = 200;
 const NOTES_FOOT = 24;
 /** How long the notes slide (`rl-rail-sliding`) after the one level with its anchor changes, ms. */
 const SLIDE_MS = 250;
+/**
+ * The cards of a block fold into a badge when one would sit farther from its text than this share
+ * of the part of the page that can be seen: a third of a screen (#1377).
+ */
+const FOLD_SCREENS = 3;
+/**
+ * The cards of an open badge stand on a panel, which keeps what is under them from showing in the
+ * gaps: it starts `PANEL_GAP` below the badge and has `PANEL_PAD` around the cards.
+ */
+const PANEL_GAP = 4;
+const PANEL_PAD = NOTE_GAP;
+/**
+ * A card that sits at least this far from its text has a faint line back to it (#1377). The line
+ * leaves the card's left edge at its first line (`LINK_FIRST_LINE` below its top), and ends
+ * `LINK_REACH` right of the text column, level with the middle of the text's line.
+ */
+const LINK_MIN = 12;
+const LINK_FIRST_LINE = 17;
+const LINK_REACH = 4;
 
 /** The top and bottom of a line of text. */
 interface LineBox {
@@ -672,9 +695,15 @@ interface Layout {
   selected: number;
   /** Whether that note keeps its anchor's height wherever the page is scrolled to. */
   stays: boolean;
+  /** The blocks whose cards fold into a badge, each as the indexes of its notes (#1377). */
+  folds: number[][];
+  /** Each note's index in `folds`, or -1 where it is a card. */
+  foldOf: number[];
   /** The note the places below were worked out around (-1: none yet), and each note's place. */
   placedFor: number;
   placed: number[];
+  /** Where each fold's badge is, by the index in `folds`. */
+  badges: number[];
 }
 
 /** The note shown over the page from its dot: on hover, or pinned by a click. */
@@ -696,6 +725,17 @@ class Rail {
   compact: boolean;
   private readonly noteLayer: HTMLElement;
   private readonly dotLayer: HTMLElement;
+  /** The faint lines from the cards that had to move back to their text (#1377). */
+  private readonly linkLayer: SVGSVGElement;
+  /** A badge for each block that folds, by the id of its first note (#1377). */
+  private readonly badges = new Map<string, HTMLButtonElement>();
+  /** The id of the first note of its block, for each note that is folded in a badge, as last laid out. */
+  private foldedIn = new Map<string, string>();
+  /** The line of each card that had to move, by its note's id. */
+  private readonly links = new Map<string, SVGPathElement>();
+  /** The panel the cards of an open badge stand on, and the id of the first note of that block. */
+  private readonly panel: HTMLElement;
+  private panelKey: string | null = null;
   private readonly views = new Map<string, NoteView>();
   private popover: Popover | null = null;
   private closing: ReturnType<typeof setTimeout> | undefined;
@@ -740,7 +780,15 @@ class Rail {
     this.dom = element('div', 'rl-rail');
     this.noteLayer = element('div', 'rl-rail-notes');
     this.dotLayer = element('div', 'rl-rail-dots');
-    this.dom.append(this.noteLayer, this.dotLayer);
+    this.linkLayer = view.dom.ownerDocument.createElementNS(SVG, 'svg');
+    this.linkLayer.setAttribute('class', 'rl-rail-links');
+    this.linkLayer.setAttribute('aria-hidden', 'true');
+    this.panel = element('div', 'rl-badge-panel');
+    this.panel.hidden = true;
+    // The pointer in the gaps between the cards keeps them open, as on a card.
+    this.panel.addEventListener('mouseenter', () => this.panelKey && this.peek(this.panelKey));
+    this.panel.addEventListener('mouseleave', () => this.panelKey && this.leave(this.panelKey));
+    this.dom.append(this.linkLayer, this.panel, this.noteLayer, this.dotLayer);
     // A first guess from the window; the measure decides by the editor's width.
     const win = view.dom.ownerDocument.defaultView;
     const width = win?.innerWidth ?? 0;
@@ -1023,7 +1071,7 @@ class Rail {
     drawn.forEach((note, i) => {
       let view = this.views.get(note.id);
       if (!view) this.views.set(note.id, (view = new NoteView(this, note)));
-      view.render(note, parsed, note === selected, this.popover?.id === note.id);
+      view.render(note, parsed, note === selected, this.isOpen(note.id));
       // Notes are in the document's order for the keyboard and screen readers too.
       for (const [layer, el] of [
         [this.noteLayer, view.dom],
@@ -1116,7 +1164,7 @@ class Rail {
       if (!near(note)) return;
       const view = new NoteView(this, note);
       this.views.set(note.id, view);
-      view.render(note, parsed, note.id === this.selectedId, this.popover?.id === note.id);
+      view.render(note, parsed, note.id === this.selectedId, this.isOpen(note.id));
       // In the notes' order: before the next that is built.
       let next: NoteView | undefined;
       for (let k = i + 1; k < this.notes.length && !next; k++) {
@@ -1214,6 +1262,12 @@ class Rail {
     // as any note is, which may leave it lower than its text. With several elements, the first in
     // the text is the one.
     const level = notes.findIndex(({ host }) => host);
+    // Where the notes are cards, a block whose cards can't sit near its text folds into a badge.
+    const folds = compact
+      ? []
+      : this.foldsOf({ notes, open, lines, heights, parked, seen, noteScale });
+    const foldOf = notes.map(() => -1);
+    folds.forEach((fold, f) => fold.forEach((i) => (foldOf[i] = f)));
     return {
       notes,
       compact,
@@ -1229,9 +1283,54 @@ class Rail {
       openLines: open.map((i) => lines[i] ?? { top: 0, bottom: 0 }),
       selected: level >= 0 ? level : notes.findIndex(({ id }) => id === this.selectedId),
       stays: level >= 0 || this.selectedId === NEW_COMMENT,
+      folds,
+      foldOf,
       placedFor: -1,
       placed: [],
+      badges: [],
     };
+  }
+
+  /**
+   * The blocks whose cards fold into a badge (#1377): the cards that are not settled, as compact
+   * cards, are laid out from the top of the page (`foldCrowds`), and a block with a card farther than
+   * a third of a screen from its text folds. A note that keeps its card (a reply being written in
+   * it, a run's live line, a new comment, an element of the host's, a reply whose thread is gone)
+   * keeps its whole block as cards. Each fold is the indexes of its notes in `notes`.
+   */
+  private foldsOf(at: {
+    notes: readonly Note[];
+    open: readonly number[];
+    lines: readonly LineBox[];
+    heights: readonly number[];
+    parked: readonly boolean[];
+    seen: Span;
+    noteScale: number;
+  }): number[][] {
+    const { notes, open, lines, heights, parked, seen, noteScale: k } = at;
+    // A third of the part of the page that can be seen: none where nothing is laid out.
+    const limit = (seen.bottom - seen.top) / FOLD_SCREENS;
+    if (!(limit > 0) || open.length < 2) return [];
+    const { state } = this.view;
+    const crowd = open.map((i) => {
+      const note = notes[i];
+      const view = note && this.views.get(note.id);
+      return {
+        top: (lines[i]?.top ?? 0) - NOTE_LIFT * k,
+        // A card at rest, compact, whatever it is now: the folds don't change as one is selected.
+        height: view && !parked[i] ? view.compactHeight() : (heights[i] ?? 0),
+        block: blockStartAt(state, Math.min(note?.pos ?? 0, state.doc.length)),
+        fixed:
+          !note ||
+          !!note.host ||
+          !!note.orphan ||
+          note.id === NEW_COMMENT ||
+          (!!view && view.keepsCard),
+      };
+    });
+    return foldCrowds(crowd, { gap: NOTE_GAP * k, limit, badge: BADGE_HEIGHT * k }).map((fold) =>
+      fold.map((j) => open[j] ?? 0),
+    );
   }
 
   /**
@@ -1300,6 +1399,7 @@ class Rail {
     // The host's elements are laid out with the notes: the same left, and a top of their own.
     for (const { el } of this.hosted.values()) el.style.left = this.dom.style.left;
     this.layout = layout;
+    this.drawFolds(layout);
     this.place(layout, layout.view, true);
   }
 
@@ -1324,7 +1424,9 @@ class Rail {
       ] ?? 0;
     const arranged = pinned !== layout.placedFor;
     if (arranged) {
-      layout.placed = this.arrange(layout, pinned);
+      const { placed, badges } = this.arrange(layout, pinned);
+      layout.placed = placed;
+      layout.badges = badges;
       layout.placedFor = pinned;
       const id = layout.notes[pinned]?.id ?? null;
       // Another note is level with its anchor now: the others slide to their places.
@@ -1336,11 +1438,11 @@ class Rail {
   }
 
   /** Where each note, or each dot, goes with the note at index `pinned` level with its anchor. */
-  private arrange(layout: Layout, pinned: number): number[] {
+  private arrange(layout: Layout, pinned: number): { placed: number[]; badges: number[] } {
     const { noteScale: k, settled } = layout;
     if (layout.compact) {
       const centers = layout.lines.map(({ top, bottom }) => (top + bottom - DOT_SIZE * k) / 2);
-      return stackAround(
+      const placed = stackAround(
         centers,
         layout.notes.map(() => DOT_SIZE * k),
         DOT_GAP * k,
@@ -1348,15 +1450,62 @@ class Rail {
         settled,
         0,
       );
+      return { placed, badges: [] };
     }
-    return stackAround(
-      layout.lines.map(({ top }) => top - NOTE_LIFT * k),
-      layout.heights,
+    const tops = layout.lines.map(({ top }) => top - NOTE_LIFT * k);
+    const { folds, foldOf } = layout;
+    if (!folds.length) {
+      const placed = stackAround(tops, layout.heights, NOTE_GAP * k, pinned, settled, 0);
+      return { placed, badges: [] };
+    }
+    // A folded block is one item in the stack, a badge level with its first note; the other notes are
+    // cards, as they were.
+    const itemOf: number[] = [];
+    const itemTops: number[] = [];
+    const itemHeights: number[] = [];
+    const itemSettled: boolean[] = [];
+    const badgeItem = new Map<number, number>();
+    layout.notes.forEach((_, i) => {
+      const fold = foldOf[i] ?? -1;
+      if (fold >= 0) {
+        let item = badgeItem.get(fold);
+        if (item === undefined) {
+          item = itemTops.length;
+          badgeItem.set(fold, item);
+          itemTops.push(tops[i] ?? 0);
+          itemHeights.push(BADGE_HEIGHT * k);
+          itemSettled.push(false);
+        }
+        itemOf[i] = item;
+        return;
+      }
+      itemOf[i] = itemTops.length;
+      itemTops.push(tops[i] ?? 0);
+      itemHeights.push(layout.heights[i] ?? 0);
+      itemSettled.push(!!settled?.[i]);
+    });
+    const items = stackAround(
+      itemTops,
+      itemHeights,
       NOTE_GAP * k,
-      pinned,
-      settled,
+      itemOf[pinned] ?? 0,
+      settled ? itemSettled : undefined,
       0,
     );
+    const placed = layout.notes.map((_, i) => items[itemOf[i] ?? 0] ?? 0);
+    const badges = folds.map((fold) => placed[fold[0] ?? 0] ?? 0);
+    // The cards of a block shown from its badge stack under it, on a panel with room around them,
+    // each clear of the last.
+    folds.forEach((fold, f) => {
+      const first = fold[0];
+      if (first === undefined || !this.isOpen(layout.notes[first]?.id ?? '')) return;
+      let at = (badges[f] ?? 0) + (BADGE_HEIGHT + PANEL_GAP + PANEL_PAD) * k;
+      for (const i of fold) {
+        placed[i] = at;
+        at += (layout.heights[i] ?? 0) + NOTE_GAP * k;
+      }
+    });
+    return { placed, badges };
   }
 
   /**
@@ -1395,6 +1544,169 @@ class Rail {
         set(view.dom, top, height);
       }
     });
+    // A badge is level with the first note of its block, and its cards open under it.
+    layout.folds.forEach((fold, f) => {
+      const badge = this.badges.get(layout.notes[fold[0] ?? 0]?.id ?? '');
+      if (badge) set(badge, layout.badges[f] ?? 0, BADGE_HEIGHT * k);
+    });
+    this.drawPanel(layout);
+    this.drawLinks(layout, near);
+  }
+
+  /** Puts the panel under the open badge's cards, or away when none is open. */
+  private drawPanel(layout: Layout): void {
+    const { folds, placed, heights, noteScale: k } = layout;
+    const open = folds.find((fold) => this.isOpen(layout.notes[fold[0] ?? 0]?.id ?? ''));
+    const first = open?.[0];
+    const last = open?.at(-1);
+    if (!open || first === undefined || last === undefined) {
+      this.panel.hidden = true;
+      this.panelKey = null;
+      return;
+    }
+    const top = (placed[first] ?? 0) - PANEL_PAD * k;
+    const bottom = (placed[last] ?? 0) + (heights[last] ?? 0) + PANEL_PAD * k;
+    this.panelKey = layout.notes[first]?.id ?? null;
+    this.panel.hidden = false;
+    this.panel.style.top = `${top}px`;
+    this.panel.style.height = `${bottom - top}px`;
+  }
+
+  /**
+   * Shows the folds of `layout` (#1377): a badge for each block, in its first author's color, with
+   * how many notes it holds; the cards in it are hidden unless the badge shows them; a block that no
+   * longer folds has no badge.
+   */
+  private drawFolds(layout: Layout): void {
+    const { notes, folds } = layout;
+    this.foldedIn = new Map(
+      folds.flatMap((fold) => {
+        const key = notes[fold[0] ?? 0]?.id ?? '';
+        return fold.map((i): [string, string] => [notes[i]?.id ?? '', key]);
+      }),
+    );
+    for (const [id, view] of this.views) {
+      view.setFolded(this.foldedIn.has(id));
+      view.setOpen(this.isOpen(id));
+    }
+    const wanted = new Set<string>();
+    for (const fold of folds) {
+      const members = fold.flatMap((i) => (notes[i] ? [notes[i]] : []));
+      const first = members[0];
+      if (!first) continue;
+      wanted.add(first.id);
+      let badge = this.badges.get(first.id);
+      if (!badge) {
+        badge = this.makeBadge(first.id);
+        this.badges.set(first.id, badge);
+        this.dotLayer.append(badge);
+      }
+      this.dressBadge(badge, members);
+    }
+    for (const [id, badge] of this.badges) {
+      if (wanted.has(id)) continue;
+      badge.remove();
+      this.badges.delete(id);
+    }
+  }
+
+  /** A badge for the block whose first note is `key`: it shows the cards, and keeps them, as a dot does. */
+  private makeBadge(key: string): HTMLButtonElement {
+    const badge = element('button', 'rl-badge');
+    badge.type = 'button';
+    badge.append(element('span', 'rl-badge-dot'), element('span', 'rl-badge-count'));
+    // The keyboard stays where it was: in the document, or the box being written in.
+    badge.addEventListener('mousedown', (event) => event.preventDefault());
+    badge.addEventListener('mouseenter', () => this.peek(key));
+    badge.addEventListener('mouseleave', () => this.leave(key));
+    badge.addEventListener('click', () => this.pinBlock(key));
+    return badge;
+  }
+
+  /** What a badge says: how many notes, whose color, and whether it is open or holds the selected one. */
+  private dressBadge(badge: HTMLButtonElement, members: readonly Note[]): void {
+    const first = members[0];
+    if (!first) return;
+    const { state } = this.view;
+    const who = byline(state.field(parsedField), first.by, this.ctx.author).name;
+    badge.className = `rl-badge ${colorClass(state, first.by)}`;
+    badge.classList.toggle(
+      'rl-badge-selected',
+      members.some((note) => note.id === this.selectedId),
+    );
+    badge.setAttribute('aria-label', `${members.length} notes, the first by ${who}`);
+    badge.setAttribute('aria-expanded', String(this.isOpen(first.id)));
+    const count = badge.querySelector('.rl-badge-count');
+    if (count && count.textContent !== String(members.length)) {
+      count.textContent = String(members.length);
+    }
+  }
+
+  /**
+   * Draws a faint line back to its text from each card that had to move (#1377): from the card's left
+   * edge at its first line, in a curve across the gap, to the right of the text column, level with
+   * the middle of the line of its anchor. A card level with its text has none, nor has one folded in
+   * a badge, whose own line it is, where the badge is not level with the text of its first note; and
+   * the rail as dots has no lines.
+   */
+  private drawLinks(layout: Layout, near: (top: number, height: number) => boolean): void {
+    const { notes, placed, lines, heights, foldOf, folds, compact, noteScale: k } = layout;
+    const gone = new Set(this.links.keys());
+    if (!compact) {
+      /** Draws a line from `from` to the line of note `i`, when `top` is far from where it is level. */
+      const link = (key: string, i: number, top: number, height: number, from: number) => {
+        const note = notes[i];
+        const line = lines[i];
+        if (!note || !line) return;
+        const level = line.top - NOTE_LIFT * k;
+        if (Math.abs(top - level) < LINK_MIN * k) return;
+        if (!near(top, height) && !near(level, height)) return;
+        gone.delete(key);
+        this.setLink(key, note, from, line, -(RAIL_GAP * k - LINK_REACH));
+      };
+      notes.forEach((note, i) => {
+        const top = placed[i];
+        if (top === undefined || (foldOf[i] ?? -1) >= 0 || note.host) return;
+        if (note.id === NEW_COMMENT || !this.views.has(note.id)) return;
+        link(note.id, i, top, heights[i] ?? 0, top + LINK_FIRST_LINE * k);
+      });
+      folds.forEach((fold, f) => {
+        const first = fold[0];
+        const top = layout.badges[f];
+        if (first === undefined || top === undefined) return;
+        link(
+          `badge ${notes[first]?.id ?? ''}`,
+          first,
+          top,
+          BADGE_HEIGHT * k,
+          top + (BADGE_HEIGHT * k) / 2,
+        );
+      });
+    }
+    for (const key of gone) {
+      this.links.get(key)?.remove();
+      this.links.delete(key);
+    }
+  }
+
+  /** Draws the line `key`, in the color of `note`'s author, from `from` to the middle of `line`. */
+  private setLink(key: string, note: Note, from: number, line: LineBox, reach: number): void {
+    let path = this.links.get(key);
+    if (!path) {
+      path = this.view.dom.ownerDocument.createElementNS(SVG, 'path');
+      this.links.set(key, path);
+      this.linkLayer.append(path);
+    }
+    const round = (value: number) => Math.round(value * 10) / 10;
+    const [start, end, middle] = [
+      round(from),
+      round((line.top + line.bottom) / 2),
+      round(reach / 2),
+    ];
+    const d = `M0 ${start} C${middle} ${start} ${middle} ${end} ${round(reach)} ${end}`;
+    if (path.getAttribute('d') !== d) path.setAttribute('d', d);
+    const color = `rl-link ${colorClass(this.view.state, note.by)}`;
+    if (path.getAttribute('class') !== color) path.setAttribute('class', color);
   }
 
   /** The note that slides is the one that moves because another is now level with its anchor. */
@@ -1414,12 +1726,17 @@ class Rail {
    * level with its anchor would move under the person at its end.
    */
   private holdNotes(layout: Layout, full: boolean): void {
+    const { folds, foldOf, noteScale: k } = layout;
     const bottomOf = (placed: readonly number[]) => {
       const lift = layout.compact ? POPOVER_LIFT * layout.noteScale : 0;
-      return Math.max(...placed.map((top, i) => top - lift + (layout.heights[i] ?? 0)));
+      // A note folded in a badge that is shut takes no room: its badge does (#1377).
+      const shut = (i: number) => (foldOf[i] ?? -1) >= 0 && !this.isOpen(layout.notes[i]?.id ?? '');
+      const cards = placed.map((top, i) => (shut(i) ? 0 : top - lift + (layout.heights[i] ?? 0)));
+      const badges = folds.map((fold) => (placed[fold[0] ?? 0] ?? 0) + BADGE_HEIGHT * k);
+      return Math.max(...cards, ...badges);
     };
     const first = layout.open[0] ?? 0;
-    const lowest = first === layout.placedFor ? layout.placed : this.arrange(layout, first);
+    const lowest = first === layout.placedFor ? layout.placed : this.arrange(layout, first).placed;
     const bottom = full
       ? Math.max(bottomOf(lowest), bottomOf(layout.placed))
       : bottomOf(layout.placed);
@@ -1449,8 +1766,39 @@ class Rail {
   private setPopover(popover: Popover | null): void {
     clearTimeout(this.closing);
     this.popover = popover;
-    for (const [id, view] of this.views) view.setOpen(popover?.id === id);
+    for (const [id, view] of this.views) view.setOpen(this.isOpen(id));
     this.measure();
+  }
+
+  /** Whether a note is folded in a badge (#1377), as of the last layout. */
+  isFolded(id: string): boolean {
+    return this.foldedIn.has(id);
+  }
+
+  /** What the popover goes by for a note: its block's first note, for a note folded in a badge. */
+  private popoverKey(id: string): string {
+    return this.foldedIn.get(id) ?? id;
+  }
+
+  /** Whether a note's card can be shown over the page: the rail is dots, or the note is in a badge. */
+  private popsOver(id: string): boolean {
+    return this.compact || this.foldedIn.has(id);
+  }
+
+  /**
+   * Whether a note's card shows over the page: from its dot, or from the badge it is folded in. With
+   * none shown on purpose (hovered or clicked), the block of the selected note shows (#1377): one
+   * block at a time, so that the badge the pointer is on takes the place of the selected one's
+   * cards, which come back when it leaves.
+   */
+  private isOpen(id: string): boolean {
+    if (this.popover) return this.popover.id === this.popoverKey(id);
+    const block = this.foldedIn.get(id);
+    return (
+      block !== undefined &&
+      this.selectedId !== null &&
+      this.foldedIn.get(this.selectedId) === block
+    );
   }
 
   /**
@@ -1463,27 +1811,38 @@ class Rail {
     this.setPopover(null);
   }
 
-  /** Shows a note from its dot while the pointer is over the dot or the note. */
+  /**
+   * Shows a note from its dot while the pointer is over the dot or the note, or the cards of a block
+   * from its badge.
+   */
   peek(id: string): void {
-    if (!this.compact) return;
+    if (!this.popsOver(id)) return;
+    const key = this.popoverKey(id);
     clearTimeout(this.closing);
-    if (this.popover?.id === id || this.popover?.pinned) return;
-    this.setPopover({ id, pinned: false });
+    if (this.popover?.id === key || this.popover?.pinned) return;
+    this.setPopover({ id: key, pinned: false });
   }
 
   /** Puts a note shown on hover away soon after the pointer leaves it. */
   leave(id: string): void {
     const { popover } = this;
-    if (!this.compact || popover?.id !== id || popover.pinned) return;
+    if (!this.popsOver(id) || popover?.id !== this.popoverKey(id) || popover.pinned) return;
     this.closing = setTimeout(() => this.setPopover(null), POPOVER_CLOSE_MS);
   }
 
   /** Keeps a note shown from its dot, and selects it; a second click on the dot puts it away. */
   pin(id: string, toggle = true): void {
-    if (!this.compact) return;
-    if (toggle && this.popover?.id === id && this.popover.pinned) this.setPopover(null);
-    else this.setPopover({ id, pinned: true });
+    if (!this.popsOver(id)) return;
+    const key = this.popoverKey(id);
+    if (toggle && this.popover?.id === key && this.popover.pinned) this.setPopover(null);
+    else this.setPopover({ id: key, pinned: true });
     this.select(id);
+  }
+
+  /** Keeps the cards of a folded block shown from its badge; a second click puts them away. */
+  pinBlock(key: string): void {
+    if (this.popover?.id === key && this.popover.pinned) this.setPopover(null);
+    else this.setPopover({ id: key, pinned: true });
   }
 
   select(id: string): void {
@@ -2044,6 +2403,24 @@ class NoteView {
   }
 
   /**
+   * The height the card has at rest, compact: what a block's fold goes by (#1377), so that the folds
+   * don't change as a card is selected and opens. A card never seen at rest has the height it has.
+   */
+  compactHeight(): number {
+    return this.restingHeight > 0 ? this.restingHeight : this.height();
+  }
+
+  /** Hides the card because its block folded into a badge, which shows it again while it is open. */
+  setFolded(folded: boolean): void {
+    this.dom.classList.toggle('rl-note-folded', folded);
+  }
+
+  /** Whether the note stays a card, and so does its block: it is written in, or has a run's line. */
+  get keepsCard(): boolean {
+    return this.writing || !!this.footer;
+  }
+
+  /**
    * The height the rail lays the note out with. Its actions, in its head, add none. A compact card
    * opened by the pointer opens over its neighbors (#1377): the rail keeps laying it out at the
    * height it has at rest, so that nothing moves under the pointer.
@@ -2061,12 +2438,19 @@ class NoteView {
     const color = (handle: Handle) => colorClass(this.rail.ctx.editor.view.state, handle);
     this.dom.className = `rl-note ${color(note.by)}`;
     this.dom.dataset['note'] = note.id;
+    this.dom.classList.toggle('rl-note-folded', this.rail.isFolded(note.id));
     this.dom.classList.toggle('rl-note-selected', selected);
     this.dom.classList.toggle('rl-note-writing', this.writing);
     // Compact until selected (#1377): the first lines of the comment and how many replies it has.
     // The selected card is whole, and so are a card being written in, one shown from its dot, a
     // new comment, and one whose thread has a footer, such as a run's live line.
-    const whole = selected || open || this.writing || note.id === NEW_COMMENT || !!note.orphan;
+    // A card shown from the badge it is folded in stays compact, as the others of its block are.
+    const whole =
+      selected ||
+      (open && !this.rail.isFolded(note.id)) ||
+      this.writing ||
+      note.id === NEW_COMMENT ||
+      !!note.orphan;
     // The footer is asked for only when the note is drawn: the one it has now counts until then.
     this.setCompact(!whole && !this.footer, !!note.thread);
     this.dot.className = `rl-note-dot ${color(note.by)}`;

@@ -521,6 +521,24 @@ export function blockAt(state: EditorState, pos: number): Block | null {
   };
 }
 
+/**
+ * Where the block that holds `pos` starts: the start of its first line, the same for every position
+ * in the block (#1377). The review rail tells the notes of one paragraph from those of the next by
+ * it. It reads the parse as it stands and never asks the parser for more, so that asking for every
+ * note of a long document costs a lookup each: a position the parse hasn't reached is in a block of
+ * its own line.
+ */
+export function blockStartAt(state: EditorState, pos: number): number {
+  const line = state.doc.lineAt(pos);
+  const tree = syntaxTree(state);
+  if (tree.length >= line.to) {
+    for (let node: SyntaxNode | null = tree.resolveInner(pos, 1); node; node = node.parent) {
+      if (leafKind(node.name)) return state.doc.lineAt(node.from).from;
+    }
+  }
+  return line.from;
+}
+
 const kind = (node: SyntaxNode) => leafKind(node.name);
 
 /** The block on the nearest line from line `n` on, going `step` lines at a time, that isn't a gap. */

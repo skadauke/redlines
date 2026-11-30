@@ -1215,4 +1215,37 @@ describe('an Ask that may suggest changes (#1593)', () => {
     expect(steps).toHaveLength(0);
     expect(session.state.line?.kind).toBe('failed');
   });
+
+  it('writes two held changes of one paragraph, though the first alters the paragraph the second is checked against', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      doc: 'The importer ships in April.\n\nThe release is in April or later.\n',
+      claude: changes(['The release', 'The launch'], ['or later', 'or sooner']),
+    });
+    session.ask('Reword.');
+    await done(session);
+    expect(session.state.reach).toMatchObject({ count: 1 });
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(2);
+    expect(newestView(doc.text).text).toContain('The launch is in April or sooner.');
+    expect(session.state.line).toBeNull();
+  });
+
+  it('still skips both held changes of a paragraph the person changed meanwhile', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      doc: 'The importer ships in April.\n\nThe release is in April or later.\n',
+      claude: changes(['The release', 'The launch'], ['or later', 'or sooner']),
+    });
+    session.ask('Reword.');
+    await done(session);
+    doc.text = 'The importer ships in April.\n\nThe release is in April or maybe later.\n';
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(0);
+    expect(session.state.line?.kind).toBe('failed');
+  });
 });
