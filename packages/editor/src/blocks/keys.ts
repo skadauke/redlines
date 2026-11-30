@@ -46,8 +46,10 @@ import {
 } from '../tracked/typing.ts';
 import {
   type KeyEdit,
+  inEmptyItemOverList,
   inRoomParagraph,
   NBSP_LINE,
+  openAfterNestedList,
   planOpenAround,
   planReturn,
   planSelectionReturn,
@@ -605,6 +607,16 @@ const returnKey = blockKey((view) => {
   if (indented && takeBack(view, 'delete.selection', undefined, 'before')) {
     const code = blockAt(view.state, view.state.selection.main.head);
     const again = code && returnAtEnd(view.state, code);
+    return again
+      ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
+      : true;
+  }
+  // Again in the empty item that Return at the end of an item's text just left above the item's
+  // nested list, with Track Changes on (#1814): that Return is taken back, and the key opens the
+  // empty paragraph after the list, as it does with Track Changes off. The format takes the item's
+  // removal and the list's move only as two changes, which it can't track together.
+  if (inEmptyItemOverList(view.state) && takeBack(view, 'delete.selection', undefined, 'before')) {
+    const again = openAfterNestedList(view.state);
     return again
       ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
       : true;

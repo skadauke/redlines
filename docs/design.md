@@ -2079,6 +2079,11 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  At the end of the text of an item that holds a nested list, the new item takes the list, as in
+  Word, and stands right above it, with no blank line between: Markdown ends an empty item at a
+  blank line (#1814). A letter typed in it then puts a blank line back over a list numbered from
+  other than 1, which can't start under a line of text; with Track Changes on, the list is
+  replaced whole (format §3.12), and Return again takes the Return back and leaves the list.
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a

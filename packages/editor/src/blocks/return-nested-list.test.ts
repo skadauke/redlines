@@ -1,0 +1,131 @@
+// @vitest-environment happy-dom
+// Return at the end of an item's text with the item's nested list after a blank line (#1814): the
+// new item takes the nested list, as it does a list right under the text, and stands right above
+// it, the blank line in front of the new item. Written after the text, with the blank line left
+// under it, the empty item ended at that blank line (an item starts with at most one): deeper in a
+// list the nested items read as indented code, and at the top level as items of the outer list.
+// With Track Changes on no mark at the grain of the key reads so, and the list is replaced whole
+// (format §3.12). Typing in the new item keeps a list numbered from other than 1 apart from the
+// text with a blank line, and Return again leaves the list as it does without the blank line.
+import { describe } from 'vitest';
+import { type Script, scriptRows } from './script.ts';
+
+/** The deep walk's document (seed 297 of #1806's run): the item's second paragraph, after code. */
+const WALK =
+  '- beta review ship⏎⏎   1. delta plan⏎⏎   2. review ship⏎⏎          gamma alpha delta⏎      beta alpha‸⏎⏎      1. ship ship review⏎      2. delta delta⏎⏎   3. delta beta delta';
+const WALK_AFTER =
+  '- beta review ship⏎⏎   1. delta plan⏎⏎   2. review ship⏎⏎          gamma alpha delta⏎      beta alpha⏎⏎   3. ‸⏎      1. ship ship review⏎      2. delta delta⏎⏎   3. delta beta delta';
+
+const shapes: [string, string, string][] = [
+  ['the walk of seed 297', WALK, WALK_AFTER],
+  [
+    'a top-level item, its first paragraph',
+    '1. plan⏎⏎2. review‸⏎⏎   1. ship⏎   2. delta⏎⏎3. beta',
+    '1. plan⏎⏎2. review⏎⏎3. ‸⏎   1. ship⏎   2. delta⏎⏎3. beta',
+  ],
+  [
+    'a sublist numbered from 2',
+    '1. plan⏎⏎2. review‸⏎⏎   2. ship⏎   3. delta⏎⏎3. beta',
+    '1. plan⏎⏎2. review⏎⏎3. ‸⏎   2. ship⏎   3. delta⏎⏎3. beta',
+  ],
+  [
+    'bullets, the last item',
+    '- plan⏎⏎- review‸⏎⏎  - ship⏎  - delta',
+    '- plan⏎⏎- review⏎⏎- ‸⏎  - ship⏎  - delta',
+  ],
+  [
+    'in a quote',
+    '> 1. plan⏎>⏎> 2. review‸⏎>⏎>    - ship⏎>⏎> 3. beta',
+    '> 1. plan⏎>⏎> 2. review⏎>⏎> 3. ‸⏎>    - ship⏎>⏎> 3. beta',
+  ],
+  ['a task item', '- [ ] plan‸⏎⏎  - ship⏎⏎- [ ] beta', '- [ ] plan⏎⏎- [ ] ‸⏎  - ship⏎⏎- [ ] beta'],
+];
+
+describe('Return at the end of an item’s text, above its nested list after a blank line', () => {
+  scriptRows(
+    shapes.flatMap(([name, doc, after]): Script[] => [
+      {
+        name: `${name}: Track Changes off`,
+        doc,
+        keys: ['Enter'],
+        tc: false,
+        expect: { caret: after },
+      },
+      {
+        name: `${name}: Track Changes on`,
+        doc,
+        keys: ['Enter'],
+        tc: true,
+        expect: { newest: after.replace('‸', '') },
+      },
+    ]),
+  );
+});
+
+describe('then typing, Backspace and Return again', () => {
+  scriptRows([
+    {
+      // `3. x` and `   2. ship` on two lines would be one paragraph: a blank line between.
+      name: 'a letter typed in the new item over a sublist numbered from 2',
+      doc: '1. plan⏎⏎2. review‸⏎⏎   2. ship⏎   3. delta⏎⏎3. beta',
+      keys: ['Enter', { type: 'x' }],
+      tc: false,
+      expect: { caret: '1. plan⏎⏎2. review⏎⏎3. x‸⏎⏎   2. ship⏎   3. delta⏎⏎3. beta' },
+    },
+    {
+      name: 'the same, Track Changes on',
+      doc: '1. plan⏎⏎2. review‸⏎⏎   2. ship⏎   3. delta⏎⏎3. beta',
+      keys: ['Enter', { type: 'x' }],
+      tc: true,
+      expect: { newest: '1. plan⏎⏎2. review⏎⏎3. x⏎⏎   2. ship⏎   3. delta⏎⏎3. beta' },
+    },
+    {
+      // (With Track Changes on, outside new text of the author's own, the two changes would be
+      // written apart: the typing stays as it was.)
+      name: 'a letter typed in an empty item right over a sublist numbered from 2',
+      doc: '1. plan⏎2. ‸⏎   2. ship⏎   3. delta',
+      keys: [{ type: 'x' }],
+      tc: false,
+      expect: { caret: '1. plan⏎2. x‸⏎⏎   2. ship⏎   3. delta' },
+    },
+    {
+      name: 'a letter over a sublist from 1 needs no blank line',
+      doc: WALK,
+      keys: ['Enter', { type: 'x' }],
+      tc: false,
+      expect: { caret: WALK_AFTER.replace('‸', 'x‸') },
+    },
+    {
+      name: 'Backspace takes the Return back',
+      doc: WALK,
+      keys: ['Enter', 'Backspace'],
+      tc: true,
+      expect: { caret: WALK },
+    },
+    {
+      // The list goes back under the text, with its blank line, and the empty paragraph opens
+      // after it.
+      name: 'Return again leaves the list, Track Changes off',
+      doc: '1. plan⏎⏎2. review‸⏎⏎   2. ship⏎   3. delta⏎⏎3. beta',
+      keys: ['Enter', 'Enter'],
+      tc: false,
+      expect: { caret: '1. plan⏎⏎2. review⏎⏎   2. ship⏎   3. delta⏎⏎‸⏎⏎3. beta' },
+    },
+    {
+      // The Return is taken back, and the empty paragraph opens after the list.
+      name: 'Return again, Track Changes on',
+      doc: '1. plan⏎⏎2. review‸⏎⏎   2. ship⏎   3. delta⏎⏎3. beta',
+      keys: ['Enter', 'Enter'],
+      tc: true,
+      expect: { caret: '1. plan⏎⏎2. review⏎⏎   2. ship⏎   3. delta⏎⏎‸⏎⏎3. beta' },
+    },
+    {
+      // With no blank line, the same, where the two changes were refused.
+      name: 'Return again over a list right under the text, Track Changes on',
+      doc: '- a‸⏎  - b⏎- c',
+      keys: ['Enter', 'Enter'],
+      tc: true,
+      expect: { caret: '- a⏎  - b⏎⏎‸⏎⏎- c' },
+    },
+  ]);
+});
