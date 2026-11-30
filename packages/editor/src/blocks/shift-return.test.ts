@@ -96,7 +96,7 @@ describe('Shift-Return', () => {
         // the widening of lane R is the way to write it.
         on: {
           caret: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
-          refusal: 'A line that is only Markdown syntax takes no change.',
+          refusal: "Changes on a line made only of formatting symbols can't be tracked.",
         },
       },
       {
@@ -341,7 +341,7 @@ describe('Shift-Return', () => {
         off: { caret: '---⏎title: ⏎‸x⏎---⏎⏎Body.' },
         on: {
           caret: '---⏎title: ‸x⏎---⏎⏎Body.',
-          refusal: "Front matter can't be edited with Track Changes on yet.",
+          refusal: "Changes in front matter can't be tracked.",
         },
       },
     ]),

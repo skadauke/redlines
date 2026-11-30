@@ -120,7 +120,7 @@ export function suggestReplaceWith(
 }
 
 const BREAK_NEXT =
-  /^Text can not start the line after a line break that someone inserted yet|^This edit would leave .*, and deciding one would change the other/;
+  /^Text can not start the line after a line break that someone inserted yet|^Text at the start of the line after someone else's line break can't be tracked|^This edit would leave .*, so it can't be tracked\.$/;
 
 /** The fine write of the edits, or, where the fine form is refused, the replacement of the unit
  * that holds them, as the editor does for a key (format §3.12): what an agent asks for is written

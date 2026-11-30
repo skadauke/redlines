@@ -59,7 +59,7 @@ const DEEP_AT_START =
 const SETEXT_JOIN =
   "A heading underlined with === or --- can't take the block below it while Track Changes is on: its underline would have to be written again after the new text, behind a marker, where it would no longer be an underline. Join them with Track Changes off.";
 
-const SYNTAX_ONLY = 'A line that is only Markdown syntax takes no change.';
+const SYNTAX_ONLY = "Changes on a line made only of formatting symbols can't be tracked.";
 
 /** The design's: Backspace right after a Return over a selection joins, the text stays deleted. */
 const SELECTION_TAKE_BACK =

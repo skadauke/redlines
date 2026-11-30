@@ -147,10 +147,9 @@ scriptRows(
 );
 
 /** What is left of those two refusals in Track Changes on: main's, which the guard of #808 keeps. */
-const CODE_WHOLE =
-  "This code block can't be added as a tracked change here. Add it whole, from its opening fence to its closing one, and with a blank line after it in a list or a quote.";
+const CODE_WHOLE = "A code block can't be tracked as typed here.";
 const NO_MARKER_THERE =
-  "A marker can't go in a line's indentation, or in front of or inside its list marker, quote marker or heading #s.";
+  "Changes in front of a line's bullet, quote mark or heading # can't be tracked.";
 /** Other shapes of what is under the item: tabs, a quote, a fence, code, a task item, a quote around it. */
 scriptRows(
   rows([

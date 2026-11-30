@@ -426,8 +426,7 @@ describe('str-replace', () => {
   });
 
   it('replaces code whole (format §3.5), and refuses it in a list item, in the words of fenced code (#153)', async () => {
-    const refused =
-      "A tracked change can't go in indented code in a list item or a quote yet. Turn off Track Changes to edit it.\n";
+    const refused = "A change in indented code inside a list or a quote can't be tracked.\n";
     for (const [text, whole] of [
       ['# Plan\n\n    make all\n    make test\n', true],
       ['- Step:\n\n      make all\n      make test\n', false],

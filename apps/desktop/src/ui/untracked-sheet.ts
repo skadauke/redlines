@@ -4,7 +4,6 @@
 // Escape are Cancel, so that a person who types and presses Return doesn't make an untracked edit by
 // habit; Make Edit is a click, or ⌘↩.
 
-import { UNTRACKED_DETAILS, UNTRACKED_TITLE } from '@redlines/editor';
 import type {
   UntrackedAnswer,
   UntrackedAsker,
@@ -27,7 +26,7 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
   const { container, answers } = options;
   let open = false;
 
-  const ask = (reason: UntrackedReason, words?: UntrackedWords): Promise<UntrackedAnswer> =>
+  const ask = (reason: UntrackedReason, words: UntrackedWords): Promise<UntrackedAnswer> =>
     new Promise((resolve) => {
       open = true;
       const backdrop = document.createElement('div');
@@ -40,15 +39,16 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
       const title = document.createElement('div');
       title.id = 'rl-sheet-title';
       title.className = 'rl-sheet-title';
-      title.textContent = words?.title ?? UNTRACKED_TITLE;
-      // A question with its own words has no detail line, and no "Don't ask again": it decides
-      // other people's changes, and is asked every time (design §3.4).
+      // The title says what can't be tracked, or what accepting decides, and asks (#1601).
+      title.textContent = words.title;
+      // A question of accepting has no detail line, and no "Don't ask again": it decides other
+      // people's changes, and is asked every time (design §3.4).
       const own = reason === 'accept-pending';
       const detail = document.createElement('div');
       detail.id = 'rl-sheet-detail';
       detail.className = 'rl-sheet-detail';
-      if (!own) {
-        detail.textContent = UNTRACKED_DETAILS[reason];
+      if (!own && words.detail) {
+        detail.textContent = words.detail;
         sheet.setAttribute('aria-describedby', 'rl-sheet-detail');
       }
       const label = document.createElement('label');
@@ -68,7 +68,7 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
       make.textContent = 'Make Edit';
       buttons.append(cancel, make);
       if (own) sheet.append(title, buttons);
-      else sheet.append(title, detail, label, buttons);
+      else sheet.append(title, ...(words.detail ? [detail] : []), label, buttons);
       backdrop.append(sheet);
       container.append(backdrop);
       cancel.focus();

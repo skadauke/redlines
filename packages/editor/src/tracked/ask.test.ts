@@ -7,6 +7,7 @@ import {
   setViewModeEffect,
   type UntrackedAnswer,
   type UntrackedReason,
+  type UntrackedWords,
 } from '../index.ts';
 
 const open: Editor[] = [];
@@ -178,5 +179,184 @@ describe('the alert for an edit that no mark can hold', () => {
       expect(asked).toEqual(['front-matter']);
       expect(editor.getDoc()).toBe(DOC);
     });
+
+    it('where no mark holds it: asks in the words of the refusal when it ends', async () => {
+      const { editor, asked } = loadWords(LIST, ['make']);
+      composing(editor).composing = 1;
+      compose(editor, 0, 'ö');
+      await finish(editor);
+      expect(asked).toEqual([{ reason: 'untrackable', title: BULLET, detail: DETAIL }]);
+      expect(editor.getDoc()).toBe(`ö${LIST}`);
+      expect(editor.getParsed().marks).toEqual([]);
+    });
+  });
+});
+
+// Any other tracked edit that no mark and no unit holds (format §3.13, #1601): the sheet says what
+// can't be tracked, in the words of the refusal, and asks whether to make the edit without tracking.
+const LIST = '- one\n- two\n';
+const BULLET =
+  "Changes in front of a line's bullet, quote mark or heading # can't be tracked. Make the edit without tracking?";
+const DETAIL = 'Without tracking, the edit leaves no change to accept or reject.';
+const RULE = 'Para.\n\n---\n\nMore.\n';
+// Columns whose last holds a callout: no replacement holds an edit of a column's fence, which is
+// where the Test Drive met the refusal 15 times (#1601).
+const COLUMNS =
+  '::: {.columns}\n::: {.column width="30%"}\nLeft words.\n:::\n::: {.column width="30%"}\nMiddle words.\n:::\n::: {.column}\n::: {.callout-note}\n## In a column\n\nA callout.\n:::\n:::\n:::\n';
+
+/** An editor whose sheet is a function: what it was asked, in its words, and its answers. */
+function loadWords(
+  doc: string,
+  answers: UntrackedAnswer[],
+  options: { skip?: boolean; dialect?: 'pandoc'; ask?: false } = {},
+) {
+  const asked: { reason: UntrackedReason; title: string; detail?: string }[] = [];
+  const notices: string[] = [];
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  const editor = createEditor(parent, {
+    doc,
+    author: { handle: 'ada', name: 'Ada' },
+    tracking: true,
+    view: 'redlines',
+    ...(options.dialect ? { dialect: options.dialect } : {}),
+    onNotice: (message) => notices.push(message),
+    ...(options.ask === false
+      ? {}
+      : {
+          askUntracked: {
+            ask: (reason: UntrackedReason, words: UntrackedWords) => {
+              asked.push({ reason, ...words });
+              return Promise.resolve(answers.shift() ?? 'cancel');
+            },
+            skip: () => options.skip === true,
+          },
+        }),
+  });
+  open.push(editor);
+  return { editor, asked, notices };
+}
+
+describe('the question for an edit that no mark and no unit holds', () => {
+  it('holds a key in front of a bullet, says why, and makes it without a mark on Make Edit', async () => {
+    const { editor, asked, notices } = loadWords(LIST, ['make']);
+    caret(editor, 0);
+    type(editor, 'x');
+    // Held: the document is as it was while the sheet is up.
+    expect(editor.getDoc()).toBe(LIST);
+    await tick();
+    expect(asked).toEqual([{ reason: 'untrackable', title: BULLET, detail: DETAIL }]);
+    expect(editor.getDoc()).toBe(`x${LIST}`);
+    expect(editor.getParsed().marks).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  it('drops it on Cancel', async () => {
+    const { editor, asked, notices } = loadWords(LIST, ['cancel']);
+    caret(editor, 0);
+    type(editor, 'x');
+    await tick();
+    expect(asked.map((a) => a.reason)).toEqual(['untrackable']);
+    expect(editor.getDoc()).toBe(LIST);
+    expect(notices).toEqual([]);
+  });
+
+  it("asks about a ::: line that no unit holds, Stephan's case", async () => {
+    const { editor, asked } = loadWords(COLUMNS, ['make'], { dialect: 'pandoc' });
+    caret(editor, COLUMNS.indexOf('width="3') + 'width="3'.length);
+    type(editor, '5');
+    await tick();
+    expect(asked).toEqual([
+      {
+        reason: 'untrackable',
+        title: "Changes on a ::: line can't be tracked. Make the edit without tracking?",
+        detail: DETAIL,
+      },
+    ]);
+    expect(editor.getDoc()).toBe(COLUMNS.replace('width="30%"', 'width="350%"'));
+  });
+
+  it('asks once for a word typed on one line, and again for another reason', async () => {
+    const doc = `${COLUMNS}\n${RULE}`;
+    const { editor, asked } = loadWords(doc, ['make', 'cancel'], { dialect: 'pandoc' });
+    const at = doc.indexOf('width="3') + 'width="3'.length;
+    caret(editor, at);
+    type(editor, '5');
+    await tick();
+    // The next key of the word is made at once: the same run, the same reason.
+    type(editor, '5');
+    const typed = doc.replace('width="30%"', 'width="3550%"');
+    expect(editor.getDoc()).toBe(typed);
+    // A line of syntax alone can't be tracked for another reason: that is asked about again.
+    caret(editor, editor.getDoc().indexOf('---') + 1);
+    type(editor, 'c');
+    await tick();
+    expect(asked.map((a) => a.title)).toEqual([
+      "Changes on a :::\u00a0line can't be tracked. Make the edit without tracking?",
+      "Changes on a line made only of formatting symbols can't be tracked. Make the edit without tracking?",
+    ]);
+    expect(editor.getDoc()).toBe(typed);
+  });
+
+  it('asks again after a pause', async () => {
+    const { editor, asked } = loadWords(COLUMNS, ['make', 'cancel'], { dialect: 'pandoc' });
+    caret(editor, COLUMNS.indexOf('width="3') + 'width="3'.length);
+    type(editor, '5');
+    await tick();
+    const now = Date.now();
+    const real = Date.now;
+    Date.now = () => now + 6000;
+    try {
+      type(editor, '5');
+      await tick();
+    } finally {
+      Date.now = real;
+    }
+    expect(asked.map((a) => a.reason)).toEqual(['untrackable', 'untrackable']);
+    expect(editor.getDoc()).toBe(COLUMNS.replace('width="30%"', 'width="350%"'));
+  });
+
+  it("keeps the refusal where the edit can't be made without tracking either", async () => {
+    // A backtick that would make code of Bo's insertion: no mark holds it, and made without tracking
+    // it would hide his change in code, which no edit does. Nobody is asked a question whose yes
+    // would be refused.
+    const doc =
+      'x` <!--ins k3x9-->b<!--/k3x9--> c\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-11-29T09:02Z}\n-->\n';
+    const { editor, asked, notices } = loadWords(doc, ['make']);
+    caret(editor, doc.indexOf(' c') + 2);
+    type(editor, '`');
+    await tick();
+    expect(asked).toEqual([]);
+    expect(notices).toEqual(["A change inside code or an HTML comment can't be tracked here."]);
+    expect(editor.getDoc()).toBe(doc);
+  });
+
+  it("makes it at once when 'Don't ask again' is set", () => {
+    const { editor, asked } = loadWords(LIST, [], { skip: true });
+    caret(editor, 0);
+    type(editor, 'x');
+    expect(editor.getDoc()).toBe(`x${LIST}`);
+    expect(asked).toEqual([]);
+  });
+
+  it('keeps the refusal of what no write sets right: Redlines markup pasted in', async () => {
+    const { editor, asked, notices } = loadWords('Some text.\n', ['make']);
+    caret(editor, 4);
+    type(editor, '<!--ins k3x9-->x<!--/k3x9-->', 'input.paste');
+    await tick();
+    expect(asked).toEqual([]);
+    expect(notices).toHaveLength(1);
+    expect(editor.getDoc()).toBe('Some text.\n');
+  });
+
+  it('refuses in the same words where the edit has no host to ask', async () => {
+    const { editor, notices } = loadWords(LIST, [], { ask: false });
+    caret(editor, 0);
+    type(editor, 'x');
+    await tick();
+    expect(notices).toEqual([
+      "Changes in front of a line's bullet, quote mark or heading # can't be tracked.",
+    ]);
+    expect(editor.getDoc()).toBe(LIST);
   });
 });

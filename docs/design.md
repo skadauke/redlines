@@ -875,17 +875,20 @@ mode has no counterpart in the desktop app.
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
   paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
-  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet asks "This edit
-  can't be tracked. Make it without tracking?", with a line that says why, Cancel, Make Edit and
-  "Don't ask again in this document" (Return and Esc are Cancel; the answer is the app's, kept by
-  the file's path and never in the file, and Preferences › Editor › Alerts takes every one back).
-  One answer holds for the edits of the same kind that follow within five seconds. With Track
+  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
+  tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
+  with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are
+  Cancel; the answer is the app's, kept by the file's path and never in the file, and Preferences ›
+  Editor › Alerts takes every one back). Every such edit asks, except where no write sets it right
+  (an unreadable ledger, Redlines' own markup pasted in) and where it can't be made without tracking
+  either. One answer holds for the edits of the same kind that follow within five seconds. With Track
   Changes off, an edit that can't be made beside the pending changes around it asks "This edit
   can't be made without accepting Bo Chen's 2 pending changes in this paragraph. Make the edit?":
   Make Edit accepts them (never rejects) and makes the edit, as one step to undo, and it is asked
   every time. A host with no sheet refuses as before, and an agent's edit is never made untracked.
-  A refusal is kept only where every write would leave the file wrong, and, for now, where the
-  unit a widened edit would replace has another person's pending mark at its edge ([hardening](hardening.md)).
+  A refusal is kept only where every write would leave the file wrong. Where the unit a widened
+  edit would replace has another person's pending mark at its edge, which no replacement holds yet
+  ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.
 - **Track changes for everyone,** like Word's "For Everyone", is what the setting means: everyone
   who opens such a file starts with Track Changes on, and a notification in the lower-right corner
   says so, as all news that must not interrupt does; like the others a document gives of itself

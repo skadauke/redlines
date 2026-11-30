@@ -370,7 +370,9 @@ export type { AnchoredPaste, AnchoredReview, AnchoredTable } from './tracked/red
 export type { Intent, IntentEdit, StepsIntent, TypingIntent, Unnamed } from './tracked/intent.ts';
 export {
   UNTRACKED_DETAILS,
-  UNTRACKED_TITLE,
+  UNTRACKED_QUESTION,
+  untrackedTitle,
+  untrackedWords,
   type UntrackedAnswer,
   type UntrackedAsker,
   type UntrackedReason,

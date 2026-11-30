@@ -533,7 +533,7 @@ describe('where an edit can go', () => {
     const text = 'Use `code` here, and:\n\n```\nfenced\n```\n';
     const inSpan = text.indexOf('ode');
     const inFence = text.indexOf('fenced') + 2;
-    const message = "can't go inside code";
+    const message = "A change inside code or an HTML comment can't be tracked here.";
     const ids = ['w8nn'];
     expect(() => trackedEdit(text, type(inSpan, 'x'), context(ada, ids))).toThrow(message);
     expect(() => trackedEdit(text, remove(inSpan, inSpan + 2), context(ada, ids))).toThrow(
@@ -764,8 +764,7 @@ describe('when an edit would hide another person’s change', () => {
 
 describe('an edit in code (#153)', () => {
   /** The words of a tracked change whose markers code would hide (format §2.1). */
-  const IN_CODE =
-    "A tracked change can't go inside code or an HTML comment, where its markers would not be read. Change the whole code span or comment instead.";
+  const IN_CODE = "A change inside code or an HTML comment can't be tracked here.";
 
   /** The same code, indented and fenced: a line of words, a line of `>` alone, a blank line and
    * another line of words, at the top level, in list items (four columns past the start of their
@@ -865,7 +864,8 @@ describe('an edit in code (#153)', () => {
           [IN_CODE, error?.message].some(
             (m) =>
               m === error?.message &&
-              (m === IN_CODE || /can't go in (?:indented )?code .*yet/.test(m ?? '')),
+              (m === IN_CODE ||
+                /^A change in (?:indented )?code .*can't be tracked\.$/.test(m ?? '')),
           ),
           label,
         ).toBe(true);
@@ -1054,7 +1054,7 @@ describe('an edit in code (#153)', () => {
       const error = refusal(text, { from: item + 2, to: item + 6, insert: '    ' });
       expect(error?.code, body).toBe('inside-code');
       expect(error?.message, body).toBe(
-        "This would make indented code of the empty list item, where the change's markers would not be read. Undo the line break that made the item instead, or take the item away with Track Changes off.",
+        "This edit would turn the empty list item into code, so it can't be tracked.",
       );
     }
   });

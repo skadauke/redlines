@@ -33,8 +33,6 @@ import {
   overProjectImage,
   PLAIN_ONLY_TRACKING,
   setImageSrcs,
-  UNTRACKED_DETAILS,
-  UNTRACKED_TITLE,
   type Author,
   type CropRect,
   type EditorTyping,
@@ -627,8 +625,7 @@ function loggedQuestions(asker: UntrackedAsker): UntrackedAsker {
       // The text as it is when the question is asked (read at once), before the answer changes it.
       const context = eventContext();
       const answer = await asker.ask(reason, words);
-      const detail = reason === 'accept-pending' ? '' : UNTRACKED_DETAILS[reason];
-      const question = words?.title ?? `${UNTRACKED_TITLE} ${detail}`.trim();
+      const question = words.detail ? `${words.title} ${words.detail}` : words.title;
       void context.then((read) =>
         devLog.writeQuestion(question, answer === 'make' ? 'Make Edit' : 'Cancel', {
           ...read,
