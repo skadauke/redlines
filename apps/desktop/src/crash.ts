@@ -12,7 +12,9 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import type { KeptRefusal } from './kept-refusals.ts';
 import type { Notification, Notifications } from './ui/notifications.ts';
+import type { RefusalsAnswer } from './ui/report-refusals.ts';
 import {
   documentShape,
   problemText,
@@ -76,9 +78,22 @@ const LOGGED_PER_MINUTE = 10;
 
 const KEY = 'problem';
 
+/**
+ * The refusals the Mac kept, which a report may hold if the person says so (#1562): the app's, and
+ * the sheet that asks.
+ */
+export interface RefusalOffer {
+  /** The newest refusals and questions kept, newest first. */
+  recent(): Promise<KeptRefusal[]>;
+  /** Asks whether to put them in the report: include them, leave them out, or cancel the report. */
+  ask(kept: readonly KeptRefusal[]): Promise<RefusalsAnswer>;
+}
+
 interface CrashWatchOptions {
   link: CrashLink;
   notifications: Notifications;
+  /** Where Report a Problem offers the refusals the Mac kept; without it, a report holds none. */
+  refusals?: RefusalOffer;
   /** The document's text, for its shape only. */
   getText: () => string;
   /** Where the reader is, in a few words ("87% down"). */
@@ -176,10 +191,32 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
     }
   };
 
+  /**
+   * The refusals the person chose to put in a report: none, or the newest the Mac kept, which they
+   * are asked about before anything is read into the report; null if they cancelled it.
+   */
+  const chooseRefusals = async (): Promise<KeptRefusal[] | null> => {
+    const offer = options.refusals;
+    if (!offer) return [];
+    let kept: KeptRefusal[];
+    try {
+      kept = await offer.recent();
+    } catch (error) {
+      // What can't be read can't be offered: the report goes without.
+      console.error('Could not read the refusals', error);
+      return [];
+    }
+    if (kept.length === 0) return [];
+    const answer = await offer.ask(kept);
+    return answer === 'cancel' ? null : answer === 'include' ? kept : [];
+  };
+
   const openReport = async (problem: Problem | null) => {
     try {
       const environment = await link.environment();
-      const report = reportFor(problem, environment, problem?.shape ?? currentShape());
+      const refusals = await chooseRefusals();
+      if (refusals === null) return;
+      const report = reportFor(problem, environment, problem?.shape ?? currentShape(), refusals);
       await link.openLink(report.url);
     } catch (error) {
       console.error('Could not open the report', error);

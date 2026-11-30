@@ -50,6 +50,7 @@ const COMMANDS: &[&str] = &[
     "dev_log_dropped",
     "dev_log_enabled",
     "dev_log_entry",
+    "dev_log_recent",
     "dev_log_reveal",
     "dev_log_snapshot",
     "dev_log_write",

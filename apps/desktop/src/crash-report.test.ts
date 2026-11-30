@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { documentShape, ISSUES_URL, problemText, reportFor, type Problem } from './crash-report.ts';
+import type { KeptRefusal } from './kept-refusals.ts';
 
 const SECRET = 'The merger closes on Friday and nobody may know';
 
@@ -80,5 +81,117 @@ describe('problemText', () => {
     expect(problemText(problem({ kind: 'panic' }))).toContain('last time it ran');
     expect(problemText(problem({ kind: 'app-crash' }))).toContain('last time it ran');
     expect(problemText(problem({ kind: 'page-error' }))).toContain('still open');
+  });
+});
+
+describe('reportFor with the refusals the person chose to include (#1562)', () => {
+  const environment = { build: '0.2.0 (abc)', macos: 'macOS 15.1' };
+  const AROUND =
+    'First paragraph.\n\nSecond paragraph, with <!--ins k3x9-->new words<!--/k3x9--> in it.\n\nThird paragraph.\n';
+  const at = AROUND.indexOf('new words');
+  const refusal = (over: Partial<KeptRefusal> = {}): KeptRefusal => ({
+    at: '2026-11-30T03:02:26Z',
+    kind: 'refusal',
+    message: "A marker can't go at the end of this line, where Markdown would read it otherwise.",
+    answer: null,
+    tracking: true,
+    view: 'redlines',
+    around: { text: AROUND, anchor: at, head: at },
+    ...over,
+  });
+  const CLOSING = 'Please read it over before you send it. The full log is in Help › Reveal Log.';
+
+  it('puts them in, newest first, each with its time, its words and the lines around it', () => {
+    const older = refusal({
+      at: '2026-11-30T02:00:00Z',
+      message: 'The first item of a list can’t be indented.',
+      view: 'raw',
+      tracking: false,
+    });
+    const report = reportFor(null, environment, null, [refusal(), older]);
+    expect(report.body).toContain('**Recent refusals**');
+    expect(report.body).toContain(
+      "2026-11-30 03:02:26 UTC, Track Changes on, Redlines view: A marker can't go at the end of this line, where Markdown would read it otherwise.",
+    );
+    expect(report.body).toContain(
+      '2026-11-30 02:00:00 UTC, Track Changes off, Plain view: The first item of a list can’t be indented.',
+    );
+    expect(report.body.indexOf('03:02:26')).toBeLessThan(report.body.indexOf('02:00:00'));
+    // The lines around the selection, with their marks, in a block.
+    expect(report.body).toContain(
+      '```\nFirst paragraph.\n\nSecond paragraph, with <!--ins k3x9-->new words<!--/k3x9--> in it.\n\nThird paragraph.\n```',
+    );
+    // The link holds it all, for the person to read in the issue form.
+    expect(decodeURIComponent(report.url)).toContain('new words');
+    expect(report.url.length).toBeLessThanOrEqual(7000);
+  });
+
+  it('says what was included at the end, and says the old thing when nothing was', () => {
+    const none = reportFor(null, environment, null);
+    expect(none.body).not.toContain('Recent refusals');
+    expect(none.body.endsWith(`_Redlines left the document’s text out of this. ${CLOSING}_`)).toBe(
+      true,
+    );
+    expect(reportFor(null, environment, null, []).body).toBe(none.body);
+    const some = reportFor(null, environment, null, [refusal()]);
+    expect(
+      some.body.endsWith(
+        `_Redlines left the document’s text out of this, except for the lines around the refusals above, which you chose to include. ${CLOSING}_`,
+      ),
+    ).toBe(true);
+  });
+
+  it('is a question with the answer that was given', () => {
+    const question = refusal({
+      kind: 'question',
+      message: 'This edit can’t be tracked. Make it without tracking?',
+      answer: 'Cancel',
+      view: 'raw',
+    });
+    const report = reportFor(null, environment, null, [question]);
+    expect(report.body).toContain(
+      '2026-11-30 03:02:26 UTC, Track Changes on, Plain view: asked “This edit can’t be tracked. Make it without tracking?” and answered Cancel.',
+    );
+  });
+
+  it('puts in as many as fit the link, newest first, each cut shorter before one is left out', () => {
+    const lines = Array.from(
+      { length: 70 },
+      (_, i) => `Line ${i} of the notes, with some words in it.`,
+    );
+    const text = lines.join('\n');
+    const anchor = text.indexOf('Line 35 ');
+    const many = Array.from({ length: 30 }, (_, i) =>
+      refusal({ message: `Refusal number ${i}.`, around: { text, anchor, head: anchor } }),
+    );
+    const report = reportFor(null, environment, null, many);
+    expect(report.url.length).toBeLessThanOrEqual(7000);
+    expect(report.body).toContain('Refusal number 0.');
+    expect(report.body).toContain('Refusal number 1.');
+    // Not all of them: the oldest are left out, the newest are not.
+    expect(report.body).not.toContain('Refusal number 29.');
+    const included = [...report.body.matchAll(/Refusal number (\d)\./g)].map((m) => Number(m[1]));
+    expect(included).toEqual(included.toSorted((a, b) => a - b));
+    expect(included.length).toBeGreaterThan(1);
+    expect(included.length).toBeLessThan(30);
+    // What is cut is the lines far from the selection.
+    expect(report.body).toContain('Line 35 of the notes');
+    expect(report.body).not.toContain('Line 0 of the notes');
+  });
+
+  it('leaves the failure first, and puts the refusals in what room is left', () => {
+    const trace = Array.from({ length: 400 }, (_, i) => `at frame${i} (app.js:${i}:1)`).join('\n');
+    const report = reportFor(problem({ trace }), environment, null, [refusal()]);
+    expect(report.url.length).toBeLessThanOrEqual(7000);
+    expect(report.body).toContain('at frame0 ');
+    expect(report.body).toContain('Recent refusals');
+    expect(report.body.indexOf('at frame0 ')).toBeLessThan(report.body.indexOf('Recent refusals'));
+  });
+
+  it('puts in the words alone of a refusal with no text around it, and says so', () => {
+    const report = reportFor(null, environment, null, [refusal({ around: null })]);
+    expect(report.body).toContain("A marker can't go at the end of this line");
+    expect(report.body).not.toContain('```');
+    expect(report.body).toContain('hold only what Redlines said');
   });
 });

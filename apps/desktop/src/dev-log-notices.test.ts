@@ -2,8 +2,8 @@
 // What the dev log makes of what the window tells the person (#1561): a refusal, whoever says it,
 // is an entry with the text around it (#1388); an edit that was widened to keep the file and the
 // document alike (#1188) is a `note` line, with no entry; any other notice is a line alone (an
-// alert). A release build writes nothing. The editor and the Format plugin here are the real ones,
-// wired as `main.ts` wires them.
+// alert). A release build keeps the refusals as entries, with no keys, and no line (#1562). The
+// editor and the Format plugin here are the real ones, wired as `main.ts` wires them.
 
 import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor, type ViewMode } from '@redlines/editor';
@@ -53,7 +53,9 @@ async function mount(
   const lines: [DevLogKind, string][] = [];
   const entries: { kind: DevLogEntryKind; summary: string; files: EntryFile[] }[] = [];
   const link: DevLogLink = {
+    // A release build keeps the refusals and the questions, and not the log (#1562).
     enabled: () => Promise.resolve(log),
+    refusals: () => Promise.resolve(true),
     write: (kind, detail) => {
       lines.push([kind, detail]);
       return Promise.resolve();
@@ -169,22 +171,44 @@ describe('a refusal that a command says (#1561)', () => {
     });
   });
 
-  it('writes nothing in a release build, which keeps no log, and still tells the person', async () => {
-    const { editor, shown, lines, entries, reads } = await mount(HEADING, {
-      tracking: true,
-      log: false,
-    });
+  it('is an entry in a release build too, with no keys and no line, and the person is still told', async () => {
+    const { editor, shown, lines, entries } = await mount(HEADING, { tracking: true, log: false });
     select(editor, 10, 14);
     editor.commands.run('block.code');
     expect(shown).toEqual([NO_HEADING_CODE]);
-    // Nothing is read for a log that isn't kept, and nothing is written.
-    expect(reads()).toBe(0);
+    await landed(entries);
+    expect(entries.map(({ kind, summary }) => [kind, summary])).toEqual([
+      ['refusal', NO_HEADING_CODE],
+    ]);
+    const entry = parsed(entries[0]!.files, 'refusal.json');
+    expect(entry).toMatchObject({
+      message: NO_HEADING_CODE,
+      selection: { anchor: 10, head: 14 },
+      around: { text: HEADING },
+    });
+    // The last keys and commands are the dev log's.
+    expect(entry).not.toHaveProperty('recent');
+    // No `alert` line for what the person was told, and no line for the entry.
     expect(lines).toEqual([]);
-    expect(entries).toEqual([]);
   });
 });
 
 describe('a notice that refuses nothing (#1561)', () => {
+  it('is no line and no entry in a release build', async () => {
+    const { editor, notice, shown, lines, entries, reads } = await mount(CROSSING, {
+      tracking: true,
+      log: false,
+    });
+    notice.flash('Copied the answer.');
+    select(editor, CROSSING.indexOf('12'), CROSSING.indexOf('33') + 2);
+    // The widen notice is told from a refusal there too.
+    editor.commands.run('format.bold');
+    expect(shown).toEqual(['Copied the answer.', WIDENED]);
+    expect(reads()).toBe(0);
+    expect(lines).toEqual([]);
+    expect(entries).toEqual([]);
+  });
+
   it('is an alert line and no entry, whoever says it', async () => {
     const doc = 'Intro.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nEnd.\n';
     const { editor, notice, shown, lines, entries, reads } = await mount(doc, { tracking: true });

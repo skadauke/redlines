@@ -11,8 +11,13 @@
 // Each also has a line in the log, which names its folder. A key is logged by its name (`Return`,
 // `⌘Z`), a typed character as `char`, never the letter: the document is in a mark's folder, and the
 // keys need not spell it.
+//
+// A release build keeps one part of it (#1562): the refusal and question entries, on the Mac, with
+// the text around each, and with no keys or commands, no line, no mark and no screenshot. Nothing
+// sends them: Report a Problem offers to put the newest in a report, which the person reads first.
 
 import { invoke } from '@tauri-apps/api/core';
+import { type KeptEntry, type KeptRefusal, keptRefusal } from './kept-refusals.ts';
 
 export type DevLogKind =
   'refusal' | 'alert' | 'error' | 'agent' | 'slow' | 'note' | 'snapshot' | 'mark' | 'question';
@@ -29,7 +34,12 @@ export interface EntryFile {
 
 /** What the page needs of the app for the log. */
 export interface DevLogLink {
+  /** Whether this build keeps the whole log. A release build does not. */
   enabled(): Promise<boolean>;
+  /** Whether this build keeps the refusals and questions, which a release build does too. */
+  refusals?(): Promise<boolean>;
+  /** The newest refusals and questions kept, newest first, as the app read them (`KeptEntry`). */
+  recent?(count: number): Promise<KeptEntry[]>;
   write(kind: DevLogKind, detail: string): Promise<unknown>;
   reveal(): Promise<unknown>;
   /** Writes an entry's folder and its line; resolves to the folder's path. */
@@ -43,6 +53,9 @@ export interface DevLogLink {
 export function tauriDevLogLink(): DevLogLink {
   return {
     enabled: () => invoke<boolean>('dev_log_enabled'),
+    // The app keeps them in every build (dev_log.rs `KEEPS_ALL`, `KEEPS_REFUSALS`).
+    refusals: () => Promise.resolve(true),
+    recent: (count) => invoke<KeptEntry[]>('dev_log_recent', { count }),
     write: (kind, detail) => invoke('dev_log_write', { kind, detail }),
     reveal: () => invoke('dev_log_reveal'),
     entry: (kind, summary, files) => invoke<string>('dev_log_entry', { kind, summary, files }),
@@ -97,8 +110,13 @@ export interface EventContext {
 }
 
 export interface DevLog {
-  /** Whether this build keeps the log. A release build never does. */
+  /** Whether this build keeps the whole log. A release build never does. */
   readonly enabled: boolean;
+  /**
+   * Whether this build keeps the refusals and the questions, as entries with the text around them:
+   * every build of the app does, and a tab of a browser does not.
+   */
+  readonly keepsRefusals: boolean;
   /** Whether a mark can hold a screenshot of the window. */
   readonly canSnapshot: boolean;
   log(kind: DevLogKind, detail: string): void;
@@ -112,6 +130,8 @@ export interface DevLog {
   writeRefusal(message: string, context: EventContext): Promise<void>;
   /** Writes a "Make edit?" question, with the text around it and the answer. */
   writeQuestion(question: string, answer: string, context: EventContext): Promise<void>;
+  /** The newest `count` refusals and questions that were kept, newest first, for a report. */
+  recentRefusals(count: number): Promise<KeptRefusal[]>;
   /** A screenshot of the window, or null. */
   snapshot(): Promise<MarkImage | null>;
   /** The pictures of a drop on the window, for a mark (none where the app takes no drops). */
@@ -171,6 +191,7 @@ const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 const OFF: DevLog = {
   enabled: false,
+  keepsRefusals: false,
   canSnapshot: false,
   log: () => {},
   noteCommand: () => {},
@@ -178,21 +199,30 @@ const OFF: DevLog = {
   writeMark: () => Promise.resolve(),
   writeRefusal: () => Promise.resolve(),
   writeQuestion: () => Promise.resolve(),
+  recentRefusals: () => Promise.resolve([]),
   snapshot: () => Promise.resolve(null),
   dropped: () => Promise.resolve([]),
   reveal: () => {},
   watchKeys: () => () => {},
 };
 
-/** The log of this build: with no link (a browser tab) or in a release build, one that does nothing. */
+/**
+ * The log of this build: the whole log in a build that isn't a release; in a release build, the
+ * refusals and questions alone (#1562); with no link (a browser tab), one that does nothing.
+ */
 export async function createDevLog(link: DevLogLink | null): Promise<DevLog> {
-  if (!link || !(await link.enabled().catch(() => false))) return OFF;
+  if (!link) return OFF;
+  const full = await link.enabled().catch(() => false);
+  const refusals = full || (await link.refusals?.().catch(() => false)) === true;
+  if (!refusals) return OFF;
   const recent: string[] = [];
   const remember = (event: string) => {
     recent.push(event);
     if (recent.length > KEYS_KEPT) recent.shift();
   };
-  const log = (kind: DevLogKind, detail: string) => void link.write(kind, detail).catch(() => {});
+  // A release build writes no line: not for what happens, and not for a folder it couldn't write.
+  const log = (kind: DevLogKind, detail: string) =>
+    full ? void link.write(kind, detail).catch(() => {}) : undefined;
   const entry = async (kind: DevLogEntryKind, summary: string, files: EntryFile[]) => {
     try {
       await link.entry(kind, summary, files);
@@ -201,8 +231,34 @@ export async function createDevLog(link: DevLogLink | null): Promise<DevLog> {
       log(kind, `${summary} (no entry: ${String(error)})`);
     }
   };
+  const kept = {
+    keepsRefusals: true,
+    async writeRefusal(message: string, context: EventContext) {
+      // The last keys and commands are the dev log's: a release build has noted none.
+      const keys = full ? { recent: [...recent] } : {};
+      await entry('refusal', headline(message), [
+        { name: 'refusal.json', text: json({ message, ...keys, ...context }) },
+      ]);
+    },
+    async writeQuestion(question: string, answer: string, context: EventContext) {
+      const keys = full ? { recent: [...recent] } : {};
+      await entry('question', `${headline(question)} → ${answer}`, [
+        { name: 'question.json', text: json({ question, answer, ...keys, ...context }) },
+      ]);
+    },
+    async recentRefusals(count: number) {
+      try {
+        const found = (await link.recent?.(count)) ?? [];
+        return found.flatMap((each) => keptRefusal(each) ?? []);
+      } catch {
+        return [];
+      }
+    },
+  };
+  if (!full) return { ...OFF, ...kept };
   const { snapshot, dropped } = link;
   return {
+    ...kept,
     enabled: true,
     canSnapshot: snapshot !== null,
     log,
@@ -229,19 +285,6 @@ export async function createDevLog(link: DevLogLink | null): Promise<DevLog> {
           }),
         },
         ...shots,
-      ]);
-    },
-    async writeRefusal(message, context) {
-      await entry('refusal', headline(message), [
-        { name: 'refusal.json', text: json({ message, recent: [...recent], ...context }) },
-      ]);
-    },
-    async writeQuestion(question, answer, context) {
-      await entry('question', `${headline(question)} → ${answer}`, [
-        {
-          name: 'question.json',
-          text: json({ question, answer, recent: [...recent], ...context }),
-        },
       ]);
     },
     async snapshot() {
