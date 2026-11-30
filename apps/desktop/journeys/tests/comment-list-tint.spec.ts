@@ -87,4 +87,51 @@ test.describe('a comment over list items @lists @review', () => {
       });
     });
   }
+
+  // The same over items nested under the line (the Test Drive's shape): the opener goes to the
+  // first nested item, and the new item and what is typed in it stay out of the comment (#1570).
+  for (const tracking of [false, true]) {
+    test(`Return before it, over nested items, leaves the new item out of it, Track Changes ${tracking ? 'on' : 'off'}`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: DOC, tracking, view: 'redlines' });
+      await j.caretAfter('OpenClaw');
+      await j.press('Enter');
+      await j.type('Added');
+      await j.settle();
+      const bands = await j.page
+        .locator('.rl-cmt, .rl-anchor')
+        .evaluateAll((all) => all.map((band) => band.textContent ?? ''));
+      expect(bands.length, 'the comment is still tinted').toBeGreaterThan(0);
+      expect(bands.some((band) => band.includes('Added'))).toBe(false);
+      expect(bands.some((band) => band.includes('Connection worked!'))).toBe(true);
+      await j.shot(`return-before-nested-${tracking ? 'tracked' : 'plain'}`, {
+        clip: { x: 100, y: 60, width: 760, height: 360 },
+      });
+    });
+  }
+
+  // Nested items that are task items keep their boxes, in their places, when the opener goes to the
+  // first of them (the review of #1783): the box stays in front of the opener.
+  test('Return before it, over nested task items, keeps their boxes', async ({ start }) => {
+    const tasks = DOC.replace('  - Connection worked!', '  - [ ] Connection worked!').replace(
+      '  - Third item',
+      '  - [x] Third item',
+    );
+    const j = await start({ doc: tasks, tracking: true, view: 'redlines' });
+    const boxes = () => j.page.locator('.rl-task').count();
+    const before = await boxes();
+    expect(before).toBe(2);
+    await j.caretAfter('OpenClaw');
+    await j.press('Enter');
+    await j.type('Added');
+    await j.settle();
+    expect(await boxes()).toBe(before);
+    // The nested boxes stand at one column, as they did.
+    const lefts = await j.page
+      .locator('.rl-task')
+      .evaluateAll((all) => all.map((box) => Math.round(box.getBoundingClientRect().left)));
+    expect(new Set(lefts).size).toBe(1);
+    await j.shot('return-before-nested-tasks', { clip: { x: 0, y: 0, width: 1200, height: 420 } });
+  });
 });
