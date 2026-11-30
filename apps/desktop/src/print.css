@@ -333,6 +333,90 @@
     line-height: 0;
   }
 
+  /*
+   * A Quarto file's layer (document-quarto.ts of @redlines/editor): a callout is a box drawn as an
+   * alert is (the quote's rule, the title in bold), a div of its own class is its content, and a
+   * citation or a cross-reference is its words.
+   */
+  #rl-print .rl-div {
+    margin: 0 0 0.85em;
+  }
+
+  #rl-print .rl-div > :last-child,
+  #rl-print .rl-column > :last-child {
+    margin-bottom: 0;
+  }
+
+  /*
+   * Columns stand side by side at their widths, as cells of a table that has none of a table's
+   * rules. WebKit splits a cell's text where it runs over a page, as it splits any block of text; a
+   * flex row it keeps whole, and clips where it is taller than a page. Where the page is narrow
+   * they stand one under the other (the end of this sheet).
+   */
+  #rl-print .rl-columns {
+    display: table;
+    table-layout: fixed;
+    width: 100%;
+    margin: 0 0 0.85em;
+  }
+
+  #rl-print .rl-column {
+    display: table-cell;
+    box-sizing: border-box;
+    vertical-align: top;
+    padding: 0 0.9em;
+  }
+
+  #rl-print .rl-column:first-child {
+    padding-left: 0;
+  }
+
+  #rl-print .rl-column:last-child {
+    padding-right: 0;
+  }
+
+  /* A table's caption, in smaller type, close to its table, with the label of its number bold. */
+  #rl-print .rl-table-caption {
+    font-size: 13px;
+    color: #3a3a3c;
+    margin: 0 0 0.85em;
+  }
+
+  #rl-print table + .rl-table-caption {
+    margin-top: -0.4em;
+    break-before: avoid;
+    page-break-before: avoid;
+  }
+
+  #rl-print .rl-table-caption-label {
+    font-weight: 700;
+    color: #000000;
+  }
+
+  /*
+   * The list of works cited: an entry a paragraph, with a hanging indent, kept whole; a numbered
+   * style puts the number in a column of its own.
+   */
+  #rl-print .rl-ref {
+    margin: 0 0 0.5em;
+    padding-left: 1.5em;
+    text-indent: -1.5em;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #rl-print .rl-ref-numbered {
+    display: flex;
+    gap: 0.5em;
+    padding-left: 0;
+    text-indent: 0;
+  }
+
+  #rl-print .rl-ref-label {
+    flex: 0 0 2.2em;
+    color: #3a3a3c;
+  }
+
   /* Inline HTML as the editor draws it (#1536): a key in its box, a highlight in GitHub's yellow. */
   #rl-print kbd {
     font-family: var(--rl-font-mono, 'Cousine', monospace);
@@ -384,5 +468,19 @@
     position: absolute;
     right: 0;
     color: #3a3a3c;
+  }
+}
+
+/* A page too narrow for its columns (a small paper, a narrow margin) stacks them. */
+@media print and (max-width: 420px) {
+  #rl-print .rl-columns,
+  #rl-print .rl-column {
+    display: block;
+    width: auto !important;
+    padding: 0;
+  }
+
+  #rl-print .rl-column {
+    margin-bottom: 0.85em;
   }
 }

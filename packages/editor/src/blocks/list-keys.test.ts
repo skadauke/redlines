@@ -158,8 +158,7 @@ describe('Return in a list item', () => {
         off: { caret: '- One⏎  Beta\\⏎⏎  + ⏎  + ‸delta' },
         on: {
           caret: '- One⏎  Beta\\⏎  + ‸delta',
-          refusal:
-            "A blank line can't be put right after a hard line break while Track Changes is on. Take the hard break out first (Backspace at the start of the next line), or turn Track Changes off.",
+          refusal: "A blank line right after a hard line break can't be tracked.",
         },
       },
       {

@@ -2,7 +2,7 @@
 import { createEditor, type Editor } from '@redlines/editor';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFind } from './index.ts';
-import { findThemeSpec } from './styles.ts';
+import { FIND_BAR_EVENT, findThemeSpec } from './styles.ts';
 
 const mounted: { editor: Editor; remove: () => void }[] = [];
 
@@ -106,5 +106,22 @@ describe('the match highlight (#1189)', () => {
       Number(/ (\d+)%/.exec(spec[name]?.['backgroundColor'] ?? '')?.[1]);
     expect(share('.rl-find-match')).toBeLessThanOrEqual(8);
     expect(share('.rl-find-current')).toBeGreaterThan(share('.rl-find-match') * 2);
+  });
+});
+
+describe('telling the host where the bar is (#1556)', () => {
+  it('says so on the document when the bar is placed and when it is taken away', () => {
+    const editor = mount();
+    let heard = 0;
+    const count = () => heard++;
+    document.addEventListener(FIND_BAR_EVENT, count);
+    editor.commands.run('find.open');
+    editor.view.requestMeasure();
+    expect(root(editor)).not.toBeNull();
+    const placed = heard;
+    escapeIn(editor);
+    expect(root(editor)).toBeNull();
+    expect(heard).toBeGreaterThan(placed);
+    document.removeEventListener(FIND_BAR_EVENT, count);
   });
 });

@@ -6,6 +6,13 @@
 // test and not by a note: `refusals.node.test.ts` reads the sources and fails when a place that
 // refuses has no tier here.
 //
+// A tracked edit whose refusal is of the `widen` tier, and that no unit holds, is asked about in the
+// words of its refusal: "Changes on a ::: line can't be tracked. Make the edit without tracking?"
+// (`typing.ts`, #1601). So a refusal of a tracked edit says what can't be tracked, never what to do
+// first; where the edit can't be made without tracking either, those words are the refusal. A block
+// key that Track Changes refuses asks the same, in the words of its refusal, where the key makes an
+// edit with Track Changes off, and Make Edit makes that edit (`blocks/keys.ts`).
+//
 // A refusal is found by its file and the first words of its message (or the name of the constant
 // that holds it): the same refusal in another place of the file has the same tier. A new one is
 // given its tier when it is added: a refusal that can be widened is widened, not listed here.
@@ -258,22 +265,10 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'info',
     'shows an error or a refusal that has its own tier',
   ],
-  [
-    'packages/editor/src/table/ops.ts',
-    'UNTRACKED_OPERATION',
-    'info',
-    "the sheet's question for a table operation that no tracked write holds (an unclosed `<!--` in its header): the operation is made untracked on Make Edit (§3.13), never refused",
-  ],
-  [
-    'packages/editor/src/table/paste.ts',
-    'PASTE_UNTRACKED',
-    'info',
-    "the sheet's question for a paste that no tracked write holds: made untracked on Make Edit (§3.13), never refused",
-  ],
   ['packages/editor/src/table/stops.ts', 'TEXT_IN_CELLS', 'disable', 'inventory #118'],
   [
     'packages/editor/src/tracked/typing.ts',
-    'A part of this edit falls inside a change that a',
+    'tracked ? "These changes overlap, so they can\'t be tracked t',
     'widen',
     'inventory #71',
   ],
@@ -282,12 +277,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'RAW_FORMAT',
     'disable',
     'format and block commands are grayed in Plain while edits are tracked (R6a)',
-  ],
-  [
-    'packages/editor/src/tracked/ask.ts',
-    'UNTRACKED_TITLE',
-    'alert',
-    'the sheet itself: the title of the alert that offers to make the edit without tracking (format §3.13)',
   ],
   [
     'packages/editor/src/images.ts',
@@ -303,7 +292,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/editor/src/tracked/typing.ts',
-    "Redlines can't make this change here yet.",
+    'tracked ? "Track Changes can\'t record this edit." : "Redline',
     'widen',
     'inventory #72',
   ],
@@ -360,7 +349,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/code-edit.ts',
-    '${whose} pending change is in this code block. D',
+    '${whose} pending change is in this code block, s',
     'widen',
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
@@ -381,7 +370,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/code-edit.ts', 'NOT_CODE', 'widen', 'inventory #127'],
   [
     'packages/format/src/code-edit.ts',
-    'This would change how ${nameOf(parsed, mark, aut',
+    'This edit would change how ${nameOf(parsed, mark',
     'widen',
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
@@ -431,18 +420,8 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'inventory #82',
   ],
   ['packages/format/src/decide.ts', 'UNFINISHED', 'widen', 'inventory #83'],
-  [
-    'packages/format/src/edit-support.ts',
-    "A change can't be made here: a marker would be l",
-    'widen',
-    'inventory #78',
-  ],
-  [
-    'packages/format/src/edit-support.ts',
-    "A change can't be marked here: a marker would st",
-    'widen',
-    'inventory #79',
-  ],
+  ['packages/format/src/edit-support.ts', 'PLACEMENT.alone', 'widen', 'inventory #78'],
+  ['packages/format/src/edit-support.ts', 'PLACEMENT.rawHtml', 'widen', 'inventory #79'],
   [
     'packages/format/src/edit-support.ts',
     'This decision would bring the markers of the com',
@@ -461,7 +440,13 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'keep',
     'inventory #176',
   ],
-  ['packages/format/src/edit-support.ts', 'UNPLACED', 'widen', 'inventory #81'],
+  ['packages/format/src/edit-support.ts', 'PLACEMENT.unplaced', 'widen', 'inventory #81'],
+  [
+    'packages/format/src/edit-support.ts',
+    'words',
+    'info',
+    'the words of a tracked edit for a refusal of placement that every writer of marks shares (#1601): no refusal of its own',
+  ],
   [
     'packages/format/src/edit-support.ts',
     'options.inCode',
@@ -815,47 +800,54 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/track.ts',
     'DIV_IN_ITEM',
     'alert',
-    "a div typed in a list item that no fine write and no replacement of the list holds (a nested item with more of the list after it): the editor asks before it is made without tracking (design §3.1), and a caller that can't ask (an agent) is refused in words that say what to do (format §9.4, #1234)",
+    "a div typed in a list item that no fine write and no replacement of the list holds (a nested item with more of the list after it): the editor asks in its words before it is made without tracking, as for any edit no unit holds (format §3.13, #1601), and a caller that can't ask (an agent) is refused in them (format §9.4, #1234)",
   ],
   [
     'packages/format/src/inline.ts',
     'DIV_IN_ITEM',
     'alert',
-    'the words of the same signal (track.ts), for a caller that cannot ask',
+    'the words of the same signal (track.ts), which the editor asks in and a caller that cannot ask is told',
   ],
   [
     'packages/format/src/inline.ts',
-    'DIV_IN_ITEM_ASK',
-    'info',
-    'the question the editor asks about it, the alert itself (design §3.1)',
+    'SYNTAX_ONLY',
+    'widen',
+    "a marker on a line of syntax alone, a refusal that the words of the scanner first read now that they say what can't be tracked: a key takes another form, and an edit no unit holds is asked about (#1601)",
+  ],
+  [
+    'packages/format/src/inline.ts',
+    'HEADING_TAIL',
+    'widen',
+    "a change in a heading's closing #s or attributes, a refusal the scanner first reads in its new words: written as a replacement of the heading, else asked about (#1601)",
+  ],
+  [
+    'packages/format/src/inline.ts',
+    'STUCK_SHORTCODE',
+    'widen',
+    'a marker between a word and an emoji shortcode, a refusal the scanner first reads in its new words: widened, else asked about (#1601)',
   ],
   [
     'packages/format/src/track.ts',
-    'A line break at the end of this text would take ',
+    "A line break at the end of this text can't be tr",
     'widen',
     'inventory #51',
   ],
+  ['packages/format/src/track.ts', "A line break here can't be tracked.", 'widen', 'inventory #50'],
   [
     'packages/format/src/track.ts',
-    'A line break here would leave a change marker at',
+    'THEIR_BREAK_CHANGED',
     'widen',
-    'inventory #50',
+    "inventory #60: another person's line break changed with other text is widened, and where no unit holds it is theirs to accept, never an edit made without tracking (`pendingInTheWay`, #1601)",
   ],
   [
     'packages/format/src/track.ts',
-    "A line break that someone inserted can't be chan",
+    'THEIR_BREAK_TAKEN',
     'widen',
-    'inventory #60',
+    "inventory #60: another person's line break taken in with other text is widened, and where no unit holds it is theirs to accept, never an edit made without tracking (`pendingInTheWay`, #1601)",
   ],
   [
     'packages/format/src/track.ts',
-    "A line break that someone inserted can't be dele",
-    'widen',
-    'inventory #60',
-  ],
-  [
-    'packages/format/src/track.ts',
-    'A line break typed here would be read as a diffe',
+    "These changes can't be tracked together.",
     'widen',
     'inventory #62',
   ],
@@ -881,20 +873,44 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
   ],
+  [
+    'packages/format/src/track.ts',
+    'HARD_BREAK_SYNTAX',
+    'widen',
+    'two spaces before a line that takes no marker, a refusal the scanner first reads in its new words: widened, else asked about (#1601)',
+  ],
   ['packages/format/src/track.ts', 'HARD_BREAK_SEPARATED', 'widen', 'inventory #52'],
+  [
+    'packages/format/src/track.ts',
+    'MARKER_STARTS_LINE',
+    'widen',
+    'a marker that would start a line of a paragraph, a refusal the scanner first reads in its new words: widened, else asked about (#1601)',
+  ],
+  [
+    'packages/format/src/track.ts',
+    'EMPTY_ITEM_IN_CODE',
+    'widen',
+    'an edit that makes code of an empty item, a refusal the scanner first reads in its new words: widened, else asked about (#1601)',
+  ],
+  [
+    'packages/format/src/track.ts',
+    'UNDERLINED_BULLET_IN_CODE',
+    'widen',
+    'text under a bullet that reads as an underline, which would be code, a refusal the scanner first reads in its new words: widened, else asked about (#1601)',
+  ],
   ['packages/format/src/track.ts', 'IN_CODE', 'widen', 'inventory #123'],
   [
     'packages/format/src/track.ts',
     'UNDERLINING_SPLIT',
     'alert',
-    'a raw line break at the start of a bullet under text reads two ways, and no unit holds it so that both read alike: the words say to type the text first, or decide the other change first (#443)',
+    'a raw line break at the start of a bullet under text reads two ways, and no unit holds it so that both read alike: asked about in its words, and made without tracking on Make Edit (#443, #1601)',
   ],
   ['packages/format/src/track.ts', 'MIXED_BREAKS', 'widen', 'inventory #128'],
   ['packages/format/src/track.ts', 'NOT_CODE', 'widen', 'inventory #127'],
   ['packages/format/src/track.ts', 'SELF_CHECK', 'widen', 'inventory #76'],
   [
     'packages/format/src/track.ts',
-    "This block can't be added as a tracked change he",
+    "This block can't be tracked as typed here.",
     'widen',
     'a block start typed into an empty item (#583): written as a replacement of the item; where none holds it, the edit is asked about',
   ],
@@ -912,26 +928,26 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/track.ts',
-    "Text can't be typed inside ${name} while it is p",
+    "Text typed inside ${name} can't be tracked.",
     'widen',
     'inventory #58',
   ],
   [
     'packages/format/src/track.ts',
-    "The quote markers of a blank line can't be taken",
+    'This edit would split the quote in two, so it ca',
     'widen',
     'inventory #59',
   ],
   ['packages/format/src/track.ts', 'NO_FINE_FORM', 'widen', 'inventory #76'],
   [
     'packages/format/src/track.ts',
-    'This edit would leave ${words.pair}, and decidin',
+    "This edit would leave ${words.pair}, so it can't",
     'widen',
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
   [
     'packages/format/src/track.ts',
-    'Two of these changes would land in the same plac',
+    'Two of these changes touch the same spot, so the',
     'widen',
     'inventory #70',
   ],
@@ -956,13 +972,13 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/track.ts',
-    "next ? `Decide ${name ?? block.entry.by}'s change to the blo",
+    "next ? `This edit can't be tracked beside ${name ?? block.en",
     'widen',
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
   [
     'packages/format/src/track.ts',
-    "other ? changesHow(parsed, other, ctx.author) : 'A marker he",
+    'other ? changesHow(parsed, other, ctx.author) : "This edit c',
     'widen',
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],

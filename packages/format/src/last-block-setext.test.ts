@@ -304,7 +304,7 @@ describe('a deletion of the last block, under a setext heading (#372)', () => {
   it('refuses a range that takes part of the underline, or only the blank lines under it', () => {
     // The join of the block below onto the heading, a part of the underline, and a range that ends
     // inside the block: the line of the underline takes no change, and nothing is written.
-    const words = 'A line that is only Markdown syntax takes no change.';
+    const words = "Changes on a line made only of formatting symbols can't be tracked.";
     const body = 'Title\n---\n\nLast';
     for (const [from, to] of [
       [body.indexOf('\n\n'), body.indexOf('Last')],
@@ -347,10 +347,10 @@ describe('a deletion of the last block, under a setext heading (#372)', () => {
 
   it('still refuses right under the underline, with no blank line: the line takes no marker', () => {
     // As under a rule or a fence: the line above the block takes no change, and nothing is written.
-    const syntax = 'A line that is only Markdown syntax takes no change.';
+    const syntax = "Changes on a line made only of formatting symbols can't be tracked.";
     for (const [body, text, words] of [
       ['Title\n---\nLast', 'Last', syntax],
-      ['Title\n===\nLast', 'Last', 'A marker here would start a line.'],
+      ['Title\n===\nLast', 'Last', "A change at the start of this line can't be tracked."],
       ['Title\n---\n- item', 'item', syntax],
     ] as const) {
       const at = body.lastIndexOf(text);

@@ -15,6 +15,7 @@ import {
 } from '../settings.ts';
 import type { ShortcutEntry } from '../shortcuts.ts';
 import { stepSize } from '../text-size.ts';
+import { createColorPicker } from '../ui/color-picker.ts';
 import { renderShortcutsPane } from './shortcuts-pane.ts';
 
 export type PaneId = 'general' | 'editor' | 'appearance' | 'agents' | 'shortcuts';
@@ -249,6 +250,11 @@ function general(deps: PaneDeps): Section[] {
   });
   const identity = el('div', 'rl-pref-pair');
   identity.append(name, handle);
+  // The color your changes and comments are drawn in, on this Mac (#1316).
+  const color = createColorPicker({
+    value: current.authorColor,
+    onChange: (picked) => update({ authorColor: picked }),
+  });
 
   const onLaunch = choice(
     [
@@ -337,7 +343,16 @@ function general(deps: PaneDeps): Section[] {
   return [
     {
       title: 'You',
-      rows: [row('Name and handle', identity, line('As they appear on your changes.'))],
+      rows: [
+        row('Name and handle', identity, line('As they appear on your changes.')),
+        row(
+          'Color',
+          color.element,
+          line(
+            'The color your changes and comments are drawn in, on this Mac. Others have theirs.',
+          ),
+        ),
+      ],
     },
     {
       title: 'Opening',

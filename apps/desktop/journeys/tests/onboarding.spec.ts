@@ -43,8 +43,21 @@ test('the Welcome mode of Preferences: you, your agent, and set up this Mac', as
   // 1. You.
   await expect(sheet).toContainText('Who are you?');
   await expect(sheet.getByLabel('Handle')).not.toHaveValue('');
+  // Your color (#1316): the theme's eight, red chosen.
+  await expect(sheet.getByRole('radio')).toHaveCount(8);
+  await expect(sheet.getByRole('radio', { name: 'Red' })).toBeChecked();
   await shot('1-you');
+  // Tab goes from the fields to the swatches, at the chosen one, and an arrow chooses the next.
+  await sheet.getByLabel('Handle').press('Tab');
+  await expect(sheet.getByRole('radio', { name: 'Red' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(sheet.getByRole('radio', { name: 'Violet' })).toBeChecked();
+  await shot('1-you-violet');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  // Continue saved it with the name, as Preferences would.
+  expect(await page.evaluate(() => localStorage.getItem('redlines.settings'))).toContain(
+    '"authorColor":2',
+  );
 
   // 2. Your agent.
   await expect(sheet).toContainText('Your agent');

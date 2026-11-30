@@ -167,6 +167,15 @@ function readBlock(block: string): { width: string | null; tokens: string[] } {
   };
 }
 
+/**
+ * The pandoc attribute block that `text` starts with (`{#fig-x width=50%}`), as the editor reads
+ * one after an image: its length, and its width as written (`50%`, `300`); null where none starts it.
+ */
+export function attributeBlockOf(text: string): { length: number; width: string | null } | null {
+  const block = ATTRIBUTE_BLOCK.exec(text)?.[0];
+  return block === undefined ? null : { length: block.length, width: readBlock(block).width };
+}
+
 /** A tag's image, from the tag's attributes. */
 function tagImage(
   from: number,

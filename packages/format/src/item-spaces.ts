@@ -1,0 +1,152 @@
+// Spaces typed at the start of a list item's text (format §3.2, #1565). CommonMark reads one to
+// four spaces after a list item's marker as the marker's own, and five or more as one space and an
+// item whose text is indented code. A space at the start of an item's text therefore shows in no
+// view, and every one typed there moves the column the item's text starts at: past four it turns
+// the text into code, and before that it can leave the item's own blocks under it (a nested list
+// indented to the old column) too far in, as code. Every writer of an edit (with Track Changes on
+// and off, the editor's keys, a paste, an agent) therefore keeps a space it starts with there only
+// after a bare marker, which needs one, and keeps one; an edit that is nothing but such spaces
+// writes nothing.
+
+import { HTML_STARTS } from './block-read.ts';
+import { frontMatterEnd } from './blocks.ts';
+import { indentedCodeBlocks } from './indented-code.ts';
+import { markerRanges } from './markers.ts';
+import type { MarkerRange } from './markers.ts';
+import { parse } from './parse.ts';
+import { scan } from './scan.ts';
+import type { TextChange } from './types.ts';
+
+/** The containers of a line and the list marker that ends them: quote markers, the markers of the
+ * items it is nested in, each with the white space after it, then a list marker with nothing after
+ * it (as `BARE_MARKER` in `track.ts`). */
+const ENDS_IN_MARKER = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))*[ \t]*(?:[-+*]|\d{1,9}[.)])$/;
+
+/** A tag at the start of a line (after its containers), which may start an HTML block. */
+const TAG = /^ {0,3}<\/?[A-Za-z]/;
+
+/** Where the line that holds `at` starts: after the last line break before it, CR or LF. */
+function startOfLine(text: string, at: number): number {
+  return Math.max(text.lastIndexOf('\n', at - 1), text.lastIndexOf('\r', at - 1)) + 1;
+}
+
+/** Where the line that holds `at` ends: at the first line break after it, CR or LF. */
+function endOfLine(text: string, at: number): number {
+  for (let i = at; i < text.length; i++) if (text[i] === '\n' || text[i] === '\r') return i;
+  return text.length;
+}
+
+/** `text[from, to)` with the markers in it left out. */
+function withoutMarkersIn(
+  text: string,
+  from: number,
+  to: number,
+  markers: readonly MarkerRange[],
+): string {
+  let kept = '';
+  let at = from;
+  for (const marker of markers) {
+    if (marker.to <= at || marker.from >= to) continue;
+    kept += text.slice(at, Math.max(at, marker.from));
+    at = Math.max(at, marker.to);
+  }
+  return kept + text.slice(at, Math.max(at, to));
+}
+
+/** Whether the line that starts at `start` goes on an HTML block: the first line of its run of
+ * lines (up to a blank one), without its containers, starts one. */
+function inHtmlBlock(text: string, start: number, markers: readonly MarkerRange[]): boolean {
+  let top = start;
+  for (let lines = 0; lines < 200 && top > 0; lines++) {
+    const above = startOfLine(text, top - 1);
+    const line = withoutMarkersIn(text, above, endOfLine(text, above), markers);
+    if (/^[ \t>]*$/.test(line)) break;
+    top = above;
+  }
+  if (top === start) return false;
+  const first = withoutMarkersIn(text, top, endOfLine(text, top), markers).replace(
+    /^(?:[ \t]*>)*[ \t]*/,
+    '',
+  );
+  return TAG.test(first) || HTML_STARTS.some(([opens]) => opens.test(first));
+}
+
+/** White space as columns (a tab goes to the next multiple of four). */
+function columns(white: string): number {
+  let width = 0;
+  for (const c of white) width = c === '\t' ? width + 4 - (width % 4) : width + 1;
+  return width;
+}
+
+/** Whether the line that holds `at` starts an indented code block inside the item whose marker
+ * and white space (`lead`, with the containers before it) end the line it is joined to: the line
+ * above it is blank, and it is indented four columns or more past the item's text. A line in a
+ * quote is not measured: its edit takes the spaces (a tracked one that kept them would put its
+ * marker in front of code, which is refused). */
+function startsCode(text: string, at: number, lead: string): boolean {
+  const start = startOfLine(text, at);
+  // A deletion that ends inside the indentation leaves a part of it, which is not the code's.
+  if (start === 0 || at !== start) return false;
+  let end = start - 1;
+  if (text[end] === '\n' && text[end - 1] === '\r') end--;
+  const above = text.slice(startOfLine(text, end), end);
+  if (!/^[ \t]*$/.test(above)) return false;
+  const line = text.slice(start, endOfLine(text, at));
+  const column = columns(lead);
+  return columns(/^[ \t]*/.exec(line)![0]) - column >= 4;
+}
+
+/**
+ * `edit` without the spaces it starts with, where it starts the text of a list item whose marker
+ * has white space after it already: nothing but containers, the marker and white space (and markers
+ * of changes) before it on its line, or white space right after it. After a bare marker one space
+ * is kept. A deletion there takes the spaces right after it too, which would start the text. The edit as it was anywhere else: in front matter, code, an HTML block or a comment,
+ * which take the spaces as typed.
+ */
+export function itemStartSpaces(text: string, edit: TextChange): TextChange {
+  const lead = /^ */.exec(edit.insert)![0].length;
+  // A deletion (or what is only spaces in its place) leaves the spaces after it at the start of the
+  // text, where they would move its column as typed ones do (#1639: the first word deleted).
+  const clears =
+    edit.from < edit.to && edit.insert.trim() === '' && /\S/.test(text.slice(edit.from, edit.to));
+  // An edit outside the text is the writer's to refuse, as it is.
+  if (lead === 0 && !clears) return edit;
+  if (edit.from < 0 || edit.to < edit.from || edit.to > text.length) return edit;
+  const start = startOfLine(text, edit.from);
+  const markers = markerRanges(parse(text));
+  const before = /^([^]*?)([ \t]*)$/.exec(withoutMarkersIn(text, start, edit.from, markers));
+  if (!before || !ENDS_IN_MARKER.test(before[1] ?? '')) return edit;
+  // What stays after the edit, on the line its end is on, comes right after it.
+  const after = /^[ \t]*/.exec(
+    withoutMarkersIn(text, edit.to, endOfLine(text, edit.to), markers),
+  )![0].length;
+  const keep = (before[2] ?? '').length + after === 0 ? 1 : 0;
+  // The spaces right after a deletion from the start of the text go with it, where the marker has
+  // white space of its own: they would stand where the text starts.
+  const left = /^[ \t]*/.exec(text.slice(edit.to, endOfLine(text, edit.to)))![0].length;
+  // A deletion that reaches a later line leaves that line's indentation where it is when the line
+  // starts an indented code block of the item: a blank line before it, and four or more past the
+  // text's own column (`- one⏎⏎      code` without `one⏎⏎`). Otherwise it is the item's own white
+  // space or a lazy line's, and goes.
+  const codeBelow =
+    /[\r\n]/.test(text.slice(edit.from, edit.to)) &&
+    startsCode(text, edit.to, before[1]! + before[2]!);
+  const take = clears && !codeBelow && (before[2] ?? '').length > 0 ? left : 0;
+  if (keep >= lead && take === 0) return edit;
+  // Front matter, code, raw HTML and comments take every space as typed.
+  if (edit.from <= frontMatterEnd(text)) return edit;
+  const inside = (range: { from: number; to: number }) =>
+    range.from < edit.from && edit.from <= range.to;
+  if (scan(text).verbatim.some(inside)) return edit;
+  if (indentedCodeBlocks(text).some(inside)) return edit;
+  if (inHtmlBlock(text, start, markers)) return edit;
+  return { ...edit, to: edit.to + take, insert: edit.insert.slice(Math.max(0, lead - keep)) };
+}
+
+/** `edits` through `itemStartSpaces`, without those that it leaves writing nothing. */
+export function itemStartSpacesAll(text: string, edits: readonly TextChange[]): TextChange[] {
+  return edits.flatMap((edit) => {
+    const spaced = itemStartSpaces(text, edit);
+    return spaced !== edit && spaced.from === spaced.to && spaced.insert === '' ? [] : [spaced];
+  });
+}

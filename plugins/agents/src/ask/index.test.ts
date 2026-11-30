@@ -63,7 +63,7 @@ interface Options {
 
 function mount(options: Options = {}) {
   const turns: AskTurn[] = [];
-  const chatOpened = { count: 0 };
+  const chatOpened: { count: number; ids: (string | undefined)[] } = { count: 0, ids: [] };
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, {
@@ -142,8 +142,9 @@ function mount(options: Options = {}) {
           onTurn: (turn: AskTurn) => {
             turns.push(turn);
           },
-          openInChat: () => {
+          openInChat: (conversation?: string) => {
             chatOpened.count++;
+            chatOpened.ids.push(conversation);
           },
         }
       : {}),
@@ -1715,6 +1716,30 @@ describe('Ask and the document’s chat (#1194)', () => {
     button('Open in Chat')!.click();
     expect(chatOpened.count).toBe(1);
     expect(bubble()).toBeNull();
+  });
+});
+
+describe('an Ask is a conversation of its own in the chat (#1592)', () => {
+  it('gives the turns of one bubble one conversation, another bubble another, and names it to Open in Chat', async () => {
+    const { editor, turns, chatOpened } = mount({ chat: true });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('What is a lien?');
+    await answered();
+    ask('And a second lien?');
+    await vi.waitFor(() => expect(turns).toHaveLength(2), { timeout: 2000 });
+    expect(turns[0]?.conversation).toMatch(/\S/);
+    expect(turns[1]?.conversation).toBe(turns[0]?.conversation);
+    key('Escape');
+    select(editor, 'Borrower');
+    editor.commands.run('ask.start');
+    ask('Who pays?');
+    await vi.waitFor(() => expect(turns).toHaveLength(3), { timeout: 2000 });
+    expect(turns[2]?.conversation).not.toBe(turns[0]?.conversation);
+    // It is told to Open in Chat, which opens that conversation.
+    await vi.waitFor(() => expect(button('Open in Chat')).toBeDefined());
+    button('Open in Chat')!.click();
+    expect(chatOpened.ids).toEqual([turns[2]?.conversation]);
   });
 });
 

@@ -308,7 +308,14 @@ The window, on the desktop:
   are not split. Only a short list item or quote with no list in it is kept whole on a page, so that
   a long one breaks as a paragraph does and leaves no gap; blank blocks at the end print nothing,
   so the last page is the one with the last line; and ligatures are off, so that text copied or
-  searched in the PDF reads as written. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
+  searched in the PDF reads as written. A `.qmd` or `.Rmd` prints with the drawing the editor gives
+  it, not as the Markdown it would be without Quarto (#1484): a callout is a box with its title,
+  open even where the editor folds it; columns stand side by side at their widths (one under the
+  other where the page is narrow); no fence, heading id, image attribute or chip shows; a citation
+  is printed from the bibliography the window read, "(Knuth 1984)", and a cross-reference is its
+  target's name, "Figure 1"; `H~2~O` and `x^2^` are lowered and raised; an include line is the
+  included file's text, as Quarto reads it; a table has its caption with its number; and the list of
+  works cited stands where the editor draws it. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
   for Word and the Word export share) into a container that only paper shows, not printed from the
   editor, which draws only the lines in view. Export as PDF writes the same pages to a file chosen
   in a save panel, with no print dialog. Both give WebKit's print operation one page setup, the
@@ -664,7 +671,11 @@ Redlines covers everything in the Markdown Guide's
   only the space between blocks above it, so that in a column it lines up with the text beside it
   (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). A
+  picture the editor draws again, because its line changed (a selection across blocks makes it a
+  whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
+  has: the image is handed to the picture that replaces it before the page is painted, so that a
+  selection scrolled past pictures never shows one as an empty box or at another size (#1573). The
   size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
@@ -949,17 +960,20 @@ mode has no counterpart in the desktop app.
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
   paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
-  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet asks "This edit
-  can't be tracked. Make it without tracking?", with a line that says why, Cancel, Make Edit and
-  "Don't ask again in this document" (Return and Esc are Cancel; the answer is the app's, kept by
-  the file's path and never in the file, and Preferences › Editor › Alerts takes every one back).
-  One answer holds for the edits of the same kind that follow within five seconds. With Track
+  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
+  tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
+  with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are
+  Cancel; the answer is the app's, kept by the file's path and never in the file, and Preferences ›
+  Editor › Alerts takes every one back). Every such edit asks, except where no write sets it right
+  (an unreadable ledger, Redlines' own markup pasted in) and where it can't be made without tracking
+  either. One answer holds for the edits of the same kind that follow within five seconds. With Track
   Changes off, an edit that can't be made beside the pending changes around it asks "This edit
   can't be made without accepting Bo Chen's 2 pending changes in this paragraph. Make the edit?":
   Make Edit accepts them (never rejects) and makes the edit, as one step to undo, and it is asked
   every time. A host with no sheet refuses as before, and an agent's edit is never made untracked.
-  A refusal is kept only where every write would leave the file wrong, and, for now, where the
-  unit a widened edit would replace has another person's pending mark at its edge ([hardening](hardening.md)).
+  A refusal is kept only where every write would leave the file wrong. Where the unit a widened
+  edit would replace has another person's pending mark at its edge, which no replacement holds yet
+  ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.
 - **Track changes for everyone,** like Word's "For Everyone", is what the setting means: everyone
   who opens such a file starts with Track Changes on, and a notification in the lower-right corner
   says so, as all news that must not interrupt does; like the others a document gives of itself
@@ -984,9 +998,14 @@ mode has no counterpart in the desktop app.
 - **Word's vocabulary, in a color per author:** insertions underlined, deletions struck through,
   highlights tinted, and comments in a rail. As in Word, the changed text itself takes the
   author's color.
-- **Author colors.** Yours is the first of the palette's eight: red, the app's own color and the
-  Track Changes pen's (§6.6), so your insertions look like redlines, not like links. You can pick
-  another at the first run (§5.11). Other people get colors on your machine, in order of appearance,
+- **Author colors.** Yours is the first of the palette's eight until you pick another: red, the
+  app's own color and the Track Changes pen's (§6.6), so your insertions look like redlines, not
+  like links. You pick yours from the eight on the first screen of the first launch (§5.11a) or in
+  Preferences › General › You (#1316); your changes, your comments and your caret are drawn in it.
+  It is this Mac's choice and no file records it, so changing it never rewrites an old document,
+  and no one else is shown in it: a color you take from the others' seven is theirs no more, six
+  are told apart in a document then, and the red goes unused, since it is the pen's. Other people
+  get colors on your machine, in order of appearance,
   and keep them across documents. In a live session, each person keeps the color they picked unless
   someone already shown has it. Within one document no two people share a color while there are
   seven or fewer others: if the record gives two of them one color (possible past seven people on
@@ -1371,7 +1390,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   it with one tint and no outline or handles; blocks on lines that follow on each other (a list's
   items) are one band, and a struck block beside them is in it; a block covered in part keeps the
   text's tint; in an editor that has lost the focus the bands are the cells' quiet gray (#1368,
-  #1470).
+  #1470). The bands fill the space between the blocks, so that the selection reads as one region
+  (#1572): the space between two bands is tinted, a band goes on to the table beside it and to the
+  text of the block the selection starts or ends in, the space between that text and a table, or two
+  tables, is tinted too, and no band reaches past the first block the selection covers or the last.
 - **Cells.** A selection whose two ends are in two different cells of one table is a rectangle of
   cells: every cell in the rows and columns between, both included. It is the ordinary selection and
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
@@ -1658,7 +1680,12 @@ round trip is still to be wired in, and Copy for Word as a command of its own is
 ordinary copy writes the HTML that Word and Docs draw well: Arial like the export, a task item as a
 paragraph of its own and not an item of the bullet list above it, a table 6.5 in wide, a code block
 shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as its "Quote" style,
-#1181); File › Print and Export as PDF are built.
+#1181; and, from Build 23's paste into Word, #1588: a formula as a MathML `<math>` in its namespace,
+which Word (Microsoft 365, the Mac's from 16.110) makes an equation of, a line break as a break and a
+`<kbd>` or other tag as its words, as the export has them, and a code block as one shaded element
+with its room and the space after it, since WebKit rewrites the HTML a page puts on the clipboard
+and drops Word's `mso-` properties: [word-paste.md](research/word-paste.md)); File › Print and
+Export as PDF are built.
 
 - **A picture copied in Word** reaches a web view at the size it has on the page; Word's own drawing
   format on the pasteboard (`com.microsoft.Art--GVML-ClipFormat`, an Office package) holds the
@@ -1855,11 +1882,11 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 ### 5.11 First run (desktop)
 
 The desktop app asks a few questions the first time it starts. Every change and comment needs an
-author, and Redlines has no accounts; the first screen asks who you are, and the rest set up the
-agents and the Mac and show a short tour. What is built, screen by screen, is §5.11a. In an app
+author, and Redlines has no accounts; the first screen asks who you are, and the color your changes
+are drawn in, and the rest set up the agents and the Mac and show a short tour. What is built, screen by screen, is §5.11a. In an app
 that embeds Redlines, the identity comes from that app's login and there is no first run. Changing
-your name or email later never rewrites old files; a new email under the same name becomes an
-alias in the ledger ([format §5.3](format.md#53-people)).
+your name or email, or your color, later never rewrites old files (a color is no part of a file); a
+new email under the same name becomes an alias in the ledger ([format §5.3](format.md#53-people)).
 
 #### 5.11a The first-launch onboarding (#1206)
 
@@ -1877,7 +1904,10 @@ are done.
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323). Continue saves them as Preferences would.
+   (#1323); and **your color** (#1316): the theme's eight author colors as a row of swatches, red
+   chosen, with a line under them that shows a change in it ("Your changes will look like this and
+   this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
+   on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
    (Preferences › Agents › Default agent). With none found it says so and points to Preferences ›
    Agents.
@@ -1904,7 +1934,7 @@ with the answers so far filled in. An app that already has settings from an earl
 on a first launch and never shows it. Only the first window of a launch shows it, never a window
 opened for a document or for text.
 
-**Afterwards, in Preferences.** Name and handle: General. Default agent and the skill: Agents.
+**Afterwards, in Preferences.** Name, handle and color: General › You. Default agent and the skill: Agents.
 The command line and Quick Look: General. The tour has no place there; a dev build (no
 `redlines_release`, as for the dev log in §5.11) has Help › Replay Onboarding, which opens the
 same Welcome mode and then runs the tour, at any time.
@@ -1930,7 +1960,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -2048,6 +2078,87 @@ Markdown has no form for a second empty paragraph; a hard break is a backslash, 
 spaces, because it survives editors that trim spaces; Backspace and Delete never take a character out of a code fence (the code would stop being code, and the fences after it would pair up differently) nor join text into code or a
 table; and Return in a table cell writes a line break in the cell (`<br>`), as the other word
 processors start a new paragraph there (§5.8).
+
+### 5.15 Messages
+
+What the app says to the person has one rule, which the code and a test hold (#1556): **what it
+says is one of four kinds, and its kind decides where it shows.**
+
+- **A refusal** is something the person tried that didn't happen: a key the app won't take, a name
+  no file can have, a file it can't open. It shows at the **top center**, under the title bar and over
+  the page, where the eyes are. It passes by (the line below, 2.4 seconds), or stays when the
+  document keeps saying it (a rename that clashes, until the name is changed or the card is closed).
+- **A warning** is something that went wrong or may be lost: a Save that failed, a file that was
+  deleted under the window, pictures that weren't carried along, an error in the page. It shows at
+  the **top center** too, as a card that **stays until it has been read** (its cross, or Esc with
+  the keyboard on it), above the passing line. It may offer a button for what to do about it
+  (Report…, Show log), and is still a warning.
+- **News** is worth knowing and asks nothing now: a file's own setting, a change that came in, a
+  copy that was saved, an update. It shows in the **lower right**, in a card that stays until it is
+  dismissed, or passes by.
+- **A question** (the table says **ask**) waits for its buttons: Allow Once, Restart to update,
+  Copy the pictures. It shows in the **lower right**, since it must not interrupt, and stays until
+  it is answered.
+
+The top center is one column, and it keeps clear of what else is at the top. **The find bar** is
+fixed at the top right and a message never covers it, nor does it cover a message: while the two
+would overlap (a narrow window), the column sits below the bar, and goes back when Find closes or
+the bar is moved away. **The text** is kept clear of the column: while a card shows there, its
+height is added to the editor's top scroll margin, so a caret moved or typed toward the top is never
+under a card. At most **three** cards that stay show at the top, the oldest giving way to a new one.
+A warning that stays is announced as an alert (`role="alert"`); the lower right is read when it is
+quiet (`aria-live="polite"`). Under reduced motion no card animates, at the top or the corner.
+
+None takes the focus or makes a sound. Their buttons are on the keyboard's way, and Esc dismisses the
+card that has the keyboard. A message shown again with the same key takes the place of the one
+before it, in either place. What the person's own action did, in a word or two ("Track Changes on",
+"Text size 137%"), is no message of the four kinds: it is **passing words**, the one slim line at the
+top center for 2.4 seconds.
+
+The place of a kind is one table in the code (`MESSAGE_PLACES`, `ui/messages.ts`); every message
+that is a card says its kind (`kind` in its options), and the table below has a row for each kind of
+message each source makes. `messages.node.test.ts` fails when a source makes a message that has no
+kind or no row, and when a row lists one that no source makes. The editor's and the plugins'
+refusals are passing words too, and each is in the catalog of refusals (`refusals.ts`, format §3.12).
+
+| Where | Words | Kind | Place |
+| --- | --- | --- | --- |
+| `notice` | What a person's own action did, in a word or two: "Track Changes on", "Text size 137%". | done | top center |
+| `notice` | What was refused: "Only a list item can be indented or outdented.", "Couldn’t open the link.", "A window is still opening. Try again in a moment." Every refusal of the editor and the plugins is in `refusals.ts`. | refusal | top center |
+| `main.ts` | "Couldn’t read the bibliography *names*, so citations show their keys." | warning | top center |
+| `main.ts` | "Couldn’t look for the pictures.", and what Find Pictures… leaves missing: "Couldn’t find them in the folders this document was in, or in its project." | warning | top center |
+| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
+| `main.ts` | "*Claude* wants to use the web, to look something up or check a source." (Don’t Allow, Allow Once, Allow Always) | ask | lower right |
+| `main.ts` | "2 pictures in this document aren’t where their links say." (Find Pictures…) | ask | lower right |
+| `main.ts` | A document that opens with pictures inside its text: they don't show on GitHub and cost an agent many tokens. (Save as Files) | ask | lower right |
+| `main.ts` | "Found 2 in ~/old/project. Copy them here?" (Copy) | ask | lower right |
+| `main.ts` | Find Pictures… found them all: "Found 2 pictures in ~/old/project." It passes by. | news | lower right |
+| `main.ts` | "3 changes accepted. Track Changes is off." (Undo) | news | lower right |
+| `main.ts` | What a plugin says after what the person did: "Replaced 2 matches." (Undo) | news | lower right |
+| `crash.ts` | "Redlines had a problem and reloaded this window.", "Redlines stopped responding for a while, and is back.", "Redlines had a problem and recovered your document." (Dismiss, Reveal Log, Report…) | warning | top center |
+| `crash.ts` | "Redlines recovered your unsaved edits." (Show the Saved Version) | news | lower right |
+| `document.ts` | A name or a move refused: "“a/b.md” isn’t a name a file can have.", "There is already a file called *name*.", "Close the document’s other windows to rename it.", "Couldn’t rename *name*.", "Couldn’t open *name*.", "Redlines opens Markdown and text files." | refusal | top center |
+| `document.ts` | A Save that failed: "Couldn’t save *name*.", why ("The disk is full. Your edits are still here."), "The window that writes this document’s file didn’t save it." | warning | top center |
+| `document.ts` | What the file's place on disk may lose: "This file was moved or deleted. Save to keep it.", "This file changed on disk and is no longer UTF-8 text.", "Redlines can’t watch this file for changes.", "The pictures were copied, but the new file’s links to them couldn’t be saved." | warning | top center |
+| `document.ts` | The file's own setting, or a change that came in: "Track Changes is on, because this file asks everyone to track their changes.", "This file changed on disk. Your unsaved edits are kept." | news | lower right |
+| `pictures-along.ts` | Save As or Move To: "Couldn’t copy the pictures. The new file’s pictures will show as missing.", and a picture left behind ("“big.png” is too large."). | warning | top center |
+| `main.ts` | "Rendering with Quarto…" while it runs. (Cancel) | ask | lower right |
+| `pictures-along.ts` | "A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?" (Copy) | ask | lower right |
+| `pictures-along.ts` | "Copied 2 pictures to the new folder. One link now points to its copy." It passes by. | news | lower right |
+| `pictures-inside.ts` | A copy saved with its pictures inside, and "Saved 2 pictures as files in images." They pass by. | news | lower right |
+| `pictures-inside.ts` | A picture that couldn't be read or saved: "1 picture couldn’t be read.", "Couldn’t save the pictures as files." | warning | top center |
+| `project-notice.ts` | "This file is in your home folder or above, which is too much of your disk to take as a project. It opens on its own, without a folder." | news | lower right |
+| `update-notifications.ts` | "Redlines 0.2.0 is ready to install." (Restart to update, Later) | ask | lower right |
+| `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
+| `update-notifications.ts` | "Redlines couldn’t update itself. It will try again later." | warning | top center |
+| `update-notifications.ts` | The check that didn't happen: "Redlines couldn’t check for updates. Try again later.", "This is a development build of Redlines. It doesn’t update itself." | refusal | top center |
+| `word-export.ts` | "Exported to “Plan.docx”." (Show in Finder) It passes by. | news | lower right |
+| `word-export.ts` | The same, with what Word can't hold: "An image is written as its description." It stays until it is read. | warning | top center |
+| `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
+| `word-import.ts` | "Opened “plan.docx” as a new document." It passes by. | news | lower right |
+| `word-import.ts` | The same, with what didn't come in: "The pictures were not added, because the document was not saved." It stays until it is read. | warning | top center |
+| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in. Run claude auth login." (Open Preferences, or Show log) | warning | top center |
+| `plugins/agents/src/live-line.ts` | A question waiting out of view: "Claude is waiting for your answer." (Show) | ask | lower right |
 
 ## 6. Architecture
 
@@ -2555,7 +2666,7 @@ turns their edits into tracked changes in the agent's name, or applies them dire
 
 | Command       | Parameters                           | On a Redlines document                                                                                                                       |
 | ------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `view`        | `path`, `view_range`                 | Returns the newest view with numbered lines. Markers, deleted text and the ledger are not in it                                               |
+| `view`        | `path`, `view_range`                 | Returns the newest view with numbered lines. Markers, deleted text and the ledger are not in it, and a picture embedded as a `data:` address is a short stand-in (below) |
 | `str_replace` | `path`, `old_str`, `new_str`         | `old_str` must match the newest view once. A rewrite is one change, a small fix stays small ([§3.11](format.md#311-changes-from-a-new-text)). Deleting all the text of a wrapped line takes its line break too, so that the paragraph does not part ([§3.2](format.md#32-line-starts)) |
 | `insert`      | `path`, `insert_line`, `insert_text` | Inserts after a line of the newest view. Refused if the document changed since the agent's last `view`, because line numbers may have moved    |
 | `create`      | `path`, `file_text`                  | Creates a new document. Refused for an existing one, whose edits must be tracked                                                              |
@@ -2565,6 +2676,17 @@ turns their edits into tracked changes in the agent's name, or applies them dire
   lists the new mark ids.
 - **`str_replace` is the main command.** It finds text by content, not position, so it stays
   correct while other people type.
+- **A picture embedded as a `data:` address** (`![logo](data:image/png;base64,…)`, from a file of
+  another app) is a stand-in in every view an agent reads (`view`, the review view and the
+  original): `data:image/png;base64,…(96 KB #3fa9c1)`, the head as written, what the picture weighs
+  and a mark of its bytes, so that two pictures of one size are told apart. Its base64 is tens of
+  thousands of tokens on every read, and the agent can do nothing with it. An edit that holds the
+  stand-in, as the view showed it, keeps the picture: `str_replace` and `comment` find their text in
+  a light document, where each base64 is a few letters (a comparison of words is slow in the length
+  of its longest word, and one picture is a word of a hundred thousand letters), and the edit is
+  written to the file as an edit to the document, whose pictures are whole. A stand-in that no
+  picture of the file has is an error that says so ("is not in this document"), and nothing is
+  written (#1622).
 - **Batches** apply several edits atomically: if one fails, none is applied.
 - **Reading who changed what:** `review/plan.md` is the review view of `plan.md`
   ([format §8](format.md#8-views)), and `original/plan.md` its original. Both are read-only.
@@ -3085,29 +3207,34 @@ Redlines (#1194), not a corner of the comments. It starts rudimentary: one colum
 composer, in the look of the chat apps people already know, with the document's own words, comments
 and changes on the agent's side of it.
 
-**A chat is a session.** It is a continuous conversation with one agent at a time, which goes on
-across turns, windows, restarts and days. It is attached to a document, or to none:
+**A chat is a conversation** (#1592). It is a conversation with one agent at a time, which goes on
+across turns, windows, restarts and days. A document has several: each Ask, with the follow-ups it
+was given, is a conversation of its own, and so is each chat the person starts with New Chat. They
+are attached to a document, or to none:
 
-- **A document's chat** is the one the sidebar shows while that document is open. Every document has
-  one, made empty the first time it is opened; there is nothing to create. Closing and opening the
-  document, or the app, finds it again.
+- **A document's chats** are the conversations the sidebar's Chat tab lists while that document is
+  open, newest first. A document that has none opens the tab at a new chat, and one that has some
+  opens it at the list; there is nothing to create. Closing and opening the document, or the app,
+  finds them again.
 - **A chat with none** is a conversation about no document, or about a folder: the agent has no
   document to read, and its reach is the folder's, as a comment's run in a folder has (§8.5, Folder
   chat). It is reached from the sidebar's chat list (below), and is for later: the first version
   has the document's chat only.
 - **A new document with no file** has its chat in the window while it is open and gives it to the
   file when it is saved for the first time. Closing it unsaved ends it.
-- **Start Over** (in the chat's menu) begins a fresh session in the same place and keeps the old one
-  in the chat's history, readable and never sent to the agent again; it is how a long chat that has
-  lost the thread is cleared. Nothing deletes a chat but Delete Chat, which asks, and which is the
-  only way to remove what was said.
+- **New Chat** begins a fresh conversation and keeps the others in the list, which is how a long chat
+  that has lost the thread is left behind. Nothing deletes a conversation but Delete… in its ⋯ menu,
+  which asks, and which is the only way to remove what was said.
 
 **Where it is kept.** In the app's own data, never in the Markdown file: a chat is a private
-conversation, and a file is shared and stays clean (§8.5). One file per chat in the app's data
-folder (`chats/<id>.json`), with an index that maps a document's path to its chat's id, so that
-reading the index never reads the chats. A chat holds its messages (who wrote each, when, the
-words, the agent and model that wrote it), and what is needed to go on: the agent's own session,
-where it has one (not in the first version). Only the person's own words and the agent's final
+conversation, and a file is shared and stays clean (§8.5). One file for a document's conversations
+in the app's data folder (`chats/`), found by the document's path; a record of an earlier build, one
+long chat, is read as one conversation. To follow a document that was renamed or moved in Finder,
+the file's identity (its inode and birth time, never the device number, which a restart changes) is
+to be kept beside the path, as [chat-identity.md](research/chat-identity.md) says: not built yet. A
+conversation holds its title, its messages (who wrote each, when, the words, the agent and model
+that wrote it), and what is needed to go on: the agent's own session, where it has one (not in the
+first version). Only the person's own words and the agent's final
 answers are kept: a run's status lines are drawn live and then dropped, and a failed turn is
 shown on its line and not kept.
 
@@ -3168,9 +3295,22 @@ the page, as the file list does.
   the picker (below) at the left, and the Quote selection chip. An empty chat shows a few
   suggestions the document makes (summarize it, find what is unclear, list the open comments),
   which are only words that the person could have typed.
-- **The chat list.** A chevron by the chat's title opens a short list: this document's chat and its
-  earlier sessions, and the chats with none. It is for finding a conversation again, which is also
-  what the history of asks is (below).
+- **The list of conversations** (#1592). The Chat tab opens at it where the document has some: at
+  the top **New Chat** and a search field, and under them a row for each conversation, newest first,
+  with its title (the name the person gave it, else its first question, cut to a row; an empty first
+  question is "Explain" and the passage it was about), and under that the agent and when:
+  "Claude · Today 9:41 PM", "Yesterday", "Fri, Nov 27", "Nov 22". The search finds a conversation by
+  its title or by the words of its questions and answers. A row's ⋯ (on hover or focus) opens
+  **Rename**, which puts a field in the title's place (Return keeps the name, Esc leaves it, an
+  empty name gives the first question back), and **Delete…**, which asks "Delete this chat? It can't be
+  undone." with its title, Delete and Cancel. At the foot: "Kept on this Mac, for you alone." The
+  chats follow a document that Save As or Move To renames or moves in Redlines; a rename or move in
+  Finder isn't followed yet (the store is keyed by the path), and the foot says nothing of it until
+  it is. A row opens the conversation, with a header
+  (a back chevron, its title and what it is, and the same ⋯ menu) above its messages and the
+  composer; the chevron goes back to the list. An Ask's bubble opens its conversation with Open in
+  Chat; an Ask made while a new chat is open and untouched shows the list instead, and one made
+  while the person is writing leaves the field alone.
 - **Looks.** Chat uses the theme's tokens only (its grays, its accent for focus, `--rl-size-ui` and
   `--rl-size-ui-small`, never a size of its own), reads in Redlines and in Clean, in the light and
   the dark theme, and moves nothing of the page.
@@ -3186,8 +3326,9 @@ the text:
   close button (#1378; it went by itself before, and an answer was too easily lost). **Open in Chat** (the bubble's action, first of its four)
   closes it and opens the sidebar at the chat's newest message, with the keyboard in the
   composer. Make Comment, Open in New Window and Copy stay as they are.
-- **A follow-up in the bubble is the chat's next turn,** and the chat's next message is a follow-up
-  of the Ask: one conversation, and the agent sees the earlier turns whichever started them.
+- **A follow-up in the bubble is the chat's next turn,** and the chat's next message in that
+  conversation is a follow-up of the Ask: the Ask and its follow-ups are one conversation of its
+  own (#1592), and the agent sees the earlier turns whichever started them.
 - **Suggestions only holds.** An Ask's turn can only suggest, in its selection, whatever the
   chat's level becomes (never an untracked edit), and the chat marks it so.
 - Esc or the close button closes the bubble, and stops a run still going. An Ask that
@@ -3196,6 +3337,23 @@ the text:
   as an answer, and is in the column with the words the person wrote.
 - **The turn in the chat** has the passage quoted above the question ("Asked about"), the answer
   as the agent wrote it with its Sources apart, and is kept like any other turn.
+- **The changes an Ask suggested** (#1593) are cards under its answer, one for each change, so
+  that the history says what was done: **Replaced**, **Inserted**, **Deleted** or **Changed**, and
+  at the right what became of it: ○ Pending (its marks are in the text), ✓ Accepted, ✕ Rejected,
+  or "Not in the text" (Undo took the agent's step back, the words were typed away, or the chat
+  is read again where nothing was seen to decide it). A decision made outside the window (the
+  file reloaded, another person's decision arriving as a plain change) was not seen, so it reads
+  "Not in the text" as well; Undo and then Redo of a decision made here read it again. Below, the words: what it took out, struck
+  through, an arrow, and what it put in, underlined, in the color the document gives the agent
+  (a rejected change shows the words it kept plain and the rejected ones struck, and a change gone
+  from the text is all gray). A click on a pending card puts the caret at the change in the text
+  and the keys in the document, as a click on a cited passage does; the others do nothing. The
+  chat learns a decision by watching the editor for it, whoever makes it and wherever (the bubble,
+  the rail, the review bar, Accept All), and keeps what it learned in the turn's record, since
+  the marks are gone from the text by then: Undo of the decision makes the card Pending again and
+  takes the kept word out. The changes the person allows later, past the selection, are put with
+  the same turn, which is told again with them and takes the place of its first telling in the
+  history. The history keeps the changes' words cut to 1,000 characters.
 - With the panel open at the document's chat, the bubble still shows: the bubble is for the text,
   the panel for the conversation.
 
@@ -3250,8 +3408,8 @@ Each is a button with a label for assistive technology and a hover hint, as the 
 are (§5.1).
 
 **The history of asks** (#1194) is not a separate feature: every Ask is a turn in the document's
-chat, so the history is the chat, with Ask's turns marked by the passage they were about. The chat
-list's search finds a question again by its words.
+chat, so the history is the chat, with Ask's turns marked by the passage they were about. The list
+of conversations, and its search, find a question again by its words.
 
 **What the first version has,** in this order, each its own change:
 
@@ -3260,8 +3418,9 @@ list's search finds a question again by its words.
    in the app's data, Stop, Retry and Copy. Read-only.
 2. Ask writing its turn into the chat, with Open in Chat (written).
 3. The sidebar's foot.
-4. Later: edits at the document's level, chats with none, the chat list, Start Over, folding old
-   turns, answers that cite with links to ranges, Codex's efforts.
+4. Later: edits at the document's level, chats with none, folding old turns, answers that cite
+   with links to ranges, Codex's efforts. (The list of conversations, #1592, is written; following
+   a rename in Finder and Keep in Document are next.)
 
 **Decided 2026-11-19** (Stephan's direction on #1194):
 
@@ -3271,7 +3430,8 @@ list's search finds a question again by its words.
 - **Codex:** the newest of each family (Sol, Astra, Terra, Luna), each with its efforts as a
   submenu, read from `codex debug models`.
 - **A document moved by another program:** its chat is not followed, as written above.
-- **One continuous chat per document,** with Start Over keeping the earlier sessions.
+- **Conversations** (#1592): each Ask and each New Chat is its own, listed in the Chat tab; there is
+  no Start Over, since New Chat is a fresh start that keeps the others.
 - **Ask's bubble goes by itself** once the answer is complete, after a time that follows the
   answer's length. (Undone by #1378, after build 22's Test Drive: the bubble stays until Esc or its
   close button, and a hint says once that every ask is kept in Chat.)

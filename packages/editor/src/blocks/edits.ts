@@ -107,6 +107,13 @@ export interface KeyEdit {
   openPlain?: { insert: string; down: number; at?: number };
   /** What the key does instead when the format refuses its changes. */
   fallback?: KeyEdit;
+  /**
+   * With a `refusal` of a key that Track Changes refuses: what the key does with Track Changes off,
+   * which the person is asked to make instead (#1601, `planOrAsk`).
+   */
+  untracked?: KeyEdit;
+  /** Made without tracking, as Make Edit makes `untracked`: the tracked layer lets it through. */
+  untrackedAnswer?: boolean;
   /** The changes are written as a replacement of their unit at once: the format accepts a fine
    * form of them that a reader of the file reads otherwise than the newest view. */
   widenFirst?: boolean;
@@ -554,8 +561,7 @@ const NEEDS_BLANK_LINE =
   "An empty item can't start a list right under a line of text in Markdown, and a blank line there would make the item above it loose. Put a blank line above the list first.";
 
 /** Why Return at the start of a nested list's first item, under a line that ends in a hard break, is refused. */
-const NEEDS_BLANK_AFTER_HARD_BREAK =
-  "A blank line can't be put right after a hard line break while Track Changes is on. Take the hard break out first (Backspace at the start of the next line), or turn Track Changes off.";
+const NEEDS_BLANK_AFTER_HARD_BREAK = "A blank line right after a hard line break can't be tracked.";
 
 /** Return in a paragraph of a list item. */
 function returnInItem(state: EditorState, block: Block, head: number): KeyEdit | null {
