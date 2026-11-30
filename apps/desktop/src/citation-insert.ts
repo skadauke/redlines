@@ -1,7 +1,8 @@
-// Insert Citation (#1603): from a DOI, or from words searched in Crossref, a work is added to the
-// document's bibliography and cited at the caret. This file is the work of it, with no page in it:
+// Insert Citation (#1603): from a DOI, or from words searched in Crossref, DataCite or PubMed, a
+// work is added to the document's bibliography and cited at the caret. This file is the work of it,
+// with no page in it:
 // the sheet (ui/citation-sheet.ts) asks `findWorks`, shows what it finds, and calls `addWork` for the
-// one picked. The lookup goes to Crossref only when the person asks (`host.lookupCitation`).
+// one picked. The lookup goes to the service the person chose, only when they ask (`host.lookupCitation`).
 
 import {
   bibliographyFieldEdit,
@@ -9,31 +10,71 @@ import {
   bibtexOf,
   crossrefSearchUrl,
   crossrefWorkUrl,
+  dataciteSearchUrl,
+  dataciteWorkUrl,
   doiOf,
   inlineReferenceIds,
   keyOfDoi,
   parseBibliography,
   parseCrossrefSearch,
   parseCrossrefWork,
+  parseDataciteSearch,
+  parseDataciteWork,
+  parsePubmedSearch,
+  parsePubmedSummary,
+  pmidOf,
+  pubmedDoiTerm,
+  pubmedSearchUrl,
+  pubmedSummaryUrl,
+  SOURCES,
   suggestKey,
 } from '@redlines/citations';
-import type { Bibliography, TextEdit, Work } from '@redlines/citations';
+import type { Bibliography, Source, TextEdit, Work } from '@redlines/citations';
 import type { Host } from './host.ts';
 
 /** The bibliography a document that names none gets, beside it. */
 export const DEFAULT_BIBLIOGRAPHY = 'references.bib';
 
-/** What the person typed, looked up: a DOI is one work, words are the first few that match. */
+/** The name of a service, as the sheet and its lines say it. */
+export const sourceName = (source: Source): string =>
+  SOURCES.find((each) => each.id === source)?.name ?? source;
+
+const NO_DOI = (source: Source) => `${sourceName(source)} has no work with that DOI.`;
+
+/**
+ * What the person typed, looked up in the service they chose (Crossref, unless they chose another):
+ * a DOI is one work, words are the first few that match, and PubMed also takes its own number. A
+ * service is asked only for the lookup of the one it is, so that what is typed goes to no other.
+ */
 export async function findWorks(
   host: Pick<Host, 'lookupCitation'>,
   input: string,
+  source: Source = 'crossref',
 ): Promise<Work[]> {
   const text = input.trim();
   if (text === '') return [];
   const doi = doiOf(text);
+  const pmid = pmidOf(text);
+  if (source === 'pubmed') {
+    const ids = pmid
+      ? [pmid]
+      : parsePubmedSearch(
+          await host.lookupCitation(pubmedSearchUrl(doi ? pubmedDoiTerm(doi) : text)),
+        );
+    if (ids.length === 0) return [];
+    const works = parsePubmedSummary(await host.lookupCitation(pubmedSummaryUrl(ids)));
+    return doi ? works.map((work) => ({ ...work, doi: work.doi ?? doi })) : works;
+  }
+  if (pmid) throw new Error('That is a PubMed number. Choose PubMed to look it up.');
+  if (source === 'datacite') {
+    if (!doi) return parseDataciteSearch(await host.lookupCitation(dataciteSearchUrl(text)));
+    const work = parseDataciteWork(await host.lookupCitation(dataciteWorkUrl(doi)));
+    if (!work) throw new Error(NO_DOI(source));
+    return [{ ...work, doi: work.doi ?? doi }];
+  }
   if (doi) {
     const work = parseCrossrefWork(await host.lookupCitation(crossrefWorkUrl(doi)));
-    if (!work) throw new Error('Crossref has no work with that DOI.');
+    if (!work) throw new Error(NO_DOI(source));
     return [{ ...work, doi: work.doi ?? doi }];
   }
   return parseCrossrefSearch(await host.lookupCitation(crossrefSearchUrl(text)));

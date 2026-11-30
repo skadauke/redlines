@@ -4,11 +4,11 @@
 // editors in one page, the events between them are a bus, and the app's list of sessions and its
 // log are the fakes below, which do what src-tauri/src/session.rs does.
 
-import { createEditor, type Editor } from '@redlines/editor';
-import { parse } from '@redlines/format';
+import { CHANGED_ON_DISK_NAME, createEditor, type Editor } from '@redlines/editor';
+import { newestView, parse } from '@redlines/format';
 import { peersShown } from '@redlines/sync';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DocumentController, isEdited, type DocumentState } from './document.ts';
+import { DocumentController, isEdited, mergedFromDisk, type DocumentState } from './document.ts';
 import type { Host } from './host.ts';
 import { EVENTS, joinSession, ordinalOf, PortLog, windowNumberOf } from './session.ts';
 import type { Joined, Moved, Session, SessionPorts } from './session.ts';
@@ -634,6 +634,39 @@ describe('what the title says after a save, in every window (#1596)', () => {
     expect(all.map((w) => w.edited())).toEqual([true, true]);
   });
 
+  /** Another program writes the file, and the leader's watcher fires. */
+  async function changeOnDisk(file: SharedFile, leader: Shown, text: string): Promise<void> {
+    file.disk = text;
+    await leader.controller.externalChange();
+  }
+
+  it('keeps every window clean when the file changes on disk with nothing unsaved (#1352)', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    await changeOnDisk(file, all[0]!, BASE.replace('Second paragraph', 'Second section'));
+    await settled(...all);
+    await until(() => all.every((w) => !w.edited()));
+    for (const w of all) expect(w.editor.getDoc(), w.label).toBe(file.disk);
+    expect(file.writes).toHaveLength(0);
+  });
+
+  it('keeps every window Edited when a change on disk comes in under unsaved edits, until a save (#1352)', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    const [one, two, three] = all as [Shown, Shown, Shown];
+    type(two.editor, 'Third', ' TWO');
+    await settled(...all);
+    await changeOnDisk(file, one, BASE.replace('Second paragraph', 'Second section'));
+    await settled(...all);
+    expect(all.map((w) => w.edited())).toEqual([true, true, true]);
+    expect(newestView(three.editor.getDoc()).text).toBe(
+      'First paragraph here.\n\nSecond section here.\n\nThird TWO paragraph here.\n',
+    );
+    // Saved from a window that doesn't lead: the file holds both, and no window says Edited.
+    expect(await three.controller.save()).toBe(true);
+    await settled(...all);
+    expect(all.map((w) => w.edited())).toEqual([false, false, false]);
+    for (const w of all) expect(w.editor.getDoc(), w.label).toBe(file.disk);
+  });
+
   it('clears Edited in the windows that are left after the middle one closed', async () => {
     const { file, all } = await open3('main', 'doc-1', 'doc-2');
     const [one, two, three] = all as [Shown, Shown, Shown];
@@ -818,5 +851,133 @@ describe('the authority’s log', () => {
     await expect(log.flushed()).rejects.toThrow('refused');
     log.append({ kind: 'epoch', epoch: 2 });
     await expect(log.flushed()).rejects.toThrow('refused');
+  });
+});
+
+describe('a change on disk in a document of two windows (#1352)', () => {
+  /** The leader as main.ts makes it: the controller opens the file, then the window joins. */
+  async function leaderOn(app: FakeApp, files: Map<string, string>) {
+    let onDisk: (() => void) | null = null;
+    let overwrites = 0;
+    const host = {
+      read: async (path: string) => files.get(path) ?? '',
+      write: async (path: string, text: string) => void files.set(path, text),
+      watch: async (_path: string, onChange: () => void) => {
+        onDisk = onChange;
+        return () => {};
+      },
+      askToOverwrite: async () => {
+        overwrites++;
+        return 'cancel' as const;
+      },
+    } as unknown as Host;
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    let controller: DocumentController | null = null;
+    const editor = createEditor(parent, {
+      doc: '',
+      author: { handle: 'ada', name: 'Ada' },
+      onChange: (text) => controller?.markEdited(text),
+    });
+    open.push(editor);
+    controller = new DocumentController(host, editor, () => {});
+    await controller.open(PATH);
+    const saved: string[] = [];
+    const session = await joinSession(app.ports('doc-1'), editor, {
+      path: PATH,
+      person: { handle: 'ada', name: 'Ada' },
+      diskText: () => files.get(PATH) ?? null,
+      onSaved: () => {},
+      save: async () => {
+        const text = editor.view.state.doc.toString();
+        saved.push(text);
+        files.set(PATH, text);
+        return text;
+      },
+      notice: () => {},
+      onTracking: () => {},
+      tracking: () => editor.getUiState().tracking,
+    });
+    controller.enterSession({
+      get leading() {
+        return session.leading;
+      },
+      get confirmed() {
+        return session.confirmed;
+      },
+      get members() {
+        return session.members;
+      },
+      save: () => session.save(),
+      shareSaved: (text) => session.shareSaved(text),
+    });
+    const w: Window = {
+      label: 'doc-1',
+      editor,
+      session,
+      saved,
+      told: [],
+      notices: [],
+      heardTracking: [],
+    };
+    /** Another program writes the file, and the watcher fires. */
+    const changeOnDisk = async (text: string) => {
+      files.set(PATH, text);
+      onDisk?.();
+      await until(() => controller.diskText === text);
+    };
+    return { w, controller, changeOnDisk, overwrites: () => overwrites };
+  }
+
+  it('comes in under the edits typed in either window, as tracked changes, in both', async () => {
+    const app = new FakeApp();
+    const files = new Map([[PATH, BASE]]);
+    const { w: one, controller, changeOnDisk, overwrites } = await leaderOn(app, files);
+    const two = await windowOn(app, 'doc-2', '');
+    await settle(one, two);
+    // Unsaved edits, one in each window.
+    type(one.editor, 'First', ' ONE');
+    type(two.editor, 'Third', ' TWO');
+    await settle(one, two);
+    expect(controller.state.dirty).toBe(true);
+    // Another program changes the second paragraph.
+    await changeOnDisk(BASE.replace('Second paragraph', 'Second section'));
+    await settle(one, two);
+    const text = one.editor.getDoc();
+    expect(two.editor.getDoc()).toBe(text);
+    expect(newestView(text).text).toBe(
+      'First ONE paragraph here.\n\nSecond section here.\n\nThird TWO paragraph here.\n',
+    );
+    const marks = parse(text).marks;
+    expect(marks.map((mark) => mark.entry.by)).toEqual(['unknown']);
+    expect(controller.state).toMatchObject({
+      dirty: true,
+      notice: mergedFromDisk(CHANGED_ON_DISK_NAME, 1),
+    });
+    // Saved from the other window, through the leader: nothing asks, and the file has all three.
+    const saved = await two.session.save();
+    expect(overwrites()).toBe(0);
+    expect(saved).toBe(text);
+    expect(files.get(PATH)).toBe(text);
+  });
+
+  it('is one step in both windows when there are no edits, which ⌘Z in the leader takes back', async () => {
+    const app = new FakeApp();
+    const files = new Map([[PATH, BASE]]);
+    const { w: one, controller, changeOnDisk } = await leaderOn(app, files);
+    const two = await windowOn(app, 'doc-2', '');
+    await settle(one, two);
+    const changed = BASE.replace('Second paragraph', 'Second section');
+    await changeOnDisk(changed);
+    await settle(one, two);
+    expect(one.editor.getDoc()).toBe(changed);
+    expect(two.editor.getDoc()).toBe(changed);
+    expect(controller.state).toMatchObject({ dirty: false, notice: null });
+    expect(one.editor.getUiState().undo).toBe('Change on Disk');
+    one.editor.undo();
+    await settle(one, two);
+    expect(one.editor.getDoc()).toBe(BASE);
+    expect(two.editor.getDoc()).toBe(BASE);
+    expect(controller.state.dirty).toBe(true);
   });
 });

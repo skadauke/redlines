@@ -113,6 +113,93 @@ test.describe('insert citation @blocks', () => {
     expect(await doc(page)).toContain('[@codd1970]');
   });
 
+  test('DataCite and PubMed are asked only when chosen, and each answers in its own words', async ({
+    start,
+    page,
+  }) => {
+    const asked = await crossref(page);
+    const other: string[] = [];
+    const json = (route: import('@playwright/test').Route, body: unknown) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(body),
+      });
+    await page.route('https://api.datacite.org/**', (route) => {
+      other.push(route.request().url());
+      return json(route, {
+        data: {
+          attributes: {
+            doi: '10.5281/zenodo.3233133',
+            creators: [{ familyName: 'Saleh', givenName: 'Muh. Darman' }],
+            titles: [{ title: 'Mesh networks with HWMP' }],
+            publisher: 'Zenodo',
+            publicationYear: 2019,
+            types: { bibtex: 'article' },
+            container: { title: 'Zenodo Notes' },
+          },
+        },
+      });
+    });
+    await page.route('https://eutils.ncbi.nlm.nih.gov/**', (route) => {
+      const url = route.request().url();
+      other.push(url);
+      if (url.includes('esearch')) return json(route, { esearchresult: { idlist: ['31452104'] } });
+      return json(route, {
+        result: {
+          uids: ['31452104'],
+          '31452104': {
+            uid: '31452104',
+            pubdate: '2019 Aug',
+            title: 'Molegro Virtual Docker for Docking.',
+            authors: [{ name: 'Bitencourt-Ferreira G', authtype: 'Author' }],
+            fulljournalname: 'Methods in molecular biology (Clifton, N.J.)',
+            volume: '2053',
+            pages: '149-167',
+            articleids: [{ idtype: 'doi', value: '10.1007/978-1-4939-9752-7_10' }],
+          },
+        },
+      });
+    });
+    const j = await start({ doc: DOC, file: 'notes.qmd', tracking: false, view: 'clean' });
+    await j.caretAfter('is old.');
+    await j.menu('Citation…');
+    const sheet = page.locator('.rl-cite-sheet');
+    await expect(sheet.getByRole('radio', { name: 'Crossref' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await j.shot('insert-citation-sources');
+    // DataCite, by a DOI.
+    await sheet.getByRole('radio', { name: 'DataCite' }).click();
+    await sheet.getByRole('textbox').fill('10.5281/zenodo.3233133');
+    expect(other).toEqual([]);
+    await sheet.getByRole('textbox').press('Enter');
+    await expect(sheet.locator('.rl-cite-result')).toContainText('Mesh networks with HWMP');
+    await j.shot('insert-citation-datacite');
+    expect(other).toEqual(['https://api.datacite.org/dois/10.5281%2Fzenodo.3233133']);
+    await sheet.getByRole('button', { name: 'Insert' }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(await read(page, 'references.bib')).toContain('@article{saleh2019,');
+    // PubMed, by words: a search, and then the summaries of what it lists.
+    await j.caretAfter('[@saleh2019]');
+    await j.menu('Citation…');
+    await sheet.getByRole('radio', { name: 'PubMed' }).click();
+    await sheet.getByRole('textbox').fill('molegro docking');
+    await sheet.getByRole('textbox').press('Enter');
+    await expect(sheet.locator('.rl-cite-result')).toContainText('Molegro Virtual Docker');
+    await j.shot('insert-citation-pubmed');
+    await sheet.getByRole('button', { name: 'Insert' }).click();
+    await expect(sheet).toHaveCount(0);
+    const bib = await read(page, 'references.bib');
+    expect(bib).toContain('@article{bitencourt-ferreira2019,');
+    expect(bib).toContain('pmid = {31452104}');
+    expect(bib).toContain('journal = {Methods in molecular biology}');
+    // Crossref was never asked.
+    expect(asked).toEqual([]);
+  });
+
   test('a DOI Crossref doesn’t know is said, and Escape leaves nothing behind', async ({
     start,
     page,
