@@ -5825,6 +5825,10 @@ function editsWidening(
       }
       try {
         const written = editsOnce(text, edits, mode === 0 ? first : again(), mode);
+        // A deletion of whole lines written so that the newest view reads a line's prefix otherwise
+        // than the edit asked (the list of the block after the deleted ones taken by the block
+        // before them, #438): no fine write, and the unit is replaced.
+        if (prefixesReadOtherwise(text, asked, written.changes)) throw new ReadsOtherwise();
         // A hard break typed near another person's pending deletion of a block break or a
         // backslash, which reads otherwise in some order of decisions: the fine write is no write
         // (#265), and the unit is replaced.
@@ -5908,6 +5912,61 @@ function editsWidening(
   }
   if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
   throw error;
+}
+
+/**
+ * Whether `changes`, a write of `edits` that delete whole lines of words of the newest view (from
+ * a line's start to the start of a later line), change the prefix of a line that the edits leave
+ * as it was: a bullet where a number was. The letters are the same (`selfCheck` reads no more), but
+ * the block after the deleted lines is not (#438, seed 1357 of `REDLINES_FUZZ=3000`: the deletion
+ * of a bullet list and the first item of a numbered list after it was written from the bullet's
+ * text to the next item's, and that item came out a bullet).
+ */
+function prefixesReadOtherwise(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (!edits.every((edit) => edit.insert === '' && edit.from < edit.to)) return false;
+  const view = newestView(text);
+  const edited = edits.map((edit) => ({
+    from: view.map.fromSource(edit.from),
+    to: view.map.fromSource(edit.to),
+    insert: '',
+  }));
+  const startsLine = (pos: number) => pos === 0 || view.text[pos - 1] === '\n';
+  // Lines that hold words: a line break or an empty item alone is the Backspace that undoes an
+  // Enter, which takes the line it was split from back as it was (#129).
+  if (
+    !edited.every(
+      (edit) =>
+        edit.from < edit.to &&
+        startsLine(edit.from) &&
+        startsLine(edit.to) &&
+        /\p{L}/u.test(view.text.slice(edit.from, edit.to)),
+    )
+  ) {
+    return false;
+  }
+  const prefixes = (shown: string) =>
+    shown
+      .split('\n')
+      .filter((line) => /\S/.test(line))
+      .map((line) =>
+        (LINE_PREFIX.exec(line)?.[0] ?? '').replace(/\d+/g, '1').replace(/[ \t]+/g, ' '),
+      );
+  const intended = prefixes(
+    applyChanges(
+      view.text,
+      edited.sort((a, b) => a.from - b.from),
+    ),
+  );
+  const got = prefixes(newestView(applyChanges(text, changes)).text);
+  // At the first line that reads otherwise: a prefix the edit asked to keep that the write changed.
+  // Not one the write brought back where the edit left none: deleting the empty item of the
+  // author's own Enter undoes the Enter, and the line it was split from keeps its prefix (#129).
+  const at = intended.findIndex((prefix, i) => prefix !== got[i]);
+  return at >= 0 && intended[at]!.trim() !== '';
 }
 
 /** A marker's closer alone on its line, and an ordered item that doesn't start at 1 on the next. */
