@@ -199,6 +199,7 @@ export {
   imageSources,
   setImageAlt,
   setImageSrc,
+  imageSrcsText,
   setImageSrcs,
   type ImageElement,
 } from './image-size.ts';

@@ -14,6 +14,7 @@ import { Facet, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { dialectFacet } from './dialect.ts';
 import { destination } from './images.ts';
+import { trackedEditAnnotation } from './tracked/field.ts';
 import { refusedEditEffect } from './tracked/typing.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
@@ -616,7 +617,7 @@ export function setImageAlt(view: EditorView, alt: string, at?: number): boolean
  */
 function srcEdit(state: EditorState, image: ImageElement, src: string): TextEdit | null {
   // The address as a link writes it, so that a path with a space is not written twice over.
-  const address = destination(src);
+  const address = addressOf(src);
   if (image.src === address) return null;
   if (image.form === 'tag') {
     const own = image.attributes.find((attribute) => attribute.name === 'src');
@@ -634,6 +635,9 @@ function srcEdit(state: EditorState, image: ImageElement, src: string): TextEdit
     ? null
     : { from: url.from, to: url.to, insert: address };
 }
+
+/** An address as a destination: a path is encoded as a link writes it, and a `data:` picture is as it is. */
+const addressOf = (src: string): string => (src.startsWith('data:') ? src : destination(src));
 
 /**
  * Points the image at `at` (default: the one under the caret or in the selection) at the file
@@ -739,8 +743,40 @@ export function imageSources(state: EditorState): string[] {
  * person's pending change is asked about first, as any edit there is. Says how many addresses
  * changed: none while that question is up, or when it was answered Cancel.
  */
-export function setImageSrcs(view: EditorView, to: ReadonlyMap<string, string>): number {
-  const { state } = view;
+export function setImageSrcs(
+  view: EditorView,
+  to: ReadonlyMap<string, string>,
+  options: { tracked?: boolean } = {},
+): number {
+  const edits = srcEdits(view.state, to);
+  if (edits.length === 0) return 0;
+  const before = view.state.doc;
+  view.dispatch({
+    changes: edits,
+    userEvent: 'input.image.src',
+    annotations: [
+      isolateHistory.of('full'),
+      // The same picture under another address is no change for a reader, so it can be left untracked.
+      ...(options.tracked === false ? [trackedEditAnnotation.of(true)] : []),
+    ],
+  });
+  return view.state.doc === before ? 0 : edits.length;
+}
+
+/**
+ * The document's text with every address that is a key of `to` pointed at its value, untracked and
+ * written nowhere: for a copy of the file whose pictures are `data:` addresses (a value that starts
+ * with `data:` is written as it is). The editor's own text is unchanged.
+ */
+export function imageSrcsText(state: EditorState, to: ReadonlyMap<string, string>): string {
+  const edits = srcEdits(state, to);
+  if (edits.length === 0) return state.doc.toString();
+  return state
+    .update({ changes: edits, annotations: trackedEditAnnotation.of(true), filter: false })
+    .newDoc.toString();
+}
+
+function srcEdits(state: EditorState, to: ReadonlyMap<string, string>): TextEdit[] {
   const edits: TextEdit[] = [];
   for (const image of imagesOf(state)) {
     const src = to.get(image.src);
@@ -750,18 +786,11 @@ export function setImageSrcs(view: EditorView, to: ReadonlyMap<string, string>):
   for (const definition of imageDefinitions(state)) {
     const src = to.get(definition.src);
     if (src === undefined) continue;
-    const address = destination(src);
+    const address = addressOf(src);
     if (state.sliceDoc(definition.from, definition.to) !== address) {
       edits.push({ from: definition.from, to: definition.to, insert: address });
     }
   }
-  if (edits.length === 0) return 0;
   edits.sort((a, b) => a.from - b.from);
-  const before = view.state.doc;
-  view.dispatch({
-    changes: edits,
-    userEvent: 'input.image.src',
-    annotations: isolateHistory.of('full'),
-  });
-  return view.state.doc === before ? 0 : edits.length;
+  return edits;
 }
