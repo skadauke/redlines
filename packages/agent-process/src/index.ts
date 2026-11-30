@@ -1,6 +1,7 @@
 // What the agent providers share: checking a program, and following a run of it to one ending
 // event. Nothing here knows an agent's flags or events; the providers pass those in.
 
+import { knownFailure } from './failures.ts';
 import type {
   AgentEvent,
   AgentRequest,
@@ -163,6 +164,12 @@ interface RunCommon<S> {
   held?(state: S): boolean;
   /** The reason a run is failing, once the stream has said so. */
   failure?(state: S): string | undefined;
+  /**
+   * Whether the process's last line of stderr is said only as the failure Redlines knows it is
+   * (#401): for a Gateway's agents, whose output can carry an address or a token. Without it the
+   * line is shown as it is, clipped.
+   */
+  allowlistStderr?: boolean;
   /** Whether Preferences › Agents can put right the failure that `message` says (signed out). */
   setup?(message: string): boolean;
   /** Stop was asked for: what to tell the program, before it is stopped. */
@@ -377,12 +384,26 @@ async function* follow<S>(
         .map((text) => text.trim())
         .filter((text) => text && !text.startsWith('Reading additional input'))
         .at(-1);
-      yield {
-        type: 'error',
-        message: last
-          ? `${spec.name} stopped: ${clip(last, 200)}`
-          : `${spec.name} ended without an answer.`,
-      };
+      if (spec.allowlistStderr === true) {
+        // The process's last line is its own words, which can carry an address or a token: only the
+        // failure Redlines knows it is is said (#401).
+        const known = last ? knownFailure([last]) : undefined;
+        yield {
+          type: 'error',
+          message: known
+            ? `${spec.name} stopped: ${known}.`
+            : last
+              ? `${spec.name} stopped.`
+              : `${spec.name} ended without an answer.`,
+        };
+      } else {
+        yield {
+          type: 'error',
+          message: last
+            ? `${spec.name} stopped: ${clip(last, 200)}`
+            : `${spec.name} ended without an answer.`,
+        };
+      }
     }
   } catch (error) {
     yield { type: 'error', message: `${spec.name} stopped: ${reasonOf(error)}` };
@@ -393,4 +414,5 @@ async function* follow<S>(
   }
 }
 
+export { knownFailure } from './failures.ts';
 export { blockedRead, blockedStatus, homeScope, type RunReach } from './blocked.ts';
