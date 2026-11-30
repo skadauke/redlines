@@ -2,6 +2,8 @@
 // Backspace at a file's first item, Track Changes on (#291): under front matter, with a blank line
 // and right under its fence, and over another person's pending insertion. Each is held to every
 // invariant of the suite.
+import { newestView } from '@redlines/format';
+import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import { runScript, scriptRows } from './script.ts';
 
@@ -81,6 +83,42 @@ describe('#291: Backspace at a file’s first item, Track Changes on', () => {
       expect: { newest: '> one⏎>⏎> ---⏎' },
     },
   ]);
+});
+
+// A line of non-markup above the item (a comment line, which is not the file's first line or front
+// matter): the key refused ("A line break at the end of this text can't be tracked.") where the
+// base wrote a heading. The rule's blank line is written there as the numbered item's is, and the
+// rule stays a rule in the newest view, with Track Changes on and off, LF and CRLF.
+describe('#291: a rule under the first item, below a comment line', () => {
+  const rows: string[] = [];
+  for (const marker of ['- ', '1. ', '* ', '- [ ] ', '2. ', '1) ', '+ ']) {
+    for (const rule of ['---', '---  ', '-----', '---⏎after', '---⏎---']) {
+      rows.push(`<!-- c -->⏎${marker}‸one⏎${rule}`);
+    }
+  }
+  for (const tc of [true, false]) {
+    for (const eol of ['⏎', '\r\n']) {
+      for (const doc of rows) {
+        const text = doc.replaceAll('⏎', eol);
+        it(`${tc ? 'on' : 'off'} ${JSON.stringify(text)}`, () => {
+          const result = runScript({
+            name: text,
+            doc: text,
+            keys: ['Backspace'],
+            tc,
+            expect: {},
+          });
+          expect(result.refusals).toEqual([]);
+          // The rule stays a rule (an <hr>) and the item's text is no heading.
+          const html = micromark(newestView(result.file).text);
+          expect(html).not.toContain('<h2');
+          expect(html.match(/<hr/g)?.length).toBe(
+            text.includes('---⏎---'.replace('⏎', eol)) ? 2 : 1,
+          );
+        });
+      }
+    }
+  }
 });
 
 // Another person's change in the lines the list's replacement would take in: the key keeps the item,

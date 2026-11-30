@@ -2215,7 +2215,12 @@ function beforeItem(
   const after = plan.text.slice(range.to, range.to + 200);
   const next = /^\r?\n([^\r\n]*)/.exec(after);
   const item = next?.[1] ?? '';
-  if (!next || !FIRST_ITEM.test(item)) return undefined;
+  // A line of three or more dashes below it is the same, where the change starts at the line break
+  // of the item's line (a block above it, such as a comment): a rule that the blank line keeps a
+  // rule, where without it the text above would underline as a heading. (At the file's first line,
+  // the key's replacement of the list holds it.)
+  const rule = /^[ \t>]*-{3,}[ \t]*$/.test(item) && /^\r?\n/.test(plan.text.slice(range.from));
+  if (!next || !(FIRST_ITEM.test(item) || rule)) return undefined;
   if (breakLength(last.prefix, last.brk + after) === last.brk.length) return undefined;
   // Only behind text that is no item of that list, which a blank line would make loose: between
   // the items of a tight list a line break alone keeps no bullet (format §3.4).
