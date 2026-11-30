@@ -2195,6 +2195,8 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
 | `update-notifications.ts` | "Redlines couldn’t update itself. It will try again later." | warning | top center |
 | `update-notifications.ts` | The check that didn't happen: "Redlines couldn’t check for updates. Try again later.", "This is a development build of Redlines. It doesn’t update itself." | refusal | top center |
+| `agent-updates.ts` | "Claude 2.1 is available.", "The Redlines skill for Claude can be updated." (Update, Not Now) | ask | lower right |
+| `agent-updates.ts` | What the update did: "Updated Claude.", "Couldn’t update Claude: *why*." It passes by. | news | lower right |
 | `word-export.ts` | "Exported to “Plan.docx”." (Show in Finder) It passes by. | news | lower right |
 | `word-export.ts` | The same, with what Word can't hold: "An image is written as its description." It stays until it is read. | warning | top center |
 | `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
