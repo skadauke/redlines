@@ -3645,10 +3645,11 @@ line break before a quote line's `>` or right after it, or a `>` deleted, ends t
 new text's last line, `>     two`, stands in a new quote with no item around it, where its
 indentation is code. The new text is read with the unit's prefix in front of its first line, as
 CommonMark and micromark read code in their containers, and a closer at the end of a line of code
-is no place at that rung either. No rung in the quote has a place for one, so such an edit is
-written by a finer form where one reads alike (with CRLF line breaks, the line break right after a
-`>`), and refused otherwise, in the words of the refusal its fine form meets; before, the closer
-was written after the code, which micromark showed as text.
+is no place at that rung either. No rung in the quote has a place for one; the quote itself is the
+rung that holds it, at the top of the document, whose closer stands alone on the line after the
+code, where the quote has ended. A quote whose lines are the same as its list's, or its paragraph's,
+is a rung of its own after them, not the same rung tried again. Before #1692 the closer was written
+after the code, which micromark showed as text, and #1692 refused such an edit.
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of

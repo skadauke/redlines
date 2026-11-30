@@ -346,7 +346,12 @@ function widenIn(
       /\n[ \t>]*(?: {4,}|\t)(?!(?:[-*+]|\d{1,9}[.)])[ \t])\S[^\n]*\s*$/.test(
         text.slice(closed.lineFrom, closed.to),
       );
-    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem ? ':quote' : ''}`;
+    // A quote that holds a list spans the lines of the list, and is the rung that holds an edit
+    // that ends the quote in the list's item (#1518): it is tried after the list, not taken for it.
+    const quoteOfList =
+      closed.kind === 'quote' &&
+      closed.units.some((unit) => unit.children.some((child) => child.kind === 'list'));
+    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
