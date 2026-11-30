@@ -17,7 +17,7 @@ import { dialectFacet } from '../dialect.ts';
 import { trackedText } from '../tracked/decorations.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { calloutMenuEffect, calloutName, drawChevron, drawIcon } from './callout.ts';
-import { calloutsOf, divsOf, type QuartoCallout, titleHeading } from './divs.ts';
+import { allDivsOf, calloutsOf, inQuote, type QuartoCallout, titleHeading } from './divs.ts';
 import { revealsLines, selectionIn } from './reveal.ts';
 
 /** A press of a callout's chevron: the position of its opening fence. */
@@ -37,7 +37,7 @@ const turned = StateField.define<readonly number[]>({
           .filter((pos) => {
             const line = tr.state.doc.lineAt(pos);
             // (A fence in a list item is indented from its text, so as far as its item's.)
-            return line.from === pos && /^ *:{3,}/.test(line.text);
+            return line.from === pos && /^[ >]*:{3,}/.test(line.text);
           })
       : value;
     for (const effect of tr.effects) {
@@ -216,7 +216,7 @@ export function quartoCalloutBoxes(state: EditorState): QuartoBox[] {
   const { doc } = state;
   const found: QuartoBox[] = [];
   const flipped = state.field(turned);
-  for (const callout of calloutsOf(doc, divsOf(doc))) {
+  for (const callout of calloutsOf(doc, allDivsOf(doc))) {
     const last = found.at(-1);
     if (last && callout.open < last.close) continue;
     const first = doc.line(callout.open);
@@ -238,7 +238,7 @@ export function quartoCalloutDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const { doc } = state;
-  const callouts = calloutsOf(doc, divsOf(doc));
+  const callouts = calloutsOf(doc, allDivsOf(doc));
   if (callouts.length === 0) return Decoration.none;
   const flipped = state.field(turned);
   const ranges: Range<Decoration>[] = [];
@@ -287,7 +287,9 @@ export function quartoCalloutDecorations(state: EditorState): DecorationSet {
     if (!onOpen) {
       const parts = heading ? headingTitle(state, callout) : null;
       // The fence's indent in a list item stays, drawn as the item's (decorations.ts).
-      const start = first.from + first.text.search(/\S/);
+      // In a quote, so is its marks'; they are drawn by the quote.
+      const inside = inQuote(first.text, callout.quote);
+      const start = first.from + (inside?.at ?? 0) + (inside?.rest ?? first.text).search(/\S/);
       const widget = new QuartoTitleWidget(callout, folded, parts, start === first.from);
       ranges.push(Decoration.replace({ widget }).range(start, first.to));
     }

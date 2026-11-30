@@ -6,7 +6,7 @@ import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { setViewModeEffect } from '../tracked/field.ts';
-import { calloutsOf, divsOf } from './divs.ts';
+import { allDivsOf, calloutsOf, divsOf } from './divs.ts';
 import { quartoCalloutDecorations } from './quarto-callout.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -378,4 +378,138 @@ describe('a tracked change in the title of a callout (#1169)', () => {
       else expect(inserted?.textContent).toBe('useful ');
     });
   }
+});
+
+describe('a callout in a block quote (#1530)', () => {
+  const QUOTE = [
+    '> A quote that holds a callout:', // 1
+    '>',
+    '> ::: {.callout-caution}', // 3
+    '> ## Inside a quote',
+    '>',
+    '> The callout belongs to the quote.',
+    '> :::', // 7
+    '',
+    'After.',
+    '',
+  ].join('\n');
+
+  it('reads the fences behind the quote’s marks, with the title below the first', () => {
+    const editor = editorAt(QUOTE, QUOTE.length);
+    const { doc } = editor.view.state;
+    expect(allDivsOf(doc).map((div) => [div.open, div.close, div.quote])).toEqual([[3, 7, 1]]);
+    // The other readers of divs know nothing of a quote's, which only a callout is drawn in.
+    expect(divsOf(doc)).toHaveLength(0);
+    expect(calloutsOf(doc, allDivsOf(doc)).map((c) => [c.type, c.title])).toEqual([
+      ['caution', 'Inside a quote'],
+    ]);
+  });
+
+  it('draws it as a box in the quote, titled in its header row, with no source', () => {
+    const editor = editorAt(QUOTE, QUOTE.length);
+    const dom = editor.view.contentDOM;
+    expect(dom.querySelector('.rl-quarto-head .rl-callout-name')?.textContent).toBe(
+      'Inside a quote',
+    );
+    expect(dom.querySelector('.rl-h2')).toBeNull();
+    expect(dom.textContent).not.toContain(':::');
+    expect(dom.textContent).not.toContain('## Inside');
+    expect(dom.textContent).not.toContain('{.callout');
+    expect(dom.textContent).toContain('The callout belongs to the quote.');
+    // The box is lines of the quote: the quote's bar is theirs.
+    const boxed = [...dom.querySelectorAll('.cm-line.rl-quarto-callout')];
+    expect(boxed.length).toBeGreaterThan(1);
+    for (const line of boxed) expect(line.classList.contains('rl-quote')).toBe(true);
+    expect(dom.querySelector('.cm-line.rl-quarto-callout.rl-callout-first')).not.toBeNull();
+    expect(dom.querySelector('.cm-line.rl-quarto-callout.rl-callout-last')).not.toBeNull();
+    // The text before it is the quote's, and no box's.
+    const first = dom.querySelector('.cm-line');
+    expect(first?.classList.contains('rl-quarto-callout')).toBe(false);
+  });
+
+  it('reads a callout in a quote in a quote', () => {
+    const doc = ['> > ::: {.callout-note}', '> > Deep.', '> > :::', '', 'After.', ''].join('\n');
+    const editor = editorAt(doc, doc.length);
+    expect(allDivsOf(editor.view.state.doc).map((d) => [d.open, d.close, d.quote])).toEqual([
+      [1, 3, 2],
+    ]);
+    expect(editor.view.contentDOM.querySelector('.rl-quarto-head')).not.toBeNull();
+    expect(editor.view.contentDOM.textContent).not.toContain(':::');
+  });
+
+  it('reads a callout in a quote in a list item', () => {
+    const doc = [
+      '- An item',
+      '',
+      '  > ::: {.callout-tip title="Tip"}',
+      '  > Its body.',
+      '  > :::',
+      '',
+      'After.',
+      '',
+    ].join('\n');
+    const editor = editorAt(doc, doc.length);
+    expect(allDivsOf(editor.view.state.doc).map((d) => [d.open, d.close, d.quote])).toEqual([
+      [3, 5, 1],
+    ]);
+    const dom = editor.view.contentDOM;
+    expect(dom.querySelector('.rl-quarto-head .rl-callout-name')?.textContent).toBe('Tip');
+    expect(dom.textContent).not.toContain(':::');
+    // It stands where the item's text does, as a quote in an item does.
+    expect(dom.querySelector('.cm-line.rl-quarto-callout.rl-box-in-item')).not.toBeNull();
+  });
+
+  it('keeps a fence in a code block in a quote as text', () => {
+    const doc = [
+      '> ```',
+      '> ::: {.callout-note}',
+      '> body',
+      '> :::',
+      '> ```',
+      '',
+      'After.',
+      '',
+    ].join('\n');
+    const editor = editorAt(doc, doc.length);
+    expect(allDivsOf(editor.view.state.doc)).toHaveLength(0);
+    expect(editor.view.contentDOM.querySelector('.rl-quarto-head')).toBeNull();
+    expect(editor.view.contentDOM.textContent).toContain('::: {.callout-note}');
+  });
+
+  it('ends a div with its quote, and is no callout when the quote ends first', () => {
+    const doc = ['> ::: {.callout-note}', '> Body.', '', ':::', '', 'After.', ''].join('\n');
+    const editor = editorAt(doc, doc.length);
+    expect(editor.view.contentDOM.querySelector('.rl-quarto-head')).toBeNull();
+    // The fence outside the quote closes nothing of it.
+    expect(allDivsOf(editor.view.state.doc).map((d) => d.close)).toEqual([0]);
+  });
+
+  it('reads a fence indented four columns inside the quote as code', () => {
+    const doc = ['>     ::: {.callout-note}', '>     Code.', '>     :::', '', 'After.', ''].join(
+      '\n',
+    );
+    const editor = editorAt(doc, doc.length);
+    expect(allDivsOf(editor.view.state.doc)).toHaveLength(0);
+  });
+
+  it('keeps typing in its body, and the caret there, in the box', () => {
+    const at = QUOTE.indexOf('belongs');
+    const editor = editorAt(QUOTE, at);
+    editor.view.dispatch({
+      changes: { from: at, insert: 'really ' },
+      selection: { anchor: at + 7 },
+    });
+    const { doc } = editor.view.state;
+    expect(doc.line(6).text).toBe('> The callout really belongs to the quote.');
+    expect(allDivsOf(doc).map((d) => [d.open, d.close])).toEqual([[3, 7]]);
+    expect(editor.view.contentDOM.querySelector('.rl-quarto-head')).not.toBeNull();
+    expect(editor.view.contentDOM.textContent).toContain('really belongs');
+    // Typing in the closing fence's line keeps the box when the caret leaves.
+    expect(editor.view.contentDOM.querySelectorAll('.cm-line.rl-callout-last')).toHaveLength(1);
+  });
+
+  it('shows the fences as source while the caret is on them', () => {
+    const editor = editorAt(QUOTE, QUOTE.indexOf('::: {.callout-caution}') + 4);
+    expect(editor.view.contentDOM.textContent).toContain('::: {.callout-caution}');
+  });
 });
