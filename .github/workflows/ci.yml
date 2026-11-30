@@ -360,6 +360,13 @@ jobs:
       - name: Build the redlines program and the desktop frontend
         run: pnpm --filter @redlines/desktop build
 
+      # About Redlines' Acknowledgements (#1656): the notices of every package the app ships, written
+      # from the npm packages and, through Cargo, the crates. It fails when the committed file is not
+      # what they make; `node scripts/make-notices.ts --write` writes it.
+      - name: Acknowledgements list every shipped package
+        working-directory: apps/desktop
+        run: node scripts/make-notices.ts --check
+
       - name: Clippy, the redlines program
         working-directory: apps/desktop/redlines
         run: cargo clippy --locked --all-targets -- -D warnings
