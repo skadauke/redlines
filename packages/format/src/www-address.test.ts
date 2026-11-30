@@ -9,7 +9,9 @@ import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { inspectPlace } from './inline.ts';
 import { ada, bodyOf, context } from './test-helpers.ts';
-import { fineEdit } from './track.ts';
+import { expectSound } from './oracle.ts';
+import { fineEdit, trackedEdit } from './track.ts';
+import { newestView } from './views.ts';
 import type { TextChange } from './types.ts';
 
 const IDS = ['k3x9', 'p7qd'];
@@ -47,6 +49,27 @@ describe('a change right in front of a www. address (#1601)', () => {
     expect(body(after)).toBe('see<!--sub k3x9  www.example.com--> www.other.com<!--/k3x9--> now\n');
     expect(rejected(after)).toBe(text);
     expect(accepted(after)).toBe('see www.other.com now\n');
+  });
+
+  it('keeps the widening of the unit beside emphasis, in <www.…> and at the start of a text', () => {
+    // The review of #1762: there a marker moved for the address or the shortcode could stand in a
+    // delimiter run, after a `<`, or after a space that the file reads where the view has none. The
+    // edit is written as before, a replacement of its unit, which reads alike in every order.
+    for (const [text, old, insert] of [
+      ['## www.c.io. www.b.com **bold** see\n', 'm *', 'ab'],
+      ['- [ ] **www.f.org** www.a.org/x *it*:tent:\n', ' *i', '*'],
+      [':smile:b _www.h.org_ *www.g.org* **ab**:tent:\n', '* *', '*'],
+      ['- [ ] x <www.k.org> y\n', 'www', 'w w'],
+      // A space typed at the start of a heading's or a task item's text, in front of an address.
+      ['## www.b.com.\n', 'www', ' www'],
+      ['- [ ] www.b.com.\n', 'www', ' www'],
+    ] as const) {
+      const at = text.indexOf(old);
+      const edit = { from: at, to: at + old.length, insert };
+      const after = applyChanges(text, trackedEdit(text, edit, context(ada, IDS)));
+      expectSound(text, after);
+      expect(newestView(after).text, text).toBe(applyChanges(text, [edit]));
+    }
   });
 
   it('still refuses a marker there that has no text of a change next to it', () => {

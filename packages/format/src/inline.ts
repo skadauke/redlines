@@ -728,6 +728,31 @@ export function inspectPlace(
   }
 
   const { hits, code } = hitsIn(v, text);
+  // Where the widenings of an edit's markers next to a www. address or a shortcode (#1601) hold: no
+  // emphasis delimiter near the place or in the change, whose runs a marker so moved could stand in,
+  // and the marker not at the start of a line's text, where a space typed after a heading's #s or a
+  // task item's box would be read as text in the file. Elsewhere the place is refused as before, and
+  // the writer that asked widens the edit to its unit (§3.12).
+  const textStart = (() => {
+    const rest = lineText.slice(prefix);
+    const lead = /^(?:#{1,6}[ \t]+|\[[ xX]\][ \t]+)?/.exec(rest)?.[0].length ?? 0;
+    return start + prefix + lead;
+  })();
+  const calm = (): boolean => {
+    const near =
+      v.slice(Math.max(0, index - 40), index + 40) +
+      (around.before ?? '').slice(-40) +
+      (around.after ?? '').slice(0, 40);
+    if (/[*_~]/.test(near)) return false;
+    if (index <= textStart) return false;
+    // Typed at the start of a line's text: only white space in front of the closer on its line.
+    if (around.before !== undefined) {
+      const line = around.before.slice(around.before.lastIndexOf('\n') + 1);
+      const own = line.slice(prefixLength(line)).replace(/^(?:#{1,6}[ \t]+|\[[ xX]\][ \t]+)/, '');
+      if (own.trim() === '') return false;
+    }
+    return true;
+  };
   if (code.some((c) => c.from < index && index < c.to)) return { kind: 'ok' };
   let widest: Hit | undefined;
   for (const hit of hits) {
@@ -737,7 +762,8 @@ export function inspectPlace(
       // change replaces, and a backslash right before the closer is for the caller to see, in the
       // text as it will be.
       if (hit.backslash && around.before !== undefined) continue;
-      if (hit.www) {
+      // (In `<www.…>` a marker after the `<` would make a tag of a changed address: as before.)
+      if (hit.www && calm() && v[hit.from - 1] !== '<' && !around.before?.endsWith('<')) {
         // A closer after text that is written with it takes the whole address into the change, as
         // it takes a shortcode: the address is then in the old text and the new, and no marker
         // stands in front of it (#1601). An opener whose change leaves no address after it stands
@@ -798,7 +824,7 @@ export function inspectPlace(
         ) {
           back--;
         }
-        if (around.after !== undefined && back < index) {
+        if (around.after !== undefined && back < index && calm() && back > textStart - 1) {
           return { kind: 'construct', from: offsetAt(back), to: position };
         }
         return { kind: 'refuse', reason: STUCK_SHORTCODE };
