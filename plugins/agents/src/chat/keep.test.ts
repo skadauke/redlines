@@ -111,6 +111,37 @@ describe('the document keeper', () => {
     expect(parse(text).ledger.comments[0]?.text).toBe('Question 1');
   });
 
+  it('keeps a long answer whole, with its paragraphs, and not cut to what a reply may be', () => {
+    const answer = `${'First paragraph. '.repeat(20)}\n\n${'More words here. '.repeat(150)}`;
+    const { editor, keeper } = make();
+    keeper.keep([turn(1, { answer })], 'a first lien');
+    const thread = parse(editor.view.state.doc.toString()).ledger.comments[0]!;
+    expect(thread.replies[0]?.text).toBe(answer.trim());
+  });
+
+  it.each([
+    ['a code fence', '```\ncode\n```\n\nText after.\n'],
+    ['a table', '| a | b |\n| - | - |\n| 1 | 2 |\n\nText after.\n'],
+    ['a thematic break', '* * *\n\nText after.\n'],
+    ['indented code', '    indented\n\nText after.\n'],
+    ['front matter then a fence', '---\na: 1\n---\n```\ncode\n```\n\nText after.\n'],
+  ])('finds a place at the top of a document that starts with %s', (_name, doc) => {
+    const { editor, keeper } = make(doc);
+    expect(keeper.placed(undefined)).toBe('top');
+    keeper.keep([turn(1)], undefined);
+    const text = editor.view.state.doc.toString();
+    expect(parse(text).ledger.comments).toHaveLength(1);
+    expect(text.startsWith(doc.slice(0, 4))).toBe(true);
+  });
+
+  it('says there is no place, and writes nothing, when none can hold the comment', () => {
+    const doc = '---\na: 1\n---';
+    const { editor, keeper } = make(doc);
+    expect(keeper.placed(undefined)).toBe('none');
+    keeper.keep([turn(1)], undefined);
+    expect(editor.view.state.doc.toString()).toBe(doc);
+  });
+
   it('is one step: a single Undo takes the whole thread back', () => {
     const { editor, keeper } = make();
     keeper.keep([turn(1), turn(2)], undefined);
@@ -192,6 +223,29 @@ describe('Keep in Document in the chat', () => {
       .find((button) => button.textContent?.includes('Whole Exchange'))!
       .click();
     expect(keep.mock.calls[0]?.[0]).toHaveLength(20);
+  });
+
+  it('keeps what the card showed, even if the exchange grew while it was open', async () => {
+    const keep = vi.fn();
+    const { chat } = await open({ placed: () => 'top', keep }, [turn(1), turn(2)]);
+    keepButton(chat)!.click();
+    const card = chat.el.querySelector('.rl-chat-keep')!;
+    expect(card.textContent).toContain('2 messages');
+    // Another answer arrives while the card is open.
+    chat.addTurn(turn(3, { conversation: 'c1' }));
+    [...card.querySelectorAll<HTMLButtonElement>('.rl-chat-keep-choice')]
+      .find((button) => button.textContent?.includes('Whole Exchange'))!
+      .click();
+    expect(keep.mock.calls[0]?.[0]).toHaveLength(2);
+  });
+
+  it('offers nothing to keep when the document has no place for a comment', async () => {
+    const keep = vi.fn();
+    const { chat } = await open({ placed: () => 'none', keep });
+    keepButton(chat)!.click();
+    const card = chat.el.querySelector('.rl-chat-keep')!;
+    expect(card.textContent).toContain('no place in this document');
+    expect(card.querySelector('.rl-chat-keep-choice')).toBeNull();
   });
 
   it('has no Keep button when the host has no keeper to give', () => {

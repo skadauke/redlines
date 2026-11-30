@@ -3643,10 +3643,11 @@ question and its answer) or "Keep the Whole Exchange" (when the conversation has
 answer). Either writes an ordinary comment thread, in one step that one Undo takes back: the
 person's message first, then each answer as a reply by its agent's handle (the Ask's own Make
 Comment does the same), on the passage the chat was about, or at the top of the document after its
-front matter when the chat has none or the passage is no longer there. The card says plainly that
+front matter, on the first line a comment can stand on (not a code fence, a table, a rule or indented code), when the chat has none or the passage is no longer there; a document with no such line is offered no keep, and the card says why. Each answer is written whole, as it was drawn, never cut to the length of an agent's reply. The card says plainly that
 a kept chat goes wherever the file goes, and that its agents read it as they read any comment (as
-untrusted text). A keep is capped at the newest 20 messages and 20 KB, and the card says when it
-cuts. It needs no format of its own: a kept chat is a comment thread, which Word, Quick Look, the
+untrusted text). A keep is capped at the newest 20 messages and 20 KB of questions and answers together (the newest
+message is always kept, however long), and the card says when it cuts; the plan the card showed is
+what is kept. It needs no format of its own: a kept chat is a comment thread, which Word, Quick Look, the
 merge and `redlines lint` already handle. Deleting it is the thread's delete, which leaves copies
 in git history and in anyone's copy of the file.
 

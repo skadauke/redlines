@@ -58,8 +58,8 @@ export interface KeepSummary {
   /** How many messages (a question with its answer) the thread holds, of `of` in the exchange. */
   messages: number;
   of: number;
-  /** Whether the thread is anchored on the passage the chat was about, or goes at the top. */
-  place: 'passage' | 'top';
+  /** Whether the thread is anchored on the passage the chat was about, goes at the top, or can't go. */
+  place: 'passage' | 'top' | 'none';
   /** The passage, when there is one the chat was about. */
   passage?: string;
 }
@@ -95,7 +95,8 @@ interface ChatHandlers {
    */
   keep?: {
     plan(turn: AskTurn, scope: KeepScope): KeepSummary;
-    run(turn: AskTurn, scope: KeepScope): void;
+    /** Does it, as `summary` (what the card showed) said: not a plan worked out again. */
+    run(turn: AskTurn, scope: KeepScope, summary: KeepSummary): void;
   };
   openLink?: (url: string) => void;
   /** The panel needs the agents listed again (the menu opened). */
@@ -488,9 +489,11 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     const one = keep.plan(turn, 'answer');
     const all = keep.plan(turn, 'exchange');
     const where =
-      one.place === 'passage' && one.passage !== undefined
-        ? `On \u201c${shortQuote(one.passage)}\u201d`
-        : 'At the top of the document';
+      one.place === 'none'
+        ? 'There is no place in this document where a comment can stand.'
+        : one.place === 'passage' && one.passage !== undefined
+          ? `On \u201c${shortQuote(one.passage)}\u201d`
+          : 'At the top of the document';
     ask.append(
       el('div', 'rl-chat-confirm-text', 'Keep in Document'),
       el(
@@ -506,24 +509,26 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
       ),
     );
     const row = el('div', 'rl-chat-keep-actions');
-    const choose = (scope: KeepScope, label: string, note?: string) => {
+    const choose = (scope: KeepScope, label: string, summary: KeepSummary, note?: string) => {
       const button = el('button', 'rl-chat-keep-choice');
       button.type = 'button';
       button.append(el('span', 'rl-chat-keep-label', label));
       if (note !== undefined) button.append(el('span', 'rl-chat-keep-note', note));
       button.addEventListener('click', () => {
         closeMenu();
-        keep.run(turn, scope);
+        keep.run(turn, scope, summary);
       });
       return button;
     };
-    row.append(choose('answer', 'Keep This Answer'));
+    // With no place for a comment, nothing is offered to keep.
+    if (one.place !== 'none') row.append(choose('answer', 'Keep This Answer', one));
     // The whole exchange is offered when there is more than this answer to it.
-    if (all.of > 1) {
+    if (all.of > 1 && one.place !== 'none') {
       row.append(
         choose(
           'exchange',
           'Keep the Whole Exchange',
+          all,
           all.messages < all.of
             ? `The latest ${all.messages} of ${all.of} messages: a keep is capped.`
             : `${all.messages} messages`,

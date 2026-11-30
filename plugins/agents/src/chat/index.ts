@@ -165,6 +165,8 @@ export function createChat(options: ChatOptions): Chat {
     return made;
   }
 
+  /** What each card said a keep would hold, which pressing its button keeps. */
+  const plans = new WeakMap<object, ReturnType<typeof planKeep>>();
   /** The turns the conversation shown has, as they are drawn. */
   const shownTurns = (): readonly AskTurn[] => current?.session?.state.turns ?? [];
 
@@ -247,16 +249,18 @@ export function createChat(options: ChatOptions): Chat {
           keep: {
             plan: (turn, scope) => {
               const plan = planKeep(turn, shownTurns(), scope);
-              const place = options.keeper?.placed(plan.about) ?? 'top';
-              return {
+              const summary = {
                 messages: plan.turns.length,
                 of: plan.of,
-                place,
+                place: options.keeper?.placed(plan.about) ?? 'top',
                 ...(plan.about === undefined ? {} : { passage: plan.about }),
-              };
+              } as const;
+              plans.set(summary, plan);
+              return summary;
             },
-            run: (turn, scope) => {
-              const plan = planKeep(turn, shownTurns(), scope);
+            // What the card showed is what is kept, even if an answer came since.
+            run: (turn, scope, summary) => {
+              const plan = plans.get(summary) ?? planKeep(turn, shownTurns(), scope);
               try {
                 options.keeper?.keep(plan.turns, plan.about);
                 const said =

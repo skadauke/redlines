@@ -6,7 +6,7 @@
 
 import type { Author, Editor } from '@redlines/editor';
 import { frontMatterEnd } from '@redlines/format';
-import { keepAsComment } from '../ask/actions.ts';
+import { canAnchor, keepAsComment } from '../ask/actions.ts';
 import { quoteFinder } from '../ask/answer.ts';
 import type { AskTurn } from '../ask/session.ts';
 
@@ -55,8 +55,11 @@ export function planKeep(turn: AskTurn, all: readonly AskTurn[], scope: KeepScop
 
 /** What the document does with a keep: where it would go now, and the keep itself. */
 export interface ChatKeeper {
-  /** Whether `about` is in the document now (the thread goes there), else at the top. */
-  placed(about: string | undefined): 'passage' | 'top';
+  /**
+   * Where the thread would go now: on `about` when it is in the document, else at the top of the
+   * body (its first line a comment can stand on), or nowhere when no line of the document can hold one.
+   */
+  placed(about: string | undefined): 'passage' | 'top' | 'none';
   /** Writes the thread; throws an EditError, whose message is the reason, when it can't. */
   keep(turns: readonly AskTurn[], about: string | undefined): void;
 }
@@ -68,23 +71,47 @@ interface KeeperOptions {
   showThread?: (thread: string) => boolean;
 }
 
+/** The lines at the top of the body a comment is tried on, before the end of the document. */
+const TOP_LINES = 40;
+
 /** The keeper of the document the editor shows. */
 export function documentKeeper(options: KeeperOptions): ChatKeeper {
   const where = (about: string | undefined) => {
-    const text = options.editor().view.state.doc.toString();
+    const editor = options.editor();
+    const text = editor.view.state.doc.toString();
     const found = about === undefined ? null : quoteFinder(text)(about);
-    if (found) return { range: found, place: 'passage' as const };
-    // At the top of the body, after the front matter, where a comment can stand.
+    if (found && canAnchor(editor, found, options.author)) {
+      return { range: found, place: 'passage' as const };
+    }
+    // The top of the body: after the front matter, on the first line a comment can stand on (a
+    // code fence, a table, a rule or indented code can't hold one), and at the end as the last try.
     const front = frontMatterEnd(text);
-    const next = front < 0 ? 0 : text.indexOf('\n', front) + 1;
-    const at = front < 0 ? 0 : next === 0 ? text.length : next;
-    return { range: { from: at, to: at }, place: 'top' as const };
+    let at = front < 0 ? 0 : text.indexOf('\n', front) + 1 || text.length;
+    for (let line = 0; line < TOP_LINES && at < text.length; line++) {
+      if (canAnchor(editor, { from: at, to: at }, options.author)) {
+        return { range: { from: at, to: at }, place: 'top' as const };
+      }
+      const next = text.indexOf('\n', at) + 1;
+      if (next === 0) break;
+      at = next;
+    }
+    const end = { from: text.length, to: text.length };
+    return canAnchor(editor, end, options.author)
+      ? { range: end, place: 'top' as const }
+      : { range: end, place: 'none' as const };
   };
   return {
     placed: (about) => where(about).place,
     keep(turns, about) {
-      const { range } = where(about);
-      const thread = keepAsComment(options.editor(), { range, turns, author: options.author });
+      const { range, place } = where(about);
+      // The card offers nothing to keep when there is no place; a keep that asks anyway writes nothing.
+      if (place === 'none') return;
+      const thread = keepAsComment(options.editor(), {
+        range,
+        turns,
+        author: options.author,
+        whole: true,
+      });
       options.showThread?.(thread);
     },
   };
