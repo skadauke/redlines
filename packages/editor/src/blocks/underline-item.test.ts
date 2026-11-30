@@ -4,8 +4,10 @@
 // a word typed in it was refused ("A line that is only Markdown syntax takes no change."). It is
 // written as the item's line typed again after `t`, in a replacement of the unit that holds both,
 // which reads alike in every order of decisions.
-import { describe } from 'vitest';
-import { scriptRows } from './script.ts';
+import { describe, expect, it } from 'vitest';
+import { micromark } from 'micromark';
+import { newestView } from '@redlines/format';
+import { notation, runScript, scriptRows } from './script.ts';
 
 describe('typing in an empty item the file reads as an underline (#1652)', () => {
   scriptRows([
@@ -24,4 +26,72 @@ describe('typing in an empty item the file reads as an underline (#1652)', () =>
       expect: { file: '- o⏎  - t⏎    - x⏎- z' },
     },
   ]);
+});
+
+// The review of #1706: the retry above is for text typed there. A paste of items (or of lines)
+// would write two markers on one line (`    - - a`) or move `t` off its marker, where the base
+// refused it, so the retry leaves it to the refusal. Every paste leaves the file's items sound.
+// (An item with a second paragraph, `- a⏎⏎  more`, goes in as text with and without the retry: the
+// review's finding 3, as at the base, and not tried here.)
+describe('pasting into an empty item the file reads as an underline (#1706)', () => {
+  const docs = [
+    '- o⏎  - t⏎    - ‸⏎',
+    '- o⏎  - t⏎    - ‸⏎- z⏎',
+    '1. o⏎   1. t⏎      1. ‸⏎',
+    '> - o⏎>   - t⏎>     - ‸⏎',
+  ];
+  const pastes = [
+    '- a⏎⏎- b',
+    '1. a⏎2. b',
+    '- [ ] a⏎- [x] b',
+    '  - a⏎    - b',
+    '    - a⏎    - b',
+    '- a',
+    '  - a',
+    '> a',
+    'a⏎b',
+    'a⏎⏎b',
+    'a',
+  ];
+  const items = (html: string) => [...html.matchAll(/<li>\s*(?:<p>)?([^<]*)/g)].map((m) => m[1]!);
+  it('writes no line with two markers, moves no text and keeps the other items', () => {
+    const problems: string[] = [];
+    for (const doc of docs) {
+      for (const paste of pastes) {
+        for (const tc of [true, false]) {
+          const script = {
+            name: 'p',
+            doc,
+            keys: [{ paste: paste.replaceAll('⏎', '\n') }],
+            tc,
+            expect: {},
+          };
+          const result = runScript(script, { light: true });
+          const label = `${doc} + ${paste} (tc ${tc})`;
+          if (result.refusals.length) continue;
+          const newest = newestView(result.file).text;
+          for (const line of newest.split('\n')) {
+            if (
+              /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(?:[-+*]|\d{1,9}[.)])[ \t]/.test(
+                line,
+              )
+            )
+              problems.push(`${label}: two markers in ${JSON.stringify(line)}`);
+          }
+          const html = micromark(newest.replace(/^>[ ]?/gm, ''), { allowDangerousHtml: true });
+          for (const text of items(html)) {
+            if (/^(?:[-+*]|\d{1,9}[.)])(?:\s|$)/.test(text.trim()))
+              problems.push(`${label}: an item starts with a marker: ${JSON.stringify(text)}`);
+          }
+          for (const word of ['o', 't']) {
+            if (!items(html).some((text) => text.trim() === word))
+              problems.push(`${label}: ${word} is no longer an item's text in ${notation(newest)}`);
+          }
+          if (/z/.test(doc) && !items(html).some((text) => text.trim() === 'z'))
+            problems.push(`${label}: z is gone`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  }, 60_000);
 });
