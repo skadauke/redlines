@@ -33,7 +33,7 @@ import { scriptRows, type Script } from './script.ts';
 
 /** The refusal that main has for a marker in a quote on the first line of the file, tracked. */
 const DEEP_AT_START =
-  "A marker inside a quote or another list can't be taken out of the first line of the file while Track Changes is on. Turn Track Changes off for this change, or start the file with a line of text first.";
+  "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
 
 /** What a script ends with: the newest view, or the refusal (the file as it was). */
 type Ending = string | { refusal: string };
@@ -147,10 +147,9 @@ scriptRows(
 );
 
 /** What is left of those two refusals in Track Changes on: main's, which the guard of #808 keeps. */
-const CODE_WHOLE =
-  "This code block can't be added as a tracked change here. Add it whole, from its opening fence to its closing one, and with a blank line after it in a list or a quote.";
+const CODE_WHOLE = "A code block can't be tracked as typed here.";
 const NO_MARKER_THERE =
-  "A marker can't go in a line's indentation, or in front of or inside its list marker, quote marker or heading #s.";
+  "Changes in front of a line's bullet, quote mark or heading # can't be tracked.";
 /** Other shapes of what is under the item: tabs, a quote, a fence, code, a task item, a quote around it. */
 scriptRows(
   rows([

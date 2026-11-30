@@ -14,6 +14,7 @@ import {
   createAltText,
   createAsk,
   createChat,
+  trackChanges,
   createLiveLines,
   documentPassages,
   createMacAgents,
@@ -34,8 +35,6 @@ import {
   PLAIN_ONLY_TRACKING,
   READ_ONLY_DOCUMENT,
   setImageSrcs,
-  UNTRACKED_DETAILS,
-  UNTRACKED_TITLE,
   type Author,
   type CropRect,
   type EditorTyping,
@@ -704,8 +703,7 @@ function loggedQuestions(asker: UntrackedAsker): UntrackedAsker {
       // The text as it is when the question is asked (read at once), before the answer changes it.
       const context = eventContext();
       const answer = await asker.ask(reason, words);
-      const detail = reason === 'accept-pending' ? '' : UNTRACKED_DETAILS[reason];
-      const question = words?.title ?? `${UNTRACKED_TITLE} ${detail}`.trim();
+      const question = words.detail ? `${words.title} ${words.detail}` : words.title;
       void context.then((read) =>
         devLog.writeQuestion(question, answer === 'make' ? 'Make Edit' : 'Cancel', {
           ...read,
@@ -997,6 +995,7 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
     getParsed: () => editor.getParsed(),
     getMet: () => settings.people,
     me: author.handle,
+    getOwnColor: () => author.color,
     // The default agent comes first in the list (#528).
     agents: () => defaultFirst(knownAgents, loadSettings().defaultAgent),
     agentsOnly,
@@ -1451,6 +1450,9 @@ function reportWindow(): void {
 // The document's chat (#1194): a column in the sidebar's second view, kept per document in the
 // app's own data. It runs the agents as Ask does, and reads the same things; what it needs from
 // later in this file is looked up when it is used, so that it can be made here, for the sidebar.
+// What became of the changes an Ask's agent suggested, which the chat's history says (#1593): it
+// watches the editor from here on, so that a decision made anywhere is seen.
+const changeTracker = trackChanges(editor);
 const chat = createChat({
   agents,
   author,
@@ -1468,6 +1470,7 @@ const chat = createChat({
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
   chosenModel: (agent) => loadSettings().agentModels[agent],
   store: isTauri ? tauriChatStore() : browserChatStore(),
+  changes: changeTracker,
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
   openPreferences: () => openAgentPreferences(),
@@ -1783,9 +1786,11 @@ function openFilesAndFoldersSettings(): void {
   });
 }
 
-// Ask: a question about the selection, answered in a bubble beside it, which writes nothing to the
-// file. It runs the agents as a comment's run does, with the tools that read; registered here, after
-// the review interface, it follows Add Comment and Highlight in the Format menu.
+// Ask: a question about the selection, answered in a bubble beside it. It runs the agents as a
+// comment's run does, with the tools that read, and one that suggests a change (#1593): a tracked
+// change in the agent's name, in the selection, which the bubble lists to accept or reject. Nothing
+// else is written to the file. Registered here, after the review interface, it follows Add Comment
+// and Highlight in the Format menu.
 const ask = createAsk(editor, {
   agents,
   author,
@@ -1794,6 +1799,8 @@ const ask = createAsk(editor, {
     generation: () => controller.generation,
     read: () => editor.getDoc(),
   },
+  // An agent's change goes in as a comment's run's does: a step to undo, tracked in its name.
+  edits: { apply: (next, step, base) => controller.applyAgentEdit(next, step, base) },
   projectRoot: projectOf,
   settings: agentSettings,
   // An Ask that names no agent goes to the one the person chose in Preferences (#528).
@@ -1802,7 +1809,7 @@ const ask = createAsk(editor, {
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
-  openInChat: () => openChat(),
+  openInChat: (conversation) => openChat(conversation),
   // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
   keepInChat: (text) => {
     chat.keepDraft(text);
@@ -2214,11 +2221,15 @@ const toggleSidebar = () => {
   render();
 };
 
-/** Opens the sidebar at the chat, at its newest message, with the keyboard in the composer. */
-const openChat = () => {
+/**
+ * Opens the sidebar at the chat: at the conversation `conversation` (an Ask's, #1592) and its newest
+ * message, with the keyboard in the composer.
+ */
+const openChat = (conversation?: string) => {
   sidebar.setView('chat');
   if (!settings.sidebarOpen) changeSettings({ sidebarOpen: true });
   render();
+  chat.show(conversation);
   chat.reveal();
   chat.focus();
 };
@@ -2995,7 +3006,7 @@ watchSettings((changed) => {
   editor.setMarkupView(settings.markupView);
   editor.setPeople(settings.people);
   const next = authorFrom(settings, gitAuthor);
-  if (next.handle !== author.handle || next.name !== author.name) {
+  if (next.handle !== author.handle || next.name !== author.name || next.color !== author.color) {
     setAuthor(next);
     editor.setAuthor({ ...author });
     // The sidebar's foot shows the name.

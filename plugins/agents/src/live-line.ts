@@ -396,7 +396,8 @@ function askTitle({ agentName, readLimit, toolbox }: LiveLine & { kind: 'asking'
 
 /**
  * What the question means, in a sentence. A run changes this document; a question (`readOnly`)
- * changes nothing, for an agent that is held to reading its folder. One that can't be held to it
+ * changes nothing, or only suggests changes to its selection (`suggests`, #1593), for an agent that
+ * is held to reading its folder. One that can't be held to it
  * (`readLimit` is 'machine': an agent the person added) is told as it is: its own settings decide
  * what it reads, and for a question it may also act on its own, which Redlines can't stop.
  */
@@ -405,6 +406,7 @@ function askNote({
   folder,
   readLimit,
   readOnly,
+  suggests,
   toolbox,
 }: LiveLine & { kind: 'asking' }): string {
   // An agent with no toolbox is sent the document and the thread, and answers in a reply. What
@@ -416,9 +418,14 @@ function askNote({
     const reads = `Redlines can’t keep ${agentName} to one folder: its own settings decide what it reads.`;
     return readOnly === true ? `${reads} It may also act on its own.` : reads;
   }
-  return readOnly === true
-    ? `${agentName} reads files here to answer, and changes nothing.`
-    : `${agentName} reads files here to answer, and changes only this document.`;
+  if (readOnly === true) {
+    // A question that may suggest changes (#1593) says what it may do: they are suggestions, and
+    // only in the selection.
+    return suggests === true
+      ? `${agentName} reads files here to answer, and may suggest changes to your selection.`
+      : `${agentName} reads files here to answer, and changes nothing.`;
+  }
+  return `${agentName} reads files here to answer, and changes only this document.`;
 }
 
 let askCount = 0;
@@ -626,10 +633,11 @@ export function createLiveLines(deps: LiveLinesDeps): LiveLines {
     const handle = agentHandle(agent, me);
     const parsed = deps.getParsed();
     const met = deps.getMet?.() ?? null;
-    let colors = assignColors(parsed, me, met);
+    const picked = deps.author.color;
+    let colors = assignColors(parsed, me, met, picked);
     if (!colors.has(handle)) {
       const people = [...parsed.ledger.people, { handle, name: '' }];
-      colors = assignColors({ ...parsed, ledger: { ...parsed.ledger, people } }, me, met);
+      colors = assignColors({ ...parsed, ledger: { ...parsed.ledger, people } }, me, met, picked);
     }
     return { color: `rl-author-${colors.get(handle) ?? 0}` };
   }

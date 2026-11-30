@@ -7,7 +7,7 @@ import { describe } from 'vitest';
 import { type Script, scriptRows, type Step } from './script.ts';
 
 /** Format §3.8's words for an edit of front matter with Track Changes on. */
-const FRONT = "Front matter can't be edited with Track Changes on yet.";
+const FRONT = "Changes in front matter can't be tracked.";
 
 interface Row {
   name: string;
