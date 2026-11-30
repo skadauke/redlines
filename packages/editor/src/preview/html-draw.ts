@@ -1,6 +1,6 @@
 // The drawing of inline HTML (#687, html-inline.ts has the parse): an element's text drawn as the
-// element, through a mark decoration with the real tag name, and its tags hidden unless the
-// selection touches the element, as the tags of `<sub>` and `<sup>` are. `<br>` is a line break and
+// element, through a mark decoration with the real tag name, and its tags hidden unless the caret
+// is in the element (`reveal.ts`), as the tags of `<sub>` and `<sup>` are. `<br>` is a line break and
 // `<wbr>` is nothing, each stepped over by the caret as one unit; the open tag of an element GitHub
 // drops that has no text shows as a small muted chip, drawn as an image is: the source shows while
 // the selection is inside it.
@@ -10,6 +10,7 @@ import { Decoration, WidgetType } from '@codemirror/view';
 import type { syntaxTree } from '@codemirror/language';
 import { keptAttributes, readTag } from './html-inline.ts';
 import { selectionInside } from './image.ts';
+import { revealsSource, showsSource } from './reveal.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -26,10 +27,6 @@ const UNCHECKED = new Set(['code', 'tt', 'kbd', 'samp', 'var']);
 
 /** Attributes that go to the element as they are, for how it is drawn (never an address). */
 const PASSED = new Set(['dir', 'lang']);
-
-function touches(state: EditorState, from: number, to: number): boolean {
-  return state.selection.ranges.some((range) => range.from <= to && range.to >= from);
-}
 
 /** A paired element: its text in the element, its tags hidden or, with the caret in it, shown. */
 export function htmlElement(b: Sink, node: SyntaxNode): void {
@@ -54,7 +51,7 @@ export function htmlElement(b: Sink, node: SyntaxNode): void {
       Decoration.mark({ tagName: name, class: class_, attributes }).range(open.to, close.from),
     );
   }
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   b.syntax(open.from, open.to, shown);
   b.syntax(close.from, close.to, shown);
 }
@@ -144,8 +141,10 @@ export function htmlHeading(b: Sink, node: SyntaxNode): boolean {
     [node.from, open],
     [close, close + 5],
   ] as const) {
+    // The caret strictly inside a tag: at its edge it is in the heading's text. A selection shows
+    // it only when made inside the tag.
     const inside = b.state.selection.ranges.some((range) =>
-      range.empty ? range.from > from && range.from < to : range.from < to && range.to > from,
+      range.empty ? range.from > from && range.from < to : showsSource(range, from, to),
     );
     b.syntax(from, to, inside);
   }

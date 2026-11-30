@@ -1,7 +1,9 @@
 //! The images the preview loads (design, Rendering): those in the folders the sidebars show
-//! (`project::Projects`), and nothing else. The page loads them through `asset:` URLs, which it
-//! makes with `convertFileSrc` (`src/host.ts`), and asks only for the files of its own project
-//! (`src/images.ts`); what those URLs reach is the app's to decide, here.
+//! (`project::Projects`), and in the reach of each document (`project::reach_of`, #1557): the home
+//! folder, or the document's drive where that is another, wherever the document is in it, with a
+//! repository or without. Nothing else, and nothing hidden. The page loads them through `asset:`
+//! URLs, which it makes with `convertFileSrc` (`src/host.ts`), and asks only for the files of its
+//! own project and reach (`src/images.ts`); what those URLs reach is the app's to decide, here.
 //!
 //! The app answers those URLs itself (`serve`), from a scope of its own that only a sidebar widens.
 //! Tauri's own asset protocol is left out (no `protocol-asset` feature, and no `assetProtocol` in
@@ -27,7 +29,8 @@ use tauri::{AppHandle, Manager, Runtime, UriSchemeContext, UriSchemeResponder, U
 use crate::project::Projects;
 
 /// What the page may load through `asset:` URLs: a scope of the app's own, which starts empty and
-/// takes each folder a sidebar shows (`allow_shown`), and nothing else.
+/// takes each folder a sidebar shows and the reach of each document (`allow_shown`), and nothing
+/// else.
 #[derive(Clone)]
 pub struct Images(tauri::fs::Scope);
 
@@ -66,8 +69,9 @@ impl Images {
     }
 }
 
-/// Lets the page load the files of each folder a sidebar shows, from the first time it is shown,
-/// with its subfolders unless it is shown alone (`Projects::on_new_folder`).
+/// Lets the page load the files of each folder a sidebar shows, and of the reach of each document,
+/// from the first time it is shown, with its subfolders unless it is shown alone
+/// (`Projects::on_new_folder`).
 fn allow_shown(images: &Images, projects: &Projects) {
     let images = images.clone();
     projects.on_new_folder(move |folder, whole| images.allow_folder(folder, whole));
@@ -661,7 +665,7 @@ mod tests {
         let app = tauri::test::mock_app();
         let (images, projects) = (Images::new(&app).unwrap(), Projects::default());
         allow_shown(&images, &projects);
-        projects.show(&folder.join("repo/docs/plan.md"));
+        show(&projects, &folder, &folder.join("repo/docs/plan.md"));
         let at = |name: &str| agent_image(&images, &folder.join(name).to_string_lossy());
         let seen = at("repo/cat.png").unwrap();
         assert_eq!(seen.mime_type, "image/png");
@@ -705,7 +709,7 @@ mod tests {
         let app = tauri::test::mock_app();
         let (images, projects) = (Images::new(&app).unwrap(), Projects::default());
         allow_shown(&images, &projects);
-        projects.show(&folder.join("repo/docs/plan.md"));
+        show(&projects, &folder, &folder.join("repo/docs/plan.md"));
         let at = |name: &str| crop_image(&images, &folder.join(name).to_string_lossy());
         assert_eq!(at("repo/cat.png").unwrap().mime_type, "image/png");
         assert!(at("other/owl.png").is_err());
@@ -730,7 +734,7 @@ mod tests {
         let app = tauri::test::mock_app();
         let (images, projects) = (Images::new(&app).unwrap(), Projects::default());
         allow_shown(&images, &projects);
-        projects.show(&folder.join("repo/docs/plan.md"));
+        show(&projects, &folder, &folder.join("repo/docs/plan.md"));
         let ask = |names: &[&str]| {
             let paths: Vec<String> = names
                 .iter()
@@ -781,7 +785,7 @@ mod tests {
         let loads = |name: &str| images.may_load(&folder.join(name)).is_ok();
         // Nothing, until a sidebar shows the project.
         assert!(!loads("repo/docs/img/cat.png"));
-        projects.show(&folder.join("repo/docs/plan.md"));
+        show(&projects, &folder, &folder.join("repo/docs/plan.md"));
         // The repository, with its subfolders.
         assert!(loads("repo/docs/img/cat.png"));
         assert!(loads("repo/docs/plan.md"));
@@ -835,7 +839,7 @@ mod tests {
         app.manage(Projects::default());
         set_up(app.handle()).unwrap();
         let projects = app.state::<Projects>();
-        projects.show(&folder.join("repo/docs/plan.md"));
+        show(&projects, &folder, &folder.join("repo/docs/plan.md"));
 
         let dropped = [
             "private",
@@ -847,7 +851,7 @@ mod tests {
             "",
         ];
         dropped_as_tauri_does(&app, &dropped.map(|name| folder.join(name)));
-        projects.show(&folder.join("later/notes.md"));
+        show(&projects, &folder, &folder.join("later/notes.md"));
 
         let status = |name: &str| response_from(app.handle(), &request_for(&folder.join(name)));
         let statuses = [
@@ -935,6 +939,14 @@ mod tests {
     /// A web page that would run script, if it were ever opened as one.
     const PAGE: &[u8] = b"<html><body><script>alert(1)</script></body></html>";
 
+    /// Shows the project of `file`, with a home folder of its own, empty, in the test's `folder`: the
+    /// real one is the machine's, and may hold the temp folder.
+    fn show(projects: &Projects, folder: &Path, file: &Path) {
+        let home = folder.join("home");
+        fs::create_dir_all(&home).unwrap();
+        projects.show_with(file, Some(&home));
+    }
+
     /// A project folder the page may load from, holding `files` by name and bytes, and the
     /// page's `Images`.
     fn project(name: &str, files: &[(&str, &[u8])]) -> (PathBuf, Images) {
@@ -1019,6 +1031,61 @@ mod tests {
             assert_eq!(answer.status(), StatusCode::FORBIDDEN, "{name}");
             assert!(answer.body().is_empty(), "{name}");
         }
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_page_loads_a_picture_from_anywhere_in_the_home_folder_and_from_nowhere_else() {
+        let folder = folder("reach");
+        make(
+            &folder,
+            &[
+                "home/notes/plan.md",
+                "home/Documents/figures/",
+                "home/.private/",
+                "elsewhere/",
+                "repo/.git/",
+                "repo/docs/plan.md",
+            ],
+        );
+        for name in [
+            "home/shared/map.png",
+            "home/Documents/figures/chart.png",
+            "home/.private/secret.png",
+            "elsewhere/owl.png",
+        ] {
+            fs::create_dir_all(folder.join(name).parent().unwrap()).unwrap();
+            fs::write(folder.join(name), PNG).unwrap();
+        }
+        fs::write(folder.join("home/shared/notes.txt"), "not a picture").unwrap();
+        let home = folder.join("home");
+        let app = tauri::test::mock_app();
+        let (images, projects) = (Images::new(&app).unwrap(), Projects::default());
+        allow_shown(&images, &projects);
+        // A document in a plain folder of the home folder, and one in a repository in it.
+        projects.show_with(&home.join("notes/plan.md"), Some(&home));
+        let get = |path: &Path| response(&images, &request_for(path)).status();
+        // A picture outside the document's folder shows, anywhere in the home folder (#1557).
+        assert_eq!(get(&home.join("shared/map.png")), StatusCode::OK);
+        assert_eq!(
+            get(&home.join("Documents/figures/chart.png")),
+            StatusCode::OK
+        );
+        // Not what is hidden, not a file that is no picture, and not what is outside the home folder.
+        assert_eq!(
+            get(&home.join(".private/secret.png")),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(get(&home.join("shared/notes.txt")), StatusCode::FORBIDDEN);
+        assert_eq!(
+            get(&folder.join("elsewhere/owl.png")),
+            StatusCode::FORBIDDEN
+        );
+        // The home folder's pictures are no sidebar's: the preview reads them, nothing lists them.
+        assert!(projects.folders().iter().all(|shown| shown != &home));
+        // A document in a repository outside the home folder: its project, and the home folder.
+        show(&projects, &folder, &folder.join("repo/docs/plan.md"));
+        assert_eq!(get(&home.join("shared/map.png")), StatusCode::OK);
         fs::remove_dir_all(&folder).unwrap();
     }
 

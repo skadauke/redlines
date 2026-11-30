@@ -3,8 +3,8 @@
 // to preview, runs the renderer that is bundled in it (PreviewRenderer.swift, preview.js), and never
 // calls the `redlines` program, the app or anything on the PATH. It is sandboxed, has no network
 // entitlement, and the page it sends carries no script. A document's local images are loaded from
-// beside it (PreviewImages.swift) and sent as attachments of the reply, which the page names by
-// `cid:`; an image from a server is never loaded.
+// beside it, and the pictures it embeds as base64 are decoded (PreviewImages.swift), and sent as
+// attachments of the reply, which the page names by `cid:`; an image from a server is never loaded.
 
 import Foundation
 import QuickLookUI
