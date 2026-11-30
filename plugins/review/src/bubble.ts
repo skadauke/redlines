@@ -334,7 +334,7 @@ const STYLE = `
 }
 .rl-bubble-head { display: flex; align-items: center; gap: 7px; min-width: 0; margin-bottom: 4px; white-space: nowrap; }
 .rl-bubble .rl-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background-color: var(--rl-color); }
-.rl-bubble-name { flex: none; max-width: 100%; overflow: hidden; font-weight: 700; text-overflow: ellipsis; }
+.rl-bubble-name { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; }
 .rl-bubble-for { min-width: 0; overflow: hidden; color: var(--rl-ink-2); text-overflow: ellipsis; }
 .rl-bubble-time { flex: none; margin-left: auto; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-bubble-what, .rl-bubble-text { overflow-wrap: anywhere; }
