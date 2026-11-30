@@ -1,0 +1,61 @@
+// @vitest-environment happy-dom
+// Return at the end of the line before a comment whose range starts with the line break (#1570):
+// the new item goes in front of the comment's opener, outside the comment, with Track Changes on
+// and off, and text typed in it stays outside too. Typing and Return at the comment's other end, and
+// typing at its start, are as they were. Each script is held to the suite's invariants.
+import { describe } from 'vitest';
+import { scriptRows } from './script.ts';
+
+const LEDGER =
+  '⏎⏎<!-- redlines⏎version: 1⏎comments:⏎  c3c3:⏎    by: bo⏎    at: 2026-11-01T10:00Z⏎    text: |-⏎      Why?⏎-->⏎';
+const doc = (body: string) => `${body}${LEDGER}`;
+
+describe('Return and typing at the ends of a comment over list items (#1570)', () => {
+  scriptRows([
+    {
+      name: 'Return before a comment that starts with the line break, Track Changes off',
+      doc: doc('- one‸<!--cmt c3c3-->⏎- two<!--/c3c3-->'),
+      keys: ['Enter', { type: 'x' }],
+      tc: false,
+      expect: { caret: '- one⏎- x‸<!--cmt c3c3-->⏎- two<!--/c3c3-->' },
+    },
+    {
+      name: 'Return before a comment that starts with the line break, Track Changes on',
+      doc: doc('- one‸<!--cmt c3c3-->⏎- two<!--/c3c3-->'),
+      keys: ['Enter', { type: 'x' }],
+      tc: true,
+      expect: {
+        caret: '- one<ins><split>⏎- x‸</ins><!--cmt c3c3-->⏎- two<!--/c3c3-->',
+        newest: '- one⏎- x⏎- two⏎',
+      },
+    },
+    {
+      name: 'the same in a numbered list, Track Changes on',
+      doc: doc('1. one‸<!--cmt c3c3-->⏎2. two<!--/c3c3-->'),
+      keys: ['Enter'],
+      tc: true,
+      expect: { caret: '1. one<split>⏎2. ‸<!--cmt c3c3-->⏎2. two<!--/c3c3-->' },
+    },
+    {
+      name: 'Return at the end of a comment: after its closer, Track Changes on',
+      doc: doc('- one <!--cmt c3c3-->two‸<!--/c3c3-->'),
+      keys: ['Enter', { type: 'x' }],
+      tc: true,
+      expect: { newest: '- one two⏎- x⏎' },
+    },
+    {
+      name: 'typing at a comment’s start stays outside it, Track Changes off',
+      doc: doc('- one ‸<!--cmt c3c3-->two<!--/c3c3-->'),
+      keys: [{ type: 'x' }],
+      tc: false,
+      expect: { file: '- one x<!--cmt c3c3-->two<!--/c3c3-->' },
+    },
+    {
+      name: 'typing at a comment’s end extends it, Track Changes off',
+      doc: doc('- one <!--cmt c3c3-->two‸<!--/c3c3-->'),
+      keys: [{ type: 'x' }],
+      tc: false,
+      expect: { file: '- one <!--cmt c3c3-->twox<!--/c3c3-->' },
+    },
+  ]);
+});
