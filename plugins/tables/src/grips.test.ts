@@ -12,6 +12,7 @@ import {
   touchedRows,
   wholeRect,
 } from '@redlines/editor';
+import { CONTEXT_MENU_EVENT, type ContextMenuOffer } from '@redlines/plugin-api/context-menu';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTables } from './index.ts';
 
@@ -916,5 +917,84 @@ describe('where a table ends with its caption (#1271)', () => {
     expect(end(table, table)).toBe(table.length);
     expect(end(`${table}\n\nAfter: not a caption.`, table)).toBe(table.length);
     expect(end(`${table}\n\n:not a caption`, table)).toBe(table.length);
+  });
+});
+
+describe('a right-click on the corner widget and the + strips (#1575)', () => {
+  const q = (editor: Editor, selector: string) =>
+    editor.view.dom.querySelector<HTMLElement>(selector);
+  /** What the app is offered; it takes every offer, as the desktop's does by drawing the menu. */
+  const listen = () => {
+    const offers: ContextMenuOffer[] = [];
+    const stop = new AbortController();
+    document.addEventListener(
+      CONTEXT_MENU_EVENT,
+      (offer) => {
+        offers.push((offer as CustomEvent<ContextMenuOffer>).detail);
+        offer.preventDefault();
+      },
+      { signal: stop.signal },
+    );
+    return { offers, stop: () => stop.abort() };
+  };
+  const rightClick = (target: Element) => {
+    const event = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 90,
+      clientY: 90,
+      button: 2,
+    });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const labels = (offer: ContextMenuOffer | undefined) =>
+    offer?.entries.map((entry) => (entry === 'divider' ? entry : entry.label));
+  const run = (offer: ContextMenuOffer | undefined, label: string) => {
+    const row = offer?.entries.find((entry) => entry !== 'divider' && entry.label === label);
+    if (!row || row === 'divider') throw new Error(`no ${label} row`);
+    row.run();
+  };
+
+  it('selects the whole table and offers the table’s menu, where the system’s showed Writing Tools', () => {
+    const editor = mount();
+    const { offers, stop } = listen();
+    move(editor, LEFT + 100, TOP + 60);
+    const event = rightClick(q(editor, '.rl-table-select')!);
+    stop();
+    expect(event.defaultPrevented, 'the system’s menu does not show').toBe(true);
+    expect(labels(offers[0])).toEqual(['Clear Contents', 'Delete Table']);
+    expect([offers[0]?.x, offers[0]?.y]).toEqual([90, 90]);
+    expect(touchedRows(editor.view.state)).toMatchObject({ first: 0, last: 3, rectangle: true });
+    expect(touchedCols(editor.view.state)).toMatchObject({ first: 0, last: 1 });
+  });
+
+  it('runs Delete Table and Clear Contents on the whole table', () => {
+    const editor = mount();
+    const { offers, stop } = listen();
+    move(editor, LEFT + 100, TOP + 60);
+    rightClick(q(editor, '.rl-table-select')!);
+    run(offers[0], 'Clear Contents');
+    // Every cell is emptied, the header's too, and the table stays.
+    expect(editor.getDoc()).not.toMatch(/\| (a|b|11|12|21|22|31|32) /);
+    expect(editor.getDoc()).toContain('| - | - |');
+    move(editor, LEFT + 100, TOP + 60);
+    rightClick(q(editor, '.rl-table-select')!);
+    stop();
+    run(offers[1], 'Delete Table');
+    expect(editor.getDoc()).not.toContain('| - | - |');
+    expect(editor.getDoc()).toContain('Intro.');
+  });
+
+  it('offers nothing from the + strips, whose click is their whole action', () => {
+    const editor = mount();
+    const { offers, stop } = listen();
+    move(editor, LEFT + 300, TOP + 160 - 10);
+    const strip = q(editor, '.rl-edge-col');
+    expect(strip).not.toBeNull();
+    const event = rightClick(strip!);
+    stop();
+    expect(offers).toEqual([]);
+    expect(event.defaultPrevented, 'the app answers it, with no menu').toBe(false);
   });
 });
