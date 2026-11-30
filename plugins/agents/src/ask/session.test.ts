@@ -877,6 +877,12 @@ describe('an Ask that may suggest changes (#1593)', () => {
     expect(marks.length).toBeGreaterThan(0);
     for (const mark of marks) expect(mark.entry.by).toBe('claude-ada');
     expect(session.state.line).toBeNull();
+    // The changes are listed for the bubble, by their marks, and kept with the turn for the chat.
+    expect(session.state.changes.map(({ id }) => id).sort()).toEqual(
+      marks.map(({ id }) => id).sort(),
+    );
+    expect(session.state.changes.map(({ kind }) => kind)).toEqual(['replace', 'replace']);
+    expect(session.state.turns[0]?.changes).toEqual(session.state.changes);
   });
 
   it('holds a change outside the selection: the agent is told it is held, nothing is written, and the person is asked once the question is answered', async () => {
@@ -900,6 +906,7 @@ describe('an Ask that may suggest changes (#1593)', () => {
     await done(session);
     expect(steps).toHaveLength(0);
     expect(doc.text).toBe(PLAN);
+    expect(session.state.changes).toEqual([]);
     // The agent is told in words it can use: not made now, outside the selection, the person is asked.
     expect(told[0]?.isError).toBe(true);
     expect(told[0]?.text).toMatch(/outside the selection/i);
@@ -952,6 +959,10 @@ describe('an Ask that may suggest changes (#1593)', () => {
     const marks = parse(doc.text).marks;
     expect(marks.length).toBeGreaterThan(1);
     for (const mark of marks) expect(mark.entry.by).toBe('claude-ada');
+    // The change that was held joins the list once it is written.
+    expect(session.state.changes.map(({ id }) => id).sort()).toEqual(
+      marks.map(({ id }) => id).sort(),
+    );
   });
 
   it('drops them when the person says Only the Selection, and writes nothing more', async () => {

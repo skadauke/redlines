@@ -37,6 +37,9 @@ import { mentionedAgents } from '../mentions.ts';
 import { decideReach } from '../reach.ts';
 import { agentHandle, type LiveLine, type RunDeps } from '../runs.ts';
 import { splitNext } from './answer.ts';
+import { addedChanges, type AskChange } from './changes.ts';
+
+export type { AskChange } from './changes.ts';
 
 /** What the question is when the person asks nothing: the selected text, explained. */
 export const EXPLAIN = 'Explain this in the context of the document.';
@@ -119,6 +122,11 @@ export interface AskTurn {
    * of `answer`, which never holds it.
    */
   next?: string;
+  /**
+   * The changes the agent suggested while it answered (#1593), by their marks, which the chat
+   * keeps with the turn. Those it was allowed to make later are not in it.
+   */
+  changes?: readonly AskChange[];
 }
 
 /** The agent that answers the next question, and the models it can be told to run (#507). */
@@ -152,6 +160,8 @@ export interface AskState {
   choice: AskChoice | null;
   /** The question of changes outside the selection, while it waits for the person; else null. */
   reach: AskReach | null;
+  /** The changes the newest answer suggested (#1593): the bubble lists them. */
+  changes: readonly AskChange[];
 }
 
 export interface AskSession {
@@ -287,6 +297,7 @@ export function createAskSession(
     line: null,
     choice: null,
     reach: null,
+    changes: [],
   };
   /**
    * The changes an agent made outside the selection, which are held until the person allows them
@@ -449,7 +460,7 @@ export function createAskSession(
     run = { abort, over: false };
     const generation = deps.document.generation();
     held = null;
-    set({ pending: question, line: null, reach: null });
+    set({ pending: question, line: null, reach: null, changes: [] });
     let agent: AgentInfo | null = null;
     let started = false;
     try {
@@ -549,6 +560,8 @@ export function createAskSession(
     let lastRead: string | undefined;
     /** The changes outside the selection that this question held back. */
     const outside: { old_str: string; new_str: string }[] = [];
+    /** The changes this question made, by their marks. */
+    const made: AskChange[] = [];
     const selection = about.selection ?? about.quote;
     const ctx: ToolContext = {
       doc: {
@@ -565,7 +578,12 @@ export function createAskSession(
           if (!edits || !deps.edits) {
             throw new Error('This is a question: nothing is written to the document.');
           }
-          return deps.edits.apply(next, { group: `ask-${mine}`, agent: agent.name }, lastRead);
+          const before = lastRead ?? '';
+          return Promise.resolve(
+            deps.edits.apply(next, { group: `ask-${mine}`, agent: agent.name }, lastRead),
+          ).then(() => {
+            made.push(...addedChanges(before, next, author.handle));
+          });
         },
       },
       author,
@@ -652,6 +670,7 @@ export function createAskSession(
             answer,
             agent: { id: agent.id, name: agent.name },
             ...(next === undefined ? {} : { next }),
+            ...(made.length === 0 ? {} : { changes: [...made] }),
             ...(event.web === true ? { web: true as const } : {}),
             // A chat's history is dated and says which model wrote each answer.
             ...(about.chat === true ? { at: Date.now() } : {}),
@@ -670,6 +689,7 @@ export function createAskSession(
           }
           finish(mine, {
             turns: [...state.turns, turn],
+            changes: [...made],
             line: null,
             reach:
               outside.length === 0
@@ -703,6 +723,8 @@ export function createAskSession(
       for: me,
     };
     let lastRead: string | undefined;
+    /** What the held changes added, to join the list the bubble shows. */
+    const allowed: AskChange[] = [];
     const ctx: ToolContext = {
       doc: {
         read() {
@@ -710,11 +732,12 @@ export function createAskSession(
           return lastRead;
         },
         write(next) {
-          return deps.edits?.apply(
-            next,
-            { group: pending.group, agent: pending.agent.name },
-            lastRead,
-          );
+          const before = lastRead ?? '';
+          return Promise.resolve(
+            deps.edits?.apply(next, { group: pending.group, agent: pending.agent.name }, lastRead),
+          ).then(() => {
+            allowed.push(...addedChanges(before, next, author.handle));
+          });
         },
       },
       author,
@@ -738,6 +761,7 @@ export function createAskSession(
     if (closed) return;
     set({
       reach: null,
+      changes: [...state.changes, ...allowed],
       ...(failed === 0
         ? {}
         : {
