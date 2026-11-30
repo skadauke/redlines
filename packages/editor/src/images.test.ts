@@ -685,6 +685,73 @@ describe('where the editor takes no image', () => {
     }
   });
 
+  it('puts it on its own line after the block where it would break the syntax there (#1601 review)', () => {
+    // A heading's `#`, a bullet, a quote's `>`, a number, a rule: written in them, the link would
+    // undo the block. Right after their space is the text. (A caret on a table's delimiter row is
+    // taken into a cell by the table's own selection, where a picture is drawn.)
+    const cases: [string, number, string][] = [
+      ['# Title\n\nNext\n', 1, '# Title\n\n![](shot.png)\n\nNext\n'],
+      // In front of the `#`, it goes in front of the heading, on its own line.
+      ['# Title\n\nNext\n', 0, '![](shot.png)\n\n# Title\n\nNext\n'],
+      ['- one\n- two\n\nNext\n', 1, '- one\n- two\n\n![](shot.png)\n\nNext\n'],
+      ['> quoted\n\nNext\n', 1, '> quoted\n\n![](shot.png)\n\nNext\n'],
+      ['1. one\n\nNext\n', 2, '1. one\n\n![](shot.png)\n\nNext\n'],
+      ['One\n\n---\n\nNext\n', 6, 'One\n\n---\n\n![](shot.png)\n\nNext\n'],
+    ];
+    for (const [doc, at, after] of cases) {
+      for (const tracking of [false, true]) {
+        const label = `${JSON.stringify(doc)} at ${at}, tracking ${tracking}`;
+        const { editor, given, notices } = load(doc, { tracking });
+        editor.view.dispatch({ selection: { anchor: at } });
+        forceParsing(editor.view, editor.view.state.doc.length, 5000);
+        pasteFiles(editor, [png()]);
+        expect(notices, label).toEqual([]);
+        expect(given[0]!.spot.insert(['shot.png']), label).toBe(true);
+        if (tracking) expect(newestView(editor.getDoc()).text, label).toBe(after);
+        else expect(editor.getDoc(), label).toBe(after);
+      }
+    }
+    // The text of the block, after the marker's space, takes it where it is.
+    const { editor, given } = load('# Title\n');
+    editor.view.dispatch({ selection: { anchor: 2 } });
+    pasteFiles(editor, [png()]);
+    given[0]!.spot.insert(['shot.png']);
+    expect(editor.getDoc()).toBe('# ![](shot.png)Title\n');
+  });
+
+  it('puts it after front matter that is all of the file, with Track Changes on (#1601 review)', () => {
+    const doc = '---\ntitle: Plan\n---\n';
+    const { editor, given, notices } = load(doc, { tracking: true });
+    editor.view.dispatch({ selection: { anchor: doc.indexOf('Plan') } });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    pasteFiles(editor, [png()]);
+    expect(notices).toEqual([]);
+    expect(given[0]!.spot.insert(['shot.png'])).toBe(true);
+    expect(newestView(editor.getDoc()).text).toContain('---\ntitle: Plan\n---\n\n![](shot.png)');
+  });
+
+  it('puts pictures pasted as HTML on their own line too, where they would not be drawn (#1601 review)', async () => {
+    for (const [doc, before] of [
+      ['See [a link](https://exa.com/x) here\n\nNext\n', '(https://ex'],
+      ['Text <!-- a comment --> more\n\nNext\n', '<!-- a '],
+      ['# Title\n\nNext\n', '#'],
+    ] as const) {
+      const { editor } = load(doc);
+      editor.view.dispatch({ selection: { anchor: doc.indexOf(before) + before.length } });
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/html', '<img src="https://example.com/a.png" alt="A">');
+      clipboardData.setData('text/plain', 'A');
+      editor.view.contentDOM.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+      );
+      await vi.waitFor(() => expect(editor.getDoc()).toContain('![A]'));
+      const after = editor.getDoc();
+      expect(after, doc).toContain(doc.split('\n\n')[0]!);
+      expect(after, doc).toMatch(/\n\n!\[A\]\(https:\/\/example\.com\/a\.png\)\n\nNext\n$/);
+    }
+  });
+
   it('puts it on its own line with Track Changes on too, as a tracked insertion (#1601)', () => {
     const doc = 'Text <!-- a comment --> more\n\nNext\n';
     const { editor, given, notices } = load(doc, { tracking: true });

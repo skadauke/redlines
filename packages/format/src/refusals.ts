@@ -206,7 +206,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'packages/editor/src/images.ts',
     'IMAGE_NOT_DRAWN',
-    'disable',
+    'widen',
     'an image put where it would never be drawn (front matter, HTML, a comment, display math, a link address, #375) goes on its own line after the block, as the words implied (#1601); this is said only where no such line takes it',
   ],
   [

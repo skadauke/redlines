@@ -11,7 +11,49 @@ const DOC = [
   '',
 ].join('\n');
 
+/** Pastes a red picture at the caret, as ⌘V does with an image on the clipboard. */
+async function pastePicture(page: import('@playwright/test').Page): Promise<void> {
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 90;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#c0392b';
+    context.fillRect(0, 0, 160, 90);
+    const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), 'image/png'));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], 'red.png', { type: 'image/png' }));
+    const event = new ClipboardEvent('paste', {
+      clipboardData: transfer,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.querySelector('.cm-content')!.dispatchEvent(event);
+  });
+}
+
 test.describe('what a refusal of a picture asked for, done', () => {
+  test("a picture pasted at a heading's # goes on its own line after the heading", async ({
+    start,
+  }) => {
+    const j = await start({
+      doc: '# The plan\n\nFirst paragraph.\n',
+      tracking: true,
+      view: 'redlines',
+    });
+    await j.press('Meta+s');
+    await j.press('Control+Meta+s');
+    await j.caretAfter('#');
+    await pastePicture(j.page);
+    const image = j.page.locator('.cm-content img:not(.cm-widgetBuffer)').first();
+    await image.waitFor({ timeout: 5000 }).catch(() => undefined);
+    await j.shot('image-pasted-at-heading-mark');
+    await expect(image).toBeVisible();
+    const text = await j.text();
+    expect(text).toMatch(/^# The plan\n/);
+    expect(text).toMatch(/!\[\]\([^)]*red\.png\)[\s\S]*First paragraph\./);
+  });
+
   test('a picture pasted inside a link address goes on its own line after the paragraph', async ({
     start,
   }) => {
