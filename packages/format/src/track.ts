@@ -6065,7 +6065,7 @@ function editsWidening(
             );
           // A line break in front of indented text whose markers stand on the line it leaves
           // (#1765) is no fine write: it reads otherwise in some order.
-          if (markersAfterIndent(text, edits, written.changes)) throw new ReadsOtherwise();
+          if (markersAfterIndent(text, list, written.changes)) throw new ReadsOtherwise();
         }
         return noUnderliningSplit(text, written);
       } catch (error) {
