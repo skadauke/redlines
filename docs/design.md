@@ -124,7 +124,15 @@ to Word writes a Quarto document with its tracked changes and comments, and with
 list of works cited from its bibliography, its callouts as boxes, its columns side by side, its
 includes in place and its formulas as Word equations (§5.10). Quarto renders a Redlines file to
 Word too, but as its newest version: pending changes read as accepted, and the comments are left
-out. Several windows of one document on one Mac work, but live collaboration with people means
+out. In the Mac app, File › Render with Quarto… (#1605) does the same to a saved `.qmd` or `.Rmd`
+file when Quarto is installed (where its installers put it, or on the `PATH`; the row is dimmed
+otherwise): it asks for HTML or PDF in a sheet, writes the file's text with every pending change
+accepted (never the file with its marks) beside the document, runs `quarto render` on that copy
+with the login shell's `PATH`, names the result after the document (`notes.qmd` to `notes.html`)
+and opens it. No file of the person's is replaced unless they say so: where a file has that name, a
+sheet asks Replace or Keep Both (which saves `notes 2.html`). A card says that Quarto is working, and
+its Cancel stops Quarto and everything it started; where Quarto fails, its last lines are in a sheet,
+with Reveal Log for the rest. Several windows of one document on one Mac work, but live collaboration with people means
 people on different computers.
 
 Live collaboration with AI means an agent that works in the document as itself. In Word and Google
@@ -283,7 +291,7 @@ The window, on the desktop:
   its pictures along, §5.10), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
   notification), Export to Word… (a save panel, then a notification, never a dialog, that says what Word can't hold; in the
-  development page the file downloads), Print and Export as PDF. The command line has `export-docx <file> [-o out.docx]` and `import-docx`, in a checkout (`pnpm redlines`) and in the program in the app, which loads the Word code only for those two (#1027). A printed page is the document as it reads now, set as a document: every
+  development page the file downloads), Print and Export as PDF, and Render with Quarto… for a Quarto file. The command line has `export-docx <file> [-o out.docx]` and `import-docx`, in a checkout (`pnpm redlines`) and in the program in the app, which loads the Word code only for those two (#1027). A printed page is the document as it reads now, set as a document: every
   pending insertion as plain text and every pending deletion left out (the Original, when the
   window shows that), with no change bar, comment, note or highlight, none of the window around
   it, and nothing of the YAML front matter. It is black on white in every theme, in the theme's own
@@ -574,14 +582,14 @@ Redlines covers everything in the Markdown Guide's
 
 - **Admonitions:** GitHub alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and
   `[!CAUTION]`), shown as boxes with an icon and the type's name as a title, whose menu changes the
-  type. The box is drawn for a quote at the left edge whose first line is the type; a title and a
+  type. The box is drawn for a quote at the left edge whose first line is the type (GitHub reads none in a list item or another quote); a title and a
   fold mark after the type (`> [!info]- A title`) are read, kept as written, and shown with it, and
   a type that GitHub doesn't have is offered in the menu only where the file has it already. The
   title's menu and Paragraph › Alert, which writes a new alert with its body selected, are the ways
   to make one. Changing the type is a block format change ([format §2.6](format.md#26-format-changes),
   "Alerts"): in Redlines the title is in the author's color until it is decided. The source shows
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
-  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title; Quick Look
+  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title, in a list item too, at any depth, under the item's text (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it is in, #1538, #1550); Quick Look
   draws a `.callout-*` div as a quiet labelled box and any other div as its text.
 - **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
   the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
@@ -593,7 +601,11 @@ Redlines covers everything in the Markdown Guide's
   triple-click the line, a drag what it passes, Shift extends, and a right-click's menu acts there.
   Nothing moves while the button is down: the div opens to its source when it comes up (a click
   waits a moment for a second), its fences as small gray chips and the columns one under the other,
-  for editing, and it is drawn again when the caret leaves. Up and Down step into it from the line
+  for editing, and it is drawn again when the caret leaves. While it is open, each column is
+  outlined faintly, from its fence to its last line, with its width on the top edge ("30%": the share
+  it gets in the drawing, whether the document gives it or it takes what the others leave), so that
+  where each starts and ends, and how wide it is drawn, can be told (#1583); the outlines are a
+  layer under the text, and each fence has a little room above it. Up and Down step into it from the line
   above or below; Select All leaves it drawn. A click on a column's change bar switches the look, as
   a bar elsewhere does. Any
   other div is a chip for its opening fence and its text. A columns div whose fence a change or a
@@ -603,8 +615,10 @@ Redlines covers everything in the Markdown Guide's
   Quarto reads it (the included file's text pasted in), and as the rest of the document is drawn:
   callouts, math, references, citations, and the included file's own tracked changes and comments,
   from its own ledger, in a read-only reading view (#1358). It is marked lightly: a thin rule in the
-  margin, the file's name above it in the interface's small size, and Open; a file that can't be
-  read says "not found". The document's references reach the include's targets and the include's
+  margin, the file's name above it in the interface's small size, and Open, a light gray pill (the
+  chips' ground, darker under the pointer): a click opens the file here, a ⇧-click (⇧-Return from
+  the keyboard) in a window of its own, and resting on it says both in the app's hint (#1587); a
+  file that can't be read says "not found". The document's references reach the include's targets and the include's
   reach the document's, numbered together as Quarto numbers them, and the outline lists the
   include's headings at its place (a click there scrolls to it and leaves the caret). An include of
   an include is drawn too, a few deep. The included file is read again when the window comes back
@@ -619,7 +633,9 @@ Redlines covers everything in the Markdown Guide's
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
-  then grows, and keeps its shape at every width and zoom (#1367); the page counts a picture's line at
+  then grows, and keeps its shape at every width and zoom (#1367); a picture on a line of its own has
+  only the space between blocks above it, so that in a column it lines up with the text beside it
+  (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
   into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
   size is stored as `<img width>`
@@ -688,6 +704,12 @@ Redlines covers everything in the Markdown Guide's
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
 - **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists.
+- **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
+  stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
+  rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
+  its own, inside the box, and a wrapped line returns to the box's padding. An alert in a list item
+  is a plain quote that starts with `[!NOTE]`: GitHub reads an alert only at the left edge, and so
+  does Redlines.
 - **Subscript and superscript:** the tags `<sub>` and `<sup>`, in every file type, drawn smaller and
   lowered or raised with the tags hidden unless the caret is in them, like any inline format. They
   are in the Format menu and the toolbar's Format menu (§5.1), and are tracked as format changes (`+sub`, `+sup`). They are the first of a short list of inline HTML tags that the editor
@@ -1609,7 +1631,11 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   reach into the next item), the item splits at the caret and they go between the halves. So
   Return and Tab after an item, then a paste, make the pasted items its sub-items. That holds in
   the empty sub-item that Return and Tab open under a line of text too, which Markdown can't hold
-  until it has text. Pasted nesting keeps
+  until it has text (the file would read its line as the underline of the text above). With Track
+  Changes on, what is typed or pasted there is written against the file, as Return, Tab and the
+  text in one insertion, so that it has the structure an untracked paste has, and rejecting it gives
+  the text back as it was (#1567). An insertion's underline runs under its text, never under the
+  indentation or bullets of its lines. Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
@@ -1725,7 +1751,10 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at
   the gap nearest the pointer, with the same drop line. It is the project's own file, so it is
   never copied: the link is its path from the document. It is one step to undo, and a tracked
-  insertion with Track Changes on, and is refused where an image may not go (in code, say).
+  insertion with Track Changes on, and is refused where an image may not go (in code, say). A
+  picture dropped between blocks, from the sidebar or from Finder, leaves the text above the drop
+  where it is on the screen and grows down from the drop, even on the last screen of a page, which
+  the editor would otherwise keep at its end as the document grows (#1574).
 - **Cropping an image** (#624). Image › Crop… puts a crop box with a handle at each corner and edge over a
   local image; Return or Done applies it, Escape cancels. With the keys alone: the arrow keys move the
   box, Tab reaches each of the eight handles (named, "Top left corner, crop handle"), and the arrow keys
@@ -1836,7 +1865,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption, an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -1881,7 +1910,10 @@ syntax Markdown needs, and never shows them.
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
-  block, which is taken back when the caret leaves it, as the empty paragraph is. A heading and a table cell
+  block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
+  list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
+  own and the text goes under it (#1568); at the start of any other paragraph it does what Return
+  does. A heading and a table cell
   are one line in Markdown: Shift-Return is refused inside them, with a word of why, and over a
   selection there it refuses before it deletes anything. At a heading's start or end it does what
   Return does (an empty paragraph beside it).
@@ -1913,6 +1945,12 @@ syntax Markdown needs, and never shows them.
   Nothing joins into code, a table or front matter: the caret goes there instead. At the start of
   a list item, the first Backspace takes the bullet off and keeps the text where it is, the second
   joins it to the item above, as in Word.
+- **Backspace keeps the caret on its row.** At a soft wrap one offset is the end of a row and the
+  start of the next, and the caret is drawn at one of them. Backspace over the first character of a
+  wrapped row (or ⌥⌫ or ⌘⌫ back to its start) leaves the caret at the start of that row, where the
+  character was, as in Word, not at the end of the row above; a click on either side of a wrap puts
+  it where it was clicked. With Track Changes on the deleted text stays, as a hidden marker that the
+  browser draws at the end of the row above, and the caret is drawn there too (#1703).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
   at the end of the paragraph above a list takes the first item's marker into it. A list, a quote

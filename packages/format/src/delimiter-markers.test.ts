@@ -118,6 +118,10 @@ describe("a delimiter beside another person's pending italic (#1136, the review 
       [4, '**', whole('x ca***f*')],
       [4, '~~', whole('x ca~~*f*')],
       [3, '</sub>*', whole('x c</sub>*a*f*')],
+      // Just before its closing `_`: the view spells it anew, and the point mapped past it to the
+      // ledger, so no unit was found and the fine write stood, which reads otherwise.
+      [29, '*', whole('x ca*f**')],
+      [29, '</sub>*', whole('x ca*f</sub>**')],
     ] as const) {
       const after = typedAt(at, insert);
       expect(bodyOf(after), `${insert} at ${at}`).toBe(written);
@@ -125,12 +129,12 @@ describe("a delimiter beside another person's pending italic (#1136, the review 
     }
   });
 
-  it('a pasted `</sub>*` just before its closing `_` is the known gap: written as the fine form, which reads otherwise (#1136)', () => {
-    const after = typedAt(29, '</sub>*');
+  it('a letter just before its closing `_` is typed in it, which reads alike', () => {
+    const after = typedAt(29, 'y');
     expect(bodyOf(after)).toBe(
-      'x ca<!--fmt k3x9 +italic-->_f<!--ins m2bd--></sub>*<!--/m2bd-->_<!--/k3x9-->',
+      'x ca<!--fmt k3x9 +italic-->_f<!--ins m2bd-->y<!--/m2bd-->_<!--/k3x9-->',
     );
-    expect(readsAsNewest(after)).toBe(false);
+    expectSound('y at 29', after);
   });
 
   it('beside the word it is written as before, which reads alike', () => {

@@ -50,6 +50,22 @@ const ledger = (ids: string[]) =>
 
 const local = (src: string) => `app://${src}`;
 
+describe('a picture on a line of its own (#1552)', () => {
+  it('takes no line box from CodeMirror’s buffers beside its widget: they are out of the flow', () => {
+    editorWith('![A cat](cat.png)\n', (src) => `file:///x/${src}`);
+    const rules = Array.from(document.styleSheets)
+      .flatMap((sheet) => Array.from(sheet.cssRules as ArrayLike<CSSRule>))
+      .map((rule) => rule.cssText);
+    // Before the picture's block and after it, the buffers are taken out of the line, so that the
+    // space above a picture is the space between blocks and nothing more.
+    const before = rules.find((text) => /cm-widgetBuffer:has\(\+ \.rl-image-own\)/.test(text));
+    const after = rules.find((text) => /\.rl-image-own \+ \.cm-widgetBuffer/.test(text));
+    expect(before ?? after, 'the rule is in the theme').toBeDefined();
+    expect(before).toMatch(/position:\s*absolute/);
+    expect(after).toMatch(/position:\s*absolute/);
+  });
+});
+
 describe('an image under the selection (#675)', () => {
   const DOC = 'Before ![A cat](cat.png) after';
   const from = DOC.indexOf('![');
