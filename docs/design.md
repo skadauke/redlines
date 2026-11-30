@@ -184,7 +184,8 @@ The window, on the desktop:
 - **A small word count** sits in the lower right corner, "1,204 words", and stays visible while you
   write; with a selection it says how many of the words are selected, "120 of 1,204 words". It is
   one gray line of small text, not a status bar. It counts what a reader sees, the newest text and
-  never the markers or the ledger, a moment after you stop typing, so that a long document stays
+  never the markers or the ledger, nor the base64 of a picture embedded as a `data:` address (#1622:
+  it is no word and no character), a moment after you stop typing, so that a long document stays
   fast. It rests on a fade of the page's color, as the title bar does, so that nothing scrolls under
   it unfaded, and what scrolls into view, the line being typed on included, stops above the fade. It
   follows the theme and the zoom. Preferences › Editor › Show word count hides it.
@@ -320,6 +321,8 @@ The window, on the desktop:
     the corner offers Undo), and each match is a change of its own: with Track Changes on, N
     matches are N tracked changes, each with its own margin note, as if every one had been replaced
     by hand. With Track Changes on, text that is already in a tracked change is not matched. A
+    picture embedded as a `data:` address (base64) is one thing, not the letters it is written
+    in: no match is made in it or across it, so Replace All can't damage it (#1622). A
     replacement the editor refuses is left, and the panel says how many.
   - *Hook.* A later feature that hides text, such as a closed fold, opens it while its match is
     current through `currentMatchHandlers` (or `createFind`'s `onCurrentMatch`), which is called
@@ -559,7 +562,7 @@ How it works:
   Tables, scrolling, input methods, the caret and each platform's keyboard conventions need
   deliberate work on top of it. A prototype tested on long documents and real input settles it.
 - **Search, word count and spellcheck** run over the visible text, never over markers or the
-  ledger.
+  ledger, nor over the base64 of a picture embedded as a `data:` address (#1622).
 
 ### 5.2 Markdown coverage
 
