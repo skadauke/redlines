@@ -621,7 +621,8 @@ Redlines covers everything in the Markdown Guide's
   first attribute (`.lightbox`) under it, opening the same way. Backspace and Delete at the edge of
   the picture (or of a figure's `](sketch.png)`) select the whole picture instead of taking a piece
   of its syntax. A figure with no words is its label alone. An image with no attributes, one in a
-  line of text or in a table cell, and every image in a `.md` file are drawn as before.
+  line of text or in a table cell, and every image in a `.md` file are drawn as before. A second
+  figure with the same id is drawn without the label, as the reference reads the first.
 - **Quarto outputs, read-only under each chunk** (#1174): Redlines never runs code, and a reviewer
   still sees what a reader sees, from what Quarto left with the document. For a `.qmd`, beside the
   document and in the folders above it up to the project's, it looks, in this order, for the
