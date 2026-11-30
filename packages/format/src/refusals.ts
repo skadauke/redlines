@@ -518,12 +518,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/format-blocks.ts', 'NUMBERED_UNDER', 'widen', 'inventory #29'],
   ['packages/format/src/format-blocks.ts', 'ONE_LINE', 'widen', 'inventory #25'],
   ['packages/format/src/format-blocks.ts', 'OWN_FIRST', 'widen', 'inventory #39'],
-  [
-    'packages/format/src/format-blocks.ts',
-    'PLACE',
-    'widen',
-    'inventory #33: tracked only: a change of type with Track Changes off has no closer to place (#1601)',
-  ],
+  ['packages/format/src/format-blocks.ts', 'PLACE', 'widen', 'inventory #33'],
   ['packages/format/src/format-blocks.ts', 'PULLS_IN', 'widen', 'inventory #28'],
   [
     'packages/format/src/format-blocks.ts',

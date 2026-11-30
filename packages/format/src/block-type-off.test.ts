@@ -7,7 +7,7 @@ import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import type { BlockType } from './format-ops.ts';
 import { fineFormat, trackedFormat, untrackedFormat } from './formatting.ts';
-import { expectWidened } from './oracle.ts';
+import { expectEveryOrderRead, expectWidened } from './oracle.ts';
 import { ada, bo, bodyOf, context, expectBlocksAs, file } from './test-helpers.ts';
 import { trackedEdit } from './track.ts';
 
@@ -102,6 +102,65 @@ describe("a block's type where its syntax can't be given back (#1601)", () => {
     const empty = file('## ##\n');
     expect(
       refusal(() => untrackedFormat(empty, { from: 1, to: 1 }, block('p'), { author: ada })),
+    ).not.toBe('no error');
+  });
+
+  it('writes the block soundly or refuses it where its line ends in a hard break, in a list (#1823 review)', () => {
+    // A closer can't go after a backslash: on a line of its own, between list items, it would end
+    // the list. The base refused these; a write must read as its newest view in every order.
+    const shapes = [
+      '- item\n\nZed\\\n\n- item\n\nAfter.\n',
+      '- item\n\nZed  \n\n- item\n\nAfter.\n',
+      '1. item\n\nZed\\\n\n1. item\n',
+      '> item\n\nZed\\\n\n> item\n',
+      '- item\r\n\r\nZed\\\r\n\r\n- item\r\n',
+      '1. item\nZed\\\n\n  indented\n',
+    ];
+    for (const shape of shapes) {
+      let text = file(shape);
+      const at = text.indexOf('Zed');
+      text = applyChanges(
+        text,
+        trackedEdit(text, { from: at, to: at, insert: 'zz ' }, context(bo, ['bbbb'])),
+      );
+      const zed = text.indexOf('Zed');
+      for (const to of ['ul', 'ol', 'task', 'quote', 'h2'] as const) {
+        const range = { from: zed, to: zed };
+        const label = `${JSON.stringify(shape)} to ${to}`;
+        let tracked;
+        try {
+          tracked = trackedFormat(text, range, block(to), context(ada, ['k3x9']));
+        } catch (error) {
+          if (!(error instanceof EditError)) throw error;
+        }
+        if (tracked && tracked.changes.length > 0) expectWidened(label, text, tracked.changes);
+        let off;
+        try {
+          off = applyChanges(text, untrackedFormat(text, range, block(to), { author: ada }));
+        } catch (error) {
+          if (!(error instanceof EditError)) throw error;
+        }
+        if (off) {
+          expectBlocksAs(label, off, text, block(to), 1);
+          expectEveryOrderRead(label, off);
+        }
+      }
+    }
+    // The review's case is refused tracked, as at the base.
+    let text = file('- item\n\nZed\\\n\n- item\n\nAfter.\n');
+    text = applyChanges(
+      text,
+      trackedEdit(
+        text,
+        { from: text.indexOf('Zed'), to: text.indexOf('Zed'), insert: 'zz ' },
+        context(bo, ['bbbb']),
+      ),
+    );
+    const zed = text.indexOf('Zed');
+    expect(
+      refusal(() =>
+        trackedFormat(text, { from: zed, to: zed }, block('ul'), context(ada, ['k3x9'])),
+      ),
     ).not.toBe('no error');
   });
 });

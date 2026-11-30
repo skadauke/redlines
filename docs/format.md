@@ -875,9 +875,9 @@ away.
   `> ` does (`>One` made a paragraph is `One`). Tracked, the first two are a replacement of the
   block (§3.12), which rejecting gives back byte for byte. A paragraph indented by spaces keeps the
   refusal where a pending change stands in it or in the block after it, whose decisions could read
-  the lines around it otherwise. A change of type with Track Changes off has no closer, so where
-  none could go at the end of the block (a line that ends in a backslash, a fence), it is made all
-  the same.
+  the lines around it otherwise. The end of the block is held to the rule of a closer's place with
+  Track Changes off too, since the tracked replacement is written from that change: after a hard
+  break's backslash, a closer on a line of its own would end the list the block is in.
 - Old syntax must be what its type writes: `[-+*]` and spaces for `ul`, `\d{1,9}[.)]` and spaces for
   `ol`, a list marker, spaces, `[ ]`, `[x]` or `[X]` and spaces for `task`, `#`s of its level and
   spaces for a heading, `>` and at most one space for `quote`, and nothing for `p`. `N` is at most two

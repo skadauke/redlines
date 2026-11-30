@@ -973,8 +973,12 @@ function planType(
     throw refused(STARTS_BLOCK);
   }
   assertNoBreakPending(reader, block, block.end);
-  // Only a tracked change has a closer to place at the end of the block (#1601, row `type-place`).
-  if (tracked) assertPlace(reader, block.end);
+  // A heading's closing #s go with Track Changes off (`closingOf`): the end they stood at takes no
+  // marker. Anywhere else the end of the block is checked as before, also with Track Changes off,
+  // which `trackedFormat`'s replacement of the block is written from: a closer on a line of its own
+  // after a hard break's backslash would end the list the block is in (#1823 review).
+  const closing = !tracked && isHeading(block.type) ? closingOf(text, block) : undefined;
+  if (!closing) assertPlace(reader, block.end);
   if (isList(to) && !isList(block.type)) {
     // The block after the blank line, indented to the item's text or more, would be the item's.
     let next = nextLine(reader, block.end);
@@ -1099,7 +1103,6 @@ function planType(
   }
   const quoted = block.type === 'quote';
   const extent = { from: block.top, to: end };
-  const closing = !tracked && isHeading(block.type) ? closingOf(text, block) : undefined;
   const write = (open: string, close: string): TextChange[] => {
     const changes: TextChange[] = [];
     changes.push({
