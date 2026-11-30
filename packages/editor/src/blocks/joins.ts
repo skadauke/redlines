@@ -713,8 +713,15 @@ function removeEmpty(
     // (#204). Untracked the first form is refused only where a change of someone else's is next to
     // it, which the break above it would decide: that refusal stands.
     if (!prev || !state.field(trackingField, false)) return forward;
+    // An empty item that holds the list after it (Return at the end of an item's text leaves one
+    // above the item's nested list, #1814): the deletion of its line, written in front of the
+    // nested item's indentation, ends the list for a reader of the file. The list is replaced
+    // whole (format §3.12), and reads as the empty item gone.
+    const item = itemsAround(state, block)[0];
+    const holds = !!item && itemsAround(state, next).some((it) => it.node.from === item.node.from);
     return {
       ...forward,
+      ...(holds ? { widenFirst: true } : {}),
       fallback: edit(
         state,
         [{ from: prev.lines.to, to: block.lines.to }],

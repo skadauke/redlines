@@ -136,6 +136,23 @@ describe('then typing, Backspace and Return again', () => {
       expect: { caret: '> 1. plan⏎>⏎> 2. review⏎>⏎>    - ship⏎>⏎>⏎>‸⏎>⏎> 3. beta' },
     },
     {
+      // Delete in an empty item that holds the list after it, tracked (walk seed 280 of the lists
+      // side by side at 300 draws): the deletion of the item's line, in front of the nested item's
+      // indentation, ended the list for a reader of the file. The list is replaced whole.
+      name: 'Delete in an empty item over its nested list, Track Changes on',
+      doc: '1) a⏎⏎1) ‸⏎   * c⏎   * d',
+      keys: ['Delete'],
+      tc: true,
+      expect: { newest: '1) a⏎⏎   * c⏎   * d' },
+    },
+    {
+      name: 'the walk: Return in a quote, the replacement accepted, then Delete',
+      doc: '> 1) a‸⏎>⏎>    * c⏎>    * d',
+      keys: ['Enter', { decide: 'accept' }, 'Delete'],
+      tc: true,
+      expect: { newest: '> 1) a⏎>⏎>    * c⏎>    * d' },
+    },
+    {
       // The format refuses to replace this list ("A line break here can't be tracked."): the key
       // writes the split it wrote before.
       name: 'the only item of a list, Track Changes on',
