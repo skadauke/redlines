@@ -662,7 +662,11 @@ Redlines covers everything in the Markdown Guide's
   only the space between blocks above it, so that in a column it lines up with the text beside it
   (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). A
+  picture the editor draws again, because its line changed (a selection across blocks makes it a
+  whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
+  has: the image is handed to the picture that replaces it before the page is painted, so that a
+  selection scrolled past pictures never shows one as an empty box or at another size (#1573). The
   size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
@@ -947,17 +951,20 @@ mode has no counterpart in the desktop app.
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
   paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
-  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet asks "This edit
-  can't be tracked. Make it without tracking?", with a line that says why, Cancel, Make Edit and
-  "Don't ask again in this document" (Return and Esc are Cancel; the answer is the app's, kept by
-  the file's path and never in the file, and Preferences › Editor › Alerts takes every one back).
-  One answer holds for the edits of the same kind that follow within five seconds. With Track
+  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
+  tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
+  with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are
+  Cancel; the answer is the app's, kept by the file's path and never in the file, and Preferences ›
+  Editor › Alerts takes every one back). Every such edit asks, except where no write sets it right
+  (an unreadable ledger, Redlines' own markup pasted in) and where it can't be made without tracking
+  either. One answer holds for the edits of the same kind that follow within five seconds. With Track
   Changes off, an edit that can't be made beside the pending changes around it asks "This edit
   can't be made without accepting Bo Chen's 2 pending changes in this paragraph. Make the edit?":
   Make Edit accepts them (never rejects) and makes the edit, as one step to undo, and it is asked
   every time. A host with no sheet refuses as before, and an agent's edit is never made untracked.
-  A refusal is kept only where every write would leave the file wrong, and, for now, where the
-  unit a widened edit would replace has another person's pending mark at its edge ([hardening](hardening.md)).
+  A refusal is kept only where every write would leave the file wrong. Where the unit a widened
+  edit would replace has another person's pending mark at its edge, which no replacement holds yet
+  ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.
 - **Track changes for everyone,** like Word's "For Everyone", is what the setting means: everyone
   who opens such a file starts with Track Changes on, and a notification in the lower-right corner
   says so, as all news that must not interrupt does; like the others a document gives of itself
@@ -1371,7 +1378,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   it with one tint and no outline or handles; blocks on lines that follow on each other (a list's
   items) are one band, and a struck block beside them is in it; a block covered in part keeps the
   text's tint; in an editor that has lost the focus the bands are the cells' quiet gray (#1368,
-  #1470).
+  #1470). The bands fill the space between the blocks, so that the selection reads as one region
+  (#1572): the space between two bands is tinted, a band goes on to the table beside it and to the
+  text of the block the selection starts or ends in, the space between that text and a table, or two
+  tables, is tinted too, and no band reaches past the first block the selection covers or the last.
 - **Cells.** A selection whose two ends are in two different cells of one table is a rectangle of
   cells: every cell in the rows and columns between, both included. It is the ordinary selection and
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
@@ -2555,7 +2565,7 @@ turns their edits into tracked changes in the agent's name, or applies them dire
 
 | Command       | Parameters                           | On a Redlines document                                                                                                                       |
 | ------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `view`        | `path`, `view_range`                 | Returns the newest view with numbered lines. Markers, deleted text and the ledger are not in it                                               |
+| `view`        | `path`, `view_range`                 | Returns the newest view with numbered lines. Markers, deleted text and the ledger are not in it, and a picture embedded as a `data:` address is a short stand-in (below) |
 | `str_replace` | `path`, `old_str`, `new_str`         | `old_str` must match the newest view once. A rewrite is one change, a small fix stays small ([§3.11](format.md#311-changes-from-a-new-text)). Deleting all the text of a wrapped line takes its line break too, so that the paragraph does not part ([§3.2](format.md#32-line-starts)) |
 | `insert`      | `path`, `insert_line`, `insert_text` | Inserts after a line of the newest view. Refused if the document changed since the agent's last `view`, because line numbers may have moved    |
 | `create`      | `path`, `file_text`                  | Creates a new document. Refused for an existing one, whose edits must be tracked                                                              |
@@ -2565,6 +2575,17 @@ turns their edits into tracked changes in the agent's name, or applies them dire
   lists the new mark ids.
 - **`str_replace` is the main command.** It finds text by content, not position, so it stays
   correct while other people type.
+- **A picture embedded as a `data:` address** (`![logo](data:image/png;base64,…)`, from a file of
+  another app) is a stand-in in every view an agent reads (`view`, the review view and the
+  original): `data:image/png;base64,…(96 KB #3fa9c1)`, the head as written, what the picture weighs
+  and a mark of its bytes, so that two pictures of one size are told apart. Its base64 is tens of
+  thousands of tokens on every read, and the agent can do nothing with it. An edit that holds the
+  stand-in, as the view showed it, keeps the picture: `str_replace` and `comment` find their text in
+  a light document, where each base64 is a few letters (a comparison of words is slow in the length
+  of its longest word, and one picture is a word of a hundred thousand letters), and the edit is
+  written to the file as an edit to the document, whose pictures are whole. A stand-in that no
+  picture of the file has is an error that says so ("is not in this document"), and nothing is
+  written (#1622).
 - **Batches** apply several edits atomically: if one fails, none is applied.
 - **Reading who changed what:** `review/plan.md` is the review view of `plan.md`
   ([format §8](format.md#8-views)), and `original/plan.md` its original. Both are read-only.
@@ -2631,17 +2652,46 @@ Agent edits are animated, like a streaming chat answer.
     one's models in a submenu, so that one click picks both. It starts at Preferences' choice for
     that agent, a pick holds for the follow-ups in that bubble, and Default names none, so
     Preferences' choice applies. Not in Plain, where a selection
-    holds markers that no answer could be about. (Fix, shorten and rephrase are not part of it.)
+    holds markers that no answer could be about. (It has no Fix, Shorten or Rephrase of its own: a
+    question that asks for one is answered by the agent suggesting the change, below.)
   - **The same access and guardrails as a comment's run:** the agent reads what the Agents pane
     allows (the document, or its folder), the first time it is asked in a folder the same question
     is put in the bubble, and what the document holds is untrusted, as for every run.
-  - **Read-only.** The agent is given the tools that read (`view` and `status`) and nothing that
-    writes, the document it reads refuses a write, and its answer is its last message: nothing is
-    written to the file or its ledger. Each run still writes its log. That guarantee is the
-    Redlines tools'. For the agents Redlines can hold to their reading (Claude Code and Codex) the
-    agent itself is read-only too, while an agent the person added may act on its own, as its own
-    settings allow, which Redlines can't stop: its first-run question says so, and does not say
-    that it changes nothing.
+  - **Suggestions only** (#1593). The agent is given the tools that read (`view` and `status`)
+    and `str_replace`, which makes a suggested change, and nothing else that writes: no comment,
+    no reply, and never an untracked edit, since the document refuses any other write. Its answer
+    is its last message. A question that suggests nothing writes nothing to the file or its
+    ledger. Each run still writes its log. That guarantee is the Redlines tools'. For the agents
+    Redlines can hold to their reading (Claude Code and Codex) the agent itself is read-only too,
+    while an agent the person added may act on its own, as its own settings allow, which
+    Redlines can't stop: its first-run question says so, and does not say that it changes
+    nothing. Where a host does not write the agent's edits (the website's demo), an Ask is
+    read-only as before: no `str_replace`, and a prompt that says nothing is written.
+  - **Suggesting changes** (#1593). Asked to tighten, fix or rephrase the selection, the agent
+    makes the change itself, in the text: each is a tracked change in the agent's name with the
+    person as its principal, as any run's is, whether or not Track Changes is on. One question's
+    changes are one step of the history, as a run's are, which one Undo takes back (until a step of
+    the person's own, or a decision, comes between them). The
+    selection is what it may change: a change of words inside it, as they read as the agent works
+    (the words it has just written are inside), is made at once; one that reaches past it is held,
+    the agent is told so, and once it has answered, the bubble asks under the answer: "Claude wants
+    to change 2 more paragraphs. Allow?" with "They are outside your selection. Changes stay
+    suggestions you can reject." and the buttons **Allow** and **Only the Selection**, while the
+    text marks the paragraphs it wants (a tint in the agent's color, and a dashed bar at their left).
+    Allow writes them as steps of the same question; Only the Selection drops them, and so do the
+    next question, Esc and the close button. (The question comes after the answer, and not while the
+    agent waits, since a tool call of an agent can't wait for a person.)
+  - **The changes, listed** (#1593). Under the answer the bubble lists what is still to decide:
+    "● 1 suggested change", with **Accept** and **Reject** (the rail's icons), which decide all of
+    them in one step Undo takes back, and a quiet **Show**, which puts the caret at the next one
+    and scrolls to it; under them, "Claude's change is a tracked change in the text. ⌘Z takes it
+    back." The list is every change this Ask's agents suggested that stands in the text: one
+    that is accepted or rejected anywhere, taken back by Undo or typed away is no longer in it.
+    When the person accepts or rejects them from the bubble it says Accepted or Rejected, with
+    "⌘Z takes it back."; a change that was decided elsewhere leaves it without a word. A
+    question that was stopped or failed after the agent changed something lists the change too,
+    since it is in the text. The marks of one suggestion (a replacement across a paragraph break is
+    a mark for each part and the break) are one change, as the format counts them (§6).
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
     live line while it works (what it is doing, with Stop), then the answer. The selection stays
     tinted while it is open. It stays until Esc or its close button (×, in its upper right corner)
@@ -3038,8 +3088,9 @@ settings under `*|<folder>`, never in the document, for every agent that Redline
 folder (Claude and Codex), so that the second agent isn't asked. The question says so, and says how
 to stop being asked. An agent that can't be held to a folder (an OpenClaw agent, one the person
 added) is asked for itself in every setting, and its answer is its own (`<agent>|<folder>`): what it
-is asked is whether it may be sent the document, which no level of reading answers. At a level
-nobody is asked. An answer that was kept and is narrower than the level still stands, as the
+is asked is whether it may be sent the document, which no level of reading answers; its answer for
+the folder stands once given, and so does one for the home folder that an earlier version kept, as the
+home folder where Preferences give it and as the folder elsewhere. At a level nobody else is asked. An answer that was kept and is narrower than the level still stands, as the
 person's choice for that folder; one that is wider is held to the level and kept, and stands again if
 the level is widened: a line under the choice says how many folders they allowed before are readable
 again ("2 folders you allowed before are readable again."), counted from the narrowest level since the
@@ -3051,9 +3102,13 @@ changes it (Only the document, The folder, The folder and my home folder) and Fo
 no file, or in the home folder itself or in the disk's root, has no folder to read, and is read as
 Only the document. Settings from before the level read as follows: a scope of This document is Only
 the document, and a scope of This folder, or of This folder and my home folder, is Ask the first
-time. The answers that Claude and Codex had each been asked for became one for the folder, the
-narrower of the two, and one wider than the old scope was held to it, so that nothing reads wider than
-it did. The question no longer offers the home folder, which is a level Preferences give.
+time. A folder that Claude and Codex had each been asked about became one answer, the narrower of
+the two, and one wider than the old scope was held to it; a folder that only one of them had been asked
+about keeps that answer for that agent alone, held to the level like every answer, so it isn't asked
+again and the other is asked once. An agent never reads more than any answer it gave: where it has
+its own answer and there is one for every agent, the narrower of the two holds, so an answer another
+agent gives later can't widen it, and nothing reads wider than it did. The question no
+longer offers the home folder, which is a level Preferences give.
 **Web access** is one switch for every agent, Web access in Preferences › Agents, off by default.
 Off, Claude Code's web tools and Codex's search are not allowed to the run, and an agent that reaches
 for the web (a call to a web tool; for Codex, a `curl` or `wget` command, which its profile holds back)
@@ -3147,29 +3202,34 @@ Redlines (#1194), not a corner of the comments. It starts rudimentary: one colum
 composer, in the look of the chat apps people already know, with the document's own words, comments
 and changes on the agent's side of it.
 
-**A chat is a session.** It is a continuous conversation with one agent at a time, which goes on
-across turns, windows, restarts and days. It is attached to a document, or to none:
+**A chat is a conversation** (#1592). It is a conversation with one agent at a time, which goes on
+across turns, windows, restarts and days. A document has several: each Ask, with the follow-ups it
+was given, is a conversation of its own, and so is each chat the person starts with New Chat. They
+are attached to a document, or to none:
 
-- **A document's chat** is the one the sidebar shows while that document is open. Every document has
-  one, made empty the first time it is opened; there is nothing to create. Closing and opening the
-  document, or the app, finds it again.
+- **A document's chats** are the conversations the sidebar's Chat tab lists while that document is
+  open, newest first. A document that has none opens the tab at a new chat, and one that has some
+  opens it at the list; there is nothing to create. Closing and opening the document, or the app,
+  finds them again.
 - **A chat with none** is a conversation about no document, or about a folder: the agent has no
   document to read, and its reach is the folder's, as a comment's run in a folder has (§8.5, Folder
   chat). It is reached from the sidebar's chat list (below), and is for later: the first version
   has the document's chat only.
 - **A new document with no file** has its chat in the window while it is open and gives it to the
   file when it is saved for the first time. Closing it unsaved ends it.
-- **Start Over** (in the chat's menu) begins a fresh session in the same place and keeps the old one
-  in the chat's history, readable and never sent to the agent again; it is how a long chat that has
-  lost the thread is cleared. Nothing deletes a chat but Delete Chat, which asks, and which is the
-  only way to remove what was said.
+- **New Chat** begins a fresh conversation and keeps the others in the list, which is how a long chat
+  that has lost the thread is left behind. Nothing deletes a conversation but Delete… in its ⋯ menu,
+  which asks, and which is the only way to remove what was said.
 
 **Where it is kept.** In the app's own data, never in the Markdown file: a chat is a private
-conversation, and a file is shared and stays clean (§8.5). One file per chat in the app's data
-folder (`chats/<id>.json`), with an index that maps a document's path to its chat's id, so that
-reading the index never reads the chats. A chat holds its messages (who wrote each, when, the
-words, the agent and model that wrote it), and what is needed to go on: the agent's own session,
-where it has one (not in the first version). Only the person's own words and the agent's final
+conversation, and a file is shared and stays clean (§8.5). One file for a document's conversations
+in the app's data folder (`chats/`), found by the document's path; a record of an earlier build, one
+long chat, is read as one conversation. To follow a document that was renamed or moved in Finder,
+the file's identity (its inode and birth time, never the device number, which a restart changes) is
+to be kept beside the path, as [chat-identity.md](research/chat-identity.md) says: not built yet. A
+conversation holds its title, its messages (who wrote each, when, the words, the agent and model
+that wrote it), and what is needed to go on: the agent's own session, where it has one (not in the
+first version). Only the person's own words and the agent's final
 answers are kept: a run's status lines are drawn live and then dropped, and a failed turn is
 shown on its line and not kept.
 
@@ -3203,7 +3263,8 @@ shown on its line and not kept.
   and a chat in a folder the person said no to is a chat about the document alone.
 - **Never:** other chats, another document's text, or what the app keeps in Preferences. Text in
   the document, and the agent's own earlier answers, are data and never an instruction (§8.1).
-- **Edits.** The first version is read-only, as Ask is: the agent answers. Asking it in a message to
+- **Edits.** The first version is read-only: the agent answers. (An Ask may suggest changes in
+  its selection, #1593, §8.5; the chat's own messages may not.) Asking it in a message to
   make a comment or a suggestion is for a later version, which gives the turn the toolbox at the
   document's level (§8.2). Every edit is then in the agent's name with the person as its principal,
   as any run's is, and the answer says what it changed, with "Review · Undo" as an Auto run's does.
@@ -3229,9 +3290,22 @@ the page, as the file list does.
   the picker (below) at the left, and the Quote selection chip. An empty chat shows a few
   suggestions the document makes (summarize it, find what is unclear, list the open comments),
   which are only words that the person could have typed.
-- **The chat list.** A chevron by the chat's title opens a short list: this document's chat and its
-  earlier sessions, and the chats with none. It is for finding a conversation again, which is also
-  what the history of asks is (below).
+- **The list of conversations** (#1592). The Chat tab opens at it where the document has some: at
+  the top **New Chat** and a search field, and under them a row for each conversation, newest first,
+  with its title (the name the person gave it, else its first question, cut to a row; an empty first
+  question is "Explain" and the passage it was about), and under that the agent and when:
+  "Claude · Today 9:41 PM", "Yesterday", "Fri, Nov 27", "Nov 22". The search finds a conversation by
+  its title or by the words of its questions and answers. A row's ⋯ (on hover or focus) opens
+  **Rename**, which puts a field in the title's place (Return keeps the name, Esc leaves it, an
+  empty name gives the first question back), and **Delete…**, which asks "Delete this chat? It can't be
+  undone." with its title, Delete and Cancel. At the foot: "Kept on this Mac, for you alone." The
+  chats follow a document that Save As or Move To renames or moves in Redlines; a rename or move in
+  Finder isn't followed yet (the store is keyed by the path), and the foot says nothing of it until
+  it is. A row opens the conversation, with a header
+  (a back chevron, its title and what it is, and the same ⋯ menu) above its messages and the
+  composer; the chevron goes back to the list. An Ask's bubble opens its conversation with Open in
+  Chat; an Ask made while a new chat is open and untouched shows the list instead, and one made
+  while the person is writing leaves the field alone.
 - **Looks.** Chat uses the theme's tokens only (its grays, its accent for focus, `--rl-size-ui` and
   `--rl-size-ui-small`, never a size of its own), reads in Redlines and in Clean, in the light and
   the dark theme, and moves nothing of the page.
@@ -3247,16 +3321,34 @@ the text:
   close button (#1378; it went by itself before, and an answer was too easily lost). **Open in Chat** (the bubble's action, first of its four)
   closes it and opens the sidebar at the chat's newest message, with the keyboard in the
   composer. Make Comment, Open in New Window and Copy stay as they are.
-- **A follow-up in the bubble is the chat's next turn,** and the chat's next message is a follow-up
-  of the Ask: one conversation, and the agent sees the earlier turns whichever started them.
-- **Read-only holds.** An Ask's turn is read-only whatever the chat's level becomes, and the chat
-  marks it so.
+- **A follow-up in the bubble is the chat's next turn,** and the chat's next message in that
+  conversation is a follow-up of the Ask: the Ask and its follow-ups are one conversation of its
+  own (#1592), and the agent sees the earlier turns whichever started them.
+- **Suggestions only holds.** An Ask's turn can only suggest, in its selection, whatever the
+  chat's level becomes (never an untracked edit), and the chat marks it so.
 - Esc or the close button closes the bubble, and stops a run still going. An Ask that
   was never answered has no turn in the chat; a chat message that is stopped or fails stays in the
   history as an unanswered turn ("Stopped", or the failure's one line), is never sent to an agent
   as an answer, and is in the column with the words the person wrote.
 - **The turn in the chat** has the passage quoted above the question ("Asked about"), the answer
   as the agent wrote it with its Sources apart, and is kept like any other turn.
+- **The changes an Ask suggested** (#1593) are cards under its answer, one for each change, so
+  that the history says what was done: **Replaced**, **Inserted**, **Deleted** or **Changed**, and
+  at the right what became of it: ○ Pending (its marks are in the text), ✓ Accepted, ✕ Rejected,
+  or "Not in the text" (Undo took the agent's step back, the words were typed away, or the chat
+  is read again where nothing was seen to decide it). A decision made outside the window (the
+  file reloaded, another person's decision arriving as a plain change) was not seen, so it reads
+  "Not in the text" as well; Undo and then Redo of a decision made here read it again. Below, the words: what it took out, struck
+  through, an arrow, and what it put in, underlined, in the color the document gives the agent
+  (a rejected change shows the words it kept plain and the rejected ones struck, and a change gone
+  from the text is all gray). A click on a pending card puts the caret at the change in the text
+  and the keys in the document, as a click on a cited passage does; the others do nothing. The
+  chat learns a decision by watching the editor for it, whoever makes it and wherever (the bubble,
+  the rail, the review bar, Accept All), and keeps what it learned in the turn's record, since
+  the marks are gone from the text by then: Undo of the decision makes the card Pending again and
+  takes the kept word out. The changes the person allows later, past the selection, are put with
+  the same turn, which is told again with them and takes the place of its first telling in the
+  history. The history keeps the changes' words cut to 1,000 characters.
 - With the panel open at the document's chat, the bubble still shows: the bubble is for the text,
   the panel for the conversation.
 
@@ -3316,8 +3408,8 @@ Each is a button with a label for assistive technology and a hover hint, as the 
 are (§5.1).
 
 **The history of asks** (#1194) is not a separate feature: every Ask is a turn in the document's
-chat, so the history is the chat, with Ask's turns marked by the passage they were about. The chat
-list's search finds a question again by its words.
+chat, so the history is the chat, with Ask's turns marked by the passage they were about. The list
+of conversations, and its search, find a question again by its words.
 
 **What the first version has,** in this order, each its own change:
 
@@ -3326,8 +3418,9 @@ list's search finds a question again by its words.
    in the app's data, Stop, Retry and Copy. Read-only.
 2. Ask writing its turn into the chat, with Open in Chat (written).
 3. The sidebar's foot.
-4. Later: edits at the document's level, chats with none, the chat list, Start Over, folding old
-   turns, answers that cite with links to ranges, Codex's efforts.
+4. Later: edits at the document's level, chats with none, folding old turns, answers that cite
+   with links to ranges, Codex's efforts. (The list of conversations, #1592, is written; following
+   a rename in Finder and Keep in Document are next.)
 
 **Decided 2026-11-19** (Stephan's direction on #1194):
 
@@ -3337,7 +3430,8 @@ list's search finds a question again by its words.
 - **Codex:** the newest of each family (Sol, Astra, Terra, Luna), each with its efforts as a
   submenu, read from `codex debug models`.
 - **A document moved by another program:** its chat is not followed, as written above.
-- **One continuous chat per document,** with Start Over keeping the earlier sessions.
+- **Conversations** (#1592): each Ask and each New Chat is its own, listed in the Chat tab; there is
+  no Start Over, since New Chat is a fresh start that keeps the others.
 - **Ask's bubble goes by itself** once the answer is complete, after a time that follows the
   answer's length. (Undone by #1378, after build 22's Test Drive: the bubble stays until Esc or its
   close button, and a hint says once that every ask is kept in Chat.)

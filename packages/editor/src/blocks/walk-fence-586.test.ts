@@ -16,8 +16,7 @@ describe('list-widen seed 121: typing in the indentation of code inside an item,
       keys: [{ type: 'x' }],
       tc: true,
       expect: {
-        refusal:
-          'This would end the code block it is typed in. Change the code first, or turn off Track Changes.',
+        refusal: "This edit would end the code block, so it can't be tracked.",
       },
     },
   ]);
@@ -52,8 +51,7 @@ describe('list-widen seed 166: Return inside indented code of a nested item, bef
       keys: ['Enter'],
       tc: true,
       expect: {
-        refusal:
-          "A tracked change can't go in indented code in a list item or a quote yet. Turn off Track Changes to edit it.",
+        refusal: "A change in indented code inside a list or a quote can't be tracked.",
       },
     },
   ]);

@@ -14,7 +14,8 @@ import { fineEdit as trackedEdit } from './track.ts';
 import { untrackedEdit } from './untracked.ts';
 import type { Range, TextChange } from './types.ts';
 
-const STUCK = /between a letter, a digit or punctuation and an emoji shortcode/;
+// The reason #1601 words for the editor's question (`inline.ts`).
+const STUCK = /between a word and the emoji shortcode after it can't be tracked/;
 const IDS = ['k3x9', 'p7qd'];
 const bold: FormatOp = { kind: 'inline', format: 'bold', on: true };
 

@@ -165,21 +165,41 @@ export function askPrompt(args: {
   quote?: string;
   scope: AgentScope;
   folder?: string;
+  /** The question may be answered with a suggested change, held to the selected text (#1593). */
+  edits?: boolean;
 }): string {
+  const edits = args.edits === true;
   const lines = [
     `You are answering a question about the document ${oneLine(args.documentName)}, for the person who asked it.`,
     '',
     'How you answer',
-    '- This is a question, not a request to change anything. You cannot change the document, and nothing you say is written into it.',
+    ...(edits
+      ? [
+          '- The question may ask you to change the selected text: to tighten it, fix it, reword it. Only when the question asks for a change, suggest it with `str_replace`: a tracked change in your name, which the person accepts or rejects, and never a change that is not tracked. When the question only asks about the text, answer it and change nothing.',
+          '- Change only the words of the selected text: give `str_replace` an `old_str` that lies inside it, as `view` shows it. A change outside the selection (the same wording in another paragraph, say) is held until the person allows it, and they may refuse: then say in your answer what you would change there, and where.',
+        ]
+      : [
+          '- This is a question, not a request to change anything. You cannot change the document, and nothing you say is written into it.',
+        ]),
     '- Answer in your final message, in plain prose, in a few sentences: what the passage means or does in this document. Not a heading, not a list unless the question asks for one, no preamble, and do not restate the question.',
     '- When the question is empty, or asks only to explain, explain the selected text in the context of the document.',
     '- Cite the passages you relied on. Mark each one in your answer as [1], [2] and so on, and end the answer with a line that says only "Sources:" followed by one line for each, written [1] "the exact words". Copy the words from the document exactly as `view` shows them, at most 25 words each, and never give a line number. Cite only what you read in the document, and leave out the Sources line when you used nothing from it.',
-    '- Do not use the reply or comment tools, and do not try to write: the answer is your final message.',
+    ...(edits
+      ? [
+          '- When you suggested a change, say in your answer what you changed and why, in a sentence: the change itself is in the document, not in your answer, and your final message is not written into it.',
+          '- Do not use the reply or comment tools: the answer is your final message, and a change is a `str_replace`.',
+        ]
+      : [
+          '- Do not use the reply or comment tools, and do not try to write: the answer is your final message.',
+        ]),
     NEXT_LINE,
     '',
     'How you work',
     '- Use `view` to read this document, not a file tool. It shows the newest text with numbered lines.',
     '- Use `status` to say what you are doing now, in a few words.',
+    ...(edits
+      ? ['- Use `str_replace` to suggest a change, only when the question asks for one.']
+      : []),
     ...scopeLines(args.scope, args.folder).map((line) => `- ${line}`),
     '',
     ...TRUST_LINES.map((line) => line.replace('the request', 'the question')),

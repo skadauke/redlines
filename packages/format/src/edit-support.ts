@@ -518,10 +518,7 @@ function withPlacement(
   let current = applyChanges(text, result);
   scanAfter(text, current, result);
   if (strict && leavesPhantomCarrier(text, changes, current, before)) {
-    throw new EditError(
-      "A change can't be made here: a marker would be left alone on its line, and the line break after it would be read as part of it.",
-      'no-legal-placement',
-    );
+    throw new EditError(PLACEMENT.alone, 'no-legal-placement');
   }
   // Each round puts right what the round before left, as when the openers on the lines under a
   // bullet that is typed over come onto its line one after the other, each losing its carrier: as
@@ -536,7 +533,7 @@ function withPlacement(
     current = applyChanges(text, result);
     scanAfter(text, current, result);
     const print = fingerprint(current);
-    if (seen.has(print)) throw new EditError(UNPLACED, 'no-legal-placement');
+    if (seen.has(print)) throw new EditError(PLACEMENT.unplaced, 'no-legal-placement');
     seen.add(print);
   };
   // A decision that takes away the marker after an opener on its line can make the line break
@@ -545,13 +542,13 @@ function withPlacement(
   for (let round = 0; removing; round++) {
     const moves = movedPhantoms(text, result, current, before);
     if (moves.length === 0) break;
-    if (round === rounds) throw new EditError(UNPLACED, 'no-legal-placement');
+    if (round === rounds) throw new EditError(PLACEMENT.unplaced, 'no-legal-placement');
     step(moves);
   }
   for (let round = 0; ; round++) {
     const repairs = placementRepairs(text, result, current, before, read(current), removing);
     if (repairs.length === 0) break;
-    if (round === rounds) throw new EditError(UNPLACED, 'no-legal-placement');
+    if (round === rounds) throw new EditError(PLACEMENT.unplaced, 'no-legal-placement');
     step(repairs);
   }
   return result;
@@ -567,9 +564,34 @@ function fingerprint(text: string): string {
   return `${text.length}:${hash >>> 0}`;
 }
 
-/** The message of a change whose markers can't all be put where format §3.3 wants them. */
-const UNPLACED =
-  "The markers next to this change can't all be put where they belong. Decide the changes next to it first.";
+/**
+ * The refusals of placement that every writer of marks shares (an edit, a decision, a comment), and
+ * (`trackedWords`) what each says of a tracked edit, which the editor asks whether to make without
+ * tracking (#1601): `alone`, a marker left alone on its line, whose line break would be read as part
+ * of it; `unplaced`, a change whose markers can't all be put where format §3.3 wants them; `rawHtml`,
+ * a marker that would start a line of a paragraph, where a renderer reads the rest of it as HTML.
+ */
+export const PLACEMENT = {
+  alone:
+    "A change can't be made here: a marker would be left alone on its line, and the line break after it would be read as part of it.",
+  unplaced:
+    "The markers next to this change can't all be put where they belong. Decide the changes next to it first.",
+  rawHtml:
+    "A change can't be marked here: a marker would start a line of a paragraph, where a renderer would read the rest of the line as raw HTML.",
+};
+
+const TRACKED_PLACEMENT = new Map([
+  [PLACEMENT.alone, "Emptying this line can't be tracked."],
+  [PLACEMENT.unplaced, "Track Changes can't record this edit beside so many pending changes."],
+  [PLACEMENT.rawHtml, "A change at the start of this line can't be tracked."],
+]);
+
+/** A refusal of `commitEdit` in the words of a tracked edit, where they are not the same. */
+export function trackedWords(error: unknown): unknown {
+  if (!(error instanceof EditError)) return error;
+  const words = TRACKED_PLACEMENT.get(error.message);
+  return words === undefined ? error : new EditError(words, error.code);
+}
 
 /** The number of markers of each mark that start a line that has other text. */
 function lineStarts(parsed: Parsed): Map<string, number> {
@@ -600,10 +622,7 @@ function assertPlaced(
     written.some((id) => (now.get(id) ?? 0) > (was.get(id) ?? 0)) ||
     (strict && total(now) > total(was))
   ) {
-    throw new EditError(
-      "A change can't be marked here: a marker would start a line of a paragraph, where a renderer would read the rest of the line as raw HTML.",
-      'no-legal-placement',
-    );
+    throw new EditError(PLACEMENT.rawHtml, 'no-legal-placement');
   }
 }
 

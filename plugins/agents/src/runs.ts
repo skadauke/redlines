@@ -52,6 +52,11 @@ export type LiveLine =
        * the whole machine (`readLimit` 'machine') can't be held to it, and the panel says so.
        */
       readOnly?: boolean;
+      /**
+       * A question that may suggest changes to its selection (#1593), as a tracked change: the panel
+       * says so, and not that it changes nothing.
+       */
+      suggests?: true;
     }
   | { kind: 'running'; agent: string; agentName: string; status: string }
   | {
@@ -483,7 +488,8 @@ export function createRuns(deps: RunDeps): RunController {
    * What the run may read (`decideReach`): This document for a document with no file or a folder
    * that is too broad; otherwise what Preferences' Agents may read says, which is a level, or asks
    * the first time in a folder, once for every agent that can be held to one. An agent that can't
-   * be held to less than the machine is always asked, for itself, and has no This document. Null
+   * be held to less than the machine is asked for itself (until its answer for the folder is kept),
+   * and has no This document. Null
    * when the person said Not now, which isn't remembered, or the run stopped meanwhile.
    */
   async function reachOf(run: Run, path: string | null): Promise<Reach | null> {

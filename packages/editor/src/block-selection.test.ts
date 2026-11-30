@@ -4,7 +4,7 @@
 // `block-selection.spec.ts` looks at it.
 import { EditorSelection } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
-import { wholeBlocks } from './block-selection.ts';
+import { filled, type Piece, wholeBlocks } from './block-selection.ts';
 import { createEditor, type Editor } from './index.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
@@ -117,5 +117,59 @@ describe('the blocks of a selection over a struck block', () => {
         runs[i - 1]!.to + 1,
       );
     }
+  });
+});
+
+describe('the space between the blocks of a selection (#1572)', () => {
+  const band = (top: number, bottom: number): Piece => ({ top, bottom, band: true });
+  const tinted = (top: number, bottom: number): Piece => ({ top, bottom, band: false });
+  const spans = (pieces: Piece[]) => filled(pieces).map(({ top, bottom }) => [top, bottom]);
+
+  it('makes bands that follow each other one, whatever lies between them', () => {
+    expect(spans([band(10, 30), band(40, 60), band(80, 100)])).toEqual([[10, 100]]);
+    // In any order, and with one that lies in another.
+    expect(spans([band(80, 100), band(10, 30), band(25, 50)])).toEqual([[10, 100]]);
+  });
+
+  it('takes a band on to the table whose cells are drawn selected, on each side of it', () => {
+    expect(spans([band(10, 30), tinted(50, 90), band(100, 140)])).toEqual([
+      [10, 50],
+      [90, 140],
+    ]);
+    // A table at the start or the end of the selection too.
+    expect(spans([tinted(10, 40), band(55, 80)])).toEqual([[40, 80]]);
+    expect(spans([band(10, 30), tinted(45, 70)])).toEqual([[10, 45]]);
+  });
+
+  it('takes the first and the last band to the text of the blocks the selection starts and ends in', () => {
+    expect(spans([tinted(10, 22), band(40, 60), band(70, 90), tinted(110, 125)])).toEqual([
+      [22, 110],
+    ]);
+  });
+
+  it('draws nothing past the first block a selection covers or the last', () => {
+    expect(spans([band(40, 60)])).toEqual([[40, 60]]);
+    expect(spans([band(10, 30), band(40, 60)])[0]?.[0]).toBe(10);
+    expect(spans([band(10, 30), band(40, 60)])[0]?.[1]).toBe(60);
+  });
+
+  it('leaves a table away from every piece alone, and draws no band for it', () => {
+    expect(spans([tinted(10, 40)])).toEqual([]);
+    expect(spans([tinted(10, 40), tinted(40, 90)])).toEqual([]);
+  });
+
+  it('fills the space between two pieces tinted on their own, a band of its own', () => {
+    // The text of the block the selection starts in, and a table below it.
+    expect(spans([tinted(10, 22), tinted(40, 80)])).toEqual([[22, 40]]);
+    // Two tables, and the table and the text of the block the selection ends in.
+    expect(spans([tinted(10, 40), tinted(60, 90), tinted(110, 122)])).toEqual([
+      [40, 60],
+      [90, 110],
+    ]);
+    // With a band after the table, which goes on to the table's edge as well.
+    expect(spans([tinted(10, 22), tinted(40, 80), band(100, 140)])).toEqual([
+      [22, 40],
+      [80, 140],
+    ]);
   });
 });

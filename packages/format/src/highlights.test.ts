@@ -444,7 +444,7 @@ describe('addHighlight', () => {
     expect(error).toBeInstanceOf(EditError);
     expect((error as EditError).code).toBe('no-legal-placement');
     expect((error as EditError).message).toBe(
-      'A line that is only Markdown syntax takes no change. Select other text to highlight.',
+      "Changes on a line made only of formatting symbols can't be tracked. Select other text to highlight.",
     );
     // The same cells, from their text, are fine.
     expect(bodyOf(highlight(text, { from: 2, to: text.indexOf('2') + 1 }).result)).toContain(
