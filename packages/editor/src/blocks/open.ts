@@ -842,7 +842,10 @@ function lineRemoval(state: EditorState, line: Line): ChangeSet | null {
   const above = doc.line(line.number - 1);
   const parsed = state.field(parsedField, false);
   // The insertion of the author's own that holds the break and the line, whole: its rejection
-  // takes the split and the ledger's entries with it.
+  // takes the split and the ledger's entries with it. Only markers stand between its opener and
+  // the break, each matched to its own `-->` (one pattern across them took in an insertion earlier
+  // on the line, whose rejection took its text out of the file: walk seed 376, #1321), and it
+  // closes on the empty line.
   const made = parsed?.marks.find(
     (mark) =>
       mark.kind === 'ins' &&
@@ -851,8 +854,9 @@ function lineRemoval(state: EditorState, line: Line): ChangeSet | null {
           g.open.from >= above.from &&
           g.open.to <= above.to &&
           g.close !== undefined &&
+          g.close.from >= line.from &&
           g.close.to <= line.to + 1 &&
-          /^(?:<!--[^]*?-->)*(?:\\| {2,})$/.test(doc.sliceString(g.open.to, above.to)),
+          /^(?:<!--(?:(?!-->)[^])*-->)*(?:\\| {2,})$/.test(doc.sliceString(g.open.to, above.to)),
       ),
   );
   if (made) {
@@ -864,10 +868,41 @@ function lineRemoval(state: EditorState, line: Line): ChangeSet | null {
   }
   const syntax = /(?:\\| {2,})$/.exec(above.text)?.[0].length ?? 0;
   const from = above.to - syntax;
-  // Not through the markers of a change, which it would leave in pieces.
-  return doc.sliceString(from, line.to).includes('<!--')
-    ? null
-    : state.changes({ from, to: line.to });
+  if (!doc.sliceString(from, line.to).includes('<!--')) return state.changes({ from, to: line.to });
+  // Markers on the line (the closer of the insertion the break went into, after ⌘Z gave the line
+  // back without the record of its Return: walk seed 376, #1321): never through them, which would
+  // leave them in pieces. The hard break, the line's container syntax and its no-break space go,
+  // and the markers stay where they stand; so does the split of the author's own in front of the
+  // break, with its ledger entry.
+  const space = line.text.lastIndexOf(' ');
+  const prefix = /^[ \t>]*/.exec(line.text)?.[0].length ?? 0;
+  if (space < prefix) return null;
+  const changes = [
+    { from, to: line.from + prefix },
+    { from: line.from + space, to: line.from + space + 1 },
+  ];
+  const me = state.facet(authorFacet)?.handle;
+  const split = parsed?.marks.find(
+    (mark) =>
+      mark.kind === 'split' &&
+      mark.entry.by === me &&
+      mark.segments.some((g) => g.open.to === from),
+  );
+  const ledger = parsed?.ledgerRange;
+  if (!split || !ledger) return state.changes(changes);
+  try {
+    // The rejection of the split takes its marker and its entry; its edits of the body are the
+    // break's, which `changes` makes here, so only the ledger's are kept.
+    const entry = reject(doc.toString(), split.id).filter((edit) => edit.from >= ledger.from);
+    const marker = split.segments.find((g) => g.open.to === from)!.open;
+    return ChangeSet.of(
+      [{ from: marker.from, to: line.from + prefix }, changes[1]!, ...entry],
+      doc.length,
+    );
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return state.changes(changes);
+  }
 }
 
 /**

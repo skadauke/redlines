@@ -53,3 +53,52 @@ describe("walk seed 405: an item indented from the margin, its lines' column", (
     },
   ]);
 });
+
+describe('walk seed 376: Shift-Return at the end of a paragraph, taken back, then ⌘Z', () => {
+  scriptRows([
+    {
+      // ⌘Z gives the empty line back without the record of the Shift-Return, so the line is taken
+      // out of the file by what it holds: the hard break, the no-break space, and the split.
+      name: "at the end of another person's insertion",
+      doc: 'café <ins>delta éclair x <del x></ins>‸',
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z'],
+      tc: true,
+      others: 'bo',
+      expect: { file: 'café <ins>delta éclair x <del x></ins>' },
+    },
+    {
+      // Another insertion on the line, which holds markers of its own: it isn't the one that holds
+      // the break, and rejecting it took its text out of the file.
+      name: 'with an insertion that holds markers earlier on the line',
+      doc: 'café <ins><sub éclair> café</sub> alpha</ins> <ins>delta x <del x></ins>‸',
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z'],
+      tc: true,
+      others: 'bo',
+      expect: { file: 'café <ins><sub éclair> café</sub> alpha</ins> <ins>delta x <del x></ins>' },
+    },
+    {
+      // The break goes into the author's own insertion, which ends in another person's deletion:
+      // the insertion's closer stands on the empty line, and stays when the line goes.
+      name: "inside the author's own insertion",
+      doc: `café <!--ins p3mh-->delta x <!--del fk96 x--><!--/p3mh-->‸⏎⏎<!-- redlines⏎version: 1⏎people:⏎  ada: {name: Ada Lovelace}⏎  bo: {name: Bo Chen}⏎marks:⏎  p3mh: {by: ada, at: 2026-10-13T22:30Z}⏎  fk96: {by: bo, at: 2026-10-13T22:30Z}⏎-->⏎`,
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z'],
+      tc: true,
+      expect: { file: 'café <ins>delta x <del x></ins>' },
+    },
+    {
+      name: 'the walk: inside it, then Shift-Return, and Delete',
+      doc: `café <!--ins p3mh-->delta x <!--del fk96 x--><!--/p3mh-->‸⏎⏎<!-- redlines⏎version: 1⏎people:⏎  ada: {name: Ada Lovelace}⏎  bo: {name: Bo Chen}⏎marks:⏎  p3mh: {by: ada, at: 2026-10-13T22:30Z}⏎  fk96: {by: bo, at: 2026-10-13T22:30Z}⏎-->⏎`,
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z', 'Shift-Enter', 'Delete'],
+      tc: true,
+      expect: {},
+    },
+    {
+      name: 'the walk: then Shift-Return, and Delete',
+      doc: 'café <ins><sub éclair> café</sub> alpha</ins> <ins>delta x <del x></ins>‸',
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z', 'Shift-Enter', 'Delete'],
+      tc: true,
+      others: 'bo',
+      expect: {},
+    },
+  ]);
+});
