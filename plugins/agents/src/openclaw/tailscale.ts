@@ -31,7 +31,7 @@ export interface TailscalePeer {
 }
 
 /** One of the three rows: done, waiting for the one above it, or the one that needs something. */
-export interface Check {
+interface Check {
   id: 'installed' | 'signed-in' | 'sees-others' | 'https';
   title: string;
   /** The line under the title, when there is one. */
@@ -40,9 +40,9 @@ export interface Check {
 }
 
 /** The one button the screen offers for what it found, when it offers one. */
-export type TailscaleAction = 'install' | 'open' | 'sign-in' | 'again';
+type TailscaleAction = 'install' | 'open' | 'sign-in' | 'again';
 
-export interface TailscaleView {
+interface TailscaleView {
   checks: [Check, Check, Check];
   /** The heading. */
   title: string;
