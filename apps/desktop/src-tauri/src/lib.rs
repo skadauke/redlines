@@ -512,6 +512,8 @@ pub fn run() {
             chats::chat_read,
             chats::chat_delete,
             chats::chat_move,
+            chats::chat_moved,
+            chats::chat_touch,
             recovery::recovery_read,
             recovery::recovery_delete,
             crash::crash_log_page,

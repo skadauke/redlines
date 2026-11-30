@@ -1540,3 +1540,15 @@ export function closerRange(text: string, close: Range): Range {
 /** Whether the line that starts at `start` is blank. */
 export const blankAt = (text: string, start: number): boolean =>
   /^[ \t]*$/.test(text.slice(start, lineEnd(text, start)));
+
+/**
+ * Whether `rest`, the text after a comment's or a highlight's opener, is a line break and then an
+ * item at the level of `itemLine`, the new item's line that Enter types (`- `, `> 2. `): the
+ * opener ends its line, and the item after it is a sibling of the new one (#1570). Not where the
+ * line after is deeper (nested items of the item whose line it ends) or no item.
+ */
+export function siblingAfter(rest: string, itemLine: string): boolean {
+  const item = /^([ \t>]*)(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.exec(itemLine);
+  const next = /^\r?\n(?:[ \t>]*\r?\n)*([ \t>]*)(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/.exec(rest);
+  return !!item && !!next && item[1] === next[1];
+}

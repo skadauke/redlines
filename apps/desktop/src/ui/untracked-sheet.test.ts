@@ -51,6 +51,17 @@ describe('the untracked sheet', () => {
     });
   }
 
+  it('says when it answers keys, so that a check waits for it and not for a time', async () => {
+    const sheet = ask();
+    const shown = () => document.querySelector('.rl-sheet')!;
+    expect(shown().hasAttribute('data-ready')).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(shown().hasAttribute('data-ready')).toBe(true);
+    sheet.press('Enter');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sheet.answer()).toBe('cancel');
+  });
+
   it('is Cancel on Return and Escape once it can have been seen, and Make Edit on ⌘Return', async () => {
     for (const [key, meta, expected] of [
       ['Enter', false, 'cancel'],

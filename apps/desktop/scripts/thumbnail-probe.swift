@@ -1,9 +1,10 @@
 // Asks macOS for the Finder thumbnail of each file named, the way Finder does
 // (`QLThumbnailGenerator`, asking for a thumbnail and never an icon), and says which extension the
 // system's thumbnail agent launched for it, from the log (#1560): macOS's own text thumbnailer
-// (`com.apple.quicklook.thumbnail.TextExtension`) takes every file whose type conforms to plain text,
-// Markdown among them, before any app's extension is asked. docs/releasing.md ("Finder thumbnails")
-// says what it found, and how to read this. It registers nothing and changes no file: each file is
+// (`com.apple.quicklook.thumbnail.TextExtension`) lists every type that conforms to plain text, and an
+// extension that lists a file's type is asked too: on the Mac measured in #1737 an app's extension was
+// launched for Markdown and `.qmd`, not Apple's. docs/releasing.md ("Finder thumbnails") says what it
+// found, and how to read this. It registers nothing and changes no file: each file is
 // copied to a folder of its own in the temporary items first, and the copy is removed, since the
 // system keeps the thumbnails it has made and launches no extension for a file it has one of.
 //
@@ -14,7 +15,7 @@
 // seconds after each request, since the agent writes it a moment late. With PROBE_PICTURES set to a
 // folder it also writes each thumbnail it gets there, as `<file name>.png`. With PROBE_EXPECT set to a
 // bundle identifier (`md.redlines.editor.thumbnail`) it exits 1 when that extension was not launched
-// for a file, so that a release build's Test Drive can fail on a Markdown thumbnail that is Apple's.
+// for a file, or was launched and no thumbnail came back, so that a release build's Test Drive can fail on a Markdown thumbnail that is Apple's.
 
 import Foundation
 import ImageIO
@@ -22,13 +23,15 @@ import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
 /// The thumbnail, or why there is none, of the file at `url`.
-func thumbnail(of url: URL) -> String {
+func thumbnail(of url: URL) -> (said: String, got: Bool) {
     let request = QLThumbnailGenerator.Request(
         fileAt: url, size: CGSize(width: 256, height: 256), scale: 2, representationTypes: .thumbnail)
     let done = DispatchSemaphore(value: 0)
     var said = "no answer in 30 seconds"
+    var got = false
     QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { representation, error in
         if let representation {
+            got = true
             said = "a thumbnail \(representation.cgImage.width)x\(representation.cgImage.height)"
             if let folder = ProcessInfo.processInfo.environment["PROBE_PICTURES"],
                let out = CGImageDestinationCreateWithURL(
@@ -43,7 +46,7 @@ func thumbnail(of url: URL) -> String {
         done.signal()
     }
     _ = done.wait(timeout: .now() + 30)
-    return said
+    return (said, got)
 }
 
 /// The extensions that the thumbnail agent launched since `start`, by bundle identifier.
@@ -91,14 +94,15 @@ for path in paths {
         continue
     }
     let start = Date().addingTimeInterval(-1)
-    let said = thumbnail(of: copy)
+    let (said, got) = thumbnail(of: copy)
     Thread.sleep(forTimeInterval: 3)
     let who = launched(since: start)
     print("\(original.lastPathComponent): \(said); launched \(who.isEmpty ? "nothing" : who.joined(separator: ", "))")
-    if let expected, !who.contains(expected) { missed = true }
+    // The extension launched but gave nothing back (it crashed, or timed out) is as much a miss.
+    if let expected, !who.contains(expected) || !got { missed = true }
 }
 if missed {
     try? FileManager.default.removeItem(at: folder)
-    FileHandle.standardError.write(Data("the extension \(expected ?? "") was not launched for every file\n".utf8))
+    FileHandle.standardError.write(Data("the extension \(expected ?? "") was not launched, or gave no thumbnail, for every file\n".utf8))
     exit(1)
 }

@@ -40,7 +40,7 @@ import {
 } from './format-undo.ts';
 import { parse } from './parse.ts';
 import { scanPayload } from './scan.ts';
-import { encodePayload, encodePayloadText } from './payload.ts';
+import { encodePayload } from './payload.ts';
 import {
   findInPayload,
   intact,
@@ -51,6 +51,7 @@ import {
   payloadOfFile,
   prefixBefore,
   prefixesOf,
+  rewrittenPayload,
 } from './payload-marks.ts';
 import type { PayloadFound } from './payload-marks.ts';
 import { tablesOfText } from './table.ts';
@@ -1037,24 +1038,8 @@ function decideInPayload(
   if (!written.startsWith(prefix)) throw new EditError(UNFINISHED, 'no-legal-placement');
   written = written.slice(prefix.length);
   // The decided text goes back into the opener that holds it, one payload at a time, inward out.
-  for (let depth = chain.length - 1; depth >= 1; depth--) {
-    const site = chain[depth];
-    const outer = chain[depth - 1];
-    const owner = outer?.marks.find((held) => held.id === site?.owner);
-    const segment = owner?.segments[site?.segment ?? -1];
-    if (!outer || !owner || !segment) throw new EditError(UNFINISHED, 'no-legal-placement');
-    written = `${outer.text.slice(0, segment.open.from)}<!--${owner.kind} ${owner.id} ${encodePayloadText(
-      written,
-    )}-->${outer.text.slice(segment.open.to)}`;
-  }
-  const holder = parsed.marks.find((held) => held.id === top.owner);
-  const opener = holder?.segments[top.segment]?.open;
-  if (!holder || !opener) throw new EditError(UNFINISHED, 'no-legal-placement');
-  const change: TextChange = {
-    from: opener.from,
-    to: opener.to,
-    insert: `<!--${holder.kind} ${holder.id} ${encodePayloadText(written)}-->`,
-  };
+  const change = rewrittenPayload(parsed, chain, written);
+  if (!change) throw new EditError(UNFINISHED, 'no-legal-placement');
   const keeps = inside.kind === 'hl' ? 'both' : action === 'accept' ? 'newest' : 'original';
   return commitEdit(text, [change], workingLedger(parsed.ledger), {
     parsed,
