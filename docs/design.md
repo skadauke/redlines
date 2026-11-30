@@ -255,12 +255,15 @@ The window, on the desktop:
   the letters) and commands. Each refusal and each "Make edit?" question, with its answer, is an entry
   too: its words, the last keys and commands, Track Changes, the selection, the document's hash and
   the source of the blocks around it (up to about 2,000 characters each side) with their marks, and
-  the ledger cut to those marks and their threads, with every person. A test opens that text with
-  its ledger after it, puts the selection back and presses the key again: it rebuilds what a block
-  and its marks decide (a question about someone's pending change, a refusal inside a mark), and not
-  what depends on the rest of the document or the session (a reference or a footnote defined far
-  away, the undo history, an earlier answer to the same question). The newest 500 entries
-  are kept, 500 MB at most. A release build has no dev log and
+  the ledger cut to those marks and their threads, with every person. A refusal is one whoever says
+  it: the editor, or a command of a plugin (Format and Paragraph, Accept and Reject, the outline).
+  A notice that refuses nothing is a line alone: the notice of an edit that was widened to keep the
+  file and the document alike is a `note` line, and any other ("Copied the answer.") an `alert`
+  line. A test opens that text with its ledger after it, puts the selection back and presses the key
+  again: it rebuilds what a block and its marks decide (a question about someone's pending change, a
+  refusal inside a mark), and not what depends on the rest of the document or the session (a
+  reference or a footnote defined far away, the undo history, an earlier answer to the same
+  question). The newest 500 entries are kept, 500 MB at most. A release build has no dev log and
   no such rows (`redlines_release`, as for the updater).
 - **Quitting never loses work.** However the app is asked to quit (the menu, the Dock, logging out)
   or to restart for an update, each window with unsaved edits comes forward in turn and asks whether

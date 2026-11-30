@@ -148,7 +148,10 @@ repo root.
   (`src-tauri/src/dev_log.rs`, `src/dev-log.ts`): refusals, alerts, errors, agent runs, slow
   keystrokes, and entries in `entries/` beside it: Write to Log… (Help, the sidebar's bug button,
   ⌥⇧⌘L) saves a note, screenshots, the whole document and the window's state, and each refusal and
-  "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`).
+  "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`). A
+  refusal is the editor's (`onNotice`) or a command's: a plugin says it through its `refuse` option
+  beside `notice`, which `src/dev-log-notices.ts` routes to the same entry; the notice of a widened
+  edit is a `note` line, and any other notice an `alert` line, with no entry.
   In `pnpm tauri dev`, `__simulateFailure('throw' | 'reject' | 'hang' | 'panic' | 'terminate')` in
   the page's console makes each happen
 - Recovery (`apps/desktop/src-tauri/src/recovery.rs`, `src/recovery.ts`): while a document has

@@ -178,6 +178,11 @@ export interface ReviewOptions extends RailOptions {
   onOpenChange?: (open: boolean) => void;
   /** Says in one line, without interrupting, why a decision from the toolbar was refused. */
   notice?: (message: string) => void;
+  /**
+   * Says that as a refusal, to a host that keeps its refusals with the text around them (the dev
+   * log, #1561). Without it `notice` says it.
+   */
+  refuse?: (message: string) => void;
 }
 
 const NO_CHANGE = 'Put the caret in a tracked change to decide it.';
@@ -263,7 +268,8 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
       return true;
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
-      options.notice?.(error.message);
+      if (options.refuse) options.refuse(error.message);
+      else options.notice?.(error.message);
       return false;
     }
   };

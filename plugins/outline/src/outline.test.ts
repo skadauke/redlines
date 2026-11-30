@@ -465,6 +465,24 @@ describe('the outline hidden for want of headings', () => {
     const { editor } = mount('# Only\n\nText.\n');
     expect(editor.commands.run('outline.focus')).toBe(false);
   });
+
+  it('says it as a refusal where the host keeps its refusals (#1561), for each command', () => {
+    const notice = vi.fn();
+    const refuse = vi.fn();
+    const { editor } = mount('# Only\n\nText.\n', { notice, refuse });
+    expect(editor.commands.run('outline.focus')).toBe(true);
+    expect(editor.commands.run('outline.toggle')).toBe(true);
+    expect(refuse).toHaveBeenCalledTimes(2);
+    expect(refuse.mock.calls[0]![0]).toMatch(/two headings/);
+    expect(notice).not.toHaveBeenCalled();
+  });
+
+  it('is a command that said something where the host has only `refuse`', () => {
+    const refuse = vi.fn();
+    const { editor } = mount('# Only\n\nText.\n', { refuse });
+    expect(editor.commands.run('outline.focus')).toBe(true);
+    expect(refuse).toHaveBeenCalledOnce();
+  });
 });
 
 describe('the outline’s timing and its clean-up', () => {
