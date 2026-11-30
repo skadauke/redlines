@@ -1084,11 +1084,43 @@ function endsInCode(text: string, prefix: string): boolean {
   return indentedCodeBlocks(whole).some((block) => block.to >= whole.length);
 }
 
+/**
+ * Whether the last line of `text`, a unit's new text that starts a list item (`prefix` ends in its
+ * bullet), is a bare `:::` in that item that closes no div: pandoc reads it as text, and a closer
+ * may follow it as it follows any text (#1777). A fence in an item closes only a div opened in the
+ * item, and the item's lines are all in `text`, so the divs open are those its lines open. Anywhere
+ * else a div opened above the unit may be the one the fence closes, and a quote in the item is
+ * left to that rule too.
+ */
+function closesNothing(text: string, prefix: string): boolean {
+  if (!/(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(prefix)) return false;
+  const inner = continuationPrefix(prefix);
+  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''));
+  const last = lines.pop() ?? '';
+  if (lines.length === 0 || !last.startsWith(inner)) return false;
+  if (!/^ {0,3}:{3,}[ \t]*$/.test(last.slice(inner.length))) return false;
+  let open = 0;
+  let code: string | undefined;
+  for (const [i, whole] of lines.entries()) {
+    if (i > 0 && !whole.startsWith(inner) && !/^[ \t>]*$/.test(whole)) return false;
+    const line = i === 0 ? whole : whole.slice(inner.length);
+    // (A quote in the item can hold a div whose lines go on lazily: not told here.)
+    if (/^ {0,3}>/.test(line)) return false;
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (code !== undefined) {
+      if (fence?.startsWith(code.charAt(0)) && fence.length >= code.length) code = undefined;
+    } else if (fence) code = fence;
+    else if (/^ {0,3}:{3,}[ \t]*$/.test(line)) open = Math.max(0, open - 1);
+    else if (/^ {0,3}:{3,}[ \t]*\S/.test(line)) open++;
+  }
+  return open === 0 && code === undefined;
+}
+
 /** Whether the last line of `text`, read with the container prefix `prefix`, takes no closer. */
 function riskyByPrefix(text: string, prefix: string): boolean {
   const line = lastLineOf(text, prefix);
   // The fence of a pandoc div: nothing but the fence may be on its line (format §3.1, rule 9).
-  if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return true;
+  if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return !closesNothing(text, prefix);
   // A Quarto include line, alone on its line, takes no marker after it either (#1087).
   if (isPandoc() && INCLUDE_LINE.test(line)) return true;
   return RISKY_LINES.some((risky) => risky.test(line));

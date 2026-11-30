@@ -76,6 +76,61 @@ describe('fence and include lines take no marker (#1087, #1088)', () => {
   });
 });
 
+// #1777: a bare `:::` typed with a line break after it at the end of an item replaces the item's
+// text, and the closer stood alone on a line inside the item (the replacement took the line for a
+// fence that no marker may follow), an HTML block that a tight item reads with a line break the
+// newest view lacks. A bare fence that closes no div opened in the item is text to pandoc, and the
+// closer follows it as it follows any text.
+describe('a lone fence typed with a line break after it in an item (#1777)', () => {
+  const IDS = ['k3x9', 'm4zp', 'p5qr', 'w8nn'];
+  const cases: [string, string, string, string, string][] = [
+    [
+      'at the end of the only item',
+      '- one\n\nAfter.',
+      '- one',
+      '\n  :::\n',
+      '- <!--sub k3x9 one-->\n  one\n  :::<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'at the end of a nested item that ends the list',
+      '- one\n  - two\n\nAfter.',
+      '- one\n  - two',
+      '\n    :::\n',
+      '- one\n  - <!--sub k3x9 two-->\n    two\n    :::<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'in a list in a quote',
+      '> - one\n\nAfter.',
+      '> - one',
+      '\n>   :::\n',
+      '> - <!--sub k3x9 one-->\n>   one\n>   :::<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'one that closes a div opened in the item keeps its closer off the fence line',
+      '- one\n  ::: {.callout-tip}\n  A.\n\nAfter.',
+      '- one\n  ::: {.callout-tip}\n  A.',
+      '\n  :::\n',
+      '- one\n  ::: {.callout-tip}\n  A.<!--ins k3x9--><!--split m4zp-->\n  :::\n<!--/k3x9-->\n\nAfter.',
+    ],
+  ];
+  for (const [name, doc, before, typed, expected] of cases) {
+    it(`${name}: every order reads alike`, () => {
+      const start = file(doc);
+      const at = before.length;
+      const done = trackedEdits(
+        start,
+        [{ from: at, to: at, insert: typed }],
+        context(ada, IDS, QMD),
+      );
+      const after = applyChanges(start, done.changes);
+      expect(after.split('<!-- redlines')[0]!.trimEnd()).toBe(expected);
+      expectEveryOrderRead(name, after);
+      expect(bodyOf(applyChanges(after, rejectAll(after))).trimEnd()).toBe(bodyOf(start).trimEnd());
+      expect(parse(applyChanges(after, acceptAll(after))).marks).toEqual([]);
+    });
+  }
+});
+
 describe('typed text that joins a key (#1074)', () => {
   it('tracked: the change takes the rest of the key in, so no marker stands in it', () => {
     const start = file('alpha 42 beta');

@@ -3873,7 +3873,12 @@ not the block's, and a join onto a setext heading inside a list or a quote is st
 read otherwise: after a closing fence, a table, a bare list marker or an emphasis delimiter or
 backslash that ends the new text, it stands alone on the line after, with the container's prefix,
 and at the top level, where a blank line follows, in that blank line, with the payload ending in the
-unit's line break (§3.5).
+unit's line break (§3.5). In a `.qmd` a `:::` line is a risky line, a div's fence that no marker may
+follow (§3.1, rule 9), but for a bare `:::` that ends a unit starting a list item and closes no div
+opened in the item's lines before it: pandoc reads that line as text, and the closer ends it as it
+ends any text (`- <!--sub k3x9 one-->⏎  one⏎  :::<!--/k3x9-->`). Alone on the line after, inside a
+tight item, the closer would be a block the newest view lacks (#1777). A fence in an item closes
+only a div opened in the item, so the unit's own lines tell.
 
 **With Track Changes off** an edit that can't be made without deciding other people's pending
 changes in its unit is made after an alert (§3.13), and decides them: the unit is written as the
