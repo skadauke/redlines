@@ -5840,6 +5840,15 @@ function editsWidening(
             // no unit holds it: the fine write stays
           }
           if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
+          // The whole text of an item's first block, beside another person's change of the block
+          // after it, that no unit holds (#1519): that change is decided first.
+          const next = itemFirstBeside(text, edits, true);
+          if (next)
+            throw decideFirst(
+              parse(text),
+              next,
+              next.segments[0]!.open.from > lineEnd(text, edits[0]!.to),
+            );
         }
         return noUnderliningSplit(text, written);
       } catch (error) {
@@ -5939,6 +5948,48 @@ function delimiterOrdersDiffer(
   );
 }
 
+/** Another person's mark that starts after an edit taking the whole text of an item's first line
+ * (`takesItemFirstLine`), in the item's next block: the change in the way of a write that reads
+ * otherwise. Undefined for any other edit. */
+function itemFirstBeside(
+  text: string,
+  edits: readonly TextChange[],
+  onLine = false,
+): MarkRange | undefined {
+  const edit = edits.find((candidate) => takesItemFirstLine(text, candidate));
+  if (!edit) return undefined;
+  const parsed = parse(text);
+  const author = parsed.marks.find((mark) =>
+    mark.segments.some((s) => s.open.from <= edit.from && edit.to <= (s.close?.to ?? s.open.to)),
+  )?.entry.by;
+  const end = lineEnd(text, edit.to);
+  return parsed.marks.find(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some(
+        (s) =>
+          (s.open.from > end && s.open.from - end < 8) ||
+          (onLine && s.open.from >= edit.to && s.open.from <= end),
+      ),
+  );
+}
+
+/** Whether `edit` deletes all the text of a list item's first line, from after its marker (a box or
+ * a heading's marks with it) to the line's end. */
+function takesItemFirstLine(text: string, edit: TextChange): boolean {
+  if (edit.insert !== '' || edit.from >= edit.to) return false;
+  const start = lineStart(text, edit.from);
+  const lead = withoutMarkers(text.slice(start, edit.from));
+  if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+|#{1,6}[ \t]+)?$/.test(lead))
+    return false;
+  // What stays on the line is markers, and insertions of other people's at most (one typed at the
+  // end of the text, #1519): the item's own text is all taken.
+  const rest = text
+    .slice(edit.to, lineEnd(text, edit.to))
+    .replace(/<!--ins (\w+)-->[^]*?<!--\/\1-->/g, '');
+  return withoutMarkers(rest).trim() === '';
+}
+
 /**
  * Whether `changes`, a fine write of `edits`, are at a block's boundary (`atBlockBoundary`) and
  * make a file that micromark reads otherwise than its newest view (#597, #601, #588), or whether
@@ -5967,6 +6018,21 @@ export function readsOtherAtBoundary(
     readsOtherMicromark(text, changes, true)
   ) {
     return true;
+  }
+  // The deletion of the whole text of a list item's first block (#1519): beside another person's
+  // deletion of the block after it, a box, a rule or a heading after the marker, or an insertion at
+  // its end, the fine write can read otherwise than the newest view, and the unit is replaced.
+  if (edits.some((edit) => takesItemFirstLine(text, edit))) {
+    if (readsOtherMicromark(text, changes, true)) return true;
+    // Beside another person's change on the line or under it, every order of deciding is read.
+    const first = Math.min(...changes.map((change) => change.from));
+    const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+    if (
+      itemFirstBeside(text, edits, true) &&
+      ordersReadOtherwiseNear(applyChanges(text, changes), first, last)
+    ) {
+      return true;
+    }
   }
   return (
     ((atBlockBoundary(text, edits) || atDelimiter(text, edits)) &&
