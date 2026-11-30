@@ -516,7 +516,14 @@ The window, on the desktop:
   as the system's panel has them. It opens once, and Esc and ⌘W close it. A click on its icon
   changes it to the next mark of the family, the old mark fading out and the new one coming in from
   below, with no line drawn across either, in about half a second (a plain crossfade under
-  Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch.
+  Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch. Its
+  Acknowledgements link opens the notices of the software and word lists the app includes, which
+  their licenses ask to be shown, in a window of the app that shows them as a Markdown document: a
+  heading for each package, with what it is and its license, word for word. The window is a
+  document window that is read-only: the person reads, selects, finds and copies, and no key,
+  command or paste edits it (each says why), and "Read only" stands beside its name. It has no file
+  and nothing unsaved, so closing it asks nothing; Save As… writes a copy, which is an ordinary
+  document. It opens once (#1597).
 - **Updates never interrupt.** The app checks for a new release soon after it starts and every few
   hours, and downloads it in the background, once however many windows are open; offline, it says
   nothing and tries again later. The app holds the download, not a window, so closing a window loses
@@ -2530,8 +2537,9 @@ Agent edits are animated, like a streaming chat answer.
     else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
     well-formed one out of the answer, and leaves anything else (a line that only starts with
     "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
-    in gray ("Who holds the lien? — Tab"); Tab takes it into the field, and Esc (which still closes
-    the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
+    in gray, as its placeholder is, and alone ("Who holds the lien?", with no word about the key,
+    #1591; a screen reader is told that Tab takes it); Tab takes it into the field, and Esc (which
+    still closes the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
     no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
     before the field in the keyboard's order. The chat's field does the same with a suggestion, lets
     Tab move on without one, and before any answer offers the first of its own three suggestions.

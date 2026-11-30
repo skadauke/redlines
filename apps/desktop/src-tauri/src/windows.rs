@@ -103,6 +103,12 @@ pub struct WindowStart {
     /// forward and never opened twice.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     session: bool,
+    /// The window shows the acknowledgements (#1597): the notices of what the app includes, as a
+    /// document the person reads and can't edit, which its page makes from the notices it ships.
+    /// It has no file and nothing unsaved, and a file the app is given doesn't take its place
+    /// (`Entry::untouched`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    acknowledgements: bool,
 }
 
 impl WindowStart {
@@ -122,6 +128,7 @@ impl WindowStart {
             line,
             text,
             session: false,
+            acknowledgements: false,
         })
     }
 }
@@ -161,7 +168,11 @@ impl Entry {
     /// quitting asks only the windows that are, whose pages are sure to be listening
     /// (`Registry::begin_terminating`).
     fn untouched(&self) -> bool {
-        self.path.is_none() && !self.dirty && (self.reported || self.start.text.is_none())
+        self.path.is_none()
+            && !self.dirty
+            && (self.reported || self.start.text.is_none())
+            // The acknowledgements are something to read, though no file holds them.
+            && !self.start.acknowledgements
     }
 
     /// A window opened for text, in the first moments before its page has said what it holds. The
@@ -276,6 +287,14 @@ impl Registry {
         self.entries
             .iter()
             .any(|entry| entry.label == label && entry.path.as_deref() == Some(path))
+    }
+
+    /// The window that shows the acknowledgements, if one is open: there is only ever one.
+    fn acknowledgements(&self) -> Option<String> {
+        self.entries
+            .iter()
+            .find(|entry| entry.start.acknowledgements)
+            .map(|entry| entry.label.clone())
     }
 
     /// The window whose document is the file at `path`, as the windows last said, the frontmost
@@ -671,6 +690,32 @@ pub fn open_window(
     open_document_window(&app, start)
         .map(|window| window.label().to_owned())
         .map_err(|error| format!("Can't open another window: {error}"))
+}
+
+/// Opens the acknowledgements, or brings them forward: there is only ever one window of them. It is
+/// a document window that shows the notices of what the app includes, as a Markdown document the
+/// person reads and can't edit (#1597); its page makes the document from the notices it ships
+/// (`WindowStart::acknowledgements`). About Redlines' link opens it (`src/about/main.ts`). It runs
+/// off the main thread, as a command that makes a window should, and one call at a time, so that a
+/// second click on the link finds the window the first is making.
+#[tauri::command(async)]
+pub fn open_acknowledgements(app: AppHandle) -> Result<(), String> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let open = app.state::<Windows>().lock().acknowledgements();
+    if let Some(label) = open {
+        bring_forward(&app, &label);
+        return Ok(());
+    }
+    let start = WindowStart {
+        acknowledgements: true,
+        ..WindowStart::default()
+    };
+    open_document_window(&app, start)
+        .map(|_| ())
+        .map_err(|error| format!("Can't open the acknowledgements: {error}"))
 }
 
 /// What this window was opened for, as often as its page asks: a page that reloads starts with the
@@ -1368,6 +1413,47 @@ mod tests {
         assert_eq!(registry.start("install"), WindowStart::default());
     }
 
+    fn opened_for_the_acknowledgements() -> WindowStart {
+        WindowStart {
+            acknowledgements: true,
+            ..WindowStart::default()
+        }
+    }
+
+    #[test]
+    fn the_acknowledgements_window_is_found_and_told_what_it_is_for() {
+        let mut registry = registry_of(&["main"]);
+        assert_eq!(registry.acknowledgements(), None);
+        registry.add("doc-1", opened_for_the_acknowledgements());
+        registry.add("doc-2", WindowStart::default());
+        // Whichever window has the focus, the one that shows them is the one asked for.
+        assert_eq!(registry.acknowledgements().as_deref(), Some("doc-1"));
+        // Its page asks what it was opened for, as often as it likes.
+        for _ in 0..3 {
+            assert_eq!(registry.start("doc-1"), opened_for_the_acknowledgements());
+        }
+        assert_eq!(registry.start("doc-2"), WindowStart::default());
+        registry.remove("doc-1");
+        assert_eq!(registry.acknowledgements(), None);
+    }
+
+    #[test]
+    fn the_acknowledgements_window_is_no_empty_window_for_a_file_to_take() {
+        let mut registry = Registry::default();
+        registry.add("doc-1", opened_for_the_acknowledgements());
+        // The page has said it holds nothing and has nothing unsaved, as an empty window does.
+        registry.report("doc-1", None, false);
+        let routed = registry.route(vec![allowed("/docs/a.md")]);
+        assert_eq!(routed.to_open, ["/docs/a.md"]);
+        assert!(routed.to_tell.is_empty());
+        // An empty window beside it takes the file, as it does.
+        registry.add("doc-2", WindowStart::default());
+        registry.report("doc-2", None, false);
+        let routed = registry.route(vec![allowed("/docs/b.md")]);
+        assert_eq!(routed.to_tell, ["doc-2"]);
+        assert!(routed.to_open.is_empty());
+    }
+
     const ANSWER: &str = "# The answer\n\nIt is 42.\n";
 
     fn opened_for_text(text: &str) -> WindowStart {
@@ -1531,6 +1617,7 @@ mod tests {
                 line: Some(7),
                 text: None,
                 session: false,
+                acknowledgements: false,
             })
         );
         assert_eq!(
@@ -1682,9 +1769,20 @@ mod tests {
                 line: Some(7),
                 text: None,
                 session: false,
+                acknowledgements: false,
             })
             .unwrap(),
             serde_json::json!({ "path": "/docs/a.md", "line": 7, "text": null })
+        );
+        // A window opened for the acknowledgements is told so (#1597); the others are told nothing.
+        assert_eq!(
+            serde_json::to_value(opened_for_the_acknowledgements()).unwrap(),
+            serde_json::json!({
+                "path": null,
+                "line": null,
+                "text": null,
+                "acknowledgements": true,
+            })
         );
         assert_eq!(
             serde_json::to_value(opened_for_text(ANSWER)).unwrap(),
