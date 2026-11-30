@@ -148,7 +148,15 @@ finished document while you write it. Controls appear when they are needed and s
 otherwise.
 
 - **Rendering.** Headings, lists, tables, math and diagrams look as they will in the final
-  document. Markdown syntax appears only around the caret, while you edit that spot.
+  document. Markdown syntax appears only around the caret, while you edit that spot: a heading's
+  `#`s show as soon as the caret reaches the start of its text, by the arrows, Home, ⌘←, a click
+  or a move from the line above or below, as bold's asterisks do at the start of the bold text, and
+  go when it moves on (#1579). A selection
+  across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
+  stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
+  block. Only a selection made inside one element, such as a word chosen in a link's text, shows
+  that element's source, as the caret does; one that covers an element, reaches into it from
+  beside it or is exactly the element leaves it drawn.
 - **Speed.** Large documents open quickly, typing never lags, and long documents scroll smoothly.
 - **Native text behavior.** Each platform's text conventions work as they do in its other apps: on
   the Mac, dictation and input methods through WebKit, and the system's autocorrection and text
@@ -512,6 +520,23 @@ The window, on the desktop:
   when there is none. In the menu bar, Add Comment and Ask… are in Review, Image…, Table, Code Block, Alert
   and Horizontal Rule in Insert (Table is also the first row of the Table menu, as Insert Table), and View
   has Show/Hide Word Count (#536). The toolbar replaces the selection toolbar of §5.12.
+- **A right-click shows Redlines' own menu, or none: never WebKit's** (#1575). WebKit's menu
+  (Reload, Look Up, Translate, Speech, Writing Tools) shows in no window of the app, but over the
+  document's text with ⇧, which has Look Up, Services and Writing Tools. One place decides, for
+  every window (`apps/desktop/src/ui/context-menu.ts`, installed by each): in the document's text,
+  the toolbar (above); on a control that has actions of its own, a menu of them, drawn where the
+  pointer is, in the look of the table handles' menu: your own comment's or reply's Edit and
+  Delete, which are the ⋯'s, in a note and in the toolbar's card; an outline entry's Go to; the
+  table's corner handle's Clear Contents and Delete Table (the row and column handles have their
+  own menus); in a text field (the find field, a comment's box, a field of Preferences), Cut,
+  Copy, Paste and Select All, which work on the field's selection, Paste as ⌘V does, and, for a
+  misspelled word in a field that spell checks (a comment's or reply's box), the guesses of the
+  checker the document uses on top, in bold, with Ignore Spelling and Learn Spelling after them as
+  the toolbar's spelling menu has them (#1627; "No Guesses Found" when there are none, and nothing
+  where spell check is off in Preferences or the selection is more than one word; the menu waits
+  for the checker for a moment, never longer); and anywhere else, none. A right-click on a control
+  moves nothing: it selects no word under the pointer and takes no keyboard from the text. A plugin offers a menu of its own for a control with
+  `offerContextMenu` (`@redlines/plugin-api/context-menu`) and draws none itself.
 - **No number badges.** Counts appear where you look for them, such as "Change 3 of 17" on the
   review bar.
 - **Outline.** In a document with a heading, a column of short lines stands in the left
@@ -2136,7 +2161,7 @@ without the editor.
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
 | `@redlines/format`     | Parsing and serializing in each dialect; marks, ledger and history; views; accept and reject; the agent operations (§8.3); the conformance fixtures | Anywhere (no DOM, no Node APIs) |
 | `@redlines/editor`     | The editor core on CodeMirror 6: Markdown display, the tracked-change layer, the Clean, Redlines (in two looks) and Plain views, modes, undo, find, the command registry, settings, theme tokens and the plugin host | Browsers and webviews |
-| `@redlines/plugin-api` | The plugin interface: manifest, contributions, capabilities. Versioned on its own and kept stable                                         | —                       |
+| `@redlines/plugin-api` | The plugin interface: manifest, contributions, capabilities (and, in `/context-menu`, a control's offer of a menu for a right-click, #1575). Versioned on its own and kept stable | —                       |
 | `@redlines/agent-tools` | The six tools every agent acts through (§8.3): `view`, `read_thread`, `str_replace`, `comment`, `reply` and `status`, with their limits, and the MCP server that offers them. A seventh, `view_image`, is offered only to a request to describe an image (Alt Text, §5.2): it takes no argument and returns the one picture the host chose, as an MCP image content block. TypeScript with no DOM or Node APIs, so it runs in the webview and in QuickJS | Anywhere |
 | `@redlines/agent-process` | What the Claude and Codex providers share: finding an agent's program, asking it whether it is signed in, and following a run to its end | Anywhere (no DOM, no Node APIs) |
 | `@redlines/react`      | `<RedlinesEditor>` for React, and a `<redlines-editor>` web component for other frameworks                                                 | Browsers                |
@@ -2389,8 +2414,9 @@ optional rules for document elements. People can add their own themes.
   All are open-licensed (SIL Open Font License or Apache 2.0). Carlito is based on Lato, and
   Caladea on Cambo.
 
-- **The interface is drawn by Redlines** in the theme's interface font: the hover menus, notes,
-  cards, notifications and review bar. Only the menu bar and context menus are the platform's own.
+- **The interface is drawn by Redlines** in the theme's interface font: the hover menus, context
+  menus, notes, cards, notifications and review bar. Only the menu bar is the platform's own (and
+  the system's context menu, over the document's text with ⇧).
 - **Interface text is never too small to read.** A quiet interface still reads easily: its text is
   at least 13 px, and a caption, a timestamp or a hint at least 12 px, in every window and at
   every text size. The built-in themes use 14 and 13 px, which in Carlito read as large as the

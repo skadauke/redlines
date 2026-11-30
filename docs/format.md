@@ -2052,6 +2052,16 @@ with it, where:
 - no fine form of the change is written that way: it is written as before, and where that reads
   otherwise than its newest view (micromark), the change is widened (§3.12).
 
+Where the form above isn't taken, the write as before is read too, as any deletion of the whole
+text of an item's first line is (#1519): with all its changes pending in micromark, and beside
+another person's change on that line or in the block after it, in every order of deciding. A task
+item, a rule under the item, or a heading as its first block, which read otherwise that way, are
+widened to a replacement of their unit (§3.12). Where the unit holds another person's change, as
+their deletion of the block after it with a sibling after that, or their insertion at the end of
+the text, no replacement is written either: the deletion is refused, in the words that name whose
+change to decide first ("Decide Bo Chen's change to the block next to this one first."), with
+Track Changes on in the editor as in the library.
+
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
 in the file) is written after the marker, never before it: the newest view has nothing there, so
 both places read alike, and after the marker the text is a paragraph of its own, below the deleted

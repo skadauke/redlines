@@ -27,11 +27,13 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
+import { wholeBlocks } from '../block-selection.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 import { blanked, targetsOf } from './quarto-refs.ts';
 import { includeTextsField } from './include-texts.ts';
 import { outerDoc } from './reading.ts';
+import { revealsSource } from './reveal.ts';
 
 /** What the host gives to draw math: TeX in, MathML out. */
 export interface MathEngine {
@@ -208,12 +210,15 @@ class MathWidget extends WidgetType {
   readonly range: MathRange;
   readonly engine: MathEngine;
   readonly number: string | undefined;
+  /** A display in a block of a selection that covers whole blocks: it is in the band (#1571). */
+  readonly selected: boolean;
 
-  constructor(range: MathRange, engine: MathEngine, number: string | undefined) {
+  constructor(range: MathRange, engine: MathEngine, number: string | undefined, selected: boolean) {
     super();
     this.range = range;
     this.engine = engine;
     this.number = number;
+    this.selected = selected;
   }
 
   override eq(other: MathWidget): boolean {
@@ -222,7 +227,8 @@ class MathWidget extends WidgetType {
       other.range.tex === this.range.tex &&
       other.range.display === this.range.display &&
       other.range.block === this.range.block &&
-      other.number === this.number
+      other.number === this.number &&
+      other.selected === this.selected
     );
   }
 
@@ -233,7 +239,7 @@ class MathWidget extends WidgetType {
   override toDOM(): HTMLElement {
     const { tex, display, block } = this.range;
     const box = document.createElement(block ? 'div' : 'span');
-    box.className = `rl-math${display ? ' rl-math-display' : ''}${block ? ' rl-math-block' : ''}`;
+    box.className = `rl-math${display ? ' rl-math-display' : ''}${block ? ' rl-math-block' : ''}${this.selected ? ' rl-sel-whole' : ''}`;
     box.setAttribute('role', 'math');
     box.setAttribute('aria-label', tex);
     const drawn = document.createElement('span');
@@ -274,13 +280,17 @@ function mathDecorations(state: EditorState): DecorationSet {
   const ledger = state.field(parsedField, false)?.ledgerRange;
   const targets = formulas.some((formula) => formula.label) ? targetsOf(outerDoc(state)) : null;
   const ranges: Range<Decoration>[] = [];
+  const runs = wholeBlocks(state);
   for (const formula of formulas) {
     if (ledger && formula.from >= ledger.from) break;
-    if (state.selection.ranges.some((r) => r.from <= formula.to && r.to >= formula.from)) continue;
+    if (revealsSource(state, formula.from, formula.to)) continue;
     const number = formula.label
       ? targets?.get(formula.label)?.text.replace(/^\D+/, '')
       : undefined;
-    const widget = new MathWidget(formula, engine, number);
+    // A display that fills its lines, in a run of whole blocks of the selection: drawn in its band.
+    const selected =
+      formula.block && runs.some((run) => run.from <= formula.from && formula.to <= run.to);
+    const widget = new MathWidget(formula, engine, number, selected);
     ranges.push(
       Decoration.replace({ widget, block: formula.block }).range(formula.from, formula.to),
     );
