@@ -1,7 +1,7 @@
 [
   {
     "name": "view",
-    "description": "The newest text of this document with numbered lines. Every pending change is shown as accepted, and no markers are in it. Use this, not a file tool, to read this document.",
+    "description": "The newest text of this document with numbered lines. Every pending change is shown as accepted, and no markers are in it. A picture embedded as a data: address is shown as a short stand-in, such as data:image/png;base64,…(96 KB #3fa9c1); use it as it is in old_str, new_str or quote, and the picture stays. Use this, not a file tool, to read this document.",
     "inputSchema": {
       "type": "object",
       "properties": {

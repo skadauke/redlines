@@ -24,6 +24,8 @@ export {
 } from './openclaw-pane.ts';
 export { renderCommentText, resolveCitation } from './comment-text.ts';
 export { createAsk, findQuote } from './ask/index.ts';
+export { trackChanges } from './ask/decisions.ts';
+export type { ChangeState, ChangeTracker } from './ask/decisions.ts';
 export type { BubbleSize } from './ask/index.ts';
 export { createChat, documentPassages, memoryStore } from './chat/index.ts';
 export type { ChatStore } from './chat/index.ts';

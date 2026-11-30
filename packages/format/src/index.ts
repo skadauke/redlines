@@ -25,14 +25,8 @@ export { idsIn, isId, newId } from './ids.ts';
 export { decodePayload, encodePayload } from './payload.ts';
 export { plainPayload } from './changes.ts';
 export { describePictureChange, pictureOf } from './picture-change.ts';
-export {
-  embeddedPictures,
-  expandStandIns,
-  hideEmbedded,
-  standInOf,
-  withoutEmbedded,
-} from './embedded.ts';
-export type { EmbeddedPicture } from './embedded.ts';
+export { embeddedPictures, hideEmbedded, lighten, standInOf, withoutEmbedded } from './embedded.ts';
+export type { EmbeddedPicture, LightDocument } from './embedded.ts';
 export type { Picture } from './picture-change.ts';
 export { parse, parseStats } from './parse.ts';
 export type { Change as ParseChange } from './scan.ts';
@@ -112,6 +106,7 @@ export { recordTracking, setView } from './settings.ts';
 export {
   fineEdit,
   fineEdits,
+  pendingInTheWay,
   readsOtherAtBoundary,
   trackedEdit,
   trackedEdits,
@@ -119,7 +114,7 @@ export {
 } from './track.ts';
 export type { TrackedEdits } from './track.ts';
 export { emptiedFormats, standsWhole } from './emptied-formats.ts';
-export { DIV_IN_ITEM, DIV_IN_ITEM_ASK } from './inline.ts';
+export { tierOfCode } from './refusals.ts';
 export { rangeEdge, untrackedEdit } from './untracked.ts';
 export type { UntrackedContext } from './untracked.ts';
 export { newestView, originalView, reviewView, threadEntries } from './views.ts';

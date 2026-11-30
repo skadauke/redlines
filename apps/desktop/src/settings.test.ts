@@ -74,6 +74,7 @@ describe('settings', () => {
       rotateIcon: true,
       checkForUpdates: true,
       identity: null,
+      authorColor: 1,
       onLaunch: 'new',
       lastDocument: null,
       recent: [],
@@ -111,6 +112,7 @@ describe('settings', () => {
       rotateIcon: false,
       checkForUpdates: false,
       identity: { name: 'Ada Lovelace', handle: 'ada' },
+      authorColor: 4,
       onLaunch: 'reopen',
       lastDocument: '/notes/plan.md',
       recent: ['/notes/plan.md', '/notes/old.md'],
@@ -518,12 +520,18 @@ describe('settings', () => {
         showWordCount: 'no',
         agentScope: 'machine',
         agentAccess: 'sometimes',
-        consent: { 'claude|/notes': 'folder', 'codex|/notes': 'maybe', 'x|y': 3 },
+        consent: {
+          'claude|/notes': 'folder',
+          'codex|/notes': 'folder',
+          'codex|/other': 'maybe',
+          'x|y': 3,
+        },
       }),
     );
     expect(loadSettings()).toEqual({
       ...DEFAULT_SETTINGS,
-      // One answer for the folder, for the agents that were asked each for themselves.
+      // One answer for the folder, for the agents that were asked each for themselves there; what
+      // names no scope is no answer.
       consent: { '*|/notes': 'folder' },
     });
     localStorage.setItem(SETTINGS_KEY, '{"textSize":0}');
@@ -577,7 +585,7 @@ describe('settings', () => {
     expect(loadSettings().agentAccess).toBe('project');
   });
 
-  it('writes the scope an earlier build reads, never wider than the level', () => {
+  it('writes the nearest scope an earlier build reads (its folder is the project)', () => {
     const scopes: [string, string][] = [
       ['ask', 'folder'],
       ['document', 'document'],
@@ -626,13 +634,10 @@ describe('settings', () => {
           // Told apart: the narrower is kept, for the folder, for both.
           'claude|/a': 'folder',
           'codex|/a': 'document',
-          // One of them only.
-          'claude|/b': 'everything',
-          // A no was never kept as one: it asks again.
-          'codex|/c': 'no',
-          // One answer there already: the narrower of it and the others.
+          // One answer there already, and both asked: the narrowest of the three.
           '*|/d': 'folder',
           'claude|/d': 'document',
+          'codex|/d': 'folder',
           // Not held to a folder, so its own.
           'moby|/a': 'folder',
         },
@@ -640,17 +645,71 @@ describe('settings', () => {
     );
     expect(loadSettings().consent).toEqual({
       '*|/a': 'document',
-      '*|/b': 'everything',
       '*|/d': 'document',
       'moby|/a': 'folder',
     });
   });
 
+  it('keeps a folder only one of Claude and Codex was asked about for that agent alone, and never for the other (#1594)', () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({
+        agentAccess: 'ask',
+        consent: {
+          // Claude's answer for the home folder, and Codex was never asked.
+          'claude|/b': 'everything',
+          'codex|/e': 'folder',
+          // A no was never kept as one, so the other's answer is the only one there is.
+          'claude|/f': 'folder',
+          'codex|/f': 'no',
+          'codex|/c': 'no',
+          // The answer for every agent that is there already stands, and the lone one stays beside it.
+          '*|/g': 'folder',
+          'claude|/g': 'document',
+          // Not held to a folder, so its own.
+          'moby|/b': 'everything',
+        },
+      }),
+    );
+    const loaded = loadSettings().consent;
+    expect(loaded).toEqual({
+      'claude|/b': 'everything',
+      'codex|/e': 'folder',
+      'claude|/f': 'folder',
+      '*|/g': 'folder',
+      'claude|/g': 'document',
+      'moby|/b': 'everything',
+    });
+    // Nothing is given to an agent that was not asked: no answer for every agent comes of it.
+    for (const key of Object.keys(loaded)) {
+      if (key.startsWith('*|')) expect(key).toBe('*|/g');
+    }
+    // Saved, and loaded again, the answer is still there (the next save no longer erases it).
+    saveSettings(loadSettings());
+    expect(loadSettings().consent).toEqual(loaded);
+  });
+
+  it('holds a lone answer to the level, as every answer is (#1594)', () => {
+    for (const [agentScope, held] of [
+      ['folder', 'folder'],
+      ['everything', 'everything'],
+    ] as const) {
+      localStorage.setItem(
+        SETTINGS_KEY,
+        JSON.stringify({ agentScope, consent: { 'claude|/b': 'everything' } }),
+      );
+      expect(loadSettings().consent, agentScope).toEqual({ 'claude|/b': held });
+    }
+  });
+
   it('holds the answers of an earlier build to the scope it had, so that nothing reads wider than it did', () => {
     const answers = {
       'claude|/a': 'everything',
+      'codex|/a': 'everything',
+      'claude|/b': 'everything',
       'codex|/b': 'folder',
       'claude|/c': 'document',
+      'codex|/c': 'document',
       'moby|/a': 'folder',
     };
     const held: [string, string, Record<string, string>][] = [
@@ -730,6 +789,27 @@ describe('settings', () => {
     expect(authorFrom(DEFAULT_SETTINGS, git)).toEqual(git);
     const set = { ...DEFAULT_SETTINGS, identity: { name: 'Ada Lovelace', handle: 'ada' } };
     expect(authorFrom(set, git)).toEqual({ handle: 'ada', name: 'Ada Lovelace' });
+  });
+
+  it('gives the author the color the person picked, when it is not the first (#1316)', () => {
+    const git = { handle: 'stephan', name: 'Stephan Kadauke' };
+    expect(authorFrom({ ...DEFAULT_SETTINGS, authorColor: 1 }, git)).toEqual(git);
+    expect(authorFrom({ ...DEFAULT_SETTINGS, authorColor: 5 }, git)).toEqual({ ...git, color: 5 });
+    const set = { ...DEFAULT_SETTINGS, authorColor: 3, identity: { name: 'Ada', handle: 'ada' } };
+    expect(authorFrom(set, git)).toEqual({ name: 'Ada', handle: 'ada', color: 3 });
+    // The fallback itself is not written to.
+    expect(git).toEqual({ handle: 'stephan', name: 'Stephan Kadauke' });
+  });
+
+  it('keeps the color picked, and takes a color that is none of the eight for the first', () => {
+    const load = (value: unknown) => {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ authorColor: value }));
+      return loadSettings().authorColor;
+    };
+    for (const picked of [1, 2, 3, 4, 5, 6, 7, 8]) expect(load(picked)).toBe(picked);
+    for (const none of [0, 9, 2.5, -1, '3', null, true, {}]) expect(load(none)).toBe(1);
+    localStorage.removeItem(SETTINGS_KEY);
+    expect(loadSettings().authorColor).toBe(1);
   });
 
   it('reopens the last document on launch when asked, and starts empty when it is gone', async () => {

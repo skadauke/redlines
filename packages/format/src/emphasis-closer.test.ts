@@ -141,7 +141,7 @@ describe("a paste that stands against another person's pending mark (#81)", () =
   it('is refused, naming the person, where only a character of their text would read alike', () => {
     // `a*` closes in front of his `*`, and the text of his insertion is not the author's to write again.
     expect(() => paste('Start ‸<!--ins k3x9-->*yy*<!--/k3x9-->middle End', 'a*a', bo)).toThrow(
-      "This would change how Bo Chen's insertion reads. Decide it first, or turn off Track Changes.",
+      "This edit would change how Bo Chen's insertion reads, so it can't be tracked.",
     );
     // Where the other side is free, the change takes the letter there instead.
     const after = paste('Start <!--ins k3x9-->yy<!--/k3x9-->‸middle End', 'a*_', bo);

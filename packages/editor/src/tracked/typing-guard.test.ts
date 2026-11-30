@@ -35,5 +35,5 @@ it('refuses a tracked edit whose result starts a line with a marker', () => {
   editor.view.dispatch({ selection: { anchor: 3 } });
   editor.view.dispatch(editor.view.state.replaceSelection('x'), { userEvent: 'input.type' });
   expect(editor.getDoc()).toBe(doc);
-  expect(notices).toEqual(["Redlines can't make this change here yet."]);
+  expect(notices).toEqual(["Track Changes can't record this edit."]);
 });

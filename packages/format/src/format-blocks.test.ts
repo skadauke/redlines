@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { itemStartSpaces } from './item-spaces.ts';
 import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import type { BlockType, FormatOp } from './format-ops.ts';
@@ -687,7 +688,7 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
       expect(
         message(() => trackedEdit(quote, edit, bos())),
         JSON.stringify(edit),
-      ).toBe("Decide Ada Lovelace's change to this block first.");
+      ).toBe("This edit can't be tracked inside Ada Lovelace's change to this block.");
     }
     // Within a line it is an edit like any other, decided in any order.
     for (const at of [two + 1, two + 3, quote.indexOf('one') + 3]) {
@@ -711,9 +712,8 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
   });
 
   it("refuses a line break at the edges of another person's change of a block (#87)", () => {
-    const DECIDE = "Decide Ada Lovelace's change to this block first.";
-    const TAKES_NEXT =
-      'A line break at the end of this text would take the start of the block that follows it.';
+    const DECIDE = "This edit can't be tracked inside Ada Lovelace's change to this block.";
+    const TAKES_NEXT = "A line break at the end of this text can't be tracked.";
     const bos = () => context(bo, ['k3x9', 'h4kz', 'g3rp']);
     for (const [base, op] of [
       ['Intro\n\n## Title here\n\nEnd\nmore\n', block('ol')],
@@ -932,7 +932,7 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
       'no error',
     );
     // A break in the lines next to her block, not on its own lines, says so.
-    const NEXT = "Decide Ada Lovelace's change to the block next to this one first.";
+    const NEXT = "This edit can't be tracked beside Ada Lovelace's change to the block next to it.";
     const bos = () => context(bo, ['k3x9', 'h4kz', 'g3rp', 'd3x9']);
     // Everyday list editing next to Ada's pending change of an item goes through, and reads alike
     // in every order, with her decision changing only her item: Enter (with the list's marker, as
@@ -1093,7 +1093,7 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
   });
 
   it('reads the lines above a numbered item from 2 in every decision of the changes there', () => {
-    const NEXT = "Decide Ada Lovelace's change to the block next to this one first.";
+    const NEXT = "This edit can't be tracked beside Ada Lovelace's change to the block next to it.";
     const ids = ['k3x9', 'h4kz', 'g3rp', 'd3x9', 'q7wd', 'c2vn'];
     // An edit in offsets of the newest view: after `find`, `offset` on, `length` long.
     const edit = (
@@ -1294,7 +1294,7 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
   }, 60_000);
 
   it("refuses indentation or syntax at a block's start under another person's block change (#87 item 5)", () => {
-    const DECIDE = "Decide Ada Lovelace's change to this block first.";
+    const DECIDE = "This edit can't be tracked inside Ada Lovelace's change to this block.";
     const bos = () => context(bo, ['k3x9', 'h4kz', 'g3rp']);
     // Four spaces typed at the start of a heading's text: with Ada's change rejected they would
     // make the text code, or go. White space of four columns there is refused, from either side of
@@ -1321,7 +1321,14 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
           };
           const label = JSON.stringify([base, op, side, insert]);
           const refusal = message(() => trackedEdit(made, edit, bos()));
-          if (refused) expect(refusal, label).toBe(DECIDE);
+          // Right after the marker (`1. ‸<!--fmt …-->`, before Ada's opener), typed spaces are left
+          // out (format §3.2, #1565): they show in no view, and four would make code. Nothing is
+          // written, so there is nothing to refuse. After her opener the text's own line starts,
+          // and her change is in the way as before.
+          if (insert === '    ' && base.includes('- Title') && side === -1) {
+            expect(refusal, label).toBe('no error');
+            expect(trackedEdit(made, edit, bos()), label).toEqual([]);
+          } else if (refused) expect(refusal, label).toBe(DECIDE);
           else expect(refusal, label).not.toBe(DECIDE);
         }
       }
@@ -1397,10 +1404,14 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
           to: view.map.toSource(at + word.length, -1),
           insert: '',
         };
+        // Where the word starts the item's text in the file (Ada's change took the box out), the
+        // deletion takes the space after it too (format §3.2, #1639): it is the word with its space,
+        // which can go (below).
+        const takes = itemStartSpaces(made, edit).to > edit.to;
         expect(
           message(() => trackedEdit(made, edit, bos())),
           `${base} ${side}`,
-        ).toBe(DECIDE);
+        ).toBe(takes ? 'no error' : DECIDE);
       }
       const both = {
         from: view.map.toSource(at, 1),
@@ -1506,12 +1517,12 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
       expect(
         message(() => trackedEdit(made, split, bos())),
         JSON.stringify(op),
-      ).toBe("Decide Ada Lovelace's change to this block first.");
+      ).toBe("This edit can't be tracked inside Ada Lovelace's change to this block.");
     }
   });
 
   it("refuses a whole line retyped, or block syntax typed, under another person's block change", () => {
-    const DECIDE = "Decide Ada Lovelace's change to this block first.";
+    const DECIDE = "This edit can't be tracked inside Ada Lovelace's change to this block.";
     const bos = () => context(bo, ['k3x9', 'h4kz', 'g3rp']);
     // Retyping the whole text of a line of a block of more than one line.
     for (const [base, op] of [

@@ -233,6 +233,51 @@ describe('decideReach', () => {
     });
   });
 
+  describe('an answer one agent alone gave before one was kept for every agent (#1594)', () => {
+    it('stands for that agent, with no question, held to Preferences like every answer', async () => {
+      for (const [access, scope, folder] of [
+        ['ask', 'everything', '/p'],
+        ['everything', 'everything', '/p'],
+        ['project', 'folder', '/p'],
+        ['folder', 'folder', '/p/docs'],
+      ] as const) {
+        const ask = vi.fn(() => Promise.resolve('folder' as const));
+        const i = input({ access: () => access, ask });
+        i.stored.set('claude:/p', 'everything');
+        const reach = await decideReach(i);
+        expect(reach, access).toEqual({ scope, folder });
+        expect(ask, access).not.toHaveBeenCalled();
+      }
+    });
+
+    it('never stands for another agent, which is asked once', async () => {
+      const ask = vi.fn(() => Promise.resolve('document' as const));
+      const i = input({ agent: { id: 'codex' }, ask });
+      i.stored.set('claude:/p', 'everything');
+      expect(await decideReach(i)).toEqual({ scope: 'document' });
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('is held by the narrower of its own answer and the one for every agent, in either order', async () => {
+      for (const [own, shared, scope] of [
+        // Its own answer was the document alone, then another agent allowed the folder.
+        ['document', 'folder', 'document'],
+        // Its own answer was the home folder, then the folder's answer was the document.
+        ['everything', 'document', 'document'],
+        ['everything', 'folder', 'folder'],
+        ['folder', 'everything', 'folder'],
+      ] as const) {
+        const ask = vi.fn();
+        const i = input({ ask });
+        i.stored.set('claude:/p', own);
+        i.stored.set(`${ALL_AGENTS}:/p`, shared);
+        const reach = await decideReach(i);
+        expect(reach, `${own} ${shared}`).toMatchObject({ scope });
+        expect(ask).not.toHaveBeenCalled();
+      }
+    });
+  });
+
   describe('an agent that can only be held to the machine', () => {
     const machine = { id: 'moby', readLimit: 'machine' };
 
@@ -275,6 +320,32 @@ describe('decideReach', () => {
       );
       expect(reach).toEqual({ scope: 'document' });
       expect(ask).toHaveBeenCalledWith('');
+    });
+
+    it('is not asked again for an answer for the home folder that an earlier version kept: it stands where Preferences give the home folder, and is the folder elsewhere', async () => {
+      for (const [access, home, scope] of [
+        ['ask', undefined, 'everything'],
+        ['everything', undefined, 'everything'],
+        ['project', undefined, 'folder'],
+        ['folder', undefined, 'folder'],
+        ['document', undefined, 'folder'],
+        // A caller that can't use the home folder (an Ask) is given the folder.
+        ['everything', false, 'folder'],
+      ] as const) {
+        const ask = vi.fn(() => Promise.resolve('folder' as const));
+        const i = input({
+          agent: machine,
+          access: () => access,
+          ask,
+          ...(home === undefined ? {} : { home }),
+        });
+        i.stored.set('moby:/p', 'everything');
+        const why = `${access}, home ${String(home)}`;
+        expect(await decideReach(i), why).toEqual({ scope, folder: '/p' });
+        expect(ask, why).not.toHaveBeenCalled();
+        // Held, not changed: it stands again if Preferences give the home folder.
+        expect(i.stored.get('moby:/p'), why).toBe('everything');
+      }
     });
   });
 });

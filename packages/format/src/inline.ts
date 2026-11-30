@@ -53,29 +53,31 @@ interface Paragraph {
 
 const BLANK = /^[ \t>]*$/;
 
-/** The refusal of a marker on a line that is only Markdown syntax: a fence, a rule, a bullet. */
-export const SYNTAX_ONLY = 'A line that is only Markdown syntax takes no change.';
+/** The refusal of a marker on a line that is only Markdown syntax: a fence, a rule, a bullet. Its
+ * words, as every refusal of a tracked edit's place, say what can't be tracked: the editor asks
+ * whether to make the edit without tracking in them (#1601). */
+export const SYNTAX_ONLY = "Changes on a line made only of formatting symbols can't be tracked.";
 
 /**
  * The refusal of a marker on a `:::` line, the fence of a pandoc div (format §3.1, rule 9): pandoc
  * takes a fence only when nothing else is on its line. A writer widens it to the unit that holds the
  * fence, which is the div or the paragraph its fence starts or ends (§3.12).
  */
-const DIV_FENCE = 'A marker can not stand on a :::\u00a0line, the fence of a div.';
+const DIV_FENCE = "Changes on a ::: line can't be tracked.";
 
 /**
  * Why a div typed in a list item has no tracked write (format §9.4, #1234): its closer stands at the
  * prefix of the outermost list's parent, which reads alike where the item is the last block of its
  * lists, and a replacement of the list holds it where another item follows; where no list holds
- * it (a nested item with another item after it), the editor asks before it is made without
- * tracking, and an agent, which can't be asked, is told this.
+ * it (a nested item with another item after it), the editor asks in these words before it is
+ * made without tracking, and an agent, which can't be asked, is told them.
  */
 export const DIV_IN_ITEM =
-  "A div can't be tracked in this list item, since more of the list follows it. Type it after the last item of the list, or turn Track Changes off.";
+  "A div in a list item can't be tracked here, since more of the list follows it.";
 
-/** The question the editor asks about it: the edit is made without tracking when the person says so. */
-export const DIV_IN_ITEM_ASK =
-  "This div can't be tracked in a list item. Make it without tracking?";
+/** The refusal of a change after a heading's text, in its closing `#`s or its attributes. */
+export const HEADING_TAIL =
+  "Changes in a heading's closing # signs or attributes can't be tracked.";
 
 /** A line that is a fenced div's fence: three or more colons after the quote markers. */
 const DIV_FENCE_LINE = /^[ \t>]*:{3,}/;
@@ -203,7 +205,7 @@ const EMOJI = new RegExp(
 const MAY_BE_EMOJI = /[\ud800-\udfff]|\u200d|\ufe0f|\u20e3/;
 /** What a change is told that would leave a shortcode at the start of a text with a letter before it. */
 const STUCK_SHORTCODE =
-  'A marker between a letter, a digit or punctuation and an emoji shortcode would make it show as an emoji. Select the shortcode along with the text before it.';
+  "A change between a word and the emoji shortcode after it can't be tracked.";
 const ATTRIBUTES = /\{\{<[^\n]*?>\}\}|\{[#.][^{}\n]*\}/g;
 /**
  * Pandoc's superscript `^x^` (format §3.1, rule 9): no space inside. A marker inside would break
@@ -371,7 +373,7 @@ export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } 
       hi: m.index,
       from: m.index,
       to: end,
-      refuse: 'A marker directly before www. would stop it from being a link.',
+      refuse: "A change right in front of a www. address can't be tracked.",
     });
   }
   if (isPandoc()) {
@@ -389,8 +391,7 @@ export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } 
       from: open,
       to: end,
       kind: 'alert',
-      refuse:
-        "This is an alert's type: a change can't start in it or before it. Choose another type from the alert's menu, or edit the text of the alert.",
+      refuse: "Changing an alert's type by typing can't be tracked.",
     });
   }
   // Escapes: a backslash and the character it escapes. A backslash before a marker escapes it.
@@ -405,7 +406,7 @@ export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } 
         hi: i + 1,
         from: i,
         to: i + 1,
-        refuse: 'A marker after a backslash at the end of a line would escape it.',
+        refuse: "A change after a backslash at the end of a line can't be tracked.",
         backslash: true,
       });
     }
@@ -709,8 +710,7 @@ export function inspectPlace(
   if (column < prefix + heading && !around.joined) {
     return {
       kind: 'refuse',
-      reason:
-        "A marker can't go in a line's indentation, or in front of or inside its list marker, quote marker or heading #s.",
+      reason: "Changes in front of a line's bullet, quote mark or heading # can't be tracked.",
     };
   }
   if (heading > 0) {
@@ -720,7 +720,7 @@ export function inspectPlace(
     );
     const tailStart = prefix + (tail?.[1]?.length ?? 0) + (tail?.[2]?.length ?? 0);
     if ((tail?.[3]?.length ?? 0) > 0 && column > tailStart) {
-      return { kind: 'refuse', reason: "A heading's closing #s and attributes take no change." };
+      return { kind: 'refuse', reason: HEADING_TAIL };
     }
   }
 
@@ -851,7 +851,7 @@ export function inspectPlace(
   ) {
     return {
       kind: 'refuse',
-      reason: 'A marker can not go between a hard break and the line end.',
+      reason: "A change between a line's hard break and its end can't be tracked.",
       trailing: offsetAt(
         start + Math.min(spaces?.index ?? column, / *$/.exec(headLine)?.index ?? column),
       ),

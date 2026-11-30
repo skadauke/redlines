@@ -5,7 +5,13 @@
 // window that changes a setting tells the others through the `storage` event (`watchSettings`).
 
 import { DEFAULT_HANDLES, isHandle } from '@redlines/agents';
-import { meetPeople, type Author, type MarkupView, type MetPerson } from '@redlines/editor';
+import {
+  meetPeople,
+  ownColor,
+  type Author,
+  type MarkupView,
+  type MetPerson,
+} from '@redlines/editor';
 import { THEMES, type Appearance, type ThemeName } from '@redlines/themes';
 import { toHandle } from './handle.ts';
 import { isDocument } from './file-names.ts';
@@ -88,6 +94,12 @@ export interface Settings {
   checkForUpdates: boolean;
   /** The name and handle on the person's changes; null uses git's until they are set. */
   identity: { name: string; handle: string } | null;
+  /**
+   * The author color the person picked for their own changes, comments and caret, 1 to 8 (design
+   * §5.5, #1316): the first, red, until they pick another, at the first run or in Preferences ›
+   * General. It is this Mac's, and never written to a file.
+   */
+  authorColor: number;
   /** What a launch shows: the document that was open last, or a new one. */
   onLaunch: 'reopen' | 'new';
   /** The file the app last had open, for `onLaunch: 'reopen'`. */
@@ -189,6 +201,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   rotateIcon: true,
   checkForUpdates: true,
   identity: null,
+  authorColor: 1,
   onLaunch: 'new',
   lastDocument: null,
   recent: [],
@@ -252,6 +265,7 @@ export function loadSettings(): Settings {
     rotateIcon: flag('rotateIcon'),
     checkForUpdates: flag('checkForUpdates'),
     identity: identityOf(value['identity']),
+    authorColor: ownColor(typeof value['authorColor'] === 'number' ? value['authorColor'] : 1),
     onLaunch: value['onLaunch'] === 'reopen' ? 'reopen' : DEFAULT_SETTINGS.onLaunch,
     lastDocument:
       typeof value['lastDocument'] === 'string' && value['lastDocument']
@@ -394,7 +408,12 @@ function accessOf(value: Record<string, unknown>): { level: AgentAccess; held: A
     : { level: 'ask', held: scope };
 }
 
-/** The scope an earlier build reads of what agents may read: never wider than the level gives. */
+/**
+ * The scope an earlier build reads of what agents may read, the nearest it has. Its folder is the
+ * project: it has none for the document's own, so Its folder is written as the project (the earlier
+ * build asks again where it has no answer of its own), and Ask the first time as This folder, which
+ * asks at the first run.
+ */
 function scopeOfAccess(access: AgentAccess): AgentScope {
   return access === 'document' ? 'document' : access === 'everything' ? 'everything' : 'folder';
 }
@@ -416,12 +435,20 @@ function narrowerOf(one: AgentScope, other: AgentScope): AgentScope {
 
 /**
  * The answers as stored, and one for each folder where Claude and Codex were each asked (#1594): the
- * narrower of what they were told, for both, held to `held`; a no, which was never kept as one, is
- * dropped. An agent that isn't held to a folder keeps its own, as it was.
+ * narrower of what they were told, for both, held to `held`, and no wider than the one for every
+ * agent that is kept there already. A folder that only one of them was asked about keeps that
+ * answer under the agent's own key, held to `held` as every answer is, and not for the other: the
+ * other has never been asked and is asked once, so that no agent reads where it was not allowed,
+ * while the one that was asked isn't asked again and keeps what it was allowed (the home folder
+ * too, where Preferences give it). `decideReach` reads the folder's shared answer first and the
+ * agent's own after it. A no, which was never kept as one, is no answer. An agent that isn't held
+ * to a folder keeps its own, as it was.
  */
 function consentOf(value: unknown, held: AgentScope = 'everything'): Settings['consent'] {
   const consent: Settings['consent'] = {};
   if (typeof value !== 'object' || value === null) return consent;
+  /** What each of the agents asked apart was told for a folder, held. */
+  const told = new Map<string, Map<string, AgentScope>>();
   for (const [key, answer] of Object.entries(value as Record<string, unknown>)) {
     if (!isAgentScope(answer) && answer !== 'no') continue;
     const split = key.indexOf('|');
@@ -431,11 +458,22 @@ function consentOf(value: unknown, held: AgentScope = 'everything'): Settings['c
       consent[key] = answer;
       continue;
     }
-    if (answer === 'no') continue;
-    const shared = `${ALL_AGENTS}|${key.slice(split + 1)}`;
-    const kept = narrowerOf(answer, held);
+    if (answer === 'no' || split < 0) continue;
+    const folder = key.slice(split + 1);
+    const folded = told.get(folder) ?? new Map<string, AgentScope>();
+    folded.set(agent, narrowerOf(answer, held));
+    told.set(folder, folded);
+  }
+  for (const [folder, answers] of told) {
+    if (answers.size < ASKED_APART.size) {
+      // Nobody else was asked, so it stays that agent's alone (never the other's, never wider).
+      for (const [agent, answer] of answers) consent[`${agent}|${folder}`] = answer;
+      continue;
+    }
+    const shared = `${ALL_AGENTS}|${folder}`;
+    const both = [...answers.values()].reduce(narrowerOf);
     const was = consent[shared];
-    consent[shared] = was === undefined || was === 'no' ? kept : narrowerOf(was, kept);
+    consent[shared] = was === undefined || was === 'no' ? both : narrowerOf(was, both);
   }
   return consent;
 }
@@ -529,9 +567,13 @@ export function watchSettings(onChange: (settings: Settings) => void): () => voi
   return () => window.removeEventListener('storage', listener);
 }
 
-/** Who is making changes: the name and handle from Preferences, or else the one given (git's). */
+/**
+ * Who is making changes: the name and handle from Preferences, or else the one given (git's), and
+ * the color they picked, when it isn't the first.
+ */
 export function authorFrom(settings: Settings, fallback: Author): Author {
-  return settings.identity ? { ...settings.identity } : fallback;
+  const who = settings.identity ? { ...settings.identity } : fallback;
+  return settings.authorColor === 1 ? who : { ...who, color: settings.authorColor };
 }
 
 /**
