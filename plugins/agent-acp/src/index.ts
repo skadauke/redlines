@@ -365,22 +365,62 @@ interface AcpState {
 const INTERRUPTION = '[OpenClaw interruption]';
 
 /**
- * What an agent's words may not carry into a line the window shows and logs (#401): an address (a
- * Gateway's is the person's own, and may hold a token in its query or path) and a long run of the
- * characters a token is written in. The words are the agent's, and a Gateway that echoes what it
- * was given must not make Redlines show it.
+ * What an agent's words may not carry into a line the window shows and logs (#401): where a
+ * Gateway is (an address, with or without a scheme, an IPv4 or IPv6 host or a name with a port), a
+ * credential (a Bearer or Basic value, a `token=…` or `"password": "…"`, a run that is written as a
+ * token) and nothing else: ordinary words, names and paths stay as they are. The words are the
+ * agent's, and a Gateway that echoes what it was given must not make Redlines show it.
  */
+const SECRET_KEY =
+  '(?:\\w*(?:token|secret|password|passwd|passphrase|api[-_]?key|apikey|credential)\\w*|key)';
+const ADDRESS_FORMS: [RegExp, string][] = [
+  [/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, 'an address'],
+  [/\[[0-9a-f:.]*:[0-9a-f:.]*\](?::\d{1,5})?/gi, 'an address'],
+  [/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b/g, 'an address'],
+  [/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*:\d{2,5}\b/gi, 'an address'],
+  [/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net\b/gi, 'an address'],
+  [/\b(Bearer|Basic)\s+[A-Za-z0-9+/_=.~-]{4,}/gi, '$1 …'],
+  [
+    new RegExp(`(["']?${SECRET_KEY}["']?\\s*[:=]\\s*)(?:"[^"]*"|'[^']*'|[^\\s"',}&]+)`, 'gi'),
+    '$1…',
+  ],
+];
+
+/** A word that is written as a token: long, with a digit and a letter, and no sentence in it. */
+const tokenLike = (word: string, least: number) =>
+  word.length >= least &&
+  /\d/.test(word) &&
+  /[A-Za-z]/.test(word) &&
+  /^[A-Za-z0-9+_=-]+$/.test(word);
+
 function scrubbed(text: string): string {
-  return text
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, 'an address')
-    .replace(/[A-Za-z0-9+/_=-]{24,}/g, '…');
+  let scrubbedText = text;
+  for (const [form, instead] of ADDRESS_FORMS) scrubbedText = scrubbedText.replace(form, instead);
+  return scrubbedText
+    .split(/(\s+)/)
+    .map((word) => (tokenLike(word, 20) ? '…' : word))
+    .join('');
 }
 
-/** The first line of an agent's message, as plain words, and no longer than stderr's are kept. */
+/**
+ * The first line of an agent's message, as plain words, and no longer than stderr's are kept. All of
+ * the message is scrubbed first, so that a token the agent broke across lines is not left in the
+ * first line's part of it.
+ */
 function firstLine(text: unknown): string {
-  return typeof text === 'string'
-    ? clip(scrubbed(plain(text.trim().split('\n')[0] ?? '')), 200)
-    : '';
+  if (typeof text !== 'string') return '';
+  const lines = text
+    .trim()
+    .split('\n')
+    .map((line) => plain(line));
+  const clean = scrubbed(lines.join('\n')).split('\n');
+  let first = clean[0] ?? '';
+  // A token that goes on in the next line may be short here: its last word is not shown if the
+  // next line starts like the rest of a token.
+  if (lines.length > 1 && tokenLike((lines[1] ?? '').trim().split(/\s/)[0] ?? '', 8)) {
+    first = first.replace(/\S+$/, (word) => (tokenLike(word, 8) ? '…' : word));
+  }
+  return clip(first, 200);
 }
 
 function errorMessage(error: unknown): string {

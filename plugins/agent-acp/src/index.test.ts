@@ -479,20 +479,41 @@ describe('the Agent Client Protocol provider', () => {
     // As long as stderr's last line may be, and only as it shows.
     const long = await endsWith(undefined, { code: 1, message: `\u202E${'ab '.repeat(100)}` });
     expect(long).toEqual({ type: 'error', message: `Gemini stopped: ${'ab '.repeat(66)}a…` });
-    // Never an address or a token that the agent says (#401); plain words and names stay.
+    // Never a place or a credential that the agent says in a failure (#401); words and paths stay.
     const said = async (message: string) =>
-      (await endsWith(undefined, { code: -32603, message })) as { message: string };
-    expect(
-      (await said('connect failed: wss://gw.example.ts.net/s3cr3t?token=abc123 refused')).message,
-    ).toBe('Gemini stopped: connect failed: an address refused');
-    const token = 'k3J9sdfhwe83hf9283hfsdkjfh23498sdf';
-    expect((await said(`unauthorized, token ${token} was not accepted`)).message).toBe(
-      'Gemini stopped: unauthorized, token … was not accepted',
+      ((await endsWith(undefined, { code: -32603, message })) as { message: string }).message;
+    const hides = async (message: string, secret: string) => {
+      const line = await said(message);
+      expect(line, message).not.toContain(secret);
+      expect(line, message).toMatch(/^Gemini stopped: /);
+    };
+    await hides('connect failed: wss://gw.example.ts.net/s3cr3t?token=abc123 refused', 's3cr3t');
+    await hides('connect ECONNREFUSED [::1]:18789', '18789');
+    await hides('connect ECONNREFUSED ::1', 'zzz-none');
+    await hides('connect to gateway.local:443 failed', 'gateway.local');
+    await hides('connect ECONNREFUSED 192.168.1.20:18789', '192.168');
+    await hides('refused by mini.tail1234.ts.net', 'tail1234');
+    await hides('unauthorized: Bearer abc123def456', 'abc123def456');
+    await hides('unauthorized: Basic dXNlcjpwYXNz', 'dXNlcjpwYXNz');
+    await hides('bad request {"token":"sk-abc123"}', 'sk-abc123');
+    await hides('bad request {"password": "hunter2 x"}', 'hunter2');
+    await hides('rejected token=abcd1234 here', 'abcd1234');
+    await hides('rejected api_key: K9x8y7', 'K9x8y7');
+    await hides(
+      'unauthorized, token k3J9sdfhwe83hf9283hfsdkjfh23498sdf was not accepted',
+      'k3J9sdf',
     );
-    // Plain words, and a path, stay as they are.
-    expect((await said('No session found with label: plan-review')).message).toBe(
-      'Gemini stopped: No session found with label: plan-review',
-    );
+    // A token broken across lines: neither part is in the line that is kept.
+    await hides('token rejected: k3J9sdfh83hf\n92kdjfh23498sdf', 'k3J9sdfh83hf');
+    // Plain words, names and paths stay as they are, even long ones.
+    for (const plainWords of [
+      'No session found with label: plan-review',
+      'Quota exceeded for the security-review-of-the-importer-section-and-more',
+      'No such file /Users/ada/code/notes-on-the-importer-rollout.md',
+      'Gateway timed out after 30 seconds',
+    ]) {
+      expect(await said(plainWords)).toBe(`Gemini stopped: ${plainWords}`);
+    }
   });
 
   it('says plainly when the agent needs signing in, or speaks another version', async () => {
