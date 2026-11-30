@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LiveLine } from '../runs.ts';
-import { TAB_HINT } from '../field.ts';
 import { type Bubble, type BubbleView, createBubble } from './bubble.ts';
 import { fakeLayout } from './fake-layout.ts';
 import type { AskTurn } from './session.ts';
@@ -234,7 +233,7 @@ describe('the bubble’s suggested next question (#1380)', () => {
     const field = bubble.el.querySelector('textarea')!;
     expect(field.placeholder).toBe('Ask about this, or press Return');
     bubble.render(view({ turns: [{ ...turn('Q', 'A lien is a claim.'), next: 'Who holds it?' }] }));
-    expect(field.placeholder).toBe(`Who holds it?${TAB_HINT}`);
+    expect(field.placeholder).toBe('Who holds it?');
     const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
     field.dispatchEvent(tab);
     expect(tab.defaultPrevented).toBe(true);
@@ -547,5 +546,104 @@ describe('the bubble’s field when the bubble is made narrower (#1589)', () => 
     wrapped = 48;
     dragRight(bubble, -40);
     expect(box.style.height).toBe('48px');
+  });
+});
+
+describe('the bubble’s top edge takes hold of it (#1590)', () => {
+  /** A bubble that says where it is moved to, and whose place is `left`, `top`. */
+  function movable(left = 300, top = 120) {
+    const moved: { left: number; top: number }[] = [];
+    const bubble = createBubble({
+      submit: noop,
+      close: noop,
+      stop: noop,
+      consent: noop,
+      dismiss: noop,
+      makeComment: noop,
+      openWindow: noop,
+      copy: noop,
+      has: () => true,
+      show: noop,
+      resized: noop,
+      moved: (at) => moved.push(at),
+      focusDocument: noop,
+    });
+    bubble.el.style.left = `${left}px`;
+    bubble.el.style.top = `${top}px`;
+    document.body.append(bubble.el);
+    bubble.render(view());
+    return { bubble, moved };
+  }
+  const grip = (bubble: Bubble) => bubble.el.querySelector<HTMLElement>('.rl-qa-grip')!;
+  const pointer = (target: EventTarget, type: string, x: number, y: number, button = 0) =>
+    target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button }),
+    );
+
+  it('has a strip along the top, which is no control and is not read out', () => {
+    const { bubble } = movable();
+    expect(grip(bubble)).not.toBeNull();
+    expect(grip(bubble).getAttribute('aria-hidden')).toBe('true');
+    expect(grip(bubble).parentElement).toBe(bubble.el);
+    expect(document.getElementById('rl-qa-style')?.textContent).toMatch(
+      /\.rl-qa-grip \{[^}]*cursor: grab;/,
+    );
+  });
+
+  it('says where the bubble goes, from where it is, by how far the pointer went', () => {
+    const { bubble, moved } = movable(300, 120);
+    pointer(grip(bubble), 'pointerdown', 500, 130);
+    pointer(window, 'pointermove', 530, 110);
+    pointer(window, 'pointermove', 560, 95);
+    pointer(window, 'pointerup', 560, 95);
+    expect(moved).toEqual([
+      { left: 330, top: 100 },
+      { left: 360, top: 85 },
+    ]);
+  });
+
+  it('says nothing for a press and no move, and nothing after the pointer is let go', () => {
+    const { bubble, moved } = movable();
+    pointer(grip(bubble), 'pointerdown', 500, 130);
+    pointer(window, 'pointerup', 500, 130);
+    pointer(window, 'pointermove', 600, 200);
+    expect(moved).toEqual([]);
+  });
+
+  it('is not taken hold of by another button than the main one', () => {
+    const { bubble, moved } = movable();
+    pointer(grip(bubble), 'pointerdown', 500, 130, 2);
+    pointer(window, 'pointermove', 600, 200);
+    expect(moved).toEqual([]);
+  });
+
+  it('shows the grabbing hand while it is held, and no text is selected as it moves', () => {
+    const { bubble } = movable();
+    expect(bubble.el.classList).not.toContain('rl-qa-moving');
+    pointer(grip(bubble), 'pointerdown', 500, 130);
+    expect(bubble.el.classList).toContain('rl-qa-moving');
+    pointer(window, 'pointerup', 500, 130);
+    expect(bubble.el.classList).not.toContain('rl-qa-moving');
+    const style = document.getElementById('rl-qa-style')?.textContent ?? '';
+    expect(style).toMatch(/\.rl-qa-moving[^{]*\{[^}]*cursor: grabbing;/);
+    expect(style).toMatch(/\.rl-qa-moving \{[^}]*user-select: none;/);
+  });
+
+  it('hangs the close button’s hint from the bubble’s right edge, so that it never reaches past it', () => {
+    // Its hint is centered over the button, which is 3 px from the edge: hidden, it is still laid
+    // out, and next to the window's edge it made the page scroll across.
+    const rule = /\.rl-qa-close \.rl-hint \{([^}]*)\}/.exec(
+      (movable(), document.getElementById('rl-qa-style')?.textContent ?? ''),
+    )?.[1];
+    expect(rule).toContain('left: auto;');
+    expect(rule).toContain('right: 0;');
+    expect(rule).toContain('transform: none;');
+  });
+
+  it('keeps the keyboard where it was: a press on the strip does not take it from the field', () => {
+    const { bubble } = movable();
+    const down = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 });
+    grip(bubble).dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
   });
 });

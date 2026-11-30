@@ -904,10 +904,11 @@ function aboveAt(state: EditorState, block: Block): number {
 }
 
 /** Return at the start of a block's text: an empty paragraph above it, the caret staying. */
-function returnAtStart(state: EditorState, block: Block, start: number): KeyEdit {
+function returnAtStart(state: EditorState, block: Block, start: number, outside = false): KeyEdit {
   const { doc } = state;
-  const at = aboveAt(state, block);
-  const cont = continuation(state, block);
+  // Outside the block's quotes and items: the paragraph goes above the whole of the top-level block.
+  const at = aboveAt(state, outside ? { ...block, containers: [] } : block);
+  const cont = outside ? '' : continuation(state, block);
   const line = doc.lineAt(at);
   const changes: ChangeSpec[] = [];
   const above = lineAbove(state, line);
@@ -923,6 +924,31 @@ function returnAtStart(state: EditorState, block: Block, start: number): KeyEdit
     open: { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
     caretAt: start,
   };
+}
+
+/**
+ * An empty paragraph opened above or below the top-level block the caret is in, outside its quotes
+ * and its list, with the caret in it: what the command palette's ⌥↩ and ⌘↩ do before a block is
+ * written there. Null where the caret is in no block (a blank line, which is where a block is
+ * written already), and where nothing may go before or after the block (front matter, the ledger).
+ */
+export function planOpenAround(state: EditorState, where: 'above' | 'below'): KeyEdit | null {
+  const { selection } = state;
+  if (selection.ranges.length > 1) return null;
+  const head = selection.main.head;
+  let top = syntaxTree(state).topNode.firstChild;
+  while (top && top.to < head) top = top.nextSibling;
+  if (!top || top.from > head) return null;
+  if (top.name === 'FrontMatter' && where === 'above') return null;
+  const block = blockAt(state, where === 'above' ? top.from : top.to);
+  if (!block) return null;
+  if (where === 'below') return returnAtEnd(state, block, true);
+  const edit: KeyEdit = {
+    ...returnAtStart(state, block, textStart(state, block), true),
+    caretInOpen: true,
+  };
+  delete edit.caretAt;
+  return edit;
 }
 
 /**
@@ -1160,13 +1186,16 @@ export function planReturn(state: EditorState): KeyEdit | null {
     // The caret goes into it: typed at the block's start, text would land in the fence or the row.
     // The caret in the indentation of an indented code block's first line is at its start too
     // (walk seed 276 of `REDLINES_FUZZ=300`): a line break there wrote a blank line above the code.
+    // So is the caret in the spaces that start the text of indented code indented past its four
+    // columns (walk seed 408 of `REDLINES_FUZZ=600`): a line of them alone is no line of the code.
     const lineOfHead = state.doc.lineAt(head);
     const inIndent =
       block.kind === 'code' &&
-      head < block.text.from &&
       lineOfHead.number === state.doc.lineAt(block.lines.from).number &&
       lineOfHead.number === state.doc.lineAt(block.text.from).number &&
-      !/\S/.test(state.sliceDoc(lineOfHead.from, block.text.from));
+      (head < block.text.from
+        ? !/\S/.test(state.sliceDoc(lineOfHead.from, block.text.from))
+        : !/\S/.test(state.sliceDoc(block.text.from, head)));
     if (
       ['code', 'table', 'html', 'rule'].includes(block.kind) &&
       (head === block.text.from || inIndent)
@@ -1458,6 +1487,10 @@ const ALREADY_A_BREAK = 'There is a line break here already. Return starts a new
  * start or end what Return does, in this stage. Refused inside a heading, which is one line. Null
  * declines: in code and front matter CodeMirror's line break.
  */
+/** What stands before a list item's text on its first line: containers, its marker, a box. */
+const ITEM_LEAD =
+  /^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])[ \t]+)*?[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
 export function planShiftReturn(state: EditorState): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
@@ -1485,7 +1518,22 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
   }
   const start = textStart(state, block);
   const end = textEnd(state, block);
-  if (head <= start) return planReturn(state);
+  if (head <= start) {
+    // At the start of a list item's text: a line break in the item, as Word makes one (#1568), the
+    // bullet on a line of its own and the text under it (`- \⏎  text`, micromark 4.0.2:
+    // `<li><br />text</li>`). Return would add an item in front of it, which a line break doesn't.
+    const line = state.doc.lineAt(start);
+    const lead = state.sliceDoc(line.from, start).replace(/<!--[^]*?-->/g, '');
+    if (block.containers.at(-1)?.kind === 'item' && ITEM_LEAD.test(lead) && start < end) {
+      const insert = `\\\n${continuation(state, block)}`;
+      return {
+        changes: [{ from: start, insert }],
+        selection: EditorSelection.single(start + insert.length),
+        userEvent: 'input.break.line',
+      };
+    }
+    return planReturn(state);
+  }
   if (head >= end) return emptyLineAtEnd(state, block, head) ?? planReturn(state);
   const { doc } = state;
   const line = doc.lineAt(head);

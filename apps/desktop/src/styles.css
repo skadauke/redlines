@@ -352,6 +352,15 @@ body {
   color: var(--rl-ink);
 }
 
+/* It is dimmed while the document has no heading to outline: nothing opens, and its hint says why
+   (#1581). */
+.rl-outline-button[aria-disabled='true'] {
+  color: var(--rl-ink-3);
+}
+.rl-outline-button[aria-disabled='true']:hover {
+  background: transparent;
+}
+
 /* The Review pen is red while your edits are tracked (design §5.4). */
 .rl-pen-on {
   color: var(--rl-red, #d42a1e);
