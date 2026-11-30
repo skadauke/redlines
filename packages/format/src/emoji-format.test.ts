@@ -112,11 +112,18 @@ describe('a character outside the first plane, in a tracked change (#312)', () =
     );
   });
 
-  it('is refused when an edit starts or ends between its two code units, or types half of one', () => {
-    const why = /cut a character in two/;
-    expect(refusal(() => edit(text, { from: 2, to: 3, insert: '' }))).toMatch(why);
-    expect(refusal(() => edit(text, { from: 3, to: 4, insert: '' }))).toMatch(why);
-    expect(refusal(() => edit(text, { from: 3, to: 3, insert: 'x' }))).toMatch(why);
+  it('takes it whole when an edit starts or ends between its two code units (#1601)', () => {
+    const deleted = 'A <!--del k3x9 😀--> here.\n';
+    expect(body(edit(text, { from: 2, to: 3, insert: '' }))).toBe(deleted);
+    expect(body(edit(text, { from: 3, to: 4, insert: '' }))).toBe(deleted);
+    // Typed between them: after it.
+    expect(body(edit(text, { from: 3, to: 3, insert: 'x' }))).toBe(
+      'A 😀<!--ins k3x9-->x<!--/k3x9--> here.\n',
+    );
+  });
+
+  it('is refused where an edit types half of one', () => {
+    const why = /write half a character/;
     expect(refusal(() => edit(text, { from: 5, to: 5, insert: '\ud83d' }))).toMatch(why);
     expect(refusal(() => edit(text, { from: 5, to: 5, insert: '\ude00' }))).toMatch(why);
   });
@@ -125,25 +132,18 @@ describe('a character outside the first plane, in a tracked change (#312)', () =
 describe('a character outside the first plane, in a plain edit (#312)', () => {
   const text = 'A 😀 here.\n';
 
-  it('is deleted or typed whole, and refused when an edit cuts it in two or types half of one', () => {
-    expect(applyChanges(text, untrackedEdit(text, { from: 2, to: 4, insert: '' }))).toBe(
-      'A  here.\n',
+  it('is deleted or typed whole, taken whole by an edit that cuts it, refused when half is typed', () => {
+    const plain = (edit: { from: number; to: number; insert: string }) =>
+      applyChanges(text, untrackedEdit(text, edit));
+    expect(plain({ from: 2, to: 4, insert: '' })).toBe('A  here.\n');
+    expect(plain({ from: 4, to: 4, insert: '🎉' })).toBe('A 😀🎉 here.\n');
+    // Between its two code units: the whole character (#1601).
+    expect(plain({ from: 2, to: 3, insert: '' })).toBe('A  here.\n');
+    expect(plain({ from: 3, to: 4, insert: '' })).toBe('A  here.\n');
+    expect(plain({ from: 3, to: 3, insert: 'x' })).toBe('A 😀x here.\n');
+    expect(refusal(() => untrackedEdit(text, { from: 5, to: 5, insert: '\ud83d' }))).toMatch(
+      /write half a character/,
     );
-    expect(applyChanges(text, untrackedEdit(text, { from: 4, to: 4, insert: '🎉' }))).toBe(
-      'A 😀🎉 here.\n',
-    );
-    const why = /cut a character in two/;
-    for (const edit of [
-      { from: 2, to: 3, insert: '' },
-      { from: 3, to: 4, insert: '' },
-      { from: 3, to: 3, insert: 'x' },
-      { from: 5, to: 5, insert: '\ud83d' },
-    ]) {
-      expect(
-        refusal(() => untrackedEdit(text, edit)),
-        JSON.stringify(edit),
-      ).toMatch(why);
-    }
   });
 });
 
