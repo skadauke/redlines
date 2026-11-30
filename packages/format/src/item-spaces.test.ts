@@ -136,3 +136,48 @@ describe('spaces at the start of an item’s text', () => {
     expectSound('typed', typed);
   });
 });
+
+// #1639: a deletion from the start of an item's text leaves the space after it there, where it
+// moves the column the text starts at (to code, after four spaces). The deletion takes it too.
+describe('deleting the first word of an item’s text (#1639)', () => {
+  const rows: [body: string, word: string, insert: string, untracked: string][] = [
+    ['-    a\n     -    two words', 'two', '', '-    a\n     -    words'],
+    ['-    two words', 'two', '', '-    words'],
+    ['- two words', 'two', '', '- words'],
+    ['-    two words', 'two', ' ', '-    words'],
+    ['1.   two  words', 'two', '', '1.   words'],
+    ['> -    two words', 'two', '', '> -    words'],
+  ];
+  for (const [body, word, insert, want] of rows) {
+    it(`${JSON.stringify(body)}, ${JSON.stringify(word)} → ${JSON.stringify(insert)}`, () => {
+      const from = body.indexOf(word);
+      const edit = { from, to: from + word.length, insert };
+      const off = untracked(body, edit);
+      expect(off).toBe(want);
+      noCode(off);
+      const text = file(body);
+      const at = text.indexOf(word);
+      const on = tracked(text, { from: at, to: at + word.length, insert });
+      noCode(on);
+      expect(newestView(on).text.trimEnd()).toBe(want);
+      expectSound('on', on);
+    });
+  }
+
+  it('a word that is not the first is deleted as it is', () => {
+    const body = '-    two words';
+    const from = body.indexOf('words');
+    const edit = { from, to: from + 5, insert: '' };
+    expect(itemStartSpaces(body, edit)).toEqual(edit);
+  });
+
+  // A tab after the marker is its white space as well: spaces typed after it are left out.
+  it('a tab after the marker, then spaces and a word', () => {
+    const { text, edit } = at('-\t‸', '  x');
+    expect(untracked(text, edit)).toBe('-\tx');
+    const tracking = file('- a\n-\tb');
+    const after = tracking.indexOf('\tb') + 1;
+    const on = tracked(tracking, { from: after, to: after, insert: '  ' });
+    expect(newestView(on).text.trimEnd()).toBe('- a\n-\tb');
+  });
+});

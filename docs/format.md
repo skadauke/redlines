@@ -1356,6 +1356,9 @@ Track Changes on and off (typing, a paste, autocorrect, an agent's insertion thr
 the `redlines` command or the MCP tools), therefore leaves out the spaces it starts with where the
 marker has white space after it already (on either side of the edit, a space or a tab), and keeps
 one after a bare marker, which needs it; an edit that is nothing but such spaces writes nothing.
+A deletion there, from the start of the text (the first word selected and deleted, or replaced by
+spaces), takes the spaces right after it too, which would otherwise start the text (#1639):
+`-    two words` without `two` is `-    words`.
 The rule holds where nothing but the line's containers, the item's marker, white space and the
 markers of changes stand before the edit on its line, and the edit may reach on into later lines
 (a selection replaced by a space and a word). Front matter, code, an HTML block and a comment take

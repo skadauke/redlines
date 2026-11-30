@@ -4,6 +4,7 @@ import { expectSound } from './oracle.ts';
 import { breakEnd, openerRange, splitEnd } from './blocks.ts';
 import { markerRanges } from './edit-support.ts';
 import { applyChanges } from './changes.ts';
+import { itemStartSpaces } from './item-spaces.ts';
 import { EditError } from './errors.ts';
 import { inspectPlace } from './inline.ts';
 import { parse } from './parse.ts';
@@ -766,7 +767,9 @@ function expectPlainEdit(
   const view = newestView(text);
   const before = parse(text);
   const shown = `${label}\n=> ${JSON.stringify(bodyOf(after))}`;
-  const { from, to, insert } = edit;
+  // Spaces at the start of an item's text are left out of the edit, and a deletion there takes the
+  // spaces after it (format §3.2): the edit the writer makes.
+  const { from, to, insert } = itemStartSpaces(text, edit);
   const start = view.map.fromSource(from);
   const plain = { from: start, to: view.map.fromSource(to), insert };
   const newest = newestView(after);

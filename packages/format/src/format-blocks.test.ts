@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { itemStartSpaces } from './item-spaces.ts';
 import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import type { BlockType, FormatOp } from './format-ops.ts';
@@ -1404,10 +1405,14 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
           to: view.map.toSource(at + word.length, -1),
           insert: '',
         };
+        // Where the word starts the item's text in the file (Ada's change took the box out), the
+        // deletion takes the space after it too (format §3.2, #1639): it is the word with its space,
+        // which can go (below).
+        const takes = itemStartSpaces(made, edit).to > edit.to;
         expect(
           message(() => trackedEdit(made, edit, bos())),
           `${base} ${side}`,
-        ).toBe(DECIDE);
+        ).toBe(takes ? 'no error' : DECIDE);
       }
       const both = {
         from: view.map.toSource(at, 1),

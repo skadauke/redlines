@@ -121,3 +121,29 @@ describe('Return in a list item never makes indented code', () => {
     Math.max(60_000, seeds * 2_000),
   );
 });
+
+// #1639: the first word of an item's text selected and deleted, with Track Changes off and on: the
+// space after it goes too, so that the rest doesn't start past the marker's spaces, as code.
+describe('deleting the first word of an item’s text (#1639)', () => {
+  const rows: [doc: string, want: string][] = [
+    ['-    Parent⏎     -    ⟦two⟧ words', '-    Parent⏎     -    words'],
+    ['-    ⟦two⟧ words⏎-    three', '-    words⏎-    three'],
+    ['- ⟦two⟧ words', '- words'],
+  ];
+  for (const tc of [false, true]) {
+    for (const [doc, want] of rows) {
+      for (const key of ['Backspace', 'Delete'] as const) {
+        it(`${doc}, ${key}, Track Changes ${tc ? 'on' : 'off'}`, () => {
+          const result = runScript(
+            { name: doc, doc, keys: [key], tc, expect: {} },
+            { light: true },
+          );
+          const view = newestView(result.file).text;
+          expect(micromark(view)).not.toContain('<pre>');
+          expect(view.trimEnd()).toBe(want.replaceAll('⏎', '\n'));
+          expect(result.refusals).toEqual([]);
+        });
+      }
+    }
+  }
+});

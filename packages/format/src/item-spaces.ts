@@ -75,13 +75,17 @@ function inHtmlBlock(text: string, start: number, markers: readonly MarkerRange[
  * `edit` without the spaces it starts with, where it starts the text of a list item whose marker
  * has white space after it already: nothing but containers, the marker and white space (and markers
  * of changes) before it on its line, or white space right after it. After a bare marker one space
- * is kept. The edit as it was anywhere else: in front matter, code, an HTML block or a comment,
+ * is kept. A deletion there takes the spaces right after it too, which would start the text. The edit as it was anywhere else: in front matter, code, an HTML block or a comment,
  * which take the spaces as typed.
  */
 export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   const lead = /^ */.exec(edit.insert)![0].length;
+  // A deletion (or what is only spaces in its place) leaves the spaces after it at the start of the
+  // text, where they would move its column as typed ones do (#1639: the first word deleted).
+  const clears = edit.from < edit.to && edit.insert.trim() === '';
   // An edit outside the text is the writer's to refuse, as it is.
-  if (lead === 0 || edit.from < 0 || edit.to < edit.from || edit.to > text.length) return edit;
+  if (lead === 0 && !clears) return edit;
+  if (edit.from < 0 || edit.to < edit.from || edit.to > text.length) return edit;
   const start = startOfLine(text, edit.from);
   const markers = markerRanges(parse(text));
   const before = /^([^]*?)([ \t]*)$/.exec(withoutMarkersIn(text, start, edit.from, markers));
@@ -91,7 +95,11 @@ export function itemStartSpaces(text: string, edit: TextChange): TextChange {
     withoutMarkersIn(text, edit.to, endOfLine(text, edit.to), markers),
   )![0].length;
   const keep = (before[2] ?? '').length + after === 0 ? 1 : 0;
-  if (keep >= lead) return edit;
+  // The spaces right after a deletion from the start of the text go with it, where the marker has
+  // white space of its own: they would stand where the text starts.
+  const left = /^[ \t]*/.exec(text.slice(edit.to, endOfLine(text, edit.to)))![0].length;
+  const take = clears && (before[2] ?? '').length > 0 ? left : 0;
+  if (keep >= lead && take === 0) return edit;
   // Front matter, code, raw HTML and comments take every space as typed.
   if (edit.from <= frontMatterEnd(text)) return edit;
   const inside = (range: { from: number; to: number }) =>
@@ -99,7 +107,7 @@ export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   if (scan(text).verbatim.some(inside)) return edit;
   if (indentedCodeBlocks(text).some(inside)) return edit;
   if (inHtmlBlock(text, start, markers)) return edit;
-  return { ...edit, insert: edit.insert.slice(lead - keep) };
+  return { ...edit, to: edit.to + take, insert: edit.insert.slice(Math.max(0, lead - keep)) };
 }
 
 /** `edits` through `itemStartSpaces`, without those that it leaves writing nothing. */
