@@ -27,6 +27,18 @@ export const BUBBLE_MIN_WIDTH = 200;
 export const BUBBLE_MAX_WIDTH = 720;
 /** The lowest the person can make the bubble, in pixels of the window. */
 export const BUBBLE_MIN_HEIGHT = 120;
+/**
+ * A line of the bubble's text, at the theme's own size (14 px at 1.38): what the lines it holds are
+ * counted in where the layout can't say how high they are (#1589).
+ */
+export const BUBBLE_LINE = 19;
+/**
+ * The lines of an answer the bubble always shows, under the agent's name, however small it is made
+ * (#1589); or all of it when it is shorter.
+ */
+export const BUBBLE_ANSWER_LINES = 2;
+/** The lines of a question that waits for its answer that the bubble holds. */
+export const BUBBLE_QUESTION_LINES = 3;
 /** How high the bubble grows before its exchange scrolls: about half the window (#1378). */
 const BUBBLE_MAX_HEIGHT = '50vh';
 

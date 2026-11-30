@@ -2883,7 +2883,12 @@ Agent edits are animated, like a streaming chat answer.
     drawn, in the theme's grays; the question, the live line, the actions and the field stay in
     view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
     and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
-    120 px high, never past the window, and the app keeps the size for the next bubble. It opens
+    120 px high, never past the window, and the app keeps the size for the next bubble. It is
+    never lower than its own parts need (#1589): the live line, the actions, the field and the
+    agent row, and of what was said the newest turn from its question down to two lines of its
+    answer, under the agent's name (all of it, when it is shorter), so that a bubble made small
+    keeps its question and the start of its answer in view and nothing hangs out of its box over
+    the text behind it; a field of more lines, or a live line, makes it taller. It opens
     400 px wide (#1590), as wide as the margin beside the text column leaves it where that is
     less, and under the selection, within the column, where the margin leaves less than a note's
     width. It is moved by its top edge, where the pointer is a hand, as Find's bar is moved by
