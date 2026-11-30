@@ -303,10 +303,13 @@ export function replyOnlyAskPrompt(args: {
   quote?: string;
   chat?: true;
 }): string {
+  // The name is a file's, which anyone may have chosen: with whitespace before a `/exec` in it, it
+  // would be a directive to the Gateway like any other (`withoutDirectives`).
+  const name = withoutDirectives(oneLine(args.documentName));
   const lines = [
     args.chat === true
-      ? `You are talking with the person who is writing the document ${oneLine(args.documentName)}. This is a continuing conversation about it: the person may ask about the document, its comments and its changes, or ask for your view on it.`
-      : `You are answering a question about the document ${oneLine(args.documentName)}, for the person who asked it.`,
+      ? `You are talking with the person who is writing the document ${name}. This is a continuing conversation about it: the person may ask about the document, its comments and its changes, or ask for your view on it.`
+      : `You are answering a question about the document ${name}, for the person who asked it.`,
     '',
     'What you can do',
     "- You have no tools of Redlines'. The document is in the message that follows, with its comments and changes as they show, and you cannot change it from here.",
