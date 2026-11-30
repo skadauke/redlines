@@ -322,6 +322,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
         if (where && entry.runAround) entry.runAround(where);
         else entry.run();
       },
+      canInsert: (where) => editor.canOpenBlock(where),
       leave: () => stopSearch(true),
     });
     panel.setAttribute('data-search', '');

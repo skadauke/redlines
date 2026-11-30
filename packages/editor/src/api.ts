@@ -785,6 +785,8 @@ export interface Editor {
    * on; false where no paragraph may be opened (above front matter), or the editor can't be edited.
    */
   openBlock(where: 'above' | 'below'): boolean;
+  /** Whether `openBlock` would open one (false above front matter): the palette grays its ⌥↩ where not. */
+  canOpenBlock(where: 'above' | 'below'): boolean;
   /**
    * The spot an image added now would go, for a host that has the images by other means than a
    * paste or a drop in the page (the Insert Image command, a drop the app hands over): where the

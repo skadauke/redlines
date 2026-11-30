@@ -13,6 +13,8 @@ interface SearchDeps {
   ask: ((query: string) => Entry) | null;
   /** A line was chosen: a command or an app command with no control; `where` for ⌥↩ and ⌘↩. */
   choose(entry: Entry, where?: Where): void;
+  /** Whether a block can be written above or below the caret's: not above front matter. */
+  canInsert(where: Where): boolean;
   /** Esc: back to the bar. */
   leave(): void;
 }
@@ -178,6 +180,9 @@ export function drawSearch(initial: string, deps: SearchDeps): Search {
     // The two keys that write a block are for a block's line only; the foot keeps its size.
     for (const part of [abovePart, belowPart])
       part.style.visibility = chosen?.block ? '' : 'hidden';
+    // Where a block can't go above (front matter), its key is grayed.
+    abovePart.classList.toggle('rl-toolbar-foot-off', !deps.canInsert('above'));
+    belowPart.classList.toggle('rl-toolbar-foot-off', !deps.canInsert('below'));
   };
 
   const mark = () => {
@@ -262,7 +267,12 @@ export function drawSearch(initial: string, deps: SearchDeps): Search {
         const entry = shown[active];
         // ⌥↩ and ⌘↩ write a block above or below the caret's, on a block's line only.
         const where = event.altKey ? 'above' : event.metaKey ? 'below' : undefined;
-        if (entry && (!where || entry.block)) activate(entry, where);
+        // On a line that is no block's they are Return. Above front matter nothing can be opened,
+        // and the palette stays as it is.
+        if (entry) {
+          if (where && entry.block && !deps.canInsert(where)) break;
+          activate(entry, entry.block ? where : undefined);
+        }
         break;
       }
       case 'ArrowLeft':

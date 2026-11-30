@@ -1458,7 +1458,7 @@ with its shortcut. One command registry serves the menus, shortcuts, the palette
 agents.
 
 **One rule inserts any block** (#1580). A line of the palette that is a block (a heading, body
-text, a quote, a list, a table, a code block, a callout, a collapsible section, a rule, an image)
+text, a quote, a list, a table, a code block, a callout, a collapsible section, a rule; Insert Image isn't one, since its panel opens after the paragraph would)
 has three keys, which a line at the palette's foot names: ↩ does what the line does (Turn into, for
 a block's type, and Insert for the rest), ⌥↩ writes a new, empty block of that kind above the block
 the caret is in, and ⌘↩ below it. "The block the caret is in" is the top-level one: a caret in a

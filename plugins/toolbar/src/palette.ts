@@ -52,7 +52,7 @@ export interface AppCommand {
 /** Where a block goes by ⌥↩ and ⌘↩: above or below the block the caret is in. */
 export type Where = 'above' | 'below';
 
-/** The commands of the registry that are a block's kind, and what Return does with them. */
+/** The commands of the registry that are a block's kind (Image isn't one: its panel opens after the block would be, and a cancelled panel would leave an empty paragraph), and what Return does with them. */
 const BLOCKS: Readonly<Record<string, 'turn' | 'insert'>> = {
   'block.body': 'turn',
   'block.h1': 'turn',
@@ -71,7 +71,6 @@ const BLOCKS: Readonly<Record<string, 'turn' | 'insert'>> = {
   'block.alert': 'insert',
   'block.rule': 'insert',
   'insert.quote': 'insert',
-  'image.insert': 'insert',
 };
 
 /** One line of the palette. */

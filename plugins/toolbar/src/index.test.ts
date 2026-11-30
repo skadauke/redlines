@@ -1597,11 +1597,11 @@ describe('the palette inserts a block above or below the caret’s (#1580)', () 
     searchBox().dispatchEvent(new Event('input', { bubbles: true }));
   };
   const foot = () => document.querySelector<HTMLElement>('.rl-toolbar-foot')!;
-  const setup = () => {
+  const setup = (doc = 'Hello') => {
     const turned = vi.fn(() => true);
     const inserted = vi.fn(() => true);
     const bolded = vi.fn(() => true);
-    const made = mount('Hello', {}, [
+    const made = mount(doc, {}, [
       command('block.h2', { title: 'Heading 2', run: turned }),
       command('block.table', { title: 'Table', run: inserted }),
       command('format.bold', { title: 'Bold', run: bolded }),
@@ -1645,14 +1645,28 @@ describe('the palette inserts a block above or below the caret’s (#1580)', () 
     expect(turned).not.toHaveBeenCalled();
   });
 
-  it('the keys do nothing on a line that is no block’s', () => {
-    const { bolded, open, toolbar } = setup();
+  it('⌥↩ and ⌘↩ on a line that is no block’s are Return', () => {
+    const { bolded, open } = setup();
     type('bold');
-    key(searchBox(), 'Enter', { altKey: true });
     key(searchBox(), 'Enter', { metaKey: true });
-    expect(bolded).not.toHaveBeenCalled();
+    expect(bolded).toHaveBeenCalledTimes(1);
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it('above front matter nothing is opened, the palette stays, and the foot grays ⌥↩', () => {
+    const { open, turned, toolbar, editor } = setup('---\ntitle: x\n---\n\nBody.\n');
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    type('heading');
+    expect(foot().querySelectorAll('.rl-toolbar-foot-off')).toHaveLength(1);
+    expect(foot().querySelector('.rl-toolbar-foot-off')?.textContent).toContain('Insert above');
+    key(searchBox(), 'Enter', { altKey: true });
+    expect(open).not.toHaveBeenCalled();
+    expect(turned).not.toHaveBeenCalled();
     expect(toolbar.isOpen()).toBe(true);
+    expect(document.querySelector('.rl-toolbar-input')).not.toBeNull();
+    // Below it still goes.
+    key(searchBox(), 'Enter', { metaKey: true });
+    expect(open).toHaveBeenLastCalledWith('below');
   });
 
   it('the foot names the keys: Turn into for a block’s type, Insert for the rest', () => {

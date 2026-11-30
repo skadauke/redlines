@@ -673,8 +673,15 @@ const deleteAtEndKey = blockKey((view) => atTextEnd(view.state) && deleteKey(vie
 export function openAround(view: EditorView, where: 'above' | 'below'): boolean {
   const edit = planOpenAround(view.state, where);
   if (edit) return applyKeyEdit(view, edit);
-  const line = view.state.doc.lineAt(view.state.selection.main.head);
-  return view.state.selection.main.empty && line.text.trim() === '';
+  return onBlankLine(view.state);
+}
+
+const onBlankLine = (state: EditorState): boolean =>
+  state.selection.main.empty && state.doc.lineAt(state.selection.main.head).text.trim() === '';
+
+/** Whether `openAround` would leave the caret on a line a block can be written on. */
+export function canOpenAround(state: EditorState, where: 'above' | 'below'): boolean {
+  return planOpenAround(state, where) !== null || onBlankLine(state);
 }
 
 /** ⌘Return: Return at the end of the block (Word's page break has no Markdown form). */

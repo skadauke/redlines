@@ -221,6 +221,7 @@ export const TOOLBAR_STYLE = `
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
+.rl-toolbar-foot-off { opacity: 0.45; }
 .rl-toolbar-foot[hidden] { display: none; }
 .rl-toolbar-foot-keys { font-weight: 400; color: var(--rl-ink); margin-right: 4px; }
 .rl-toolbar-none-found { padding: 8px 10px; color: var(--rl-ink-2); }
