@@ -3784,7 +3784,9 @@ either is refused in the same words, so that nobody is asked a question whose ye
 A block key (Return, Shift-Return, Backspace, Delete, Tab and Shift-Tab, and Indent and Outdent)
 that Track Changes refuses asks the same, in the words of its refusal ("Taking this item out of its
 list can't be tracked. Make the edit without tracking?"), where the key makes an edit with Track
-Changes off: Make Edit makes that edit. Where it does nothing with Track Changes off either (the
+Changes off: Make Edit makes that edit. As for typing, one answer holds for five seconds for any
+key that asks in the same words, so a second Backspace that is refused for the same reason in that
+time, on another item, is made at once. Where the key does nothing with Track Changes off either (the
 first item of a list has no item above it to go under), the refusal stands.
 
 The question is a sheet whose title says what can't be tracked and asks: "Changes on a ::: line can't
