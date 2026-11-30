@@ -138,14 +138,15 @@ export function rejectReason(parsed: Parsed, mark: MarkRange): string | undefine
 
 /** What is lost, in the words of the hint, from what the format said when it could not restore. */
 function whyLost(message: string): string {
-  if (/alert's type change can't be rejected/.test(message)) {
+  if (/alert's type change can't be rejected:/.test(message)) {
     return 'its alert no longer has a type on its first line.';
   }
-  if (/alignment change can't be rejected/.test(message)) {
+  if (/alignment change can't be rejected:/.test(message)) {
     return 'the table no longer has the columns it had.';
   }
-  if (/type change can't be rejected/.test(message)) return 'its block no longer has that syntax.';
-  if (/format change can't be rejected/.test(message)) {
+  if (/^This type change can't be rejected:/.test(message))
+    return 'its block no longer has that syntax.';
+  if (/^This format change can't be rejected: the text/.test(message)) {
     return 'its text no longer has that formatting.';
   }
   return "its old text can't be restored.";
