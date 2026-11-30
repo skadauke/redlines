@@ -67,7 +67,7 @@ const LOCATED = new RegExp(`${NARRATIVE.source}(?:${AFTER.source.slice(1)})?`, '
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 
 /** A citation in the text: where it is, and the keys it cites. */
-interface Citation {
+export interface Citation {
   from: number;
   to: number;
   keys: string[];
@@ -256,7 +256,7 @@ export function citationsOf(doc: Text): readonly Citation[] {
 }
 
 /** The bibliography a document's front matter names, read, and what formats with it. */
-interface Loaded {
+export interface Loaded {
   /** What it was read from, so that the same files are not read into a new value. */
   stamp: string;
   context: (cited: string[]) => Context;
@@ -289,6 +289,14 @@ const loadedField = StateField.define<Loaded | null>({
     return value;
   },
 });
+
+/**
+ * The bibliography the window has read for the document, which prints its citations and its list of
+ * works cited: for the printed page (clipboard/document-quarto.ts). Null where none is read.
+ */
+export function loadedBibliography(state: EditorState): Loaded | null {
+  return state.field(loadedField, false) ?? null;
+}
 
 /** The text of the front matter that names a bibliography or a style, or '' (nothing to load). */
 function frontMatter(doc: Text): string {
