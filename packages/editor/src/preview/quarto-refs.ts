@@ -19,6 +19,7 @@ import {
 } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
+import { tablesOf } from '../table/model.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { imageResolver } from './image.ts';
 import { expansionOf, includeTextsField } from './include-texts.ts';
@@ -310,6 +311,77 @@ function said(state: EditorState, text: string): string {
 /** The most of a section's first paragraph a card shows. */
 const SECTION_TEXT = 240;
 
+/** How many body rows, and how many columns, of a table a card shows (#1584). */
+const CARD_ROWS = 3;
+const CARD_COLUMNS = 5;
+
+/**
+ * A table cell's text as the table draws it, for a card: no marker of a change, no mark of emphasis or
+ * a link, a link as its text, and code and a formula as written, without their marks.
+ */
+function cellText(written: string): string {
+  return written
+    .split(/(`+[^`]*?`+)/)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part.replace(/^`+|`+$/g, '')
+        : part
+            .replace(/<!--[^]*?-->/g, '')
+            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+            .replace(/(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+            .replace(/\\([!-/:-@[-`{-~])/g, '$1')
+            .replace(/\$(\S(?:[^$]*\S)?)\$/g, '$1'),
+    )
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The first rows of the table a target is the caption of, as a small grid for its card: the header
+ * and the first body rows, each cell's text, a column's alignment kept, and how many rows are left
+ * out. Null where the target holds no table of this document (an include's, for one).
+ */
+function tableGrid(state: EditorState, target: Pick<Target, 'pos' | 'end'>): HTMLElement | null {
+  const table = tablesOf(state).find(
+    (each) => each.from >= target.pos && each.to <= target.end + 1,
+  );
+  if (!table || table.rows.length === 0) return null;
+  const columns = Math.min(table.columns, CARD_COLUMNS);
+  const wrap = document.createElement('div');
+  const grid = document.createElement('table');
+  grid.className = 'rl-xref-card-table';
+  const shown = table.rows.slice(0, 1 + CARD_ROWS);
+  for (const row of shown) {
+    const line = grid.insertRow();
+    for (let col = 0; col < columns; col++) {
+      const cell = row.cells[col];
+      const text =
+        cell && !cell.missing ? cellText(state.sliceDoc(cell.textFrom, cell.textTo)) : '';
+      const box = document.createElement(row.header ? 'th' : 'td');
+      box.textContent = text;
+      const align = table.aligns[col];
+      if (align) box.style.textAlign = align;
+      line.append(box);
+    }
+  }
+  wrap.append(grid);
+  const left = table.rows.length - shown.length;
+  if (left > 0 || table.columns > columns) {
+    const more = document.createElement('div');
+    more.className = 'rl-xref-card-more';
+    const parts = [];
+    if (table.columns > columns)
+      parts.push(
+        `${table.columns - columns} more column${table.columns - columns === 1 ? '' : 's'}`,
+      );
+    if (left > 0) parts.push(`${left} more row${left === 1 ? '' : 's'}`);
+    more.textContent = `… ${parts.join(' and ')}`;
+    wrap.append(more);
+  }
+  return wrap;
+}
+
 /**
  * The card of a cross-reference (quarto-hover.ts), as Quarto's `crossrefs-hover` shows its target: a
  * section's heading and the start of its first paragraph, a figure's picture and caption, a table's
@@ -387,6 +459,9 @@ function targetCard(view: EditorView, target: Target): LinkCard {
   } else {
     const words = caption ? said(state, caption[1] ?? '') : '';
     title.textContent = words ? `${target.text}: ${words}` : target.text;
+    // A table's first rows, as the figure's picture and the equation's formula are shown (#1584).
+    const grid = target.text.startsWith('Table') ? tableGrid(state, target) : null;
+    if (grid) body.append(grid);
   }
   return { body, goes: true };
 }
