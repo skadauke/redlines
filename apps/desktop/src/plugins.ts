@@ -21,6 +21,11 @@ interface ActivateOptions {
   author?: PluginContext['author'];
   /** Shows a short message that does not interrupt; defaults to the console. */
   notice?: (message: string) => void;
+  /**
+   * Says why a command did nothing, and keeps it in the dev log (#1561). Without it a plugin says
+   * that with `notice`.
+   */
+  refuse?: (message: string) => void;
   /** Shows a card that goes by itself, with one action such as Undo; plugins do without it if absent. */
   toast?: PluginContext['toast'];
   /**
@@ -67,6 +72,7 @@ export function activatePlugins(
           host: own,
           author,
           notice,
+          ...(options.refuse ? { refuse: options.refuse } : {}),
           ...(options.toast ? { toast: options.toast } : {}),
         }),
       });
