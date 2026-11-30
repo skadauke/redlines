@@ -274,9 +274,22 @@ function headingAs(markdown: string, to: BlockType): string | null {
   return level === marks.length ? text : `${'#'.repeat(level)} ${text}`;
 }
 
+/**
+ * Whether every line the selection touches is an item with no text: only then is there nothing to
+ * change the type of. A selection that reaches an item with text, or a paragraph, has something
+ * (#1601: the command makes the list there, so it is not grayed).
+ */
+function onlyEmptyItems(state: EditorState): boolean {
+  const { from, to } = state.selection.main;
+  for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n++) {
+    if (!EMPTY_ITEM.test(state.doc.line(n).text)) return false;
+  }
+  return true;
+}
+
 /** Why the Paragraph menu's block types can't apply where the caret is, or undefined. */
 function blockReason(state: EditorState, to: BlockType, id: string): string | undefined {
-  const { from, empty } = state.selection.main;
+  const { empty } = state.selection.main;
   // On an empty paragraph the menu writes the block's syntax there; Body does nothing.
   if (empty && onEmptyLineAt(state)) return undefined;
   const toggledOff = to !== 'p' && activeBlocks(state).has(id);
@@ -284,7 +297,7 @@ function blockReason(state: EditorState, to: BlockType, id: string): string | un
   if (what && !toggledOff && atSelection(state).some(({ name }) => name === 'ListItem')) {
     return NOT_IN_ITEM(what);
   }
-  if (EMPTY_ITEM.test(state.doc.lineAt(from).text)) return ITEM_NEEDS_TEXT_HINT;
+  if (onlyEmptyItems(state)) return ITEM_NEEDS_TEXT_HINT;
   return containerReason(state, to);
 }
 

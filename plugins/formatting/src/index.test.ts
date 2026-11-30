@@ -572,6 +572,32 @@ describe('blocks on an empty line (#167)', () => {
   });
 });
 
+describe('an item with no text, in a selection that reaches one with text (#1601)', () => {
+  const reasonOf = (editor: Editor, id: string) => editor.getUiState().disabledReasons[id];
+
+  it.each([
+    [2, 4],
+    [2, 7],
+  ])('does not gray Numbered List and Checkboxes at %i..%i, which make the list', (from, to) => {
+    const doc = '- \n- b\n';
+    for (const id of ['block.ol', 'block.task']) {
+      const { editor } = mount(doc);
+      select(editor, from, to);
+      expect(reasonOf(editor, id), id).toBeUndefined();
+      expect(editor.commands.run(id), id).toBe(true);
+      expect(editor.getDoc(), id).not.toBe(doc);
+    }
+  });
+
+  it('still grays them on the item with no text alone', () => {
+    const { editor } = mount('- \n- b\n');
+    select(editor, 1, 2);
+    expect(reasonOf(editor, 'block.ol')).toBe(
+      "Write the item first. An item with no text can't change type.",
+    );
+  });
+});
+
 describe('a block right under a heading, a thematic break or a closing fence (format rule 2)', () => {
   it.each([false, true])('changes its kind (tracking %s)', (tracking) => {
     for (const [doc, at, id, after] of [
