@@ -250,7 +250,7 @@ describe('walk seed 483: Shift-Tab in an empty item with nested items', () => {
       keys: ['Enter', 'Shift-Tab', 'ArrowRight', 'Tab'],
       tc: false,
       expect: {
-        refusal: "The first item of a list can't be indented: there is no item to put it under.",
+        refusal: 'The first item has no item above it to go under.',
       },
     },
   ]);
