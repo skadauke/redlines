@@ -880,7 +880,7 @@ describe('commands in a table', () => {
 
   it('writes nothing when a grayed block command is run past its gray in a cell (#1601)', () => {
     for (const tracking of [false, true]) {
-      for (const id of BLOCKS.filter((each) => each !== 'block.table')) {
+      for (const id of [...BLOCKS.filter((each) => each !== 'block.table'), 'insert.quote']) {
         const { editor, notices } = mount(T, { tracking });
         select(editor, T.indexOf('one') + 1);
         const command = editor.commands.list().find((each) => each.id === id)!;

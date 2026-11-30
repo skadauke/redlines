@@ -1507,7 +1507,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
             ? NOT_IN_CELL_HINT
             : undefined,
       isActive: (state) => activeBlocks(state).has('block.quote'),
-      run: quoteBlock,
+      // Run past its gray in a cell, it writes nothing, as the commands made by `command` do.
+      run: () => {
+        if (selectionInTable(view.state) && !reachesOut(view.state)) {
+          notice(NOT_IN_CELL_HINT);
+          return false;
+        }
+        return quoteBlock();
+      },
     },
     command('insert', 'insert', {
       id: 'block.rule',
