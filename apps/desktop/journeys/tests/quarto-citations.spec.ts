@@ -149,6 +149,77 @@ test.describe('quarto citations @blocks', () => {
     await j.shot('quarto-references-source');
   });
 
+  test('a repeated author’s name is printed again, unless the style says otherwise (#1602)', async ({
+    start,
+    page,
+  }) => {
+    const bib = `${BIB}\n\n@article{knuth1984lp,\n  author = {Knuth, Donald E.},\n  title = {Literate Programming},\n  journal = {The Computer Journal},\n  year = {1984}\n}\n`;
+    const apa = '<style><id>http://www.zotero.org/styles/apa</id><title>APA</title></style>';
+    const dashes =
+      '<style><id>http://www.zotero.org/styles/chicago-author-date</id><title>Chicago</title><bibliography subsequent-author-substitute="———"><layout/></bibliography></style>';
+    const doc = (csl: string) =>
+      [
+        '---',
+        'title: "Citations"',
+        'bibliography: refs.bib',
+        ...(csl ? [`csl: ${csl}`] : []),
+        '---',
+        '',
+        'Knuth wrote @knuth1984 and @knuth1984lp.',
+        '',
+        '# References',
+        '',
+        '::: {#refs}',
+        ':::',
+        '',
+      ].join('\n');
+    const j = await start({ tracking: false, view: 'clean' });
+    await page.evaluate(
+      ([bib, apa, dashes]) => {
+        window.__redlinesFiles!.write('refs.bib', bib as string);
+        window.__redlinesFiles!.write('apa.csl', apa as string);
+        window.__redlinesFiles!.write('dashes.csl', dashes as string);
+      },
+      [bib, apa, dashes],
+    );
+    const open = (name: string, text: string) =>
+      page.evaluate(
+        ([n, t]) => window.__redlines!.openFile(n as string, t as string),
+        [name, text],
+      );
+    const entries = page.locator('.rl-ref');
+
+    // Pandoc's default style: the name again, as Pandoc prints it.
+    await open('default.qmd', doc(''));
+    await expect(entries).toHaveCount(2);
+    expect(await entries.allTextContents()).toEqual([
+      'Knuth, Donald E. 1984a. “Literate Programming.” The Computer Journal.',
+      'Knuth, Donald E. 1984b. The TeXbook. Addison-Wesley.',
+    ]);
+    await page.locator('.rl-refs').scrollIntoViewIfNeeded();
+    await j.shot('quarto-references-repeated-author');
+
+    // APA: the author in every entry, the year in parentheses after it.
+    await open('apa.qmd', doc('apa.csl'));
+    await expect
+      .poll(() => entries.allTextContents())
+      .toEqual([
+        'Knuth, D. E. (1984a). Literate Programming. The Computer Journal.',
+        'Knuth, D. E. (1984b). The TeXbook. Addison-Wesley.',
+      ]);
+    await j.shot('quarto-references-apa');
+
+    // A style that sets `subsequent-author-substitute` has its way.
+    await open('dashes.qmd', doc('dashes.csl'));
+    await expect
+      .poll(() => entries.allTextContents())
+      .toEqual([
+        'Knuth, Donald E. 1984a. “Literate Programming.” The Computer Journal.',
+        '———. 1984b. The TeXbook. Addison-Wesley.',
+      ]);
+    await j.shot('quarto-references-substitute');
+  });
+
   test('an include’s citations are lettered with the document’s, a locator after an in-text citation is its own (#1540)', async ({
     start,
     page,

@@ -36,7 +36,7 @@ export interface GuidedDeps {
   poll?: { node?: number };
 }
 
-export interface GuidedOptions {
+interface GuidedOptions {
   alive(): boolean;
   /** The connections changed: the picker and the default agent follow. */
   changed?(list: readonly OpenClawConnection[]): void;
@@ -62,7 +62,7 @@ function button(label: string, onClick: () => void, aria?: string): HTMLButtonEl
 }
 
 /** "just now", "5 minutes ago", or the day, for a time in seconds since the epoch. */
-export function ago(seconds: number, now: number = Date.now()): string {
+function ago(seconds: number, now: number = Date.now()): string {
   const passed = Math.max(0, Math.round(now / 1000 - seconds));
   if (passed < 60) return 'just now';
   if (passed < 3600) {
@@ -77,7 +77,7 @@ export function ago(seconds: number, now: number = Date.now()): string {
 }
 
 /** The last part of a path, for a chip: `/Users/ada/Documents/Work` is `Work`. */
-export function folderName(path: string): string {
+function folderName(path: string): string {
   const parts = path.split('/').filter(Boolean);
   return parts.at(-1) ?? path;
 }

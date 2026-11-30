@@ -5,7 +5,7 @@
 import type { SpellingIssue } from '@redlines/editor';
 
 /** What the checks need of nspell's spelling context. */
-export interface Speller {
+interface Speller {
   correct(word: string): boolean;
   suggest(word: string): string[];
   add(word: string): unknown;
@@ -24,7 +24,7 @@ const MAX_KEPT = 5000;
  * The edits from `a` to `b`: letters put in, taken out, changed, or two side by side swapped, each
  * one edit (the optimal string alignment distance), ignoring case.
  */
-export function edits(a: string, b: string): number {
+function edits(a: string, b: string): number {
   const x = a.toLowerCase();
   const y = b.toLowerCase();
   const rows: number[][] = Array.from({ length: x.length + 1 }, (_, i) =>

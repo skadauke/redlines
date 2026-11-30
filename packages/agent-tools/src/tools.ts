@@ -70,7 +70,7 @@ export interface ToolImage {
 export const PLAIN_ONLY_ERROR =
   "This is a plain text file, which can't hold tracked changes or comments.";
 
-export interface ToolResult {
+interface ToolResult {
   text: string;
   isError: boolean;
   /** A picture the result shows the agent, after its text (`view_image`). */

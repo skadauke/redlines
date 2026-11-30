@@ -30,7 +30,6 @@ import type {
   PullReply,
   PushReply,
   PushRequest,
-  WireRange,
   WireUpdate,
 } from './protocol.ts';
 import { reviewCheck } from './review.ts';
@@ -40,7 +39,7 @@ import type { UpdateRecord, WalRecord, WriteAheadLog } from './wal.ts';
 import { rebaseUpdates } from './vendor/collab.ts';
 import type { Update } from './vendor/collab.ts';
 
-export interface Limits {
+interface Limits {
   /** Updates in one push. */
   maxUpdates: number;
   /** Characters a push inserts, all its updates together. */
@@ -60,7 +59,7 @@ export interface Limits {
   presenceTtlMs: number;
 }
 
-export const DEFAULT_LIMITS: Limits = {
+const DEFAULT_LIMITS: Limits = {
   maxUpdates: 100,
   maxInserted: 256_000,
   maxDocument: 8_000_000,
@@ -96,7 +95,7 @@ export type PushRefusal = {
   detail?: unknown;
 };
 
-export type PushCheck = (context: PushContext) => PushRefusal | null;
+type PushCheck = (context: PushContext) => PushRefusal | null;
 
 export interface AuthorityOptions {
   /** The text at version 0. */
@@ -618,5 +617,3 @@ function insertedLength(changes: ChangeSet): number {
   });
   return n;
 }
-
-export type { WireRange };
