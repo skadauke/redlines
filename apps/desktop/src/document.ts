@@ -95,7 +95,7 @@ export const TRACKING_FOR_EVERYONE =
   'Track Changes is on, because this file asks everyone to track their changes.';
 const CHANGED_NOT_UTF8 = 'This file changed on disk and is no longer UTF-8 text.';
 /** How a Save was asked for. */
-export interface SaveOptions {
+interface SaveOptions {
   /**
    * The person asked for it (the Save and Save As… commands, the close question's Save): a
    * failure is said in a sheet too, in this window (#1443). A save made for someone else (the
