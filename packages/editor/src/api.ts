@@ -779,6 +779,13 @@ export interface Editor {
    */
   pastePlain(text: string): void;
   /**
+   * Opens an empty paragraph above or below the top-level block the caret is in (outside its quotes
+   * and its list), with the caret in it, for the command palette to write a block on. On a blank
+   * line it opens nothing. Returns whether the caret now stands on a line a block can be written
+   * on; false where no paragraph may be opened (above front matter), or the editor can't be edited.
+   */
+  openBlock(where: 'above' | 'below'): boolean;
+  /**
    * The spot an image added now would go, for a host that has the images by other means than a
    * paste or a drop in the page (the Insert Image command, a drop the app hands over): where the
    * client point `at` is nearest between blocks, when given and over some text (an image lands as a

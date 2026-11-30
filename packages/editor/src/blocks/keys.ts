@@ -38,6 +38,7 @@ import {
   type KeyEdit,
   inRoomParagraph,
   NBSP_LINE,
+  planOpenAround,
   planReturn,
   planSelectionReturn,
   planShiftReturn,
@@ -663,6 +664,18 @@ const lineBoundaryKey = (forward: boolean) =>
 
 /** ⌃K and ⌘⌦ at the end of a block's text act as Delete; elsewhere CodeMirror's. */
 const deleteAtEndKey = blockKey((view) => atTextEnd(view.state) && deleteKey(view));
+
+/**
+ * An empty paragraph above or below the top-level block the caret is in, the caret in it (the
+ * command palette's ⌥↩ and ⌘↩). Whether the caret now stands on a line a block can be written on:
+ * true on a blank line already, false where no paragraph may be opened.
+ */
+export function openAround(view: EditorView, where: 'above' | 'below'): boolean {
+  const edit = planOpenAround(view.state, where);
+  if (edit) return applyKeyEdit(view, edit);
+  const line = view.state.doc.lineAt(view.state.selection.main.head);
+  return view.state.selection.main.empty && line.text.trim() === '';
+}
 
 /** ⌘Return: Return at the end of the block (Word's page break has no Markdown form). */
 const returnAtEndKey = blockKey((view) => {

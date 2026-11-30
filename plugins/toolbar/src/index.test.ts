@@ -1589,3 +1589,81 @@ describe('the review card of a place (#1190)', () => {
     expect(toolbar.isOpen()).toBe(false);
   });
 });
+
+describe('the palette inserts a block above or below the caret’s (#1580)', () => {
+  const searchBox = () => document.querySelector<HTMLInputElement>('.rl-toolbar-input')!;
+  const type = (text: string) => {
+    searchBox().value = text;
+    searchBox().dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const foot = () => document.querySelector<HTMLElement>('.rl-toolbar-foot')!;
+  const setup = () => {
+    const turned = vi.fn(() => true);
+    const inserted = vi.fn(() => true);
+    const bolded = vi.fn(() => true);
+    const made = mount('Hello', {}, [
+      command('block.h2', { title: 'Heading 2', run: turned }),
+      command('block.table', { title: 'Table', run: inserted }),
+      command('format.bold', { title: 'Bold', run: bolded }),
+    ]);
+    const open = vi.spyOn(made.editor, 'openBlock').mockReturnValue(true);
+    made.editor.commands.run('toolbar.show');
+    key(tops()[0]!, 'x');
+    return { ...made, turned, inserted, bolded, open };
+  };
+
+  it('⌥↩ opens a paragraph above and runs the block on it', () => {
+    const { turned, open } = setup();
+    type('heading');
+    key(searchBox(), 'Enter', { altKey: true });
+    expect(open).toHaveBeenLastCalledWith('above');
+    expect(turned).toHaveBeenCalledTimes(1);
+    expect(open.mock.invocationCallOrder[0]!).toBeLessThan(turned.mock.invocationCallOrder[0]!);
+  });
+
+  it('⌘↩ writes below, and a plain ↩ opens nothing', () => {
+    const { turned, open } = setup();
+    type('heading');
+    key(searchBox(), 'Enter', { metaKey: true });
+    expect(open).toHaveBeenLastCalledWith('below');
+    expect(turned).toHaveBeenCalledTimes(1);
+  });
+
+  it('↩ runs the block where it is', () => {
+    const { turned, open } = setup();
+    type('heading');
+    key(searchBox(), 'Enter');
+    expect(open).not.toHaveBeenCalled();
+    expect(turned).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing where no paragraph may be opened', () => {
+    const { turned, open } = setup();
+    open.mockReturnValue(false);
+    type('heading');
+    key(searchBox(), 'Enter', { altKey: true });
+    expect(turned).not.toHaveBeenCalled();
+  });
+
+  it('the keys do nothing on a line that is no block’s', () => {
+    const { bolded, open, toolbar } = setup();
+    type('bold');
+    key(searchBox(), 'Enter', { altKey: true });
+    key(searchBox(), 'Enter', { metaKey: true });
+    expect(bolded).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(toolbar.isOpen()).toBe(true);
+  });
+
+  it('the foot names the keys: Turn into for a block’s type, Insert for the rest', () => {
+    setup();
+    type('heading');
+    expect(foot().hidden).toBe(false);
+    expect(foot().textContent).toBe('↩Turn into⌥↩Insert above⌘↩Insert below');
+    type('table');
+    expect(foot().textContent).toBe('↩Insert⌥↩Insert above⌘↩Insert below');
+    // Where no block is found there is no foot.
+    type('bold');
+    expect(foot().hidden).toBe(true);
+  });
+});

@@ -59,7 +59,7 @@ import { tableMarkers } from './table/markers.ts';
 import { imageFetcherFacet, images, imageSpot } from './images.ts';
 export { PROJECT_IMAGE_TYPE } from './image-drop.ts';
 export { dropProjectImage, leaveProjectImage, overProjectImage } from './images.ts';
-import { blockKeys } from './blocks/keys.ts';
+import { blockKeys, openAround } from './blocks/keys.ts';
 import { blankRun, openBlock, openBlocks, takeBackChanges, throughOpen } from './blocks/open.ts';
 import { emptyLineTyping } from './blocks/shift-line.ts';
 import { typedSyntax } from './blocks/typed.ts';
@@ -1161,6 +1161,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       if (!done) options.onNothingToUndo?.(true);
       return done;
     },
+    openBlock: (where) => openAround(view, where),
     pastePlain: (text) => {
       if (!text) return;
       // With focus in a box of another part of the page, a comment, the find field, a popover, the
