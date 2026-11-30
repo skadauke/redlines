@@ -63,6 +63,12 @@ export interface PluginContext {
   /** Shows a short message that does not interrupt. */
   notice(message: string): void;
   /**
+   * Says why a command did nothing, as `notice` does, to a host that keeps its refusals: the desktop
+   * app's dev log saves the text around each one (#1561). A host with none leaves it out, and a
+   * plugin then says it with `notice`.
+   */
+  refuse?(message: string): void;
+  /**
    * Shows a card that goes by itself and may offer one action, such as Undo. A host with none leaves
    * it out, and a plugin then does without.
    */
