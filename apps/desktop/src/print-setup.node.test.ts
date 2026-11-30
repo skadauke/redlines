@@ -44,6 +44,27 @@ describe('the print operation’s page setup', () => {
     }
   });
 
+  it('keeps what a person chooses in the dialog for the next print, and never the margins', () => {
+    // The dialog edits the copy, so its printer, paper, orientation and scale go back to the shared
+    // print info once the dialog's print has run, which Tauri's print gave them without any code.
+    const copies = between(pdf, 'unsafe fn copy_choices', 'unsafe fn keep_choices');
+    for (const choice of ['printer', 'paperName', 'paperSize', 'orientation', 'scalingFactor']) {
+      expect(copies).toContain(`msg_send![from, ${choice}]`);
+    }
+    expect(copies).not.toContain('Margin');
+    expect(copies).not.toContain('Disposition');
+    // Only for the dialog's print, and only when it ran: not an export, not a cancelled dialog.
+    expect(between(pdf, 'fn did_run', 'impl PrintDone')).toContain(
+      'self.ivars().remember && success.as_bool()',
+    );
+    expect(between(pdf, 'pub fn print_to_pdf', 'pub fn print_with_panel')).toContain(
+      'run_modal(mtm, &operation, &window, finished, false)',
+    );
+    expect(between(pdf, 'pub fn print_with_panel', 'unsafe fn run_modal')).toContain(
+      'run_modal(mtm, &operation, &window, finished, true)',
+    );
+  });
+
   it('opens the dialog through the app’s operation on the Mac, and Tauri’s print where it has none', () => {
     const mac = between(
       files,

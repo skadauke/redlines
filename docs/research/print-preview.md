@@ -53,7 +53,10 @@ sheet are wrong all round, as in the report.
 `File › Print` (`print_window`, `files.rs`) runs the app's own print operation on the Mac
 (`print_with_panel`, `pdf.rs`) with the print info that Export as PDF has, which `page_info` makes: a
 copy of the shared print info, which stays the person's own, with the page's 72 pt on every side. A
-test (`pdf.rs`) holds the margins and that the shared print info is left as it was, and
+test (`pdf.rs`) holds the margins and that the shared print info is left as it was. The dialog edits
+that copy, so once its print has run the printer, the paper, its orientation and its scale go back to
+the shared print info (`keep_choices`, a second test), never the margins: the next print and the PDF
+export start from what was chosen, as they did when Tauri's print edited the shared one itself. And
 `src/print-setup.node.test.ts` holds that both operations are made from it and that CSS and Rust agree
 on the inch. Windows and Linux keep Tauri's `print`.
 
