@@ -50,10 +50,6 @@ const DEL: Step[] = ['Delete'];
 /** The words for taking the first numbered item out of its list at the start of the file. */
 const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
 
-/** Words for a marker inside another container on the file's first line. */
-const DEEP_AT_START =
-  "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
-
 /** Words for a join onto a setext heading: its underline can't be written again behind a marker. */
 const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
 
@@ -781,8 +777,10 @@ describe('At the start of the document, Track Changes on', () => {
         doc: '> - ‸a',
         keys: BS,
         off: { caret: '> ‸a' },
-        on: { caret: '> - ‸a', refusal: DEEP_AT_START },
+        // (Written as a replacement of the quote since #1518.)
+        on: { caret: '<sub > - a>⏎⏎> ‸a</sub>', newest: '> a' },
       },
+
       {
         // The line below would be the underline of a heading: no blank line keeps it apart.
         name: 'a bullet above a line of dashes',
