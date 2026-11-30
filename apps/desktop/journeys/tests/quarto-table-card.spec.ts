@@ -95,6 +95,10 @@ test.describe('quarto table cards @blocks', () => {
     ].join('\n');
     const j = await start({ doc, file: 'fields.qmd', tracking: false, view: 'redlines' });
     await j.caretAtEnd();
+    // The table itself draws the same: the pipe in code with no backslash, the link as a link (#1738).
+    await j.shot('quarto-table-cells-drawn');
+    await expect(page.locator('.rl-tc .rl-code', { hasText: 'a|b' })).toBeVisible();
+    await expect(page.locator('.rl-tc .rl-link', { hasText: 'x [y]' })).toBeVisible();
     const card = page.locator('.rl-xref-card');
     await j.hover(page.locator('.rl-xref', { hasText: 'Table 1' }));
     await expect(card).toBeVisible();
