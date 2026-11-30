@@ -191,8 +191,8 @@ describe('what a service’s text can do to the entry (#1603)', () => {
     };
     const entry = bibtexOf('k', work);
     expect(entry).not.toMatch(/doi =|url =|pmid =|note|javascript/);
-    expect(entry).toContain('howpublished = {C\\}, evil = \\{}');
-    expect(entry).toContain('title = {{T \\{x\\} \\textbackslash{} y}}');
+    expect(entry).toContain('howpublished = {C, evil =}');
+    expect(entry).toContain('title = {{T {x} \\textbackslash{} y}}');
     // Real ones stay as they are.
     const good = bibtexOf('k', {
       ...work,
@@ -235,5 +235,50 @@ describe('what a service’s text can do to the entry (#1603)', () => {
       }),
     );
     expect(work?.title).toBe('A B');
+  });
+});
+
+describe('what BibTeX itself reads of a stranger’s text (#1603)', () => {
+  const work = { type: 'misc', title: '', authors: [], editors: [] };
+  /** The braces of a value are in pairs, and no brace is escaped, which BibTeX doesn't read. */
+  const paired = (text: string) => {
+    let depth = 0;
+    for (const char of text) {
+      depth += char === '{' ? 1 : char === '}' ? -1 : 0;
+      if (depth < 0) return false;
+    }
+    return depth === 0 && !/\\[{}]/.test(text);
+  };
+
+  it('writes a title that tries to close the field as one field', () => {
+    for (const title of ['}}, note = "x"', 'a } b', 'a { b', '{{{', '}{', 'x}}\n@article{evil,']) {
+      const entry = bibtexOf('k', { ...work, title });
+      const value = /title = (.*),?\n/.exec(entry)?.[1] ?? entry;
+      expect(paired(value), title).toBe(true);
+      expect(entry.match(/^@/gm)).toHaveLength(1);
+      expect(entry.match(/^ {2}\w+ =/gm)).toHaveLength(1);
+    }
+    // Braces that pair are kept.
+    expect(bibtexOf('k', { ...work, title: 'The {TeX}book' })).toContain(
+      'title = {{The {TeX}book}}',
+    );
+  });
+
+  it('refuses control characters in a DOI or an address', () => {
+    const entry = bibtexOf('k', {
+      ...work,
+      title: 'T',
+      doi: '10.1000/a\u0000b',
+      url: 'https://x.org/a\u0007b',
+    });
+    expect(entry).not.toMatch(/doi =|url =/);
+    expect(bibtexOf('k', { ...work, title: 'T', doi: '10.1000/a\u0085b' })).not.toContain('doi =');
+  });
+
+  it('keeps the characters of a DOI as the DOI has them, angle brackets too', () => {
+    const doi = '10.1002/(SICI)1097-4571(199806)49:8<693::AID-ASI4>3.0.CO;2-O';
+    const found = parseCrossrefWork(JSON.stringify({ message: { title: ['T'], DOI: doi } }));
+    expect(found?.doi).toBe(doi);
+    expect(bibtexOf('k', found!)).toContain(`doi = {${doi}}`);
   });
 });

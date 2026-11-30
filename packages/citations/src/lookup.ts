@@ -133,6 +133,12 @@ function plain(text: string): string {
     .trim();
 }
 
+/** A DOI or an address as the service gives it: only trimmed, since `<` can be a DOI's own character. */
+const verbatim = (value: unknown): string | undefined => {
+  const one: unknown = Array.isArray(value) ? (value as unknown[])[0] : value;
+  return typeof one === 'string' && one.trim() !== '' ? one.trim() : undefined;
+};
+
 const first = (value: unknown): string | undefined => {
   const one: unknown = Array.isArray(value) ? (value as unknown[])[0] : value;
   return typeof one === 'string' && one.trim() !== '' ? plain(one) : undefined;
@@ -164,7 +170,7 @@ function workOf(item: unknown): Work | undefined {
   const year: unknown =
     Array.isArray(parts) && Array.isArray(parts[0]) ? (parts[0] as unknown[])[0] : undefined;
   const text = (key: string) => first(raw[key]);
-  const doi = text('DOI');
+  const doi = verbatim(raw['DOI']);
   return {
     type: typeof raw['type'] === 'string' ? raw['type'] : 'misc',
     title,
@@ -177,7 +183,7 @@ function workOf(item: unknown): Work | undefined {
     ...(text('page') ? { pages: text('page') as string } : {}),
     ...(text('publisher') ? { publisher: text('publisher') as string } : {}),
     ...(doi ? { doi } : {}),
-    ...(text('URL') ? { url: text('URL') as string } : {}),
+    ...(verbatim(raw['URL']) ? { url: verbatim(raw['URL']) as string } : {}),
   };
 }
 
@@ -275,8 +281,8 @@ function dataciteWork(item: unknown): Work | undefined {
     ...(text(container['issue']) ? { issue: text(container['issue']) as string } : {}),
     ...(pages ? { pages } : {}),
     ...(publisher ? { publisher } : {}),
-    ...(text(raw['doi']) ? { doi: text(raw['doi']) as string } : {}),
-    ...(text(raw['url']) ? { url: text(raw['url']) as string } : {}),
+    ...(verbatim(raw['doi']) ? { doi: verbatim(raw['doi']) as string } : {}),
+    ...(verbatim(raw['url']) ? { url: verbatim(raw['url']) as string } : {}),
   };
 }
 
@@ -341,7 +347,7 @@ export function parsePubmedSummary(json: string): Work[] {
         ? (raw['articleids'] as { idtype?: unknown; value?: unknown }[])
         : [];
       const doi =
-        first(ids.find((id) => id?.idtype === 'doi')?.value) ??
+        verbatim(ids.find((id) => id?.idtype === 'doi')?.value) ??
         /^doi:\s*(\S+)/i.exec(text('elocationid') ?? '')?.[1];
       const listed = Array.isArray(raw['authors'])
         ? (raw['authors'] as { name?: unknown; authtype?: unknown }[])
@@ -401,14 +407,35 @@ const BIBTEX_TYPES: Record<string, { type: string; container?: string }> = {
  * PubMed number digits; any other value is left out.
  */
 const VERBATIM: Record<string, RegExp> = {
-  doi: /^10\.\d{4,9}\/[^\s{}"<>\\]+$/,
-  url: /^https?:\/\/[^\s{}"<>\\]+$/i,
+  doi: /^10\.\d{4,9}\/[^\s{}"\\\p{Cc}]+$/u,
+  url: /^https?:\/\/[^\s{}"<>\\\p{Cc}]+$/iu,
   pmid: /^\d{1,9}$/,
 };
 
-/** A value for a BibTeX field: the characters LaTeX reads as commands are escaped. */
-const field = (value: string) =>
-  value.replace(/[\\{}&%$#_]/g, (mark) => (mark === '\\' ? '\\textbackslash{}' : `\\${mark}`));
+/**
+ * A value for a BibTeX field: the characters LaTeX reads as commands are escaped. Braces are kept
+ * only where they pair, so that no brace of a stranger's text closes the field (BibTeX, unlike
+ * Pandoc, doesn't read `\{` as an escaped brace): one with no partner is dropped.
+ */
+const field = (value: string) => {
+  const open: number[] = [];
+  const dropped = new Set<number>();
+  [...value].forEach((char, i) => {
+    if (char === '{') open.push(i);
+    else if (char === '}') {
+      if (open.length > 0) open.pop();
+      else dropped.add(i);
+    }
+  });
+  for (const i of open) dropped.add(i);
+  // A line break or a control character is a space: no line of the text starts an entry.
+  return [...value]
+    .filter((_, i) => !dropped.has(i))
+    .join('')
+    .replace(/[\p{Cc}\s]+/gu, ' ')
+    .trim()
+    .replace(/[\\&%$#_]/g, (mark) => (mark === '\\' ? '\\textbackslash{}' : `\\${mark}`));
+};
 
 /** Names as BibTeX lists them: `Family, Given and Family, Given`. */
 const names = (list: Work['authors']) =>

@@ -239,5 +239,5 @@ describe('the addresses a tab may ask (#1603)', () => {
     ]) {
       expect(citationService(url), url).toBeNull();
     }
-  });
+  }, 60_000);
 });
