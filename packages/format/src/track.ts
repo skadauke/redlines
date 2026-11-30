@@ -6029,6 +6029,9 @@ function editsWidening(
         // than the edit asked (the list of the block after the deleted ones taken by the block
         // before them, #438): no fine write, and the unit is replaced.
         if (prefixesReadOtherwise(text, asked, written.changes)) throw new ReadsOtherwise();
+        if (blockFormReadsOtherwise(text, asked, written.changes)) {
+          throw new ReadsOtherwise();
+        }
         // A hard break typed near another person's pending deletion of a block break or a
         // backslash, which reads otherwise in some order of decisions: the fine write is no write
         // (#265), and the unit is replaced.
@@ -6150,8 +6153,10 @@ function editsWidening(
  * The deletions that leave the text `edits` leaves, where `edits` is one deletion of whole lines
  * (from a line's start to the start of a later line): the same deletion a line break later, where
  * both lines it starts and ends at are blank (it then runs from the start of a line of text to the
- * start of one), and a line break earlier (from the end of a line to the end of one). Neither moves
- * past a marker: the characters it moves over are the line breaks alone.
+ * start of one), a line break earlier (from the end of a line to the end of one), and two line breaks
+ * earlier, where both ends follow a blank line (from the end of the text above the blank line: the
+ * join form, which keeps the blank line under the deleted lines). None moves past a marker: the
+ * characters it moves over are the line breaks alone.
  */
 function sameDeletions(text: string, edits: readonly TextChange[]): TextChange[] {
   const [edit] = edits;
@@ -6169,6 +6174,11 @@ function sameDeletions(text: string, edits: readonly TextChange[]): TextChange[]
   const earlier = breakBefore(from);
   if (earlier !== '' && breakBefore(to) === earlier) {
     found.push({ from: from - earlier.length, to: to - earlier.length, insert: '' });
+    const before = breakBefore(from - earlier.length);
+    if (before !== '' && breakBefore(to - earlier.length) === before) {
+      const shift = earlier.length + before.length;
+      found.push({ from: from - shift, to: to - shift, insert: '' });
+    }
   }
   return found;
 }
@@ -6203,6 +6213,51 @@ function sameDeletionReads(
   const next = after.indexOf('\n\n', to);
   const last = next < 0 ? to : next + 2;
   return !ordersReadOtherwiseNear(after, first, last) && !ordersDifferNear(after, first, last);
+}
+
+/**
+ * Whether `changes`, a write of `edits` that delete whole lines of words of the newest view, puts a
+ * marker at the start of a line (the deleted blocks in the form of §3.3, their opener on a line of
+ * its own) where the file reads otherwise than its newest view in some order of deciding the marks
+ * of its paragraphs and the paragraph on either side: the marker's line, an HTML block, ends a list
+ * that the newest view goes on with after the deleted blocks (#1675).
+ */
+function blockFormReadsOtherwise(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (!wholeLinesOfWords(text, edits)) return false;
+  if (
+    !changes.some((change) => change.insert.startsWith('<!--') && startsLineAt(text, change.from))
+  )
+    return false;
+  const after = applyChanges(text, changes);
+  const from = Math.min(...changes.map((change) => change.from));
+  const to = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+  const next = after.indexOf('\n\n', to);
+  const last = next < 0 ? to : next + 2;
+  return readsOtherMicromark(text, changes, true) || ordersDifferNear(after, first, last);
+}
+
+function startsLineAt(text: string, at: number): boolean {
+  return at === 0 || text[at - 1] === '\n';
+}
+
+/** Whether `edits` delete whole lines that hold words of the newest view: from a line's start to the
+ * start of a later line. */
+function wholeLinesOfWords(text: string, edits: readonly TextChange[]): boolean {
+  if (!edits.every((edit) => edit.insert === '' && edit.from < edit.to)) return false;
+  const view = newestView(text);
+  return edits.every((edit) => {
+    const from = view.map.fromSource(edit.from);
+    const to = view.map.fromSource(edit.to);
+    const startsLine = (pos: number) => pos === 0 || view.text[pos - 1] === '\n';
+    return (
+      from < to && startsLine(from) && startsLine(to) && /\p{L}/u.test(view.text.slice(from, to))
+    );
+  });
 }
 
 /**

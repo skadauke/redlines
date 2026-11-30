@@ -2596,13 +2596,13 @@ describe('seeds of the random suites, as units (#438)', () => {
     expect(originalView(after).text).toBe(originalView(text).text);
   });
 
-  it('deletes a list and the first item of the next, with marks in them, or says it cannot', () => {
+  it('deletes a list and the first item of the next, with marks in them', () => {
     // Seed 1357 of `REDLINES_FUZZ=3000`: the deletion from the start of the bullet's line to the
     // start of the second item's was written from the bullet's text to the second item's, which
     // keeps the bullet and takes the number away: the second item came out a bullet, without a
     // word. With Ada's insertion in the first item (its opener on a line of its own) and Bo's
-    // deletions in the lines, no write keeps the bullet's line and the number apart, and no unit's
-    // replacement holds it: the change is refused with words, both ways.
+    // deletions in the lines, no fine write keeps the bullet's line and the number apart. It was
+    // refused, both ways; the blocks on both sides of the deleted lines hold it now (#1675).
     const body =
       '1. a-b gamma\n\n- delta <!--del d2zd x éclair-->\n\n1. <!--del dq73 be-->\n   <!--ins j59b-->\n   new words<!--/j59b-->ta a-b\n   x sn<!--del zf6r ake-->\n2. éclair x\n';
     const marks = { d2zd: 'bo', dq73: 'bo', j59b: 'ada', zf6r: 'ada' };
@@ -2616,7 +2616,11 @@ describe('seeds of the random suites, as units (#438)', () => {
     };
     const text = file(body, marks);
     expect(() => track(text, lines(text), ada, ids)).toThrow(EditError);
-    expect(() => widenedEdit(text, lines(text), context(ada, ids))).toThrow(EditError);
+    const widened = applyChanges(text, widenedEdit(text, lines(text), context(ada, ids)));
+    expect(parse(widened).marks.map((mark) => mark.kind)).toContain('sub');
+    expect(newestView(widened).text).toMatch(/^1\. a-b gamma\n\n\d\. éclair x\n/);
+    expect(originalView(widened).text).toBe(originalView(text).text);
+    expectEveryOrderAlike('seed 1357', widened, exactly);
     // Without the insertion, the lines go as asked, and the item stays numbered.
     const plain = file(
       body.replace('<!--ins j59b-->\n   new words<!--/j59b-->', 'new words'),
