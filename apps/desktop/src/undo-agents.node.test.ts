@@ -22,7 +22,6 @@ import {
   write,
 } from './undo-harness.ts';
 
-const UNDO_AFTER_RELOAD = 'Undo isn’t available after the file changed on disk.';
 const RAW_READ_ONLY =
   'Plain is read-only while Track Changes is on. Turn Track Changes off to edit the source.';
 
@@ -396,17 +395,19 @@ describe('undo of a run', () => {
     expect(selected?.textContent).toContain('@Claude is this right?');
   });
 
-  it('still starts over after another app’s change on disk, in today’s words, never “after Claude’s edit”', async () => {
+  it('takes back another app’s change on disk after a run as a step of its own, never “Claude’s” (#1352)', async () => {
     const w = await open();
     w.claude.script = script([replace('Try it', 'Try it now'), reply('Done.')]);
     await ask(w, '@Claude go');
-    const theirs = w.editor.getDoc().replace('# Welcome to Redlines', '# Welcome');
+    const ran = w.editor.getDoc();
+    const theirs = ran.replace('# Welcome to Redlines', '# Welcome');
     await w.changeOnDisk(theirs);
     expect(w.editor.getDoc()).toBe(theirs);
+    expect(w.editor.getUiState().undo).toBe('Change on Disk');
     w.undoKey();
-    expect(w.editor.getDoc()).toBe(theirs);
-    expect(w.notices).toEqual([UNDO_AFTER_RELOAD]);
-    expect(w.notices.some((notice) => notice.includes('Claude’s edit'))).toBe(false);
+    expect(w.editor.getDoc()).toBe(ran);
+    expect(w.editor.getUiState().undo).toBe('Claude’s Changes');
+    expect(w.notices).toEqual([]);
   });
 
   it('keeps a ⌘Z of the run’s edit that is still being written: no reload over it, and ⌘S writes the undone text without asking', async () => {
@@ -440,7 +441,7 @@ describe('undo of a run', () => {
     expect(w.runs.line(thread)).toBeNull();
   });
 
-  it('starts over after another app’s change during a run, and takes back the run’s next edit exactly', async () => {
+  it('takes another app’s change during a run as a step, and takes back the run’s next edit exactly', async () => {
     const w = await open();
     const go = gate();
     w.claude.script = script([replace('Try it', 'Try it now')], go.opened, [
@@ -454,14 +455,16 @@ describe('undo of a run', () => {
     const theirs = w.editor.getDoc().replace('# Welcome to Redlines', '# Welcome');
     await w.changeOnDisk(theirs);
     expect(w.editor.getDoc()).toBe(theirs);
-    w.undoKey();
-    expect(w.notices).toEqual([UNDO_AFTER_RELOAD]);
     expect(w.runs.isLive()).toBe(true);
     go.open();
     await w.runsEnd();
     expect(w.editor.getDoc()).toContain('start typing');
     w.undoKey();
     expect(w.editor.getDoc()).toBe(theirs);
+    // Then the change on disk, whole.
+    w.undoKey();
+    expect(w.editor.getDoc()).toBe(theirs.replace('# Welcome', '# Welcome to Redlines'));
+    expect(w.notices).toEqual([]);
   });
 });
 

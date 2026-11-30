@@ -6,6 +6,7 @@
 import { type EditorState, Transaction } from '@codemirror/state';
 import { takeBackAnnotation } from '../blocks/open.ts';
 import { bodyEnd, parsedField } from '../tracked/field.ts';
+import { CHANGED_ON_DISK_NAME } from '../tracked/outside-change.ts';
 import { agentOf, redoLabel, undoLabel } from './history.ts';
 
 /**
@@ -82,7 +83,11 @@ function userName(event: string | null): string | null {
 
 function nameOf(label: StepLabel | null): string | null {
   if (!label) return null;
-  if ('agent' in label) return `${label.agent}’s ${label.onlyThreads ? 'Reply' : 'Changes'}`;
+  if ('agent' in label) {
+    // A change on disk that names no one is the file's, not a person's (#1352).
+    if (label.agent === CHANGED_ON_DISK_NAME) return 'Change on Disk';
+    return `${label.agent}’s ${label.onlyThreads ? 'Reply' : 'Changes'}`;
+  }
   return userName(label.userEvent);
 }
 
