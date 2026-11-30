@@ -1484,6 +1484,10 @@ const ALREADY_A_BREAK = 'There is a line break here already. Return starts a new
  * start or end what Return does, in this stage. Refused inside a heading, which is one line. Null
  * declines: in code and front matter CodeMirror's line break.
  */
+/** What stands before a list item's text on its first line: containers, its marker, a box. */
+const ITEM_LEAD =
+  /^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])[ \t]+)*?[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
 export function planShiftReturn(state: EditorState): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
@@ -1511,7 +1515,22 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
   }
   const start = textStart(state, block);
   const end = textEnd(state, block);
-  if (head <= start) return planReturn(state);
+  if (head <= start) {
+    // At the start of a list item's text: a line break in the item, as Word makes one (#1568), the
+    // bullet on a line of its own and the text under it (`- \⏎  text`, micromark 4.0.2:
+    // `<li><br />text</li>`). Return would add an item in front of it, which a line break doesn't.
+    const line = state.doc.lineAt(start);
+    const lead = state.sliceDoc(line.from, start).replace(/<!--[^]*?-->/g, '');
+    if (block.containers.at(-1)?.kind === 'item' && ITEM_LEAD.test(lead) && start < end) {
+      const insert = `\\\n${continuation(state, block)}`;
+      return {
+        changes: [{ from: start, insert }],
+        selection: EditorSelection.single(start + insert.length),
+        userEvent: 'input.break.line',
+      };
+    }
+    return planReturn(state);
+  }
   if (head >= end) return emptyLineAtEnd(state, block, head) ?? planReturn(state);
   const { doc } = state;
   const line = doc.lineAt(head);
