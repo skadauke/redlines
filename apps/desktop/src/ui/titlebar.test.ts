@@ -1396,6 +1396,22 @@ describe('wordCount', () => {
   });
 });
 
+describe('a picture embedded as a data: address in the word count (#1622)', () => {
+  const picture = `data:image/png;base64,${'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'.repeat(500)}`;
+
+  it('is no word', () => {
+    expect(wordCount(`One ![two three](${picture}) four.\n`)).toBe(
+      wordCount('One ![two three]() four.\n'),
+    );
+    expect(wordCount(`One ![two three](${picture}) four.\n`)).toBe(4);
+    expect(documentFactsLine(`A ![](${picture}) b`, null)).toBe('2 words');
+  });
+
+  it('counts a data: address that is not base64 as the words it is written in', () => {
+    expect(wordCount('![](data:text/plain,hello) world')).toBe(2);
+  });
+});
+
 describe('documentFactsLine', () => {
   it('says the words, thousands set apart, and when it was saved', () => {
     expect(documentFactsLine('word '.repeat(1204), null)).toBe('1,204 words');

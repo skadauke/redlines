@@ -9,6 +9,7 @@
 
 import { menuViewOf, PLAIN_ONLY_TRACKING, PLAIN_ONLY_VIEWS } from '@redlines/editor';
 import type { MenuView, ViewMode } from '@redlines/editor';
+import { withoutEmbedded } from '@redlines/format';
 import { icon, type IconName } from './icons.ts';
 import { createMenu, type Menu } from './menu.ts';
 import { ariaKey, displayKey } from '../shortcuts.ts';
@@ -83,10 +84,15 @@ interface TitleBarActions {
 
 /**
  * The words in `newestText`: runs of anything but white space that hold a letter or a digit, so
- * a `#`, a `-`, a `---` or a table's `|` is not one. Markers and ledger are not in the text.
+ * a `#`, a `-`, a `---` or a table's `|` is not one. Markers and ledger are not in the text, and
+ * neither is the base64 of a picture embedded as a `data:` address, which is no word (#1622).
  */
 export function wordCount(newestText: string): number {
-  return newestText.match(/\S+/g)?.filter((token) => /[\p{L}\p{N}]/u.test(token)).length ?? 0;
+  return (
+    withoutEmbedded(newestText)
+      .match(/\S+/g)
+      ?.filter((token) => /[\p{L}\p{N}]/u.test(token)).length ?? 0
+  );
 }
 
 /** "1,204 words · Saved 3:41 PM", or without the second part for a document not saved here. */
