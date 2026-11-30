@@ -3244,8 +3244,12 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     project to it, and whose name and first bytes both say it is an image the preview shows (PNG,
     JPEG, GIF, WebP, AVIF, HEIC, JPEG XL, BMP, ICO, TIFF or SVG). It loads at most 40 images, 16 MB
     each and 48 MB in all; any other image, and any
-    that isn't there, is its alt text. An image from a server, or in a `data:` address, is never
-    loaded, so that a preview never tells a server that a file was opened. A sandboxed extension
+    that isn't there, is its alt text. An image from a server is never loaded, so that a preview
+    never tells a server that a file was opened. A picture that the document embeds as base64
+    (`![](data:image/png;base64,…)`, #1622) is decoded from the document's own text, which reads
+    no file: its bytes must say that it is an image the preview shows, whatever its address says,
+    as a file's do, and it counts in the same limits; a `data:` address that is no base64 image
+    (a URL-encoded SVG, a page) is its alt text. A sandboxed extension
     can't read the files beside its document, so the extension has the sandbox's read-only
     exception for files (§11), loads the images itself (`PreviewImages.swift`), and hands them to
     Quick Look as the attachments of its answer, which the page names by `cid:` and which its

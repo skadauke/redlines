@@ -46,6 +46,7 @@ workspace builds there as it always did.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import plistlib
@@ -699,7 +700,8 @@ def image_checks(checks: Checks) -> None:
         ]  # fmt: skip
         for source in refused:
             checks.ok(source in found["asked"] and source not in loaded, f"the image {Path(source).name} is asked for and not loaded")
-        checks.ok(not any(source.startswith(("http", "data")) for source in found["asked"]), "no address of a server or a page is asked for")
+        checks.ok(not any(source.startswith(("http", "data:text")) for source in found["asked"]), "no address of a server or a page is asked for")
+        checks.ok("data:image/png;base64,AAAA" in found["asked"] and "data:image/png;base64,AAAA" not in loaded, "a picture embedded as base64 that is no image is asked for and not loaded")
         checks.ok(sorted(loaded) == sorted(wanted), "no other image is loaded", str(sorted(loaded)))
         checks.ok(len({row["name"] for row in found["loaded"]}) == len(found["loaded"]), "each image has a name of its own")
 
@@ -760,6 +762,102 @@ def image_checks(checks: Checks) -> None:
             checks.ok(too_broad(folder, home) == expected, f"{folder} is {'too broad' if expected == 'true' else 'not too broad'} a project for {home}", too_broad(folder, home))
 
 
+def data_picture_checks(checks: Checks) -> None:
+    """The pictures that a document embeds as base64 (`![](data:image/png;base64,…)`, #1622). The
+    extension decodes them from the document's own text, so no file is read for them, and holds them
+    to what a picture beside the document is held to: the bytes say that it is an image the preview
+    shows, whatever its address says, and the page draws it as an attachment of the reply
+    (swift/PreviewImages.swift)."""
+    script = BUILD / "preview.js"
+
+    def encoded(data: bytes) -> str:
+        return base64.b64encode(data).decode("ascii")
+
+    green, blue, yellow = png(rgb=(30, 200, 30)), png(rgb=(30, 30, 200)), png(rgb=(200, 200, 30))
+    padded = encoded(png(rgb=(200, 30, 200)))
+    checks.ok(padded.endswith("="), "the picture without padding has padding to take out")
+    evil = '<!DOCTYPE html [ <!ENTITY e "]><svg "> ]><html><body><script>alert(1)</script></body></html>\n'
+    wanted = {
+        "png": (f"data:image/png;base64,{encoded(green)}", "image/png", len(green)),
+        "gif": (f"data:image/gif;base64,{encoded(GIF)}", "image/gif", len(GIF)),
+        "svg": (f"data:image/svg+xml;base64,{encoded(SVG.encode())}", "image/svg+xml", len(SVG.encode())),
+        "params": (f"data:image/png;charset=utf-8;base64,{encoded(blue)}", "image/png", len(blue)),
+        # Named as one raster image and holding another, it is the one it holds: as a file is.
+        "mismatch": (f"data:image/jpeg;base64,{encoded(yellow)}", "image/png", len(yellow)),
+        "upper": (f"DATA:IMAGE/PNG;BASE64,{encoded(png(rgb=(10, 10, 10)))}", "image/png", len(png(rgb=(10, 10, 10)))),
+        "unpadded": (f"data:image/png;base64,{padded.rstrip('=')}", "image/png", len(png(rgb=(200, 30, 200)))),
+    }
+    refused = {
+        "text": f"data:image/png;base64,{encoded(b'This is text, whatever its address says.' + bytes(10))}",
+        "evil": f"data:image/svg+xml;base64,{encoded(evil.encode())}",
+        "zeros": "data:image/png;base64,AAAA",
+        "unknown": f"data:image/x-unknown;base64,{encoded(green)}",
+        "svg as png": f"data:image/png;base64,{encoded(SVG.encode())}",
+    }
+    not_asked = {
+        "page": "data:text/html;base64,PGI+eDwvYj4=",
+        "url": "data:image/svg+xml,%3Csvg%2F%3E",
+        "remote": "https://example.com/r.png",
+    }
+    with tempfile.TemporaryDirectory(prefix="redlines-data-") as folder:
+        document = Path(folder).resolve() / "note.md"
+        pictures = " ".join(f"![{label}]({address})" for label, (address, _, _) in wanted.items())
+        document.write_text(
+            "# Embedded\n\n"
+            f"{pictures}\n\n![png again]({wanted['png'][0]})\n\n"
+            + "Refused: " + " ".join(f"![{label}]({address})" for label, address in refused.items()) + "\n\n"
+            + "Not asked: " + " ".join(f"![{label}]({address})" for label, address in not_asked.items()) + "\n",
+            encoding="utf-8",
+        )
+        listed = subprocess.run([HARNESS, "--list-images", script, document], capture_output=True, text=True)
+        checks.ok(listed.returncode == 0, "the pictures of a document that embeds some are listed", listed.stderr.strip())
+        found = json.loads(listed.stdout) if listed.returncode == 0 else {"asked": [], "loaded": []}
+        loaded = {row["source"]: row for row in found["loaded"]}
+        for label, (address, kind, size) in wanted.items():
+            row = loaded.get(address, {})
+            checks.ok(row.get("type") == kind and row.get("bytes") == str(size), f"the picture {label} is decoded and loaded as {kind}, {size} bytes", str(row))
+        for label, address in refused.items():
+            checks.ok(address in found["asked"] and address not in loaded, f"the picture {label} is asked for and not loaded")
+        for label, address in not_asked.items():
+            checks.ok(address not in found["asked"], f"the address {label} is not asked for")
+        checks.ok(found["asked"].count(wanted["png"][0]) == 1, "a picture that the document embeds twice is asked for once")
+        checks.ok(sorted(loaded) == sorted(address for address, _, _ in wanted.values()), "no other picture is loaded", str(len(loaded)))
+        checks.ok(len({row["name"] for row in found["loaded"]}) == len(found["loaded"]), "each picture has a name of its own")
+
+        page = subprocess.run([HARNESS, script, document, "--images"], capture_output=True, text=True).stdout
+        for row in found["loaded"]:
+            checks.ok(f'src="cid:{row["name"]}"' in page, f"the page draws a picture of {row['type']} as cid:{row['name']}")
+        again = loaded.get(wanted["png"][0], {}).get("name", "")
+        checks.ok(page.count(f'src="cid:{again}"') == 2, "a picture that the document embeds twice is drawn twice, from one attachment")
+        for label in [*refused, *[name for name in not_asked]]:
+            checks.ok(f'<span class="rl-image">{label}</span>' in page, f"the page shows {label!r} as its alt text")
+        checks.ok(re.search(r'<img[^>]*src="(?!cid:)', page) is None, "the page draws no image from anywhere but its attachments")
+        # (The page has fonts of its own as `data:` addresses, which are no pictures: the letters of the pictures are looked for.)
+        letters = [address.split(",", 1)[1][:48] for address, _, _ in wanted.values()]
+        checks.ok("data:image" not in page and not any(text in page for text in letters), "the page holds no address of a picture: they are attachments")
+        without = subprocess.run([HARNESS, script, document], capture_output=True, text=True).stdout
+        checks.ok("<img" not in without and "data:image" not in without and not any(text in without for text in letters), "without the images, the page draws none, and holds no address")
+
+        # In code a picture's address is text, as it is anywhere else: shown as written, and no picture.
+        sample = "data:image/png;base64,iVBORw0KGgo="
+        code = Path(folder).resolve() / "code.md"
+        code.write_text(f"```md\n![x]({sample})\n```\n\nInline `![y]({sample})` and a [link]({sample}).\n", encoding="utf-8")
+        listed = subprocess.run([HARNESS, "--list-images", script, code], capture_output=True, text=True)
+        seen = json.loads(listed.stdout) if listed.returncode == 0 else {"asked": ["?"]}
+        checks.ok(seen["asked"] == [], "a picture's address in code, or in a link, is no picture to ask for", str(seen["asked"])[:80])
+        page = subprocess.run([HARNESS, script, code, "--images"], capture_output=True, text=True).stdout
+        checks.ok(f"![x]({sample})" in page and f"![y]({sample})" in page, "in code the address is shown as the document wrote it")
+        checks.ok("<img" not in page and "rl-keep" not in page, "in code no picture is drawn, and nothing of the preview's own is left")
+
+        # No more than a preview asks about: the first 40.
+        many = Path(folder).resolve() / "many.md"
+        colors = [png(rgb=(n, 200 - n, 30)) for n in range(45)]
+        many.write_text("\n\n".join(f"![n{n}](data:image/png;base64,{encoded(picture)})" for n, picture in enumerate(colors)) + "\n", encoding="utf-8")
+        listed = subprocess.run([HARNESS, "--list-images", script, many], capture_output=True, text=True)
+        seen = json.loads(listed.stdout) if listed.returncode == 0 else {"asked": [], "loaded": []}
+        checks.ok(len(seen["asked"]) == 40 and len(seen["loaded"]) == 40, "no more than 40 pictures are asked for and loaded", f"{len(seen['asked'])} {len(seen['loaded'])}")
+
+
 def check() -> None:
     checks = Checks()
     for extension in EXTENSIONS:
@@ -778,6 +876,8 @@ def check() -> None:
     fixture_checks(checks)
     print("build-quicklook: the local images", flush=True)
     image_checks(checks)
+    print("build-quicklook: the pictures embedded as base64", flush=True)
+    data_picture_checks(checks)
     checks.done()
 
 

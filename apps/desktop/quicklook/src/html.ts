@@ -22,6 +22,7 @@ import {
   isAllowedElement,
   isEscapedTag,
 } from '@redlines/format';
+import { dataPictureOf } from './data-pictures.ts';
 import { escapeHtml } from './page.ts';
 
 /** Elements with no end tag. */
@@ -108,12 +109,17 @@ function drawn(element: string, found: Map<string, string>): string {
   return out;
 }
 
-/** An image: `markdown.ts` draws it as the picture, if the host loaded the file, else as its alt.
- * Its `width` and `height` are kept when they are numbers, as GitHub keeps them (#629). */
+/** An image: `markdown.ts` draws it as the picture, if the host loaded the file (or decoded the
+ * picture embedded as base64), else as its alt. Its `width` and `height` are kept when they are
+ * numbers, as GitHub keeps them (#629). */
 function image(found: Map<string, string>): string {
   const alt = escapeHtml((found.get('alt') ?? '').slice(0, MAX_TEXT));
   const src = found.get('src') ?? '';
-  if (src === '' || !isAddressAttribute('img', 'src') || !isAllowedAddress('img', 'src', src)) {
+  // A picture embedded as base64 is the host's to decode, when it can (markdown.ts).
+  if (
+    dataPictureOf(src) === null &&
+    (src === '' || !isAddressAttribute('img', 'src') || !isAllowedAddress('img', 'src', src))
+  ) {
     return `<span class="rl-image">${alt}</span>`;
   }
   // A % that starts no escape is a part of the name, as micromark writes it.

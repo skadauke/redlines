@@ -261,7 +261,8 @@ the build does it:
   extension to the one file it was handed (#344). The Mac App Store refuses that exception; a
   Developer ID build and its notarization allow it, and Redlines is sold outside the store. The
   extension reads nothing with it but the images that the document links to, inside the
-  document's project (`swift/PreviewImages.swift`), and it has no network: a preview never tells a
+  document's project (`swift/PreviewImages.swift`; the pictures that it embeds as base64 are
+  decoded from its own text, and need no file), and it has no network: a preview never tells a
   server that a file was opened, and what it reads goes nowhere but into the page. Without the
   compiler the renderer is several times slower (5 to 8 times measured: 100 KB takes 1.3 seconds
   instead of 0.2, and a 1.6 MB file 4 seconds instead of 0.5, more when the Mac is busy), which a
