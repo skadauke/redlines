@@ -25,19 +25,14 @@ use tauri::{AppHandle, Manager};
 /// The most a chat may hold, so that a page can't fill the disk through it.
 const LIMIT: usize = 8 * 1024 * 1024;
 
-/// What a file keeps of its identity through a rename or a move on its volume: its inode, its birth
-/// time (in ns) and its size. Not the device number, which a restart changes (chat-identity.md). The
-/// inode alone is not enough: Linux gives a freed inode to the next file at once, and a file system's
-/// clock can be coarse, so a different file that takes the place of the one the chat was about can
-/// have its inode and its birth time too. Its size is the third, which a rename or a move never
-/// changes, and which the identity renews whenever the file is looked at.
+/// What a file keeps of its identity through a rename or a move on its volume: its inode and its
+/// birth time (in ns). Not the device number, which a restart changes (chat-identity.md), and not its
+/// size, which an editor that saves in place changes while the inode stays. The inode alone is not
+/// enough where a freed inode goes to the next file (Linux); the birth time tells them apart.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 struct FileId {
     ino: u64,
     born: Option<i64>,
-    /// What the file held when it was seen; absent in a chat of an earlier build.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    len: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -66,7 +61,6 @@ fn identity_of(path: &Path) -> Option<FileId> {
     Some(FileId {
         ino: meta.ino(),
         born,
-        len: Some(meta.len()),
     })
 }
 
@@ -78,9 +72,7 @@ fn identity_of(_path: &Path) -> Option<FileId> {
 /// Whether two identities are of one file: the same inode, and the same birth time when both are
 /// known (an inode alone is reused after a file is deleted).
 fn same_file(a: FileId, b: FileId) -> bool {
-    a.ino == b.ino
-        && (a.born.is_none() || b.born.is_none() || a.born == b.born)
-        && (a.len.is_none() || b.len.is_none() || a.len == b.len)
+    a.ino == b.ino && (a.born.is_none() || b.born.is_none() || a.born == b.born)
 }
 
 /// FNV-1a, which names a file the same way in every run.
@@ -414,40 +406,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_took_the_inode_and_the_birth_time_of_another_is_told_by_its_size() {
-        let one = FileId {
-            ino: 7,
-            born: Some(5),
-            len: Some(6),
-        };
-        assert!(same_file(one, one));
-        assert!(!same_file(one, FileId { ino: 8, ..one }));
-        assert!(!same_file(
-            one,
-            FileId {
-                born: Some(6),
-                ..one
-            }
-        ));
-        assert!(!same_file(
-            one,
-            FileId {
-                len: Some(9),
-                ..one
-            }
-        ));
-        // What an earlier build kept, or a system that tells less, is not held against a file.
-        assert!(same_file(
-            one,
-            FileId {
-                born: None,
-                len: None,
-                ..one
-            }
-        ));
-    }
-
-    #[test]
     fn a_move_to_another_folder_finds_it_too() {
         let (docs, chats) = documents("move-folder");
         let old = docs.join("plan.md");
@@ -482,6 +440,9 @@ mod tests {
         write(&chats, &key(&old), "mine").unwrap();
         // Another file takes the path's place, and is moved: none of them is the chat's file.
         fs::remove_file(&old).unwrap();
+        // Linux stamps files from a coarse clock, so a file made in the same tick can share the
+        // freed inode and its birth time; a real replacement is never that quick.
+        std::thread::sleep(std::time::Duration::from_millis(50));
         fs::write(&old, "# Another").unwrap();
         let other = docs.join("other.md");
         fs::rename(&old, &other).unwrap();
