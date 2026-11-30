@@ -3,7 +3,9 @@
 Space on a Markdown file in Finder, Mail, Spotlight or the Open dialog shows the file as the Clean
 view draws it: every change accepted, in the Default theme, under one line that says what is
 waiting in it (design §10). R Markdown and Quarto files too, where no other app declares those
-extensions as its own type. This folder is that preview: the renderer, and the
+extensions as its own type, and a `.qmd` file whose type another app declares, when the extension
+lists that type ([docs/releasing.md](../../../docs/releasing.md#quick-look-and-qmd)). This folder is
+that preview: the renderer, and the
 Swift extension that hosts it. The app builds it as part of `pnpm build`
 (`apps/desktop/scripts/build-quicklook`), and carries it as
 `Redlines.app/Contents/PlugIns/RedlinesPreview.appex`. It carries a second extension beside it,
@@ -52,8 +54,10 @@ back as `images`.
 - `RedlinesPreview.entitlements`: the sandbox, JavaScriptCore's compiler and a read-only exception
   for files, which the images need. Nothing else: no network.
 
-`scripts/build-quicklook` writes the extension's Info.plist (its types are Markdown's two, and the
-dynamic types of `.qmd` and `.rmd`), compiles it with `swiftc` for both architectures, and signs it.
+`scripts/build-quicklook` writes the extension's Info.plist (its types are Markdown's two, Quarto's
+type for `.qmd` and the other types that can take it, the dynamic type of `.rmd`, and any that the
+release's `QUICK_LOOK_EXTRA_TYPES` names), compiles it with `swiftc` for both architectures, and
+signs it.
 How it is signed, checked and tried on a Mac is in [docs/releasing.md](../../../docs/releasing.md#the-quick-look-extension).
 
 ## Tests

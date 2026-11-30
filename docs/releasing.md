@@ -275,19 +275,17 @@ same script builds, signs and checks both, and `bundle.macOS.files` copies both.
   then of the extension inside the app (`--check-app "$APP" --signed`): that it is at the place, holds both
   architectures, is signed with a Developer ID, a timestamp and the hardened runtime, by the team
   that signed the app, with the sandbox, the compiler and the read-only exception for files and no other entitlement, and that the
-  app's seal holds with it inside.
-- **Types.** The extension lists `net.daringfireball.markdown` and `public.markdown`, `md.redlines.quarto`,
-  the type that the app exports for `.qmd` (`document-types.plist`, `QUARTO_TYPE` in `build-quicklook`;
-  #1177), and the dynamic type of `.rmd`, which macOS makes for a file whose extension no app declares
-  (`dyn.` and the extension's bytes in base 32; `build-quicklook` computes it, and `--check` asks
-  the Mac for the type of an extension nobody declares to see that it agrees). Quick Look matches
-  these exactly, and the types of a subtype aren't matched: where another app also declares `.qmd`
-  or `.Rmd` as its own type and macOS gives the file that type, Quick Look chooses by it, and
-  Redlines' extension isn't asked (accepted). Such a type usually conforms to plain text before
-  Markdown, so Quick Look shows the file as plain text and Finder draws no thumbnail (#1359).
-  Preferences › General says so under Quick Look previews of Markdown files, naming the app as macOS
-  names it (`quarto_quick_look` in `quick_look.rs`), since nothing in the bundle can claim a type
-  that another app declares.
+  app's seal holds with it inside. The checks also hold the extension's types to the list the build
+  gives it (`QUICK_LOOK_EXTRA_TYPES`'s included, below), and the app to the types it declares.
+- **Types.** The extension lists `net.daringfireball.markdown` and `public.markdown`, the types
+  that can take `.qmd` (below), and the dynamic type of `.rmd`, which macOS makes for a file whose
+  extension no app declares (`dyn.` and the extension's bytes in base 32; `build-quicklook`
+  computes it, and `--check` asks the Mac for the type of an extension nobody declares to see that
+  it agrees). Quick Look walks from the file's own type up through the types it conforms to, in the
+  order its declaration lists them, and takes the first type that some extension lists, matched
+  exactly. So an extension is reached for a type it lists, and for one that conforms to a type it
+  lists before it conforms to plain text, whose system preview comes first. Both extensions list
+  the same types.
 - It needs macOS 13.3: the format library's patterns use regular-expression lookbehind, which the
   JavaScriptCore before it (Safari 16.3 and earlier) can't read, so that it couldn't load the
   renderer at all and every preview would be the file's text. Array methods such as `toSorted`
@@ -309,7 +307,7 @@ qlmanage -p quicklook/fixtures/redlines.md
 An app in `/Applications`, or in the Applications folder in the home folder (where the installer
 puts it when `/Applications` can't be written), is registered by macOS itself, and the extensions
 with it; the commands above are for a build somewhere else. `qlmanage -p -c <type> file` forces a type, to see a file that
-another app owns on your Mac (`md.redlines.quarto` is `.qmd`, `dyn.ah62d4rv4ge81e5pe` is `.rmd`). The preview's window is blank while it is behind other windows, since the web view
+another app owns on your Mac (`org.quarto.qmarkdown` is `.qmd`, `dyn.ah62d4rv4ge81e5pe` is `.rmd`). The preview's window is blank while it is behind other windows, since the web view
 stops drawing: bring it to the front. What the extension did is in the log (`/usr/bin/log`, since
 `log` in zsh is something else):
 
@@ -326,20 +324,66 @@ Look; `open "x-apple.systempreferences:com.apple.LoginItems-Settings.extension?e
 opens that sheet, as does Preferences › General › Quick Look previews of Markdown files › Open
 System Settings), and that an update through the app's updater keeps it.
 
-### Check a `.qmd`
+### Quick Look and `.qmd`
 
-A Quarto file is previewed by Redlines only where macOS gives it a type that the extensions list:
+`.qmd` has no type of Apple's, so which type a `.qmd` file has depends on the apps on the Mac:
+Launch Services gives it the type of a declaration it trusts, and no app can take the extension
+from another. Quick Look then asks only the extension that lists that type (#1359).
+
+- **Quarto's type.** The app imports `org.quarto.qmarkdown` for `.qmd` (it conforms to Markdown,
+  then plain text, `document-types.plist`) and opens it, and exports no type: the name is Quarto's,
+  other Quarto tools declare it the same way, and an app that exported it would claim the extension
+  from them. A Mac where nobody else declares `.qmd` gives its files that type, and Redlines'
+  extensions preview them. `md.redlines.quarto`, which builds before this one exported, is only
+  listed by the extensions, for a copy that still has it.
+- **Another app's type.** Where another app exports a type of its own for `.qmd`, the file has that
+  type instead, which usually conforms to plain text before Markdown: the walk reaches the system's
+  plain-text preview first, so Quick Look shows plain text, and Finder's thumbnail is the text's.
+  Redlines can't take the extension back, and never
+  touches another app's registration (unregistering an app breaks it, and macOS undoes the change
+  when it starts or updates). So both extensions list the types that can take `.qmd`: Quarto's,
+  `md.redlines.quarto`, the one that iMark declares (`pt.miguelsilva.imark.qmd`), and any the
+  release's setting names.
+- **`QUICK_LOOK_EXTRA_TYPES`** holds the identifiers of other apps' types for `.qmd` that the
+  repository doesn't name, separated by spaces, commas or semicolons. Find the one a Mac gives
+  with `mdls -name kMDItemContentType file.qmd`. The release workflow takes it from a **secret of the
+  `release` environment**, else from a repository variable of that name
+  (`gh secret set QUICK_LOOK_EXTRA_TYPES --env release`), and gives it to `scripts/build-quicklook`
+  for the build and its two checks. A secret is masked in the log; a variable's value is printed in
+  the header of each step that takes it, and this repository's logs are public, so use the secret.
+  Neither the script nor the workflow prints what it holds: the checks say how many types they
+  counted, and a word the script refuses (it must be an app's own type identifier, not one of the
+  Mac's, `public.…` or `com.apple.…`) isn't repeated. Without it, the build lists the types written
+  down in the script, and a check run without it accepts what the release added after those.
+  Run `scripts/build-quicklook --check` with it set in your shell to check a build that has it.
+- **Preferences** says nothing of `.qmd` when its type is one of those: the app reads the types that
+  the extension inside it lists (its `Info.plist`, `listed_types` in `quick_look.rs`), so that no
+  type is named there either. It says that another app's file type claims `.qmd` files, and which
+  app, only for a type the extension doesn't list (#1446).
+
+**Check a `.qmd`** on a Mac where another app may claim the extension:
 
 ```sh
 mdls -name kMDItemContentType -name kMDItemContentTypeTree file.qmd
+plutil -extract NSExtension.NSExtensionAttributes.QLSupportedContentTypes json -o - \
+  /Applications/Redlines.app/Contents/PlugIns/RedlinesPreview.appex/Contents/Info.plist
 ```
 
-`md.redlines.quarto`, or a Markdown type, is Redlines' preview and thumbnail. Any other type is
-another app's, which won `.qmd` from Redlines' declaration: Quick Look walks that type's tree, and
-where `public.plain-text` comes before Markdown it shows the system's text preview, and Finder no
-thumbnail. Preferences › General then says so. To see Redlines' rendering of the file all the same,
-force the type: `qlmanage -p -c md.redlines.quarto file.qmd`. `qlmanage -t` uses the old generators
-and never asks the thumbnail extension; Finder's picture is `QLThumbnailGenerator`'s.
+The file's type, the first line, should be in the extension's list, the second. Then ask Quick Look
+for the preview, which opens a window (close it with Esc), and read which extension it launched:
+
+```sh
+qlmanage -p file.qmd
+/usr/bin/log show --last 2m --predicate 'eventMessage CONTAINS "Launching process with config"' \
+  | grep -E 'md.redlines.editor.preview|QLPreviewGenerationExtension'
+```
+
+A line that names `md.redlines.editor.preview` is Redlines' preview; one that names Apple's
+`QLPreviewGenerationExtension` is the system's text preview, and Preferences then says so. After a
+change of type or of extension, `qlmanage -r` and `qlmanage -r cache` make Quick Look look again.
+To see Redlines' rendering of a file whatever its type, force the type: `qlmanage -p -c
+org.quarto.qmarkdown file.qmd`. `qlmanage -t` uses the old generators and never asks the thumbnail
+extension; Finder's picture is `QLThumbnailGenerator`'s (see #1560 for where it stands).
 
 ## A signed build on your own Mac
 

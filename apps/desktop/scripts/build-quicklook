@@ -30,6 +30,16 @@ are, that each holds both architectures, that it is signed with the hardened run
 and, with `--signed`, that it is signed with a Developer ID and a secure timestamp, by the team that
 signed the app, and that the app's own seal holds with them inside.
 
+The extensions list the types of the files they take (`QLSupportedContentTypes`), and Quick Look matches a
+file's own type against them exactly. A `.qmd` file has Quarto's type where nobody else claims the
+extension, and another app's type where one does (#1359): the extensions list the types that are
+written down below, and any more that the environment names in QUICK_LOOK_EXTRA_TYPES, words
+separated by spaces, commas or semicolons. The release workflow sets it from a setting kept outside the
+repository, so that the repository never names another app's type, and nothing here prints what it
+holds: a check says how many types it counted, and a refusal doesn't say what was refused. Where it
+isn't set, the checks hold an extension to the types written down here, and take more after them as
+the release's.
+
 The extensions are for the Mac: on any other system this does nothing, so that the rest of the
 workspace builds there as it always did.
 """
@@ -37,6 +47,7 @@ workspace builds there as it always did.
 from __future__ import annotations
 
 import json
+import os
 import plistlib
 import platform
 import re
@@ -57,6 +68,7 @@ SWIFT = QUICKLOOK / "swift"
 FIXTURES = QUICKLOOK / "fixtures"
 BUILD = QUICKLOOK / "build"
 CARGO_TOML = DESKTOP / "src-tauri" / "Cargo.toml"
+DOCUMENT_TYPES = DESKTOP / "src-tauri" / "document-types.plist"
 ROLLDOWN = QUICKLOOK / "node_modules" / ".bin" / "rolldown"
 
 HARNESS = BUILD / "preview-render"
@@ -68,15 +80,26 @@ HARNESS_ENTITLEMENTS = SWIFT / "harness" / "preview-render.entitlements"
 MINIMUM_MACOS = "13.3"
 ARCHS = ["arm64", "x86_64"]
 
-# The types of the files that the extensions handle. Markdown has two on macOS 27: the one macOS
-# exports, which `.md` files have and Redlines imports for a macOS that doesn't know it, and the one
-# that other apps declare (document-types.plist claims both). Quarto has one of Redlines' own: the
-# app exports it for `.qmd` (document-types.plist, UTExportedTypeDeclarations), so that a `.qmd` file
-# is previewed here and opened by Redlines. R Markdown has none: macOS gives its files a dynamic type,
-# made from the extension.
+# The types of the files that the extensions handle. Quick Look walks from a file's own type up
+# through the types it conforms to, in the order its declaration lists them, and takes the first that
+# some extension lists, matched exactly. Markdown has two types on macOS 27: the one macOS exports,
+# which `.md` files have and Redlines imports for a macOS that doesn't know it, and the one that
+# other apps declare (document-types.plist claims both). Apple's own Markdown type beats any app's
+# claim, so `.md` files keep it. Quarto has no type of Apple's: a `.qmd` file has the type that
+# Launch Services picks among the apps' declarations of it, which an app can't change. Quarto's own,
+# `org.quarto.qmarkdown`, which the app imports (document-types.plist) as other Quarto tools do, is
+# the file's type only where nobody else declares `.qmd` as a type of their own. Where another app
+# does, the file has that app's type, which usually conforms to plain text before Markdown, so the
+# walk reaches the system's plain-text preview first, and Finder draws the text's thumbnail. So the
+# extensions list the types that can take `.qmd`: Quarto's; the one that earlier builds of Redlines
+# exported, for a copy that still has it; another app's that is published; and the ones in
+# QUICK_LOOK_EXTRA_TYPES, which the repository doesn't name (`extra_types`). R Markdown has no type:
+# macOS gives its files a dynamic type, made from the extension.
 MARKDOWN_TYPES = ["net.daringfireball.markdown", "public.markdown"]
-QUARTO_TYPE = "md.redlines.quarto"
+QUARTO_TYPE = "org.quarto.qmarkdown"
+OTHER_QUARTO_TYPES = ["md.redlines.quarto", "pt.miguelsilva.imark.qmd"]
 EXTENSIONS_WITH_NO_TYPE = ["rmd"]
+EXTRA_TYPES_VARIABLE = "QUICK_LOOK_EXTRA_TYPES"
 
 # The theme's fonts that the thumbnails are drawn in (Carlito for the text, Cousine for code, design
 # §6.6), as the files of @fontsource that the preview inlines in its page.
@@ -159,9 +182,16 @@ THUMBNAIL = Extension(
 EXTENSIONS = [PREVIEW, THUMBNAIL]
 
 
+def known_types() -> List[str]:
+    """The types that this repository writes down, which both extensions list."""
+    return MARKDOWN_TYPES + [QUARTO_TYPE] + OTHER_QUARTO_TYPES + [dynamic_type(extension) for extension in EXTENSIONS_WITH_NO_TYPE]
+
+
 def quick_look_types() -> List[str]:
-    """The types that both extensions list: what macOS asks each extension for."""
-    return MARKDOWN_TYPES + [QUARTO_TYPE] + [dynamic_type(extension) for extension in EXTENSIONS_WITH_NO_TYPE]
+    """The types that both extensions list: what macOS asks each extension for. The ones written down,
+    and then those that QUICK_LOOK_EXTRA_TYPES adds."""
+    known = known_types()
+    return known + [kind for kind in extra_types() if kind not in known]
 
 
 def fail(message: str) -> NoReturn:
@@ -218,6 +248,32 @@ def dynamic_type(extension: str) -> str:
 
 for _extension, _type in _DYNAMIC_KNOWN.items():
     assert dynamic_type(_extension) == _type, f"the dynamic type of .{_extension} isn't {_type}"
+
+# What a type's identifier is made of: names of letters, digits and hyphens, joined by dots, as in
+# Apple's Uniform Type Identifiers.
+_IDENTIFIER = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+# The Mac's own types. An extension that took one would be asked for every file of it, plain text
+# among them: the extra types are other apps' own.
+_SYSTEM_PREFIXES = ("public.", "com.apple.")
+
+
+def is_type_identifier(word: str) -> bool:
+    return _IDENTIFIER.match(word) is not None
+
+
+def extra_types() -> List[str]:
+    """The types that QUICK_LOOK_EXTRA_TYPES names, in its order, each once: other apps' types for `.qmd`
+    that the repository doesn't write down. A word that isn't an app's own type identifier stops the
+    build, and the message doesn't repeat what was set."""
+    words = [word for word in re.split(r"[\s,;]+", os.environ.get(EXTRA_TYPES_VARIABLE, "")) if word]
+    for word in words:
+        if not is_type_identifier(word) or word.startswith(_SYSTEM_PREFIXES):
+            fail(
+                f"{EXTRA_TYPES_VARIABLE} has a word that isn't the identifier of an app's own type: names of letters, "
+                "digits and hyphens joined by dots, and none of the Mac's (public.*, com.apple.*). It says no more, "
+                "so that what was set stays out of the log."
+            )
+    return list(dict.fromkeys(words))
 
 
 # ---- Building ------------------------------------------------------------------------------------
@@ -400,6 +456,55 @@ def display(path: Path) -> str:
     return shown
 
 
+def check_types(name: str, listed: object, checks: Checks) -> None:
+    """The extension lists the types that the build gives it: the ones written down in this script and
+    the ones QUICK_LOOK_EXTRA_TYPES names. Where that isn't set, as on a Mac that checks an app the
+    release made, the extension has the types written down first and in order, and what comes after
+    them is the release's, taken as it is when it is a type identifier. Nothing printed names an extra
+    type: a failure says how many were counted, and which of the written-down ones are wrong."""
+    if not isinstance(listed, list) or not all(isinstance(kind, str) for kind in listed):
+        checks.ok(False, f"{name} lists its types", "it has no list of type identifiers")
+        return
+    known = known_types()
+    absent = [kind for kind in known if kind not in listed]
+    if extra_types():
+        expected = quick_look_types()
+        extra = [kind for kind in expected if kind not in known]
+        problems = []
+        if absent:
+            problems.append("missing " + ", ".join(absent))
+        extra_absent = [kind for kind in extra if kind not in listed]
+        if extra_absent:
+            problems.append(f"{len(extra_absent)} of the {len(extra)} from {EXTRA_TYPES_VARIABLE} are missing")
+        unexpected = [kind for kind in listed if kind not in expected]
+        if unexpected:
+            problems.append(f"{len(unexpected)} are not types the build gives it")
+        if not problems and listed != expected:
+            problems.append("they are in another order")
+        checks.ok(listed == expected, f"{name} lists its types ({len(known)} written down, {len(extra)} from {EXTRA_TYPES_VARIABLE})", "; ".join(problems))
+        return
+    checks.ok(listed[: len(known)] == known, f"{name} lists the types written down here, first and in order", "missing " + ", ".join(absent) if absent else "they are not first, or not in order")
+    rest = listed[len(known) :]
+    checks.ok(all(is_type_identifier(kind) and not kind.startswith(_SYSTEM_PREFIXES) for kind in rest), f"{name}'s other types are the identifiers of apps' own types", f"{len(rest)} after the written-down ones")
+    if rest:
+        print(f"       {len(rest)} more type{'s' if len(rest) != 1 else ''} than are written down here, from {EXTRA_TYPES_VARIABLE} when it was built; it isn't set here, so they aren't checked", flush=True)
+
+
+def check_declared_types(info: dict, checks: Checks) -> None:
+    """The app's Info.plist declares Quarto's type for `.qmd` as an import, Markdown first and then plain
+    text, opens it, and exports no type: the name is Quarto's, and an app that exported it would claim
+    it from the others (#1359)."""
+    imported = info.get("UTImportedTypeDeclarations", [])
+    quarto = next((kind for kind in imported if kind.get("UTTypeIdentifier") == QUARTO_TYPE), {})
+    tags = quarto.get("UTTypeTagSpecification", {}).get("public.filename-extension", [])
+    checks.ok("qmd" in tags, f"the app imports {QUARTO_TYPE} for .qmd", str(tags))
+    checks.ok(quarto.get("UTTypeConformsTo") == [MARKDOWN_TYPES[0], "public.plain-text"], f"{QUARTO_TYPE} is Markdown, and then plain text", str(quarto.get("UTTypeConformsTo")))
+    exported = [kind.get("UTTypeIdentifier") for kind in info.get("UTExportedTypeDeclarations", [])]
+    checks.ok(not exported, "the app exports no type", str(exported))
+    opened = [kind for document in info.get("CFBundleDocumentTypes", []) for kind in document.get("LSItemContentTypes", [])]
+    checks.ok(QUARTO_TYPE in opened, f"the app opens {QUARTO_TYPE}", str(opened))
+
+
 def check_layout(extension: Extension, appex: Path, checks: Checks, signed: bool) -> None:
     """The extension's files, its Info.plist, its architectures, its entitlements and its signature."""
     name = appex.name
@@ -422,7 +527,7 @@ def check_layout(extension: Extension, appex: Path, checks: Checks, signed: bool
     checks.ok(declared.get("NSExtensionPrincipalClass") == extension.principal, f"{name} has its principal class")
     for key, value in extension.attributes.items():
         checks.ok(attributes.get(key) == value, f"{name} has {key} {value!r}", str(attributes.get(key)))
-    checks.ok(attributes.get("QLSupportedContentTypes") == quick_look_types(), f"{name} lists its types", str(attributes.get("QLSupportedContentTypes")))
+    check_types(name, attributes.get("QLSupportedContentTypes"), checks)
     checks.ok(info.get("CFBundleIdentifier") == extension.bundle_id, f"{name} has its identifier")
     checks.ok(info.get("LSMinimumSystemVersion") == MINIMUM_MACOS, f"{name} asks for macOS {MINIMUM_MACOS}")
     for arch in ARCHS:
@@ -764,6 +869,11 @@ def check() -> None:
     for extension in EXTENSIONS:
         print(f"build-quicklook: {extension.name}", flush=True)
         check_layout(extension, extension.appex, checks, signed=False)
+    # What the app is built to declare (src-tauri/document-types.plist), which Tauri puts in its
+    # Info.plist, as `--check-app` reads it there.
+    print("build-quicklook: the types the app declares", flush=True)
+    with open(DOCUMENT_TYPES, "rb") as handle:
+        check_declared_types(plistlib.load(handle), checks)
     build_harness()
     # The dynamic types: the formula above gives what this Mac gives, for an extension nobody declares.
     asked = subprocess.run([HARNESS, "--dynamic-type", "zzqmdx"], capture_output=True, text=True).stdout.strip()
@@ -787,14 +897,10 @@ def check_app(app: Path, signed: bool) -> None:
         if appex.is_dir():
             check_layout(extension, appex, checks, signed=signed)
             found.append(appex)
-    # The app exports the type that the extensions list for `.qmd`, conforming to Markdown, so that a
+    # The app imports the type that the extensions list for `.qmd`, conforming to Markdown, so that a
     # Mac where no other app claims `.qmd` gives its files that type (#1359).
     with open(app / "Contents" / "Info.plist", "rb") as handle:
-        exported = plistlib.load(handle).get("UTExportedTypeDeclarations", [])
-    quarto = next((kind for kind in exported if kind.get("UTTypeIdentifier") == QUARTO_TYPE), {})
-    tags = quarto.get("UTTypeTagSpecification", {}).get("public.filename-extension", [])
-    checks.ok("qmd" in tags, f"the app exports {QUARTO_TYPE} for .qmd", str(tags))
-    checks.ok(MARKDOWN_TYPES[0] in quarto.get("UTTypeConformsTo", []), f"{QUARTO_TYPE} is Markdown", str(quarto.get("UTTypeConformsTo")))
+        check_declared_types(plistlib.load(handle), checks)
     if found and signed:
         # The app's own seal covers the extensions: a change inside one breaks the app's signature.
         verified = subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app], capture_output=True, text=True)
@@ -825,8 +931,6 @@ def main() -> None:
             fail("--check-app needs the app's path.")
         check_app(Path(args[i + 1]), signed="--signed" in args)
         return
-    import os
-
     identity = os.environ.get("APPLE_SIGNING_IDENTITY") or None
     for extension in EXTENSIONS if ("--sign-only" in args or "--check-only" in args) else []:
         if not extension.appex.exists():

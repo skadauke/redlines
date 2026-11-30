@@ -197,7 +197,10 @@ repo root.
   JavaScriptCore, through `preview-render`, on `apps/desktop/quicklook/fixtures`, and reads the
   extension's layout, Info.plist, entitlements and signature. Run it on the dev Mac when you change the
   Quick Look code (CI's `quicklook` job runs it only when dispatched with `-f mac=true`).
-  `--check-app <Redlines.app> [--signed]` checks the extension inside a built app. To see a
+  `--check-app <Redlines.app> [--signed]` checks the extension inside a built app. Both read
+  `QUICK_LOOK_EXTRA_TYPES`, other apps' types for `.qmd`, which the repository never names
+  ([docs/releasing.md](docs/releasing.md#quick-look-and-qmd)): don't print it, and write none of
+  its types in a file, a commit or a comment. To see a
   preview, register the app (`lsregister -f -R -trusted`, `pluginkit -a <the .appex>`) and run
   `qlmanage -p file.md`; the steps are in [docs/releasing.md](docs/releasing.md#the-quick-look-extension).
   The renderer's tests are ordinary Vitest tests (`apps/desktop/quicklook/src`).
