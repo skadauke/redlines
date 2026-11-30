@@ -8,8 +8,7 @@ import type { Plugin } from '@redlines/plugin-api';
 import { emojiFor } from './lookup.ts';
 import { suggestExtensions, type SuggestOptions } from './suggest.ts';
 
-export { emojiFor, emojiMatches, type EmojiName } from './lookup.ts';
-export { suggestExtensions, triggerAt, type SuggestOptions, type Trigger } from './suggest.ts';
+export { triggerAt } from './suggest.ts';
 
 /**
  * Starts the emoji: the names the editor draws shortcodes by, and the list after a colon. Returns a
