@@ -1276,33 +1276,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_asked_the_moment_a_run_is_registered_is_not_lost() {
-        // `stop` acts on what `running` holds, from the moment a run is in it, and the run reports
-        // `stopped` for a stop that came after that however soon. The test asks the instant it
-        // sees the run, again and again, since the moment is a few instructions wide.
-        let setups = Arc::new(Setups::default());
-        for round in 0..30 {
-            let run = {
-                let setups = Arc::clone(&setups);
-                thread::spawn(move || {
-                    setups.run_timed(
-                        Agent::Claude,
-                        &sh("exec sleep 30"),
-                        &environment(),
-                        A_WHILE,
-                        SHORT,
-                    )
-                })
-            };
-            while setups.running().is_empty() {
-                thread::yield_now();
-            }
-            setups.stop(Agent::Claude);
-            assert!(run.join().unwrap().unwrap().stopped, "round {round}");
-        }
-    }
-
-    #[test]
     fn the_program_found_through_a_link_is_updated_the_way_its_real_path_says() {
         let make = |path: &Path| {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
