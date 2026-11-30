@@ -20,7 +20,7 @@ import { readBlocks } from './block-read.ts';
 import { EditError } from './errors.ts';
 import { plainPayload, snapOut } from './edit-support.ts';
 import type { MarkerRange } from './edit-support.ts';
-import { hitsIn, inspectPlace, stepLeft, stepRight, visible } from './inline.ts';
+import { codeSpanAt, hitsIn, inspectPlace, stepLeft, stepRight, visible } from './inline.ts';
 import { scan } from './scan.ts';
 import type { Parsed, Range } from './types.ts';
 
@@ -228,6 +228,16 @@ function placeAnchor(
   if (to < from) to = from;
   for (let attempt = 0; attempt < 24; attempt++) {
     const state = `${from} ${to}`;
+    // Not inside a code span, where its markers would be code: the anchor takes the whole span in,
+    // as the refusal of it told the person to do (#1601); a point goes in front of it.
+    const point = from === to;
+    const openSpan = codeSpanAt(text, markers, from);
+    if (openSpan) from = openSpan.from;
+    if (point) to = from;
+    else {
+      const closeSpan = codeSpanAt(text, markers, to);
+      if (closeSpan) to = closeSpan.to;
+    }
     // Not inside an entity, a tag or a link that rejecting pending deletions puts together (#467).
     from = outOfRejected(text, markers, from, end) ?? from;
     if (to > from) to = outOfRejected(text, markers, to, end) ?? to;

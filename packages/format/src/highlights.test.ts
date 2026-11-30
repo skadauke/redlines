@@ -609,11 +609,19 @@ describe('where the markers of a highlight go', () => {
 });
 
 describe('a highlight in code, an HTML comment and front matter', () => {
-  it('refuses a range whose ends are in a code span or an HTML comment, in words about highlights', () => {
+  it('takes a code span in whole where a range ends in it (#1601)', () => {
+    for (const [range, expected] of [
+      [{ from: 6, to: 8 }, 'Use <!--hl h4kz-->`code`<!--/h4kz--> here.'],
+      [{ from: 1, to: 8 }, 'U<!--hl h4kz-->se `code`<!--/h4kz--> here.'],
+      [{ from: 6, to: 14 }, 'Use <!--hl h4kz-->`code` her<!--/h4kz-->e.'],
+    ] as const) {
+      const text = file('Use `code` here.');
+      expect(bodyOf(highlight(text, range).result), JSON.stringify(range)).toBe(expected);
+    }
+  });
+
+  it('refuses a range whose ends are in an HTML comment or a code block, in words about highlights', () => {
     for (const [text, range] of [
-      ['Use `code` here.', { from: 6, to: 8 }],
-      ['Use `code` here.', { from: 1, to: 8 }],
-      ['Use `code` here.', { from: 6, to: 14 }],
       ['A <!-- a note -->b.', { from: 6, to: 10 }],
       ['Para.\n\n```\ncode line\n```\n\nAfter.', { from: 14, to: 18 }],
     ] as const) {
