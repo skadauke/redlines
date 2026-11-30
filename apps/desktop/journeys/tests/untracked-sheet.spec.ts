@@ -167,15 +167,16 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
   test('a key that Track Changes refuses asks, and makes what it does untracked', async ({
     start,
   }) => {
-    // Backspace in front of the first numbered item takes it out of its list: tracked, the item
-    // below would read as part of its text.
-    const doc = '1. One\n2. Two\n';
+    // Backspace in front of a quote in a quote, on the file's first line, takes its quote mark
+    // out: tracked, the format has no place for the mark in front of it. (The first numbered item
+    // above `2.` was the example, which the list's replacement now holds, #1754.)
+    const doc = '> > One\n> > Two\n';
     const j = await start({ doc, tracking: true, view: 'redlines' });
     await j.caretBefore('One');
     await j.press('Backspace');
     const sheet = j.page.locator('.rl-sheet');
     await expect(sheet.locator('.rl-sheet-title')).toHaveText(
-      "Taking this item out of its list can't be tracked. Make the edit without tracking?",
+      "Taking out a bullet or quote mark on the first line of the file can't be tracked. Make the edit without tracking?",
     );
     expect(await j.text()).toBe(doc);
     await j.shot('sheet-key');

@@ -1041,9 +1041,15 @@ function outOfList(
   // (An item numbered other than 1, or an empty one, right under it takes the blank line below, in
   // one replacement of the item's line, which the format writes as a replacement of the list where
   // no finer form reads alike: the lines below are the list's then, #291.)
+  // Only an item of its own list, at its own column: a number further in is text of this item's
+  // paragraph to CommonMark (it can't interrupt it), which the editor's parse may read as a
+  // sublist, and the line keeps the item, as before (`1. a⏎   2. b⏎      - c`).
   const numberBelow =
     ownEnd.number < doc.lines ? itemNumberedOn(doc.line(ownEnd.number + 1)) : null;
-  const blankBelow = numberBelow !== null && numberBelow[2] !== '1';
+  const blankBelow =
+    numberBelow !== null &&
+    numberBelow[2] !== '1' &&
+    numberBelow[1] === state.sliceDoc(line.from, own.prefix.from);
   // A pending change in the lines the replacement takes in is no part of it: the format holds a list
   // with one only as several lists, not a paragraph and a list (the review of #1754), and the key
   // keeps the item, in its own words, as before.
