@@ -71,7 +71,7 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     const sheet = j.page.locator('.rl-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet.locator('.rl-sheet-title')).toHaveText(
-      "Changes on a :::\u00a0line can't be tracked. Make the edit without tracking?",
+      "Changes on a ::: line can't be tracked. Make the edit without tracking?",
     );
     await expect(sheet.locator('.rl-sheet-detail')).toHaveText(
       'Without tracking, the edit leaves no change to accept or reject.',

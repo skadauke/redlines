@@ -104,6 +104,7 @@ export { recordTracking, setView } from './settings.ts';
 export {
   fineEdit,
   fineEdits,
+  pendingInTheWay,
   readsOtherAtBoundary,
   trackedEdit,
   trackedEdits,

@@ -87,15 +87,17 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
       make.addEventListener('click', () => settled() && done('make'));
       backdrop.addEventListener('keydown', (event) => {
         const focusable = own ? [cancel, make] : [check, cancel, make];
+        // A key pressed as the sheet opens (the Return after a word typed fast) answers nothing: it
+        // was meant for the text, and the sheet waits until it can have been seen.
         if (event.key === 'Escape') {
           event.preventDefault();
-          done('cancel');
+          if (settled()) done('cancel');
         } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          done('make');
+          if (settled()) done('make');
         } else if (event.key === 'Enter' && event.target !== make) {
           event.preventDefault();
-          done('cancel');
+          if (settled()) done('cancel');
         } else if (event.key === 'Tab') {
           // The sheet is modal: the keyboard stays in it.
           event.preventDefault();
