@@ -253,6 +253,52 @@ describe('block types grayed for their container (#1601)', () => {
     }
   }, 60_000);
 
+  it('grays exactly where the click is refused for what holds the block (a sweep)', () => {
+    // Both ways: a grayed command would be refused or do nothing, and one that isn't grayed is
+    // never refused in the words of what holds its block. The documents are the review's of #1752:
+    // fenced code in an item, nested items, a heading in an item, an item with a quote or a heading
+    // under it.
+    const CONTAINER = /can't change type/;
+    const docs = [
+      '- a\n\n  ```\n  code\n  ```\n',
+      '- a\n  - b\n    - c\n- d\n',
+      '1. a\n   1. b\n2. c\n',
+      '- a\n\n  # h\n',
+      '- a\n\n> q\n',
+      '- a\n\n# h\n',
+      '> one\n>\n> two\n',
+      '- a\n\n  para\n',
+    ];
+    const ids = ['block.body', 'block.h1', 'block.quote', 'block.ul', 'block.ol', 'block.task'];
+    const wrong: string[] = [];
+    for (const tracking of [false, true]) {
+      for (const doc of docs) {
+        for (const id of ids) {
+          const { editor, notices } = mount(doc, { tracking });
+          const command = editor.commands.list().find((one) => one.id === id)!;
+          for (let anchor = 0; anchor <= doc.length; anchor++) {
+            for (let head = anchor; head <= doc.length; head += 2) {
+              if (editor.getDoc() !== doc) editor.setDoc(doc);
+              select(editor, anchor, head);
+              const reason = editor.getUiState().disabledReasons[id];
+              notices.length = 0;
+              const ran = command.run(editor);
+              const changed = editor.getDoc() !== doc;
+              const label = `${JSON.stringify(doc)} ${anchor}..${head} ${id} tracking ${tracking}`;
+              if (reason !== undefined && CONTAINER.test(reason) && ran && changed) {
+                wrong.push(`grayed, made: ${label}`);
+              }
+              if (reason === undefined && notices.some((said) => CONTAINER.test(said))) {
+                wrong.push(`not grayed, refused: ${label}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 60_000);
+
   it('is not grayed in a list whose items hold a tracked change of type', () => {
     const { editor } = mount('Intro.\n\n- First.\n- Second.\n', { tracking: true });
     select(editor, 'Intro.\n\n- F'.length, 'Intro.\n\n- First.\n- Sec'.length);
