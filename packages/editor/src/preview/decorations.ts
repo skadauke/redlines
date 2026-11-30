@@ -368,7 +368,16 @@ function atxHeading(b: Builder, node: SyntaxNode, level: string): void {
   // whenever it is on the line: ← at the start of the text goes to the text above in one press,
   // and what Backspace takes is never drawn as text (design: block editing).
   const marks = node.getChildren('HeaderMark');
-  const shown = marks.some((mark) => revealsSource(b.state, mark.from, mark.to));
+  // A selection shows them while it lies in them and the space after the opening ones, which goes
+  // with them (`showsSource`).
+  const shown = marks.some((mark) =>
+    revealsSource(
+      b.state,
+      mark.from,
+      mark.to,
+      mark.from === node.from ? spaceAfter(line, mark.to) : mark.to,
+    ),
+  );
   let hiddenTo = node.from;
   for (const mark of marks) {
     if (shown) {
@@ -450,8 +459,9 @@ function quoteMark(b: Builder, node: SyntaxNode): void {
   if (b.titled.has(node.from)) return;
   const line = b.state.doc.lineAt(node.from);
   // Shown only while the caret is at the marker, as a heading's `#`s.
-  if (revealsSource(b.state, node.from, node.to)) b.syntax(node.from, node.to, true);
-  else b.syntax(node.from, Math.min(spaceAfter(line, node.to), node.to + 1), false);
+  const hiddenTo = Math.min(spaceAfter(line, node.to), node.to + 1);
+  if (revealsSource(b.state, node.from, node.to, hiddenTo)) b.syntax(node.from, node.to, true);
+  else b.syntax(node.from, hiddenTo, false);
 }
 
 /**

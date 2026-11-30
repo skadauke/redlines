@@ -321,6 +321,27 @@ describe('the lines of a block that a selection covers', () => {
   );
 });
 
+describe('the marks that start a block', () => {
+  it.each([
+    ['a heading’s #s', '## Heading two', 3],
+    ['a quote’s >', '> A quote', 2],
+  ])(
+    'show for a selection that lies in them and the space after: %s',
+    async (_, source, hidden) => {
+      // Shift-→ from the start of the line selects them as they are drawn, a character a press, and
+      // they go when the selection reaches the text: no press selects nothing.
+      const from = at(TEXT, source);
+      for (let n = 1; n <= hidden; n++) {
+        const editor = await editorOf(TEXT, from, from + n);
+        expect(shown(editor), `${n} characters selected`).toContain(source);
+      }
+      const past = await editorOf(TEXT, from, from + hidden + 1);
+      expect(shown(past), 'a character of the text selected').not.toContain(source);
+    },
+    60_000,
+  );
+});
+
 describe('a callout folded as written', () => {
   const FOLDED = [
     'Above the callout.',

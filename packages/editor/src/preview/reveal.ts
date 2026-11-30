@@ -19,15 +19,26 @@ interface Reach {
 /**
  * Whether a range shows the source of the element `from`–`to`: a caret in it or at its ends, or a
  * selection that lies inside it and is not all of it.
+ *
+ * `reach` is for the marks that start a block (a heading's `#`s, a quote's `>`), whose hidden part
+ * takes the space after them too: a selection within `from`–`reach`, all of it too, shows them, so
+ * that Shift-→ from the start of the line selects them as they are drawn, a character a press,
+ * and they go when the selection reaches the text. A caret shows them as in `from`–`to`.
  */
-export function showsSource(range: Reach, from: number, to: number): boolean {
+export function showsSource(range: Reach, from: number, to: number, reach?: number): boolean {
   if (range.empty) return range.from <= to && range.to >= from;
+  if (reach !== undefined) return range.from >= from && range.to <= reach;
   return range.from >= from && range.to <= to && (range.from > from || range.to < to);
 }
 
 /** Whether the selection shows the source of the element `from`–`to` (`showsSource`). */
-export function revealsSource(state: EditorState, from: number, to: number): boolean {
-  return state.selection.ranges.some((range) => showsSource(range, from, to));
+export function revealsSource(
+  state: EditorState,
+  from: number,
+  to: number,
+  reach?: number,
+): boolean {
+  return state.selection.ranges.some((range) => showsSource(range, from, to, reach));
 }
 
 /**
