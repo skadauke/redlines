@@ -293,3 +293,16 @@ describe('⌘-click on a citation', () => {
     expect(editor.view.dom.textContent).toContain('[@knuth1984]');
   });
 });
+
+describe('the card of a cross-reference with no target in the file (#1531)', () => {
+  it('says the target is not in this file, with nowhere to go', async () => {
+    const editor = editorWith('# Part\n\nThe method is in @sec-methods.\n');
+    const el = link(editor, '?@sec-methods');
+    expect(el.getAttribute('aria-description')).toBe(
+      'The target “sec-methods” isn’t in this file.',
+    );
+    const card = await hover(editor, el);
+    expect(card?.textContent).toBe('The target “sec-methods” isn’t in this file.');
+    expect(card?.querySelector('.rl-xref-card-hint')).toBeNull();
+  });
+});
