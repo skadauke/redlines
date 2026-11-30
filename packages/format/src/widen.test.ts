@@ -302,3 +302,21 @@ describe('what no unit can hold', () => {
     expect(() => widen(text, edits, context(bo, ['r2zd']))).toThrow(/replace 9 blocks/);
   });
 });
+
+// Backspace at a file's first item, when the item below is numbered other than 1 or empty (#291):
+// the first item leaves the list as a paragraph, with a blank line before the rest, which a list at
+// the top of the document may become, as it may become several lists (#1482).
+describe('a top list whose first item leaves it (#291)', () => {
+  const rows: [label: string, body: string, find: string, insert: string][] = [
+    ['a numbered first item', '1. a\n2. b', '1. a', 'a\n'],
+    ['with a third item', '1. a\n2. b\n3. c', '1. a', 'a\n'],
+    ['a bullet above an item numbered 2', '- a\n2. b', '- a', 'a\n'],
+    ['under a paragraph', 'Text\n\n1. a\n2. b', '1. a', 'a\n'],
+    ['in a quote', '> 1. a\n> 2. b', '1. a', 'a\n>'],
+  ];
+  for (const [label, body, find, insert] of rows) {
+    it(label, () => {
+      check(label, file(body), find, insert, 'list');
+    });
+  }
+});

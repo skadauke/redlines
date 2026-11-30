@@ -840,7 +840,15 @@ function sameFrame(kind: UnitKind, prefix: string, now: string, single = false):
   while (top.length === 1 && top[0]?.kind === 'quote') top = top[0].children;
   const [only] = top;
   // A list at the top of the document may turn into several blocks: nothing around it holds them.
-  if (single && top.length > 1 && top.every((unit) => unit.kind === 'list')) return true;
+  // Its first item may leave it as a paragraph above the rest (Backspace at a file's first item,
+  // #291).
+  if (
+    single &&
+    (top.length > 1 || top[0]?.kind === 'block') &&
+    top.every((unit, i) => unit.kind === 'list' || (i === 0 && unit.kind === 'block'))
+  ) {
+    return true;
+  }
   if (top.length !== 1 || only?.kind !== 'list') return false;
   return kind === 'list' || only.children.length === 1;
 }
