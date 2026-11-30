@@ -113,6 +113,20 @@ describe('the acknowledgements list what the app ships', () => {
     expect(crateTitles.length).toBeGreaterThan(200);
   });
 
+  it('give a crate that ships no license file the text of its repository, and never a source file', () => {
+    // Only `selectors` (the Servo project's repository has no license file to take) is still a line
+    // made of its manifest.
+    const bare = [
+      ...FILE.matchAll(
+        /\n(\S+) is licensed under [^\n]*\.\n(?:Copyright: [^\n]*\n)?The package ships no license file/g,
+      ),
+    ].map((match) => match[1]);
+    expect(bare).toEqual([]);
+    // objc2-foundation has a `copying.rs`, which is code, not a license.
+    expect(FILE).not.toContain('use objc2::extern_protocol;');
+    expect(FILE).toContain('Copyright 2026 Mads Marquart');
+  });
+
   it('keep the works that are no package, which are written by hand', () => {
     expect(titles.some((line) => line.startsWith('Quarto visual editor'))).toBe(true);
     expect(FILE).toContain(OTHER.trim());

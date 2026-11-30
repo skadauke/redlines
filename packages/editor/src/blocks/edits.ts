@@ -595,7 +595,18 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
   if (block.text.from >= block.text.to || !inText.trim()) {
     return returnInEmptyItem(state, block, items);
   }
-  const start = textStart(state, block);
+  // An item whose text is only the opener of a comment or a highlight whose range starts with the
+  // line break after it (the item that Return in front of such an opener made, #1570): its text
+  // starts in front of the opener, where text typed goes outside the range (an HTML block, or, after
+  // a task item's box, a paragraph). Past the opener, the hidden text of a loose list goes on over
+  // the blank line to the next item's bullet, where Return put the caret and the next key typed in
+  // front of that bullet.
+  const openerOnly =
+    (block.kind === 'html' || block.kind === 'paragraph') &&
+    /^(?:<!--(?:cmt|hl) [a-z0-9]+(?: [^]*?)?-->)+[ \t]*$/.test(
+      state.sliceDoc(block.text.from, block.text.to),
+    );
+  const start = openerOnly ? block.text.from : textStart(state, block);
   const end = textEnd(state, block);
   const between = item.loose ? `\n${blankOf(item.indent)}` : '';
   const sibling = newItem(state, item);
