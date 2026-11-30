@@ -231,6 +231,7 @@ function fakeEditor() {
   /** The texts the agent's steps replaced, for Undo, and the ones Undo took back, for Redo. */
   const past: string[] = [];
   const future: string[] = [];
+  let readOnly = false;
   const dialects: (string | undefined)[] = [];
   let onChange: (text: string) => void = () => {};
   return {
@@ -241,6 +242,7 @@ function fakeEditor() {
     setDoc: (text: string, _kind?: string, dialect?: string) => {
       dialects.push(dialect);
       doc = text;
+      readOnly = false;
       onChange(text);
     },
     setKind: vi.fn(),
@@ -281,6 +283,13 @@ function fakeEditor() {
       return true;
     }),
     setTracking: vi.fn(),
+    /** Whether the document was made read-only: each document starts editable (`setDoc`). */
+    get readOnly() {
+      return readOnly;
+    },
+    setReadOnly: vi.fn((on: boolean) => {
+      readOnly = on;
+    }),
     /** Records the view in the file's ledger, which a save asks for: nothing, unless a test says. */
     recordView: vi.fn(() => {}),
     /** Records Track Changes in the file's ledger, which a save asks for: nothing, unless a test says. */
@@ -2725,6 +2734,67 @@ describe('whether a window shows its document as edited (#1348)', () => {
     // An agent's edits on their way to the file, and comments waiting to be kept, count too.
     expect(isEdited(state({ writing: true }))).toBe(true);
     expect(isEdited(state({}), true)).toBe(true);
+  });
+});
+
+describe('a read-only document (#1597)', () => {
+  const NOTICES = '# Acknowledgements\n\nWhat the app includes.\n';
+
+  it('shows its text under its own name, with no file, nothing unsaved, and no edits taken', async () => {
+    const { host, editor, controller, state } = setup();
+    await controller.showReadOnly('Acknowledgements', NOTICES);
+    expect(editor.getDoc()).toBe(NOTICES);
+    expect(editor.readOnly).toBe(true);
+    expect(state()).toMatchObject({
+      path: null,
+      name: 'Acknowledgements',
+      dirty: false,
+      readOnly: true,
+    });
+    expect(isEdited(state()!)).toBe(false);
+    // Closing and quitting ask nothing: there is nothing to keep.
+    expect(await controller.confirmDiscard()).toBe(true);
+    expect(host.asked).toBe(0);
+    expect(host.watchers.size).toBe(0);
+  });
+
+  it('is no empty window for a file to take the place of', async () => {
+    const { host, controller } = setup();
+    expect(controller.untouched).toBe(true);
+    await controller.showReadOnly('Acknowledgements', NOTICES);
+    expect(controller.untouched).toBe(false);
+    // A file chosen with Open… goes to a window of its own.
+    host.picked = { path: '/docs/plan.md', text: 'One\n' };
+    await controller.openWithDialog();
+    expect(host.openedWindows).toEqual(['/docs/plan.md']);
+  });
+
+  it('is an editable document again when another one takes its place', async () => {
+    const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.showReadOnly('Acknowledgements', NOTICES);
+    await controller.open('/docs/plan.md');
+    expect(editor.readOnly).toBe(false);
+    expect(state()?.readOnly).toBeFalsy();
+    expect(state()?.name).toBe('plan.md');
+    host.files.set('/docs/other.md', 'Other\n');
+    await controller.create();
+    expect(state()?.readOnly).toBeFalsy();
+  });
+
+  it('writes a copy with Save As…, which is an ordinary document the person can edit', async () => {
+    const { host, editor, controller, state } = setup();
+    await controller.showReadOnly('Acknowledgements', NOTICES);
+    host.saveAsPath = '/docs/acknowledgements.md';
+    // Save has no file to write to: it asks where, as it does for any document with none.
+    expect(await controller.save()).toBe(true);
+    expect(host.writes).toEqual([{ path: '/docs/acknowledgements.md', text: NOTICES }]);
+    expect(state()).toMatchObject({
+      path: '/docs/acknowledgements.md',
+      name: 'acknowledgements.md',
+      dirty: false,
+    });
+    expect(state()?.readOnly).toBeFalsy();
+    expect(editor.readOnly).toBe(false);
   });
 });
 
