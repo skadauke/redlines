@@ -36,6 +36,33 @@ describe('Return and typing at the ends of a comment over list items (#1570)', (
       tc: true,
       expect: { caret: '1. one<split>⏎2. ‸<!--cmt c3c3-->⏎2. two<!--/c3c3-->' },
     },
+    // Return again in the item that holds only the opener, in a loose list: an empty item above, as
+    // in a tight list, and what is typed goes into the item, in front of the opener. It went in
+    // front of the next item's bullet (Track Changes off) or was dropped (on).
+    {
+      name: 'Return twice before a comment in a loose list, then typing, Track Changes off',
+      doc: doc('- one‸<!--cmt c3c3-->⏎⏎- two<!--/c3c3-->'),
+      keys: ['Enter', 'Enter', { type: 'x' }],
+      tc: false,
+      expect: { caret: '- one⏎⏎- ⏎⏎- x‸<!--cmt c3c3-->⏎⏎- two<!--/c3c3-->' },
+    },
+    {
+      name: 'Return twice before a comment in a loose list, then typing, Track Changes on',
+      doc: doc('- one‸<!--cmt c3c3-->⏎⏎- two<!--/c3c3-->'),
+      keys: ['Enter', 'Enter', { type: 'x' }],
+      tc: true,
+      expect: {
+        caret: '- one<split>⏎⏎- <ins><split>⏎⏎- x‸</ins><!--cmt c3c3-->⏎⏎- two<!--/c3c3-->',
+        newest: '- one⏎⏎- ⏎⏎- x⏎⏎- two⏎',
+      },
+    },
+    {
+      name: 'Return twice before a comment in a tight list, then typing, Track Changes on',
+      doc: doc('- one‸<!--cmt c3c3-->⏎- two<!--/c3c3-->'),
+      keys: ['Enter', 'Enter', { type: 'x' }],
+      tc: true,
+      expect: { caret: '- one<split>⏎- <ins><split>⏎- x‸</ins><!--cmt c3c3-->⏎- two<!--/c3c3-->' },
+    },
     {
       name: 'Return at the end of a comment: after its closer, Track Changes on',
       doc: doc('- one <!--cmt c3c3-->two‸<!--/c3c3-->'),
