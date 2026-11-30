@@ -72,3 +72,49 @@ describe('the replacement', () => {
     expect(replacementFor({ from: 0, to: 0 }, '$1 $&')).toBe('$1 $&');
   });
 });
+
+describe('a picture embedded as a data: address (#1622)', () => {
+  /** The letters of a picture: they hold e, A, image and base64, which a reader never sees. */
+  const letters = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQ';
+  const picture = `data:image/png;base64,${letters.repeat(300)}`;
+  const doc = `Some text here.\n\n![A red caret](${picture})\n\nMore text, here too.\n`;
+
+  it('is no part of what is found, not its letters and not the words of its address', () => {
+    for (const query of ['AAA', 'image', 'base64', 'png', 'data:', 'iVBORw0K', 'Gg']) {
+      expect(texts(doc, query, { matchCase: true }), query).toEqual([]);
+    }
+    expect(texts(doc, '^.*$', { ...rx, matchCase: true })).not.toContain(picture);
+  });
+
+  it('lets what is around it be found, its alt text too', () => {
+    expect(texts(doc, 'text')).toEqual(['text', 'text']);
+    expect(texts(doc, 'caret')).toEqual(['caret']);
+    // The ten e of the words, and none of the picture's hundreds.
+    expect(texts(doc, 'e', { matchCase: true })).toHaveLength(10);
+  });
+
+  it('does not use up the matches: the text after a picture is found, however many it holds', () => {
+    // 3 thousand A in the picture, and a cap of ten thousand matches: with enough pictures the
+    // cap would be used up before the text that follows them.
+    const many = `![](data:image/png;base64,${'A'.repeat(4 * MAX_MATCHES)})\nAn A at the end.\n`;
+    expect(texts(many, 'A', { matchCase: true })).toEqual(['A', 'A']);
+  });
+
+  it('is skipped by a regular expression, which cannot make a match across it', () => {
+    expect(texts(doc, 'caret\\]\\([^)]*\\)', rx)).toEqual([]);
+    expect(texts(doc, 'Some text here\\.', rx)).toEqual(['Some text here.']);
+  });
+
+  it('is skipped where it is the destination of a link, a reference or an image tag', () => {
+    const other = [
+      `A [link](${picture}) and [ref]: ${picture}`,
+      `<img src="${picture}" alt="AAA e">`,
+    ].join('\n');
+    expect(texts(other, 'AAA', { matchCase: true })).toEqual(['AAA']);
+    expect(texts(other, 'base64')).toEqual([]);
+  });
+
+  it('is found as text when it is not base64: a data: address of plain text is a link like any', () => {
+    expect(texts('![](data:text/plain,hello%20world)\n', 'hello')).toEqual(['hello']);
+  });
+});
