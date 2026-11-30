@@ -77,4 +77,36 @@ test.describe('quarto table cards @blocks', () => {
     expect((await j.caret()).lineText).toBe('| Milestone | Owner | Due |');
     expect(await j.cmText()).toBe(DOC);
   });
+
+  test('a card shows each cell as the table draws it (#1679)', async ({ start, page }) => {
+    const doc = [
+      'The fields are in @tbl-fields.',
+      '',
+      '| Field | Note |',
+      '|-------|------|',
+      '| patient_id | \\*lit\\* |',
+      '| `a\\|b` | $$z$$ |',
+      '| [x [y]](u (v)) | snake_case_name |',
+      '',
+      ': The fields {#tbl-fields}',
+      '',
+      'After the table.',
+      '',
+    ].join('\n');
+    const j = await start({ doc, file: 'fields.qmd', tracking: false, view: 'redlines' });
+    await j.caretAtEnd();
+    const card = page.locator('.rl-xref-card');
+    await j.hover(page.locator('.rl-xref', { hasText: 'Table 1' }));
+    await expect(card).toBeVisible();
+    const rows = await card
+      .locator('.rl-xref-card-table tr')
+      .evaluateAll((trs) => trs.map((tr) => [...tr.children].map((cell) => cell.textContent)));
+    expect(rows).toEqual([
+      ['Field', 'Note'],
+      ['patient_id', '*lit*'],
+      ['a|b', 'z'],
+      ['x [y]', 'snake_case_name'],
+    ]);
+    await j.shot('quarto-table-card-cells');
+  });
 });
