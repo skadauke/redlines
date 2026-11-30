@@ -52,6 +52,11 @@ export type LiveLine =
        * the whole machine (`readLimit` 'machine') can't be held to it, and the panel says so.
        */
       readOnly?: boolean;
+      /**
+       * A question that may suggest changes to its selection (#1593), as a tracked change: the panel
+       * says so, and not that it changes nothing.
+       */
+      suggests?: true;
     }
   | { kind: 'running'; agent: string; agentName: string; status: string }
   | {

@@ -416,7 +416,8 @@ function askTitle({
 
 /**
  * What the question means, in a sentence. A run changes this document; a question (`readOnly`)
- * changes nothing, for an agent that is held to reading its folder. One that can't be held to it
+ * changes nothing, or only suggests changes to its selection (`suggests`, #1593), for an agent that
+ * is held to reading its folder. One that can't be held to it
  * (`readLimit` is 'machine': an agent the person added) is told as it is: its own settings decide
  * what it reads, and for a question it may also act on its own, which Redlines can't stop.
  */
@@ -425,6 +426,7 @@ function askNote({
   folder,
   readLimit,
   readOnly,
+  suggests,
   toolbox,
 }: LiveLine & { kind: 'asking' }): string {
   // An agent with no toolbox is sent the document and the thread, and answers in a reply. What
@@ -445,9 +447,13 @@ function askNote({
   }
   // An agent held to its folder: the answer is one for the folder, for every such agent (#1594), and
   // Preferences can answer for every folder at once.
+  // A question that may suggest changes (#1593) says what it may do: they are suggestions, and
+  // only in the selection.
   const changes =
     readOnly === true
-      ? `${agentName} reads files here to answer, and changes nothing.`
+      ? suggests === true
+        ? `${agentName} reads files here to answer, and may suggest changes to your selection.`
+        : `${agentName} reads files here to answer, and changes nothing.`
       : `${agentName} reads files here to answer, and changes only this document.`;
   return `${changes} Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.`;
 }

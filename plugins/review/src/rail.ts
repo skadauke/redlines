@@ -53,7 +53,7 @@ import type { HostDocumentData } from '@redlines/plugin-api';
 import { type Anchor, anchorAgain, followAnchor } from './anchors.ts';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
 import { DraftKeeper, type DraftsNow, type KeptDrafts } from './drafts.ts';
-import { deleteQuestion, editedMark, EntryMenu } from './entry-menu.ts';
+import { deleteQuestion, editedMark, EntryMenu, offerEntryMenu } from './entry-menu.ts';
 import { foldCrowds } from './fold.ts';
 import { firstSentenceEnd, replyPreview } from './reply-preview.ts';
 import { icon, type IconName } from './icons.ts';
@@ -2340,6 +2340,15 @@ class NoteView {
     });
     this.dom.addEventListener('mouseenter', () => rail.peek(note.id));
     this.dom.addEventListener('mouseleave', () => rail.leave(note.id));
+    // A right-click on your own entry offers its ⋯'s menu where the pointer is (#1575): the entry
+    // under it, and away from the entries, on the card, your comment's. Somebody else's has none.
+    this.dom.addEventListener('contextmenu', (event) => {
+      const entry =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>('.rl-note-item')?.dataset['entry']
+          : undefined;
+      offerEntryMenu(event, this.menus.get(entry ?? this.id));
+    });
     // Opened by the pointer or the keyboard, a compact card stays in sight; put away, in its place.
     const sight = () =>
       this.dom.ownerDocument.defaultView?.requestAnimationFrame(() => this.keepInSight());

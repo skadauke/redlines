@@ -148,7 +148,15 @@ finished document while you write it. Controls appear when they are needed and s
 otherwise.
 
 - **Rendering.** Headings, lists, tables, math and diagrams look as they will in the final
-  document. Markdown syntax appears only around the caret, while you edit that spot.
+  document. Markdown syntax appears only around the caret, while you edit that spot: a heading's
+  `#`s show as soon as the caret reaches the start of its text, by the arrows, Home, ⌘←, a click
+  or a move from the line above or below, as bold's asterisks do at the start of the bold text, and
+  go when it moves on (#1579). A selection
+  across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
+  stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
+  block. Only a selection made inside one element, such as a word chosen in a link's text, shows
+  that element's source, as the caret does; one that covers an element, reaches into it from
+  beside it or is exactly the element leaves it drawn.
 - **Speed.** Large documents open quickly, typing never lags, and long documents scroll smoothly.
 - **Native text behavior.** Each platform's text conventions work as they do in its other apps: on
   the Mac, dictation and input methods through WebKit, and the system's autocorrection and text
@@ -512,6 +520,23 @@ The window, on the desktop:
   when there is none. In the menu bar, Add Comment and Ask… are in Review, Image…, Table, Code Block, Alert
   and Horizontal Rule in Insert (Table is also the first row of the Table menu, as Insert Table), and View
   has Show/Hide Word Count (#536). The toolbar replaces the selection toolbar of §5.12.
+- **A right-click shows Redlines' own menu, or none: never WebKit's** (#1575). WebKit's menu
+  (Reload, Look Up, Translate, Speech, Writing Tools) shows in no window of the app, but over the
+  document's text with ⇧, which has Look Up, Services and Writing Tools. One place decides, for
+  every window (`apps/desktop/src/ui/context-menu.ts`, installed by each): in the document's text,
+  the toolbar (above); on a control that has actions of its own, a menu of them, drawn where the
+  pointer is, in the look of the table handles' menu: your own comment's or reply's Edit and
+  Delete, which are the ⋯'s, in a note and in the toolbar's card; an outline entry's Go to; the
+  table's corner handle's Clear Contents and Delete Table (the row and column handles have their
+  own menus); in a text field (the find field, a comment's box, a field of Preferences), Cut,
+  Copy, Paste and Select All, which work on the field's selection, Paste as ⌘V does, and, for a
+  misspelled word in a field that spell checks (a comment's or reply's box), the guesses of the
+  checker the document uses on top, in bold, with Ignore Spelling and Learn Spelling after them as
+  the toolbar's spelling menu has them (#1627; "No Guesses Found" when there are none, and nothing
+  where spell check is off in Preferences or the selection is more than one word; the menu waits
+  for the checker for a moment, never longer); and anywhere else, none. A right-click on a control
+  moves nothing: it selects no word under the pointer and takes no keyboard from the text. A plugin offers a menu of its own for a control with
+  `offerContextMenu` (`@redlines/plugin-api/context-menu`) and draws none itself.
 - **No number badges.** Counts appear where you look for them, such as "Change 3 of 17" on the
   review bar.
 - **Outline.** In a document with a heading, a column of short lines stands in the left
@@ -1711,8 +1736,13 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   copy the same way. The new link is an edit of the address alone, as any edit is: tracked when
   Track Changes is on, nested in another person's pending change when it is inside one, and with
   Track Changes off, asked about before it is written in their change, which is never dropped
-  unasked. A picture the new place reaches already, or that isn't in the old project, is left
-  alone. A notification says how many pictures were copied and how many links changed. When the
+  unasked. A picture the new place reaches already, or that the preview never showed, is left
+  alone. A picture from outside the old project, which the preview shows (below), is left where it
+  is until the person says so: the notification asks "2 pictures this document links to are outside
+  its folder, in ~/shared. Copy them to the new folder?", and Copy puts each into the new place's
+  folder for images and points its link at the copy as one more edit (#1557). Inside a repository
+  the project is the repository, so a picture anywhere in it goes along without a question, as it
+  did. A notification says how many pictures were copied and how many links changed. When the
   pictures can't be copied at all, a notification that stays says the new file's pictures will
   show as missing; when the links pointed at the copies can't be written, the document's notice
   says so, and Save writes them.
@@ -1769,8 +1799,16 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   is ever replaced: a taken name gets `-2`, `-3` and on, and an image that is there already, byte
   for byte, is linked and not copied again. A document that is in no project keeps an `images`
   folder beside it. A document in the home folder or at the disk's root has no project (#451): the
-  preview loads the images in its own folder alone, where an image added to it is copied. The setting can't
-  name another place on the disk. Only image files go in, by their
+  images that are added to it are copied into its own folder. The setting can't
+  name another place on the disk. A link may lead further than the project, to a picture that
+  several documents share, such as `../shared/map.png`, and the preview shows it, with a repository
+  or without (#1557): a picture shows when it is anywhere in the home folder, and for a document on
+  another drive than the home folder's, anywhere on that drive, hidden folders and files left out.
+  That reach is for pictures alone: no sidebar lists it, no agent reads it, and nothing in it opens
+  but an image, in Preview. Redlines still adds no picture outside the project's folder for images,
+  and Save As and Move To ask before one from outside the project goes along. For a picture in
+  Documents, Desktop or Downloads macOS may ask once whether Redlines may read that folder. Only
+  image files go in, by their
   names and by their first bytes, and no larger than the preview shows (50 MB). None goes in code,
   or in Plain while Track Changes is on, and the editor says why before anything is saved. Images
   pasted from the web keep their URLs: a clipboard with HTML on it, such as an image copied in a
@@ -2044,7 +2082,7 @@ without the editor.
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
 | `@redlines/format`     | Parsing and serializing in each dialect; marks, ledger and history; views; accept and reject; the agent operations (§8.3); the conformance fixtures | Anywhere (no DOM, no Node APIs) |
 | `@redlines/editor`     | The editor core on CodeMirror 6: Markdown display, the tracked-change layer, the Clean, Redlines (in two looks) and Plain views, modes, undo, find, the command registry, settings, theme tokens and the plugin host | Browsers and webviews |
-| `@redlines/plugin-api` | The plugin interface: manifest, contributions, capabilities. Versioned on its own and kept stable                                         | —                       |
+| `@redlines/plugin-api` | The plugin interface: manifest, contributions, capabilities (and, in `/context-menu`, a control's offer of a menu for a right-click, #1575). Versioned on its own and kept stable | —                       |
 | `@redlines/agent-tools` | The six tools every agent acts through (§8.3): `view`, `read_thread`, `str_replace`, `comment`, `reply` and `status`, with their limits, and the MCP server that offers them. A seventh, `view_image`, is offered only to a request to describe an image (Alt Text, §5.2): it takes no argument and returns the one picture the host chose, as an MCP image content block. TypeScript with no DOM or Node APIs, so it runs in the webview and in QuickJS | Anywhere |
 | `@redlines/agent-process` | What the Claude and Codex providers share: finding an agent's program, asking it whether it is signed in, and following a run to its end | Anywhere (no DOM, no Node APIs) |
 | `@redlines/react`      | `<RedlinesEditor>` for React, and a `<redlines-editor>` web component for other frameworks                                                 | Browsers                |
@@ -2213,9 +2251,10 @@ browser's, no printing, no network, no document data and a scripted agent, and t
 without each: a half-written comment is gone with the page, and nothing is saved.
 
 **What a desktop window may read.** The files the person opened or saved (§11), and, through
-`asset:` URLs, the images in the project folders the sidebars show, hidden files left out: a file
-whose name and first bytes both say it is an image the preview shows, sent with a policy that lets
-nothing in it run. The app tells a window of paths by the same two limits: the names in a folder,
+`asset:` URLs, the images in the project folders the sidebars show and in the reach of each document
+(the home folder, or the document's drive where that is another one, #1557), hidden files left out:
+a file whose name and first bytes both say it is an image the preview shows, sent with a policy that
+lets nothing in it run. The app tells a window of paths by the same two limits: the names in a folder,
 only for a project folder a sidebar shows and for the folders below it that the sidebar lists (none
 hidden, none that git ignores); the real path of a file, links followed, only for a file the person
 opened or saved and for what is inside a project folder a sidebar shows, with no hidden name below
@@ -2226,9 +2265,10 @@ path that reaches it through a link, which a window can spell too, is not told a
 the person went through, and shows the project the path goes through (#458). The same limits decide
 what the app opens for a window in another app: an image or a PDF, in Preview, only when it is
 inside a project folder a sidebar shows and below no hidden name, so a window can't open one by
-naming the folder that holds it as its own project. Where a document sits directly in the home
-folder, that is the folder shown, and these limits reach as far down as it goes, though the images
-the preview loads stop at the document's own folder (#451). A link in a project that leads out of
+naming the folder that holds it as its own project; a picture, but no PDF, may also be in the reach
+of a document. Where a document sits directly in the home folder, that is the folder shown, and
+these limits reach as far down as it goes, though no folder is listed or opened but its own (#451).
+A link in a project that leads out of
 it is no more known than the file it leads to, and anything else asked of gets one refusal, which
 says nothing of whether the path is there. No window goes to an `asset:` URL itself. The files a
 Quarto document names and reads with it, its bibliography (`.bib`, `.bibtex` or CSL JSON `.json`),
@@ -2295,8 +2335,9 @@ optional rules for document elements. People can add their own themes.
   All are open-licensed (SIL Open Font License or Apache 2.0). Carlito is based on Lato, and
   Caladea on Cambo.
 
-- **The interface is drawn by Redlines** in the theme's interface font: the hover menus, notes,
-  cards, notifications and review bar. Only the menu bar and context menus are the platform's own.
+- **The interface is drawn by Redlines** in the theme's interface font: the hover menus, context
+  menus, notes, cards, notifications and review bar. Only the menu bar is the platform's own (and
+  the system's context menu, over the document's text with ⇧).
 - **Interface text is never too small to read.** A quiet interface still reads easily: its text is
   at least 13 px, and a caption, a timestamp or a hint at least 12 px, in every window and at
   every text size. The built-in themes use 14 and 13 px, which in Carlito read as large as the
@@ -2590,17 +2631,46 @@ Agent edits are animated, like a streaming chat answer.
     one's models in a submenu, so that one click picks both. It starts at Preferences' choice for
     that agent, a pick holds for the follow-ups in that bubble, and Default names none, so
     Preferences' choice applies. Not in Plain, where a selection
-    holds markers that no answer could be about. (Fix, shorten and rephrase are not part of it.)
+    holds markers that no answer could be about. (It has no Fix, Shorten or Rephrase of its own: a
+    question that asks for one is answered by the agent suggesting the change, below.)
   - **The same access and guardrails as a comment's run:** the agent reads what the Agents pane
     allows (the document, or its folder), the first time it is asked in a folder the same question
     is put in the bubble, and what the document holds is untrusted, as for every run.
-  - **Read-only.** The agent is given the tools that read (`view` and `status`) and nothing that
-    writes, the document it reads refuses a write, and its answer is its last message: nothing is
-    written to the file or its ledger. Each run still writes its log. That guarantee is the
-    Redlines tools'. For the agents Redlines can hold to their reading (Claude Code and Codex) the
-    agent itself is read-only too, while an agent the person added may act on its own, as its own
-    settings allow, which Redlines can't stop: its first-run question says so, and does not say
-    that it changes nothing.
+  - **Suggestions only** (#1593). The agent is given the tools that read (`view` and `status`)
+    and `str_replace`, which makes a suggested change, and nothing else that writes: no comment,
+    no reply, and never an untracked edit, since the document refuses any other write. Its answer
+    is its last message. A question that suggests nothing writes nothing to the file or its
+    ledger. Each run still writes its log. That guarantee is the Redlines tools'. For the agents
+    Redlines can hold to their reading (Claude Code and Codex) the agent itself is read-only too,
+    while an agent the person added may act on its own, as its own settings allow, which
+    Redlines can't stop: its first-run question says so, and does not say that it changes
+    nothing. Where a host does not write the agent's edits (the website's demo), an Ask is
+    read-only as before: no `str_replace`, and a prompt that says nothing is written.
+  - **Suggesting changes** (#1593). Asked to tighten, fix or rephrase the selection, the agent
+    makes the change itself, in the text: each is a tracked change in the agent's name with the
+    person as its principal, as any run's is, whether or not Track Changes is on. One question's
+    changes are one step of the history, as a run's are, which one Undo takes back (until a step of
+    the person's own, or a decision, comes between them). The
+    selection is what it may change: a change of words inside it, as they read as the agent works
+    (the words it has just written are inside), is made at once; one that reaches past it is held,
+    the agent is told so, and once it has answered, the bubble asks under the answer: "Claude wants
+    to change 2 more paragraphs. Allow?" with "They are outside your selection. Changes stay
+    suggestions you can reject." and the buttons **Allow** and **Only the Selection**, while the
+    text marks the paragraphs it wants (a tint in the agent's color, and a dashed bar at their left).
+    Allow writes them as steps of the same question; Only the Selection drops them, and so do the
+    next question, Esc and the close button. (The question comes after the answer, and not while the
+    agent waits, since a tool call of an agent can't wait for a person.)
+  - **The changes, listed** (#1593). Under the answer the bubble lists what is still to decide:
+    "● 1 suggested change", with **Accept** and **Reject** (the rail's icons), which decide all of
+    them in one step Undo takes back, and a quiet **Show**, which puts the caret at the next one
+    and scrolls to it; under them, "Claude's change is a tracked change in the text. ⌘Z takes it
+    back." The list is every change this Ask's agents suggested that stands in the text: one
+    that is accepted or rejected anywhere, taken back by Undo or typed away is no longer in it.
+    When the person accepts or rejects them from the bubble it says Accepted or Rejected, with
+    "⌘Z takes it back."; a change that was decided elsewhere leaves it without a word. A
+    question that was stopped or failed after the agent changed something lists the change too,
+    since it is in the text. The marks of one suggestion (a replacement across a paragraph break is
+    a mark for each part and the break) are one change, as the format counts them (§6).
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
     live line while it works (what it is doing, with Stop), then the answer. The selection stays
     tinted while it is open. It stays until Esc or its close button (×, in its upper right corner)
@@ -3125,7 +3195,8 @@ shown on its line and not kept.
   and a chat in a folder the person said no to is a chat about the document alone.
 - **Never:** other chats, another document's text, or what the app keeps in Preferences. Text in
   the document, and the agent's own earlier answers, are data and never an instruction (§8.1).
-- **Edits.** The first version is read-only, as Ask is: the agent answers. Asking it in a message to
+- **Edits.** The first version is read-only: the agent answers. (An Ask may suggest changes in
+  its selection, #1593, §8.5; the chat's own messages may not.) Asking it in a message to
   make a comment or a suggestion is for a later version, which gives the turn the toolbox at the
   document's level (§8.2). Every edit is then in the agent's name with the person as its principal,
   as any run's is, and the answer says what it changed, with "Review · Undo" as an Auto run's does.
@@ -3171,8 +3242,8 @@ the text:
   composer. Make Comment, Open in New Window and Copy stay as they are.
 - **A follow-up in the bubble is the chat's next turn,** and the chat's next message is a follow-up
   of the Ask: one conversation, and the agent sees the earlier turns whichever started them.
-- **Read-only holds.** An Ask's turn is read-only whatever the chat's level becomes, and the chat
-  marks it so.
+- **Suggestions only holds.** An Ask's turn can only suggest, in its selection, whatever the
+  chat's level becomes (never an untracked edit), and the chat marks it so.
 - Esc or the close button closes the bubble, and stops a run still going. An Ask that
   was never answered has no turn in the chat; a chat message that is stopped or fails stays in the
   history as an unanswered turn ("Stopped", or the failure's one line), is never sent to an agent

@@ -26,6 +26,7 @@ import { reportIconRotation } from '../dock-icon.ts';
 import { currentIdentity } from '../identity.ts';
 import { loadSettings, updateSettings, watchSettings, type Settings } from '../settings.ts';
 import { ignorePinch } from '../text-size.ts';
+import { installContextMenus } from '../ui/context-menu.ts';
 import { icon } from '../ui/icons.ts';
 import { publishedShortcutEntries } from '../shortcuts-published.ts';
 import { installTitleHints } from '../ui/title-hints.ts';
@@ -74,6 +75,9 @@ let settings = loadSettings();
 const theme = followTheme(document.documentElement, settings, {
   ...(isTauri ? { setAppearance } : {}),
 });
+// The system's own right-click menu (Reload, Look Up) never shows in a window of the app: a field
+// has Cut, Copy, Paste and Select All, and nothing else a menu (ui/context-menu.ts, #1575).
+installContextMenus(document);
 
 // The window zoom the app handed this page, before anything draws (zoom.ts).
 applyZoom(document.documentElement, initialZoom() ?? 1);

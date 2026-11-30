@@ -17,6 +17,7 @@ import {
 import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
+import { revealsSource } from './reveal.ts';
 
 /**
  * The attributes at the end of a heading's line: braces that hold an id, a class or a key, after a
@@ -97,7 +98,7 @@ function draw(view: EditorView): { all: DecorationSet; chips: DecorationSet } {
         if (!found) return;
         const start = line.from + found.from;
         const end = line.from + found.to;
-        const touched = state.selection.ranges.some((r) => r.from <= end && r.to >= start);
+        const touched = revealsSource(state, start, end);
         if (touched) ranges.push(SOURCE.range(start, end));
         else {
           const widget = new ChipWidget(found.inner);
