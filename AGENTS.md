@@ -140,10 +140,13 @@ repo root.
   (`src/print-check.ts`) shows that the printed page holds the document and no mark (and, in `pnpm tauri dev` with `REDLINES_EXPORT_PDF=<path>`, writes the PDF there with no panel). They read nothing in a
   release build, and are no part of CI
 - Crashes (`apps/desktop/src-tauri/src/crash.rs`, `src/crash.ts`): errors in the page, the web content
-  process ending, Rust panics, the last run's macOS crash report and a page that stops answering are
-  written to `crash.log` in the app's log folder (`~/Library/Logs/md.redlines.editor/crash/`, slow
-  timers in `slow.log`), and a gray notification offers **Report…** (a filled-in GitHub issue with the
-  build, system, trace and the document's shape, never its text) and **Reveal Log**; Help has both.
+  process ending, Rust panics, the last run's macOS crash report (the app's or the `redlines`
+  program's: a report whose header names the app's bundle id, or one of the two by its exact name;
+  the report of a `cargo test` binary is neither, whatever its name starts with) and a page that
+  stops answering are written to `crash.log` in the app's log folder
+  (`~/Library/Logs/md.redlines.editor/crash/`, slow timers in `slow.log`), and a gray notification
+  offers **Report…** (a filled-in GitHub issue with the build, system, trace and the document's
+  shape, never its text) and **Reveal Log**; Help has both.
   Builds that aren't releases (no `redlines_release` cfg) also keep `dev.log` there
   (`src-tauri/src/dev_log.rs`, `src/dev-log.ts`): refusals, alerts, errors, agent runs, slow
   keystrokes, and entries in `entries/` beside it: Write to Log… (Help, the sidebar's bug button,
@@ -307,9 +310,10 @@ repo root.
   `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close
   nothing). It names as problems, and exits 1 for, an issue in the milestone labelled
   `fixed-on-epic` that no lane PR fixes, and a final PR (from `epic/<n>` into main, or
-  `--final <pr>`) that closes more or fewer than that. It also lists each fixed issue whose
-  newest comment says it isn't done ("still open", "is left", "not started"), to read before
-  the merge.
+  `--final <pr>`) that closes more or fewer than that. It asks GitHub about every number a closing
+  word names, and leaves off the list, and names, one that is a pull request: prose can name one
+  (#1534). It also lists each fixed issue whose newest comment says it isn't done ("still
+  open", "is left", "not started"), to read before the merge.
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.

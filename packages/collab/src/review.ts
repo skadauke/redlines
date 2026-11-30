@@ -33,7 +33,7 @@ export interface DecidedRecord {
 }
 
 /** A mark as it reads now, for telling a reviewer what changed. */
-export interface MarkSnapshot {
+interface MarkSnapshot {
   id: string;
   kind: string;
   by: string;
@@ -58,7 +58,7 @@ const isRowOrColumn = (mark: MarkRange) =>
  * The text a reviewer sees of a mark: from its first marker to the end of its last segment, and for
  * a row or column the whole of the lines they are on (what a reviewer saw is the whole row).
  */
-export function markSpan(text: string, mark: MarkRange): Range {
+function markSpan(text: string, mark: MarkRange): Range {
   const first = mark.segments[0];
   const last = mark.segments[mark.segments.length - 1];
   if (!first || !last) return { from: 0, to: 0 };
@@ -73,7 +73,7 @@ export function markSpan(text: string, mark: MarkRange): Range {
 }
 
 /** The digest of a mark: what it is, who made it, and the text it spans. */
-export function markDigest(parsed: Parsed, mark: MarkRange): string {
+function markDigest(parsed: Parsed, mark: MarkRange): string {
   const { from, to } = markSpan(parsed.text, mark);
   const { by, at, note, group, move, parts } = mark.entry;
   return hash(
@@ -91,7 +91,7 @@ export function markDigest(parsed: Parsed, mark: MarkRange): string {
   );
 }
 
-export function snapshotOf(parsed: Parsed, mark: MarkRange): MarkSnapshot {
+function snapshotOf(parsed: Parsed, mark: MarkRange): MarkSnapshot {
   const { from, to } = markSpan(parsed.text, mark);
   return {
     id: mark.id,
