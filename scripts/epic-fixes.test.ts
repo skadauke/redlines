@@ -1,7 +1,7 @@
 // The final PR's Fixes list (#1344): which issues lane PRs close, and what the check flags. No
 // network; the cases are #930's and #1155's, cut down.
-import { describe, expect, it } from 'vitest';
-import { check, closedBy, format, notDone, parseArgs } from './epic-fixes.mjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { check, closedBy, format, notDone, parseArgs, pullRequestsAmong } from './epic-fixes.mjs';
 
 const REPO = 'skadauke/redlines';
 
@@ -121,6 +121,85 @@ describe('check', () => {
       '#396 (fixed by #1055): its newest comment, of 2026-11-17, says "Still open."',
     ]);
     expect(format(facts, result)).toContain('There is no final PR yet.');
+  });
+
+  // #1417's own sentence: GitHub reads "Fixes: #1055" there as a closing word, and #1055 is a pull
+  // request that merged in Epic #930 (#1534). Epic #1339's final PR left it out by hand.
+  const prose = {
+    number: 1417,
+    body:
+      'Merged lane PRs did say Fixes: #1055 has `Fixes #396` in its footer, while #1039 ' +
+      '(`Fixes #370.`) says it in its first lines.\n\nFixes #1344',
+  };
+
+  it('leaves a number that is a pull request off the list, and names it (#1534)', () => {
+    const facts = {
+      epic: 1339,
+      lanePrs: [{ number: 1039, body: 'Fixes #370.' }, prose],
+      labelled: [],
+      finalPr: { number: 1533, body: 'Fixes #370\nFixes #1344' },
+      notes: [],
+    };
+    // Asked of no one, the prose closes #1055 and nothing says otherwise.
+    expect(check(facts, REPO).fixed).toEqual([370, 1055, 1344]);
+    const result = check({ ...facts, pulls: [1055] }, REPO);
+    expect(result.fixed).toEqual([370, 1344]);
+    expect(result.problems).toEqual([
+      '#1055 is a pull request, not an issue: lane PR #1417 names it with a closing word, ' +
+        'so it is not on the list.',
+    ]);
+    const md = format({ ...facts, pulls: [1055] }, result);
+    expect(md).toContain('Fixes #370\nFixes #1344\n');
+    expect(md).not.toContain('Fixes #1055');
+    expect(md).toContain('#1055 is a pull request');
+  });
+
+  it('names a pull request that the final PR closes with the lane PR that names it, once', () => {
+    const facts = {
+      epic: 1339,
+      lanePrs: [{ number: 1039, body: 'Fixes #370.' }, prose],
+      labelled: [],
+      finalPr: { number: 1533, body: 'Fixes #370\nFixes #1055\nFixes #1344' },
+      notes: [],
+      pulls: [1055],
+    };
+    const result = check(facts, REPO);
+    expect(result.problems).toEqual([
+      '#1055 is a pull request, not an issue: lane PR #1417 and the final PR #1533 name it ' +
+        'with a closing word, so it is not on the list.',
+    ]);
+    expect(result.inFinal).toEqual([370, 1344]);
+  });
+});
+
+describe('pullRequestsAmong', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('asks GitHub which numbers are pull requests, and takes a number that names nothing for none', async () => {
+    vi.stubEnv('GITHUB_TOKEN', 'test-token');
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string, init: { headers: Record<string, string> }) => {
+      asked.push(url);
+      expect(init.headers['authorization']).toBe('Bearer test-token');
+      const number = Number(url.split('/').at(-1));
+      if (number === 9999) return Promise.resolve(new Response('{}', { status: 404 }));
+      // GitHub sets `pull_request` on the issue of a pull request, and only there.
+      const issue = number === 1055 ? { number, pull_request: { url: 'x' } } : { number };
+      return Promise.resolve(new Response(JSON.stringify(issue)));
+    });
+    const found = await pullRequestsAmong('skadauke', 'redlines', [396, 1055, 9999, 370, 1039]);
+    expect(found).toEqual([1055]);
+    expect(asked).toHaveLength(5);
+    expect(asked[1]).toBe('https://api.github.com/repos/skadauke/redlines/issues/1055');
+  });
+
+  it('stops on an answer that is neither a number nor none', async () => {
+    vi.stubEnv('GITHUB_TOKEN', 'test-token');
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('limit', { status: 403 })));
+    await expect(pullRequestsAmong('skadauke', 'redlines', [1])).rejects.toThrow(/403/);
   });
 });
 

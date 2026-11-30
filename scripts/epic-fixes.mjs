@@ -10,7 +10,10 @@
 // - an issue in the Epic's milestone labelled `fixed-on-epic` that no merged lane PR fixes;
 // - a Fixes line in the final PR (the open or merged PR from `epic/<epic>` into main, or
 //   `--final`) with no lane PR behind it;
-// - an issue a lane PR fixes that the final PR leaves out.
+// - an issue a lane PR fixes that the final PR leaves out;
+// - a number that a closing word names and that is a pull request, not an issue (#1534): prose
+//   such as "did say Fixes: #1055" reads as a closing word to GitHub as well. It asks GitHub which
+//   of the numbers are pull requests, and leaves them off the list.
 // And, to read before the merge: each fixed issue whose newest comment says it isn't done ("still
 // open", "not started", "is left", …), which is how #930's three were found afterwards.
 //
@@ -90,23 +93,48 @@ export function notDone(body) {
  * @typedef {{ number: number, body: string }} LanePr
  * @typedef {{ number: number, comment: { body: string, createdAt: string } | null }} IssueNote
  * @typedef {{ epic: number, lanePrs: LanePr[], labelled: number[],
- *   finalPr: { number: number, body: string } | null, notes: IssueNote[] }} Facts
+ *   finalPr: { number: number, body: string } | null, notes: IssueNote[], pulls?: number[] }} Facts
+ * `pulls` are the numbers, among those that the lane PRs and the final PR name with a closing
+ * word, that GitHub says are pull requests (#1534); none, when it wasn't asked.
  */
+
+/** "a", "a and b", "a, b and c". @param {string[]} items */
+function joined(items) {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
 
 /** @param {Facts} facts @param {string} repo */
 export function check(facts, repo) {
+  const pulls = new Set(facts.pulls ?? []);
   /** @type {Map<number, number[]>} */
   const fixedBy = new Map();
+  /** The pull requests that a closing word names, by whose body: they close nothing (#1534).
+   * @type {Map<number, string[]>} */
+  const pullNamedBy = new Map();
+  /** @param {number} number @param {string} who */
+  const namedPull = (number, who) =>
+    pullNamedBy.set(number, [...(pullNamedBy.get(number) ?? []), who]);
   for (const pr of facts.lanePrs) {
     for (const issue of closedBy(pr.body, repo)) {
-      fixedBy.set(issue, [...(fixedBy.get(issue) ?? []), pr.number]);
+      if (pulls.has(issue)) namedPull(issue, `lane PR #${pr.number}`);
+      else fixedBy.set(issue, [...(fixedBy.get(issue) ?? []), pr.number]);
     }
   }
   const fixed = [...fixedBy.keys()].sort((a, b) => a - b);
-  const inFinal = facts.finalPr ? closedBy(facts.finalPr.body, repo) : null;
+  const closing = facts.finalPr ? closedBy(facts.finalPr.body, repo) : null;
+  for (const issue of closing ?? []) {
+    if (pulls.has(issue)) namedPull(issue, `the final PR #${facts.finalPr?.number}`);
+  }
+  const inFinal = closing ? closing.filter((issue) => !pulls.has(issue)) : null;
 
   /** @type {string[]} */
   const problems = [];
+  for (const [number, who] of [...pullNamedBy].sort(([a], [b]) => a - b)) {
+    problems.push(
+      `#${number} is a pull request, not an issue: ${joined(who)} ` +
+        `${who.length > 1 ? 'name' : 'names'} it with a closing word, so it is not on the list.`,
+    );
+  }
   for (const issue of facts.labelled) {
     if (!fixedBy.has(issue)) {
       problems.push(
@@ -183,10 +211,49 @@ export function format(facts, result) {
 // ---------------------------------------------------------------------------------------------
 // GitHub
 
+/** @type {string | undefined} */
+let cachedToken;
+
 function token() {
   const env = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
   if (env) return env;
-  return execFileSync('gh', ['auth', 'token'], { encoding: 'utf8' }).trim();
+  cachedToken ??= execFileSync('gh', ['auth', 'token'], { encoding: 'utf8' }).trim();
+  return cachedToken;
+}
+
+/**
+ * Which of `numbers` are pull requests: GitHub sets `pull_request` on the issue of a pull request
+ * (#1534). A number that names nothing is none. Twenty requests at a time.
+ * @param {string} owner @param {string} name @param {number[]} numbers @returns {Promise<number[]>}
+ */
+export async function pullRequestsAmong(owner, name, numbers) {
+  /** @type {number[]} */
+  const out = [];
+  for (let i = 0; i < numbers.length; i += 20) {
+    const batch = numbers.slice(i, i + 20);
+    const answers = await Promise.all(
+      batch.map(async (number) => {
+        const res = await globalThis.fetch(
+          `https://api.github.com/repos/${owner}/${name}/issues/${number}`,
+          {
+            headers: {
+              authorization: `Bearer ${token()}`,
+              accept: 'application/vnd.github+json',
+              'user-agent': 'epic-fixes',
+            },
+          },
+        );
+        if (res.status === 404) return false;
+        if (!res.ok) throw new Error(`${res.status} ${res.statusText}\n${await res.text()}`);
+        const issue = /** @type {{ pull_request?: unknown }} */ (await res.json());
+        return issue.pull_request !== undefined;
+      }),
+    );
+    batch.forEach((number, at) => {
+      if (answers[at]) out.push(number);
+    });
+  }
+  return out.sort((a, b) => a - b);
 }
 
 /** @param {string} query @param {Record<string, unknown>} variables @returns {Promise<unknown>} */
@@ -352,6 +419,9 @@ async function main() {
     ]);
     finalPr = finals.find((pr) => pr.state === 'OPEN') ?? finals[0] ?? null;
   }
+  // Every number a closing word names, asked of GitHub: a pull request is not an issue (#1534).
+  const named = new Set(lanePrs.flatMap((pr) => closedBy(pr.body, args.repo)));
+  for (const issue of finalPr ? closedBy(finalPr.body, args.repo) : []) named.add(issue);
   /** @type {Facts} */
   const facts = {
     epic,
@@ -359,6 +429,11 @@ async function main() {
     labelled: await labelled(owner, name, epic),
     finalPr,
     notes: [],
+    pulls: await pullRequestsAmong(
+      owner,
+      name,
+      [...named].sort((a, b) => a - b),
+    ),
   };
   const first = check(facts, args.repo);
   facts.notes = await notes(owner, name, first.fixed, finalPr?.mergedAt ?? null);
