@@ -103,7 +103,8 @@ describe('Save a Copy with Pictures Inside…', () => {
     await saveCopyWithPictures(parts);
     expect(saveAs.mock.calls[1]![0]).toBe(DOC);
     expect(shown[0]!.text).toContain('1 picture couldn’t be read');
-    expect(copySavedText('c.md', 0, 0, 0)).toBe('Saved “c.md”.');
+    expect(shown[0]!.text).toContain('“pics/cat.png”');
+    expect(copySavedText('c.md', 0, [], 0)).toBe('Saved “c.md”.');
   });
 });
 
@@ -147,6 +148,50 @@ describe('Save as Files', () => {
     expect(saved).toBe(0);
     expect(editor.getDoc()).toBe(DOC);
     expect(shown[0]!.text).toContain('Too large.');
+    expect(shown[0]!.timeout).toBeUndefined();
+  });
+});
+
+describe('a CRLF file and a pending deletion', () => {
+  it('keeps the file’s line breaks in the copy', async () => {
+    const doc = 'A ![x](pics/a.png)\r\n\r\nB\r\n';
+    const editor = load(doc);
+    expect(editor.getDoc()).toBe(doc);
+    const saveAs = vi.fn().mockResolvedValue('/d/a (Pictures Inside).md');
+    await saveCopyWithPictures({
+      host: { saveAs },
+      state: editor.view.state,
+      name: 'a.md',
+      path: null,
+      images: () => Promise.resolve(PNG),
+      show: () => {},
+    });
+    const copy = saveAs.mock.calls[0]![0] as string;
+    expect(copy).toBe(doc.replace('pics/a.png', toDataUri(PNG, 'image/png')));
+    // With nothing to embed it is the file as it is.
+    await saveCopyWithPictures({
+      host: { saveAs },
+      state: load('Plain\r\n').view.state,
+      name: 'b.md',
+      path: null,
+      images: () => Promise.resolve(undefined),
+      show: () => {},
+    });
+    expect(saveAs.mock.calls[1]![0]).toBe('Plain\r\n');
+  });
+
+  it('says a picture inside a pending change stays inside the text', async () => {
+    const uri = toDataUri(PNG, 'image/png');
+    const editor = load(`A <!--del k3x9 ![x](${uri})--> B ![y](${uri})\n`);
+    const shown: NotificationOptions[] = [];
+    await saveEmbeddedAsFiles({
+      host: { addImages: () => Promise.resolve({ paths: ['images/picture-1.png'], refused: [] }) },
+      view: editor.view,
+      path: '/d/a.md',
+      folderName: () => 'images',
+      show: (options) => shown.push(options),
+    });
+    expect(shown[0]!.text).toContain('1 picture in a pending change stays inside the text');
     expect(shown[0]!.timeout).toBeUndefined();
   });
 });

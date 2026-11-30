@@ -109,7 +109,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function copySavedText(
   saved: string,
   pictures: number,
-  unread: number,
+  unread: readonly string[],
   size: number,
 ): string {
   const parts = [`Saved “${saved}”`];
@@ -122,9 +122,10 @@ export function copySavedText(
       'It is a copy for sending: GitHub doesn’t show pictures inside a file, and an agent reads every byte of them. This document is unchanged.',
     );
   }
-  if (unread > 0) {
+  if (unread.length > 0) {
+    const named = unread.map((link) => `“${link}”`).join(', ');
     parts.push(
-      `${count(unread, 'picture', 'pictures')} couldn’t be read, and ${unread === 1 ? 'stays' : 'stay'} a link.`,
+      `${count(unread.length, 'picture', 'pictures')} couldn’t be read, and ${unread.length === 1 ? 'stays' : 'stay'} a link: ${named}.`,
     );
   }
   return parts.join(' ');
@@ -142,10 +143,16 @@ export function savedAsFilesText(
   saved: number,
   folder: string,
   refused: readonly string[],
+  pending = 0,
 ): string {
   const parts = [
     `Saved ${count(saved, 'picture', 'pictures')} as ${saved === 1 ? 'a file' : 'files'} in “${folder}”, and the text points at ${saved === 1 ? 'it' : 'them'}.`,
     'Track Changes doesn’t mark this, since the pictures don’t change. Undo takes it back.',
+    ...(pending > 0
+      ? [
+          `${count(pending, 'picture', 'pictures')} in a pending change stay${pending === 1 ? 's' : ''} inside the text: decide the change first.`,
+        ]
+      : []),
     ...refused,
   ];
   return parts.join(' ');
@@ -171,11 +178,11 @@ export async function saveCopyWithPictures(parts: CopyParts): Promise<string | n
   const links = localPictureLinks(imageSources(parts.state));
   const inside = new Map<string, string>();
   let size = 0;
-  let unread = 0;
+  const unread: string[] = [];
   for (const link of links) {
     const bytes = await parts.images(link);
     if (bytes === undefined) {
-      unread++;
+      unread.push(link);
       continue;
     }
     const uri = toDataUri(bytes, pictureType(bytes, link));
@@ -192,7 +199,7 @@ export async function saveCopyWithPictures(parts: CopyParts): Promise<string | n
   parts.show({
     key: 'pictures-inside',
     text: copySavedText(saved.slice(saved.lastIndexOf('/') + 1), inside.size, unread, size),
-    ...(unread === 0 ? { timeout: PASSING_MS } : {}),
+    ...(unread.length === 0 ? { timeout: PASSING_MS } : {}),
   });
   return saved;
 }
@@ -240,13 +247,16 @@ export async function saveEmbeddedAsFiles(parts: FilesParts): Promise<number> {
   }
   const changed = links.size > 0 ? setImageSrcs(parts.view, links, { tracked: false }) : 0;
   const saved = changed > 0 ? links.size : 0;
+  // A picture inside another person's pending change isn't seen as one: it stays, and is said.
+  const pending =
+    saved > 0 ? (parts.view.state.doc.toString().match(/data:image\//g) ?? []).length : 0;
   parts.show({
     key: 'pictures-embedded',
     text:
       saved > 0
-        ? savedAsFilesText(saved, parts.folderName(), refused)
+        ? savedAsFilesText(saved, parts.folderName(), refused, pending)
         : ['Couldn’t save the pictures as files.', ...refused].join(' '),
-    ...(refused.length === 0 && saved > 0 ? { timeout: PASSING_MS } : {}),
+    ...(refused.length === 0 && pending === 0 && saved > 0 ? { timeout: PASSING_MS } : {}),
   });
   return saved;
 }

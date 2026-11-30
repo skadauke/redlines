@@ -14,6 +14,7 @@ import { Facet, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { dialectFacet } from './dialect.ts';
 import { destination } from './images.ts';
+import { fileText } from './line-breaks.ts';
 import { trackedEditAnnotation } from './tracked/field.ts';
 import { refusedEditEffect } from './tracked/typing.ts';
 
@@ -770,10 +771,12 @@ export function setImageSrcs(
  */
 export function imageSrcsText(state: EditorState, to: ReadonlyMap<string, string>): string {
   const edits = srcEdits(state, to);
-  if (edits.length === 0) return state.doc.toString();
-  return state
-    .update({ changes: edits, annotations: trackedEditAnnotation.of(true), filter: false })
-    .newDoc.toString();
+  // As the file holds it: a CRLF file stays CRLF, which the editor keeps apart from its text.
+  if (edits.length === 0) return fileText(state);
+  return fileText(
+    state.update({ changes: edits, annotations: trackedEditAnnotation.of(true), filter: false })
+      .state,
+  );
 }
 
 function srcEdits(state: EditorState, to: ReadonlyMap<string, string>): TextEdit[] {
