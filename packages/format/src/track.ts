@@ -6080,7 +6080,15 @@ function itemFirstBeside(
 function takesItemFirstLine(text: string, edit: TextChange): boolean {
   if (edit.insert !== '' || edit.from >= edit.to) return false;
   const start = lineStart(text, edit.from);
-  const lead = withoutMarkers(text.slice(start, edit.from));
+  let lead = withoutMarkers(text.slice(start, edit.from));
+  // The line after an item's marker whose text starts with a mark's opener, alone after a task's
+  // box (format §3.3, `- [ ] <!--del k3x9 Tw-->⏎  o`): its text is the item's first line (the last
+  // Delete of a task item's text a key at a time, #1715).
+  if (/^[ \t>]*$/.test(lead) && start > 0) {
+    const above = lineStart(text, start - 1);
+    const line = text.slice(above, lineEnd(text, above));
+    if (/<!--(?:ins|del|sub) /.test(line) && /-->[ \t]*$/.test(line)) lead = withoutMarkers(line);
+  }
   if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+|#{1,6}[ \t]+)?$/.test(lead))
     return false;
   // What stays on the line is markers, and insertions of other people's at most (one typed at the
