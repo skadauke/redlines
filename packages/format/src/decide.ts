@@ -315,6 +315,11 @@ function acceptedOpener(
  * the lines after it, up to that text, hold nothing but containers' prefixes and split markers, one
  * of them at least: the start of the first line's text after the prefix. Undefined otherwise.
  */
+/** A line's text that starts no block of its own: not a heading, a list item, a fence, a tag or a
+ * comment, a table row, a thematic break or a setext underline. */
+const PLAIN_START =
+  /^(?!#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3,}|~{3,}|<|\||(?:[-*_][ \t]*){3,}$|=+[ \t]*$)\S/;
+
 function firstTextAfterSplits(parsed: Parsed, segment: Segment): number | undefined {
   const text = parsed.text;
   if (!segment.close) return undefined;
@@ -343,7 +348,14 @@ function firstTextAfterSplits(parsed: Parsed, segment: Segment): number | undefi
       at = lineEnd(text, next);
       continue;
     }
-    return splits > 0 ? next + prefix.length : undefined;
+    if (splits === 0) return undefined;
+    // Plain text only, at the opener's own column: block syntax after the split (a heading's `#`, a
+    // list item's marker, a fence, a tag, a table's pipe, a rule) is what rejecting the split takes
+    // away, and a comment's line in front of it would keep it; text indented past the opener's
+    // column could be code (the review of #1815). Those keep the comment in place of the opener.
+    const column = text.slice(lineStart(text, segment.open.from), segment.open.from);
+    if (prefix.length !== column.length || !PLAIN_START.test(rest)) return undefined;
+    return next + prefix.length;
   }
   return undefined;
 }

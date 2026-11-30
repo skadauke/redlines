@@ -71,4 +71,38 @@ describe('a point comment of an accepted replacement whose new text starts with 
       }
     }, 60_000);
   }
+
+  // Block syntax after the split is what rejecting the split takes away, and a comment's line in
+  // front of it would keep it (two results in one set of decisions), and text indented past the
+  // opener could be code: those keep the comment in place of the opener, as before (the review of
+  // #1815). Every order still reads alike, exactly.
+  const starts: [string, string][] = [
+    ['a heading', '# Head'],
+    ['a list item', '- item'],
+    ['a numbered item', '1. one'],
+    ['indented code', '    code here'],
+  ];
+  for (const [label, start] of starts) {
+    for (const quote of ['', '> ']) {
+      it(`keeps it in place of the opener before ${label}${quote ? ', in a quote' : ''}`, () => {
+        const body = [
+          'Intro.',
+          '',
+          `${quote}<!--sub zbb9 old <!-\\-cmt xtt5-\\->-->`,
+          quote.trimEnd(),
+          `${quote}<!--split zdb9-->`,
+          quote.trimEnd(),
+          `${quote}${start} <!--/zbb9-->`,
+          '',
+          'Last.',
+        ].join('\n');
+        const file = body + LEDGER;
+        expect(parse(file).warnings).toEqual([]);
+        const accepted = applyChanges(file, accept(file, 'zbb9'));
+        expect(bodyOf(accepted)).toContain(`${quote}<!--cmt xtt5-->`);
+        expect(bodyOf(accepted)).not.toContain(`<!--cmt xtt5-->\n${quote}${start}`);
+        expectEveryOrderAlike(label, file, exactly);
+      }, 60_000);
+    }
+  }
 });
