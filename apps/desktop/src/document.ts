@@ -146,6 +146,11 @@ export interface DocumentSession {
   readonly members: number;
   /** Has the file written, by the leader: the text it holds, or null when it couldn't. */
   save(): Promise<string | null>;
+  /**
+   * This window, the leader, wrote the file by its own Save: tells the other windows what it holds,
+   * for none of them asked, and each shows the document as edited until told (#1596).
+   */
+  shareSaved(text: string): void;
 }
 
 /** Line breaks as the session keeps them, for a window that has only the session's text. */
@@ -404,6 +409,8 @@ export class DocumentController {
       return options.tell ? this.#saveFailed(whyNotWritten(error)) : false;
     }
     this.#saved(path, text);
+    // The other windows of the document didn't ask: they hear it from here (#1596).
+    this.#session?.shareSaved(text);
     return true;
   }
 

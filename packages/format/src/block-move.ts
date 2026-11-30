@@ -15,11 +15,12 @@ import { idsIn, newId } from './ids.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
 import { fineEdits as trackedEdits } from './track.ts';
-import type { EditContext, Range, TextChange } from './types.ts';
+import type { EditContext, MarkRange, Range, TextChange } from './types.ts';
 import { Untrackable, widen } from './widen.ts';
 import { unitsOf } from './widen-units.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
-import { newestView } from './views.ts';
+import { carriedMoves } from './moved-blocks.ts';
+import { newestView, originalChanges, originalView } from './views.ts';
 
 /** A place between two siblings where a run can land. Offsets are in the source of the file. */
 export interface BlockGap {
@@ -561,6 +562,32 @@ function insideCode(text: string, changes: readonly TextChange[]): boolean {
   );
 }
 
+/** Whether `changes` write against or into the copy of a move that carries marks (§3.14). */
+function touchesCarried(text: string, changes: readonly TextChange[]): boolean {
+  const parsed = parse(text);
+  if (!parsed.marks.some((mark) => mark.entry.move !== undefined)) return false;
+  const ledgerAt = parsed.ledgerRange?.from ?? text.length;
+  const body = changes.filter((change) => change.from < ledgerAt);
+  return carriedMoves(text, parsed, true).some((move) =>
+    body.some((change) => change.from <= move.span.to && change.to >= move.span.from),
+  );
+}
+
+/** A line that is a whole tag (CommonMark's seventh kind of HTML block), or a thematic break, with
+ * a marker after it. */
+const MARKED_TAG_LINE =
+  /^[ \t>]*(?:<[A-Za-z][A-Za-z0-9-]*(?:\s[^<>\n]*)?\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>|(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})<!--/gm;
+
+/** Whether `changes` write a marker right after a tag alone on its line, or a thematic break,
+ * where `text` had none: the line would read as a paragraph. */
+function marksBlockLine(text: string, changes: readonly TextChange[]): boolean {
+  const count = (t: string) => {
+    const at = parse(t).ledgerRange?.from ?? t.length;
+    return t.slice(0, at).match(MARKED_TAG_LINE)?.length ?? 0;
+  };
+  return count(applyChanges(text, changes)) > count(text);
+}
+
 /**
  * The widened write of a move. A table's move never decides another person's pending changes: a
  * replacement that holds them in its old text would turn them into text when it is accepted, so the
@@ -568,6 +595,21 @@ function insideCode(text: string, changes: readonly TextChange[]): boolean {
  */
 function widenMove(text: string, view: TextChange[], ctx: EditContext, run: BlockRun) {
   const widened = widen(text, view, ctx);
+  // A replacement that takes in the copy of a move that carries marks would hold the copy in no
+  // old text (it is an insertion), and the marks in it would go: rejecting the move would no longer
+  // give the file back (the second move of a carried table). The person is asked first (#1569).
+  const carried = carriedMoves(text, parse(text), true);
+  const replaced = widened.changes.filter((change) => change.to > change.from);
+  if (
+    carried.some((move) =>
+      replaced.some((change) => change.from < move.span.to && change.to > move.span.from),
+    )
+  ) {
+    throw new Untrackable(
+      'no-unit',
+      'The move takes in the copy of an earlier move, with the marks it carries.',
+    );
+  }
   if (run.kind === 'table' && widened.held.length > 0) {
     throw new Untrackable(
       'no-unit',
@@ -600,28 +642,37 @@ export function trackedBlockMove(
     const plans = plansOf(text, run, gap);
     const [plan] = plans;
     if (!plan) return undefined;
+    // The copy of the mover's own move that carries marks, moved again: one move from the old place.
+    const again = moveAgain(text, run, gap, ctx);
+    if (again) return again;
     const group = ctx.group ?? newId(idsIn(text), ctx.random);
-    // A table that holds another person's pending change stays where it is: only the blocks it
-    // passes move, the other way, so that their change is never decided by the move (#1373).
-    const held =
-      run.kind === 'table' &&
-      parse(text).marks.some(
-        (mark) =>
-          mark.kind !== 'cmt' &&
-          mark.kind !== 'hl' &&
-          mark.entry.by !== ctx.author.handle &&
-          mark.segments.some(
-            (segment) =>
-              segment.open.from < run.to && (segment.close ?? segment.open).to > run.from,
-          ),
+    // The blocks hold marks of their own, which the copy carries: rejecting the move takes it back
+    // with them, and accepting it leaves them pending at the new place (#1569, #1463).
+    const carried = carriedWrite(text, run, gap, { ...ctx, group }, plan);
+    if (carried) return carried;
+    // A block that holds a pending change which its copy can't carry stays where it is: only the
+    // blocks it passes move, the other way, so that the change is never decided by the move (#1373,
+    // #1569). For a table that holds another person's, there is no other way: a replacement would
+    // decide it, so the person is asked where this can't be written.
+    const end = runEnd(text, run);
+    const inRun = (mark: MarkRange) =>
+      mark.kind !== 'cmt' &&
+      mark.kind !== 'hl' &&
+      mark.segments.some(
+        (segment) => segment.open.from < end && (segment.close ?? segment.open).to > run.from,
       );
-    if (held) {
+    const marks = parse(text).marks.filter(inRun);
+    const held = run.kind === 'table' && marks.some((mark) => mark.entry.by !== ctx.author.handle);
+    // A change of a group (an earlier move, the block's own copy moved again) is written as before.
+    if (held || marks.some((mark) => mark.entry.group === undefined)) {
       // Only blocks with no pending change of anyone's, the mover's own included: a fine move of
       // text that holds pending changes rewrites them (#1052, the review of #1459).
       for (const next of plans.filter((other) => other.passes && !other.joins && !other.pending)) {
         try {
           const { changes } = trackedEdits(text, next.source, { ...ctx, group });
-          if (insideCode(text, changes) || !readsAs(text, next.source, changes)) continue;
+          if (insideCode(text, changes) || marksBlockLine(text, changes)) continue;
+          if (touchesCarried(text, changes)) continue;
+          if (!readsAs(text, next.source, changes)) continue;
           const linked = linkMove(text, changes, group);
           // Decided as its card decides it, the move gives the file back byte for byte, or the
           // plain move: a write that joins an earlier change (a second move beside the first) is
@@ -632,7 +683,7 @@ export function trackedBlockMove(
           if (!(error instanceof EditError)) throw error;
         }
       }
-      return { changes: widenMove(text, plan.view, ctx, run).changes, moved: plan.moved };
+      if (held) return { changes: widenMove(text, plan.view, ctx, run).changes, moved: plan.moved };
     }
     if (plan.pending && !plan.joins) {
       // Text that holds pending changes goes one way only: the blocks from the old place to the
@@ -652,17 +703,532 @@ export function trackedBlockMove(
         // at the closing fence of an earlier code block and writes a stray one, #586 seed 102) is
         // wrong: the next way, then the widened one, which asks if it can't be made.
         if (insideCode(text, changes)) continue;
+        // A marker written right after a tag alone on its line, an HTML block's (a picture given a
+        // size), or after a thematic break, makes the line a paragraph, which the newest view doesn't
+        // read: its closer goes on the next line (§3.5), which the fine write doesn't do. The next
+        // way, then the widened one.
+        if (marksBlockLine(text, changes)) continue;
+        // A write against or into the copy of a move that carries marks is decided otherwise in some
+        // orders, with that move's decisions (the review of #1617: a block moved past such a copy):
+        // the next way, then the widened one, which asks there.
+        if (touchesCarried(text, changes)) continue;
         // A fine write that joins the line above to the item below (a deletion that ends where an
         // item starts takes its bullet, as a Delete over the break does) reads otherwise than the
         // plain move: the next way, then the widened one (#586, block-move-random seed 142).
         if (!readsAs(text, next.source, changes)) continue;
-        return { changes: linkMove(text, changes, group), moved: next.moved };
+        const linked = linkMove(text, changes, group);
+        // Decided as its card decides it, the move gives the file back byte for byte, or the plain
+        // move: a write into an earlier move's insertion (a second move of its copy, or of the block
+        // beside it) is no change of its own, and the next way is tried, then the widened one, or the
+        // person is asked (the review of #1617).
+        if (!decidesAsAMove(text, linked, group, next.source)) continue;
+        return { changes: linked, moved: next.moved };
       } catch (error) {
         if (!(error instanceof EditError)) throw error;
       }
     }
     return { changes: widenMove(text, plan.view, ctx, run).changes, moved: plan.moved };
   });
+}
+
+/**
+ * Where the run's own text ends in the source, with the markers that stand right after its last text
+ * on its line (a pending deletion of its last words, say) and the closers of marks that end it, as
+ * `verbatimChunk` takes them.
+ */
+function runEnd(text: string, run: BlockRun): number {
+  const { map } = newestView(text);
+  let to = run.to;
+  const past = map.toSource(run.viewTo, 1);
+  if (past > to && !text.slice(to, past).includes('\n')) to = past;
+  for (let m = CLOSER.exec(text.slice(to)); m; m = CLOSER.exec(text.slice(to))) to += m[0].length;
+  return to;
+}
+
+/** Where `pos` is once `changes` (sorted, apart) are made: in a replaced range, at its start, or
+ * with `assoc` 1 at its end. */
+function mapThrough(changes: readonly TextChange[], pos: number, assoc: -1 | 1 = -1): number {
+  let delta = 0;
+  for (const change of changes) {
+    if (change.to < pos || (change.to === pos && change.from < pos)) {
+      delta += change.insert.length - (change.to - change.from);
+    } else if (change.from <= pos && (change.from < pos || assoc === 1) && change.to >= pos) {
+      return change.from + delta + (assoc === 1 ? change.insert.length : 0);
+    } else break;
+  }
+  return pos + delta;
+}
+
+/** The siblings of a read, as the newest view has their text. */
+const textsOf = (read: Read) =>
+  read.siblings.map((unit) => read.view.slice(unit.lineFrom, unit.to));
+
+const same = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((text, i) => text === b[i]);
+
+/**
+ * A move of blocks that goes with a pending move of the mover's own among the same siblings, written
+ * as one move from where the blocks stood before that one (format §3.14): that move taken back, and
+ * the order asked for reached from there by one move, or by none (a move back, which is the first
+ * taken back). Only where it matters: the earlier move's copy carries marks, or the blocks moved hold
+ * a pending change, where a second move written apart from the first can't be decided as one change
+ * of its own (the review of #1617: a second move written into the first one's insertion, whose
+ * rejection glued a heading to the paragraph). Undefined where no such move is there, or the order
+ * asked for is no one move from the old one: the move is written as any other.
+ */
+function moveAgain(
+  text: string,
+  run: BlockRun,
+  gap: BlockGap,
+  ctx: EditContext,
+): { changes: TextChange[]; moved: Range } | undefined {
+  const parsed = parse(text);
+  if (!parsed.marks.some((mark) => mark.entry.move !== undefined)) return undefined;
+  const read = readRun(text, run.viewFrom, run.viewTo);
+  if (!read || read.first !== run.first || read.last !== run.last) return undefined;
+  const now = textsOf(read);
+  const moving = now.slice(run.first, run.last + 1);
+  const rest = now.filter((_, i) => i < run.first || i > run.last);
+  const at = gap.index <= run.first ? gap.index : gap.index - run.count;
+  const want = [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+  // The mover's own pending moves: one deletion and one insertion, linked, and splits.
+  const groups = new Map<string, MarkRange[]>();
+  for (const mark of parsed.marks) {
+    if (mark.entry.group === undefined) continue;
+    groups.set(mark.entry.group, [...(groups.get(mark.entry.group) ?? []), mark]);
+  }
+  const carried = new Set(carriedMoves(text, parsed).map((move) => move.group));
+  const end = runEnd(text, run);
+  const holds = parsed.marks.some(
+    (mark) =>
+      mark.entry.group === undefined &&
+      mark.segments.some((s) => s.open.from < end && (s.close ?? s.open).to > run.from),
+  );
+  const { map } = newestView(text);
+  for (const [group, members] of groups) {
+    const insertion = members.find((mark) => mark.kind === 'ins');
+    const deletion = members.find((mark) => mark.kind === 'del');
+    if (!insertion || !deletion || insertion.entry.move !== deletion.id) continue;
+    if (members.some((mark) => mark.entry.by !== ctx.author.handle)) continue;
+    if (members.some((mark) => !['ins', 'del', 'split'].includes(mark.kind))) continue;
+    // Where it matters: the move carries marks, or another mark lies among the blocks the two moves
+    // reach, which a second move written apart could decide or write into.
+    const reach = [insertion, deletion].flatMap((mark) =>
+      mark.segments.flatMap((s) => [s.open.from, (s.close ?? s.open).to]),
+    );
+    const lo = Math.min(run.from, gap.at, ...reach);
+    const hi = Math.max(end, gap.at, ...reach);
+    const among = parsed.marks.some(
+      (mark) =>
+        mark.entry.group !== group &&
+        mark.segments.some((s) => s.open.from < hi && (s.close ?? s.open).to > lo),
+    );
+    if (!carried.has(group) && !holds && !among) continue;
+    let back: TextChange[];
+    try {
+      back = rejectMarks(
+        text,
+        members.map((mark) => mark.id),
+      ).toSorted((x, y) => x.from - y.from || x.to - y.to);
+    } catch (error) {
+      if (error instanceof EditError) continue;
+      throw error;
+    }
+    const rejected = applyChanges(text, back);
+    // The siblings there, read from one that is no part of either move.
+    const span = {
+      from: insertion.segments[0]!.open.from,
+      to: insertion.segments.at(-1)!.close?.to ?? insertion.segments.at(-1)!.open.to,
+    };
+    const steady = read.siblings.find((unit, i) => {
+      if (i >= run.first && i <= run.last) return false;
+      const from = map.toSource(unit.lineFrom, 1);
+      const to = map.toSource(unit.to, -1);
+      return to <= span.from || from >= span.to;
+    });
+    if (!steady) continue;
+    const there = newestView(rejected);
+    const from = there.map.fromSource(mapThrough(back, map.toSource(steady.lineFrom, 1), 1));
+    const to = there.map.fromSource(mapThrough(back, map.toSource(steady.to, -1)));
+    const old = readRun(rejected, from, to);
+    if (!old || old.siblings.length !== read.siblings.length) continue;
+    const before = textsOf(old);
+    if (same(before, want)) {
+      // A move back: the first move taken back.
+      const home = before.indexOf(moving[0]!);
+      const first = old.siblings[home]!;
+      const last = old.siblings[home + run.count - 1]!;
+      return { changes: back, moved: { from: first.lineFrom, to: last.to } };
+    }
+    // One move from the old order to the one asked for: a run of the blocks that differ, moved down
+    // past the rest of them or up past it, the blocks the person moved first.
+    let i = 0;
+    while (i < want.length && want[i] === before[i]) i++;
+    let j = want.length - 1;
+    while (j > i && want[j] === before[j]) j--;
+    const ways: { first: number; count: number; index: number }[] = [];
+    for (let c = 1; c <= j - i; c++) {
+      if (same(want.slice(i, j + 1), [...before.slice(i + c, j + 1), ...before.slice(i, i + c)]))
+        ways.push({ first: i, count: c, index: j + 1 });
+      if (
+        same(want.slice(i, j + 1), [
+          ...before.slice(j - c + 1, j + 1),
+          ...before.slice(i, j - c + 1),
+        ])
+      )
+        ways.push({ first: j - c + 1, count: c, index: i });
+    }
+    // The blocks the person moved, where one move of them reaches the order; else the blocks they
+    // passed, moved the other way, which is the same order.
+    const way =
+      ways.find((w) => same(before.slice(w.first, w.first + w.count), moving)) ??
+      ways.toSorted((x, y) => x.count - y.count)[0];
+    if (!way) continue;
+    const a = old.siblings[way.first]!;
+    const b = old.siblings[way.first + way.count - 1]!;
+    const runThere = blockRunAt(rejected, {
+      from: there.map.toSource(a.lineFrom, 1),
+      to: there.map.toSource(b.to, -1),
+    });
+    if (!runThere || runThere.first !== way.first || runThere.count !== way.count) continue;
+    const gapThere = runThere.gaps.find((other) => other.index === way.index);
+    if (!gapThere) continue;
+    let done: { changes: TextChange[]; moved: Range } | undefined;
+    try {
+      done = trackedBlockMove(rejected, runThere, gapThere, ctx);
+    } catch (error) {
+      if (error instanceof Untrackable || error instanceof EditError) continue;
+      throw error;
+    }
+    if (!done) continue;
+    const after = applyChanges(rejected, done.changes);
+    // Never at the cost of another change: every mark the file has besides the move taken back is
+    // still a mark there, not old text of a replacement that would decide it (a move from the old
+    // place past a block that holds a pending change is widened).
+    const live = new Set(parse(after).marks.map((mark) => mark.id));
+    const taken = new Set(members.map((mark) => mark.id));
+    if (parsed.marks.some((mark) => !taken.has(mark.id) && !live.has(mark.id))) continue;
+    return { changes: diffOf(text, after), moved: done.moved };
+  }
+  return undefined;
+}
+
+/** The kinds of mark that a moved copy carries live (format §3.14). */
+const CARRIED_KINDS = new Set(['ins', 'del', 'sub', 'cmt', 'hl']);
+
+/**
+ * The move of blocks that hold marks wholly inside them (another person's pending changes, comments,
+ * highlights, the mover's own), written with the marks carried into the copy (format §3.14, #1569):
+ * the move as it would be written of the blocks as the original view reads them, a deletion at the
+ * old place whose old text is that, and an insertion at the new, and then the marks put back live in
+ * the copy, the move's insertion split around an insertion (§3.6). This is the shape of a move whose
+ * copy someone edited afterwards (`moved-blocks.ts`), which is decided as a moved row is: rejecting
+ * it takes the copy back, marks and all; accepting it leaves them pending at the new place; the
+ * marks stay their authors' and are decided on their own. Undefined where the blocks hold no such
+ * marks, a mark reaches out of them or is of another kind (a split, a format change, a table's rows
+ * or columns), or the write doesn't decide as that: the caller writes the move as before.
+ */
+function carriedWrite(
+  text: string,
+  run: BlockRun,
+  gap: BlockGap,
+  ctx: EditContext & { group: string },
+  plan: Plan,
+): { changes: TextChange[]; moved: Range } | undefined {
+  const parsed = parse(text);
+  // From a mark's first marker to the end of its last, in document order.
+  const markExtent = (mark: MarkRange): Range => ({
+    from: mark.segments[0]!.open.from,
+    to: Math.max(
+      ...mark.segments.map((s) => Math.max(s.open.to, s.carrier?.to ?? 0, s.close?.to ?? 0)),
+    ),
+  });
+  const end = runEnd(text, run);
+  const touching = parsed.marks.filter((mark) => {
+    const where = markExtent(mark);
+    return where.from < end && where.to > run.from;
+  });
+  if (touching.length === 0) return undefined;
+  for (const mark of touching) {
+    const where = markExtent(mark);
+    if (where.from < run.textFrom || where.to > end) return undefined;
+    if (!CARRIED_KINDS.has(mark.kind)) return undefined;
+    if (mark.entry.group !== undefined || mark.entry.move !== undefined) return undefined;
+    if (mark.kind === 'ins' && mark.payload !== undefined) return undefined;
+    if (mark.kind === 'del' && /^(?:row|col)=/.test(mark.payload ?? '')) return undefined;
+  }
+  // The blocks as the original view reads them: the changes that make it, in the blocks only.
+  const all = originalChanges(text, parsed, false);
+  const inside = all.filter((change) => change.to > run.from && change.from < end);
+  if (inside.some((change) => change.from < run.textFrom || change.to > end)) return undefined;
+  if (inside.length === 0) return undefined;
+  const plainText = applyChanges(text, inside);
+  // Where each change is in the plain text, and the file's own text it stands for.
+  const pieces: { from: number; to: number; live: string; insertion: boolean }[] = [];
+  let shift = 0;
+  for (const change of inside) {
+    const from = change.from + shift;
+    pieces.push({
+      from,
+      to: from + change.insert.length,
+      live: text.slice(change.from, change.to),
+      insertion: change.insert === '' && /^<!--ins [a-z0-9]{4}-->/.test(text.slice(change.from)),
+    });
+    shift += change.insert.length - (change.to - change.from);
+  }
+  const blockFrom = run.from;
+  const blockTo = end + shift;
+  const block = plainText.slice(blockFrom, blockTo);
+  // The same run and gap in the plain text.
+  const plainView = newestView(plainText);
+  const plainRun = blockRunAt(plainText, {
+    from: run.count === 1 ? run.textFrom : blockFrom,
+    to: run.count === 1 ? run.textFrom : blockTo,
+  });
+  if (
+    !plainRun ||
+    plainRun.kind !== run.kind ||
+    plainRun.count !== run.count ||
+    plainRun.first !== run.first ||
+    plainRun.from !== blockFrom ||
+    plainRun.to !== blockTo
+  ) {
+    return undefined;
+  }
+  const plainGap = plainRun.gaps.find((other) => other.index === gap.index);
+  if (!plainGap || plainView.text.slice(plainRun.viewFrom, plainRun.viewTo) !== block) {
+    return undefined;
+  }
+  let moved: string;
+  try {
+    const done = trackedBlockMove(plainText, plainRun, plainGap, ctx);
+    if (!done) return undefined;
+    moved = applyChanges(plainText, done.changes);
+  } catch (error) {
+    if (error instanceof EditError || error instanceof Untrackable) return undefined;
+    throw error;
+  }
+  // The copy: the move's insertion, linked to its deletion, whose text without the move's own
+  // markers is the blocks as the original view reads them.
+  const movedParsed = parse(moved);
+  const own = movedParsed.marks.filter((mark) => mark.entry.group === ctx.group);
+  const insertion = own.find((mark) => mark.kind === 'ins');
+  const deletion = own.find((mark) => mark.kind === 'del');
+  if (!insertion || !deletion || insertion.entry.move !== deletion.id) return undefined;
+  if (insertion.segments.some((segment) => !segment.close)) return undefined;
+  const markers: Range[] = own
+    .flatMap((mark) =>
+      mark.segments.flatMap((segment) => [
+        { from: segment.open.from, to: segment.carrier?.to ?? segment.open.to },
+        ...(segment.close ? [segment.close] : []),
+      ]),
+    )
+    .sort((a, b) => a.from - b.from);
+  const first = insertion.segments[0]!;
+  const contentFrom = first.carrier?.to ?? first.open.to;
+  const contentTo = insertion.segments.at(-1)!.close!.from;
+  // Offsets of the copy's text (the move's markers taken out) in the file, by where they stand.
+  const source: number[] = [];
+  let copy = '';
+  for (let at = contentFrom; at <= contentTo;) {
+    const marker = markers.find((range) => range.from === at && range.to > at);
+    if (marker && at < contentTo) {
+      at = marker.to;
+      continue;
+    }
+    source.push(at);
+    if (at < contentTo) copy += moved[at];
+    at++;
+  }
+  // The copy may hold the break that sets it apart, before or after the blocks.
+  const offset = copy.indexOf(block);
+  if (offset === -1 || copy.indexOf(block, offset + 1) !== -1) return undefined;
+  const edits: TextChange[] = [];
+  const id = insertion.id;
+  for (const piece of pieces) {
+    const a = offset + piece.from - blockFrom;
+    const b = offset + piece.to - blockFrom;
+    const from = source[a];
+    const to = source[b];
+    if (from === undefined || to === undefined) return undefined;
+    // A piece is put in the copy's text: never across a marker of the move's, nor at its edge.
+    if (markers.some((range) => range.from < to && range.to > from)) return undefined;
+    if (piece.insertion && (a === 0 || b === copy.length)) return undefined;
+    edits.push({
+      from,
+      to,
+      insert: piece.insertion ? `<!--/${id}-->${piece.live}<!--ins ${id}-->` : piece.live,
+    });
+  }
+  let after = applyChanges(moved, edits);
+  // The carried marks keep their entries and threads, as the file had them.
+  const ledger = structuredClone(parse(after).ledger);
+  for (const mark of touching) {
+    const entry = parsed.ledger.marks[mark.id];
+    if (entry) ledger.marks[mark.id] = entry;
+  }
+  const threads = parsed.ledger.comments.filter((thread) =>
+    touching.some((mark) => mark.id === thread.id),
+  );
+  for (const thread of threads) {
+    if (!ledger.comments.some((other) => other.id === thread.id)) ledger.comments.push(thread);
+  }
+  after = applyChanges(after, setLedger(after, ledger));
+  if (!carriesAsAMove(text, after, ctx.group, run, gap)) return undefined;
+  return { changes: diffOf(text, after), moved: plan.moved };
+}
+
+/**
+ * Whether a carried move, written from `text` as `after` with the group `group`, is decided as a
+ * moved row is (format §3.14): the copy is read as one that carries its marks, rejecting the move
+ * gives the body back byte for byte, accepting it the file's own text moved, marks and all, and the
+ * original view is the file's.
+ */
+function carriesAsAMove(
+  text: string,
+  after: string,
+  group: string,
+  run: BlockRun,
+  gap: BlockGap,
+): boolean {
+  const parsed = parse(after);
+  const warnings = (t: string) =>
+    parse(t)
+      .warnings.map((warning) => warning.code)
+      .sort()
+      .join();
+  if (warnings(after) !== warnings(text)) return false;
+  if (!carriedMoves(after, parsed).some((move) => move.group === group)) return false;
+  const ids = parsed.marks.filter((mark) => mark.entry.group === group).map((mark) => mark.id);
+  const body = (t: string) => {
+    const range = parse(t).ledgerRange;
+    return range ? t.slice(0, range.from) : t;
+  };
+  try {
+    if (body(applyChanges(after, rejectMarks(after, ids))) !== body(text)) return false;
+    const own = plansOf(text, run, gap, true, true)[0];
+    if (!own) return false;
+    const plain = applyChanges(
+      text,
+      own.source.toSorted((x, y) => x.from - y.from || x.to - y.to),
+    );
+    if (flatView(applyChanges(after, acceptMarks(after, ids))) !== flatView(plain)) return false;
+    if (flatView(after) !== flatView(plain)) return false;
+    return originalView(after).text === originalView(text).text;
+  } catch (error) {
+    if (error instanceof EditError) return false;
+    throw error;
+  }
+}
+
+/**
+ * The changes from `text` to `after`, few and small: the lines that differ, found as the shortest
+ * edit of lines (Myers), each run of them trimmed to the characters that differ, so that the blocks a
+ * move passes are not written again (the review of #1617). Checked: where the changes don't give
+ * `after`, one change from where the texts first differ to where they last do.
+ */
+function diffOf(text: string, after: string): TextChange[] {
+  const whole = (): TextChange[] => {
+    let start = 0;
+    while (start < text.length && start < after.length && text[start] === after[start]) start++;
+    let end = 0;
+    while (
+      end < text.length - start &&
+      end < after.length - start &&
+      text[text.length - 1 - end] === after[after.length - 1 - end]
+    ) {
+      end++;
+    }
+    if (start === text.length && start === after.length) return [];
+    return [{ from: start, to: text.length - end, insert: after.slice(start, after.length - end) }];
+  };
+  const a = text.split(/(?<=\n)/);
+  const b = after.split(/(?<=\n)/);
+  const n = a.length;
+  const m = b.length;
+  const max = n + m;
+  // Myers: the furthest x on each diagonal, for each number of edits, to trace back.
+  const v = new Map<number, number>([[1, 0]]);
+  const trace: Map<number, number>[] = [];
+  let found = false;
+  for (let d = 0; d <= max && !found; d++) {
+    if (d > 2000) return whole();
+    trace.push(new Map(v));
+    for (let k = -d; k <= d; k += 2) {
+      let x =
+        k === -d || (k !== d && (v.get(k - 1) ?? -1) < (v.get(k + 1) ?? -1))
+          ? (v.get(k + 1) ?? 0)
+          : (v.get(k - 1) ?? 0) + 1;
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) {
+        x++;
+        y++;
+      }
+      v.set(k, x);
+      if (x >= n && y >= m) {
+        found = true;
+        break;
+      }
+    }
+  }
+  // Back from the end: the lines kept, as pairs of indexes.
+  const kept: [number, number][] = [];
+  let x = n;
+  let y = m;
+  for (let d = trace.length - 1; d >= 0; d--) {
+    const w = trace[d]!;
+    const k = x - y;
+    const prev =
+      k === -d || (k !== d && (w.get(k - 1) ?? -1) < (w.get(k + 1) ?? -1)) ? k + 1 : k - 1;
+    const px = w.get(prev) ?? 0;
+    const py = px - prev;
+    while (x > px && y > py) {
+      x--;
+      y--;
+      kept.push([x, y]);
+    }
+    if (d > 0) {
+      x = px;
+      y = py;
+    }
+  }
+  kept.reverse();
+  // The runs between kept lines, as changes in offsets of `text`, trimmed.
+  const offsets = (lines: string[]) => {
+    const out = [0];
+    for (const line of lines) out.push(out.at(-1)! + line.length);
+    return out;
+  };
+  const oa = offsets(a);
+  const ob = offsets(b);
+  const changes: TextChange[] = [];
+  let ia = 0;
+  let ib = 0;
+  for (const [ka, kb] of [...kept, [n, m] as [number, number]]) {
+    if (ka > ia || kb > ib) {
+      let from = oa[ia]!;
+      let to = oa[ka]!;
+      let insert = after.slice(ob[ib], ob[kb]);
+      let lead = 0;
+      while (lead < to - from && lead < insert.length && text[from + lead] === insert[lead]) lead++;
+      from += lead;
+      insert = insert.slice(lead);
+      let tail = 0;
+      while (
+        tail < to - from &&
+        tail < insert.length &&
+        text[to - 1 - tail] === insert[insert.length - 1 - tail]
+      ) {
+        tail++;
+      }
+      to -= tail;
+      insert = insert.slice(0, insert.length - tail);
+      if (from !== to || insert !== '') changes.push({ from, to, insert });
+    }
+    ia = ka + 1;
+    ib = kb + 1;
+  }
+  return applyChanges(text, changes) === after ? changes : whole();
 }
 
 /**

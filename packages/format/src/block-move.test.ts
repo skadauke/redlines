@@ -210,13 +210,16 @@ describe('moving blocks that hold comments or pending changes (#1052)', () => {
     expect(moveBlockEdits(plain, run, neighbourGap(run, false)!)!.verbatim).toBeUndefined();
   });
 
-  it('is one replacement where the blocks hold pending changes, which read alike in every order', () => {
-    const text = file(
-      'One.\n\ndelta <!--ins m94w-->new\ncafé <!--del bv23 gone--><!--/m94w-->\n\nLast.',
-      { m94w: 'bo', bv23: 'ada' },
-    );
+  it('leaves blocks that hold pending changes where they are, the block it passes moving instead', () => {
+    // The copy can't carry the marks here (an insertion over a line break, with a deletion in it),
+    // so the block above moves down past it: the pending changes are not touched, and are decided
+    // on their own (#1373, #1569). Before, the move was one replacement that held them in its old
+    // text, and accepting it decided them.
+    const held = 'delta <!--ins m94w-->new\ncafé <!--del bv23 gone--><!--/m94w-->';
+    const text = file(`One.\n\n${held}\n\nLast.`, { m94w: 'bo', bv23: 'ada' });
     const out = moved(text, 'delta', true);
-    expect(bodyOf(out)).toContain('<!--sub ');
+    expect(bodyOf(out)).not.toContain('<!--sub ');
+    expect(bodyOf(out)).toContain(held);
     expectEveryOrderRead('pending', out);
   });
 });

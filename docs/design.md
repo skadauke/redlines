@@ -281,12 +281,15 @@ The window, on the desktop:
   the letters) and commands. Each refusal and each "Make edit?" question, with its answer, is an entry
   too: its words, the last keys and commands, Track Changes, the selection, the document's hash and
   the source of the blocks around it (up to about 2,000 characters each side) with their marks, and
-  the ledger cut to those marks and their threads, with every person. A test opens that text with
-  its ledger after it, puts the selection back and presses the key again: it rebuilds what a block
-  and its marks decide (a question about someone's pending change, a refusal inside a mark), and not
-  what depends on the rest of the document or the session (a reference or a footnote defined far
-  away, the undo history, an earlier answer to the same question). The newest 500 entries
-  are kept, 500 MB at most. A release build has no dev log and
+  the ledger cut to those marks and their threads, with every person. A refusal is one whoever says
+  it: the editor, or a command of a plugin (Format and Paragraph, Accept and Reject, the outline).
+  A notice that refuses nothing is a line alone: the notice of an edit that was widened to keep the
+  file and the document alike is a `note` line, and any other ("Copied the answer.") an `alert`
+  line. A test opens that text with its ledger after it, puts the selection back and presses the key
+  again: it rebuilds what a block and its marks decide (a question about someone's pending change, a
+  refusal inside a mark), and not what depends on the rest of the document or the session (a
+  reference or a footnote defined far away, the undo history, an earlier answer to the same
+  question). The newest 500 entries are kept, 500 MB at most. A release build has no dev log and
   no such rows (`redlines_release`, as for the updater).
 - **Quitting never loses work.** However the app is asked to quit (the menu, the Dock, logging out)
   or to restart for an update, each window with unsaved edits comes forward in turn and asks whether
@@ -1514,10 +1517,14 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   go. The press must go 24 px before the table can drop anywhere, so that a shaking hand moves
   nothing. A Quarto or Pandoc caption (a `:` paragraph after the table) moves with it. With Track
   Changes on it goes to any gap too: a tracked move of a table is written with its rows unsplit
-  (format §3.14, #1279). A table that holds another person's pending change stays where it is, and
-  the blocks it passes move the other way (#1373): the same file once accepted, so the card and the
-  double underline are the moved paragraph's, not the table's, for now; #1463 will draw it as the
-  table moving. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
+  (format §3.14, #1279). A table that holds another person's pending change moves with it: the copy
+  carries their change, which stays theirs, and rejecting the move puts it all back (#1569). Where
+  the copy can't carry it, the table stays where it is, as any block that holds a pending change
+  does, and the blocks it passes move the other way (#1373): the same file once accepted, so the
+  card and the double underline are the moved paragraph's, not the table's. Moved again, a table
+  whose copy carries their change is one move from where it first stood, with one card; moved back
+  there, the move is taken back. A block moved past such a copy is widened, or asks where no unit
+  holds it. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
   A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
   the pointer, Return runs it and Escape closes the menu.
 - **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (no default key:
@@ -2188,6 +2195,8 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
 | `update-notifications.ts` | "Redlines couldn’t update itself. It will try again later." | warning | top center |
 | `update-notifications.ts` | The check that didn't happen: "Redlines couldn’t check for updates. Try again later.", "This is a development build of Redlines. It doesn’t update itself." | refusal | top center |
+| `agent-updates.ts` | "Claude 2.1 is available.", "The Redlines skill for Claude can be updated." (Update, Not Now) | ask | lower right |
+| `agent-updates.ts` | What the update did: "Updated Claude.", "Couldn’t update Claude: *why*." It passes by. | news | lower right |
 | `word-export.ts` | "Exported to “Plan.docx”." (Show in Finder) It passes by. | news | lower right |
 | `word-export.ts` | The same, with what Word can't hold: "An image is written as its description." It stays until it is read. | warning | top center |
 | `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
@@ -2563,8 +2572,9 @@ one session on one Mac, with no network, no account and no invitation.
 - **Nothing saves on its own** (#1347). The windows talk to each other as sessions on two
   computers would, and the file is written only when someone saves. Until then the unsaved edits
   live in the authority's log, in the app's support folder, and every window of the document shows
-  "Edited". Save in any window saves for all of them: a window that doesn't lead asks the leader,
-  which writes the file once and tells every window what it holds, so that "Edited" clears in each.
+  "Edited". Save in any window saves for all of them: the leader writes the file once, whether
+  its own window saved or another asked it to (a window that doesn't lead asks), and tells every
+  other window what it holds, so that "Edited" clears in each (#1596).
 - **Closing asks once, at the last window.** A window closes without a question while another
   window of the document stays open, and the authority has everything it made: the leader too,
   which writes nothing and hands the log to the next window. The last window with unsaved edits
