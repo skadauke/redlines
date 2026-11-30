@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { micromark } from 'micromark';
 import { newestView } from '@redlines/format';
-import { notation, runScript, scriptRows } from './script.ts';
+import { invariantProblems, notation, runScript, scriptRows } from './script.ts';
 
 describe('typing in an empty item the file reads as an underline (#1652)', () => {
   scriptRows([
@@ -49,6 +49,13 @@ describe('pasting into an empty item the file reads as an underline (#1706)', ()
     '- a',
     '  - a',
     '> a',
+    '#',
+    '# h',
+    '```',
+    '---',
+    '<div>',
+    '===',
+    'x⏎⏎',
     'a⏎b',
     'a⏎⏎b',
     'a',
@@ -70,6 +77,11 @@ describe('pasting into an empty item the file reads as an underline (#1706)', ()
           const label = `${doc} + ${paste} (tc ${tc})`;
           if (result.refusals.length) continue;
           const newest = newestView(result.file).text;
+          // The script's invariants, where the retry wrote it: not Track Changes off, nor a `#` in
+          // a numbered item, which the base writes as it does (not this PR's).
+          const base = !tc || (doc.startsWith('1.') && paste === '#');
+          for (const [name, found] of Object.entries(base ? {} : invariantProblems(result)))
+            for (const problem of found) problems.push(`${label}: ${name}: ${problem}`);
           for (const line of newest.split('\n')) {
             if (
               /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(?:[-+*]|\d{1,9}[.)])[ \t]/.test(

@@ -1088,10 +1088,19 @@ export function untrackedWrite(
 function underlineItemEdit(state: EditorState, edit: Edit | undefined): Edit | null {
   // Text typed or pasted there; a deletion in the line is the keys' to answer, as before.
   if (!edit || edit.from !== edit.to || edit.insert === '') return null;
-  // Text with no line that starts an item (`- a⏎- b`, `1. a`, `  - a`): a paste of items would write
-  // two markers on one line, or move `t` off its own marker, so those stay as they were (refused,
-  // and asked about where there is a host). A word, or lines of plain text, go in as typed.
-  if (/^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/m.test(edit.insert)) return null;
+  // Text with no line that starts an item (`- a⏎- b`, `1. a`, `  - a`), or another block (a heading,
+  // a quote, a fence, a thematic break, a setext underline, an HTML block), and not a blank or
+  // ending in a blank line: a paste of items would write two markers on one line, or move `t` off
+  // its own marker, and a block would read otherwise than it shows, so those stay as they were
+  // (refused, and asked about where there is a host). A word, or lines of plain text, go in as typed.
+  if (
+    edit.insert.trim() === '' ||
+    /\n[ \t]*$/.test(edit.insert) ||
+    /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)|#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|<[a-zA-Z/!?])/m.test(
+      edit.insert,
+    )
+  )
+    return null;
   const { doc } = state;
   const line = doc.lineAt(edit.from);
   if (line.number === 1 || edit.to > line.to) return null;
