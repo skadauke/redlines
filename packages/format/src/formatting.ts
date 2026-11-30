@@ -156,8 +156,7 @@ const DEFINES = 'This line defines a link.';
  * its line a definition (the `[label]` that a deletion takes, with a blank line after it). */
 const ABOVE_A_DEFINITION = 200;
 
-const STRAY_TAG =
-  'This text has a <sub> or <sup> tag without its pair. Select whole pairs of tags, or take the stray tag away in Plain first.';
+const STRAY_TAG = 'A <sub> or <sup> tag has no partner here. Fix the tags in Plain first.';
 
 /** A stretch of the visible text. */
 type Piece = Range;
