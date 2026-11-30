@@ -2788,6 +2788,8 @@ Agent edits are animated, like a streaming chat answer.
     Redlines can't stop: its first-run question says so, and does not say that it changes
     nothing. Where a host does not write the agent's edits (the website's demo), an Ask is
     read-only as before: no `str_replace`, and a prompt that says nothing is written.
+    An agent with no toolbox (an OpenClaw agent) answers in text and is never offered
+    `str_replace`, nor told in its question or its first-run line that it may suggest changes.
   - **Suggesting changes** (#1593). Asked to tighten, fix or rephrase the selection, the agent
     makes the change itself, in the text: each is a tracked change in the agent's name with the
     person as its principal, as any run's is, whether or not Track Changes is on. One question's
@@ -3074,6 +3076,9 @@ differences:
   question again of that agent only when it is pressed, and then answers the next ones too; the
   chat keeps the message that failed in its history, as it does for any failure. Every answer
   says who wrote it in the line over it, the agent and, where it lists any, the model.
+  An agent with no toolbox answers in text only and is never offered edits, in an Ask or the chat
+  (a test holds it to this). The chat's agent is the agent of the conversation shown
+  (`pickedAgent()`), so another document's pick never answers here.
 - **Slash directives in what others wrote don't reach the Gateway.** The Gateway reads `/exec`,
   `/elevated`, `/model`, `/think`, `/queue` and the rest from the body of a message, wherever a `/`
   follows whitespace, and acts on them for whoever sent it. The prompt puts the thread, the

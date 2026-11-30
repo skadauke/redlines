@@ -1063,6 +1063,46 @@ describe('an agent with no toolbox, such as an OpenClaw agent, answers an Ask (#
   });
 });
 
+describe('a host that writes edits never offers them to an agent with no toolbox (#1720)', () => {
+  it('lists only the tools that read, refuses str_replace, and does not tell it it may suggest', async () => {
+    let listed: string[] = [];
+    let attempt = false;
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, moby, doc } = setup({
+      moby: true,
+      defaultAgent: 'moby',
+      scope: 'folder',
+      mobyNodeTools: true,
+      edits: steps,
+      mobyScript: async function* ({ tools }) {
+        await tools.initialize();
+        const answer = await tools.send(
+          JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }),
+        );
+        listed = (
+          JSON.parse(answer ?? '{}') as { result: { tools: { name: string }[] } }
+        ).result.tools.map(({ name }) => name);
+        attempt = (await tools.call('str_replace', { old_str: 'April', new_str: 'May' })).isError;
+        yield { type: 'done', finalText: 'Moby says.' };
+      },
+    });
+    session.ask('Can you tighten this?');
+    // Its first-run question doesn't say it may suggest changes either.
+    await vi.waitFor(() => expect(session.state.line?.kind).toBe('asking'));
+    expect(session.state.line).toMatchObject({ toolbox: false });
+    expect(session.state.line).not.toHaveProperty('suggests');
+    session.answerConsent('folder');
+    await done(session);
+    expect(listed).not.toContain('str_replace');
+    expect(attempt).toBe(true);
+    expect(steps).toEqual([]);
+    expect(doc.text).toBe(PLAN);
+    const { systemPrompt } = lastRequest(moby);
+    expect(systemPrompt).not.toMatch(/str_replace/);
+    expect(systemPrompt).not.toMatch(/suggest/i);
+  });
+});
+
 describe('when an agent with no toolbox fails (#1595)', () => {
   const allowed = {
     'moby|/repo': 'folder' as const,
