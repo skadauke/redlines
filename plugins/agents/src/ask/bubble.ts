@@ -79,6 +79,12 @@ interface BubbleHandlers {
   show(quote: string): void;
   /** The bubble changed size: the host places it again. */
   resized(): void;
+  /**
+   * The person is moving the bubble by its top edge (#1590): where it goes, in the editor's
+   * scroller, from where it was when they took hold of it, by how far the pointer has gone. The
+   * host puts it there and keeps it there.
+   */
+  moved?: (at: { left: number; top: number }) => void;
   /** The person let go of an edge they resized the bubble by: the size to keep. */
   sized?: (size: BubbleSize) => void;
   /** Gives the field its helpers, such as the @ picker; returns a function that takes them away. */
@@ -174,7 +180,11 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   closeButton.append(icon('close', 14), closeHint);
   closeButton.addEventListener('mousedown', (event) => event.preventDefault());
   closeButton.addEventListener('click', () => handlers.close());
-  root.append(closeButton, exchange, live, actions, composer, ...edges());
+  // The top edge takes hold of the bubble to move it, and has the grabbing hand while it is held.
+  const grip = el('div', 'rl-qa-grip');
+  grip.setAttribute('aria-hidden', 'true');
+  grip.addEventListener('pointerdown', (event) => grab(event, grip));
+  root.append(closeButton, exchange, live, actions, composer, ...edges(), grip);
 
   /** The size the person gave the bubble, or null for its own. */
   let chosen: BubbleSize | null = null;
@@ -241,6 +251,39 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       win.removeEventListener('pointerup', end, true);
       win.removeEventListener('pointercancel', end, true);
       if (chosen) handlers.sized?.(chosen);
+    };
+    win.addEventListener('pointermove', move, true);
+    win.addEventListener('pointerup', end, true);
+    win.addEventListener('pointercancel', end, true);
+  }
+
+  /**
+   * The bubble moves with the pointer from its top edge, as Find's bar does from any part of it
+   * that isn't a control. It says where it goes, in the scroller's coordinates, and the host
+   * keeps it there (#1590).
+   */
+  function grab(event: PointerEvent, edge: HTMLElement): void {
+    if (event.button !== 0 || !handlers.moved) return;
+    event.preventDefault();
+    const win = root.ownerDocument.defaultView ?? window;
+    const start = { x: event.clientX, y: event.clientY };
+    const from = { left: parseFloat(root.style.left) || 0, top: parseFloat(root.style.top) || 0 };
+    try {
+      edge.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer that is gone already: the window hears its moves all the same.
+    }
+    root.classList.add('rl-qa-moving');
+    const move = (moved: PointerEvent) =>
+      handlers.moved?.({
+        left: from.left + moved.clientX - start.x,
+        top: from.top + moved.clientY - start.y,
+      });
+    const end = () => {
+      win.removeEventListener('pointermove', move, true);
+      win.removeEventListener('pointerup', end, true);
+      win.removeEventListener('pointercancel', end, true);
+      root.classList.remove('rl-qa-moving');
     };
     win.addEventListener('pointermove', move, true);
     win.addEventListener('pointerup', end, true);
