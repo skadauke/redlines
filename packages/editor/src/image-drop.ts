@@ -89,6 +89,16 @@ export function blockGaps(state: EditorState): BlockGap[] {
   return gaps;
 }
 
+/**
+ * The gap nearest after `pos` in the document: the first that starts at it or after it (after the
+ * block `pos` is in), or the last one when none does. Where an image put at `pos` would not be drawn
+ * (front matter, HTML, a comment, an address), it goes here, on its own line, as near as it can.
+ */
+export function gapAfter(state: EditorState, pos: number): BlockGap | null {
+  const gaps = blockGaps(state);
+  return gaps.find((gap) => gap.pos >= pos) ?? gaps.at(-1) ?? null;
+}
+
 /** The client y of a gap: between the block above and the one below, at the top or at the bottom. */
 function gapY(view: EditorView, gap: BlockGap, blocks: readonly Span[]): number {
   const top = view.documentTop;
