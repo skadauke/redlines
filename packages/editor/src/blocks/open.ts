@@ -43,7 +43,7 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from '../tracked/field.ts';
-import { refusedEditEffect, trackingField } from '../tracked/typing.ts';
+import { openItemFacet, refusedEditEffect, trackingField } from '../tracked/typing.ts';
 import { EMPTY_ITEM, MARKER, unsoundEmptyItem, unsoundEmptyLine } from './empty-item.ts';
 import { BLANK } from './hidden.ts';
 import { blockAt, isGapLine, loose, type Span } from './structure.ts';
@@ -1165,6 +1165,12 @@ export function openBlocks(): Extension {
     Prec.high(leaving),
     Prec.highest(pointer),
     observable,
+    // What typing in an open empty item is written against, with Track Changes on (#1567).
+    openItemFacet.of((state) => {
+      const open = openBlock(state);
+      const back = open?.item ? takeBackChanges(state) : null;
+      return open && back ? { back, from: open.empty.from, to: open.empty.to } : null;
+    }),
   ];
 }
 

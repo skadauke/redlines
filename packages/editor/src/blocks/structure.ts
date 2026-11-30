@@ -312,11 +312,14 @@ function containersOf(state: EditorState, node: SyntaxNode, line: Line): Contain
       const end = task ? task.to : mark.to;
       entry.prefix = { from: mark.from, to: spaceAfter(state, end, line.to) };
     } else if (mark) {
-      // A later line of the item: its indentation, up to the column of the item's text.
+      // A later line of the item: its indentation, up to the column of the item's text, counted
+      // from where its parent's text starts on the item's first line: the spaces in front of the
+      // marker are the item's too (`  1. ` puts the text at the fifth column, walk seed 405 of
+      // `REDLINES_FUZZ=600`).
       const first = state.doc.lineAt(mark.from);
       const column = spaceAfter(state, mark.to, first.to) - first.from;
-      const markColumn = mark.from - first.from;
-      const width = Math.max(0, column - markColumn);
+      const parentEnd = containersOf(state, container, first).at(-2)?.prefix.to ?? first.from;
+      const width = Math.max(0, column - (parentEnd - first.from));
       entry.prefix = { from: pos, to: Math.min(spaceAfter(state, pos, line.to), pos + width) };
     }
     pos = entry.prefix.to;
