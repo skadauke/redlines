@@ -3048,7 +3048,10 @@ bubble does ("Claude", the capitalized handle, §8.6), with the model beside it 
 - **A pick holds for the chat,** not for the app: it is kept with the chat, and a new chat starts
   at the default agent with Preferences' model. The agent of the pick, not its model, is also the
   agent that document's Asks go to when they name none and the bubble's menu has no pick of its own
-  (#1595). Changing the agent in the middle is allowed: each
+  (#1595). **Ask Claude instead** (or Codex, whichever is ready; §8.5), offered when an agent's
+  run fails, is not a pick: it changes the agent of this document's chat for the open session only,
+  so it is not kept with the chat, and a document opened again goes back to its saved pick, or to
+  the default. Changing the agent in the middle is allowed: each
   answer stays the reply of the agent that wrote it, as in Ask (§8.5), and the new agent is given
   the conversation as quoted data. The picker is disabled while a turn runs.
 - **What it offers** comes from the providers (`AgentInfo.models`), so a model added to a provider
