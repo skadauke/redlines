@@ -324,6 +324,22 @@ describe('replacing', () => {
     }
   });
 
+  it('Replace All leaves a picture embedded as a data: address whole (#1622)', () => {
+    const picture = `data:image/png;base64,${'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQ'.repeat(40)}`;
+    const doc = `A ![Logo](${picture}) here, where.\n`;
+    for (const tracking of [false, true]) {
+      const { editor } = mount(doc, { tracking });
+      search(editor, 'e');
+      editor.commands.run('find.replace');
+      bar(editor).replacement!.value = 'E';
+      bar(editor).press('Replace All');
+      expect(newestView(editor.getDoc()).text).toBe(`A ![Logo](${picture}) hErE, whErE.\n`);
+      expect(editor.getDoc()).toContain(picture);
+      expect(undo(editor.view)).toBe(true);
+      expect(editor.getDoc()).toBe(doc);
+    }
+  });
+
   it('replaces all in one step whose user event is input.replace.all', () => {
     for (const tracking of [false, true]) {
       const { editor } = mount('cat, cat, cat.\n', { tracking });

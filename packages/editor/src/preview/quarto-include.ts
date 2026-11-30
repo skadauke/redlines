@@ -117,15 +117,20 @@ class IncludeWidget extends WidgetType {
       open.className = 'rl-include-open';
       open.textContent = 'Open';
       open.setAttribute('aria-label', `Open ${path}`);
+      // A title is the app's hint (docs/widgets.md): it says what a click does, and a ⇧-click.
+      open.title = `Open ${path}. ⇧-click opens it in a new window.`;
+      // A click opens the file here, as it did; with Shift (or ⇧-Return) it opens in a window of its own.
+      const openIt = (shift: boolean) =>
+        shift ? host.open(path, { newWindow: true }) : host.open(path);
       open.addEventListener('mousedown', (event) => {
         event.preventDefault();
-        if (event.button === 0) host.open(path);
+        if (event.button === 0) openIt(event.shiftKey);
       });
       open.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
         event.stopPropagation();
-        host.open(path);
+        openIt(event.shiftKey);
       });
       head.append(open);
     }
@@ -471,16 +476,17 @@ const theme = EditorView.baseTheme({
     color: 'var(--rl-ink-2)',
   },
   '.rl-include-name': { color: 'var(--rl-ink-2)' },
+  // A light gray pill, the chips' ground in the theme's tokens, darker under the pointer (#1587).
   '.rl-include-open': {
     border: 'none',
-    background: 'transparent',
+    backgroundColor: 'var(--rl-tint)',
     color: 'var(--rl-ink-2)',
     font: 'inherit',
     cursor: 'pointer',
-    borderRadius: '4px',
-    padding: '0 4px',
+    borderRadius: '999px',
+    padding: '1px 10px',
   },
-  '.rl-include-open:hover': { color: 'var(--rl-ink)', backgroundColor: 'var(--rl-tint)' },
+  '.rl-include-open:hover': { color: 'var(--rl-ink)', backgroundColor: 'var(--rl-pressed)' },
   '.rl-include-open:focus-visible': {
     outline: '2px solid var(--rl-ink-3)',
     outlineOffset: '1px',

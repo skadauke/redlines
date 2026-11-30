@@ -109,10 +109,11 @@ function notedMove(
     for (const { who, kind, cell, roll } of notes) {
       const cells = readTables(current, parse(current))[0]?.rows[at]?.cells.slice(0, columns) ?? [];
       // (a comment on the first cell of the header of a table with no leading pipe starts on a line
-      // of its own above the table: another rule's case, drawn in the column suites)
-      const one = cell;
-      const here = cells[one];
-      const next = cells[one + 1];
+      // of its own above the table, and one on the first cell of a row is parked at the end of the
+      // line above: both are drawn, #295; the first body row's is refused when it is made, since
+      // its opener would stand on the delimiter row)
+      const here = cells[cell];
+      const next = cells[cell + 1];
       if (!here || (kind === 'across' && !next)) return null;
       const size = here.textTo - here.textFrom;
       const start = here.textFrom + Math.floor(roll * (size + (kind === 'point' ? 1 : 0)));
@@ -259,7 +260,11 @@ function expectWholeTableDeleted(
       const named = parsed.ledger.people.find((p) => p.handle === other?.entry.by)?.name;
       // No replacement of a table that is the whole text can be written where its marker would
       // stand alone on its line: that refusal stays (filed in the PR).
-      if (/a marker would be left alone on its line/.test(error.message)) {
+      if (
+        /a marker would be left alone on its line|Emptying this line can't be tracked\./.test(
+          error.message,
+        )
+      ) {
         continue;
       }
       // Track Changes off, beside another person's pending replacement of the table (lane R2's
@@ -428,7 +433,7 @@ describe('rows, random', () => {
           const cell = pick(target.cells.slice(0, columns));
           if (cell.textTo - cell.textFrom < 1) continue;
           // (a comment on the first cell of the header of a table with no leading pipe starts on a
-          // line of its own above the table: another rule's case, drawn in the column suites)
+          // line of its own above the table, which is drawn too, #295)
           const from = cell.textFrom + Math.floor(random() * (cell.textTo - cell.textFrom));
           over = { from, to: Math.min(cell.textTo, from + 1 + Math.floor(random() * 3)), kind };
         } else {
