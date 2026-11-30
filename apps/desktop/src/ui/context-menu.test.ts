@@ -611,3 +611,173 @@ describe('the selection through a right-click on a control', () => {
     expect(selected()).toBe('Some');
   });
 });
+
+describe('a misspelled word in a text field (#1627)', () => {
+  /** A checker that finds `wrold` misspelled, with guesses, and the rest right. */
+  const checker = (
+    over: Partial<NonNullable<ContextMenuHost['spelling']>> = {},
+  ): NonNullable<ContextMenuHost['spelling']> => ({
+    on: () => true,
+    check: vi.fn((word: string) =>
+      Promise.resolve(
+        word === 'wrold' ? { suggestions: ['world', 'wold', 'wild'], learnable: true } : null,
+      ),
+    ),
+    ignore: vi.fn(),
+    learn: vi.fn(),
+    ...over,
+  });
+  /** A comment box with `text`, in which `word` is the selection, as WebKit makes it on a right-click. */
+  const box = (text = 'Hello wrold there', word = 'wrold') => {
+    const field = textarea(text);
+    const from = text.indexOf(word);
+    field.setSelectionRange(from, from + word.length);
+    return field;
+  };
+  const shown = () => vi.waitFor(() => expect(menu()).not.toBeNull());
+
+  it('offers the checker’s guesses, then Ignore and Learn Spelling, above the field’s own rows', async () => {
+    install({ spelling: checker() });
+    rightClick(box());
+    await shown();
+    expect(labels()).toEqual([
+      'world',
+      'wold',
+      'wild',
+      'Ignore Spelling',
+      'Learn Spelling',
+      'Cut',
+      'Copy',
+      'Paste',
+      'Select All',
+    ]);
+  });
+
+  it('asks the checker about the word alone, and shows the menu only once it has answered', async () => {
+    const spelling = checker();
+    install({ spelling });
+    rightClick(box());
+    expect(spelling.check).toHaveBeenCalledWith('wrold');
+    expect(menu(), 'not before the answer').toBeNull();
+    await shown();
+  });
+
+  it('puts the guess chosen in place of the word, in the box, which keeps the keyboard', async () => {
+    install({ spelling: checker() });
+    const field = box();
+    rightClick(field);
+    await shown();
+    exec().mockReturnValue(false);
+    row('world').click();
+    expect(field.value).toBe('Hello world there');
+    expect(document.activeElement).toBe(field);
+    expect(menu()).toBeNull();
+  });
+
+  it('inserts the guess with the page’s own command where it has one, which Undo takes back', async () => {
+    install({ spelling: checker() });
+    const field = box();
+    rightClick(field);
+    await shown();
+    row('wold').click();
+    expect(exec()).toHaveBeenCalledWith('insertText', false, 'wold');
+  });
+
+  it('ignores the word, or learns it, as the document’s own menu does', async () => {
+    const spelling = checker();
+    install({ spelling });
+    rightClick(box());
+    await shown();
+    row('Ignore Spelling').click();
+    expect(spelling.ignore).toHaveBeenCalledWith('wrold');
+    rightClick(box());
+    await shown();
+    row('Learn Spelling').click();
+    expect(spelling.learn).toHaveBeenCalledWith('wrold');
+  });
+
+  it('offers no Learn Spelling where the checker cannot learn a word', async () => {
+    install({
+      spelling: checker({
+        check: () => Promise.resolve({ suggestions: ['world'], learnable: false }),
+      }),
+    });
+    rightClick(box());
+    await shown();
+    expect(labels()).toEqual(['world', 'Ignore Spelling', 'Cut', 'Copy', 'Paste', 'Select All']);
+  });
+
+  it('says there are no guesses, in gray, where the checker has none', async () => {
+    install({
+      spelling: checker({
+        check: () => Promise.resolve({ suggestions: [], learnable: true }),
+      }),
+    });
+    rightClick(box());
+    await shown();
+    // As the document's own menu says it.
+    expect(labels().slice(0, 3)).toEqual(['No Guesses Found', 'Ignore Spelling', 'Learn Spelling']);
+    expect(disabled('No Guesses Found')).toBe(true);
+  });
+
+  it('has only the field’s rows for a word that is right, or a selection of more than a word', async () => {
+    const spelling = checker();
+    install({ spelling });
+    rightClick(box('Hello world there', 'world'));
+    await shown();
+    expect(labels()).toEqual(['Cut', 'Copy', 'Paste', 'Select All']);
+    document.body.replaceChildren();
+    rightClick(box('Hello wrold there', 'Hello wrold'));
+    await shown();
+    expect(labels()).toEqual(['Cut', 'Copy', 'Paste', 'Select All']);
+    expect(spelling.check).not.toHaveBeenCalledWith('Hello wrold');
+  });
+
+  it('asks nothing of a field that does not spell-check, or while the preference is off', async () => {
+    const spelling = checker();
+    install({ spelling });
+    const plain = box();
+    plain.spellcheck = false;
+    rightClick(plain);
+    await shown();
+    expect(labels()).toEqual(['Cut', 'Copy', 'Paste', 'Select All']);
+    expect(spelling.check).not.toHaveBeenCalled();
+    uninstall();
+    document.body.replaceChildren();
+    const off = checker({ on: () => false });
+    install({ spelling: off });
+    rightClick(box());
+    await shown();
+    expect(labels()).toEqual(['Cut', 'Copy', 'Paste', 'Select All']);
+    expect(off.check).not.toHaveBeenCalled();
+  });
+
+  it('shows the menu without guesses when the checker is slow or fails, and never waits long', async () => {
+    vi.useFakeTimers();
+    install({ spelling: checker({ check: () => new Promise(() => {}) }) });
+    rightClick(box());
+    expect(menu()).toBeNull();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(labels()).toEqual(['Cut', 'Copy', 'Paste', 'Select All']);
+    vi.useRealTimers();
+  });
+
+  it('shows the menu of the latest right-click only, whichever answer comes last', async () => {
+    let answer: (verdict: { suggestions: string[]; learnable: boolean }) => void = () => {};
+    install({
+      spelling: checker({
+        check: () => new Promise((resolve) => (answer = resolve)),
+      }),
+    });
+    rightClick(box());
+    // Another right-click, on a word that is right, shows at once; the first answer then comes.
+    uninstall();
+    document.body.replaceChildren();
+    install({ spelling: checker() });
+    rightClick(box('Fine words here', 'words'));
+    await shown();
+    answer({ suggestions: ['world'], learnable: true });
+    await Promise.resolve();
+    expect(labels()).toEqual(['Cut', 'Copy', 'Paste', 'Select All']);
+  });
+});

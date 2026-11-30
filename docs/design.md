@@ -510,9 +510,13 @@ The window, on the desktop:
   Delete, which are the ⋯'s, in a note and in the toolbar's card; an outline entry's Go to; the
   table's corner handle's Clear Contents and Delete Table (the row and column handles have their
   own menus); in a text field (the find field, a comment's box, a field of Preferences), Cut,
-  Copy, Paste and Select All, which work on the field's selection, Paste as ⌘V does; and anywhere
-  else, none. A right-click on a control moves nothing: it selects no word under the pointer and
-  takes no keyboard from the text. A plugin offers a menu of its own for a control with
+  Copy, Paste and Select All, which work on the field's selection, Paste as ⌘V does, and, for a
+  misspelled word in a field that spell checks (a comment's or reply's box), the guesses of the
+  checker the document uses on top, in bold, with Ignore Spelling and Learn Spelling after them as
+  the toolbar's spelling menu has them (#1627; "No Guesses Found" when there are none, and nothing
+  where spell check is off in Preferences or the selection is more than one word; the menu waits
+  for the checker for a moment, never longer); and anywhere else, none. A right-click on a control
+  moves nothing: it selects no word under the pointer and takes no keyboard from the text. A plugin offers a menu of its own for a control with
   `offerContextMenu` (`@redlines/plugin-api/context-menu`) and draws none itself.
 - **No number badges.** Counts appear where you look for them, such as "Change 3 of 17" on the
   review bar.

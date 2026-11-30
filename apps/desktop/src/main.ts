@@ -153,6 +153,7 @@ import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-targ
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import { installContextMenus } from './ui/context-menu.ts';
+import { fieldSpelling } from './ui/field-spelling.ts';
 import {
   createDevLog,
   documentHash,
@@ -257,16 +258,30 @@ const app = element('.rl-app');
 const main = element('.rl-main');
 const scroller = element('.rl-scroller');
 const notice = createNotice(main);
+// Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
+// app, and the bundled dictionary where the app has none, and in a plain browser. The editor and
+// the text fields' right-click menu share it (#1627).
+const spellChecker = isTauri
+  ? systemSpellChecker(() => bundledSpellChecker())
+  : bundledSpellChecker();
 // What a right-click shows, here and in every window of the app (ui/context-menu.ts, #1575): the
 // system's menu never, a text field's Cut, Copy, Paste and Select All, and what a control offers.
 // Paste is the Mac's own where the host has it, so that what a web page put on the clipboard is
-// converted as ⌘V does it, and the clipboard's text otherwise.
+// converted as ⌘V does it, and the clipboard's text otherwise. A misspelled word in a comment's box
+// has the checker's guesses, Ignore Spelling and Learn Spelling at the top (#1627), through the
+// document's editor, which is made below.
 installContextMenus(document, {
   ...(host.pasteInDocument
     ? { paste: () => host.pasteInDocument?.() ?? Promise.resolve(false) }
     : {}),
   readText: () => host.readClipboardText(),
   notice: (message) => notice.flash(message),
+  spelling: fieldSpelling({
+    checker: spellChecker,
+    on: () => settings.spellCheck,
+    ignore: (word) => editor.ignoreSpelling(word),
+    learn: (word) => editor.learnSpelling(word),
+  }),
 });
 // The dev log, in a build that isn't a release (dev-log.ts, #1205): what the person is told, and
 // what the editor refuses, is kept in it, and so are errors and agent runs below.
@@ -781,9 +796,7 @@ const editor = createEditor(element('#editor'), {
   // Crop… (#624): a cropped copy of the picture goes in the project's folder for images.
   cropImage: isTauri || import.meta.env.DEV ? (src, crop) => cropLocalImage(src, crop) : undefined,
   typing: typingOf(settings),
-  // Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
-  // app, and the bundled dictionary where the app has none, and in a plain browser.
-  spelling: isTauri ? systemSpellChecker(() => bundledSpellChecker()) : bundledSpellChecker(),
+  spelling: spellChecker,
   // A word ended with a space, punctuation or Return gets the system's correction (its
   // autocorrection, or a text replacement), which only the app can ask for; a plain
   // browser has none. Asked only while Preferences' spell check is on (the editor sees to that).

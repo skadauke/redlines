@@ -16,6 +16,8 @@ export interface ContextMenuItem {
   disabled?: boolean;
   /** Why the row is disabled, as its hint. */
   why?: string;
+  /** In bold, as a spelling guess is: what the menu is mostly for. */
+  strong?: boolean;
 }
 
 /** A row, or a line between groups of rows. */

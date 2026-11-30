@@ -36,6 +36,23 @@ export interface ContextMenuHost {
   readText?: () => Promise<string>;
   /** Says what could not be done, without interrupting. */
   notice?: (message: string) => void;
+  /** The document's spell checker, for a misspelled word in a text field (#1627). */
+  spelling?: FieldSpelling;
+}
+
+/**
+ * What the app's spell checker, the one the document uses, tells a text field's menu about a word
+ * (#1627): WebKit's own menu had the guesses of its checker for a comment's box, and is gone.
+ */
+export interface FieldSpelling {
+  /** Whether spell checking is on (Preferences), asked at each right-click. */
+  on: () => boolean;
+  /** The checker's verdict on a word: its guesses (maybe none) where it is misspelled, else null. */
+  check: (word: string) => Promise<{ suggestions: readonly string[]; learnable: boolean } | null>;
+  /** Ignore Spelling: the word is underlined no more in this document. */
+  ignore: (word: string) => void;
+  /** Learn Spelling: the checker adds the word to the person's dictionary. */
+  learn: (word: string) => void;
 }
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
@@ -53,6 +70,15 @@ const NO_TEXT = 'The clipboard has no text to paste.';
 
 /** The window's edge, and the space a menu keeps from it. */
 const MARGIN = 8;
+
+/** The longest a field's menu waits for the checker's verdict on a word, which it shows without. */
+const SPELLING_MS = 400;
+
+/** The most guesses a menu shows. */
+const MOST_GUESSES = 8;
+
+/** A word of letters, which may hold apostrophes and hyphens: what the checker is asked about. */
+const WORD = /^[\p{L}\p{M}][\p{L}\p{M}'’-]*$/u;
 
 /** How soon a right-click comes after the press that made it: later, it is from the keyboard. */
 const PRESS_MS = 1000;
@@ -155,6 +181,72 @@ function fieldMenu(field: Field, host: ContextMenuHost): ContextMenuEntry[] {
   ];
 }
 
+/**
+ * The word a right-click in a text field is on, if the checker is to be asked about it: the
+ * selection when it is a word (WebKit selects the word under a right-click in a field), else the word
+ * around the caret; none where the field does not spell-check, the preference is off, or what is
+ * selected is more than a word.
+ */
+function wordIn(
+  field: Field,
+  host: ContextMenuHost,
+): { word: string; from: number; to: number } | null {
+  if (!host.spelling?.on()) return null;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return null;
+  if (field.spellcheck === false || field.getAttribute('spellcheck') === 'false') return null;
+  if (field.type === 'password') return null;
+  const value = field.value;
+  let from: number;
+  let to: number;
+  try {
+    from = field.selectionStart ?? 0;
+    to = field.selectionEnd ?? from;
+  } catch {
+    return null;
+  }
+  if (from === to) {
+    // A caret: the word around it.
+    const letter = /[\p{L}\p{M}'’-]/u;
+    while (from > 0 && letter.test(value[from - 1] ?? '')) from -= 1;
+    while (to < value.length && letter.test(value[to] ?? '')) to += 1;
+  }
+  const word = value.slice(from, to);
+  return WORD.test(word) ? { word, from, to } : null;
+}
+
+/** Puts `guess` in place of the word at `[from, to]` of the field, as typing does, which Undo takes back. */
+function replaceWord(field: Field, from: number, to: number, word: string, guess: string): void {
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+  field.focus({ preventScroll: true });
+  // The field changed while the menu was open: the word is no longer there.
+  if (field.value.slice(from, to) !== word) return;
+  field.setSelectionRange(from, to);
+  if (field.ownerDocument.execCommand('insertText', false, guess)) return;
+  field.setRangeText(guess, from, to, 'end');
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** The guesses for a misspelled word, then Ignore Spelling and Learn Spelling where it can. */
+function spellingRows(
+  verdict: { suggestions: readonly string[]; learnable: boolean },
+  at: { word: string; from: number; to: number },
+  field: Field,
+  spelling: FieldSpelling,
+): ContextMenuEntry[] {
+  const guesses: ContextMenuEntry[] = verdict.suggestions.slice(0, MOST_GUESSES).map((guess) => ({
+    label: guess,
+    strong: true,
+    run: () => replaceWord(field, at.from, at.to, at.word, guess),
+  }));
+  if (guesses.length === 0)
+    guesses.push({ label: 'No Guesses Found', run: () => {}, disabled: true });
+  return [
+    ...guesses,
+    { label: 'Ignore Spelling', run: () => spelling.ignore(at.word) },
+    ...(verdict.learnable ? [{ label: 'Learn Spelling', run: () => spelling.learn(at.word) }] : []),
+  ];
+}
+
 /** The look of the menu: the table handles' menu, which it stands beside, in the theme's tokens. */
 const STYLE = `
 .rl-context-menu {
@@ -171,6 +263,7 @@ const STYLE = `
 .rl-context-item:focus { outline: none; }
 .rl-context-item[aria-disabled="true"] { color: var(--rl-ink-3); }
 .rl-context-item[aria-disabled="true"]:hover { background: none; }
+.rl-context-item[data-strong] { font-weight: 700; }
 .rl-context-divider { height: 1px; margin: 4px 6px; background: var(--rl-rule); }
 `;
 
@@ -198,6 +291,9 @@ export function installContextMenus(doc: Document, host: ContextMenuHost = {}): 
   const win = doc.defaultView ?? window;
   const removeStyle = installStyle(doc);
   let open: Open | null = null;
+  /** The right-clicks so far: a menu that waited for a verdict is shown only by the last. */
+  let pending = 0;
+  let alive = true;
 
   const close = (restore = false): void => {
     if (!open) return;
@@ -254,6 +350,7 @@ export function installContextMenus(doc: Document, host: ContextMenuHost = {}): 
       // Reached with the keys, not with Tab from the page.
       row.tabIndex = -1;
       row.textContent = entry.label;
+      if (entry.strong) row.dataset['strong'] = '';
       if (entry.disabled) {
         // Disabled: it stays in the menu, says why, and a click leaves the menu open.
         row.setAttribute('aria-disabled', 'true');
@@ -271,6 +368,7 @@ export function installContextMenus(doc: Document, host: ContextMenuHost = {}): 
   const onContextMenu = (event: MouseEvent): void => {
     // Answered: by the toolbar in the document's text, a table's handles, a card's menu.
     if (event.defaultPrevented) return;
+    pending += 1;
     const decided = classifyRightClick(event.target, event.shiftKey);
     // ⇧ with the right-click in the text is the system's own menu.
     if (decided.kind === 'system') return;
@@ -283,7 +381,31 @@ export function installContextMenus(doc: Document, host: ContextMenuHost = {}): 
       x = box.left;
       y = box.bottom;
     }
-    show(fieldMenu(decided.field, host), x, y);
+    const rows = fieldMenu(decided.field, host);
+    const at = wordIn(decided.field, host);
+    const { spelling } = host;
+    if (!at || !spelling) {
+      show(rows, x, y);
+      return;
+    }
+    // A word the checker may flag: its guesses come first, and the menu waits for the verdict (a
+    // moment at most, and the right-click that comes last is the one shown).
+    const mine = (pending += 1);
+    let done = false;
+    const finish = (verdict: Awaited<ReturnType<FieldSpelling['check']>>) => {
+      if (done || !alive || mine !== pending) return;
+      done = true;
+      clearTimeout(timer);
+      show(
+        verdict
+          ? [...spellingRows(verdict, at, decided.field, spelling), 'divider', ...rows]
+          : rows,
+        x,
+        y,
+      );
+    };
+    const timer = setTimeout(() => finish(null), SPELLING_MS);
+    spelling.check(at.word).then(finish, () => finish(null));
   };
 
   const onOffer = (event: Event): void => {
@@ -410,6 +532,7 @@ export function installContextMenus(doc: Document, host: ContextMenuHost = {}): 
   win.addEventListener('resize', onAway);
 
   return () => {
+    alive = false;
     close();
     doc.removeEventListener('keydown', onKey, true);
     doc.removeEventListener('pointerdown', onPress, true);
