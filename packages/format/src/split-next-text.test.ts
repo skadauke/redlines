@@ -72,7 +72,7 @@ describe("text typed at the start of the line after another person's split (#107
     const from = view.map.toSource(view.text.indexOf('beta'), -1);
     const edit = { from, to: from, insert: ' ' };
     expect(() => fineEdits(text, [edit], { author: bo, time: TIME, random })).toThrow(
-      'Text can not start the line after a line break that someone inserted yet.',
+      "Text at the start of the line after someone else's line break can't be tracked.",
     );
     // The same author's continuation writes as it did.
     const own = file('- alpha<!--split k3x9-->\n  beta', { k3x9: 'bo' });

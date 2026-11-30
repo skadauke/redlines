@@ -14,7 +14,7 @@ describe('the outline plugin', () => {
       author: { handle: 'ada', name: 'Ada Lovelace' },
     });
     const declared = plugin.manifest.contributes?.commands?.map(({ id }) => id);
-    expect(declared).toEqual(['outline.focus', 'outline.toggle']);
+    expect(declared).toEqual(['outline.focus']);
     const remove = plugin.activate({
       editor,
       host: {},

@@ -89,6 +89,66 @@ test.describe('the OpenClaw setup window @views', () => {
     await shot('setup-window-failures');
   });
 
+  // The last screen asks once whether the new agent answers Ask and the chat from now on (#1595),
+  // and keeps the answer where Preferences keeps the default agent.
+  test('the last screen asks whether the new agent is the default, and Preferences keep the answer', async ({
+    start,
+  }) => {
+    const j = await start({ doc: 'Hello\n', tracking: false });
+    const page = await j.page.context().newPage();
+    await page.setViewportSize({ width: 780, height: 720 });
+    await page.emulateMedia({ colorScheme: j.options.scheme });
+    const shot = (name: string) => writeShot(page, j.info, shotName(name, j.options));
+    const sheet = page.locator('.rl-oc-sheet');
+    const stored = () =>
+      page.evaluate(
+        () =>
+          (
+            JSON.parse(localStorage.getItem('redlines.settings') ?? '{}') as {
+              defaultAgent?: string;
+            }
+          ).defaultAgent ?? null,
+      );
+
+    // The app's own last screen: the agent is connected, and there is no test to run yet.
+    await page.goto('/openclaw-setup.html?oc=test&agent=Moby');
+    await expect(sheet.getByRole('heading', { name: 'Moby is connected.' })).toBeVisible();
+    const question = sheet.locator('[data-question="default-agent"]');
+    await expect(question.getByRole('heading')).toHaveText('Make Moby your default agent?');
+    await expect(question).toContainText('often take a minute or more');
+    await shot('setup-window-default-question');
+    expect(await stored()).toBeNull();
+
+    // Not Now leaves the default alone.
+    await question.getByRole('button', { name: 'Not Now' }).click();
+    await expect(question).toHaveCount(0);
+    await expect(sheet).toContainText('Your default agent stays as it was');
+    expect(await stored()).toBeNull();
+    await shot('setup-window-default-declined');
+
+    // Make Moby the Default sets it, as Preferences' own row would.
+    await page.goto('/openclaw-setup.html?oc=test&agent=Moby');
+    await page.getByRole('button', { name: 'Make Moby the Default' }).click();
+    await expect(sheet).toContainText('Moby is your default agent');
+    await expect(question).toHaveCount(0);
+    expect(await stored()).toBe('moby-ada');
+    await shot('setup-window-default-made');
+
+    // Asked after the test passes, where the app has one to run: not before it, and once.
+    await page.goto('/openclaw-setup.html?oc=test&agent=Ada&test=1');
+    await expect(sheet.getByText('Ada answered')).toBeVisible();
+    await expect(sheet.locator('[data-question="default-agent"] h2')).toHaveText(
+      'Make Ada your default agent?',
+    );
+    await shot('setup-window-default-after-test');
+    // Nothing raw shows, and the text is the theme's size.
+    expect(await sheet.innerText()).not.toMatch(/<!--|\{#|\\n/);
+    const size = await question
+      .locator('p')
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+    expect(size).toBeGreaterThanOrEqual(13);
+  });
+
   // Tailscale on this Mac: each check turns green or acts, in plain words (the page's scripted
   // answers; the wait screens take what was done as a query, macSetupFor in dev-openclaw.ts).
   test('Tailscale on this Mac: every check and what it offers', async ({ start }) => {
@@ -195,7 +255,7 @@ test.describe('the OpenClaw setup window @views', () => {
     await shot('setup-no-gateway-no-https');
   });
 
-  test('Preferences › Agents has the card and a button for the setup, and no sheet', async ({
+  test('Preferences › Agents has the agent in its list and Add Agent… for the setup, and no sheet', async ({
     start,
   }) => {
     const j = await start({ doc: 'Hello\n', tracking: false });
@@ -203,13 +263,18 @@ test.describe('the OpenClaw setup window @views', () => {
     await prefs.setViewportSize({ width: 560, height: 700 });
     await prefs.emulateMedia({ colorScheme: j.options.scheme });
     await prefs.goto('/preferences.html?oc=card');
-    const connect = prefs.getByRole('button', { name: 'Connect OpenClaw…' });
-    await expect(connect).toBeVisible();
-    await expect(prefs.locator('.rl-oc-card')).toBeVisible();
+    const moby = prefs.locator('.rl-agent-row', { hasText: 'Moby' });
+    await expect(moby).toBeVisible();
     await writeShot(prefs, j.info, shotName('prefs-agents-openclaw', j.options));
-    // In the app the button opens the window; in a page it opens the setup page in a tab.
+    // The agent's card is in its sheet.
+    await moby.click();
+    await expect(prefs.locator('.rl-pref-sheet .rl-oc-card')).toBeVisible();
+    await prefs.getByRole('button', { name: 'Done' }).click();
+    // In the app Add Agent… › OpenClaw on another computer opens the window; in a page it opens
+    // the setup page in a tab.
     const opened = prefs.context().waitForEvent('page');
-    await connect.click();
+    await prefs.getByRole('button', { name: 'Add Agent…' }).click();
+    await prefs.getByRole('menuitem', { name: 'OpenClaw on another computer…' }).click();
     const setup = await opened;
     await expect(setup.locator('.rl-oc-sheet')).toBeVisible();
     await expect(prefs.locator('.rl-oc-sheet')).toHaveCount(0);

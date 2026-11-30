@@ -125,7 +125,7 @@ describe('typing, deleting and replacing in a cell of a table (format §3.7)', (
     expect(rowsOf(newestView(after).text)?.[1]).toEqual(['-', 'x-']);
     // The delimiter row itself takes no change.
     expect(() => track(dashes, type(at(dashes, '- | -', 1), '-'))).toThrow(
-      'A line that is only Markdown syntax takes no change.',
+      "Changes on a line made only of formatting symbols can't be tracked.",
     );
   });
 });

@@ -206,10 +206,10 @@ describe('keys right after a hard break’s backslash (#235)', () => {
   it('is refused where nothing can stand after the backslash, with words that say why', () => {
     // The closer would have to follow the backslash, or start a line that takes no marker.
     for (const [body, key, words] of [
-      ['## Head‸ ##', { insert: '\\' }, /closing #s.*A backslash takes in the character after it/],
-      ['One two‸\n\n---', { insert: '\\' }, /line after it takes no change/],
-      ['One two‸\n\n```\nx\n```', { insert: '\\' }, /line after it takes no change/],
-      ['One two‸\n\n[x]: http://u', { insert: '\\' }, /line after it takes no change/],
+      ['## Head‸ ##', { insert: '\\' }, /closing # signs/],
+      ['One two‸\n\n---', { insert: '\\' }, /^A backslash here can't be tracked/],
+      ['One two‸\n\n```\nx\n```', { insert: '\\' }, /^A backslash here can't be tracked/],
+      ['One two‸\n\n[x]: http://u', { insert: '\\' }, /^A backslash here can't be tracked/],
     ] as const) {
       expect(() => press(body, key), body).toThrow(words);
       try {
@@ -230,7 +230,9 @@ describe('a whole tag alone on its line after a soft break that starts a quote o
       'One two‸\n> > <custom>',
       'One two‸\n1. <custom>',
     ]) {
-      expect(() => press(body, { insert: '\\' }), body).toThrow(/can't end a block/);
+      expect(() => press(body, { insert: '\\' }), body).toThrow(
+        /^A backslash (?:at the end of a paragraph|here) can't be tracked/,
+      );
     }
     // In the same container, it goes on with the paragraph: the line is text, and a word of it is taken.
     expectRows([
@@ -432,17 +434,17 @@ describe('a backslash typed at the end of the document (#223)', () => {
       ['One two<!--ins k3x9-->x‸<!--/k3x9-->', { k3x9: 'bo' }],
     ] as const) {
       expect(() => press(body, { insert: '\\' }, marks), body).toThrow(
-        /marker of Bo Chen's insertion/,
+        /backslash right before Bo Chen's insertion/,
       );
     }
   });
 
   it('refuses a backslash at the end of a link reference definition, and only that', () => {
     expect(() => press('a\n\n[a]: http://x‸', { insert: '\\' })).toThrow(
-      /link reference definition/,
+      /end of a link definition/,
     );
     expect(() => press('[a]: http://x‸\n\nb', { insert: '\\' })).toThrow(
-      /link reference definition/,
+      /end of a link definition/,
     );
     // Other keys there are as they were.
     expect(() => press('a\n\n[a]: http://x‸', { insert: 'y' })).not.toThrow();
@@ -450,7 +452,9 @@ describe('a backslash typed at the end of the document (#223)', () => {
 
   it('is refused with words that say why where there is no place for the closer', () => {
     for (const body of ['One two‸\n\n---', 'One two‸\n\n| a |\n|---|\n| 1 |']) {
-      expect(() => press(body, { insert: '\\' }), body).toThrow(/line after it takes no change/);
+      expect(() => press(body, { insert: '\\' }), body).toThrow(
+        /^A backslash here can't be tracked/,
+      );
     }
   });
 });
@@ -495,7 +499,7 @@ describe('keys after the line break that a backslash brought at the end of the d
         expect(
           () => press(brought(start), { insert }, own),
           `${JSON.stringify(start)} ${JSON.stringify(insert)}`,
-        ).toThrow(/leave a marker at the start of a line after a backslash, in a list/);
+        ).toThrow(/right after a backslash in a list/);
       }
       // What leaves the closer the last line is written.
       expectWritten([
@@ -677,7 +681,7 @@ function prefixOf(view: string, caret: number): string {
 /** The words of the refusals that are meant: no place for the closer of a change that takes in the
  * text after a backslash. */
 const MEANT =
-  /can't end a block|closing #s|between a hard break and the line end|would start a line|take no change|only Markdown syntax|line that opens or closes code|every order of decisions reads alike|inside code|can't stand right in front|replaces ends in a backslash|hide other changes|inside a code block|take the start of the block|altering other text|marker at the start|inserted yet|line's indentation|ends the line here|Decide/i;
+  /backslash at the end of a paragraph|backslash here can't|closing # signs|between a line's hard break and its end|start of this line|made only of formatting symbols|opening or closing line of a code block|record this edit exactly|inside code|backslash right before|ends in a backslash|hide other changes|inside a code block|in this code block|line break at the end of this text|without changing other text|line break here can't|right after a backslash in a list|someone else's line break|in front of a line's bullet|next to a backslash|tracked (?:beside|inside)|would change how|Decide/i;
 
 describe('random keys next to backslashes read as micromark reads them (#223, #235)', () => {
   it(
@@ -842,7 +846,7 @@ describe("a hard break typed next to another person's pending deletion of a bloc
         );
       } else {
         expect(() => trackedEdits(text, [edit], context(ada, ids))).toThrow(
-          /every order of decisions reads alike/,
+          /record this edit exactly/,
         );
       }
       expect(readsAsNewest(after)).toBe(true);

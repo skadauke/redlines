@@ -37,6 +37,7 @@ import {
   setIncludeTexts,
 } from './include-texts.ts';
 import { citationsStamp, listMayChange } from './quarto-cites.ts';
+import { revealsSource } from './reveal.ts';
 import {
   mountReading,
   outerFacet,
@@ -117,15 +118,20 @@ class IncludeWidget extends WidgetType {
       open.className = 'rl-include-open';
       open.textContent = 'Open';
       open.setAttribute('aria-label', `Open ${path}`);
+      // A title is the app's hint (docs/widgets.md): it says what a click does, and a ⇧-click.
+      open.title = `Open ${path}. ⇧-click opens it in a new window.`;
+      // A click opens the file here, as it did; with Shift (or ⇧-Return) it opens in a window of its own.
+      const openIt = (shift: boolean) =>
+        shift ? host.open(path, { newWindow: true }) : host.open(path);
       open.addEventListener('mousedown', (event) => {
         event.preventDefault();
-        if (event.button === 0) host.open(path);
+        if (event.button === 0) openIt(event.shiftKey);
       });
       open.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
         event.stopPropagation();
-        host.open(path);
+        openIt(event.shiftKey);
       });
       head.append(open);
     }
@@ -250,11 +256,9 @@ export function includeDecorations(state: EditorState): DecorationSet {
   ].join(' ');
   const ranges: Range<Decoration>[] = [];
   for (const line of lines) {
-    // The source shows for a caret on the line or a selection inside it; a selection that spans
-    // the block (Select All) leaves it drawn.
-    const spans = state.selection.ranges.some((r) => r.from < line.from && r.to > line.to);
-    const touches = state.selection.ranges.some((r) => r.from <= line.to && r.to >= line.from);
-    if (touches && !spans) continue;
+    // The source shows for a caret on the line or a selection made inside it; a selection that
+    // covers the block (Select All) leaves it drawn.
+    if (revealsSource(state, line.from, line.to)) continue;
     // (The drawing follows the texts of the includes inside it too, and what their citations print
     // with, which is the whole document's.)
     const nested = nestedTexts(line.path, texts);
@@ -471,16 +475,17 @@ const theme = EditorView.baseTheme({
     color: 'var(--rl-ink-2)',
   },
   '.rl-include-name': { color: 'var(--rl-ink-2)' },
+  // A light gray pill, the chips' ground in the theme's tokens, darker under the pointer (#1587).
   '.rl-include-open': {
     border: 'none',
-    background: 'transparent',
+    backgroundColor: 'var(--rl-tint)',
     color: 'var(--rl-ink-2)',
     font: 'inherit',
     cursor: 'pointer',
-    borderRadius: '4px',
-    padding: '0 4px',
+    borderRadius: '999px',
+    padding: '1px 10px',
   },
-  '.rl-include-open:hover': { color: 'var(--rl-ink)', backgroundColor: 'var(--rl-tint)' },
+  '.rl-include-open:hover': { color: 'var(--rl-ink)', backgroundColor: 'var(--rl-pressed)' },
   '.rl-include-open:focus-visible': {
     outline: '2px solid var(--rl-ink-3)',
     outlineOffset: '1px',

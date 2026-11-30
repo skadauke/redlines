@@ -24,7 +24,7 @@ import type { AgentInfo, AgentRequest, HostAgents, ToolLines } from '@redlines/p
 import { agentHandle } from '../runs.ts';
 import type { AltDescriber, AltImage, AltWriter } from './index.ts';
 
-export interface AltAgentDeps {
+interface AltAgentDeps {
   agents: HostAgents;
   author: Author;
   document: {

@@ -276,11 +276,12 @@ describe('the local images of a preview', () => {
     '',
   ].join('\n');
 
-  it('are the paths the document wrote, in order, each once, and none that is not a path', () => {
+  it('are the paths the document wrote, in order, each once, and the pictures it holds as data: addresses, and none that is neither', () => {
     expect(previewImages(text)).toEqual([
       'images/one.png',
       'my pics/two .jpg',
       '../up/three.gif',
+      'data:image/png;base64,AAAA',
       '/tmp/abs.png',
     ]);
   });
@@ -337,5 +338,45 @@ describe('the local images of a preview', () => {
     const html = renderPreview(text, 'pictures.md');
     expect(html).not.toContain('<img');
     expect(html).toContain('<span class="rl-image">first</span>');
+  });
+});
+
+describe('a picture embedded as a data: address in a preview (#1622)', () => {
+  const png =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
+  const text = `# Logo\n\nA ![the logo](${png}) in the text, and ![again](${png}).\n\n![page](data:text/html;base64,PGI+eDwvYj4=)\n`;
+
+  it('is asked of the host whole, once, and a data: address that holds no image is not', () => {
+    expect(previewImages(text)).toEqual([png]);
+  });
+
+  it('is drawn where the host decoded it, by the address the document wrote, and is its alt text where it did not', () => {
+    const html = renderPreview(text, 'logo.md', false, new Map([[png, 'img-0']]));
+    expect(html).toContain('<img class="rl-image" src="cid:img-0" alt="the logo">');
+    expect(html).toContain('<img class="rl-image" src="cid:img-0" alt="again">');
+    expect(html).toContain('<span class="rl-image">page</span>');
+    // The page never holds the address: the picture comes as an attachment, and the policy has no data:.
+    expect(html).not.toContain('data:image');
+    expect(html).toContain('img-src cid:');
+    expect(renderPreview(text, 'logo.md')).not.toContain('<img');
+  });
+
+  it('is found in an <img> tag, in a file with CRLF line breaks, and when it is long', () => {
+    expect(previewImages(`<img src="${png}" alt="tag" width="8">\n`)).toEqual([png]);
+    const reference = `![r][r]\r\n\r\n[r]: ${png}\r\n`;
+    expect(previewImages(reference)).toEqual([png]);
+    // 250,000 letters of base64, which a preview of the first part of a document may hold.
+    const big = `data:image/png;base64,${'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'.repeat(7800)}`;
+    const started = Date.now();
+    expect(previewImages(`![big](${big}) and ![again](${big})\n`)).toEqual([big]);
+    expect(renderPreview(`![big](${big})\n`, 'big.md', false, new Map([[big, 'img-0']]))).toContain(
+      '<img class="rl-image" src="cid:img-0" alt="big">',
+    );
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('counts in the limit of what the preview draws: a document cut short has the pictures of its first part', () => {
+    const long = `![first](${png})\n\n${'A paragraph of text.\n\n'.repeat(MAX_CHARS / 20)}![last](${png.replace('AAAA', 'BBBB')})\n`;
+    expect(previewImages(long)).toEqual([png]);
   });
 });

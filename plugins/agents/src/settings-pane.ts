@@ -1,162 +1,66 @@
-// The Agents pane of Preferences (design, Preferences and The log): the agents found on this Mac,
-// their state and the next step for each (Update, Sign In, or the command that installs it, and
-// Check Again always), what agents may read, the answers remembered per folder, and the logs.
-// Where the host keeps a list of other agents (any agent that speaks the Agent Client Protocol, as
-// a name and a command), they are listed too; the app keeps that list out of the pane for now.
+// The Agents pane of Preferences (design §8.6, #1382): one list of the agents, a row each with its
+// state and its model, and a sheet for each row with that agent's details (sign in or update, its
+// handle, its model, its skill); then what agents may do (what they may read, the web, the answers
+// remembered for folders), and Advanced, folded: the logs, where each program is, what installs
+// one that isn't there, and the skill files. Add Agent… offers the kinds of agent there are.
 // The window it draws in is the app's; this knows only the rows, and takes what it needs from
 // `deps`.
 // Its classes are the Preferences window's (apps/desktop/src/preferences/preferences.css).
 
-import type { AgentModel, AgentScope, AgentState } from '@redlines/plugin-api';
-import { narrower } from './reach.ts';
-import { privacyMessage } from './blocked-message.ts';
+import { advancedSection } from './advanced-section.ts';
+import { agentCard, handleLabel, type AgentCard } from './agent-card.ts';
+import { agentIcon, iconOfAgent, type AgentIconName } from './agent-icons.ts';
+import { addAgent, agentList, type ListRow } from './agent-list.ts';
+import { mayDoSection } from './may-do-section.ts';
+import { connectionLine } from './openclaw/node.ts';
+import { guidedModel, type GuidedModel } from './openclaw/guided.ts';
+import type { OpenClawConnection } from './openclaw/connection.ts';
+import { isLocalGateway, openClawSection, type OpenClawAgent } from './openclaw-pane.ts';
 import { button, el, reasonOf, row, textField, uniqueId } from './pane-dom.ts';
-import { defaultAgentRow, type DefaultChoice } from './default-agent-field.ts';
-import { forgetting, readableAgain, readableAgainText } from './widened.ts';
-import { modelField } from './model-field.ts';
-import { isNewer } from './versions.ts';
-import { handleField } from './handle-field.ts';
+import { openPaneSheet } from './pane-sheet.ts';
+import type { AgentsPaneDeps, OtherAgent } from './pane-types.ts';
+import { ALL_AGENTS } from './reach.ts';
 import { displayName, handleOf } from './handles.ts';
-import { renderOpenClaw, type OpenClawDeps } from './openclaw-pane.ts';
-import { skillControls, type PaneSkill } from './skill-controls.ts';
+import type { ChipKind } from './agent-card.ts';
 
+export type {
+  AgentsPaneDeps,
+  AgentsPaneSettings,
+  OtherAgent,
+  SetupResult,
+  SetupUnderWay,
+} from './pane-types.ts';
 export type { PaneSkill, SkillInstalled, SkillState } from './skill-controls.ts';
 
-/** The part of the app's settings this pane reads and changes. */
-export interface AgentsPaneSettings {
-  agentScope: 'document' | 'folder' | 'everything';
-  /** What the person allowed each agent, keyed `agent|folder`. */
-  consent: Record<string, 'document' | 'folder' | 'everything' | 'no'>;
-  /** The handle the person gave each agent, by id (#558). */
-  agentHandles: Record<string, string>;
-  /** The agent an Ask that names none goes to (#528); none chosen means the first ready one. */
-  defaultAgent?: string | null;
-  /** The model chosen for each agent, by id (#530); an agent with none runs its default. */
-  agentModels?: Record<string, string>;
-  /** Whether agents may use the web (#529): one switch for every agent. */
-  webAccess?: boolean;
-}
-
-/** An agent the person added, as the pane shows it. */
-export interface OtherAgent {
+/** What the sheet's header says of an agent, and what a row of the list says of it. */
+interface Entry {
+  /** Tells it from the others in the list. */
+  key: string;
+  /** The id Ask and the chat know it by, which the default agent is chosen by. */
   id: string;
+  icon: AgentIconName;
   name: string;
-  /** The program and its arguments, as the person allowed them. */
-  command: string;
+  /** Whether Ask can go to it now: a program that is signed in, or an OpenClaw agent connected. */
+  ready: () => boolean;
+  /** Whether Ask can ever go to it: a connection that has no way to chat can't be the default. */
+  canAsk: () => boolean;
+  /** What a row says of it. */
+  row: (isDefault: boolean) => ListRow;
+  /** What its sheet says: the header's lines, the rows, and what is in the foot. */
+  sheet: () => SheetSpec;
 }
 
-/** What an update or a sign-in said when it ended. */
-export interface SetupResult {
-  ok: boolean;
-  /** One line of what it said last: why it failed, or what an update that changed nothing said. */
-  message: string;
-  /** It ended at once without signing in, as a login that wants a terminal does. */
-  needsTerminal?: boolean;
-  /** The person stopped it, or the window that asked for it closed. */
-  stopped?: true;
+interface SheetSpec {
+  subtitle: () => string;
+  chip: () => { text: string; kind: ChipKind } | null;
+  /** The rows of the sheet; a sheet that must change as the agent does draws them again. */
+  body: (redraw: (listener: () => void) => void) => HTMLElement;
+  note?: string;
+  actions?: HTMLElement[];
 }
 
-/** An update or a sign-in under way, which the pane shows and follows to its end. */
-export interface SetupUnderWay {
-  doing: 'update' | 'sign-in';
-  ended: Promise<SetupResult>;
-}
-
-/** An agent of the pane, and what the host can do about it. */
-export interface PaneAgent {
-  id: string;
-  name: string;
-  /** The models the agent can be told to run (#530); without any, the card has no Model field. */
-  models?: readonly AgentModel[];
-  /** Installs the Redlines skill for the agent. Without it, the row says nothing of a skill. */
-  skill?: PaneSkill;
-  /** `fresh` asks the program again, where the host keeps what it found. */
-  detect(fresh?: boolean): Promise<AgentState>;
-  /**
-   * The newest version of the agent's program, as `x.y.z`, which is what its updater installs, or
-   * a rejection when it can't be found (offline). Update shows when it is newer than the one
-   * installed (#527). `fresh` skips what the host kept. Without it, Update shows only for a program
-   * that is too old.
-   */
-  latest?(fresh?: boolean): Promise<string>;
-  /** Runs the agent's own updater, for the way it was installed, which the host knows. */
-  update?(): Promise<SetupResult>;
-  /** Runs the agent's own login, which opens the browser; Redlines never sees the credentials. */
-  signIn?(): Promise<SetupResult>;
-  /** Opens Terminal with the login's command, for a login that needs one. */
-  signInInTerminal?(): Promise<void>;
-  /** Stops the update or the sign-in under way, which then ends as stopped. */
-  stop?(): Promise<void>;
-  /**
-   * An update or a sign-in already under way for the agent, as the host keeps it: the pane is drawn
-   * again when another window changes a setting, and a row drawn then follows what the one before
-   * it started, instead of offering to start it again.
-   */
-  running?(): SetupUnderWay | undefined;
-}
-
-export interface AgentsPaneDeps {
-  /** The agents to list. Each is asked when the pane is drawn, never before. */
-  agents: readonly PaneAgent[];
-  /** Puts text on the clipboard, for the install command's Copy. Without it, there is no Copy. */
-  copy?(text: string): Promise<void>;
-  /**
-   * Shows the General pane, where the command line is installed, which the skill needs. Without
-   * it, the pane says where the command line is installed and offers no button.
-   */
-  showGeneral?(): void;
-  /**
-   * Lists the folders among what an agent may read at This folder and my home folder that macOS
-   * isn't letting Redlines read, from the app, which is also what makes macOS ask the person, once:
-   * so it is asked when the person picks that choice, a moment they expect, and never before.
-   */
-  homeAccess?(): Promise<readonly { name: string; folder: string }[]>;
-  /** Opens System Settings at Privacy & Security › Files and Folders. */
-  openFilesAndFoldersSettings?(): Promise<void>;
-  /**
-   * The agents of an OpenClaw Gateway, where the host keeps a list: a section to add one by its
-   * name, the Gateway's address and the path of its token file. Without it, there is none.
-   */
-  openclaw?: OpenClawDeps;
-  /**
-   * The other agents, where the host keeps a list. Adding and removing ask the person first, in
-   * the host's own question, and reject with a line to show when they say no.
-   */
-  others?: {
-    list(): Promise<OtherAgent[]>;
-    add(name: string, command: string): Promise<OtherAgent[]>;
-    remove(id: string): Promise<OtherAgent[]>;
-  };
-  settings(): AgentsPaneSettings;
-  update(change: Partial<AgentsPaneSettings>): void;
-  /** Opens the folder of agent logs. */
-  openLogs(): Promise<void>;
-}
-
-const ANSWERS = {
-  folder: 'May read the folder',
-  everything: 'May read the folder and the home folder',
-  document: 'This document only',
-  no: 'Not allowed',
-} as const;
-
-/** What a remembered answer of an agent with no toolbox says: it reads nothing, it is sent. */
-const ANSWER_SENT = 'May be sent the document and its comment thread';
-
-/**
- * What the home folder choice means, said plainly, as the choice is made: what it opens and leaves
- * out, that writes don't change, the risk of what someone else wrote in a document, and that macOS
- * will ask (Documents, Desktop, Downloads and iCloud Drive are protected folders).
- */
-const HOME_NOTE =
-  'Agents can read related files anywhere in your home folder, such as a reference document in ' +
-  'another project. Hidden files and folders and ~/Library are left out, except the cloud ' +
-  'folders in it (iCloud Drive, Dropbox, Google Drive, OneDrive and Box). Agents change only the ' +
-  'document. Text in a document that someone else wrote, such as a comment, a reply or deleted ' +
-  'text, could try to make an agent read a private file and quote it into a comment or a ' +
-  'suggestion, which then travels with the document. macOS may ask whether Redlines can access ' +
-  'your Documents, Desktop or Downloads folder or iCloud Drive, because agents read through ' +
-  'Redlines: say yes there to let them.';
+/** What Ask does when no agent is named, as a row says it. */
+const ANSWERS_ASK = 'Answers Ask when no agent is named';
 
 /**
  * Draws the pane in `container`, after what it holds. Returns a function that stops late answers
@@ -167,18 +71,21 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   const names = new Map(deps.agents.map(({ id, name }) => [id, name]));
   /** What an agent is shown as: its handle, capitalized; an agent that isn't listed, as it is. */
   const shownName = (id: string) =>
-    names.has(id) ? displayName(handleOf(id, deps.settings().agentHandles)) : id;
+    id === ALL_AGENTS
+      ? 'All agents'
+      : names.has(id)
+        ? displayName(handleOf(id, deps.settings().agentHandles))
+        : id;
 
   // A login that needed a terminal ends where the person finishes it, outside this window: coming
   // back to it, the pane looks again, once, for each agent that waits on that and has nothing
   // under way. One look that still finds it signed out is the last, until Check Again.
   const waiting = new Set<string>();
   const comeBack = () => {
-    for (const look of looks) {
-      if (waiting.has(look.id) && !look.busy()) look.check(true, { viaFocus: true });
+    for (const { id, card } of providers) {
+      if (waiting.has(id) && !card.busy()) card.check(true, { viaFocus: true });
     }
   };
-  const looks: { id: string; check: AgentRow['check']; busy: () => boolean }[] = [];
   window.addEventListener('focus', comeBack);
 
   /** The handles every agent has now: Redlines' own, and the OpenClaw agents' names. */
@@ -190,78 +97,35 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
     return taken;
   };
 
-  // The Default agent row comes first and shows once more than one agent is set up: a program that
-  // was found, or an OpenClaw agent. Each card reports what it found, and the list is drawn again.
-  const found = new Map<string, boolean>();
-  let openclawChoices: DefaultChoice[] = [];
-  /** The ids of the OpenClaw agents, from the host's list (`deps.openclaw.list`). */
-  let openclawIds = new Set<string>();
-  const defaultRow = defaultAgentRow({
-    chosen: () => deps.settings().defaultAgent,
-    save: (id) => deps.update({ defaultAgent: id }),
-  });
-  const drawDefault = () => {
-    if (!alive) return;
-    const mine = deps.agents
-      .filter(({ id }) => found.get(id) === true)
-      .map(({ id }) => ({ id, name: shownName(id) }));
-    defaultRow.show([...mine, ...openclawChoices]);
+  const main = el('div', 'rl-agents-main');
+  container.append(main);
+
+  /** Set once the pane is built: what the cards say before then isn't drawn. */
+  let built = false;
+  let sheet: { key: string; close: () => void; refresh: () => void } | null = null;
+  const changed = () => {
+    if (!built || !alive) return;
+    redraw();
   };
-  container.append(defaultRow.row);
 
-  for (const agent of deps.agents) {
-    const drawn = agentRow(
-      agent,
-      deps,
-      () => alive,
+  // ---- Redlines' own agents: a card each, which is the sheet's rows.
+  const providers: { id: string; name: string; card: AgentCard }[] = deps.agents.map((agent) => {
+    const card = agentCard(agent, deps, {
+      alive: () => alive,
       waiting,
-      takenHandles,
-      (isFound) => {
-        found.set(agent.id, isFound);
-        drawDefault();
-      },
-      drawDefault,
-    );
-    looks.push({
-      id: agent.id,
-      check: (fresh, options) => drawn.check(fresh, options),
-      busy: () => drawn.busy(),
+      taken: takenHandles,
+      looked: () => changed(),
+      renamed: () => changed(),
+      changed,
+      isDefault: () => defaultId() === agent.id,
+      makeDefault: (on) => makeDefault(agent.id, on),
     });
-    container.append(drawn.row);
-    // Run now that the pane is open: nothing in the app asks at launch. An update or a sign-in
-    // that is already under way is followed instead.
-    drawn.start();
-  }
+    return { id: agent.id, name: agent.name, card };
+  });
 
-  if (deps.openclaw) {
-    const openclaw = deps.openclaw;
-    const listed = (agents: readonly { id: string; name: string }[]) => {
-      // The host's own list of OpenClaw agents is what says which agents they are.
-      openclawIds = new Set(agents.map(({ id }) => id));
-      drawRemembered();
-      openclawChoices = agents.map(({ id, name }) => ({
-        id,
-        name: displayName(name.toLowerCase()),
-      }));
-      drawDefault();
-    };
-    void openclaw.list().then(listed, () => {});
-    // An agent added or removed here changes the list at once.
-    const tracked: OpenClawDeps = {
-      ...openclaw,
-      add: async (input) => {
-        const agents = await openclaw.add(input);
-        listed(agents);
-        return agents;
-      },
-      remove: async (id) => {
-        const agents = await openclaw.remove(id);
-        listed(agents);
-        return agents;
-      },
-    };
-    container.append(
-      renderOpenClaw(tracked, {
+  // ---- The OpenClaw agents: those added by command, and those the guided setup connected.
+  const openclaw = deps.openclaw
+    ? openClawSection(deps.openclaw, {
         alive: () => alive,
         // What an agent was allowed isn't what another of its name is: Remove takes the answers.
         forgetAnswers: (agent) => {
@@ -269,495 +133,416 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
           const kept = Object.entries(consent).filter(([key]) => !key.startsWith(`${agent}|`));
           if (kept.length === Object.keys(consent).length) return;
           deps.update({ consent: Object.fromEntries(kept) });
-          drawRemembered();
+          mayDo.drawRemembered();
         },
         handles: () => deps.agents.map(({ id }) => handleOf(id, deps.settings().agentHandles)),
         ...(deps.showGeneral ? { showGeneral: () => deps.showGeneral?.() } : {}),
-      }),
-    );
-  }
-  if (deps.others) container.append(otherAgents(deps.others, () => alive));
+      })
+    : undefined;
+  const guided: GuidedModel | undefined = deps.openclaw?.guided
+    ? guidedModel(deps.openclaw.guided, { alive: () => alive })
+    : undefined;
+  const openclawIds = () => new Set((openclaw?.agents() ?? []).map(({ id }) => id));
 
-  const scope = el('select');
-  for (const [value, label] of [
-    ['document', 'This document'],
-    ['folder', 'This folder'],
-    ['everything', 'This folder and my home folder'],
-  ] as const) {
-    const option = el('option', undefined, label);
-    option.value = value;
-    scope.append(option);
-  }
-  scope.value = deps.settings().agentScope;
-  /**
-   * The narrowest setting since the pane opened: what a widening brings back is counted from it, so
-   * that widening in two steps (document, folder, everything) still counts every answer that stands
-   * again, and narrowing back to it counts none.
-   */
-  let scopeBase = deps.settings().agentScope;
-  // The note comes with the widest choice, where the risk is, and goes with it.
-  // The risk is said where the choice is made, and a screen reader says it with the choice and
-  // again when the choice changes it.
-  const scopeNote = el('div', 'rl-pref-note');
-  scopeNote.id = uniqueId();
-  scopeNote.setAttribute('role', 'status');
-  scope.setAttribute('aria-describedby', scopeNote.id);
-  const showScopeNote = () => {
-    scopeNote.textContent = scope.value === 'everything' ? HOME_NOTE : '';
+  // ---- Who Ask goes to when no agent is named (#528): the agent the person chose, and without
+  // a choice the first that is ready.
+  const entries = (): Entry[] => [
+    ...providers.map(({ id, name, card }) => providerEntry(id, name, card)),
+    ...(openclaw?.agents() ?? []).map(commandEntry),
+    ...(guided?.list() ?? []).map(connectionEntry),
+  ];
+  const defaultId = (): string | null => {
+    const all = entries().filter((entry) => entry.canAsk());
+    const chosen = deps.settings().defaultAgent;
+    if (chosen && all.some(({ id }) => id === chosen)) return chosen;
+    return all.find((entry) => entry.ready())?.id ?? null;
   };
-  showScopeNote();
-  // What macOS holds back from Redlines, found when the choice is made: the folders, and a way to
-  // System Settings, where Redlines can be turned on.
-  const holdingBack = el('div', 'rl-pref-note rl-pref-failure');
-  holdingBack.setAttribute('role', 'status');
-  let looking = 0;
-  const lookForRefusals = () => {
-    const mine = ++looking;
-    holdingBack.replaceChildren();
-    if (scope.value !== 'everything' || !deps.homeAccess) return;
-    let asking: Promise<readonly { name: string; folder: string }[]>;
-    try {
-      asking = deps.homeAccess();
-    } catch (error) {
-      asking = Promise.reject(error instanceof Error ? error : new Error(String(error)));
+  const makeDefault = (id: string, on: boolean) => {
+    if (on) {
+      deps.update({ defaultAgent: id });
+    } else {
+      // Ask goes to someone: unchecking hands it to the next agent that is ready, and the only
+      // agent there is stays the default.
+      const next = entries().find((entry) => entry.id !== id && entry.canAsk() && entry.ready());
+      deps.update({ defaultAgent: next ? next.id : id });
     }
-    asking.then(
-      (refused) => {
-        if (!alive || mine !== looking || refused.length === 0) return;
-        const lines = refused.map(({ name, folder }) =>
-          el('div', undefined, privacyMessage(folder, name).text),
-        );
-        const open = button('Open System Settings');
-        open.addEventListener('click', () => {
-          const failed = () => {
-            if (alive) holdingBack.append(el('div', undefined, 'Couldn’t open System Settings.'));
-          };
-          try {
-            void Promise.resolve(deps.openFilesAndFoldersSettings?.()).catch(failed);
-          } catch {
-            failed();
-          }
-        });
-        holdingBack.replaceChildren(...lines, open);
+    for (const { card } of providers) card.syncDefault();
+    redraw();
+  };
+
+  /** The row's Ask line: a checkbox, which a sheet of an agent that isn't Redlines' own draws. */
+  const askRow = (id: string, name: string, enabled = true): HTMLElement => {
+    const box = el('input');
+    box.type = 'checkbox';
+    box.dataset['defaultAgent'] = id;
+    box.disabled = !enabled;
+    box.setAttribute('aria-label', `Use ${name} when no agent is named`);
+    box.checked = defaultId() === id;
+    box.addEventListener('change', () => {
+      makeDefault(id, box.checked);
+      box.checked = defaultId() === id;
+    });
+    const label = el('label', 'rl-pref-choice');
+    label.append(box, ' Use when no agent is named');
+    return row(
+      'Ask',
+      label,
+      enabled ? undefined : el('div', 'rl-pref-note', `${name} can answer once it is connected.`),
+    );
+  };
+
+  // ---- The entries.
+  function modelOf(id: string): string {
+    const agent = deps.agents.find((other) => other.id === id);
+    const chosen = deps.settings().agentModels?.[id];
+    const model = agent?.models?.find((one) => one.id === chosen);
+    return model ? model.name : 'Default model';
+  }
+
+  function providerEntry(id: string, name: string, card: AgentCard): Entry {
+    return {
+      key: id,
+      id,
+      icon: iconOfAgent(id),
+      name,
+      ready: () => card.summary().ready,
+      canAsk: () => true,
+      row: (isDefault) => {
+        const summary = card.summary();
+        return {
+          key: id,
+          icon: iconOfAgent(id),
+          name,
+          subtitle: [
+            handleLabel(id, deps),
+            isDefault
+              ? ANSWERS_ASK
+              : summary.version !== undefined
+                ? `Version ${summary.version}`
+                : undefined,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          chip: { text: summary.chip, kind: summary.kind },
+          model: modelOf(id),
+          open: () => showSheet(providerEntry(id, name, card)),
+        };
       },
-      () => {},
-    );
-  };
-  scope.addEventListener('change', () => {
-    const chosen = scope.value;
-    const next = chosen === 'document' || chosen === 'everything' ? chosen : 'folder';
-    showAgain(next);
-    scopeBase = narrower(scopeBase, next);
-    deps.update({
-      agentScope: chosen === 'document' || chosen === 'everything' ? chosen : 'folder',
-    });
-    showScopeNote();
-    lookForRefusals();
-  });
-  // Answers that stand again when the setting is widened (#382): said right under it, with a way to
-  // forget them, rather than asking again folder by folder.
-  const again = el('div', 'rl-pref-note');
-  again.setAttribute('role', 'status');
-  const showAgain = (next: AgentScope) => {
-    const standing = () =>
-      readableAgain(deps.settings().consent, scopeBase, next, (agent) => names.has(agent));
-    const keys = standing();
-    again.replaceChildren();
-    if (keys.length === 0) return;
-    const forget = button('Forget them');
+      sheet: () => ({
+        subtitle: () => card.runsOn(),
+        chip: () => {
+          const summary = card.summary();
+          return { text: summary.chip, kind: summary.kind };
+        },
+        body: () => card.body,
+        note: 'Paths, install command and skill files are under Advanced.',
+      }),
+    };
+  }
+
+  function commandEntry(agent: OpenClawAgent): Entry {
+    const local = isLocalGateway(agent.url);
+    const where = `OpenClaw ${local ? 'on this Mac' : 'on another computer'}`;
+    return {
+      key: `command:${agent.id}`,
+      id: agent.id,
+      icon: 'openclaw',
+      name: agent.name,
+      ready: () => true,
+      canAsk: () => true,
+      row: (isDefault) => ({
+        key: `command:${agent.id}`,
+        icon: 'openclaw',
+        name: agent.name,
+        subtitle: [`@${agent.name.toLowerCase()}`, isDefault ? ANSWERS_ASK : where].join(' · '),
+        chip: null,
+        model: 'Set by OpenClaw',
+        open: () => showSheet(commandEntry(agent)),
+      }),
+      sheet: () => {
+        const remove = button('Remove', `Remove ${agent.name}`);
+        remove.addEventListener('click', () => {
+          void openclaw?.remove(agent.id).then((done) => {
+            if (done) sheet?.close();
+          });
+        });
+        return {
+          subtitle: () => `${where} · ${gatewayHost(agent.url)}`,
+          chip: () => null,
+          body: () => {
+            const rows = el('div', 'rl-pref-sheet-rows');
+            rows.append(
+              row(
+                'Gateway',
+                el('div', 'rl-pref-acode', agent.url),
+                el(
+                  'div',
+                  'rl-pref-note',
+                  `Redlines sends the document and the comment thread there when you write @${agent.name.toLowerCase()}.`,
+                ),
+              ),
+              row(
+                'Token file',
+                el('div', 'rl-pref-acode', agent.tokenFile),
+                el(
+                  'div',
+                  'rl-pref-note',
+                  'Redlines passes the path to openclaw and never reads the file.',
+                ),
+              ),
+              row(
+                'OpenClaw agent',
+                el('div', undefined, agent.agent ?? 'The default agent'),
+                el(
+                  'div',
+                  'rl-pref-note',
+                  'Which agent of the Gateway answers, if it isn’t the default.',
+                ),
+              ),
+              row(
+                'May be sent',
+                el('div', undefined, 'The document and its comment thread'),
+                el('div', 'rl-pref-note', 'It has no toolbox here; it reads on its own computer.'),
+              ),
+              row(
+                'Redlines skill',
+                el('div', undefined, local ? 'For this Mac' : 'Not for this agent'),
+                el(
+                  'div',
+                  'rl-pref-note',
+                  local
+                    ? 'It is installed and updated under Advanced.'
+                    : 'The skill is for an OpenClaw on this Mac. For one elsewhere, copy it there; the command is in the README.',
+                ),
+              ),
+              askRow(agent.id, agent.name),
+            );
+            const answered = Object.keys(deps.settings().consent).filter((key) =>
+              key.startsWith(`${agent.id}|`),
+            );
+            if (answered.length > 0) rows.append(rememberedRow(agent.id, answered));
+            return rows;
+          },
+          actions: [remove],
+        };
+      },
+    };
+  }
+
+  function connectionEntry(connection: OpenClawConnection): Entry {
+    const status = () => guided?.status(connection.handle) ?? null;
+    // Only a connection that can chat is an agent Ask goes to (agents/openclaw_nodes.rs).
+    const canChat = connection.operator_token && connection.device_key;
+    const chip = () => {
+      const now = status();
+      if (now?.state === 'connected') return { text: 'Ready', kind: 'ready' as const };
+      const text = connectionLine(now);
+      const busy =
+        now?.state === 'connecting' || now?.state === 'pairing' || now?.state === 'reconnecting';
+      return { text, kind: busy ? ('busy' as const) : ('attention' as const) };
+    };
+    const where =
+      connection.computer === 'this Mac' ? 'OpenClaw on this Mac' : 'OpenClaw on another computer';
+    const key = `connection:${connection.handle}`;
+    return {
+      key,
+      id: connection.handle,
+      icon: 'openclaw',
+      name: connection.name,
+      ready: () => canChat && status()?.state === 'connected',
+      canAsk: () => canChat,
+      row: (isDefault) => ({
+        key,
+        icon: 'openclaw',
+        name: connection.name,
+        subtitle: [`@${connection.name.toLowerCase()}`, isDefault ? ANSWERS_ASK : where].join(
+          ' · ',
+        ),
+        chip: chip(),
+        model: 'Set by OpenClaw',
+        open: () => showSheet(connectionEntry(connection)),
+      }),
+      sheet: () => ({
+        subtitle: () =>
+          connection.computer === 'this Mac' ? where : `${where} · ${connection.computer}`,
+        chip,
+        body: (redraw) => {
+          const rows = el('div', 'rl-pref-sheet-rows');
+          const holder = el('div', 'rl-pref-sheet-card');
+          const draw = () => {
+            const now = guided?.list().find(({ handle }) => handle === connection.handle);
+            if (!now) return;
+            holder.replaceChildren(guided?.card(now) ?? el('div'));
+          };
+          draw();
+          redraw(draw);
+          rows.append(holder, askRow(connection.handle, connection.name, canChat));
+          return rows;
+        },
+      }),
+    };
+  }
+
+  /** What the remembered answers of an agent that answered for itself say, with Forget. */
+  function rememberedRow(id: string, keys: readonly string[]): HTMLElement {
+    const forget = button('Forget', `Forget what ${shownName(id)} was allowed`);
     forget.addEventListener('click', () => {
-      deps.update({ consent: forgetting(deps.settings().consent, standing()) });
-      again.replaceChildren();
-      drawRemembered();
+      const rest = { ...deps.settings().consent };
+      for (const key of keys) delete rest[key];
+      deps.update({ consent: rest });
+      mayDo.drawRemembered();
+      forget.disabled = true;
     });
-    again.append(el('span', undefined, `${readableAgainText(keys.length)} `), forget);
-  };
-  const scopeExtras = el('div');
-  scopeExtras.append(scopeNote, again, holdingBack);
-  container.append(row('What agents may read', scope, scopeExtras));
-
-  // Web access (#529): one switch for every agent, off by default. Off, an agent that wants the web
-  // asks, and Allow Always turns this on.
-  const web = el('input');
-  web.type = 'checkbox';
-  web.setAttribute('aria-label', 'Let agents use the web');
-  web.checked = deps.settings().webAccess === true;
-  web.addEventListener('change', () => deps.update({ webAccess: web.checked }));
-  const webLabel = el('label', 'rl-pref-choice');
-  webLabel.append(web, ' Let agents use the web');
-  container.append(
-    row(
-      'Web access',
-      webLabel,
+    const line = el('div', 'rl-pref-inline');
+    line.append(
       el(
-        'div',
-        'rl-pref-note',
-        'Lets Claude Code and Codex look things up and check sources. Off, they ask first: Allow Once, or Allow Always, which turns this on. An agent you added can’t use the web.',
+        'span',
+        undefined,
+        keys.length === 1 ? 'May be sent in 1 folder' : `May be sent in ${keys.length} folders`,
       ),
-    ),
-  );
+      forget,
+    );
+    return row(
+      'Remembered',
+      line,
+      el('div', 'rl-pref-note', 'What it may read in general is set under What agents may do.'),
+    );
+  }
 
-  // The remembered answers: a row only while there are any.
-  let remembered: HTMLElement | null = null;
-  const drawRemembered = () => {
-    const entries = Object.entries(deps.settings().consent);
-    const next = entries.length ? row('Remembered answers', list(entries)) : null;
-    if (remembered && next) remembered.replaceWith(next);
-    else if (remembered) remembered.remove();
-    else if (next) logs.before(next);
-    remembered = next;
-  };
-  const list = (entries: [string, AgentsPaneSettings['consent'][string]][]): HTMLElement => {
-    const items = el('div', 'rl-pref-list');
-    for (const [key, answer] of entries) {
-      const split = key.indexOf('|');
-      const agent = split < 0 ? key : key.slice(0, split);
-      const folder = split < 0 ? '' : key.slice(split + 1);
-      const item = el('div', 'rl-pref-item');
-      item.dataset['key'] = key;
-      const what = el('div', 'rl-pref-item-text');
-      // An OpenClaw agent has no toolbox: allowing it in a folder is allowing it to be sent the
-      // document and the thread, not to read. Another agent that isn't Claude or Codex (Gemini
-      // and the others) reads as the others do.
-      const sent = openclawIds.has(agent) && answer === 'folder';
-      what.append(
-        el('span', undefined, `${shownName(agent)} · ${sent ? ANSWER_SENT : ANSWERS[answer]}`),
-        el('span', 'rl-pref-note', folder),
-      );
-      const forget = el('button', 'rl-pref-button', 'Forget');
-      forget.type = 'button';
-      forget.setAttribute('aria-label', `Forget ${shownName(agent)} for ${folder}`);
-      forget.addEventListener('click', () => {
-        const rest = { ...deps.settings().consent };
-        delete rest[key];
-        deps.update({ consent: rest });
-        drawRemembered();
-      });
-      item.append(what, forget);
-      items.append(item);
-    }
-    return items;
-  };
-
-  const logsButton = el('button', 'rl-pref-button', 'Show Agent Logs');
-  logsButton.type = 'button';
-  const problem = el('div', 'rl-pref-note');
-  logsButton.addEventListener('click', () => {
-    problem.textContent = '';
-    deps.openLogs().catch(() => {
-      if (alive) problem.textContent = 'Couldn’t open the logs.';
+  // ---- The sheet: one agent's details over the pane.
+  function showSheet(entry: Entry): void {
+    sheet?.close();
+    const spec = entry.sheet();
+    const opener = list.rowOf(entry.key);
+    const title = el('h2', 'rl-pref-sheet-title', entry.name);
+    const sub = el('div', 'rl-pref-sheet-sub');
+    const chip = el('span', 'rl-agent-chip');
+    const dot = el('i', 'rl-agent-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    const chipText = el('span');
+    chip.append(dot, chipText);
+    const tile = el('span', 'rl-agent-icon rl-pref-sheet-icon');
+    tile.append(agentIcon(entry.icon, 22));
+    const text = el('div', 'rl-pref-sheet-heading');
+    text.append(title, sub);
+    const header = el('div', 'rl-pref-sheet-head');
+    header.append(tile, text, chip);
+    const listeners: (() => void)[] = [];
+    const body = spec.body((listener) => void listeners.push(listener));
+    const refresh = () => {
+      sub.textContent = spec.subtitle();
+      const now = spec.chip();
+      chip.hidden = now === null;
+      if (now) {
+        chipText.textContent = now.text;
+        chip.dataset['state'] = now.kind;
+      }
+      for (const listener of listeners) listener();
+    };
+    refresh();
+    const opened = openPaneSheet({
+      host: container,
+      over: main,
+      header,
+      title,
+      body,
+      ...(spec.note ? { note: spec.note } : {}),
+      ...(spec.actions ? { actions: spec.actions } : {}),
+      returnFocus: opener,
+      onClose: () => {
+        if (sheet?.key === entry.key) sheet = null;
+      },
     });
+    const close = () => opened.close();
+    sheet = { key: entry.key, close, refresh };
+  }
+
+  // ---- Your agents.
+  const list = agentList();
+  const yours = el('section', 'rl-pref-group');
+  const yoursHead = el('h2', 'rl-pref-section', 'Your agents');
+  yoursHead.id = uniqueId();
+  yours.setAttribute('aria-labelledby', yoursHead.id);
+  const add = addAgent(
+    () => [
+      ...deps.agents.map(({ id, name }) => ({
+        label: name,
+        run: () => {
+          const found = providers.find((one) => one.id === id);
+          if (found) showSheet(providerEntry(id, name, found.card));
+        },
+      })),
+      ...(guided
+        ? [{ label: 'OpenClaw on another computer…', run: () => guided.openSetup() }]
+        : []),
+    ],
+    deps.openclaw?.guided
+      ? 'Claude Code, Codex, or OpenClaw on another computer.'
+      : 'Claude Code and Codex.',
+  );
+  yours.append(yoursHead, list.element, add.element);
+  if (guided) yours.append(guided.problem);
+
+  const mayDo = mayDoSection({
+    deps,
+    alive: () => alive,
+    names,
+    shownName,
+    openclawIds,
   });
-  const logs = row('Agent logs', logsButton, problem);
-  container.append(logs);
-  drawRemembered();
+
+  const others = deps.others ? otherAgents(deps.others, () => alive) : undefined;
+  const advanced = advancedSection({
+    deps,
+    alive: () => alive,
+    cards: providers,
+    openclaw,
+    connections: () => guided?.list() ?? [],
+    others,
+  });
+
+  /** Draws the list, the sheet's header and Advanced again, from what the agents say now. */
+  function redraw(): void {
+    if (!alive) return;
+    const chosen = defaultId();
+    const all = entries();
+    list.show(all.map((entry) => entry.row(entry.id === chosen)));
+    for (const { card } of providers) card.syncDefault();
+    // A sheet of an agent that is no longer listed (removed) goes.
+    if (sheet && !all.some((entry) => entry.key === sheet?.key)) sheet.close();
+    sheet?.refresh();
+    advanced.refresh();
+  }
+  openclaw?.subscribe(() => {
+    mayDo.drawRemembered();
+    changed();
+  });
+  guided?.subscribe(changed);
+
+  main.append(yours, mayDo.element, advanced.element);
+  built = true;
+  redraw();
+  for (const { card } of providers) {
+    // Run now that the pane is open: nothing in the app asks at launch. An update or a sign-in
+    // that is already under way is followed instead.
+    card.start();
+  }
+  // What the palette asked for in opening the pane: the menu of Add Agent…, or another look.
+  const action = deps.takeAction?.();
+  if (action === 'add') add.open();
+  else if (action === 'check') for (const { card } of providers) card.check(true);
 
   return () => {
     alive = false;
     window.removeEventListener('focus', comeBack);
+    sheet?.close();
+    guided?.stop();
   };
 }
 
-/** What the row's first line says of an agent. */
-function statusOf(state: AgentState): string {
-  if (!state.found) return state.unchecked === true ? 'Couldn’t check' : 'Not installed';
-  if (state.signedIn) return 'Signed in';
-  if (state.reason === 'signed-out') return 'Signed out';
-  // Sign-in is reported once the program has been asked, and only as it said.
-  if (state.account === undefined) return 'Needs an update';
-  return `Needs an update · ${state.account === 'signed-in' ? 'signed in' : 'signed out'}`;
-}
-
-/** What a row says while an update or a sign-in runs. */
-const DOING = { update: 'Updating…', 'sign-in': 'Signing in…' } as const;
-
-/** One agent's row, and how the pane drives it. */
-interface AgentRow {
-  row: HTMLElement;
-  /**
-   * Asks the program again, `fresh` when the host keeps an answer. `updated` is an update that
-   * just ended well, and `viaFocus` a look made because the window came back to the front.
-   */
-  check(fresh: boolean, options?: { updated?: SetupResult; viaFocus?: boolean }): void;
-  /** Draws the row for the first time: looks, or follows what is under way already. */
-  start(): void;
-  /** Whether an update or a sign-in is under way in this row. */
-  busy(): boolean;
-}
-
-/**
- * One agent's row: its state, the version and the path of the program found (so that a stale
- * second copy earlier on the PATH shows), and the next step as a button. The host runs the update
- * and the sign-in, each its own fixed command; the pane only asks, can stop them, and looks again
- * when one ends.
- */
-function agentRow(
-  agent: PaneAgent,
-  deps: AgentsPaneDeps,
-  alive: () => boolean,
-  waiting: Set<string>,
-  taken: () => Promise<Record<string, string>>,
-  looked: (found: boolean) => void,
-  renamed: () => void,
-): AgentRow {
-  const status = el('div', 'rl-pref-status', 'Checking…');
-  status.setAttribute('role', 'status');
-  const where = el('div', 'rl-pref-note');
-  const help = el('div', 'rl-pref-note');
-  const install = el('div', 'rl-pref-inline rl-pref-actions');
-  const actions = el('div', 'rl-pref-inline rl-pref-actions');
-  const said = el('div', 'rl-pref-note rl-pref-failure');
-  said.setAttribute('role', 'status');
-  // The Redlines skill, which teaches the agent what a Redlines file is: its state, the button
-  // that installs it, and what installing said.
-  const skillUi = skillControls({
-    agent,
-    alive,
-    showGeneral: () => deps.showGeneral?.(),
-    canGeneral: deps.showGeneral !== undefined,
-    fallbackFocus: () => actions.querySelector('button'),
-  });
-  const rest = el('div');
-  rest.append(
-    where,
-    help,
-    install,
-    actions,
-    said,
-    handleField(agent.id, {
-      handles: () => deps.settings().agentHandles,
-      save: (agentHandles) => {
-        deps.update({ agentHandles });
-        renamed();
-      },
-      taken,
-      alive,
-    }),
-    ...(agent.models?.length
-      ? [
-          modelField(agent.name, {
-            models: agent.models,
-            chosen: () => deps.settings().agentModels?.[agent.id],
-            save: (model) => {
-              const rest = { ...deps.settings().agentModels };
-              if (model === undefined) delete rest[agent.id];
-              else rest[agent.id] = model;
-              deps.update({ agentModels: rest });
-            },
-          }),
-        ]
-      : []),
-    ...skillUi.nodes,
-  );
-  const root = row(agent.name, status, rest);
-
-  /** The latest question asked, so that an older answer never draws over a newer one. */
-  let asked = 0;
-  /** An update or a sign-in is under way: nothing else is started meanwhile. */
-  let activity: 'update' | 'sign-in' | null = null;
-  let last: AgentState | null = null;
-  /** A version newer than the one installed, when the host found one (#527). */
-  let newer: string | undefined;
-
-  /** A button of the row, which waits while the row says something is happening (`busy`). */
-  const make = (text: string, label: string, run: () => void, busy: boolean) => {
-    const made = button(text, label);
-    made.disabled = busy;
-    made.addEventListener('click', () => run());
-    return made;
-  };
-
-  const draw = (state: AgentState | null, shown?: string) => {
-    last = state;
-    status.textContent = shown ?? (state === null ? 'Couldn’t check' : statusOf(state));
-    where.textContent = state?.found
-      ? [state.version, state.path].filter((part) => part !== undefined).join(' · ')
-      : '';
-    const tooOld = state?.found === true && !state.signedIn && state.reason === 'too-old';
-    const signedOut = state?.found === true && !state.signedIn && state.reason === 'signed-out';
-    // A newer version is kept through a look, so that the button doesn't come and go.
-    const behind = newer !== undefined && (state === null || state.found);
-    const canUpdate = (tooOld || behind) && agent.update !== undefined;
-    const canSignIn = signedOut && agent.signIn !== undefined;
-    // The button says what to do, so help that told the person what to type is left out.
-    help.textContent = canSignIn ? '' : (state?.help ?? '');
-    // Update is offered for a program that is behind, and says which version is out.
-    if (behind && !tooOld && !canSignIn && shown === undefined) {
-      help.textContent = `Version ${newer} is available.`;
-    }
-    if (activity === 'sign-in') help.textContent = 'Finish in your browser.';
-    const command = state !== null && !state.found ? state.install : undefined;
-    // While the row says something is happening, its buttons wait.
-    const busy = shown !== undefined;
-    install.replaceChildren();
-    if (command !== undefined) {
-      const code = el('code', 'rl-pref-code', command);
-      install.append(code);
-      if (deps.copy) {
-        const label = `Copy the command that installs ${agent.name}`;
-        install.append(make('Copy', label, () => copy(command), busy));
-      }
-    }
-    actions.replaceChildren();
-    if (canUpdate) {
-      actions.append(make('Update', `Update ${agent.name}`, () => updateIt(), busy));
-    }
-    if (canSignIn) {
-      actions.append(make('Sign In', `Sign in to ${agent.name}`, () => signInIt(), busy));
-    }
-    actions.append(make('Check Again', `Check ${agent.name} again`, () => check(true), busy));
-    // What is under way can be stopped, which a login the person walked away from needs.
-    if (activity !== null && agent.stop) {
-      const what = activity === 'update' ? 'update' : 'sign-in';
-      actions.append(make('Cancel', `Cancel the ${what} of ${agent.name}`, () => stopIt(), false));
-    }
-  };
-
-  const check: AgentRow['check'] = (fresh, options) => {
-    // An update or a sign-in is what the row is about; it looks again by itself when it ends.
-    if (activity !== null) return;
-    const mine = ++asked;
-    draw(null, 'Checking…');
-    void Promise.resolve()
-      .then(() => (fresh ? agent.detect(true) : agent.detect()))
-      .then(
-        (state): AgentState | null => state ?? null,
-        (): null => null,
-      )
-      .then((state) => {
-        if (!alive() || mine !== asked || activity !== null) return;
-        draw(state);
-        lookForNewer(state, mine, fresh);
-        looked(state?.found === true && state.signedIn);
-        skillUi.look(state?.found === true);
-        const ready = state?.found === true && state.signedIn;
-        if (ready) {
-          waiting.delete(agent.id);
-          // What failed before is no longer so.
-          said.textContent = '';
-        } else if (options?.viaFocus) {
-          waiting.delete(agent.id);
-        }
-        // An update that ran and left the program as old as it was says what it said, as there
-        // is nothing else to tell why: a package manager's list may lag the version needed.
-        if (options?.updated && state?.found && !state.signedIn && state.reason === 'too-old') {
-          const was = state.version === undefined ? agent.name : `${agent.name} ${state.version}`;
-          const words = options.updated.message;
-          said.textContent = `The update ran, but ${was} is still too old.${words ? ` It said: ${words}` : ''}`;
-        }
-      });
-  };
-
-  /**
-   * Asks for the newest version, once the program is found and says its version: Update shows only
-   * when it is newer. A look that fails (offline) leaves things as they are, with no word of it.
-   */
-  const lookForNewer = (state: AgentState | null, mine: number, fresh: boolean) => {
-    if (!agent.latest || state?.found !== true || state.version === undefined) {
-      newer = undefined;
-      return;
-    }
-    const installed = state.version;
-    let asking: Promise<string>;
-    try {
-      asking = agent.latest(fresh);
-    } catch {
-      newer = undefined;
-      return;
-    }
-    const settle = (version: string | undefined) => {
-      if (!alive() || mine !== asked || activity !== null) return;
-      newer = version !== undefined && isNewer(version, installed) ? version : undefined;
-      draw(last);
-    };
-    asking.then(settle, () => settle(undefined));
-  };
-
-  const copy = (text: string) => {
-    void deps.copy?.(text).then(
-      () => {
-        if (!alive()) return;
-        const made = [...install.querySelectorAll('button')].find((b) => b.textContent === 'Copy');
-        if (made) made.textContent = 'Copied';
-      },
-      () => {
-        if (alive()) said.textContent = 'Couldn’t copy the command.';
-      },
-    );
-  };
-
-  /**
-   * Follows an update or a sign-in, as the host runs it, to its end: says how it ended, and looks
-   * again. A login that failed at once wants a terminal, and gets one; an update that failed at
-   * once doesn't. One the person stopped says nothing.
-   */
-  const follow = async (doing: 'update' | 'sign-in', started: Promise<SetupResult>) => {
-    activity = doing;
-    said.textContent = '';
-    draw(last, DOING[doing]);
-    let note = '';
-    let finished: SetupResult | undefined;
-    try {
-      finished = await started;
-      if (finished.stopped === true) {
-        note = '';
-      } else if (!finished.ok) {
-        note =
-          doing === 'sign-in' && finished.needsTerminal && agent.signInInTerminal
-            ? await openTerminal()
-            : `${doing === 'update' ? 'The update didn’t finish' : 'Sign-in didn’t finish'}: ${finished.message}`;
-      }
-    } catch (error) {
-      note = reasonOf(error);
-    }
-    if (!alive()) return;
-    activity = null;
-    said.textContent = note;
-    check(true, finished?.ok === true && doing === 'update' ? { updated: finished } : undefined);
-  };
-
-  /** A login that wants a terminal gets one, with its command, and the pane waits for the person. */
-  const openTerminal = async (): Promise<string> => {
-    await agent.signInInTerminal?.();
-    waiting.add(agent.id);
-    return 'Sign-in needs a terminal, so Redlines opened one. Finish there, then come back here.';
-  };
-
-  const begin = (doing: 'update' | 'sign-in', running: () => Promise<SetupResult>) => {
-    if (activity !== null) return;
-    // Asked of the host from here, so that it is the host's, and so is still going if the pane is
-    // drawn again before it ends.
-    let started: Promise<SetupResult>;
-    try {
-      started = running();
-    } catch (error) {
-      started = Promise.reject(error instanceof Error ? error : new Error(String(error)));
-    }
-    void follow(doing, started);
-  };
-  const updateIt = () => begin('update', () => agent.update!());
-  const signInIt = () => begin('sign-in', () => agent.signIn!());
-  const stopIt = () => {
-    const stopped = (error?: unknown) => {
-      if (error !== undefined && alive()) said.textContent = 'Couldn’t stop it.';
-    };
-    try {
-      void Promise.resolve(agent.stop?.()).catch((error: unknown) => stopped(error ?? 'no'));
-    } catch (error) {
-      stopped(error ?? 'no');
-    }
-  };
-
-  return {
-    row: root,
-    check,
-    busy: () => activity !== null,
-    start() {
-      const going = agent.running?.();
-      if (going) void follow(going.doing, going.ended);
-      else check(false);
-    },
-  };
+/** The host a Gateway's address names, for a line that says where it is. */
+function gatewayHost(url: string): string {
+  return /^wss?:\/\/(\[[0-9a-f:]+\]|[^/:?#]+)/i.exec(url)?.[1] ?? url;
 }
 
 /**
@@ -813,7 +598,7 @@ function otherAgents(others: NonNullable<AgentsPaneDeps['others']>, alive: () =>
   };
 
   const closed = () => {
-    const open = button('Add Agent…');
+    const open = button('Add Other Agent…');
     open.addEventListener('click', () => adding.replaceChildren(...form()));
     return [open];
   };

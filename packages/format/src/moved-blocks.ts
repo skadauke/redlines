@@ -9,7 +9,7 @@ import { CONTAINER_PREFIX, closerRange, openerRange } from './blocks.ts';
 import { eolOf } from './edit-support.ts';
 import { encodePayload } from './payload.ts';
 import { ledgerFor, originalOfPayload, prefixBefore } from './payload-marks.ts';
-import type { MarkRange, Parsed, Range, TextChange } from './types.ts';
+import type { MarkRange, Parsed, Range, Segment, TextChange } from './types.ts';
 
 /** A deletion whose payload starts with `row=` or `col=` belongs to a table (format §3.7). */
 const TABLE_DELETION = /^(?:row|col)=/;
@@ -27,6 +27,9 @@ export interface CarriedMove {
   content: Range;
   /** The marks that stand in the copy, which are not the move's own. */
   inner: MarkRange[];
+  /** The insertions that stand right against the copy's first opener or its last closer, on its
+   * lines, which are the copy's too (#1517): text typed at the copy's very start or end. */
+  edges: MarkRange[];
   /** The copy as it is written, without the move's own markers: what goes back at the old place. */
   live: string;
   /** What the deletion's old text holds before and after the copy as the original view reads it:
@@ -45,6 +48,120 @@ function extent(text: string, mark: MarkRange): Range {
     from: first.open.from,
     to: last.close ? closerRange(text, last.close).to : openerRange(last).to,
   };
+}
+
+/**
+ * The insertions of no group whose pieces stand right against a move's insertion, on the copy's
+ * lines: the pieces that close where its first opener starts, one after another back, and those that
+ * open where its last closer ends, one after another on; an insertion is one of them when every piece
+ * of it is there or between the pieces of the move's insertion. Typing at the very start or end of a
+ * block's text is written beside an insertion that starts or ends there, not in it (format §3.6), and
+ * in a move's copy that text is the copy's own (#1517). Read piece by piece, the copy is the same
+ * whichever of them is decided first: one split around another, or the other alone.
+ */
+function edgeInsertions(text: string, parsed: Parsed, insertion: MarkRange): MarkRange[] {
+  const first = insertion.segments[0];
+  const last = insertion.segments.at(-1);
+  if (!first || !last?.close) return [];
+  const candidates = parsed.marks.filter(
+    (mark) =>
+      mark.kind === 'ins' &&
+      mark.payload === undefined &&
+      mark.id !== insertion.id &&
+      mark.entry.group === undefined &&
+      mark.entry.move === undefined &&
+      mark.segments.every((segment) => segment.close),
+  );
+  const pieces = candidates.flatMap((mark) => mark.segments);
+  /** A piece's text holds no line break but its opener's carrier. */
+  const oneLine = (segment: Segment) =>
+    !/[\r\n]/.test(text.slice(segment.carrier?.to ?? segment.open.to, segment.close!.from));
+  const end = (segment: Segment) => closerRange(text, segment.close!).to;
+  const region: Range[] = [];
+  // Back from the first opener, where it has no carrier of its own: an insertion's opener took it.
+  // Only typing at the start of the copy's block is its start: the piece's opener has a carrier, or
+  // nothing but a container's prefix and markers stands before it on its line. In a list the first
+  // opener stands at the end of the item above, and what was typed there is that item's, whatever
+  // is decided first (the review of #1647).
+  const startsBlock = (segment: Segment) => {
+    if (segment.carrier) return true;
+    const line = text.lastIndexOf('\n', segment.open.from - 1) + 1;
+    return /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?$/.test(
+      text.slice(line, segment.open.from).replace(/<!--[\s\S]*?-->/g, ''),
+    );
+  };
+  for (let at = first.carrier ? -1 : first.open.from; at !== -1;) {
+    const piece = pieces.find((segment) => end(segment) === at);
+    if (!piece || !oneLine(piece)) break;
+    region.push({ from: piece.open.from, to: at });
+    at = piece.carrier ? -1 : piece.open.from;
+  }
+  // The run back from the first opener is the copy's only where it starts the block.
+  const back = region.at(-1);
+  if (back) {
+    const head = pieces.find((segment) => segment.open.from === back.from);
+    if (!head || !startsBlock(head)) region.length = 0;
+  }
+  // On from the last closer, where the run ends the copy's block: nothing but markers after it on its
+  // line. Text typed at the start of the block after the copy, joined to it by a decision of the
+  // move's split, is that block's (the review of #1647, a CRLF file).
+  const forward = region.length;
+  for (let at = end(last); ;) {
+    const piece = pieces.find((segment) => segment.open.from === at && !segment.carrier);
+    if (!piece || !oneLine(piece)) break;
+    region.push({ from: at, to: end(piece) });
+    at = end(piece);
+  }
+  const tail = region.at(-1);
+  if (region.length > forward && tail) {
+    const eol = text.indexOf('\n', tail.to);
+    const rest = text
+      .slice(tail.to, eol === -1 ? text.length : eol)
+      .replace(/<!--[\s\S]*?-->/g, '');
+    if (rest.trim() !== '') region.length = forward;
+  }
+  if (region.length === 0) return [];
+  const own = { from: first.open.from, to: end(last) };
+  const within = (segment: Segment) => {
+    const where = { from: segment.open.from, to: end(segment) };
+    return (
+      (where.from >= own.from && where.to <= own.to) ||
+      region.some((range) => range.from <= where.from && where.to <= range.to)
+    );
+  };
+  const edges = candidates.filter(
+    (mark) =>
+      mark.segments.every(within) &&
+      mark.segments.some((segment) => region.some((range) => range.from === segment.open.from)),
+  );
+  return edges;
+}
+
+/** The copy of a move: its insertion with the insertions at its edges, from the first marker to the
+ * end of the last (`span`), and its text, from the end of the first opener's carrier, or from the
+ * opener of an insertion at its start, to the last closer, or to the end of an insertion at its end
+ * (`content`). */
+function copyBounds(
+  text: string,
+  insertion: MarkRange,
+  edges: readonly MarkRange[],
+): { span: Range; content: Range } {
+  const first = insertion.segments[0]!;
+  const last = insertion.segments.at(-1)!;
+  const span = extent(text, insertion);
+  const content = { from: openerRange(first).to, to: last.close!.from };
+  for (const edge of edges) {
+    const where = extent(text, edge);
+    if (where.from < span.from) {
+      span.from = where.from;
+      content.from = where.from;
+    }
+    if (where.to > span.to) {
+      span.to = where.to;
+      content.to = where.to;
+    }
+  }
+  return { span, content };
 }
 
 /** The copy's text with the markers of the move's own marks taken out of it (the insertion's inner
@@ -156,10 +273,8 @@ export function carriedMoves(
     if (insertion.payload !== undefined || TABLE_DELETION.test(deletion.payload ?? '')) continue;
     if (deletion.segments.length !== 1 || insertion.segments.some((segment) => !segment.close))
       continue;
-    const first = insertion.segments[0]!;
-    const last = insertion.segments.at(-1)!;
-    const span = extent(text, insertion);
-    const content = { from: openerRange(first).to, to: last.close!.from };
+    const edges = edgeInsertions(text, parsed, insertion);
+    const { span, content } = copyBounds(text, insertion, edges);
     if (content.from > content.to) continue;
     const inside = (range: Range) => range.from >= content.from && range.to <= content.to;
     const others = parsed.marks.filter((mark) => mark.entry.group !== group);
@@ -185,6 +300,7 @@ export function carriedMoves(
       span,
       content,
       inner,
+      edges,
       live,
       head: around.head.replace(/\n/g, eol),
       tail: around.tail.replace(/\n/g, eol),
@@ -229,10 +345,7 @@ export function resyncCarried(
   if (insertion.segments.some((s) => !s.close)) return [];
   const group = insertion.entry.group;
   const members = parsed.marks.filter((mark) => group !== undefined && mark.entry.group === group);
-  const first = insertion.segments[0]!;
-  const last = insertion.segments.at(-1)!;
-  const content = { from: openerRange(first).to, to: last.close!.from };
-  const span = extent(text, insertion);
+  const { span, content } = copyBounds(text, insertion, edgeInsertions(text, parsed, insertion));
   const inner = parsed.marks.filter((mark) => {
     if (mark.entry.group === group && group !== undefined) return false;
     const where = extent(text, mark);
@@ -289,6 +402,32 @@ export function resyncCarried(
     const to = next.open.to;
     if (joined === text.slice(from, to)) continue;
     changes.push({ from, to, insert: joined });
+  }
+  return changes;
+}
+
+/**
+ * The changes that accept an insertion at the edge of a carried move's copy (#1517): its text is the
+ * copy's, and goes on as the move's insertion, so that rejecting the move takes it back with the copy
+ * and the kept copy is written again with it. Its markers become the move's insertion's, and where
+ * one of them meets a marker of that insertion (a closer and the opener after it), both go, so that
+ * the pieces are one.
+ */
+export function acceptEdge(text: string, move: CarriedMove, edge: MarkRange): TextChange[] {
+  const id = move.insertion.id;
+  const changes: TextChange[] = [];
+  const own = move.insertion.segments;
+  const closes = new Map(own.map((s) => [closerRange(text, s.close!).to, s.close!]));
+  const opens = new Map(own.filter((s) => !s.carrier).map((s) => [s.open.from, s.open] as const));
+  for (const segment of edge.segments) {
+    const close = closerRange(text, segment.close!);
+    // The opener: after one of the insertion's closers, both go; else it is the insertion's.
+    const before = closes.get(segment.open.from);
+    if (before) changes.push({ from: before.from, to: segment.open.to, insert: '' });
+    else changes.push({ from: segment.open.from, to: segment.open.to, insert: `<!--ins ${id}-->` });
+    const after = opens.get(close.to);
+    if (after) changes.push({ from: close.from, to: after.to, insert: '' });
+    else changes.push({ from: close.from, to: close.to, insert: `<!--/${id}-->` });
   }
   return changes;
 }

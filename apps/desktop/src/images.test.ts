@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { localImagePath, localImageUrl, relativeImagePath } from './images.ts';
+import {
+  localImagePath,
+  localPicturePath,
+  localPictureUrl,
+  pictureFolderOf,
+  relativeImagePath,
+} from './images.ts';
 
 const url = (path: string) => `asset://${path}`;
 const at = (src: string, document = '/repo/docs/plan.md', project = '/repo') =>
-  localImageUrl(src, document, project, url);
+  localPictureUrl(src, document, [project], url);
 
-describe('localImageUrl', () => {
+describe('localPictureUrl', () => {
   it('resolves a path relative to the document', () => {
     expect(at('cat.png')).toBe('asset:///repo/docs/cat.png');
     expect(at('./img/cat.png')).toBe('asset:///repo/docs/img/cat.png');
@@ -32,7 +38,8 @@ describe('localImageUrl', () => {
 
   it('takes the whole folder of a document with no folder, as a browser tab’s is', () => {
     // A tab keeps one folder in memory, whose path is empty: every path in it is inside.
-    const inTab = (src: string, document = 'sample.md') => localImageUrl(src, document, '', url);
+    const inTab = (src: string, document = 'sample.md') =>
+      localPictureUrl(src, document, [''], url);
     expect(inTab('images/a.png')).toBe('asset://images/a.png');
     expect(inTab('a b.png')).toBe('asset://a b.png');
     expect(inTab('./images/a.png')).toBe('asset://images/a.png');
@@ -43,9 +50,53 @@ describe('localImageUrl', () => {
   });
 
   it('reads Windows paths', () => {
-    expect(localImageUrl('img\\a.png', 'C:\\work\\doc.md', 'C:\\work', (p) => p)).toBe(
+    expect(localPictureUrl('img\\a.png', 'C:\\work\\doc.md', ['C:\\work'], (p) => p)).toBe(
       'C:\\work\\img\\a.png',
     );
+  });
+});
+
+describe('the folders the pictures of a document come from (#1557)', () => {
+  // A document in a plain folder of the home folder: its own folder is the project, and the home
+  // folder is the reach, wherever the picture is in it.
+  const folders = ['/Users/ada/notes', '/Users/ada'];
+  const doc = '/Users/ada/notes/plan.md';
+
+  it('takes a picture from the project, and one from outside it in the home folder', () => {
+    expect(localPicturePath('map.png', doc, folders)).toBe('/Users/ada/notes/map.png');
+    expect(localPicturePath('../shared/map.png', doc, folders)).toBe('/Users/ada/shared/map.png');
+    expect(localPicturePath('/Users/ada/Documents/a.png', doc, folders)).toBe(
+      '/Users/ada/Documents/a.png',
+    );
+    expect(localPictureUrl('../shared/map.png', doc, folders, url)).toBe(
+      'asset:///Users/ada/shared/map.png',
+    );
+  });
+
+  it('leaves out a picture beyond both, and takes none where there is no folder', () => {
+    expect(localPicturePath('../../bob/a.png', doc, folders)).toBeNull();
+    expect(localPicturePath('/etc/a.png', doc, folders)).toBeNull();
+    // A folder that only starts with the home folder's name.
+    expect(localPicturePath('/Users/adam/a.png', doc, folders)).toBeNull();
+    expect(localPicturePath('map.png', doc, [])).toBeNull();
+  });
+
+  it('takes a document on another drive as far as that drive', () => {
+    expect(
+      localPicturePath('../../figures/a.png', '/Volumes/USB/work/notes/plan.md', [
+        '/Volumes/USB/work/notes',
+        '/Volumes/USB',
+      ]),
+    ).toBe('/Volumes/USB/figures/a.png');
+  });
+
+  it('names the folder that holds a picture, for Open in Preview', () => {
+    expect(pictureFolderOf('/Users/ada/notes/map.png', folders)).toBe('/Users/ada/notes');
+    expect(pictureFolderOf('/Users/ada/shared/map.png', folders)).toBe('/Users/ada');
+    expect(pictureFolderOf('/Users/bob/map.png', folders)).toBeNull();
+    expect(pictureFolderOf('C:\\work\\img\\a.png', ['C:\\work'])).toBe('C:\\work');
+    // A browser tab's one folder, whose path is empty, holds every path.
+    expect(pictureFolderOf('images/a.png', [''])).toBe('');
   });
 });
 

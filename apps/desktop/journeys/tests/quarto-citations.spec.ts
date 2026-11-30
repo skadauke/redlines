@@ -316,4 +316,37 @@ test.describe('quarto citations @blocks', () => {
     await expect(found).toBeInViewport();
     await j.shot('quarto-hover-went');
   });
+
+  test('an escaped @ is text, and an escaped [ is a literal bracket (#1628)', async ({
+    start,
+    page,
+  }) => {
+    const doc = [
+      DOC.trimEnd().replace(
+        'It follows the work',
+        'Escaped \\@sec-methods and \\[@knuth1984], not @sec-methods. It follows the work',
+      ),
+      '',
+    ].join('\n');
+    const j = await start({ doc, file: 'cites.qmd', tracking: false, view: 'clean' });
+    await page.evaluate((bib) => window.__redlinesFiles!.write('refs.bib', bib), BIB);
+    await page.evaluate(() =>
+      window.__redlines!.editor.view.contentDOM.dispatchEvent(
+        new FocusEvent('focusin', { bubbles: true }),
+      ),
+    );
+    await expect.poll(() => cites(page)).toContain('(Knuth 1984)');
+    // One reference chip (the unescaped one): `\@` is text. `\[` is a literal bracket, and the
+    // citation after it is read, as pandoc reads it.
+    await expect(page.locator('.rl-xref')).toHaveCount(1);
+    expect(await cites(page)).toEqual([
+      'Knuth (1984)',
+      '(Knuth 1984)',
+      '(Lamport 1994, 4; Knuth 1984)',
+      'Knuth (1984)',
+      '(see Knuth 1984, 33–35)',
+      '(1994)',
+    ]);
+    await j.shot('quarto-escaped-references');
+  });
 });

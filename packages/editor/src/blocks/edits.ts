@@ -107,6 +107,13 @@ export interface KeyEdit {
   openPlain?: { insert: string; down: number; at?: number };
   /** What the key does instead when the format refuses its changes. */
   fallback?: KeyEdit;
+  /**
+   * With a `refusal` of a key that Track Changes refuses: what the key does with Track Changes off,
+   * which the person is asked to make instead (#1601, `planOrAsk`).
+   */
+  untracked?: KeyEdit;
+  /** Made without tracking, as Make Edit makes `untracked`: the tracked layer lets it through. */
+  untrackedAnswer?: boolean;
   /** The changes are written as a replacement of their unit at once: the format accepts a fine
    * form of them that a reader of the file reads otherwise than the newest view. */
   widenFirst?: boolean;
@@ -554,8 +561,7 @@ const NEEDS_BLANK_LINE =
   "An empty item can't start a list right under a line of text in Markdown, and a blank line there would make the item above it loose. Put a blank line above the list first.";
 
 /** Why Return at the start of a nested list's first item, under a line that ends in a hard break, is refused. */
-const NEEDS_BLANK_AFTER_HARD_BREAK =
-  "A blank line can't be put right after a hard line break while Track Changes is on. Take the hard break out first (Backspace at the start of the next line), or turn Track Changes off.";
+const NEEDS_BLANK_AFTER_HARD_BREAK = "A blank line right after a hard line break can't be tracked.";
 
 /** Return in a paragraph of a list item. */
 function returnInItem(state: EditorState, block: Block, head: number): KeyEdit | null {
@@ -1186,13 +1192,16 @@ export function planReturn(state: EditorState): KeyEdit | null {
     // The caret goes into it: typed at the block's start, text would land in the fence or the row.
     // The caret in the indentation of an indented code block's first line is at its start too
     // (walk seed 276 of `REDLINES_FUZZ=300`): a line break there wrote a blank line above the code.
+    // So is the caret in the spaces that start the text of indented code indented past its four
+    // columns (walk seed 408 of `REDLINES_FUZZ=600`): a line of them alone is no line of the code.
     const lineOfHead = state.doc.lineAt(head);
     const inIndent =
       block.kind === 'code' &&
-      head < block.text.from &&
       lineOfHead.number === state.doc.lineAt(block.lines.from).number &&
       lineOfHead.number === state.doc.lineAt(block.text.from).number &&
-      !/\S/.test(state.sliceDoc(lineOfHead.from, block.text.from));
+      (head < block.text.from
+        ? !/\S/.test(state.sliceDoc(lineOfHead.from, block.text.from))
+        : !/\S/.test(state.sliceDoc(block.text.from, head)));
     if (
       ['code', 'table', 'html', 'rule'].includes(block.kind) &&
       (head === block.text.from || inIndent)
@@ -1484,6 +1493,10 @@ const ALREADY_A_BREAK = 'There is a line break here already. Return starts a new
  * start or end what Return does, in this stage. Refused inside a heading, which is one line. Null
  * declines: in code and front matter CodeMirror's line break.
  */
+/** What stands before a list item's text on its first line: containers, its marker, a box. */
+const ITEM_LEAD =
+  /^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])[ \t]+)*?[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
 export function planShiftReturn(state: EditorState): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
@@ -1511,7 +1524,22 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
   }
   const start = textStart(state, block);
   const end = textEnd(state, block);
-  if (head <= start) return planReturn(state);
+  if (head <= start) {
+    // At the start of a list item's text: a line break in the item, as Word makes one (#1568), the
+    // bullet on a line of its own and the text under it (`- \⏎  text`, micromark 4.0.2:
+    // `<li><br />text</li>`). Return would add an item in front of it, which a line break doesn't.
+    const line = state.doc.lineAt(start);
+    const lead = state.sliceDoc(line.from, start).replace(/<!--[^]*?-->/g, '');
+    if (block.containers.at(-1)?.kind === 'item' && ITEM_LEAD.test(lead) && start < end) {
+      const insert = `\\\n${continuation(state, block)}`;
+      return {
+        changes: [{ from: start, insert }],
+        selection: EditorSelection.single(start + insert.length),
+        userEvent: 'input.break.line',
+      };
+    }
+    return planReturn(state);
+  }
   if (head >= end) return emptyLineAtEnd(state, block, head) ?? planReturn(state);
   const { doc } = state;
   const line = doc.lineAt(head);

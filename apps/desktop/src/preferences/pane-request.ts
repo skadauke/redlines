@@ -7,16 +7,29 @@
 /** The panes of the Preferences window (`PANES` in panes.ts, which a test holds this to). */
 export type RequestedPane = 'general' | 'appearance' | 'editor' | 'agents' | 'shortcuts';
 
+/**
+ * What the palette asks of the Agents pane besides showing it (#1382): to open Add Agent…, or to
+ * look at every agent again.
+ */
+export type RequestedAction = 'add' | 'check';
+
 export const PANE_REQUEST_KEY = 'redlines.preferences-pane';
 
 /** How long a request waits for a window to open before it is no request. */
 export const REQUEST_MS = 10_000;
 
 /** Asks for `pane`, which a Preferences window shows as it opens, or at once if it is open. */
-export function requestPane(pane: RequestedPane, now: number = Date.now()): void {
+export function requestPane(
+  pane: RequestedPane,
+  now: number = Date.now(),
+  action?: RequestedAction,
+): void {
   try {
     // The time makes every request a change, which a window that is open is told of.
-    localStorage.setItem(PANE_REQUEST_KEY, JSON.stringify({ pane, at: now }));
+    localStorage.setItem(
+      PANE_REQUEST_KEY,
+      JSON.stringify({ pane, at: now, ...(action ? { action } : {}) }),
+    );
   } catch {
     // Storage can be switched off: Preferences then opens as it would have.
   }
@@ -24,8 +37,19 @@ export function requestPane(pane: RequestedPane, now: number = Date.now()): void
 
 const PANES: readonly string[] = ['general', 'appearance', 'editor', 'agents', 'shortcuts'];
 
+/** What the request last read asked besides the pane, until it is taken. */
+let waitingAction: RequestedAction | null = null;
+
+/** The action the request just taken or heard of asked for, once: none the second time. */
+export function takeRequestedAction(): RequestedAction | null {
+  const action = waitingAction;
+  waitingAction = null;
+  return action;
+}
+
 /** The pane a stored request asks for, if it is one and is not too old. */
 function paneOf(stored: string | null, now: number): RequestedPane | null {
+  waitingAction = null;
   if (stored === null) return null;
   let request: unknown;
   try {
@@ -34,9 +58,10 @@ function paneOf(stored: string | null, now: number): RequestedPane | null {
     return null;
   }
   if (typeof request !== 'object' || request === null) return null;
-  const { pane, at } = request as Record<string, unknown>;
+  const { pane, at, action } = request as Record<string, unknown>;
   if (typeof pane !== 'string' || !PANES.includes(pane)) return null;
   if (typeof at !== 'number' || now - at > REQUEST_MS || at - now > REQUEST_MS) return null;
+  if (action === 'add' || action === 'check') waitingAction = action;
   return pane as RequestedPane;
 }
 

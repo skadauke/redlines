@@ -3,6 +3,7 @@
 // its author's). Deleting a thread that others have replied to asks first, in the note.
 
 import type { Time } from '@redlines/format';
+import { type ContextMenuItem, offerContextMenu } from '@redlines/plugin-api/context-menu';
 import { icon } from './icons.ts';
 import { formatTime } from './people.ts';
 import { button, element } from './shared.ts';
@@ -15,7 +16,7 @@ export function editedMark(at: Time): HTMLElement {
   return mark;
 }
 
-export interface EntryMenuActions {
+interface EntryMenuActions {
   edit(): void;
   delete(): void;
 }
@@ -31,8 +32,10 @@ export class EntryMenu {
   private readonly menu: HTMLElement;
   private readonly items: HTMLButtonElement[];
   private readonly onOpen: (open: boolean) => void;
+  private readonly actions: EntryMenuActions;
 
   constructor(actions: EntryMenuActions, onOpen: (open: boolean) => void = () => {}) {
+    this.actions = actions;
     this.onOpen = onOpen;
     this.dom = element('span', 'rl-note-more');
     this.trigger = button(
@@ -59,7 +62,7 @@ export class EntryMenu {
       el.tabIndex = -1;
       return el;
     };
-    this.items = [item('Edit', () => actions.edit()), item('Delete', () => actions.delete())];
+    this.items = this.entries().map((row) => item(row.label, row.run));
     this.menu.append(...this.items);
     this.menu.addEventListener('keydown', (event) => this.key(event));
     this.dom.append(this.trigger, this.menu);
@@ -67,6 +70,14 @@ export class EntryMenu {
 
   get open(): boolean {
     return !this.menu.hidden;
+  }
+
+  /** The menu's rows, which the ⋯ shows and a right-click on the entry offers (`offerEntryMenu`). */
+  entries(): ContextMenuItem[] {
+    return [
+      { label: 'Edit', run: () => this.actions.edit() },
+      { label: 'Delete', run: () => this.actions.delete() },
+    ];
   }
 
   private toggle(): void {
@@ -109,6 +120,18 @@ export class EntryMenu {
     event.preventDefault();
     event.stopPropagation();
   }
+}
+
+/**
+ * A right-click on your own comment or reply offers its ⋯'s rows where the pointer is (#1575), to
+ * the app, which draws them; the system's menu (Reload) showed there. `menu` is the entry's, and
+ * undefined for somebody else's, which has none: nothing is offered, and the app answers the
+ * right-click with no menu. A text box in the card is the field's, with its own menu.
+ */
+export function offerEntryMenu(event: MouseEvent, menu: EntryMenu | undefined): void {
+  if (!menu) return;
+  if (event.target instanceof Element && event.target.closest('textarea, input')) return;
+  offerContextMenu(event, menu.entries());
 }
 
 /**

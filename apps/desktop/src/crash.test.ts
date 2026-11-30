@@ -111,6 +111,8 @@ describe('errors in the page', () => {
     expect(JSON.stringify(call)).not.toContain('merger');
     expect(call.shape).toMatchObject({ lines: 2 });
     expect(t.cards()[0]?.textContent).toContain('Redlines had a problem');
+    // Something went wrong: a warning, which shows at the top center and stays (#1556).
+    expect(t.cards()[0]?.dataset['kind']).toBe('warning');
   });
 
   it('does not log the browser’s notice that a ResizeObserver put its notifications off (#1600)', async () => {
@@ -326,6 +328,8 @@ describe('recovered edits', () => {
     await t.watch.recovered(showSaved);
     expect(t.cards()[0]?.textContent).toContain('recovered your unsaved edits');
     expect(t.cards()[0]?.textContent).not.toContain('Report…');
+    // The edits that came back are news, in the corner.
+    expect(t.cards()[0]?.dataset['kind']).toBe('news');
     press(t.cards()[0], 'Show the Saved Version');
     expect(showSaved).toHaveBeenCalledOnce();
     expect(t.cards()).toHaveLength(0);
@@ -339,6 +343,8 @@ describe('recovered edits', () => {
     await t.watch.recovered(vi.fn());
     expect(t.cards()).toHaveLength(1);
     expect(t.cards()[0]?.textContent).toContain('recovered your document');
+    // With the failure it is a warning still.
+    expect(t.cards()[0]?.dataset['kind']).toBe('warning');
     const labels = [...(t.cards()[0]?.querySelectorAll('button') ?? [])].map((b) => b.textContent);
     expect(labels).toEqual(['Dismiss', 'Show the Saved Version', 'Report…']);
   });

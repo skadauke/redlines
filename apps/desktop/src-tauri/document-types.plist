@@ -10,17 +10,23 @@
     `.md` files have and Redlines can be made the default app for (Preferences › General), and
     public.markdown, which other apps declare (Word does, as a type that conforms to nothing), so
     that Open With offers Redlines for a file typed that way too (#347).
-  - Quarto, by a type of Redlines' own, md.redlines.quarto, which the app exports for `.qmd`
-    (conforming to Markdown and plain text), so that Quick Look previews a Quarto file with the
-    app's extension and Finder opens it with Redlines (#1177). R Markdown, which macOS has no type
-    for, and the Plain-only documents (text, data and config, web and source code, by their
-    extensions, the table in src/file-names.ts), each at the rank of an alternative: Redlines is
-    offered for those files and takes none of them, even where no other app owns them. Plain text's
-    own type would offer Redlines for every kind of text that is plain text to macOS, so the
-    extensions are listed. Where another app also claims `.qmd`, macOS says which type a file has.
+  - Quarto, by Quarto's own type, org.quarto.qmarkdown, which the app imports for `.qmd` (conforming
+    to Markdown and plain text), so that Quick Look previews a Quarto file with the app's extension
+    and Finder opens it with Redlines (#1177, #1359). The name is Quarto's, not Redlines': other
+    Quarto tools declare it the same way, and the app exports no type, since a type it exported
+    would claim the extension from them. Where another app exports a type of its own for `.qmd`,
+    macOS gives the file that type, which the app can't change; the Quick Look extensions list the
+    ones that can take `.qmd` (QUARTO_TYPE and the lists after it in scripts/build-quicklook), and
+    Make Redlines the Default also covers the type a Mac gives `.qmd` (#1559). R Markdown, which
+    macOS has no type for, and the Plain-only documents (text, data and config, web and source
+    code, by their extensions, the table in src/file-names.ts), each at the rank of an
+    alternative: Redlines is offered for those files and takes none of them, even where no other
+    app owns them. Plain text's own type would offer Redlines for every kind of text that is plain
+    text to macOS, so the extensions are listed.
 
-  The import says what Markdown is, for a macOS that doesn't know it. public.markdown is for
-  others to declare, so the bundle only claims it, and imports no more than the one type.
+  The imports say what Markdown and a Quarto file are, for a macOS that doesn't know them.
+  public.markdown is for others to declare, so the bundle only claims it, and imports no more than
+  those two types.
 
   The usage descriptions are what macOS's question says when it asks whether Redlines may read a
   folder it protects (Privacy & Security › Files and Folders). It asks for Redlines, whatever
@@ -68,7 +74,7 @@
       <string>Alternate</string>
       <key>LSItemContentTypes</key>
       <array>
-        <string>md.redlines.quarto</string>
+        <string>org.quarto.qmarkdown</string>
       </array>
     </dict>
     <dict>
@@ -191,12 +197,9 @@
         </array>
       </dict>
     </dict>
-  </array>
-  <key>UTExportedTypeDeclarations</key>
-  <array>
     <dict>
       <key>UTTypeIdentifier</key>
-      <string>md.redlines.quarto</string>
+      <string>org.quarto.qmarkdown</string>
       <key>UTTypeDescription</key>
       <string>Quarto Document</string>
       <key>UTTypeConformsTo</key>

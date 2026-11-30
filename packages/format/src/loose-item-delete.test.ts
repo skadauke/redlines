@@ -148,3 +148,67 @@ describe('deleting the first block of an item with more blocks (#1510)', () => {
     it(label, () => expectSound(label, deleted(file(body), word)), 60_000);
   }
 });
+
+// #1519: the shapes beside the form that still wrote a file that reads otherwise than its newest
+// view in some order of decisions. Each is now written soundly (the unit replaced, format §3.12) or,
+// where no unit holds it because another person's change is in it, refused with the words that say
+// whose change to decide first: the edit policy's order.
+describe('deleting the first block of an item, beside its neighbors (#1519)', () => {
+  /** Bo's change made first, through the library: `find` replaced by `insert`. */
+  const bos = (text: string, find: string, insert: string) => {
+    const at = text.indexOf(find);
+    const edit = { from: at, to: at + find.length, insert };
+    return applyChanges(text, trackedEdits(text, [edit], context(bo, ['bbbb'])).changes);
+  };
+  const message = (run: () => unknown): string => {
+    try {
+      run();
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return 'no error';
+  };
+
+  const sound: [label: string, body: string, word: string][] = [
+    ['a task item, its text going on', '- [ ] One\n\n- [ ] Two\n\n  Three.', 'Two'],
+    [
+      'a task item with a sibling after it',
+      '- [ ] One\n\n- [ ] Two\n\n  Three.\n\n- [ ] Four',
+      'Two',
+    ],
+    ['a rule under the item', '- One\n\n- Two\n\n  ---', 'Two'],
+    ['a rule of spaced dashes under the item', '- One\n\n- Two\n\n  - - -', 'Two'],
+    ['a heading as the item’s first block', '- One\n\n- ## Two\n\n  Three.', 'Two'],
+  ];
+  for (const [label, body, word] of sound) {
+    it(
+      label,
+      () => {
+        const out = deleted(file(body), word);
+        expect(newestView(out).text).not.toContain('Two');
+        expectSound(label, out);
+      },
+      60_000,
+    );
+  }
+
+  it("another person's deletion of the next block: decided first", () => {
+    const text = bos(file('- One\n\n- Two\n\n  Three.\n\n- Four'), 'Three.', '');
+    expect(message(() => deleted(text, 'Two'))).toBe(
+      "This edit can't be tracked beside Bo Chen's change to the block next to it.",
+    );
+    // Without a sibling after it, the deletion is written, and reads alike.
+    const alone = bos(file('- One\n\n- Two\n\n  Three.'), 'Three.', '');
+    expectSound('alone', deleted(alone, 'Two'));
+  }, 60_000);
+
+  it("another person's insertion at the end of the text: decided first", () => {
+    const base = file('- One\n\n- Two\n\n  Three.');
+    const end = base.indexOf('Two') + 'Two'.length;
+    const edit = { from: end, to: end, insert: ' more' };
+    const text = applyChanges(base, trackedEdits(base, [edit], context(bo, ['bbbb'])).changes);
+    expect(message(() => deleted(text, 'Two'))).toBe(
+      "This edit can't be tracked inside Bo Chen's change to this block.",
+    );
+  }, 60_000);
+});

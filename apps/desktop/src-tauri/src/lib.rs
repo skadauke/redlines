@@ -54,6 +54,7 @@ mod project;
 // The images the preview loads: those of the project folders the sidebars show.
 mod images;
 // The pictures of a paste from Google Docs, fetched for the page from Google's image hosts.
+mod citation_lookup;
 mod remote_image;
 
 // Images added to a document: dropped on its window, chosen in a panel or pasted, saved beside it.
@@ -75,6 +76,10 @@ mod updates;
 mod files;
 #[cfg(target_os = "macos")]
 mod pdf;
+
+// File › Render with Quarto…: the document rendered by `quarto render`, as it reads with its changes
+// accepted, and whether Quarto is installed.
+mod quarto;
 
 // Dragging the window's file out of it, from the title bar's document icon.
 mod drag;
@@ -483,6 +488,11 @@ pub fn run() {
             files::move_file,
             files::reveal_in_finder,
             files::print_window,
+            quarto::quarto_found,
+            quarto::quarto_result_taken,
+            quarto::render_with_quarto,
+            quarto::cancel_quarto_render,
+            quarto::quarto_log_reveal,
             files::export_pdf,
             files::folder_exists,
             files::choose_folder,
@@ -551,6 +561,8 @@ pub fn run() {
             images::image_sizes,
             project::allow_document,
             project::read_named_file,
+            project::append_bibliography_entry,
+            citation_lookup::lookup_citation,
             image_files::pick_images,
             image_files::add_images,
             image_files::add_pasted_image,
@@ -566,6 +578,7 @@ pub fn run() {
             updates::relaunch,
             windows::opened_files,
             windows::open_window,
+            windows::open_acknowledgements,
             windows::window_start,
             windows::window_document,
             windows::document_windows,

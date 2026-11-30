@@ -55,6 +55,8 @@ export async function exportToWord(parts: WordExportParts): Promise<string | nul
   const left = report.map((entry) => entry.message);
   parts.show({
     key: 'word-export',
+    // What Word can't hold stays until it is read, as a warning; a plain success passes by, as news.
+    kind: left.length === 0 ? 'news' : 'warning',
     text: [`Exported to “${basename(saved)}”.`, ...left].join(' '),
     ...(parts.canReveal
       ? {
@@ -67,6 +69,7 @@ export async function exportToWord(parts: WordExportParts): Promise<string | nul
                 console.error('Could not show the exported file in Finder', error);
                 parts.show({
                   key: 'word-export',
+                  kind: 'refusal',
                   text: `Couldn’t show “${basename(saved)}” in Finder.`,
                   timeout: PASSING_MS,
                 });
@@ -75,7 +78,6 @@ export async function exportToWord(parts: WordExportParts): Promise<string | nul
           },
         }
       : {}),
-    // What Word can't hold stays until it is read; a plain success passes by.
     ...(left.length === 0 ? { timeout: PASSING_MS } : {}),
   });
   return saved;

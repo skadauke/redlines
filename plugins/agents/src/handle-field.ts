@@ -15,17 +15,12 @@ interface HandleFieldDeps {
   alive(): boolean;
 }
 
-/** The label, field and notes of one agent's handle. */
-export function handleField(id: string, deps: HandleFieldDeps): HTMLElement {
+/** The field and notes of one agent's handle, for the row of a sheet that names it (#1382). */
+export function handleField(id: string, name: string, deps: HandleFieldDeps): HTMLElement {
   const root = el('div', 'rl-pref-agent-handle');
   root.dataset['handleOf'] = id;
-  const fieldId = uniqueId();
-  const label = el('label', 'rl-pref-note', 'Handle');
-  label.htmlFor = fieldId;
-  const at = el('span', 'rl-pref-note', '@');
-  at.setAttribute('aria-hidden', 'true');
   const input = el('input', 'rl-pref-text');
-  input.id = fieldId;
+  input.setAttribute('aria-label', `Handle for ${name}`);
   input.type = 'text';
   input.autocomplete = 'off';
   input.spellcheck = false;
@@ -39,7 +34,7 @@ export function handleField(id: string, deps: HandleFieldDeps): HTMLElement {
 
   const current = () => handleOf(id, deps.handles());
   const showShown = (handle: string) => {
-    shown.textContent = `Shown as ${displayName(handle)}`;
+    shown.textContent = `Write @${handle} in a comment. Shown as ${displayName(handle)}.`;
   };
   input.value = current();
   showShown(current());
@@ -94,8 +89,6 @@ export function handleField(id: string, deps: HandleFieldDeps): HTMLElement {
     if (event.key === 'Enter') void commit();
   });
 
-  const line = el('div', 'rl-pref-inline');
-  line.append(label, at, input);
-  root.append(line, shown, problem);
+  root.append(input, shown, problem);
   return root;
 }
