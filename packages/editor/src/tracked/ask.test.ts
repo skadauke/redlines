@@ -197,6 +197,11 @@ describe('the alert for an edit that no mark can hold', () => {
 // Any other tracked edit that no mark and no unit holds (format §3.13, #1601): the sheet says what
 // can't be tracked, in the words of the refusal, and asks whether to make the edit without tracking.
 const LIST = '- one\n- two\n';
+// A key in front of the first bullet of a list with another person's change in the item's line:
+// no unit takes their change in, and the key stays refused, as beside any other person's change
+// (#291's ruling). (Without it the list's replacement holds the key, #1754.)
+const HELD =
+  '- one<!--ins bcd2-->z<!--/bcd2-->\n- two\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  bcd2: {by: bo, at: 2026-11-29T09:02Z}\n-->\n';
 const BULLET =
   "Changes in front of a line's bullet, quote mark or heading # can't be tracked. Make the edit without tracking?";
 const DETAIL = 'Without tracking, the edit leaves no change to accept or reject.';
@@ -241,25 +246,26 @@ function loadWords(
 
 describe('the question for an edit that no mark and no unit holds', () => {
   it('holds a key in front of a bullet, says why, and makes it without a mark on Make Edit', async () => {
-    const { editor, asked, notices } = loadWords(LIST, ['make']);
+    const { editor, asked, notices } = loadWords(HELD, ['make']);
     caret(editor, 0);
     type(editor, 'x');
     // Held: the document is as it was while the sheet is up.
-    expect(editor.getDoc()).toBe(LIST);
+    expect(editor.getDoc()).toBe(HELD);
     await tick();
     expect(asked).toEqual([{ reason: 'untrackable', title: BULLET, detail: DETAIL }]);
-    expect(editor.getDoc()).toBe(`x${LIST}`);
-    expect(editor.getParsed().marks).toEqual([]);
+    expect(editor.getDoc()).toBe(`x${HELD}`);
+    // No mark of Ada's: only Bo's insertion, as it was.
+    expect(editor.getParsed().marks.map((mark) => mark.id)).toEqual(['bcd2']);
     expect(notices).toEqual([]);
   });
 
   it('drops it on Cancel', async () => {
-    const { editor, asked, notices } = loadWords(LIST, ['cancel']);
+    const { editor, asked, notices } = loadWords(HELD, ['cancel']);
     caret(editor, 0);
     type(editor, 'x');
     await tick();
     expect(asked.map((a) => a.reason)).toEqual(['untrackable']);
-    expect(editor.getDoc()).toBe(LIST);
+    expect(editor.getDoc()).toBe(HELD);
     expect(notices).toEqual([]);
   });
 
@@ -334,10 +340,10 @@ describe('the question for an edit that no mark and no unit holds', () => {
   });
 
   it("makes it at once when 'Don't ask again' is set", () => {
-    const { editor, asked } = loadWords(LIST, [], { skip: true });
+    const { editor, asked } = loadWords(HELD, [], { skip: true });
     caret(editor, 0);
     type(editor, 'x');
-    expect(editor.getDoc()).toBe(`x${LIST}`);
+    expect(editor.getDoc()).toBe(`x${HELD}`);
     expect(asked).toEqual([]);
   });
 
@@ -352,14 +358,14 @@ describe('the question for an edit that no mark and no unit holds', () => {
   });
 
   it('refuses in the same words where the edit has no host to ask', async () => {
-    const { editor, notices } = loadWords(LIST, [], { ask: false });
+    const { editor, notices } = loadWords(HELD, [], { ask: false });
     caret(editor, 0);
     type(editor, 'x');
     await tick();
     expect(notices).toEqual([
       "Changes in front of a line's bullet, quote mark or heading # can't be tracked.",
     ]);
-    expect(editor.getDoc()).toBe(LIST);
+    expect(editor.getDoc()).toBe(HELD);
   });
 });
 
