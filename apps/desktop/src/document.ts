@@ -41,6 +41,11 @@ export interface DocumentState {
    * so quitting must wait for it.
    */
   writing: boolean;
+  /**
+   * The document is the app's own text, shown to be read (`showReadOnly`): nothing changes it, and
+   * it has no file. Absent for any other document.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -66,7 +71,7 @@ export const TRACKING_FOR_EVERYONE =
   'Track Changes is on, because this file asks everyone to track their changes.';
 const CHANGED_NOT_UTF8 = 'This file changed on disk and is no longer UTF-8 text.';
 /** How a Save was asked for. */
-export interface SaveOptions {
+interface SaveOptions {
   /**
    * The person asked for it (the Save and Save As… commands, the close question's Save): a
    * failure is said in a sheet too, in this window (#1443). A save made for someone else (the
@@ -118,6 +123,7 @@ type DocumentEditor = Pick<
   | 'applyAgentEdit'
   | 'recordView'
   | 'recordTracking'
+  | 'setReadOnly'
 >;
 
 /**
@@ -259,7 +265,12 @@ export class DocumentController {
    */
   get untouched(): boolean {
     return (
-      this.#state.path === null && !this.#state.dirty && !this.#isRunLive() && !this.#hasDraft()
+      this.#state.path === null &&
+      !this.#state.dirty &&
+      // A document to read is something, though it has no file and nothing unsaved (#1597).
+      !this.#state.readOnly &&
+      !this.#isRunLive() &&
+      !this.#hasDraft()
     );
   }
 
@@ -333,6 +344,17 @@ export class DocumentController {
   async createWith(text: string): Promise<void> {
     if (text === '') return this.create();
     if (await this.#confirmReplace()) this.#load(null, text, '');
+  }
+
+  /**
+   * Shows `text` as a document the person reads and can't edit, under `name` (#1597): the app's own
+   * text, such as its acknowledgements. It has no file and nothing unsaved, so closing and quitting
+   * ask nothing about it, and nothing changes it (`Editor.setReadOnly`). Save writes a copy, where
+   * the person says (`saveAs`), which is an ordinary document. Another document opened in the
+   * window is editable.
+   */
+  async showReadOnly(name: string, text: string): Promise<void> {
+    if (await this.#confirmReplace()) this.#load(null, text, text, name);
   }
 
   /**
@@ -930,7 +952,7 @@ export class DocumentController {
    * counts as saved, which is `text` unless it starts with unsaved edits: an untitled document made
    * with text starts from an empty one (`createWith`), and the text is its edit.
    */
-  #load(path: string | null, text: string, saved: string = text): void {
+  #load(path: string | null, text: string, saved: string = text, readOnlyAs?: string): void {
     this.#generation++;
     this.#diskSteps = 0;
     // Set first: replacing the editor's text may report an edit, which compares against it.
@@ -944,12 +966,15 @@ export class DocumentController {
       (path !== null && markdownDialect(path)) || 'gfm',
     );
     const everyone = this.#editor.getParsed().ledger.tracking === 'everyone';
+    // A document to read: made so before the window is told what it holds.
+    if (readOnlyAs !== undefined) this.#editor.setReadOnly(true);
     this.#state = {
       path,
-      name: path === null ? UNTITLED : basename(path),
+      name: readOnlyAs ?? (path === null ? UNTITLED : basename(path)),
       dirty: text !== saved,
       notice: everyone ? TRACKING_FOR_EVERYONE : null,
       writing: this.#agentPending > 0,
+      ...(readOnlyAs !== undefined ? { readOnly: true } : {}),
     };
     this.#onState(this.#state);
     this.#watch(path);
@@ -959,12 +984,16 @@ export class DocumentController {
     this.#savedAt = new Date();
     this.#base = text;
     this.#disk = text;
+    // The copy of a document to read is an ordinary document (#1597).
+    const wasReadOnly = this.#state.readOnly === true;
+    if (wasReadOnly) this.#editor.setReadOnly(false);
     this.#update({
       path,
       name: basename(path),
       // Typing may have gone on while the file was written.
       dirty: this.#editor.getDoc() !== text,
       notice: null,
+      ...(wasReadOnly ? { readOnly: false } : {}),
     });
   }
 

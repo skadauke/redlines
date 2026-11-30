@@ -21,7 +21,7 @@ import type { ReportEntry } from '../shared/report.ts';
 import { parseXml, type XmlElement, type XmlNode } from '../import/xml.ts';
 
 /** A formula: its TeX, whether it is a display, and the number Quarto gave it. */
-export interface Formula {
+interface Formula {
   tex: string;
   display: boolean;
   number?: string;

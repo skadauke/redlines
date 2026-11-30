@@ -25,7 +25,7 @@ import {
 } from '@redlines/agent-process';
 
 /** The oldest Codex tested. `--strict-config` makes an older one fail rather than ignore a key. */
-export const MIN_VERSION = '0.166.0';
+const MIN_VERSION = '0.166.0';
 
 export const SIGNED_OUT_HELP = 'Run `codex login`.';
 
@@ -88,7 +88,7 @@ function homeEntries(home: string, roots: readonly string[]): string[] {
 }
 
 /** Where a run happens and which folders hold Codex's own program. */
-export interface CodexSetup {
+interface CodexSetup {
   /** The folder to run in: the one Codex may read, or an empty one at This document. */
   folder: string;
   /** The folder Codex was found in, and the folder of its real path. */
@@ -100,7 +100,7 @@ export interface CodexSetup {
  * the newest of each family, Sol, Astra, Terra and Luna (#1194), and a run with none uses Codex's
  * own default.
  */
-export const CODEX_MODELS: readonly AgentModel[] = [
+const CODEX_MODELS: readonly AgentModel[] = [
   { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
   { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' },
   { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
@@ -177,7 +177,7 @@ export function codexArgs(request: AgentRequest, tools: McpEndpoint, setup: Code
 }
 
 /** What a stream remembers between lines. */
-export interface CodexState {
+interface CodexState {
   /** The last `agent_message` that had words in it. */
   lastMessage?: string;
   /** The last top-level error, for a stream that ends without saying why. */
@@ -339,7 +339,7 @@ function reachOf(request: AgentRequest): RunReach {
   };
 }
 
-export interface CodexProviderOptions extends FolderOptions {
+interface CodexProviderOptions extends FolderOptions {
   /** Resolves symlinks in the program's path. Defaults to `realpath`. */
   realPath?: (path: string) => Promise<string>;
 }

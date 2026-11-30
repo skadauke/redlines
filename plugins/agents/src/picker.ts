@@ -8,7 +8,7 @@ import type { Handle, Parsed, Person } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
 
 /** One row of the picker. */
-export interface PickerEntry {
+interface PickerEntry {
   /** The handle of the author it stands for; an agent of mine is `claude-<me>`. */
   handle: Handle;
   name: string;
@@ -116,7 +116,7 @@ export function pickerEntries(
 }
 
 /** What the picker needs from its host. */
-export interface PickerDeps {
+interface PickerDeps {
   /** The document as it is now, for its people. */
   getParsed(): Parsed;
   /** The people this machine has met, as the editor has them (their colors), if it keeps them. */

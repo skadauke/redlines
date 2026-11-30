@@ -16,9 +16,6 @@ import {
   step,
 } from './search.ts';
 
-export { currentMatchHandlers, type Match } from './search.ts';
-export type { FindHost } from './bar.ts';
-
 export interface FindPluginOptions extends FindHost {
   /**
    * Called whenever a match becomes the current one, before the editor scrolls to it. A later
