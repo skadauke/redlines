@@ -4,7 +4,15 @@
 // gone. This decides insertions, deletions, substitutions, splits, highlights and inline format
 // changes; block format changes, table marks and moves are kept as they are.
 
-import { breakEnd, closerRange, lineEnd, lineStart, openerRange, splitEnd } from './blocks.ts';
+import {
+  CONTAINER_PREFIX,
+  breakEnd,
+  closerRange,
+  lineEnd,
+  lineStart,
+  openerRange,
+  splitEnd,
+} from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import {
   commitEdit,
@@ -37,9 +45,11 @@ import {
   findInPayload,
   intact,
   ledgerForSite,
+  newestOfPayload,
   payloadFile,
   payloadIdsOf,
   payloadOfFile,
+  prefixBefore,
   prefixesOf,
 } from './payload-marks.ts';
 import type { PayloadFound } from './payload-marks.ts';
@@ -199,6 +209,10 @@ function decisionChanges(
   eol: Eol,
   reader: FormatReader | undefined,
   parsed: Parsed,
+  /** Where a comment in an accepted replacement's old text goes: on its text in the new text, where
+   * that text is there unchanged (`ranges`), or a point at the new text's start. `kept` is set when
+   * a range is kept. */
+  comments: { ranges: boolean; kept: boolean },
 ): TextChange[] {
   const changes: TextChange[] = [];
   const remove = (range: Range) => changes.push({ from: range.from, to: range.to, insert: '' });
@@ -225,8 +239,9 @@ function decisionChanges(
       changes.push({ ...whole, insert: restored });
     } else if (action === 'accept' && mark.kind === 'sub') {
       // Accepting keeps the new text and drops the markers, the old text and the marks in it, but a
-      // comment in it stays, as a point comment where the new text starts (format §3.12).
-      changes.push(...acceptedOpener(parsed, mark, index, segment));
+      // comment in it stays: on its text, where the new text has it unchanged, and else as a point
+      // comment where the new text starts (format §3.12, #1313).
+      changes.push(...acceptedOpener(parsed, mark, index, segment, comments));
       if (close) remove(closerRange(text, close));
     } else {
       // Accepting keeps the text and drops the markers; a highlight is dismissed either way.
@@ -249,18 +264,102 @@ function acceptedOpener(
   mark: MarkRange,
   index: number,
   segment: Segment,
+  comments?: { ranges: boolean; kept: boolean },
 ): TextChange[] {
   const ids: string[] = [];
-  const walk = (held: PayloadMarks) => {
-    for (const inner of held.marks) if (inner.kind === 'cmt') ids.push(inner.id);
-    for (const deeper of held.payloads) walk(deeper);
+  const kept: TextChange[] = [];
+  const walk = (held: PayloadMarks, top: boolean) => {
+    for (const inner of held.marks) {
+      if (inner.kind !== 'cmt') continue;
+      // A comment in the replacement's own old text whose text the new text has unchanged stays on
+      // it (#1313); one deeper, in an old text in the old text, is a point.
+      const range =
+        top && comments?.ranges && mark.kind === 'sub'
+          ? commentInNewText(parsed, segment, held, inner)
+          : undefined;
+      if (range) {
+        kept.push(
+          { from: range.from, to: range.from, insert: range.opener },
+          { from: range.to, to: range.to, insert: range.closer },
+        );
+      } else ids.push(inner.id);
+    }
+    for (const deeper of held.payloads) walk(deeper, false);
   };
   for (const site of parsed.payloads) {
-    if (site.owner === mark.id && site.segment === index) walk(site);
+    if (site.owner === mark.id && site.segment === index) walk(site, true);
   }
-  if (ids.length === 0) return [{ ...openerRange(segment), insert: '' }];
+  if (kept.length > 0 && comments) comments.kept = true;
+  if (ids.length === 0) return [{ ...openerRange(segment), insert: '' }, ...kept];
   const insert = [...new Set(ids)].map((id) => `<!--cmt ${id}-->`).join('');
-  return [{ from: segment.open.from, to: segment.open.to, insert }];
+  return [{ from: segment.open.from, to: segment.open.to, insert }, ...kept];
+}
+
+/** Stand-ins for a comment's markers while its old text is read: characters no text holds. */
+const OPENS = '\ue000';
+const CLOSES = '\ue001';
+
+/**
+ * Where a comment in the old text of a replacement stands in its new text, when the new text has
+ * the text it is on unchanged (#1313): the old text as the newest view reads it and the new text
+ * are the same before the comment's end, or after its start, so that the edit is elsewhere, and
+ * the lines its markers stand on are the same around them. Its markers are written as they stood,
+ * an opener alone on its line before a block's text with the line break after it (§3.3). Undefined
+ * where that isn't so: a point comment at the new text's start stands for it then (format §3.12).
+ */
+function commentInNewText(
+  parsed: Parsed,
+  segment: Segment,
+  site: PayloadMarks,
+  comment: MarkRange,
+): (Range & { opener: string; closer: string }) | undefined {
+  const own = comment.segments[0];
+  if (comment.segments.length !== 1 || !own?.close || !segment.close) return undefined;
+  const old = site.text;
+  if (old.includes(OPENS) || old.includes(CLOSES)) return undefined;
+  const open = openerRange(own);
+  const close = closerRange(old, own.close);
+  const marked =
+    old.slice(0, open.from) + OPENS + old.slice(open.to, close.from) + CLOSES + old.slice(close.to);
+  const text = parsed.text;
+  const prefix = prefixBefore(text, segment.open.from);
+  let read = newestOfPayload(marked, ledgerForSite(parsed, site), prefix);
+  const from = segment.carrier?.to ?? segment.content.from;
+  const fresh = text.slice(from, segment.content.to);
+  const crlf = (part: string) => (fresh.includes('\r\n') ? part.replace(/\r?\n/g, '\r\n') : part);
+  read = crlf(read);
+  const start = read.indexOf(OPENS);
+  const end = read.indexOf(CLOSES) - 1;
+  if (start === -1 || end < start || read.indexOf(OPENS, start + 1) !== -1) return undefined;
+  const plain = read.replace(OPENS, '').replace(CLOSES, '');
+  let same = 0;
+  while (same < plain.length && same < fresh.length && plain[same] === fresh[same]) same++;
+  let tail = 0;
+  const most = Math.min(plain.length, fresh.length) - same;
+  while (tail < most && plain.at(-1 - tail) === fresh.at(-1 - tail)) tail++;
+  const shift = end <= same ? 0 : start >= plain.length - tail ? fresh.length - plain.length : null;
+  if (shift === null) return undefined;
+  // Each marker stands as it did: at the start of a line's text or in it, and at its end or before
+  // more of it, so that the form it was written in holds there (an opener alone on its line, §3.3).
+  const startAt = start + shift;
+  const endAt = end + shift;
+  const starts = (text: string, at: number) =>
+    CONTAINER_PREFIX.test(text.slice(lineStart(text, at), at));
+  const ends = (text: string, at: number) => text.slice(at, lineEnd(text, at)).trim() === '';
+  if (
+    starts(plain, start) !== starts(fresh, startAt) ||
+    ends(plain, start) !== ends(fresh, startAt) ||
+    starts(plain, end) !== starts(fresh, endAt) ||
+    ends(plain, end) !== ends(fresh, endAt)
+  ) {
+    return undefined;
+  }
+  return {
+    from: from + startAt,
+    to: from + endAt,
+    opener: crlf(old.slice(open.from, open.to)),
+    closer: crlf(old.slice(close.from, close.to)),
+  };
 }
 
 /** Changes that do not overlap: where one lies inside another, the outer one wins. Text written
@@ -746,8 +845,12 @@ function decideNow(
   marks: readonly MarkRange[],
   action: Action,
   plainMoves?: true,
+  /** Comments in an accepted replacement's old text as points, as before #1313: the try when one
+   * kept on its text can't stand there. */
+  points?: true,
 ): TextChange[] {
   if (marks.length === 0) return [];
+  const comments = { ranges: points !== true, kept: false };
   const eol = eolOf(text, parsed.ledgerRange);
   const limit = parsed.ledgerRange?.from;
   const deletions = parsed.marks.flatMap((mark) => (mark.kind === 'del' ? mark.segments : []));
@@ -783,7 +886,9 @@ function decideNow(
         !carriedHalves.has(mark.id) &&
         !edgeIds.has(mark.id),
     )
-    .flatMap((mark) => decisionChanges(text, limit, deletions, mark, action, eol, reader, parsed));
+    .flatMap((mark) =>
+      decisionChanges(text, limit, deletions, mark, action, eol, reader, parsed, comments),
+    );
   for (const { move, edge } of edges) raw.push(...acceptEdge(text, move, edge));
   for (const move of carried) {
     raw.push(...rejectCarried(text, move));
@@ -877,6 +982,10 @@ function decideNow(
     }
     return done;
   } catch (error) {
+    // A comment kept on its text in the new text where it can't stand: as a point comment.
+    if (error instanceof EditError && comments.kept) {
+      return decideNow(text, parsed, marks, action, plainMoves, true);
+    }
     // A copy that can't go back as it is (its marks would stand where they can't, or the original
     // view would read otherwise) is rejected as an insertion and a deletion are.
     if (error instanceof EditError && carried.length > 0) {
