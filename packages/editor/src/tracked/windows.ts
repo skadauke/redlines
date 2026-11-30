@@ -15,6 +15,7 @@ import type { EditorState, Text } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import type { MarkRange, Parsed } from '@redlines/format';
 import { BLANK } from '../blocks/hidden.ts';
+import { type Past, pastBlocks, readBefore } from './past.ts';
 
 /** A window: the pieces that start from `from` up to (not including) `to`. */
 export interface Zone {
@@ -123,8 +124,9 @@ function blockEnd(r: Reading, index: MarkIndex, i: number): number {
   if (last.number < doc.lines && !BLANK.test(doc.line(last.number + 1).text)) return -1;
   const ledger = r.parsed.ledgerRange;
   if (ledger && close.to >= ledger.from) return -1;
-  // Only its own two markers, and all of it read by the parse.
-  if (!r.whole && close.to >= r.reach) return -1;
+  // Only its own two markers, and all of it read by the parse, or by a tree that drew it as it is.
+  if (!r.whole && close.to >= r.reach && !readBefore(r.past, segment.open.from, close.to))
+    return -1;
   const text = doc.sliceString(segment.open.from, close.to);
   if (text.split('<!--').length !== 3 || text.split('-->').length !== 3) return -1;
   // Its text is one paragraph after the blank line the opener takes: no blank line in it, and no
@@ -153,17 +155,21 @@ interface Reading {
   reach: number;
   whole: boolean;
   tree: ReturnType<typeof syntaxTree>;
+  /** How the display past a tree cut short was drawn, which a window may end in (`past.ts`). */
+  past: readonly Past[];
 }
 
-function readingOf(state: EditorState, parsed: Parsed): Reading {
+function readingOf(state: EditorState, parsed: Parsed, past: readonly Past[]): Reading {
   const tree = syntaxTree(state);
-  return {
-    doc: state.doc,
-    parsed,
-    reach: tree.length,
-    whole: tree.length >= state.doc.length,
-    tree,
-  };
+  const whole = tree.length >= state.doc.length;
+  return { doc: state.doc, parsed, reach: tree.length, whole, tree, past: whole ? [] : past };
+}
+
+/** Whether a block of a tree that drew the display past the tree's end is firm, read in the text now. */
+function firmPast(r: Reading, block: { name: string; from: number; to: number }): boolean {
+  return (
+    FIRM.test(block.name) && block.to - block.from <= MAX_FIRM && firmText(r, block.from, block.to)
+  );
 }
 
 /** Whether a line beyond the tree is a plain one, which the drawing doesn't reach across. */
@@ -182,20 +188,30 @@ function firmNode(r: Reading, node: SyntaxNode): boolean {
   if (!FIRM.test(node.name) || node.to - node.from > MAX_FIRM) return false;
   // The last block of a tree that stops short may be cut off.
   if (!r.whole && node.to >= r.reach) return false;
-  const text = r.doc.sliceString(node.from, node.to);
+  return firmText(r, node.from, node.to);
+}
+
+/** Whether a block's text is firm: nothing in it is hidden and no mark is over it. */
+function firmText(r: Reading, from: number, to: number): boolean {
+  const text = r.doc.sliceString(from, to);
   if (text.includes('<!--') || text.includes('-->')) return false;
   for (const line of text.split('\n')) if (BLANK.test(line)) return false;
   const ledger = r.parsed.ledgerRange;
-  if (ledger && node.to >= ledger.from) return false;
-  return !overlapsMarks(r.parsed, node.from, node.to);
+  if (ledger && to >= ledger.from) return false;
+  return !overlapsMarks(r.parsed, from, to);
 }
 
 /**
  * Where the window around `pos` starts: the end of the nearest firm stretch that ends before it,
  * or 0 where there is none.
  */
-export function windowStart(state: EditorState, parsed: Parsed, pos: number): number {
-  const r = readingOf(state, parsed);
+export function windowStart(
+  state: EditorState,
+  parsed: Parsed,
+  pos: number,
+  past: readonly Past[] = [],
+): number {
+  const r = readingOf(state, parsed, past);
   const { doc } = r;
   let steps = 0;
   // The nearest block of its own that ends before `pos`; a firm stretch farther back doesn't count.
@@ -210,10 +226,24 @@ export function windowStart(state: EditorState, parsed: Parsed, pos: number): nu
   }
   steps = 0;
   if (!r.whole) {
+    // Past the tree: the nearest plain line, or firm block of a tree that drew the display there.
+    let nearest = -1;
     for (let n = doc.lineAt(Math.min(pos, doc.length)).number - 1; n >= 1; n--) {
       if (doc.line(n).from < r.reach || steps++ > MAX_STEPS) break;
-      if (plainLine(r, n)) return Math.max(doc.line(n).to, own);
+      if (plainLine(r, n)) {
+        nearest = doc.line(n).to;
+        break;
+      }
     }
+    steps = 0;
+    for (const block of pastBlocks(r.past, pos, true)) {
+      if (steps++ > MAX_STEPS || block.to <= nearest) break;
+      if (block.to < pos && firmPast(r, block)) {
+        nearest = block.to;
+        break;
+      }
+    }
+    if (nearest >= 0) return Math.max(nearest, own);
   }
   let node: SyntaxNode | null = r.tree.topNode.childBefore(Math.min(pos, r.reach));
   while (node && node.to >= pos) node = node.prevSibling;
@@ -227,8 +257,13 @@ export function windowStart(state: EditorState, parsed: Parsed, pos: number): nu
  * Where the window around `pos` ends: the end of the nearest firm stretch that starts after it
  * (the window holds it), or past the end of the text where there is none.
  */
-export function windowEnd(state: EditorState, parsed: Parsed, pos: number): number {
-  const r = readingOf(state, parsed);
+export function windowEnd(
+  state: EditorState,
+  parsed: Parsed,
+  pos: number,
+  past: readonly Past[] = [],
+): number {
+  const r = readingOf(state, parsed, past);
   const { doc } = r;
   let steps = 0;
   // The nearest block of its own that ends after `pos`: the window ends where its text does.
@@ -250,12 +285,26 @@ export function windowEnd(state: EditorState, parsed: Parsed, pos: number): numb
   }
   if (own !== Infinity) return own;
   if (!r.whole) {
+    // Past the tree: the nearest plain line, or firm block of a tree that drew the display there.
+    let nearest = doc.length + 1;
     const start = doc.lineAt(Math.min(Math.max(pos, r.reach), doc.length)).number;
     for (let n = start; n <= doc.lines; n++) {
       const line = doc.line(n);
       if (steps++ > MAX_STEPS) break;
-      if (line.from > pos && plainLine(r, n)) return line.to;
+      if (line.from > pos && plainLine(r, n)) {
+        nearest = line.to;
+        break;
+      }
     }
+    steps = 0;
+    for (const block of pastBlocks(r.past, pos, false)) {
+      if (steps++ > MAX_STEPS || block.from >= nearest) break;
+      if (block.from > pos && firmPast(r, block)) {
+        nearest = block.to;
+        break;
+      }
+    }
+    return nearest;
   }
   return doc.length + 1;
 }
