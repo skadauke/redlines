@@ -154,7 +154,14 @@ repo root.
   "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`). A
   refusal is the editor's (`onNotice`) or a command's: a plugin says it through its `refuse` option
   beside `notice`, which `src/dev-log-notices.ts` routes to the same entry; the notice of a widened
-  edit is a `note` line, and any other notice an `alert` line, with no entry.
+  edit is a `note` line, and any other notice an `alert` line, with no entry. A release build keeps
+  the refusal and question entries and nothing else of it (#1562: the newest 200, 16 MB, no keys,
+  no lines, and no file name, length or hash of the document; `KEEPS_REFUSALS` in `dev_log.rs`,
+  `createDevLog` in `src/dev-log.ts`), on the Mac, in `~/Library/Logs/md.redlines.editor/refusals/`
+  (`entries/` in it), not in the `dev/` of a test build, whose entries its pruning would delete;
+  Report a Problem offers the newest five in a sheet (`src/ui/report-refusals.ts`, which says how
+  many fit the link) and puts them in the report only if the person says so (`dev_log_recent` gives
+  the page just what a report holds, `src/kept-refusals.ts`, `reportFor` in `src/crash-report.ts`).
   In `pnpm tauri dev`, `__simulateFailure('throw' | 'reject' | 'hang' | 'panic' | 'terminate')` in
   the page's console makes each happen
 - Recovery (`apps/desktop/src-tauri/src/recovery.rs`, `src/recovery.ts`): while a document has

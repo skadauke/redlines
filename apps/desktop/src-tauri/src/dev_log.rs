@@ -1,7 +1,8 @@
 //! The dev log (#1205): a rolling record of what happened, for troubleshooting a Test Drive. It
 //! exists in builds that aren't releases (`build.rs` sets `redlines_release` for a release, as it
-//! does for the updater), and a release build has no log: its commands write nothing, and the
-//! page, told so, draws no Write to Log… command.
+//! does for the updater), and a release build has no log: its commands write no lines, and the
+//! page, told so, draws no Write to Log… command. A release build keeps one thing of it (#1562):
+//! the refusal and "Make edit?" entries below, on the Mac, for Report a Problem to offer.
 //!
 //! The log holds the kinds of event below, one line each, with the time and the window: the page
 //! sends messages the app wrote itself, a key's name and never the letter typed, and a hash of the
@@ -36,6 +37,34 @@ pub const ENTRY_KINDS: [&str; 3] = ["mark", "refusal", "question"];
 
 /// The most an entry may hold, all its files together: a few screenshots and a long document.
 const ENTRY_MOST: usize = 64 * 1024 * 1024;
+
+/// What a build keeps of the entries: which kinds, how many (the newest), and how many bytes in all
+/// (#1562).
+pub struct Keeps {
+    pub kinds: &'static [&'static str],
+    pub most: usize,
+    pub bytes: u64,
+}
+
+/// A build that isn't a release keeps every kind of entry: the newest 500, 500 MB at most.
+pub const KEEPS_ALL: Keeps = Keeps {
+    kinds: &ENTRY_KINDS,
+    most: ENTRIES_KEPT,
+    bytes: ENTRIES_BYTES,
+};
+
+/// A release build keeps the refusals and the "Make edit?" questions, and nothing else, on the Mac
+/// (#1562): the newest 200, 16 MB at most, which the text around a selection never comes near.
+pub const KEEPS_REFUSALS: Keeps = Keeps {
+    kinds: &["refusal", "question"],
+    most: 200,
+    bytes: 16 * 1024 * 1024,
+};
+
+/// What this build keeps of the entries.
+pub fn keeps() -> &'static Keeps {
+    if ENABLED { &KEEPS_ALL } else { &KEEPS_REFUSALS }
+}
 
 /// The most entries kept, and the most bytes they hold in all: after each entry, the oldest go
 /// until both hold (`prune_entries`).
@@ -88,9 +117,17 @@ pub fn hide_secrets(text: &str) -> String {
     out.join(" ")
 }
 
+/// Where a build keeps its log, under the app's log folder: a build that isn't a release in `dev`,
+/// and a release build, which keeps its refusals alone, in a folder of its own, `refusals`. They
+/// don't share one: a Mac that ran a test build and then a release build would else have the
+/// release build's pruning, to the newest 200, delete the test build's entries (#1562).
+pub fn folder_name(enabled: bool) -> &'static str {
+    if enabled { "dev" } else { "refusals" }
+}
+
 fn folder(app: &AppHandle) -> Result<PathBuf, String> {
     let logs = app.path().app_log_dir().map_err(|e| e.to_string())?;
-    Ok(logs.join("dev"))
+    Ok(logs.join(folder_name(ENABLED)))
 }
 
 /// A file of an entry, as the page sends it: text, or bytes in base64 (a screenshot).
@@ -134,16 +171,18 @@ pub fn entry_name(at: u64, window: &str, kind: &str) -> String {
 }
 
 /// Writes the entry's files into a new folder under `entries` of `log_folder`, and returns its
-/// path. A second entry in the same second gets `-2`, `-3`… Refuses a kind it doesn't know, a name
-/// that isn't `safe_name`, a file with neither text nor bytes, and more than `ENTRY_MOST` in all.
+/// path. A second entry in the same second gets `-2`, `-3`… Refuses a kind that `keeps` doesn't
+/// keep, a name that isn't `safe_name`, a file with neither text nor bytes, and more than
+/// `ENTRY_MOST` in all. The oldest entries go when there are more than `keeps` allows.
 pub fn write_entry(
+    keeps: &Keeps,
     log_folder: &Path,
     at: u64,
     window: &str,
     kind: &str,
     files: &[EntryFile],
 ) -> Result<PathBuf, String> {
-    if !ENTRY_KINDS.contains(&kind) {
+    if !keeps.kinds.contains(&kind) {
         return Err(format!("No entry is a {kind}."));
     }
     let mut contents = Vec::with_capacity(files.len());
@@ -181,7 +220,7 @@ pub fn write_entry(
     for (name, bytes) in contents {
         std::fs::write(folder.join(name), bytes).map_err(|e| e.to_string())?;
     }
-    prune_entries(&entries, ENTRIES_KEPT, ENTRIES_BYTES, &folder);
+    prune_entries(&entries, keeps.most, keeps.bytes, &folder);
     Ok(folder)
 }
 
@@ -231,7 +270,8 @@ pub fn prune_entries(entries: &Path, most: usize, bytes: u64, keep: &Path) {
 }
 
 /// Writes an entry (above), and a line of the log for it: `summary`, and where the folder is.
-/// Resolves to the folder's path. Nothing in a release build.
+/// Resolves to the folder's path. A release build keeps refusals and questions (`KEEPS_REFUSALS`),
+/// with no line, since it has no `dev.log`, and refuses any other kind.
 #[tauri::command(async)]
 pub fn dev_log_entry(
     app: AppHandle,
@@ -240,29 +280,110 @@ pub fn dev_log_entry(
     summary: String,
     mut files: Vec<EntryFile>,
 ) -> Result<String, String> {
-    if !ENABLED {
-        return Err("There is no dev log in a release build.".to_owned());
-    }
     let folder = folder(&app)?;
     let at = now_seconds();
     let home = std::env::var("HOME").ok();
     scrub_state(&mut files, home.as_deref());
-    let written = write_entry(&folder, at, window.label(), &kind, &files)?;
+    let written = write_entry(keeps(), &folder, at, window.label(), &kind, &files)?;
     let place = written
         .strip_prefix(&folder)
         .unwrap_or(&written)
         .to_string_lossy()
         .into_owned();
-    if let Some(text) = line(
-        at,
-        window.label(),
-        &kind,
-        &format!("{summary} [{place}]"),
-        home.as_deref(),
-    ) {
+    if ENABLED
+        && let Some(text) = line(
+            at,
+            window.label(),
+            &kind,
+            &format!("{summary} [{place}]"),
+            home.as_deref(),
+        )
+    {
         append(&folder, "dev.log", &text).map_err(|e| e.to_string())?;
     }
     Ok(written.to_string_lossy().into_owned())
+}
+
+/// A refusal or question that was kept, as Report a Problem reads it: the entry's folder name,
+/// which says when and from which window (`2026-11-30T03-02-26Z-main-refusal`), and what a report
+/// holds of its JSON file (`for_report`).
+#[derive(Debug, PartialEq, Serialize)]
+pub struct KeptEntry {
+    pub name: String,
+    pub text: String,
+}
+
+/// The most a kept entry's file may hold to be read at all. The text around a selection is a few
+/// thousand characters, but the ledger cut to the marks around it, with every person and every
+/// thread, can be much more in a review document: past this, the entry is left out.
+const RECENT_FILE_MOST: u64 = 4 * 1024 * 1024;
+
+/// What a report reads of an entry's JSON, which the page gets and nothing else: the words (the
+/// refusal's message, or the question and its answer), Track Changes, the view, and the text
+/// around the selection with the selection in it. The rest stays on the Mac: the last keys, the
+/// document's hash, name and length, and the marks, comments and ledger with their people. A file
+/// that isn't an entry's JSON gives none.
+fn for_report(text: &str) -> Option<String> {
+    let mut file: serde_json::Value = serde_json::from_str(text).ok()?;
+    let object = file.as_object_mut()?;
+    object.retain(|key, _| {
+        matches!(
+            key.as_str(),
+            "message" | "question" | "answer" | "tracking" | "view" | "around"
+        )
+    });
+    if let Some(around) = object
+        .get_mut("around")
+        .and_then(|around| around.as_object_mut())
+    {
+        around.retain(|key, _| matches!(key.as_str(), "text" | "selection"));
+    }
+    Some(file.to_string())
+}
+
+/// The most entries a report is asked to read.
+const RECENT_MOST: usize = 20;
+
+/// The newest `count` refusals and questions in the `entries` folder of `log_folder`, newest first
+/// (the names sort by time), each as what a report holds of it (`for_report`). A mark has no such
+/// file and is not read; a file that can't be read, is over `RECENT_FILE_MOST` or isn't an
+/// entry's JSON leaves its entry out.
+pub fn recent_entries(log_folder: &Path, count: usize) -> Vec<KeptEntry> {
+    let entries = log_folder.join("entries");
+    let Ok(read) = std::fs::read_dir(&entries) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = read
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort_unstable_by(|a, b| b.cmp(a));
+    let mut found = Vec::new();
+    for name in names {
+        if found.len() >= count {
+            break;
+        }
+        let text = ["refusal.json", "question.json"].iter().find_map(|file| {
+            let path = entries.join(&name).join(file);
+            if std::fs::metadata(&path).ok()?.len() > RECENT_FILE_MOST {
+                return None;
+            }
+            for_report(&std::fs::read_to_string(&path).ok()?)
+        });
+        if let Some(text) = text {
+            found.push(KeptEntry { name, text });
+        }
+    }
+    found
+}
+
+/// The newest `count` refusals and questions this Mac kept, for Report a Problem to offer to
+/// include (#1562). Nothing leaves the Mac from here: the page puts them in a report only when the
+/// person says so, and the person reads the report before sending it.
+#[tauri::command(async)]
+pub fn dev_log_recent(app: AppHandle, count: usize) -> Result<Vec<KeptEntry>, String> {
+    Ok(recent_entries(&folder(&app)?, count.min(RECENT_MOST)))
 }
 
 /// A picture dropped on the window while Write to Log… is open, for its note.
@@ -520,7 +641,7 @@ mod tests {
             base64: Some("iVBORw0K".to_owned()),
         };
         let files = [text("note.txt", "odd"), text("document.md", "# Hi\n"), png];
-        let first = write_entry(&dir, 0, "main", "mark", &files).unwrap();
+        let first = write_entry(&KEEPS_ALL, &dir, 0, "main", "mark", &files).unwrap();
         assert_eq!(first, dir.join("entries/1970-01-01T00-00-00Z-main-mark"));
         assert_eq!(
             std::fs::read_to_string(first.join("note.txt")).unwrap(),
@@ -535,7 +656,7 @@ mod tests {
             b"\x89PNG\r\n"
         );
         // A second in the same second has a folder of its own.
-        let second = write_entry(&dir, 0, "main", "mark", &files).unwrap();
+        let second = write_entry(&KEEPS_ALL, &dir, 0, "main", "mark", &files).unwrap();
         assert!(second.ends_with("1970-01-01T00-00-00Z-main-mark-2"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -596,19 +717,19 @@ mod tests {
         let dir = temp("refuse");
         for name in ["../x", "a/b", ".hidden", "", "x y"] {
             assert!(!safe_name(name), "{name}");
-            assert!(write_entry(&dir, 0, "main", "mark", &[text(name, "x")]).is_err());
+            assert!(write_entry(&KEEPS_ALL, &dir, 0, "main", "mark", &[text(name, "x")]).is_err());
         }
         assert!(safe_name("state.json"));
         assert_eq!(picture_type(Path::new("/a/Shot 1.PNG")), Some("image/png"));
         assert_eq!(picture_type(Path::new("a.jpeg")), Some("image/jpeg"));
         assert_eq!(picture_type(Path::new("a.md")), None);
-        assert!(write_entry(&dir, 0, "main", "alert", &[]).is_err());
+        assert!(write_entry(&KEEPS_ALL, &dir, 0, "main", "alert", &[]).is_err());
         let neither = EntryFile {
             name: "x.txt".to_owned(),
             text: None,
             base64: None,
         };
-        assert!(write_entry(&dir, 0, "main", "refusal", &[neither]).is_err());
+        assert!(write_entry(&KEEPS_ALL, &dir, 0, "main", "refusal", &[neither]).is_err());
         assert!(
             !dir.join("entries")
                 .join("1970-01-01T00-00-00Z-main-alert")
@@ -624,5 +745,247 @@ mod tests {
         let release = cfg!(redlines_release);
         assert_eq!(ENABLED, !release);
         assert_eq!(dev_log_enabled(), !release);
+        // What a build keeps of the entries follows: all of them, or refusals alone (#1562).
+        assert_eq!(
+            keeps().kinds,
+            if release { &KEEPS_REFUSALS } else { &KEEPS_ALL }.kinds
+        );
+    }
+
+    fn refusal(message: &str) -> [EntryFile; 1] {
+        [text(
+            "refusal.json",
+            &format!("{{\"message\": {message:?}}}"),
+        )]
+    }
+
+    fn names_in(entries: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(entries)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_release_build_keeps_refusals_and_questions_and_no_other_entry() {
+        let dir = temp("release-kinds");
+        let kept =
+            write_entry(&KEEPS_REFUSALS, &dir, 0, "main", "refusal", &refusal("No")).unwrap();
+        assert!(kept.join("refusal.json").exists());
+        let question = [text("question.json", "{}")];
+        write_entry(&KEEPS_REFUSALS, &dir, 1, "main", "question", &question).unwrap();
+        // A mark is Write to Log…'s, which a release build has not, and the rest is the dev log's.
+        for kind in ["mark", "alert", "refusal-ish"] {
+            let note = [text("note.txt", "x")];
+            let result = write_entry(&KEEPS_REFUSALS, &dir, 2, "main", kind, &note);
+            assert!(result.is_err(), "{kind}");
+        }
+        assert_eq!(names_in(&dir.join("entries")).len(), 2);
+        // A dev build keeps a mark as ever.
+        write_entry(
+            &KEEPS_ALL,
+            &dir,
+            3,
+            "main",
+            "mark",
+            &[text("note.txt", "x")],
+        )
+        .unwrap();
+        assert_eq!(names_in(&dir.join("entries")).len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_release_build_keeps_the_newest_two_hundred_and_a_dev_build_five_hundred() {
+        assert_eq!(KEEPS_REFUSALS.most, 200);
+        assert_eq!(KEEPS_ALL.most, 500);
+        // The bytes are a cap with room: 200 entries of the text around a selection are a few MB.
+        const {
+            assert!(
+                KEEPS_REFUSALS.bytes >= 8 * 1024 * 1024 && KEEPS_REFUSALS.bytes < KEEPS_ALL.bytes
+            )
+        };
+        let dir = temp("release-count");
+        for at in 0..205 {
+            write_entry(&KEEPS_REFUSALS, &dir, at, "main", "refusal", &refusal("No")).unwrap();
+        }
+        let names = names_in(&dir.join("entries"));
+        assert_eq!(names.len(), 200);
+        assert_eq!(names[0], "1970-01-01T00-00-05Z-main-refusal");
+        assert_eq!(names[199], "1970-01-01T00-03-24Z-main-refusal");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_newest_refusals_and_questions_are_read_for_a_report() {
+        let dir = temp("recent");
+        let one = [text("refusal.json", "{\"message\": \"first\"}")];
+        let note = [text("note.txt", "a note")];
+        let ask = [text("question.json", "{\"question\": \"Make edit?\"}")];
+        let three = [text("refusal.json", "{\"message\": \"third\"}")];
+        write_entry(&KEEPS_ALL, &dir, 1, "main", "refusal", &one).unwrap();
+        write_entry(&KEEPS_ALL, &dir, 2, "main", "mark", &note).unwrap();
+        write_entry(&KEEPS_ALL, &dir, 3, "doc-2", "question", &ask).unwrap();
+        write_entry(&KEEPS_ALL, &dir, 4, "main", "refusal", &three).unwrap();
+        let found = recent_entries(&dir, 2);
+        let names: Vec<&str> = found.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "1970-01-01T00-00-04Z-main-refusal",
+                "1970-01-01T00-00-03Z-doc-2-question"
+            ]
+        );
+        assert_eq!(
+            json(&found[0].text),
+            serde_json::json!({"message": "third"})
+        );
+        // The mark is a note, not a refusal: three of the four entries are read, newest first.
+        assert_eq!(recent_entries(&dir, 10).len(), 3);
+        // Nothing kept, nothing read.
+        assert!(recent_entries(&temp("recent-none"), 5).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn json(text: &str) -> serde_json::Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// What the page writes for a refusal in a dev build, with all that an entry holds.
+    fn whole_refusal(ledger: &str) -> String {
+        serde_json::json!({
+            "message": "A marker can't go at the end of this line.",
+            "recent": ["key ⌘Z", "key Return"],
+            "hash": "77f42b9bfe30",
+            "document": {"name": "plan.md", "length": 5000},
+            "selection": {"anchor": 30, "head": 30},
+            "tracking": true,
+            "view": "redlines",
+            "around": {
+                "from": 0,
+                "to": 60,
+                "text": "First paragraph.\n\nSecond paragraph.\n",
+                "selection": {"anchor": 30, "head": 30},
+                "marks": {"k3x9": {"kind": "ins", "entry": {"by": "ada"}}},
+                "comments": [{"id": "c1", "by": "ada", "text": "Is this right?"}],
+                "ledger": ledger
+            }
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn a_refusal_is_read_for_a_report_as_what_a_report_holds_and_no_more() {
+        let dir = temp("recent-trim");
+        let files = [text(
+            "refusal.json",
+            &whole_refusal("<!-- redlines\npeople: ada -->"),
+        )];
+        write_entry(&KEEPS_ALL, &dir, 1, "main", "refusal", &files).unwrap();
+        let found = recent_entries(&dir, 1);
+        assert_eq!(found.len(), 1);
+        // The words, Track Changes, the view, and the text around the selection with the selection;
+        // not the last keys, the document's hash, name or length, nor the marks, the comments and the
+        // ledger with its people.
+        assert_eq!(
+            json(&found[0].text),
+            serde_json::json!({
+                "message": "A marker can't go at the end of this line.",
+                "tracking": true,
+                "view": "redlines",
+                "around": {
+                    "text": "First paragraph.\n\nSecond paragraph.\n",
+                    "selection": {"anchor": 30, "head": 30}
+                }
+            })
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_refusal_with_a_big_ledger_is_offered_trimmed_and_not_left_out() {
+        let dir = temp("recent-big-ledger");
+        // A review document's ledger holds every person and every thread: a file past 64 KB.
+        let big = whole_refusal(&"- ada: a thread of replies\n".repeat(8_000));
+        assert!(big.len() > 200 * 1024);
+        write_entry(
+            &KEEPS_ALL,
+            &dir,
+            1,
+            "main",
+            "refusal",
+            &[text("refusal.json", &big)],
+        )
+        .unwrap();
+        let found = recent_entries(&dir, 1);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].text.len() < 1024);
+        assert_eq!(
+            json(&found[0].text)["message"],
+            "A marker can't go at the end of this line."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_too_big_to_read_or_no_json_is_left_out_and_the_next_one_read() {
+        let dir = temp("recent-left-out");
+        let small = [text("refusal.json", "{\"message\": \"small\"}")];
+        let huge = [text(
+            "refusal.json",
+            &"x".repeat(RECENT_FILE_MOST as usize + 1),
+        )];
+        let broken = [text("refusal.json", "not json")];
+        write_entry(&KEEPS_ALL, &dir, 1, "main", "refusal", &small).unwrap();
+        write_entry(&KEEPS_ALL, &dir, 2, "main", "refusal", &huge).unwrap();
+        write_entry(&KEEPS_ALL, &dir, 3, "main", "refusal", &broken).unwrap();
+        let found = recent_entries(&dir, 1);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "1970-01-01T00-00-01Z-main-refusal");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_release_build_keeps_its_refusals_in_a_folder_of_its_own() {
+        assert_eq!(folder_name(true), "dev");
+        assert_eq!(folder_name(false), "refusals");
+        // A Mac that ran a test build, then a release build: the release build's pruning, to the
+        // newest 200, never reaches the test build's entries, marks among them.
+        let dir = temp("two-folders");
+        let dev = dir.join(folder_name(true));
+        let release = dir.join(folder_name(false));
+        write_entry(
+            &KEEPS_ALL,
+            &dev,
+            0,
+            "main",
+            "mark",
+            &[text("note.txt", "x")],
+        )
+        .unwrap();
+        for at in 0..3 {
+            write_entry(&KEEPS_ALL, &dev, at, "main", "refusal", &refusal("No")).unwrap();
+        }
+        for at in 0..205 {
+            write_entry(
+                &KEEPS_REFUSALS,
+                &release,
+                at,
+                "main",
+                "refusal",
+                &refusal("No"),
+            )
+            .unwrap();
+        }
+        assert_eq!(names_in(&release.join("entries")).len(), 200);
+        assert_eq!(names_in(&dev.join("entries")).len(), 4);
+        assert!(
+            names_in(&dev.join("entries"))
+                .iter()
+                .any(|name| name.ends_with("-mark"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

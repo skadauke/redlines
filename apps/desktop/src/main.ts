@@ -177,6 +177,7 @@ import { requestWelcome, watchWelcomeResult, type WelcomeResult } from './welcom
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
 import sampleDocument from './sample.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
+import { askAboutRefusals } from './ui/report-refusals.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
 import { createUntrackedSheet } from './ui/untracked-sheet.ts';
 import { createNotifications, PASSING_MS } from './ui/notifications.ts';
@@ -655,6 +656,8 @@ const shortcutBook = createShortcutBook(settings.shortcuts, (shortcuts) => {
 // Crashes (#692): an error CodeMirror catches goes to the watch, which is made below, once there
 // is a document to take the shape of.
 let crashes: CrashWatch | null = null;
+/** How many of the newest refusals Report a Problem offers to include (as many as fit go in). */
+const REFUSALS_OFFERED = 5;
 // Unsaved edits are kept in the app's support folder while there are any (recovery.ts, #693).
 let recovery: Recovery | null = null;
 const untrackedAnswers = createUntrackedAnswers();
@@ -676,7 +679,7 @@ if (isTauri) {
 
 /** The "Make edit?" question, each asked and answered as a dev log entry (#1388). */
 function loggedQuestions(asker: UntrackedAsker): UntrackedAsker {
-  if (!devLog.enabled) return asker;
+  if (!devLog.keepsRefusals) return asker;
   return {
     skip: (reason) => asker.skip(reason),
     ask: async (reason, words) => {
@@ -2464,6 +2467,18 @@ if (isTauri) {
   crashes = watchCrashes({
     link: crashLink,
     notifications,
+    // Report a Problem offers the refusals the Mac kept: it asks first, and only the newest go in
+    // the report, if the person says so (#1562).
+    refusals: {
+      recent: () => devLog.recentRefusals(REFUSALS_OFFERED),
+      ask: (kept, fit) =>
+        askAboutRefusals({
+          container: app,
+          kept: kept.length,
+          fit,
+          restoreFocus: () => editor.focus(),
+        }),
+    },
     getText: () => editor.getDoc(),
     where: () => {
       const room = scroller.scrollHeight - scroller.clientHeight;
@@ -3146,6 +3161,9 @@ if (isTauri) {
   if (import.meta.env.DEV) {
     exposeForJourneys(editor, controller, {
       dockToolbar: (docked) => toolbar.setAtBottom(docked),
+      // The offer Report a Problem makes (the page has no report to make it from).
+      askAboutRefusals: (kept, fit) =>
+        askAboutRefusals({ container: app, kept, fit, restoreFocus: () => editor.focus() }),
       openFile: async (path, text) => {
         await host.write(path, text);
         await controller.open(path);

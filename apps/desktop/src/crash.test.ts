@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNotifications } from './ui/notifications.ts';
-import { watchCrashes, type CrashLink, type CrashWatch } from './crash.ts';
+import { watchCrashes, type CrashLink, type CrashWatch, type RefusalOffer } from './crash.ts';
 import type { Problem } from './crash-report.ts';
+import type { KeptRefusal } from './kept-refusals.ts';
 
 const SECRET = 'The merger closes on Friday';
 
@@ -21,7 +22,7 @@ const stored = (over: Partial<Problem> = {}): Problem => ({
   ...over,
 });
 
-function setup(pending: Problem[] = []) {
+function setup(pending: Problem[] = [], refusals?: RefusalOffer) {
   let now = 1_000_000;
   let tick: () => void = () => {};
   let wake: () => void = () => {};
@@ -48,6 +49,7 @@ function setup(pending: Problem[] = []) {
     notifications,
     getText: () => text,
     where: () => '40% down',
+    ...(refusals ? { refusals } : {}),
     now: () => now,
     timers: {
       setInterval: (handler) => {
@@ -273,6 +275,125 @@ describe('the heartbeat', () => {
     t.advance(1000);
     t.tick();
     expect(t.link.slow).not.toHaveBeenCalled();
+  });
+});
+
+describe('Report a Problem and the refusals the Mac kept (#1562)', () => {
+  const kept = (message: string): KeptRefusal => ({
+    at: '2026-11-30T03:02:26Z',
+    kind: 'refusal',
+    message,
+    answer: null,
+    tracking: true,
+    view: 'redlines',
+    around: { text: 'Some words around it.\n', anchor: 5, head: 5 },
+  });
+  const offer = (found: KeptRefusal[], answer: 'include' | 'leave-out' | 'cancel') => ({
+    recent: vi.fn(() => Promise.resolve(found)),
+    ask: vi.fn(() => Promise.resolve(answer)),
+  });
+  const opened = (t: ReturnType<typeof setup>) =>
+    decodeURIComponent((t.link.openLink.mock.calls[0] as unknown as [string])[0]);
+
+  it('asks whether to include them, and puts them in the report when the person says so', async () => {
+    const found = [kept('A marker can’t go there.'), kept('The first item can’t be indented.')];
+    const refusals = offer(found, 'include');
+    const t = setup([], refusals);
+    current = t.watch;
+    await t.watch.reportProblem();
+    // It is asked with how many of them fit the link: both do.
+    expect(refusals.ask).toHaveBeenCalledWith(found, 2);
+    expect(t.link.openLink).toHaveBeenCalledOnce();
+    const body = opened(t);
+    expect(body).toContain('Recent refusals');
+    expect(body).toContain('A marker can’t go there.');
+    expect(body).toContain('Some words around it.');
+    expect(body).toContain('which you chose to include');
+  });
+
+  it('leaves them out when the person says so, and the report is as it always was', async () => {
+    const t = setup([], offer([kept('A marker can’t go there.')], 'leave-out'));
+    current = t.watch;
+    await t.watch.reportProblem();
+    expect(t.link.openLink).toHaveBeenCalledOnce();
+    const body = opened(t);
+    expect(body).not.toContain('Recent refusals');
+    expect(body).not.toContain('A marker');
+    expect(body).toContain('Redlines left the document’s text out of this. Please read it over');
+  });
+
+  it('offers as many as fit the link, says how many, and puts in just those', async () => {
+    const lines = Array.from({ length: 70 }, (_, i) => `Line ${i} of the notes, with words in it.`);
+    const text = lines.join('\n');
+    const anchor = text.indexOf('Line 35 ');
+    const found = Array.from({ length: 30 }, (_, i) => ({
+      ...kept(`Refusal number ${i}.`),
+      around: { text, anchor, head: anchor },
+    }));
+    const refusals = offer(found, 'include');
+    const t = setup([], refusals);
+    current = t.watch;
+    await t.watch.reportProblem();
+    const [offered, fit] = refusals.ask.mock.calls[0] as unknown as [KeptRefusal[], number];
+    expect(offered).toEqual(found);
+    expect(fit).toBeGreaterThan(0);
+    expect(fit).toBeLessThan(30);
+    const body = opened(t);
+    expect([...body.matchAll(/Refusal number (\d+)\./g)]).toHaveLength(fit);
+    expect(body).toContain(`Refusal number ${fit - 1}.`);
+    expect(body).not.toContain(`Refusal number ${fit}.`);
+  });
+
+  it('asks nothing where not even the words of one fit the link, and opens the report', async () => {
+    const refusals = offer([kept('It can’t. '.repeat(900))], 'include');
+    const t = setup([], refusals);
+    current = t.watch;
+    await t.watch.reportProblem();
+    expect(refusals.ask).not.toHaveBeenCalled();
+    expect(t.link.openLink).toHaveBeenCalledOnce();
+    expect(opened(t)).not.toContain('Recent refusals');
+  });
+
+  it('opens no report when the person cancels', async () => {
+    const t = setup([], offer([kept('A marker can’t go there.')], 'cancel'));
+    current = t.watch;
+    await t.watch.reportProblem();
+    expect(t.link.openLink).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing where the Mac kept none, and nothing where it can’t say', async () => {
+    const none = offer([], 'include');
+    const t = setup([], none);
+    current = t.watch;
+    await t.watch.reportProblem();
+    expect(none.ask).not.toHaveBeenCalled();
+    expect(t.link.openLink).toHaveBeenCalledOnce();
+    current.destroy();
+    // What can't be read is said to the console, and the report goes without.
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = {
+      recent: vi.fn(() => Promise.reject(new Error('no app'))),
+      ask: vi.fn(() => Promise.resolve('include' as const)),
+    };
+    const u = setup([], broken);
+    current = u.watch;
+    await u.watch.reportProblem();
+    expect(broken.ask).not.toHaveBeenCalled();
+    expect(u.link.openLink).toHaveBeenCalledOnce();
+    expect(said).toHaveBeenCalledOnce();
+    said.mockRestore();
+  });
+
+  it('offers them for the report of a failure too, from its card', async () => {
+    const refusals = offer([kept('A marker can’t go there.')], 'include');
+    const t = setup([stored({ message: 'TypeError: nope' })], refusals);
+    current = t.watch;
+    await t.flush();
+    press(t.cards()[0], 'Report…');
+    await vi.waitFor(() => expect(t.link.openLink).toHaveBeenCalledOnce());
+    expect(refusals.ask).toHaveBeenCalledOnce();
+    expect(opened(t)).toContain('TypeError: nope');
+    expect(opened(t)).toContain('A marker can’t go there.');
   });
 });
 

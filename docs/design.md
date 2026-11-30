@@ -271,7 +271,8 @@ The window, on the desktop:
   process ending, a panic, the last run's macOS crash report and a page that stops answering are
   written to a crash log in the app's log folder, and a gray notification offers Report…, a
   filled-in GitHub issue for the person to read and send (the build, the system, the trace and the
-  document's shape, never its text), and Reveal Log; Help has both (Report a Problem…, Reveal Log).
+  document's shape, never its text, but for the lines around the refusals the person chooses to
+  include, below), and Reveal Log; Help has both (Report a Problem…, Reveal Log).
   A build that isn't a release also keeps a dev log (`dev.log`, beside the crash log): a rolling line
   for each refusal, alert, error, agent run and keystroke that took over 100 ms, with secrets hidden.
   Write to Log… (Help, the bug button's menu at the foot of the sidebar, the palette, ⌥⇧⌘L) takes a
@@ -290,8 +291,20 @@ The window, on the desktop:
   again: it rebuilds what a block and its marks decide (a question about someone's pending change, a
   refusal inside a mark), and not what depends on the rest of the document or the session (a
   reference or a footnote defined far away, the undo history, an earlier answer to the same
-  question). The newest 500 entries are kept, 500 MB at most. A release build has no dev log and
-  no such rows (`redlines_release`, as for the updater).
+  question). The newest 500 entries are kept, 500 MB at most. A release build has no dev log, no
+  Write to Log… and no such rows (`redlines_release`, as for the updater), but it keeps the refusal
+  and "Make edit?" entries (#1562), on the Mac, in a folder of its own, `refusals/entries/` beside
+  the crash log, so that its pruning never reaches the `dev/` of a test build on the same Mac: the
+  newest 200, 16 MB at most, each with its words and the text around it with its marks and their
+  ledger entries, and with no keys or commands, no line of the log, and no file name, length or
+  hash of the document. Nothing sends them. Report a Problem asks, in a sheet like the alert's
+  (Include, Leave Out, Cancel; Return leaves them out), whether to put the newest five in its
+  report, and says how many of them the link has room for. Only if the person says Include are
+  they read into it: the app gives the page just the words, Track Changes, the view and the text
+  around the selection of each, and the report holds, after what failed, as many as fit the link,
+  newest first, each with as many of the lines around it as fit. The report is a public GitHub
+  issue, which the person reads in the issue form before sending it, and its last line says whether
+  any of the document's text is in it.
 - **Quitting never loses work.** However the app is asked to quit (the menu, the Dock, logging out)
   or to restart for an update, each window with unsaved edits comes forward in turn and asks whether
   to save them. Cancel stops there and keeps every window open. Closing the last window quits. A

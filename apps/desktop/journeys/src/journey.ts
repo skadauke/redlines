@@ -100,6 +100,7 @@ interface Hook {
   controller: { createWith(text: string): Promise<void> };
   openFile(path: string, text: string): Promise<void>;
   dockToolbar(docked: boolean): void;
+  askAboutRefusals(kept: number, fit: number): Promise<string>;
   menuRow(text: string): { enabled: boolean; run(): boolean } | null;
   parsedAtViewport(): boolean;
 }
