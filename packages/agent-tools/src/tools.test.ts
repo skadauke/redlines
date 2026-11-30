@@ -76,6 +76,81 @@ describe('view', () => {
   });
 });
 
+describe('str_replace, where the host holds an edit back (#1593)', () => {
+  const edit = { old_str: 'in March', new_str: 'in April' };
+
+  it('asks the host before it writes, with what is to change, and writes when the host goes on', async () => {
+    const doc = fakeDocument();
+    const asked: unknown[] = [];
+    const ctx = {
+      ...fakeContext(doc),
+      beforeEdit: (what: unknown) => {
+        asked.push(what);
+        return null;
+      },
+    };
+    const result = await callTool(ctx, 'str_replace', edit);
+    expect(asked).toEqual([edit]);
+    expect(result.isError).toBe(false);
+    expect(parse(doc.text).marks).toHaveLength(1);
+  });
+
+  it('writes nothing, and tells the agent the host’s words as the error, when the host refuses', async () => {
+    const doc = fakeDocument();
+    const ctx = {
+      ...fakeContext(doc),
+      beforeEdit: () => 'Only the selection may change here. Say what you would change instead.',
+    };
+    const result = await callTool(ctx, 'str_replace', edit);
+    expect(result).toEqual({
+      text: 'Only the selection may change here. Say what you would change instead.',
+      isError: true,
+    });
+    expect(doc.writes).toBe(0);
+    expect(doc.text).toBe(PLAN);
+  });
+
+  it('waits for an answer that takes as long as a person does', async () => {
+    const doc = fakeDocument();
+    let answer: (said: string | null) => void = () => {};
+    const ctx = {
+      ...fakeContext(doc),
+      beforeEdit: () => new Promise<string | null>((resolve) => (answer = resolve)),
+    };
+    const running = callTool(ctx, 'str_replace', edit);
+    await Promise.resolve();
+    expect(doc.writes).toBe(0);
+    answer(null);
+    expect((await running).isError).toBe(false);
+    expect(doc.writes).toBe(1);
+  });
+
+  it('does not ask about an edit that fails, or one that changes nothing', async () => {
+    const doc = fakeDocument();
+    const asked: unknown[] = [];
+    const ctx = {
+      ...fakeContext(doc),
+      beforeEdit: (what: unknown) => {
+        asked.push(what);
+        return null;
+      },
+    };
+    expect((await callTool(ctx, 'str_replace', { old_str: 'nowhere', new_str: 'x' })).isError).toBe(
+      true,
+    );
+    expect(
+      (await callTool(ctx, 'str_replace', { old_str: 'in March', new_str: 'in March' })).text,
+    ).toBe('Suggested 0 changes.');
+    expect(asked).toEqual([]);
+  });
+
+  it('is as it was where the host holds nothing back', async () => {
+    const doc = fakeDocument();
+    expect((await callTool(fakeContext(doc), 'str_replace', edit)).isError).toBe(false);
+    expect(doc.writes).toBe(1);
+  });
+});
+
 describe('str_replace', () => {
   it('writes a tracked change by the agent, with no group for one mark', async () => {
     const doc = fakeDocument();
