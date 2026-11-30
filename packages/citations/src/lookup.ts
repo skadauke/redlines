@@ -78,7 +78,7 @@ function plain(text: string): string {
 }
 
 const first = (value: unknown): string | undefined => {
-  const one = Array.isArray(value) ? value[0] : value;
+  const one: unknown = Array.isArray(value) ? (value as unknown[])[0] : value;
   return typeof one === 'string' && one.trim() !== '' ? plain(one) : undefined;
 };
 
@@ -105,7 +105,8 @@ function workOf(item: unknown): Work | undefined {
   const title = first(raw['title']);
   if (!title) return undefined;
   const parts = (raw['issued'] as { 'date-parts'?: unknown } | undefined)?.['date-parts'];
-  const year = Array.isArray(parts) && Array.isArray(parts[0]) ? parts[0][0] : undefined;
+  const year: unknown =
+    Array.isArray(parts) && Array.isArray(parts[0]) ? (parts[0] as unknown[])[0] : undefined;
   const text = (key: string) => first(raw[key]);
   const doi = text('DOI');
   return {

@@ -757,11 +757,14 @@ const MAX_APPENDED_BYTES: usize = 64 * 1024;
 /// made in a folder that is. Nothing already in it is changed: the entry goes after a blank line.
 fn append_bibliography(folders: &[PathBuf], path: &Path, text: &str) -> Result<(), String> {
     use std::io::{Read, Write};
-    let name = path.file_name().map(|name| name.to_string_lossy().to_string());
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string());
     let cannot = || {
         format!(
             "Couldn’t add to “{}”.",
-            name.clone().unwrap_or_else(|| path.to_string_lossy().to_string())
+            name.clone()
+                .unwrap_or_else(|| path.to_string_lossy().to_string())
         )
     };
     let bibliography = path.extension().is_some_and(|extension| {
@@ -2183,20 +2186,35 @@ mod tests {
     #[test]
     fn adds_an_entry_to_a_bibliography_in_a_shown_project() {
         let disk = folder("append-bib");
-        make(&disk, &["proj/.git/", "proj/doc.qmd", "proj/refs.bib", "proj/.hidden/"]);
+        make(
+            &disk,
+            &[
+                "proj/.git/",
+                "proj/doc.qmd",
+                "proj/refs.bib",
+                "proj/.hidden/",
+            ],
+        );
         let root = disk.join("proj");
         let folders = vec![root.clone()];
         // Into a file that is there: after a blank line, the rest untouched.
         fs::write(root.join("refs.bib"), "@book{a,\n  title = {A}\n}\n").unwrap();
-        append_bibliography(&folders, &root.join("refs.bib"), "@book{b,\n  title = {B}\n}\n")
-            .unwrap();
+        append_bibliography(
+            &folders,
+            &root.join("refs.bib"),
+            "@book{b,\n  title = {B}\n}\n",
+        )
+        .unwrap();
         assert_eq!(
             fs::read_to_string(root.join("refs.bib")).unwrap(),
             "@book{a,\n  title = {A}\n}\n\n@book{b,\n  title = {B}\n}\n"
         );
         // Into one that isn't: made, with the entry alone.
         append_bibliography(&folders, &root.join("references.bib"), "@book{c}").unwrap();
-        assert_eq!(fs::read_to_string(root.join("references.bib")).unwrap(), "@book{c}\n");
+        assert_eq!(
+            fs::read_to_string(root.join("references.bib")).unwrap(),
+            "@book{c}\n"
+        );
         // Not a bibliography, a hidden folder, a name that is hidden, a folder that isn't shown,
         // and a text that is empty or has a NUL.
         for (path, text) in [
@@ -2208,7 +2226,10 @@ mod tests {
             (root.join("refs.bib"), ""),
             (root.join("refs.bib"), "a\0b"),
         ] {
-            assert!(append_bibliography(&folders, &path, text).is_err(), "{path:?}");
+            assert!(
+                append_bibliography(&folders, &path, text).is_err(),
+                "{path:?}"
+            );
         }
         assert!(!disk.join("elsewhere.bib").exists());
         assert!(!disk.join("escape.bib").exists());

@@ -751,7 +751,10 @@ declare global {
   interface Window {
     __redlinesImages?: DevImages;
     /** The development page's folder in memory: puts a file beside the document (a journey's). */
-    __redlinesFiles?: { write(path: string, text: string): void };
+    __redlinesFiles?: {
+      write(path: string, text: string): void;
+      read(path: string): string | undefined;
+    };
     /** The windows the development page was asked to open, with their lines (a cited file's). */
     __redlinesWindows?: { path: string | null; line: number | null }[];
   }
@@ -780,7 +783,10 @@ function createBrowserHost(): Host {
     : null;
   if (dev) window.__redlinesImages = dev;
   if (import.meta.env.DEV)
-    window.__redlinesFiles = { write: (path, text) => void files.set(path, text) };
+    window.__redlinesFiles = {
+      write: (path, text) => void files.set(path, text),
+      read: (path) => files.get(path),
+    };
   const windows: { path: string | null; line: number | null }[] = [];
   if (import.meta.env.DEV) window.__redlinesWindows = windows;
   const read = (path: string) => {

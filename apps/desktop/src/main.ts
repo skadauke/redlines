@@ -1004,7 +1004,9 @@ const citationSheet = createCitationSheet({
     const added = await addWork({ host, text: () => editor.getDoc(), resolve: includedFile }, work);
     const { view } = editor;
     const at = view.state.selection.main.to;
-    const cite = `[@${added.key}]`;
+    // A space apart from the word before it, as a citation is written after one.
+    const before = view.state.sliceDoc(Math.max(0, at - 1), at);
+    const cite = `${before !== '' && !/[\s([]/.test(before) ? ' ' : ''}[@${added.key}]`;
     view.dispatch({
       changes: [...(added.field ? [added.field] : []), { from: at, insert: cite }],
       selection: { anchor: at + cite.length + (added.field?.insert.length ?? 0) },

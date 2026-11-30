@@ -127,7 +127,7 @@ describe('a Crossref answer as a work and a BibTeX entry (#1603)', () => {
   });
 
   it('reads a search and says what each result is', () => {
-    const item = JSON.parse(WORK).message;
+    const item = (JSON.parse(WORK) as { message: unknown }).message;
     const found = parseCrossrefSearch(JSON.stringify({ message: { items: [item, {}, item] } }));
     expect(found).toHaveLength(2);
     expect(describeWork(found[0]!)).toEqual({
