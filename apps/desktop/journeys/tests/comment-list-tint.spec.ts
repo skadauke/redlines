@@ -110,4 +110,28 @@ test.describe('a comment over list items @lists @review', () => {
       });
     });
   }
+
+  // Nested items that are task items keep their boxes, in their places, when the opener goes to the
+  // first of them (the review of #1783): the box stays in front of the opener.
+  test('Return before it, over nested task items, keeps their boxes', async ({ start }) => {
+    const tasks = DOC.replace('  - Connection worked!', '  - [ ] Connection worked!').replace(
+      '  - Third item',
+      '  - [x] Third item',
+    );
+    const j = await start({ doc: tasks, tracking: true, view: 'redlines' });
+    const boxes = () => j.page.locator('.rl-task').count();
+    const before = await boxes();
+    expect(before).toBe(2);
+    await j.caretAfter('OpenClaw');
+    await j.press('Enter');
+    await j.type('Added');
+    await j.settle();
+    expect(await boxes()).toBe(before);
+    // The nested boxes stand at one column, as they did.
+    const lefts = await j.page
+      .locator('.rl-task')
+      .evaluateAll((all) => all.map((box) => Math.round(box.getBoundingClientRect().left)));
+    expect(new Set(lefts).size).toBe(1);
+    await j.shot('return-before-nested-tasks', { clip: { x: 0, y: 0, width: 1200, height: 420 } });
+  });
 });

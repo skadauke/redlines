@@ -152,5 +152,35 @@ describe('Return before a comment over nested items (#1570)', () => {
         caret: '- [ ] OpenClaw⏎- [ ] Added‸⏎  - <!--cmt c3c3-->⏎    Connection worked!<!--/c3c3-->',
       },
     },
+    // Nested task items keep their boxes in front of the moved opener (the review of #1783).
+    ...[false, true].flatMap((tc) =>
+      ['[ ]', '[x]'].map((box) => ({
+        name: `over nested task items ${box}, Track Changes ${tc ? 'on' : 'off'}`,
+        doc: doc(`- a‸<!--cmt c3c3-->⏎  - ${box} b⏎  - [ ] c<!--/c3c3-->`),
+        keys: ['Enter' as const, { type: 'x' }],
+        tc,
+        expect: {
+          caret: `- a${tc ? '<ins><split>' : ''}⏎- x‸${tc ? '</ins>' : ''}⏎  - ${box} <!--cmt c3c3-->⏎    b⏎  - [ ] c<!--/c3c3-->`,
+        },
+      })),
+    ),
+    {
+      name: 'over task items two levels in, Track Changes on',
+      doc: doc('- a⏎  - b‸<!--cmt c3c3-->⏎    - [ ] c<!--/c3c3-->'),
+      keys: ['Enter', { type: 'x' }],
+      tc: true,
+      expect: {
+        caret: '- a⏎  - b<ins><split>⏎  - x‸</ins>⏎    - [ ] <!--cmt c3c3-->⏎      c<!--/c3c3-->',
+      },
+    },
+    {
+      // An empty item already there is no Return's: typing at the end of the line above leaves the
+      // opener where it is.
+      name: 'typing above an empty item that was there, Track Changes on',
+      doc: doc('- a‸<!--cmt c3c3-->⏎- ⏎  - b<!--/c3c3-->'),
+      keys: [{ type: 'x' }],
+      tc: true,
+      expect: { caret: '- a<ins>x‸</ins><!--cmt c3c3-->⏎- ⏎  - b<!--/c3c3-->' },
+    },
   ]);
 });

@@ -48,6 +48,21 @@ export function openerPastNewItem(text: string, changes: readonly TextChange[]):
   const own = ITEM.exec(top.line);
   const found = OPENERS_AT_END.exec(top.line);
   if (!own || !found) return [...changes];
+  // Only an empty item that the change wrote: where the files meet again after the change, the
+  // rest of the text is as it was (an empty item already there is no Return's).
+  let shift = 0;
+  let end = 0;
+  for (const change of [...changes].sort((x, y) => x.from - y.from)) {
+    // (The ledger's change is no part of the body's.)
+    if (
+      !text.startsWith('<!-- redlines', change.from) &&
+      !change.insert.startsWith('<!-- redlines')
+    ) {
+      end = Math.max(end, change.from + shift + change.insert.length);
+    }
+    shift += change.insert.length - (change.to - change.from);
+  }
+  if (top.next > end) return [...changes];
   const middle = lineAt(after, top.next);
   const empty = EMPTY_ITEM.exec(middle.line);
   if (!empty || empty[1] !== own[1] || middle.next < 0) return [...changes];
@@ -66,7 +81,12 @@ export function openerPastNewItem(text: string, changes: readonly TextChange[]):
   const openers = found[1]!;
   const kept = top.line.slice(0, found.index) + found[2];
   const indent = `${item[1]}${' '.repeat(item[2]!.length + item[3]!.length)}`;
-  const moved = `${item[1]}${item[2]}${item[3]}${openers}${eol}${indent}${item[4]}`;
+  // A task item's box stays in front of the opener, as at the start of every task item's text
+  // (format §3.3): GFM reads a box only right after the marker.
+  const box = /^(\[[ xX]\][ \t]+)(\S.*)$/.exec(item[4]!);
+  const moved = box
+    ? `${item[1]}${item[2]}${item[3]}${box[1]}${openers}${eol}${indent}${box[2]}`
+    : `${item[1]}${item[2]}${item[3]}${openers}${eol}${indent}${item[4]}`;
   const fixed =
     after.slice(0, at) +
     kept +

@@ -4283,7 +4283,8 @@ A comment thread is anchored in the body and stored in the ledger under the same
   item was in the range. Where the items under the opener's line are nested deeper
   (`- one<!--cmt c3c3-->`⏎`  - two<!--/c3c3-->`), the opener after the new item's bullet would take
   its line break (§3.3) and bring the nested item up onto the new item's line; the opener goes to
-  the first nested item instead, alone after its marker, with that item's text on the next line
+  the first nested item instead, alone after its marker (after its box, for a task item, where GFM
+  reads the box), with that item's text on the next line
   (`- one`⏎`- `⏎`  - <!--cmt c3c3-->`⏎`    two<!--/c3c3-->`): the new item stays outside the range,
   which now starts where the nested items do, with Track Changes on (beside the new item's split)
   and off. A marker of a comment or a highlight moved is no change to decide.
