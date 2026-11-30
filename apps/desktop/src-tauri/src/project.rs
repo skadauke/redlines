@@ -107,11 +107,13 @@ impl Disk {
 /// `/sbin` and `/usr` but for `/usr/local`. Firmlinks give it the device id of the data volume
 /// (`/Users`, `/Applications`, `/opt`, `/usr/local`), so devices can't tell them apart: the names
 /// do. Only on a Mac; elsewhere nothing is.
+#[cfg(unix)]
 fn on_system_volume(path: &Path) -> bool {
     on_system_volume_of(&std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
 }
 
 /// `on_system_volume`, for a path that is already as it really is.
+#[cfg(unix)]
 fn on_system_volume_of(real: &Path) -> bool {
     if !cfg!(target_os = "macos") {
         return false;
