@@ -229,16 +229,21 @@ const OFFICE_TEXT = `font-size:${pt(LOOK.size)};line-height:${Math.round(LOOK.li
 /** The text width of a new document in Word: 6.5 in on Letter with 1 in margins. */
 const OFFICE_TABLE = 'border-collapse:collapse;width:6.5in';
 const CODE_FILL = hex(LOOK.code.fill);
-/** A code block's shading, with room inside it: Word's own form, a box of borders in the
- * shading's color around the paragraphs, whose padding is the room. */
-const OFFICE_CODE_BOX = `mso-element:para-border-div;border:solid ${CODE_FILL} .5pt;padding:${pt(LOOK.code.padY)} ${pt(LOOK.code.padX)};background:${CODE_FILL}`;
+/** A code block's shading, with room inside it: a box of borders in the shading's color, whose
+ * padding is the room, on the one element that holds the code (#1588). WebKit rewrites the HTML a page
+ * puts on the clipboard, keeping the CSS it knows and dropping Word's `mso-element:para-border-div`,
+ * so that a box on a wrapper was no box in Word, and the space after it no space. */
+const OFFICE_CODE_BOX = `border:solid ${CODE_FILL} .5pt;padding:${pt(LOOK.code.padY)} ${pt(LOOK.code.padX)};background:${CODE_FILL}`;
 /** Code at the text's size, as the export writes it: Word gives a `pre` a smaller one of its own. */
-const OFFICE_PRE = `font-size:${pt(LOOK.size)};background:${CODE_FILL};mso-shading:${CODE_FILL};color:#24292f;margin:0;`;
+const OFFICE_PRE = `font-size:${pt(LOOK.size)};${OFFICE_CODE_BOX};color:#24292f;`;
 const OFFICE_CODE = `background:${CODE_FILL};color:#24292f;`;
 const OFFICE_CELL = `border:${pt(LOOK.table.lineWidth)} solid ${hex(LOOK.table.line)};padding:${pt(LOOK.table.padY)} ${pt(LOOK.table.padX)};`;
 /** A quote: its text starts at the export's indent, past the rule and the space before it. */
 const OFFICE_QUOTE = `padding:0 0 0 ${pt(LOOK.quote.ruleSpace)};border-left:${pt(LOOK.quote.ruleWidth)} solid ${hex(LOOK.quote.rule)};color:${hex(LOOK.quote.color)}`;
 const QUOTE_MARGIN = LOOK.quote.indent - LOOK.quote.ruleSpace - LOOK.quote.ruleWidth;
+
+/** The inline tags that stay elements in a copy for Word: what the export draws (`blocks.ts`). */
+const OFFICE_TAGS = new Set(['a', 'b', 'strong', 'i', 'em']);
 
 /** A footnote's mark in prose: `[^1]`, not followed by the colon of its definition. */
 const FOOTNOTE_MARK = /\[\^([^\]\s&]+)\](?!:)/g;
@@ -427,6 +432,19 @@ function render(
     return percent && Number(percent) > 0 ? ` style="width:${Number(percent)}%"` : '';
   }
 
+  /**
+   * A pair of inline tags in a copy for Word and Docs: the ones the export draws (a link, bold and
+   * italic) as the element, and any other, `<kbd>`, `<mark>`, `<span>`…, as its words alone, as the
+   * export leaves them.
+   */
+  function officeElement(node: SyntaxNode): string {
+    const open = node.getChildren('HtmlTagMark')[0];
+    const name = open ? readHtmlTag(slice(open.from, open.to))?.name : undefined;
+    return name && OFFICE_TAGS.has(name)
+      ? htmlElement(node)
+      : inner(node, new Set(['HtmlTagMark']));
+  }
+
   function inline(node: SyntaxNode, block: { width: string | null } | null = null): string {
     switch (node.name) {
       case 'Emphasis':
@@ -485,22 +503,26 @@ function render(
         if (picture !== null) return picture;
         return text(node.from, node.to);
       }
-      // Inline HTML (html-inline.ts): a page draws it as the editor does (html-draw.ts), and a copy
-      // leaves it as text, but for a table cell's line break.
+      // Inline HTML (html-inline.ts): a page draws it as the editor does (html-draw.ts), a copy for
+      // Word and Docs as the export does (#1588: a break is one, the tags it keeps are elements, and
+      // any other goes with its tag and its words stay), and any other copy leaves it as text, but
+      // for a table cell's line break.
       case 'HtmlElement':
-        return page ? htmlElement(node) : inlines(node);
+        return page ? htmlElement(node) : office ? officeElement(node) : inlines(node);
       case 'HtmlBreak':
-        return page || (inCell && /^<br\s*\/?>$/i.test(slice(node.from, node.to)))
+        return page || office || (inCell && /^<br\s*\/?>$/i.test(slice(node.from, node.to)))
           ? '<br>'
           : text(node.from, node.to);
       case 'HtmlWbr':
-        return page ? '<wbr>' : text(node.from, node.to);
+        return page ? '<wbr>' : office ? '' : text(node.from, node.to);
       case 'HtmlDropped':
         // An unknown tag, or `<u>`: its words stay, without it.
-        return page ? '' : text(node.from, node.to);
+        return page || office ? '' : text(node.from, node.to);
       case 'HtmlChip': {
-        // An element with no text of its own, as the editor's chip (a print doesn't show it).
+        // An element with no text of its own, as the editor's chip (a print doesn't show it, and
+        // there is nothing in it for a program that pastes).
         const name = readHtmlTag(slice(node.from, node.to))?.name;
+        if (office) return '';
         return page && name
           ? `<span class="rl-html-chip">${escape(name)}</span>`
           : text(node.from, node.to);
@@ -680,8 +702,7 @@ function render(
     const lang = info ? slice(info.from, info.to).trim().split(/\s+/)[0] : '';
     const className = lang && /^[\w+#.-]+$/.test(lang) ? ` class="language-${escape(lang)}"` : '';
     if (office) {
-      const pre = `<pre style="font-family:${escape(fonts.mono)};${OFFICE_PRE}"><code${className}>${escape(body)}</code></pre>`;
-      return `<div style="${OFFICE_CODE_BOX};${margins(0, LOOK.gap)}">${pre}</div>`;
+      return `<pre style="font-family:${escape(fonts.mono)};${OFFICE_PRE}${margins(0, LOOK.gap)}"><code${className}>${escape(body)}</code></pre>`;
     }
     return `<pre${style(fonts.mono)}><code${className}>${escape(body)}</code></pre>`;
   }

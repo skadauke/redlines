@@ -1551,7 +1551,12 @@ round trip is still to be wired in, and Copy for Word as a command of its own is
 ordinary copy writes the HTML that Word and Docs draw well: Arial like the export, a task item as a
 paragraph of its own and not an item of the bullet list above it, a table 6.5 in wide, a code block
 shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as its "Quote" style,
-#1181); File › Print and Export as PDF are built.
+#1181; and, from Build 23's paste into Word, #1588: a formula as a MathML `<math>` in its namespace,
+which Word (Microsoft 365, the Mac's from 16.110) makes an equation of, a line break as a break and a
+`<kbd>` or other tag as its words, as the export has them, and a code block as one shaded element
+with its room and the space after it, since WebKit rewrites the HTML a page puts on the clipboard
+and drops Word's `mso-` properties: [word-paste.md](research/word-paste.md)); File › Print and
+Export as PDF are built.
 
 - **A picture copied in Word** reaches a web view at the size it has on the page; Word's own drawing
   format on the pasteboard (`com.microsoft.Art--GVML-ClipFormat`, an Office package) holds the
