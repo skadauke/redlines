@@ -368,7 +368,7 @@ function keepsDecidable(text: string, edits: TrackedEdits): boolean {
 }
 
 const INSERTION_STUCK =
-  'After this edit, a pending change next to it could no longer be decided, so nothing was written. Change the text in another way, or leave the text beside that change as it is.';
+  'Nothing was written: a pending change next to this edit could no longer be decided. Change the text another way, or leave the text beside that change as it is.';
 
 const sameHunks = (a: readonly Hunk[], b: readonly Hunk[]) =>
   a.length === b.length &&
