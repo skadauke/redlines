@@ -9,8 +9,9 @@ export {
   narrativePieces,
   parseBracket,
   styleOfCsl,
+  substituteOfCsl,
 } from './format.ts';
-export type { Context, Item, Piece, StyleName } from './format.ts';
+export type { Context, Item, Piece, StyleName, Substitute } from './format.ts';
 export {
   CROSSREF,
   bibliographyFieldEdit,
