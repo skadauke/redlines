@@ -223,7 +223,9 @@ Each mark's author and time are in the ledger, one line per mark, such as
   1.1 readers turn into booleans. The ledger's `people` maps it to a name and email (§5.3).
 - **An agent** gets one handle per person it acts for: `claude-ada` is Claude working for Ada.
 - **`unknown`** is reserved for an author nobody recorded: Word's "Unknown", someone who edited the
-  file outside Redlines, or a mark whose ledger entry is missing.
+  file outside Redlines, or a mark whose ledger entry is missing. A change on disk that Redlines
+  brings in as suggestions under a window's unsaved edits, where nothing in it names its writer,
+  is `unknown`'s, and its entry in `people` is `unknown: {name: Changed on disk}` (design §7.3).
 - **The time** is UTC, to the minute: `2026-10-13T22:30Z`. Every YAML parser tested reads this
   form as a string; with seconds added, four of six turn it into a date.
 

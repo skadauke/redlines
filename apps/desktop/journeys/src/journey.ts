@@ -97,7 +97,12 @@ interface Hook {
     accept(id: string | readonly string[]): void;
     reject(id: string | readonly string[]): void;
   };
-  controller: { createWith(text: string): Promise<void> };
+  controller: {
+    createWith(text: string): Promise<void>;
+    /** Looks at the file again, as the watcher has it do when the file changes on disk. */
+    externalChange(): Promise<void>;
+    state: { dirty: boolean; notice: string | null };
+  };
   openFile(path: string, text: string): Promise<void>;
   dockToolbar(docked: boolean): void;
   askAboutRefusals(kept: number, fit: number): Promise<string>;
