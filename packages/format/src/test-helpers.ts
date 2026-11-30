@@ -316,7 +316,14 @@ export function naturalOffsets(view: string): number[] {
     const prefix = prefixLength(line);
     const heading = /^#{1,6}[ \t]+/.exec(line.slice(prefix))?.[0].length ?? 0;
     if (line.slice(prefix + heading).trim() !== '') {
-      for (let i = start + prefix + heading; i <= start + line.length; i++) offsets.push(i);
+      for (let i = start + prefix + heading; i <= start + line.length; i++) {
+        // Between the two code units of a character is no place a person can put the caret: the
+        // place after the character, so that the draws stay as they were (`characters.ts` has the
+        // edits that cut one).
+        const mid =
+          /[\ud800-\udbff]/.test(view[i - 1] ?? '') && /[\udc00-\udfff]/.test(view[i] ?? '');
+        offsets.push(mid ? i + 1 : i);
+      }
     }
     start += line.length + 1;
   }

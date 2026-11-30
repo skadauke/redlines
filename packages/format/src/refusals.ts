@@ -11,7 +11,11 @@
 // (`typing.ts`, #1601). So a refusal of a tracked edit says what can't be tracked, never what to do
 // first; where the edit can't be made without tracking either, those words are the refusal. A block
 // key that Track Changes refuses asks the same, in the words of its refusal, where the key makes an
-// edit with Track Changes off, and Make Edit makes that edit (`blocks/keys.ts`).
+// edit with Track Changes off, and Make Edit makes that edit (`blocks/keys.ts`). An edit that pending
+// changes around it are in the way of (with Track Changes off, any; with it on, another person's
+// line break or changes it would hide in code, `pendingInTheWay`) asks instead whether to accept
+// them: "Making this edit accepts Bo Chen's 1 pending change in this paragraph. Make the edit?"
+// (`acceptPlan` in `typing.ts`, design §3.4).
 //
 // A refusal is found by its file and the first words of its message (or the name of the constant
 // that holds it): the same refusal in another place of the file has the same tier. A new one is
@@ -343,9 +347,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/characters.ts',
-    'This change would cut a character in two: an emo',
+    'This change would write half a character: an emo',
     'keep',
-    'inventory #175',
+    'inventory #175: typing half a character, which no file can hold; an edit that starts or ends inside one takes it whole (#1601)',
   ],
   [
     'packages/format/src/code-edit.ts',
@@ -478,7 +482,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   ['packages/format/src/format-blocks.ts', 'FIRST_ITEM', 'disable', 'inventory #14'],
   ['packages/format/src/format-blocks.ts', 'INDENTED', 'widen', 'inventory #32'],
-  ['packages/format/src/format-blocks.ts', 'INSIDE', 'widen', 'inventory #23'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'INSIDE',
+    'disable',
+    'inventory #23: the block types are grayed with these words where the container refuses them (#1601)',
+  ],
   ['packages/format/src/format-blocks.ts', 'LOST', 'disable', 'inventory #41'],
   ['packages/format/src/format-blocks.ts', 'NARROWER', 'widen', 'inventory #36'],
   ['packages/format/src/format-blocks.ts', 'NEXT_ITEM', 'widen', 'inventory #34'],
@@ -491,8 +500,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/format-blocks.ts', 'OWN_FIRST', 'widen', 'inventory #39'],
   ['packages/format/src/format-blocks.ts', 'PLACE', 'widen', 'inventory #33'],
   ['packages/format/src/format-blocks.ts', 'PULLS_IN', 'widen', 'inventory #28'],
-  ['packages/format/src/format-blocks.ts', 'QUOTE_BLOCKS', 'widen', 'inventory #30'],
-  ['packages/format/src/format-blocks.ts', 'QUOTE_PARAGRAPHS', 'widen', 'inventory #31'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'QUOTE_BLOCKS',
+    'disable',
+    'inventory #30: the block types are grayed with these words (#1601)',
+  ],
+  [
+    'packages/format/src/format-blocks.ts',
+    'QUOTE_PARAGRAPHS',
+    'disable',
+    'inventory #31: the block types are grayed with these words (#1601)',
+  ],
   ['packages/format/src/format-blocks.ts', 'QUOTE_TIGHT', 'widen', 'inventory #19'],
   ['packages/format/src/format-blocks.ts', 'STACKED', 'widen', 'inventory #40'],
   ['packages/format/src/format-blocks.ts', 'STARTS_BLOCK', 'widen', 'inventory #27'],
@@ -1089,14 +1108,14 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'plugins/agents/src/ask/index.ts',
     'NOTHING',
-    'info',
-    'a notice that tells, or shows an error that has its own tier',
+    'disable',
+    'Ask is grayed with nothing to ask about, with this as its hint (#1601)',
   ],
   [
     'plugins/agents/src/ask/index.ts',
     'RAW',
-    'widen',
-    'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
+    'disable',
+    'Ask is grayed in Plain, with this as its hint (#1601)',
   ],
   [
     'plugins/agents/src/ask/index.ts',
@@ -1113,8 +1132,8 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'plugins/agents/src/alt-text/index.ts',
     'RAW',
-    'widen',
-    'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
+    'disable',
+    'Edit Image Alt Text is grayed in Plain, with this as its hint (#1601)',
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
@@ -1170,8 +1189,8 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'plugins/formatting/src/index.ts',
     'NO_CODE_IN_CONTAINER',
-    'widen',
-    'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
+    'disable',
+    'Code Block is grayed where it would wrap text in a list or a quote, with this as its hint (#1601)',
   ],
   [
     'plugins/formatting/src/index.ts',
