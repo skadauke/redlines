@@ -28,6 +28,7 @@ function actions(): LiveLineActions & { calls: string[] } {
     dismiss: () => calls.push('dismiss'),
     showLog: (path) => calls.push(`log ${path}`),
     openPreferences: () => calls.push('preferences'),
+    askInstead: (agent) => calls.push(`instead ${agent}`),
   };
 }
 
@@ -301,6 +302,34 @@ describe('renderLiveLine', () => {
     expect(buttons(el).map(named)).toEqual(['Allow', 'Not Now']);
   });
 
+  it('asks, for a question put to an agent with no toolbox, to send the document and the question (#1595)', () => {
+    const el = renderLiveLine(
+      {
+        kind: 'asking',
+        agent: 'moby',
+        agentName: 'Moby',
+        folder: '/Users/ada/code/redlines',
+        readLimit: 'machine',
+        readOnly: true,
+        toolbox: false,
+      },
+      actions(),
+    );
+    // An Ask is in no comment thread: nothing of one is sent, so none is said.
+    expect(textOf(el, el.getAttribute('aria-labelledby'))).toEqual([
+      'Send this document and your question to Moby?',
+    ]);
+    const note = el.querySelector('.rl-ask-note')?.textContent ?? '';
+    expect(note).toContain('When you ask Moby, it is sent the document and your question');
+    expect(note).toContain('its OpenClaw Gateway, wherever that runs');
+    expect(note).toContain('Allow remembers it for documents in this folder.');
+    expect(note).toContain('It can’t change the document: what it says is shown as the answer.');
+    expect(note).not.toContain('thread');
+    expect(note).not.toContain('comment');
+    expect(el.querySelector('.rl-ask-folder')?.textContent).toBe('~/code/redlines');
+    expect(buttons(el).map(named)).toEqual(['Allow', 'Not Now']);
+  });
+
   it('says so when a document with no file has no folder to keep the answer for', () => {
     const el = renderLiveLine(
       {
@@ -445,6 +474,52 @@ describe('renderLiveLine', () => {
     delete without.openPreferences;
     const el = renderLiveLine({ ...other, setup: true }, without);
     expect(buttons(el).map(named)).toEqual(['Dismiss']);
+  });
+
+  describe('a failure of an agent with no toolbox (#1595)', () => {
+    const down: LiveLine = {
+      kind: 'failed',
+      agent: 'moby',
+      agentName: 'Moby',
+      message: 'Moby couldn’t be reached: the Gateway isn’t answering.',
+      instead: { id: 'claude', name: 'Claude' },
+    };
+
+    it('says so, and offers to ask the built-in agent instead, which only a press does', () => {
+      const act = actions();
+      const el = renderLiveLine(down, act);
+      expect(said(el)).toBe('Moby couldn’t be reached: the Gateway isn’t answering.');
+      expect(buttons(el).map(named)).toEqual(['Ask Claude instead', 'Dismiss']);
+      // Nothing was asked of anyone by drawing it.
+      expect(act.calls).toEqual([]);
+      press(el, 'Ask Claude instead');
+      expect(act.calls).toEqual(['instead claude']);
+    });
+
+    it('names the agent offered, whatever it is called, and keeps the log after it', () => {
+      const el = renderLiveLine(
+        { ...down, logPath: '/logs/run.jsonl', instead: { id: 'codex', name: 'Codex' } },
+        actions(),
+      );
+      expect(buttons(el).map(named)).toEqual(['Ask Codex instead', 'Show log', 'Dismiss']);
+    });
+
+    it('offers nothing where the host has no way to ask, or when no agent is offered', () => {
+      const without = actions();
+      delete without.askInstead;
+      expect(buttons(renderLiveLine(down, without)).map(named)).toEqual(['Dismiss']);
+      const { instead: _instead, ...alone } = down;
+      expect(buttons(renderLiveLine(alone as LiveLine, actions())).map(named)).toEqual([
+        'Dismiss',
+      ]);
+    });
+
+    it('is a control with a name a screen reader can say, in the line’s own style', () => {
+      const el = renderLiveLine(down, actions());
+      const instead = buttons(el).find((button) => named(button) === 'Ask Claude instead');
+      expect(instead?.className).toBe('rl-live-line-log');
+      expect(instead?.closest('.rl-live-line-text')).not.toBeNull();
+    });
   });
 
   it('names the agent before a failure that doesn’t, and offers no log without one', () => {

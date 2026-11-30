@@ -57,6 +57,13 @@ interface Options {
   closed?: AskOptions['closed'];
   bubbleSize?: AskOptions['bubbleSize'];
   keepInChat?: AskOptions['keepInChat'];
+  /** An OpenClaw agent, Moby, with no toolbox: what it does in a run (#1595). */
+  moby?: FakeScript;
+  /** The agent Preferences name, by id. */
+  defaultAgent?: string;
+  /** The models Claude lists, and the one Preferences chose for it (#530). */
+  models?: { id: string; name: string }[];
+  chosenModel?: string;
 }
 
 function mount(options: Options = {}) {
@@ -77,11 +84,25 @@ function mount(options: Options = {}) {
     relay,
     script: options.script ?? answers('A lien is a claim.'),
     ...(options.reads ? { readLimit: options.reads } : {}),
+    ...(options.models ? { models: options.models } : {}),
   });
   const codex = options.codex
     ? fakeProvider({ relay, id: 'codex', name: 'Codex', script: options.codex })
     : null;
-  const agents = createMacAgents(codex ? [claude, codex] : [claude], relay);
+  const moby = options.moby
+    ? fakeProvider({
+        relay,
+        id: 'moby',
+        name: 'Moby',
+        readLimit: 'machine',
+        toolbox: false,
+        script: options.moby,
+      })
+    : null;
+  const agents = createMacAgents(
+    [claude, ...(codex ? [codex] : []), ...(moby ? [moby] : [])],
+    relay,
+  );
   const generation = options.generation ?? { value: 0 };
   const notices: string[] = [];
   const consent: Record<string, AgentScope | 'no'> = { ...options.consent };
@@ -107,6 +128,8 @@ function mount(options: Options = {}) {
       },
     },
     notice: (message) => notices.push(message),
+    ...(options.defaultAgent ? { defaultAgent: () => options.defaultAgent } : {}),
+    ...(options.chosenModel ? { chosenModel: () => options.chosenModel } : {}),
     showThread: (thread) => {
       shown.push(thread);
       return true;
@@ -152,6 +175,7 @@ function mount(options: Options = {}) {
     ask,
     claude,
     codex,
+    moby,
     notices,
     opened,
     copied,
@@ -1842,5 +1866,135 @@ describe('the bubble’s size (#1378)', () => {
     const before = heardOf(rail.pins[0]!.held).resized;
     dragEdge('bottom', 0, 80);
     expect(heardOf(rail.pins[0]!.held).resized).toBeGreaterThan(before);
+  });
+});
+
+describe('an agent with no toolbox, such as an OpenClaw agent (#1595)', () => {
+  const MOBY_SAYS: FakeScript = async function* () {
+    await Promise.resolve();
+    yield { type: 'done', finalText: 'The Lender may hold it.' } as const;
+  };
+  const GATEWAY_DOWN: FakeScript = async function* () {
+    await Promise.resolve();
+    yield {
+      type: 'error',
+      message: 'Moby couldn’t be reached: the Gateway isn’t answering.',
+    } as const;
+  };
+  /** Moby may be sent this folder's documents. */
+  const consent = { 'moby|/repo': 'folder' } as const;
+
+  it('answers in the bubble, with the document and the question sent it, and says who answered', async () => {
+    const { editor, moby, claude } = mount({
+      moby: MOBY_SAYS,
+      defaultAgent: 'moby',
+      scope: 'folder',
+      consent: { ...consent, 'claude|/repo': 'folder' },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Who holds it?');
+    await answered();
+    expect(answerOf()?.textContent).toBe('The Lender may hold it.');
+    expect(document.querySelector('.rl-qa .rl-note-name')?.textContent).toBe('Moby');
+    expect(claude?.requests).toHaveLength(0);
+    const request = moby?.requests[0];
+    expect(request?.prompt).toContain('The Lender shall hold a first lien on the property');
+    expect(request?.prompt.endsWith('The question, which is the person\'s:\nWho holds it?')).toBe(
+      true,
+    );
+    expect(request?.systemPrompt).toContain('> first lien');
+  });
+
+  it('is in the menu at the bubble’s lower left, marked Default when Preferences name it', async () => {
+    const { editor } = mount({ moby: MOBY_SAYS, defaultAgent: 'moby' });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-qa .rl-agent-name')?.textContent).toBe('Moby'),
+    );
+    document.querySelector<HTMLButtonElement>('.rl-qa .rl-agent-button')?.click();
+    const rows = [...document.querySelectorAll('.rl-agent-menu .rl-agent-row')].map(
+      (row) => row.textContent,
+    );
+    expect(rows).toEqual(['Claude', 'MobyDefault']);
+  });
+
+  it('says so when its Gateway is down, and answers with no other agent until the person asks one', async () => {
+    const { editor, claude, moby } = mount({
+      moby: GATEWAY_DOWN,
+      defaultAgent: 'moby',
+      scope: 'folder',
+      consent: { ...consent, 'claude|/repo': 'folder' },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Who holds it?');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-live-line-failed')?.textContent).toContain(
+        'Moby couldn’t be reached',
+      ),
+    );
+    // Offered, not done.
+    expect(button('Ask Claude instead')).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(claude.requests).toHaveLength(0);
+    expect(moby?.requests).toHaveLength(1);
+    expect(answerOf()).toBeNull();
+
+    button('Ask Claude instead')?.click();
+    await answered();
+    expect(answerOf()?.textContent).toBe('A lien is a claim.');
+    expect(document.querySelector('.rl-qa .rl-note-name')?.textContent).toBe('Claude');
+    expect(document.querySelector('.rl-qa-question')?.textContent).toBe('Who holds it?');
+    expect(claude.requests).toHaveLength(1);
+    expect(claude.requests[0]?.prompt).toBe('Who holds it?');
+    // The failure is gone, and Claude answers the next question too.
+    expect(document.querySelector('.rl-live-line-failed')).toBeNull();
+    expect(document.querySelector('.rl-qa .rl-agent-name')?.textContent).toBe('Claude');
+  });
+
+  it('offers no other agent for the failure of one that has a toolbox', async () => {
+    const { editor } = mount({
+      moby: MOBY_SAYS,
+      script: async function* ({ tools }) {
+        await tools.initialize();
+        yield { type: 'error', message: 'Claude has hit its usage limit.' };
+      },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Who holds it?');
+    await vi.waitFor(() => expect(document.querySelector('.rl-live-line-failed')).not.toBeNull());
+    expect(button('Ask Moby instead')).toBeUndefined();
+    expect(button('Ask Claude instead')).toBeUndefined();
+  });
+});
+
+describe('who answered, in the bubble (#1595)', () => {
+  const MODELS = [
+    { id: 'opus', name: 'Opus' },
+    { id: 'sonnet', name: 'Sonnet' },
+  ];
+
+  it('names the model beside the agent over every answer that was written by one', async () => {
+    const { editor } = mount({ models: MODELS, chosenModel: 'sonnet' });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-qa .rl-agent-model')?.textContent).toBe('· Sonnet'),
+    );
+    ask('What is a lien?');
+    await answered();
+    expect(document.querySelector('.rl-qa .rl-note-name')?.textContent).toBe('Claude · Sonnet');
+  });
+
+  it('names the agent alone over the answer of one that lists no model', async () => {
+    const { editor } = mount();
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('What is a lien?');
+    await answered();
+    expect(document.querySelector('.rl-qa .rl-note-name')?.textContent).toBe('Claude');
   });
 });

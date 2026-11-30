@@ -63,6 +63,12 @@ export type LiveLine =
       logPath?: string;
       /** Preferences › Agents can put it right (the agent is signed out or too old): offered. */
       setup?: true;
+      /**
+       * For a question put to an agent with no toolbox (an OpenClaw agent, whose Gateway may be
+       * down, #1595): the built-in agent that can answer it instead, which the line offers. Nothing
+       * is answered with it until the person asks.
+       */
+      instead?: { id: string; name: string };
     };
 
 /** A read an agent couldn't make inside what it may read, and whose run it was. */

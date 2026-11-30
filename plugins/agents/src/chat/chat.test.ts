@@ -396,3 +396,121 @@ describe('an Ask’s turn in the chat (#1194)', () => {
     expect(chat.el.querySelector('.rl-chat-bubble')?.textContent).toContain('Explain this');
   });
 });
+
+describe('the chat with an agent that has no toolbox, such as an OpenClaw agent (#1595)', () => {
+  /** A chat with Claude and Moby, which has no toolbox, and is the default agent. */
+  function withMoby(mobyScript: FakeScript, defaultAgent: string | undefined = 'moby') {
+    const relay = fakeRelay();
+    const claude = fakeProvider({
+      relay,
+      script: answers('Claude says.'),
+      models: [
+        { id: 'opus', name: 'Opus' },
+        { id: 'sonnet', name: 'Sonnet' },
+      ],
+    });
+    const moby = fakeProvider({
+      relay,
+      id: 'moby',
+      name: 'Moby',
+      readLimit: 'machine',
+      toolbox: false,
+      script: mobyScript,
+    });
+    const store = memoryStore();
+    const chat = createChat({
+      agents: createMacAgents([claude, moby], relay),
+      author: { handle: 'ada', name: 'Ada' },
+      document: { path: () => '/repo/plan.md', generation: () => 1, read: () => 'Plan' },
+      projectRoot: () => Promise.resolve(REPO),
+      settings: {
+        defaultScope: () => 'folder',
+        // Each agent was allowed this folder before.
+        consent: () => 'folder',
+        setConsent: () => {},
+      },
+      ...(defaultAgent === undefined ? {} : { defaultAgent: () => defaultAgent }),
+      store,
+      notice: () => {},
+    });
+    document.body.append(chat.el);
+    return { chat, claude, moby, store };
+  }
+  const mobySays: FakeScript = async function* () {
+    await Promise.resolve();
+    yield { type: 'done', finalText: 'Moby says it ships in May.' } as const;
+  };
+  const gatewayDown: FakeScript = async function* () {
+    await Promise.resolve();
+    yield {
+      type: 'error',
+      message: 'Moby couldn’t be reached: the Gateway isn’t answering.',
+    } as const;
+  };
+  const from = (chat: { el: HTMLElement }) =>
+    [...chat.el.querySelectorAll('.rl-chat-from')].map((one) => one.textContent);
+  const failedLine = (chat: { el: HTMLElement }) => chat.el.querySelector('.rl-live-line-failed');
+  const instead = (chat: { el: HTMLElement }) =>
+    [...chat.el.querySelectorAll<HTMLButtonElement>('.rl-live-line-failed button')].find(
+      (one) => one.textContent === 'Ask Claude instead',
+    );
+
+  it('is in the agent menu, answers when it is the default, and is named over its answer', async () => {
+    const { chat, moby, claude } = withMoby(mobySays);
+    chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    await vi.waitFor(() =>
+      expect(chat.el.querySelector('.rl-chat-who .rl-agent-name')?.textContent).toBe('Moby'),
+    );
+    chat.el.querySelector<HTMLElement>('.rl-chat-who')!.click();
+    // The menu hangs in the page's body: this chat's is the last of them.
+    const lists = [...document.querySelectorAll('.rl-agent-menu:not(.rl-agent-submenu)')];
+    const rows = [...lists.at(-1)!.querySelectorAll('.rl-agent-row')].map((row) => row.textContent);
+    expect(rows).toEqual(['Claude', 'MobyDefault']);
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+
+    send(chat, 'When does it ship?');
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    expect(theirs(chat)[0]?.textContent).toContain('Moby says it ships in May.');
+    expect(from(chat)).toEqual(['Moby']);
+    expect(claude.requests).toHaveLength(0);
+    // It is sent the document in its prompt, and the words of a conversation.
+    const request = moby.requests[0]!;
+    expect(request.prompt).toContain('----- document -----');
+    expect(request.prompt).toContain('Plan');
+    expect(request.systemPrompt).toContain('This is a continuing conversation');
+    expect(request.systemPrompt).toContain("You have no tools of Redlines'");
+  });
+
+  it('says so when its Gateway is down, and asks Claude only when the person says so', async () => {
+    const { chat, claude, moby, store } = withMoby(gatewayDown);
+    chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    send(chat, 'When does it ship?');
+    await vi.waitFor(() => expect(instead(chat)).toBeDefined());
+    expect(failedLine(chat)?.textContent).toContain('Moby couldn’t be reached');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(claude.requests).toHaveLength(0);
+    // The message that got no answer stays in the history, as it does for any failure.
+    await vi.waitFor(() =>
+      expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns).toHaveLength(1),
+    );
+
+    instead(chat)?.click();
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    expect(theirs(chat)[0]?.textContent).toContain('Claude says.');
+    expect(from(chat)).toEqual(['Claude']);
+    expect(claude.requests).toHaveLength(1);
+    expect(claude.requests[0]?.prompt).toBe('When does it ship?');
+    expect(moby.requests).toHaveLength(1);
+    expect(failedLine(chat)).toBeNull();
+    // Both messages are in the history: the one that failed, and the one that was answered.
+    await vi.waitFor(() => {
+      const turns = parseRecord(store.kept.get('/repo/plan.md') ?? null).turns;
+      expect(turns.map(({ ended, agent }) => [agent.id, ended])).toEqual([
+        ['moby', 'failed'],
+        ['claude', undefined],
+      ]);
+    });
+  });
+});

@@ -26,6 +26,12 @@ export interface LiveLineActions {
    */
   openPreferences?: () => void;
   /**
+   * Asks the question that failed again, of the agent the failure offers (`instead`, #1595): the
+   * built-in agent, for a question put to an agent with no toolbox whose Gateway didn't answer.
+   * Without it, a failure offers none.
+   */
+  askInstead?: (agent: string) => void;
+  /**
    * Puts the keyboard in the document: where it goes after a question answered from the keyboard,
    * when it came to the panel from nowhere else.
    */
@@ -361,7 +367,16 @@ function parts(line: LiveLine, actions: LiveLineActions, el: HTMLElement): (Node
         span('rl-live-line-name', agentName),
         ...withCode(named ? message.slice(agentName.length) : ` ${message}`),
       );
-      const { showLog, openPreferences } = actions;
+      const { showLog, openPreferences, askInstead } = actions;
+      // The agent that failed is never answered for: the line says so, and the person asks the
+      // built-in agent if they want its answer (#1595).
+      if (line.instead !== undefined && askInstead) {
+        const { id, name } = line.instead;
+        text.append(
+          ' ',
+          button('rl-live-line-log', `Ask ${name} instead`, () => askInstead(id)),
+        );
+      }
       if (logPath !== undefined && showLog) {
         text.append(
           ' ',
@@ -381,9 +396,19 @@ function parts(line: LiveLine, actions: LiveLineActions, el: HTMLElement): (Node
 }
 
 /** The question's title: what is asked, and of whom. */
-function askTitle({ agentName, readLimit, toolbox }: LiveLine & { kind: 'asking' }): string {
-  // An agent with no toolbox is sent what it needs, in its prompt, and reads nothing itself here.
-  if (toolbox === false) return `Send this document and this thread to ${agentName}?`;
+function askTitle({
+  agentName,
+  readLimit,
+  readOnly,
+  toolbox,
+}: LiveLine & { kind: 'asking' }): string {
+  // An agent with no toolbox is sent what it needs, in its prompt, and reads nothing itself here:
+  // the thread of a comment, or for a question, which is in no thread, the question.
+  if (toolbox === false) {
+    return readOnly === true
+      ? `Send this document and your question to ${agentName}?`
+      : `Send this document and this thread to ${agentName}?`;
+  }
   return readLimit === 'machine'
     ? `Allow ${agentName} to read files on this Mac?`
     : `Allow ${agentName} to read this folder?`;
@@ -405,7 +430,13 @@ function askNote({
   // An agent with no toolbox is sent the document and the thread, and answers in a reply. What
   // Allow keeps is the folder, which it reads none of.
   if (toolbox === false) {
-    return `When you write ${agentName}’s name in a comment, it is sent the document and that comment thread, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${folder === '' ? 'documents that aren’t in a folder yet' : 'documents in this folder'}. It can’t change the document: what it says is posted as a reply. What else it can read is up to its own settings.`;
+    const kept = folder === '' ? 'documents that aren’t in a folder yet' : 'documents in this folder';
+    // A question, which is in no thread, is sent the document and the question, and answers in
+    // place; a comment is sent the thread, and its answer is posted as a reply.
+    if (readOnly === true) {
+      return `When you ask ${agentName}, it is sent the document and your question, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is shown as the answer. What else it can read is up to its own settings.`;
+    }
+    return `When you write ${agentName}’s name in a comment, it is sent the document and that comment thread, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is posted as a reply. What else it can read is up to its own settings.`;
   }
   if (readLimit === 'machine') {
     const reads = `Redlines can’t keep ${agentName} to one folder: its own settings decide what it reads.`;

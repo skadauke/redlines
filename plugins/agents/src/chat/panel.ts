@@ -43,6 +43,8 @@ interface ChatHandlers {
   dismiss(): void;
   showLog?: (path: string) => void;
   openPreferences?: () => void;
+  /** Asks the message that failed again, of the built-in agent the failure offers (#1595). */
+  askInstead?: (agent: string) => void;
   copy(text: string): void;
   openLink?: (url: string) => void;
   /** The panel needs the agents listed again (the menu opened). */
@@ -222,6 +224,7 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     dismiss: () => handlers.dismiss(),
     ...(handlers.showLog ? { showLog: handlers.showLog } : {}),
     ...(handlers.openPreferences ? { openPreferences: handlers.openPreferences } : {}),
+    ...(handlers.askInstead ? { askInstead: handlers.askInstead } : {}),
   });
 
   function message(turn: AskTurn): HTMLElement[] {
