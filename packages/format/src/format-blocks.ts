@@ -87,7 +87,7 @@ const AT_START_OWN =
   'Your new text starts this block, and would have to move. Accept or reject your new text and its line breaks first.';
 const OWN_FIRST = 'Accept or reject your other change to this block first.';
 const NOT_ITEM = 'Only a list item can be indented or outdented.';
-const FIRST_ITEM = "The first item of a list can't be indented: there is no item to put it under.";
+const FIRST_ITEM = 'The first item has no item above it to go under.';
 const NO_PARENT = "This item can't be outdented: it isn't under another item.";
 /** Why an item can't be outdented: the numbered item after it would become text of its own. The
  * editor's Backspace says it in the same words (it reads the refusal, not its text). */

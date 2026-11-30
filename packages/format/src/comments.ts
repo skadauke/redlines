@@ -38,6 +38,7 @@ import {
   commentAcrossRows,
   inPendingRow,
   pastRowMark,
+  rowPieces,
   rowWidenings,
 } from './table-rules.ts';
 import type { TableRead } from './table.ts';
@@ -169,7 +170,13 @@ export function addComment(
     const table = readTables(text, parsed).find(
       (read) => range.from <= read.to && read.from <= range.to,
     );
-    for (const candidate of table ? rowWidenings(table, text, range) : []) {
+    // Where no rows that are not pending hold its ends, the comment is anchored inside one row, as
+    // the old refusal asked: on the part of the range in the row it starts in, else in the row it
+    // ends in, else in a row between (#1601).
+    const candidates = table
+      ? [...rowWidenings(table, text, range), ...rowPieces(table, text, range)]
+      : [];
+    for (const candidate of candidates) {
       try {
         return addComment(text, candidate, body, recorded.replay(), true);
       } catch (error) {
