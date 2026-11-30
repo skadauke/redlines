@@ -250,7 +250,11 @@ importers:
         specifier: workspace:*
         version: link:../plugin-api
 
-  packages/citations: {}
+  packages/citations:
+    dependencies:
+      citeproc:
+        specifier: 2.4.63
+        version: 2.4.63
 
   packages/cli:
     dependencies:
@@ -1250,6 +1254,9 @@ packages:
 
   character-entities@2.0.2:
     resolution: {integrity: sha512-shx7oQ0Awen/BRIdkjkvz54PnEEI/EjwXDSIZp86/KKdbafHh1Df/RYGBhn4hbe2+uKC9FnT5UCEdyPz3ai9hQ==}
+
+  citeproc@2.4.63:
+    resolution: {integrity: sha512-68F95Bp4UbgZU/DBUGQn0qV3HDZLCdI9+Bb2ByrTaNJDL5VEm9LqaiNaxljsvoaExSLEXe1/r6n2Z06SCzW3/Q==}
 
   comma-separated-tokens@2.0.3:
     resolution: {integrity: sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg==}
@@ -2679,6 +2686,8 @@ snapshots:
   chai@6.3.0: {}
 
   character-entities@2.0.2: {}
+
+  citeproc@2.4.63: {}
 
   comma-separated-tokens@2.0.3: {}
 

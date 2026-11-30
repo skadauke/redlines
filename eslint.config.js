@@ -18,6 +18,8 @@ export default defineConfig(
     'packages/collab/src/vendor/upstream.ts',
     'apps/desktop/redlines/target/',
     'apps/desktop/quicklook/build/',
+    // The citeproc-js trial's measuring scripts (never merged, #1603)
+    'packages/citations/trial/',
   ]),
   js.configs.recommended,
   tseslint.configs.recommendedTypeChecked,
