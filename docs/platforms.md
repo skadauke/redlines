@@ -51,6 +51,7 @@ Linux do today.
 | Quitting from the Dock or a logout | `windows.rs` (`macos`) | AppKit's question, answered after the documents' | The window's own close (#1413) |
 | Export as PDF | `pdf.rs` | WKWebView's print operation, saved to a file | Not yet (#1411) |
 | File › Print | `pdf.rs` (`print_with_panel`), `files.rs` (`print_window`) | WKWebView's print operation as a sheet, with the page's inch in its print info as Export as PDF has it, which Tauri's own `print` does not give (#1598) | Tauri's `print`, the system web view's (#1411) |
+| File › Render with Quarto… | `quarto.rs` | `quarto render` on a clean copy beside the document, with the login shell's `PATH`, found where Quarto's installers put it; the Unix `agents::Programs` gives the `PATH`; Quarto runs in a process group of its own, which Cancel stops whole (`killpg`); a result never replaces a file but by the person's word (`renamex_np` with `RENAME_EXCL`) | Not yet: the `PATH`, the places and the process group for Windows (#1605) |
 | A web view that stops | `crash.rs` (`terminated`) | WKWebView's ending, kept for the crash report | Not seen yet (#1452) |
 | Whether git is there | `lib.rs` (`git_available`) | `xcode-select -p`, so the stub `git` never asks to install | Assumed (#1452) |
 | Dragging the file out of the title bar | `drag.rs` (`platform`), `src/main.ts` (`canDragFile`) | An AppKit drag session | No drag yet (#1408) |

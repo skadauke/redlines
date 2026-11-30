@@ -20,6 +20,7 @@ function commands() {
     clearRecent: vi.fn(),
     save: vi.fn(),
     saveAs: vi.fn(),
+    saveCopyWithPictures: vi.fn(),
     rename: vi.fn(),
     moveTo: vi.fn(),
     revealInFinder: vi.fn(),
@@ -165,6 +166,22 @@ describe('Open Recent', () => {
     expect(reveal.enabled?.(state({ hasFile: true }))).toBe(true);
     expect(reveal.enabled?.(state({ hasFile: false }))).toBe(false);
   });
+
+  it('enables Render with Quarto… only where Quarto is found and the document is a Quarto file (#1605)', () => {
+    const run = vi.fn();
+    const model = appMenuModel({ ...commands(), renderWithQuarto: run }, registryOf());
+    const render = actionRow(model, 'File', 'Render with Quarto…');
+    expect(render.enabled?.(state({ quartoRender: true }))).toBe(true);
+    expect(render.enabled?.(state({ quartoRender: false }))).toBe(false);
+    // A state that says nothing of it (a window with no Quarto) is no.
+    expect(render.enabled?.(state({}))).toBe(false);
+    render.action();
+    expect(run).toHaveBeenCalledOnce();
+    // A window that has no way to render has a row that does nothing.
+    expect(() =>
+      actionRow(appMenuModel(commands(), registryOf()), 'File', 'Render with Quarto…').action(),
+    ).not.toThrow();
+  });
 });
 
 describe('Simple Look (#330)', () => {
@@ -203,6 +220,7 @@ describe('the menu model', () => {
       '---',
       ['Save', 'CmdOrCtrl+S'],
       ['Save As…', 'Shift+CmdOrCtrl+S'],
+      ['Save a Copy with Pictures Inside…', undefined],
       ['Rename…', undefined],
       ['Move To…', undefined],
       ['Reveal in Finder', undefined],
@@ -214,6 +232,7 @@ describe('the menu model', () => {
       '---',
       ['Print…', 'CmdOrCtrl+P'],
       ['Export as PDF…', undefined],
+      ['Render with Quarto…', undefined],
     ]);
     expect(readsAll(model, 'Edit')).toEqual([
       ['Undo', 'CmdOrCtrl+Z'],
@@ -322,6 +341,8 @@ describe('the menu model', () => {
     expect(c.open).toHaveBeenCalledOnce();
     click('File', 'Save');
     expect(c.save).toHaveBeenCalledOnce();
+    click('File', 'Save a Copy with Pictures Inside…');
+    expect(c.saveCopyWithPictures).toHaveBeenCalledOnce();
     click('File', 'Save As…');
     expect(c.saveAs).toHaveBeenCalledOnce();
     click('File', 'Rename…');
@@ -544,7 +565,7 @@ describe('the menu model', () => {
       ['Find', 'CmdOrCtrl+F'],
     ]);
     expect(readsAll(model, 'File').slice(-3)).toEqual([
-      ['Export as PDF…', undefined],
+      ['Render with Quarto…', undefined],
       '---',
       ['Rename…', undefined],
     ]);

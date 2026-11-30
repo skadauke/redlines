@@ -124,7 +124,15 @@ to Word writes a Quarto document with its tracked changes and comments, and with
 list of works cited from its bibliography, its callouts as boxes, its columns side by side, its
 includes in place and its formulas as Word equations (§5.10). Quarto renders a Redlines file to
 Word too, but as its newest version: pending changes read as accepted, and the comments are left
-out. Several windows of one document on one Mac work, but live collaboration with people means
+out. In the Mac app, File › Render with Quarto… (#1605) does the same to a saved `.qmd` or `.Rmd`
+file when Quarto is installed (where its installers put it, or on the `PATH`; the row is dimmed
+otherwise): it asks for HTML or PDF in a sheet, writes the file's text with every pending change
+accepted (never the file with its marks) beside the document, runs `quarto render` on that copy
+with the login shell's `PATH`, names the result after the document (`notes.qmd` to `notes.html`)
+and opens it. No file of the person's is replaced unless they say so: where a file has that name, a
+sheet asks Replace or Keep Both (which saves `notes 2.html`). A card says that Quarto is working, and
+its Cancel stops Quarto and everything it started; where Quarto fails, its last lines are in a sheet,
+with Reveal Log for the rest. Several windows of one document on one Mac work, but live collaboration with people means
 people on different computers.
 
 Live collaboration with AI means an agent that works in the document as itself. In Word and Google
@@ -184,7 +192,8 @@ The window, on the desktop:
 - **A small word count** sits in the lower right corner, "1,204 words", and stays visible while you
   write; with a selection it says how many of the words are selected, "120 of 1,204 words". It is
   one gray line of small text, not a status bar. It counts what a reader sees, the newest text and
-  never the markers or the ledger, a moment after you stop typing, so that a long document stays
+  never the markers or the ledger, nor the base64 of a picture embedded as a `data:` address (#1622:
+  it is no word and no character), a moment after you stop typing, so that a long document stays
   fast. It rests on a fade of the page's color, as the title bar does, so that nothing scrolls under
   it unfaded, and what scrolls into view, the line being typed on included, stops above the fade. It
   follows the theme and the zoom. Preferences › Editor › Show word count hides it.
@@ -282,7 +291,7 @@ The window, on the desktop:
   its pictures along, §5.10), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
   notification), Export to Word… (a save panel, then a notification, never a dialog, that says what Word can't hold; in the
-  development page the file downloads), Print and Export as PDF. The command line has `export-docx <file> [-o out.docx]` and `import-docx`, in a checkout (`pnpm redlines`) and in the program in the app, which loads the Word code only for those two (#1027). A printed page is the document as it reads now, set as a document: every
+  development page the file downloads), Print and Export as PDF, and Render with Quarto… for a Quarto file. The command line has `export-docx <file> [-o out.docx]` and `import-docx`, in a checkout (`pnpm redlines`) and in the program in the app, which loads the Word code only for those two (#1027). A printed page is the document as it reads now, set as a document: every
   pending insertion as plain text and every pending deletion left out (the Original, when the
   window shows that), with no change bar, comment, note or highlight, none of the window around
   it, and nothing of the YAML front matter. It is black on white in every theme, in the theme's own
@@ -322,6 +331,8 @@ The window, on the desktop:
     the corner offers Undo), and each match is a change of its own: with Track Changes on, N
     matches are N tracked changes, each with its own margin note, as if every one had been replaced
     by hand. With Track Changes on, text that is already in a tracked change is not matched. A
+    picture embedded as a `data:` address (base64) is one thing, not the letters it is written
+    in: no match is made in it or across it, so Replace All can't damage it (#1622). A
     replacement the editor refuses is left, and the panel says how many.
   - *Hook.* A later feature that hides text, such as a closed fold, opens it while its match is
     current through `currentMatchHandlers` (or `createFind`'s `onCurrentMatch`), which is called
@@ -371,13 +382,16 @@ The window, on the desktop:
   time. The pen is named Track Changes and pressed (`aria-pressed`) while Track Changes is on; its
   menu is Review.
 - **The outline button** (#1193). The first of the three icons at the right of the title bar, left
-  of the eye, opens the outline as a window under the button, over the page (pressed while it
-  shows). As the menus beside it do, the window opens when the pointer rests on the button, without
-  taking the focus from the text, and goes soon after the pointer has left both (#1392); a click
-  pins it open and puts the keyboard in it, and a second click puts it away. It lists every
-  heading, goes to one on a click and then goes away, and goes away on Esc or a press elsewhere.
-  It reaches the outline at every text size: the outline in the left margin has no room at the
-  largest sizes, and the window does not depend on the margin.
+  of the eye, shows the outline as a window under the button, over the page (pressed while it
+  shows). As the menus beside it do, the window shows when the pointer rests on the button, without
+  taking the focus from the text, and goes soon after the pointer has left both (#1392), and on
+  Esc. A click on the button changes nothing, and the window never moves (#1581). It lists every
+  heading, goes to one on a click and then goes away, and goes away on a press elsewhere. The
+  button has no hint, for resting on it is showing. A document with one heading has an outline; with
+  none the button is dimmed and says why on hover ("The outline needs a heading."), and nothing
+  else says it. Return and Space on the focused button show the outline for the keyboard, as View ›
+  Show Outline does. It reaches the outline at every text size: the outline in the left margin has
+  no room at the largest sizes, and the window does not depend on the margin.
   (It took the place of the wrench, which showed the toolbar docked: the toolbar is summoned as
   below, and Preferences keeps it docked.)
 - **A toolbar, shown only when summoned** (#504). It is summoned two ways, and Preferences can keep
@@ -389,7 +403,19 @@ The window, on the desktop:
   a click on a highlight opens its card alone, and ⇧⌘P at the caret or selection opens what a
   right-click there opens. The card is the place's at the caret, which is the selection's head
   (a right-click's is the point clicked), and the selection keeps its highlight while the bar is
-  open. With the keys, the card's first button is where the keyboard enters, and ← and → move
+  open. A right-click selects what it is on (#1576): the whole of a comment's, a highlight's, an
+  insertion's, a format change's or a deletion's text, or of a misspelled word or a grammar
+  mistake's stretch, and no word of it is highlighted besides; elsewhere the word under the
+  pointer, as the Mac selects it; and inside a selection already made, that selection, which the
+  bar and the card then act on. **Where more than one marks the place, the narrowest wins**: the
+  innermost of nested marks, and a comment against a change too. A right-click on the words of a
+  comment that stands over part of an insertion selects the comment's text and shows the
+  comment's card; one on the insertion's other words selects the insertion's and shows its card;
+  a highlight is what it is on only where no comment or change is. The card is of that same mark
+  (a misspelled word inside a comment is the narrower, so it is what is selected, with its
+  suggestions above the comment's card). A selection that holds the markers of other marks (a comment's text over an insertion) is like
+  any other: Copy puts the newest text on the clipboard, without a marker, and Bold and Italic
+  leave every mark where it was. With the keys, the card's first button is where the keyboard enters, and ← and → move
   along its row. A docked toolbar stays
   while you write, scroll, resize the window or click in the text (Esc, with the keyboard in
   it, gives the keyboard back to the text); one at the caret or the pointer goes away on a press
@@ -490,7 +516,7 @@ The window, on the desktop:
   has Show/Hide Word Count (#536). The toolbar replaces the selection toolbar of §5.12.
 - **No number badges.** Counts appear where you look for them, such as "Change 3 of 17" on the
   review bar.
-- **Outline.** In a document with two or more headings, a column of short lines stands in the left
+- **Outline.** In a document with a heading, a column of short lines stands in the left
   margin, one for each heading, longer for the higher levels, with the line of the section you are
   reading in ink as you scroll. Where the page can go no further, so that the last headings can't
   reach the top, it is the last one in view, and a heading you clicked stays the one you are
@@ -500,7 +526,7 @@ The window, on the desktop:
   the page. It stands in the pane the text scrolls in, so it moves with the file sidebar, takes no
   click but its own (the margin beside it holds the change bars), and shows its lines only where the
   margin has room for them beside the bars; where it has none, View › Show Outline (⌃⌘O) opens the
-  list, and says so when there are fewer than two headings. The list is a navigation landmark of
+  list, and says so when there is no heading. The list is a navigation landmark of
   buttons for VoiceOver: ⌃⌘O puts the focus on the heading you are reading, the arrows move between
   headings, Return goes to one and Escape gives the focus back to the text. Headings read as the
   text does with every pending change accepted, in every view: a heading deleted whole isn't listed,
@@ -546,7 +572,7 @@ How it works:
   Tables, scrolling, input methods, the caret and each platform's keyboard conventions need
   deliberate work on top of it. A prototype tested on long documents and real input settles it.
 - **Search, word count and spellcheck** run over the visible text, never over markers or the
-  ledger.
+  ledger, nor over the base64 of a picture embedded as a `data:` address (#1622).
 
 ### 5.2 Markdown coverage
 
@@ -565,7 +591,7 @@ Redlines covers everything in the Markdown Guide's
   to make one. Changing the type is a block format change ([format §2.6](format.md#26-format-changes),
   "Alerts"): in Redlines the title is in the author's color until it is decided. The source shows
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
-  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title; Quick Look
+  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title, in a list item too, at any depth, under the item's text (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it is in, #1538, #1550); Quick Look
   draws a `.callout-*` div as a quiet labelled box and any other div as its text.
 - **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
   the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
@@ -577,7 +603,11 @@ Redlines covers everything in the Markdown Guide's
   triple-click the line, a drag what it passes, Shift extends, and a right-click's menu acts there.
   Nothing moves while the button is down: the div opens to its source when it comes up (a click
   waits a moment for a second), its fences as small gray chips and the columns one under the other,
-  for editing, and it is drawn again when the caret leaves. Up and Down step into it from the line
+  for editing, and it is drawn again when the caret leaves. While it is open, each column is
+  outlined faintly, from its fence to its last line, with its width on the top edge ("30%": the share
+  it gets in the drawing, whether the document gives it or it takes what the others leave), so that
+  where each starts and ends, and how wide it is drawn, can be told (#1583); the outlines are a
+  layer under the text, and each fence has a little room above it. Up and Down step into it from the line
   above or below; Select All leaves it drawn. A click on a column's change bar switches the look, as
   a bar elsewhere does. Any
   other div is a chip for its opening fence and its text. A columns div whose fence a change or a
@@ -587,8 +617,10 @@ Redlines covers everything in the Markdown Guide's
   Quarto reads it (the included file's text pasted in), and as the rest of the document is drawn:
   callouts, math, references, citations, and the included file's own tracked changes and comments,
   from its own ledger, in a read-only reading view (#1358). It is marked lightly: a thin rule in the
-  margin, the file's name above it in the interface's small size, and Open; a file that can't be
-  read says "not found". The document's references reach the include's targets and the include's
+  margin, the file's name above it in the interface's small size, and Open, a light gray pill (the
+  chips' ground, darker under the pointer): a click opens the file here, a ⇧-click (⇧-Return from
+  the keyboard) in a window of its own, and resting on it says both in the app's hint (#1587); a
+  file that can't be read says "not found". The document's references reach the include's targets and the include's
   reach the document's, numbered together as Quarto numbers them, and the outline lists the
   include's headings at its place (a click there scrolls to it and leaves the caret). An include of
   an include is drawn too, a few deep. The included file is read again when the window comes back
@@ -603,7 +635,9 @@ Redlines covers everything in the Markdown Guide's
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
-  then grows, and keeps its shape at every width and zoom (#1367); the page counts a picture's line at
+  then grows, and keeps its shape at every width and zoom (#1367); a picture on a line of its own has
+  only the space between blocks above it, so that in a column it lines up with the text beside it
+  (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
   into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
   size is stored as `<img width>`
@@ -1122,7 +1156,9 @@ mode has no counterpart in the desktop app.
 - **Your own comments and replies can be edited and deleted** (#1375), as format §4 allows their
   author alone. Each of yours has a ⋯ at the end of its first line (the comment's after Reply and
   Resolve), shown with the note's other actions; nobody else's has one. Its menu has Edit and
-  Delete.
+  Delete. The review card that the toolbar stacks above its bar has them in the same places
+  (#1577): each entry's ⋯ ends its own first line, the comment's too, and the card's last row is
+  Resolve and Reply alone.
   - **Edit** opens the text in place, in a box whose Save (⌘↩) writes the new text and the time in
     `edited`; Escape and Cancel leave it as it was, and empty text can't be saved (Save is off: to
     take a comment away is to delete it). The text then ends with "(edited)", whose hint says
@@ -1136,8 +1172,10 @@ mode has no counterpart in the desktop app.
   words is pending, the note is as it was, and the comment's tint covers the struck words. Once the
   deletion is accepted (or the insertion it was on rejected), the comment is a point, a small dot
   where the words were, and its note begins with a line in grays: "On deleted text" and the old
-  words struck through, from `quote`, cut after two lines, with all of it as the hint. Undone, or
-  with the deletion rejected, the note is as it was. A thread with no anchor at all, as a hand
+  words struck through, from `quote`, cut after two lines, with all of it as the hint. A click on
+  the dot opens and selects its note, as a click on commented text does (#1578): the caret on
+  either side of the dot's hidden marker is on the comment. Undone, or with the deletion
+  rejected, the note is as it was. A thread with no anchor at all, as a hand
   edit leaves it, sits at the end of the document, and its line says "Detached", its quote, and
   offers Attach to Selection, grayed while nothing is selected, which anchors the thread on the
   selection as one step to undo. One anchored in a pending replacement's old text is not
@@ -1589,7 +1627,11 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   reach into the next item), the item splits at the caret and they go between the halves. So
   Return and Tab after an item, then a paste, make the pasted items its sub-items. That holds in
   the empty sub-item that Return and Tab open under a line of text too, which Markdown can't hold
-  until it has text. Pasted nesting keeps
+  until it has text (the file would read its line as the underline of the text above). With Track
+  Changes on, what is typed or pasted there is written against the file, as Return, Tab and the
+  text in one insertion, so that it has the structure an untracked paste has, and rejecting it gives
+  the text back as it was (#1567). An insertion's underline runs under its text, never under the
+  indentation or bullets of its lines. Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
@@ -1655,6 +1697,17 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   While the document is open in another window too, Move To… and Rename say "Close the
   document's other windows to move it" (or rename it): the other window would go on at the old
   place.
+- **Pictures stay files; a copy can hold them inside** (#1604). A picture Redlines adds is a file
+  beside the document, never a `data:` address in the text: files show on GitHub (which removes the
+  `src` of a picture inside a file, in a file, an issue and a comment), cost an agent nothing to
+  read, and change one line of a diff. File › Save a Copy with Pictures Inside… writes one file for
+  sending, each local picture written inside it, through a save panel (`Report (Pictures Inside).md`),
+  and says that GitHub won't show them and an agent reads every byte; the document is unchanged and
+  the copy holds no tracked change of its own. When a document opens with pictures already inside
+  its text, a quiet notification says that they don't show on GitHub and cost an agent many tokens,
+  and offers **Save as Files**: each picture becomes a file in the folder for images, named
+  `picture-<n>`, and the text points at it, as one edit that one Undo takes back. Track Changes
+  doesn't mark it, since the pictures don't change, and the notification says so.
 - **Find Pictures… mends a move made elsewhere** (#1350). When a document opens with local
   pictures that aren't where its links say, as after a move in Finder, a notification says how
   many and offers Find Pictures…. It looks first at each link's own path from the folders the
@@ -1694,7 +1747,10 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at
   the gap nearest the pointer, with the same drop line. It is the project's own file, so it is
   never copied: the link is its path from the document. It is one step to undo, and a tracked
-  insertion with Track Changes on, and is refused where an image may not go (in code, say).
+  insertion with Track Changes on, and is refused where an image may not go (in code, say). A
+  picture dropped between blocks, from the sidebar or from Finder, leaves the text above the drop
+  where it is on the screen and grows down from the drop, even on the last screen of a page, which
+  the editor would otherwise keep at its end as the document grows (#1574).
 - **Cropping an image** (#624). Image › Crop… puts a crop box with a handle at each corner and edge over a
   local image; Return or Done applies it, Escape cancels. With the keys alone: the arrow keys move the
   box, Tab reaches each of the eight handles (named, "Top left corner, crop handle"), and the arrow keys
@@ -1805,7 +1861,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption, an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -1850,7 +1906,10 @@ syntax Markdown needs, and never shows them.
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
-  block, which is taken back when the caret leaves it, as the empty paragraph is. A heading and a table cell
+  block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
+  list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
+  own and the text goes under it (#1568); at the start of any other paragraph it does what Return
+  does. A heading and a table cell
   are one line in Markdown: Shift-Return is refused inside them, with a word of why, and over a
   selection there it refuses before it deletes anything. At a heading's start or end it does what
   Return does (an empty paragraph beside it).
@@ -2514,7 +2573,14 @@ Agent edits are animated, like a streaming chat answer.
     drawn, in the theme's grays; the question, the live line, the actions and the field stay in
     view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
     and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
-    120 px high, never past the window, and the app keeps the size for the next bubble. The first
+    120 px high, never past the window, and the app keeps the size for the next bubble. It opens
+    400 px wide (#1590), as wide as the margin beside the text column leaves it where that is
+    less, and under the selection, within the column, where the margin leaves less than a note's
+    width. It is moved by its top edge, where the pointer is a hand, as Find's bar is moved by
+    any part that is no control: it follows the pointer, stays in the window with its top edge in
+    view, and keeps its place until it is closed, whatever the text, the window or the rail
+    does; the next bubble is placed by its text again. A bubble the comment rail lays out is
+    let go of by the rail when it is moved, and the notes go back to their places. The first
     time a person closes a bubble that has an answer, the sidebar opens if it is closed and a tip
     in the onboarding tour's look points at its Chat tab: "Every ask is kept in Chat.", with OK.
     It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no
@@ -2539,8 +2605,9 @@ Agent edits are animated, like a streaming chat answer.
     else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
     well-formed one out of the answer, and leaves anything else (a line that only starts with
     "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
-    in gray ("Who holds the lien? — Tab"); Tab takes it into the field, and Esc (which still closes
-    the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
+    in gray, as its placeholder is, and alone ("Who holds the lien?", with no word about the key,
+    #1591; a screen reader is told that Tab takes it); Tab takes it into the field, and Esc (which
+    still closes the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
     no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
     before the field in the keyboard's order. The chat's field does the same with a suggestion, lets
     Tab move on without one, and before any answer offers the first of its own three suggestions.

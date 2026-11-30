@@ -307,9 +307,10 @@ repo root.
   `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close
   nothing). It names as problems, and exits 1 for, an issue in the milestone labelled
   `fixed-on-epic` that no lane PR fixes, and a final PR (from `epic/<n>` into main, or
-  `--final <pr>`) that closes more or fewer than that. It also lists each fixed issue whose
-  newest comment says it isn't done ("still open", "is left", "not started"), to read before
-  the merge.
+  `--final <pr>`) that closes more or fewer than that. It asks GitHub about every number a closing
+  word names, and leaves off the list, and names, one that is a pull request: prose can name one
+  (#1534). It also lists each fixed issue whose newest comment says it isn't done ("still
+  open", "is left", "not started"), to read before the merge.
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.
