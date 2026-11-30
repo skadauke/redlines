@@ -11,8 +11,7 @@ import { invariantProblems, runScript, scriptRows, type Script, type Step } from
 import { readsWorse } from './read-check.ts';
 import { planTab } from './tab.ts';
 
-const READS_OTHERWISE =
-  "This item can't go under the empty item above it: Markdown ends an empty item at a blank line, so the file would read it as nested and the text as not. Type in that item first.";
+const READS_OTHERWISE = "This item can't go under an empty item. Type in that item first.";
 
 /** Build 22's "Caret" and "Outdent" sections: Bo's pending deletion empties an item of the second. */
 const caret = (list: string) =>
