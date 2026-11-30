@@ -327,8 +327,11 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     drawn?.openMenu(null);
     hideHint();
     const entries = (): Entry[] =>
-      entriesOf(editor.commands.list(), view.state, options.appCommands?.() ?? [], (id) => {
+      entriesOf(editor.commands.list(), view.state, options.appCommands?.() ?? [], (id, where) => {
         choose();
+        // ⌥↩ and ⌘↩ (#1580): an empty paragraph above or below the caret's block, which the
+        // command then writes its block on, as it does on any empty line.
+        if (where && !editor.openBlock(where)) return;
         editor.commands.run(id);
       });
     const asked = options.askAbout;
@@ -342,15 +345,18 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
             keys: null,
             words: '',
             control: null,
+            block: null,
             kind: 'app',
             run: () => asked(query),
           })
         : null,
-      choose: (entry) => {
+      choose: (entry, where) => {
         // A command of the registry closes the toolbar itself; an app command does, here.
         if (entry.kind === 'app') choose();
-        entry.run();
+        if (where && entry.runAround) entry.runAround(where);
+        else entry.run();
       },
+      canInsert: (where) => editor.canOpenBlock(where),
       leave: () => stopSearch(true),
     });
     panel.setAttribute('data-search', '');
