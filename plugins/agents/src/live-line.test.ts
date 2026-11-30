@@ -149,7 +149,7 @@ describe('renderLiveLine', () => {
     const el = renderLiveLine({ ...ASK, readOnly: true, suggests: true }, actions());
     const note = el.querySelector('.rl-ask-note')?.textContent;
     expect(note).toBe(
-      'Claude reads files here to answer, and may suggest changes to your selection.',
+      'Claude reads files here to answer, and may suggest changes to your selection. Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.',
     );
     expect(note).not.toMatch(/changes nothing/);
     // An agent the person added, which Redlines can't hold to its tools, is told as it was.

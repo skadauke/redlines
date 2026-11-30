@@ -20,7 +20,18 @@ export interface AskChange {
   old: string;
   /** The words it puts in, or ''. */
   new: string;
+  /**
+   * What the person did with it, once the chat has seen it decided: the chat keeps it, since the
+   * marks are gone from the text by then.
+   */
+  state?: 'accepted' | 'rejected';
 }
+
+/** The most characters of words a change keeps, which a card shows cut, and the chat saves. */
+const WORDS_KEPT = 1000;
+
+const cut = (words: string): string =>
+  words.length > WORDS_KEPT ? `${words.slice(0, WORDS_KEPT - 1).trimEnd()}…` : words;
 
 /**
  * The changes `after` has that `before` has not, by `handle`: what an edit of the agent added.
@@ -50,6 +61,6 @@ export function addedChanges(before: string, after: string, handle: string): Ask
       }
     }
     const kind = old && now ? 'replace' : now ? 'insert' : old ? 'delete' : 'other';
-    return { ids: marks.map(({ id }) => id), kind, old, new: now };
+    return { ids: marks.map(({ id }) => id), kind, old: cut(old), new: cut(now) };
   });
 }

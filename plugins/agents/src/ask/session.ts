@@ -56,6 +56,8 @@ const STARTING = 'Starting…';
 
 /** How many sessions were made, to tell their threads apart. */
 let sessions = 0;
+/** Counts the turns made in this page, for their ids. */
+let turnCount = 0;
 
 /** A change outside the selection that is held, with the paragraph it was made in. */
 interface HeldEdit {
@@ -157,9 +159,21 @@ export interface AskTurn {
   next?: string;
   /**
    * The changes the agent suggested while it answered (#1593), by their marks, which the chat
-   * keeps with the turn. Those it was allowed to make later are not in it.
+   * keeps with the turn. Those it was allowed to make later are put with it when it is, and the
+   * turn is told again (`onTurn`) with the same `id`.
    */
   changes?: readonly AskChange[];
+  /**
+   * Set by the session for a turn of a question that may suggest changes (#1593): the host keeps
+   * it to put what the person allows later with the turn it belongs to.
+   */
+  id?: string;
+  /**
+   * For a turn that Ask made (#1592): the Ask it belongs to, which the host sets, so that the
+   * chat puts the turns of one Ask, and its follow-ups, in one conversation of its own. The
+   * session itself never sets it.
+   */
+  conversation?: string;
 }
 
 /** The agent that answers the next question, and the models it can be told to run (#507). */
@@ -226,7 +240,8 @@ export interface AskSession {
   setAgent(agent: string | undefined): void;
   /**
    * Adds a turn that was answered elsewhere, such as an Ask's in the document's chat, so that the
-   * next message goes to the agent with it. It is not reported to `onTurn`.
+   * next message goes to the agent with it. It is not reported to `onTurn`. A turn with the `id` of
+   * one the session has takes its place: the same turn, told again with its changes (#1593).
    */
   addTurn(turn: AskTurn): void;
   /** The answer to the first-run question: read the folder, just this document, or not at all. */
@@ -358,6 +373,8 @@ export function createAskSession(
     group: string;
     generation: number;
     edits: HeldEdit[];
+    /** The turn they belong to, which is told again with them once they are made. */
+    turnId: string | undefined;
   } | null = null;
   /** The model picked in the bubble, for every question after it; Preferences' choice until then. */
   let picked: { model: string | undefined } | null = null;
@@ -783,6 +800,7 @@ export function createAskSession(
             question,
             answer,
             agent: { id: agent.id, name: agent.name },
+            ...(edits ? { id: `${Date.now().toString(36)}-${(turnCount++).toString(36)}` } : {}),
             ...(next === undefined ? {} : { next }),
             ...(made.length === 0 ? {} : { changes: [...made] }),
             ...(event.web === true ? { web: true as const } : {}),
@@ -797,7 +815,7 @@ export function createAskSession(
             console.error('An Ask turn listener failed', error);
           }
           if (outside.length > 0) {
-            held = { agent, group: `ask-${mine}`, generation, edits: outside };
+            held = { agent, group: `ask-${mine}`, generation, edits: outside, turnId: turn.id };
           }
           finish(mine, {
             turns: [...state.turns, turn],
@@ -889,8 +907,24 @@ export function createAskSession(
       if (result.isError) failed++;
     }
     if (closed) return;
+    // What was allowed is put with the turn it was asked in, and the turn is told again.
+    const answered = state.turns.find(
+      (turn) => turn.id !== undefined && turn.id === pending.turnId,
+    );
+    const grown =
+      answered && allowed.length > 0
+        ? { ...answered, changes: [...(answered.changes ?? []), ...allowed] }
+        : null;
+    if (grown) {
+      try {
+        deps.onTurn?.(grown);
+      } catch (error) {
+        console.error('An Ask turn listener failed', error);
+      }
+    }
     set({
       reach: null,
+      ...(grown ? { turns: state.turns.map((turn) => (turn === answered ? grown : turn)) } : {}),
       changes: [...state.changes, ...allowed],
       ...(failed === 0
         ? {}
@@ -950,7 +984,14 @@ export function createAskSession(
     },
     addTurn(turn) {
       if (closed) return;
-      set({ turns: [...state.turns, turn] });
+      // A turn told again, with more changes, takes the place of the one it grew from.
+      const same = turn.id === undefined ? -1 : state.turns.findIndex(({ id }) => id === turn.id);
+      set({
+        turns:
+          same < 0
+            ? [...state.turns, turn]
+            : state.turns.map((have, at) => (at === same ? turn : have)),
+      });
     },
     setAgent(id) {
       if (closed || id === chosen) return;
