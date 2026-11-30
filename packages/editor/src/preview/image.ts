@@ -349,6 +349,9 @@ class ImageWidget extends WidgetType {
     const place = () => writeHandles(frame, readHandles(wrap, frame));
     frame.addEventListener('pointerenter', place);
     frame.addEventListener('pointermove', place);
+    // The image in the frame now: a line drawn again hands the loaded image of the old picture to
+    // this one (`handOver`), and a drag resizes what is on the page.
+    const here = () => frame.querySelector<HTMLImageElement>(':scope > img') ?? img;
     for (const side of ['left', 'right'] as const) {
       // The edge on the side an aligned image is anchored to stays where it is, so a handle there
       // would widen the image without the edge following the pointer (#633): there is none.
@@ -357,7 +360,15 @@ class ImageWidget extends WidgetType {
       handle.className = `rl-image-handle rl-image-handle-${side}`;
       handle.title = 'Drag to resize';
       handle.addEventListener('pointerdown', (event) =>
-        beginResize(view, { wrap, frame, img, side, event, own: this.own, align: this.align }),
+        beginResize(view, {
+          wrap,
+          frame,
+          img: here(),
+          side,
+          event,
+          own: this.own,
+          align: this.align,
+        }),
       );
       // The press is the handle's: the caret stays where it is, and the source stays hidden.
       handle.addEventListener('mousedown', (event) => {
