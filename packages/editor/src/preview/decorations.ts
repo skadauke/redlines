@@ -30,6 +30,7 @@ import { htmlBreak, htmlChip, htmlElement, htmlHeading, htmlWbr } from './html-d
 import { htmlBlock, htmlBlocks, openedField } from './html-block.ts';
 import { imageDecoration, refreshImagesEffect, selectionInside } from './image.ts';
 import { revealsSource, showsSource } from './reveal.ts';
+import { cellMarks } from './table-cell.ts';
 import { quartoCalloutBoxes, quartoCallouts } from './quarto-callout.ts';
 import { attrsOpen, drawnFrom, pictureOf } from './quarto-figure.ts';
 import { ChipWidget } from './quarto-heading-attrs.ts';
@@ -633,6 +634,18 @@ function link(b: Builder, node: SyntaxNode): void {
   b.syntax(close.from, node.to, shown);
 }
 
+/** What a cell is drawn with that has no node of its own (#1738): see `table-cell.ts`. */
+function tableCell(b: Builder, node: SyntaxNode): void {
+  const marks = cellMarks(b.state, node);
+  for (const at of marks.escapes) b.syntax(at, at + 1, revealsSource(b.state, at, at + 2));
+  for (const found of marks.links) {
+    const shown = revealsSource(b.state, found.open, found.close[1]);
+    b.mark(found.text[0], found.text[1], 'rl-link');
+    b.syntax(found.open, found.text[0], shown);
+    b.syntax(found.close[0], found.close[1], shown);
+  }
+}
+
 function autolink(b: Builder, node: SyntaxNode): void {
   const shown = revealsSource(b.state, node.from, node.to);
   for (const mark of node.getChildren('LinkMark')) b.syntax(mark.from, mark.to, shown);
@@ -776,6 +789,7 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
         if (!loneMark(state, node, 'ListMark')) listItem(b, node, numbers);
       } else if (name === 'HorizontalRule') horizontalRule(b, node);
       else if (name === 'Link') link(b, node);
+      else if (name === 'TableCell') tableCell(b, node);
       else if (name === 'Autolink') autolink(b, node);
       else if (name === 'HardBreak') hardBreak(b, node);
       else if (name === 'HtmlElement') htmlElement(b, node);
@@ -929,7 +943,11 @@ function updatePreview(value: Preview, tr: Transaction): Preview {
       tr.changes.mapPos(was.to, -1) === ledger.to
     : !was;
   if (!sameLedger) {
-    for (const range of [ledger, was]) if (range) extra.push([range.from, range.to]);
+    if (ledger) extra.push([ledger.from, ledger.to]);
+    // Where the ledger was is a place in the text before the edit, the windows' places are in the
+    // text after it: mapped, or an edit that shortens the text names a window past its end, which
+    // past a tree cut short is kept as a stretch that the next edit can't map.
+    if (was) extra.push([tr.changes.mapPos(was.from, -1), tr.changes.mapPos(was.to, 1)]);
   }
   if (everything || replaced) return wholePreview(state);
   // Up to where the preview is drawn from a current tree, and how it was drawn past it: by the old

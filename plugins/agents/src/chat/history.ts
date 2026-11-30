@@ -7,10 +7,27 @@ import type { AskChange, AskTurn } from '../ask/session.ts';
 /** The most turns a record keeps: the oldest go first, so that a record never grows without end. */
 export const TURNS_KEPT = 500;
 
+/** A chat whose document can't be found: its path holds no file (#1592). */
+export interface MovedChat {
+  /** The path its document had, which it is kept under. */
+  key: string;
+  text: string;
+  /** When it was last written, in ms since 1970. */
+  modified: number;
+}
+
 /** Where chats are kept, by the key of the document they are about (its path). */
 export interface ChatStore {
-  /** What was kept for `key`, or null. */
+  /**
+   * What was kept for `key`, or null: by the path, else, in the app, by the identity of the file
+   * that is at the path now, when its chat's own path holds no such file (a rename or a move in
+   * Finder, #1592), in which case the chat has been moved to `key`.
+   */
   read(key: string): Promise<string | null>;
+  /** The document at `key` was opened or saved: what is kept of its file's identity is renewed. */
+  touch(key: string): Promise<void>;
+  /** The chats whose document can't be found, newest first. */
+  moved(): Promise<MovedChat[]>;
   write(key: string, text: string): Promise<void>;
   remove(key: string): Promise<void>;
   /** The document of `from` is now `to`: its chat goes with it. */
@@ -232,11 +249,24 @@ export function recordText(record: ChatRecord): string {
 }
 
 /** A store in memory, for a page with no app behind it, and for tests. */
-export function memoryStore(): ChatStore & { readonly kept: ReadonlyMap<string, string> } {
+export function memoryStore(): ChatStore & {
+  readonly kept: ReadonlyMap<string, string>;
+  /** The keys whose document can't be found, which `moved` lists: a page has no files to look at. */
+  readonly gone: Set<string>;
+} {
   const kept = new Map<string, string>();
+  const gone = new Set<string>();
   return {
     kept,
+    gone,
     read: (key) => Promise.resolve(kept.get(key) ?? null),
+    touch: () => Promise.resolve(),
+    moved: () =>
+      Promise.resolve(
+        [...gone]
+          .filter((key) => kept.has(key))
+          .map((key, at) => ({ key, text: kept.get(key) ?? '', modified: at })),
+      ),
     write: (key, text) => {
       kept.set(key, text);
       return Promise.resolve();
