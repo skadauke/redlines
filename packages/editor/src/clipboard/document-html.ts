@@ -4,7 +4,9 @@
 // ledger and no deleted text. The same Markdown renderer as the clipboard's does the drawing
 // (copy-html.ts), with the parts of the language that a selection leaves as text: footnotes,
 // alerts, task items, HTML blocks and inline HTML. The editor's page draws formulas as the editor
-// does (document-math.ts, #1536); a copy leaves them as text.
+// does (document-math.ts, #1536) and a Quarto file's layer as it does too (document-quarto.ts,
+// #1484): its callouts, columns, citations, cross-references and includes; a copy leaves them as
+// text.
 //
 // YAML front matter is the file's own data, not part of the text, and is left out (the Quick Look
 // preview shows it as a table of its own; a printed page does not).
@@ -15,12 +17,16 @@
 
 import type { EditorView } from '@codemirror/view';
 import { frontMatterEnd, newestView, originalView } from '@redlines/format';
+import { dialectFacet } from '../dialect.ts';
 import { type EmojiLookup, emojiLookup } from '../preview/emoji.ts';
 import { renderHtml } from '../preview/html-block.ts';
 import { imageResolver, sourceOf } from '../preview/image.ts';
+import { includeTextsField } from '../preview/include-texts.ts';
 import { loadedMathEngine } from '../preview/math.ts';
+import { loadedBibliography } from '../preview/quarto-cites.ts';
 import { type DocumentParts, type FontStacks, markdownToDocumentHtml } from './copy-html.ts';
 import { type PageFormulas, pageFormulas } from './document-math.ts';
+import { type PageQuarto, pageQuarto } from './document-quarto.ts';
 
 /** Which text of a file is drawn: every change accepted, or every change rejected. */
 export type DocumentViewKind = 'clean' | 'original';
@@ -49,6 +55,9 @@ export interface DocumentHtmlOptions {
   /** How a page's formulas are drawn (`pageFormulas`, document-math.ts); without it, a formula is
    * text to the Markdown renderer, as in a copy. */
   formulas?: PageFormulas;
+  /** How a Quarto file's page is drawn (`pageQuarto`, document-quarto.ts): its callouts, columns,
+   * citations, references and includes. Without it, the file is Markdown, as in a copy. */
+  quarto?: PageQuarto;
 }
 
 /** The fonts of the page the HTML goes in, by its CSS variables. */
@@ -58,18 +67,23 @@ const PAGE_FONTS: FontStacks = {
   mono: 'var(--rl-font-mono)',
 };
 
+/** The text of `source` that the document reads as in `view`, without markers, deleted text or the
+ * ledger, and with its YAML front matter. */
+function viewText(source: string, view: DocumentViewKind): string {
+  try {
+    return (view === 'original' ? originalView(source) : newestView(source)).text;
+  } catch {
+    // The format refuses nothing here; a page that can't be made would print nothing at all.
+    return source;
+  }
+}
+
 /**
  * The text of `source` that the document reads as in `view`, without markers, deleted text, the
  * ledger or YAML front matter.
  */
 export function documentText(source: string, view: DocumentViewKind = 'clean'): string {
-  let text: string;
-  try {
-    text = (view === 'original' ? originalView(source) : newestView(source)).text;
-  } catch {
-    // The format refuses nothing here; a page that can't be made would print nothing at all.
-    text = source;
-  }
+  const text = viewText(source, view);
   const end = frontMatterEnd(text);
   return end >= 0 ? text.slice(end) : text;
 }
@@ -98,6 +112,8 @@ export function documentHtml(
     if (found.kind === 'local') return resolve?.(found.path) ?? null;
     return null;
   };
+  // A Quarto file is read whole, its front matter too, and takes its text from the file's own.
+  const quarto = options.clip ? undefined : options.quarto?.(viewText(source, view), view);
   const parts: DocumentParts = {
     imageUrl: (written) => {
       const url = imageUrl(written);
@@ -107,8 +123,9 @@ export function documentHtml(
     clip: options.clip,
     altOnly: options.altOnly,
     html: options.htmlBlocks === false ? undefined : (source) => drawnHtml(source, imageUrl),
+    ...(quarto ? { pandoc: { targets: quarto.targets } } : {}),
   };
-  const text = options.clip ? source : documentText(source, view);
+  const text = quarto?.text ?? (options.clip ? source : documentText(source, view));
   const taken = options.formulas?.(text);
   const html = markdownToDocumentHtml(
     taken?.text ?? text,
@@ -116,7 +133,8 @@ export function documentHtml(
     options.emoji,
     parts,
   );
-  return taken ? taken.put(html) : html;
+  const drawn = taken ? taken.put(html) : html;
+  return quarto ? quarto.put(drawn) : drawn;
 }
 
 /**
@@ -130,5 +148,14 @@ export function editorDocumentHtml(view: EditorView, original = false): string {
     emoji: state.facet(emojiLookup),
     resolveImage: state.facet(imageResolver) ?? undefined,
     formulas: pageFormulas(loadedMathEngine(state)),
+    // A pandoc file's own layer, from what the window has read of its files.
+    ...(state.facet(dialectFacet) === 'pandoc'
+      ? {
+          quarto: pageQuarto({
+            includes: state.field(includeTextsField, false),
+            bibliography: loadedBibliography(state),
+          }),
+        }
+      : {}),
   });
 }

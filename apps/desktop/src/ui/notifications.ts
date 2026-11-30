@@ -1,12 +1,16 @@
-// Notifications: small cards stacked in the lower-right corner of the window, for news that must
-// not interrupt, such as an update that is ready (#34). They are drawn in the theme's grays, never
-// take the focus and never make a sound. Each says one thing, may offer an action, and can be
-// dismissed; it stays until it is handled, unless it only passes by. Their buttons are on the
-// keyboard's way, Esc dismisses the one that has the keyboard, and the keyboard then goes back to
-// where it was.
+// Notifications: small cards for what the app says that is more than a passing word. News and
+// questions stack in the lower-right corner of the window, where they must not interrupt, such as
+// an update that is ready (#34); a warning (something went wrong, or may be lost) and a refusal that
+// stays stack at the top center instead, under the title bar and above the line of passing words
+// (`notice.ts`), where the person is looking (#1556). Which place a card is in follows from its
+// kind (`messages.ts`). They are drawn in the theme's grays, never take the focus and never make a
+// sound. Each says one thing, may offer an action, and can be dismissed; it stays until it is
+// handled, unless it only passes by. Their buttons are on the keyboard's way, Esc dismisses the one
+// that has the keyboard, and the keyboard then goes back to where it was.
 
 import { readingMs, WORD_MS } from '@redlines/plugin-api';
 import { icon } from './icons.ts';
+import { isTopKind, type MessageKind } from './messages.ts';
 
 export { WORD_MS };
 
@@ -33,6 +37,13 @@ interface NotificationAction {
 
 export interface NotificationOptions {
   text: string;
+  /**
+   * What the message is, which decides where it shows (`messages.ts`): a refusal or a warning at
+   * the top center, news or a question in the lower right. Every message the app shows says it, and
+   * is in the table of the design; without one, a card that has buttons to answer with is a
+   * question and any other is news.
+   */
+  kind?: MessageKind;
   action?: NotificationAction;
   /** A second button, beside the action, for what is less likely to be wanted (Allow Once, with Allow Always as the action, #529). */
   secondaryAction?: NotificationAction;
@@ -58,6 +69,19 @@ export interface Notification {
   setBusy(busy: boolean): void;
 }
 
+/** The most cards that stay at the top center: a fourth takes the oldest one's place. */
+export const TOP_CARDS = 3;
+
+/** The kind of a notification that doesn't say: a question when it has buttons to answer with. */
+export function kindOf(options: NotificationOptions): MessageKind {
+  return (
+    options.kind ??
+    (options.action || options.secondaryAction || options.dismissLabel !== undefined
+      ? 'ask'
+      : 'news')
+  );
+}
+
 export interface Notifications {
   show(options: NotificationOptions): Notification;
   /** Takes every notification away. */
@@ -65,19 +89,48 @@ export interface Notifications {
   destroy(): void;
 }
 
-export function createNotifications(container: HTMLElement): Notifications {
-  const stack = document.createElement('section');
-  stack.className = 'rl-notifications';
-  stack.setAttribute('aria-label', 'Notifications');
-  stack.setAttribute('aria-live', 'polite');
-  container.append(stack);
+export interface NotificationsOptions {
+  /**
+   * Where the warnings and refusals stack, in the column at the top center that `createNotice`
+   * makes. Without one they are in the corner with the rest.
+   */
+  top?: HTMLElement;
+}
 
-  const open = new Set<{ notification: Notification; key?: string }>();
+export function createNotifications(
+  container: HTMLElement,
+  options: NotificationsOptions = {},
+): Notifications {
+  const corner = document.createElement('section');
+  corner.className = 'rl-notifications';
+  corner.setAttribute('aria-label', 'Notifications');
+  corner.setAttribute('aria-live', 'polite');
+  container.append(corner);
+
+  // The warnings and refusals, above the passing line, where the person is looking.
+  let top: HTMLElement | null = null;
+  if (options.top) {
+    top = document.createElement('section');
+    top.className = 'rl-notifications rl-notifications-top';
+    top.setAttribute('aria-label', 'Warnings');
+    // A warning that stays is an alert; the cards at the corner are read when it is quiet.
+    top.setAttribute('role', 'alert');
+    options.top.prepend(top);
+  }
+  const stackOf = (kind: MessageKind) => (top && isTopKind(kind) ? top : corner);
+
+  const open = new Set<{ notification: Notification; key?: string; passes: boolean }>();
   // Where the keyboard was before it came to a notification, to give it back there.
   let returnTo: HTMLElement | null = null;
   const onFocus = (event: FocusEvent) => {
     const target = event.target;
-    if (target instanceof HTMLElement && !stack.contains(target)) returnTo = target;
+    if (
+      target instanceof HTMLElement &&
+      !corner.contains(target) &&
+      !(top && top.contains(target))
+    ) {
+      returnTo = target;
+    }
   };
   document.addEventListener('focusin', onFocus);
   if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
@@ -89,8 +142,10 @@ export function createNotifications(container: HTMLElement): Notifications {
       if (options.key !== undefined && entry.key === options.key) entry.notification.close();
     }
 
+    const kind = kindOf(options);
     const card = document.createElement('div');
     card.className = 'rl-notification';
+    card.dataset['kind'] = kind;
     if (options.key !== undefined) card.dataset['key'] = options.key;
     const text = document.createElement('p');
     text.className = 'rl-notification-text';
@@ -132,7 +187,7 @@ export function createNotifications(container: HTMLElement): Notifications {
         for (const b of buttons.querySelectorAll('button')) b.disabled = busy;
       },
     };
-    const entry = { notification, key: options.key };
+    const entry = { notification, key: options.key, passes: options.timeout !== undefined };
     const dismiss = () => {
       notification.close();
       options.onDismiss?.();
@@ -180,6 +235,16 @@ export function createNotifications(container: HTMLElement): Notifications {
     });
 
     open.add(entry);
+    const stack = stackOf(kind);
+    // At the top the cards cover the page: past the cap, the oldest that stays gives way.
+    if (stack === top && options.timeout === undefined) {
+      const staying = [...open].filter(
+        (e) => e !== entry && e.notification.element.parentElement === top && !e.passes,
+      );
+      for (const old of staying.slice(0, Math.max(0, staying.length - (TOP_CARDS - 1)))) {
+        old.notification.close();
+      }
+    }
     stack.append(card);
     wait();
     return notification;
@@ -197,7 +262,8 @@ export function createNotifications(container: HTMLElement): Notifications {
     destroy() {
       for (const { notification } of [...open]) notification.close();
       document.removeEventListener('focusin', onFocus);
-      stack.remove();
+      corner.remove();
+      top?.remove();
     },
   };
 }

@@ -308,7 +308,14 @@ The window, on the desktop:
   are not split. Only a short list item or quote with no list in it is kept whole on a page, so that
   a long one breaks as a paragraph does and leaves no gap; blank blocks at the end print nothing,
   so the last page is the one with the last line; and ligatures are off, so that text copied or
-  searched in the PDF reads as written. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
+  searched in the PDF reads as written. A `.qmd` or `.Rmd` prints with the drawing the editor gives
+  it, not as the Markdown it would be without Quarto (#1484): a callout is a box with its title,
+  open even where the editor folds it; columns stand side by side at their widths (one under the
+  other where the page is narrow); no fence, heading id, image attribute or chip shows; a citation
+  is printed from the bibliography the window read, "(Knuth 1984)", and a cross-reference is its
+  target's name, "Figure 1"; `H~2~O` and `x^2^` are lowered and raised; an include line is the
+  included file's text, as Quarto reads it; a table has its caption with its number; and the list of
+  works cited stands where the editor draws it. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
   for Word and the Word export share) into a container that only paper shows, not printed from the
   editor, which draws only the lines in view. Export as PDF writes the same pages to a file chosen
   in a save panel, with no print dialog. Saving a
@@ -675,7 +682,26 @@ Redlines covers everything in the Markdown Guide's
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
 - **Image captions:** Quarto and bookdown figures with numbering and cross-references, and an HTML
-  figure in `.md`. Word export writes real caption and cross-reference fields.
+  figure in `.md`. Word export writes real caption and cross-reference fields. In a `.qmd` or
+  `.Rmd` file the editor draws a figure's caption (#1585): an image with an id of its own that starts
+  `fig-`, alone on its line (`![A pencil sketch](sketch.png){#fig-sketch}`), is drawn with its caption
+  under it, "Figure 1: A pencil sketch", centered under the picture, in the style of a table's caption
+  and numbered as Quarto numbers figures, as the references to it print (an include's figures among
+  them; a second figure with the same id is drawn without the label, as the reference reads the
+  first). The words are the image's alt text, which stays text in the line: the caret goes in them
+  and typing edits them where they are, with the picture still drawn (with Track Changes on, one
+  change of the whole image, as format §3.1 rule 8 has it). The emphasis, code, links and math in a
+  caption, a figure's and a table's, are drawn as a paragraph's are, and their marks show only where
+  the caret is in the element (#1626). The rest of the syntax is hidden. The
+  attributes after it are a chip in the grays of a heading's (#1586): the figure's id
+  (`#fig-sketch`, the other attributes, `width=60%`, being in its source), and a press on it opens
+  just the braces, `{#fig-sketch width=60%}`, as source at the body's size, with the picture and the
+  caption still drawn; a caret in the braces or beside them keeps them open. A picture on a line of
+  its own that has attributes and no `fig-` id has no caption, and the chip says its id or else its
+  first attribute (`.lightbox`) under it, opening the same way. Backspace and Delete at the edge of
+  the picture (or of a figure's `](sketch.png)`) select the whole picture instead of taking a piece
+  of its syntax. A figure with no words is its label alone. An image with no attributes, one in a
+  line of text or in a table cell, and every image in a `.md` file are drawn as before.
 - **Quarto outputs, read-only under each chunk** (#1174): Redlines never runs code, and a reviewer
   still sees what a reader sees, from what Quarto left with the document. For a `.qmd`, beside the
   document and in the folders above it up to the project's, it looks, in this order, for the
@@ -716,6 +742,9 @@ Redlines covers everything in the Markdown Guide's
     included files.
 - **Heading attributes:** in `.qmd` and `.Rmd`, the `{#sec-intro}` after a heading's text is a small gray chip
   (the interface's small size, never the heading's), with its source shown while the caret is in it.
+  Opened, the source is the size of the body, as a column chip's source is (its fence line is a line
+  of the body), never the heading's and no longer the chip's small size (#1582); so is the source of
+  a table caption's and a picture's attributes, whose words keep their own size.
   A click on a drawn piece of source (this chip, a div's chip, a typeset formula) puts the caret at
   the start of the source's own text (inside the braces, after the fence's colons, after the
   dollars), which then shows; a drag from it selects from there (#1356).
@@ -1673,7 +1702,12 @@ round trip is still to be wired in, and Copy for Word as a command of its own is
 ordinary copy writes the HTML that Word and Docs draw well: Arial like the export, a task item as a
 paragraph of its own and not an item of the bullet list above it, a table 6.5 in wide, a code block
 shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as its "Quote" style,
-#1181); File › Print and Export as PDF are built.
+#1181; and, from Build 23's paste into Word, #1588: a formula as a MathML `<math>` in its namespace,
+which Word (Microsoft 365, the Mac's from 16.110) makes an equation of, a line break as a break and a
+`<kbd>` or other tag as its words, as the export has them, and a code block as one shaded element
+with its room and the space after it, since WebKit rewrites the HTML a page puts on the clipboard
+and drops Word's `mso-` properties: [word-paste.md](research/word-paste.md)); File › Print and
+Export as PDF are built.
 
 - **A picture copied in Word** reaches a web view at the size it has on the page; Word's own drawing
   format on the pasteboard (`com.microsoft.Art--GVML-ClipFormat`, an Office package) holds the
@@ -1946,9 +1980,9 @@ same Welcome mode and then runs the tour, at any time.
 - heading and list folding, per viewer, with a count of hidden changes on a folded heading;
 - dragging sections in the outline, and moving blocks with the keyboard, tracked as moves;
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
-- captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
+- captions of images (resizing and alt text are built, and a figure's caption in a `.qmd`, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -2066,6 +2100,87 @@ Markdown has no form for a second empty paragraph; a hard break is a backslash, 
 spaces, because it survives editors that trim spaces; Backspace and Delete never take a character out of a code fence (the code would stop being code, and the fences after it would pair up differently) nor join text into code or a
 table; and Return in a table cell writes a line break in the cell (`<br>`), as the other word
 processors start a new paragraph there (§5.8).
+
+### 5.15 Messages
+
+What the app says to the person has one rule, which the code and a test hold (#1556): **what it
+says is one of four kinds, and its kind decides where it shows.**
+
+- **A refusal** is something the person tried that didn't happen: a key the app won't take, a name
+  no file can have, a file it can't open. It shows at the **top center**, under the title bar and over
+  the page, where the eyes are. It passes by (the line below, 2.4 seconds), or stays when the
+  document keeps saying it (a rename that clashes, until the name is changed or the card is closed).
+- **A warning** is something that went wrong or may be lost: a Save that failed, a file that was
+  deleted under the window, pictures that weren't carried along, an error in the page. It shows at
+  the **top center** too, as a card that **stays until it has been read** (its cross, or Esc with
+  the keyboard on it), above the passing line. It may offer a button for what to do about it
+  (Report…, Show log), and is still a warning.
+- **News** is worth knowing and asks nothing now: a file's own setting, a change that came in, a
+  copy that was saved, an update. It shows in the **lower right**, in a card that stays until it is
+  dismissed, or passes by.
+- **A question** (the table says **ask**) waits for its buttons: Allow Once, Restart to update,
+  Copy the pictures. It shows in the **lower right**, since it must not interrupt, and stays until
+  it is answered.
+
+The top center is one column, and it keeps clear of what else is at the top. **The find bar** is
+fixed at the top right and a message never covers it, nor does it cover a message: while the two
+would overlap (a narrow window), the column sits below the bar, and goes back when Find closes or
+the bar is moved away. **The text** is kept clear of the column: while a card shows there, its
+height is added to the editor's top scroll margin, so a caret moved or typed toward the top is never
+under a card. At most **three** cards that stay show at the top, the oldest giving way to a new one.
+A warning that stays is announced as an alert (`role="alert"`); the lower right is read when it is
+quiet (`aria-live="polite"`). Under reduced motion no card animates, at the top or the corner.
+
+None takes the focus or makes a sound. Their buttons are on the keyboard's way, and Esc dismisses the
+card that has the keyboard. A message shown again with the same key takes the place of the one
+before it, in either place. What the person's own action did, in a word or two ("Track Changes on",
+"Text size 137%"), is no message of the four kinds: it is **passing words**, the one slim line at the
+top center for 2.4 seconds.
+
+The place of a kind is one table in the code (`MESSAGE_PLACES`, `ui/messages.ts`); every message
+that is a card says its kind (`kind` in its options), and the table below has a row for each kind of
+message each source makes. `messages.node.test.ts` fails when a source makes a message that has no
+kind or no row, and when a row lists one that no source makes. The editor's and the plugins'
+refusals are passing words too, and each is in the catalog of refusals (`refusals.ts`, format §3.12).
+
+| Where | Words | Kind | Place |
+| --- | --- | --- | --- |
+| `notice` | What a person's own action did, in a word or two: "Track Changes on", "Text size 137%". | done | top center |
+| `notice` | What was refused: "Only a list item can be indented or outdented.", "Couldn’t open the link.", "A window is still opening. Try again in a moment." Every refusal of the editor and the plugins is in `refusals.ts`. | refusal | top center |
+| `main.ts` | "Couldn’t read the bibliography *names*, so citations show their keys." | warning | top center |
+| `main.ts` | "Couldn’t look for the pictures.", and what Find Pictures… leaves missing: "Couldn’t find them in the folders this document was in, or in its project." | warning | top center |
+| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
+| `main.ts` | "*Claude* wants to use the web, to look something up or check a source." (Don’t Allow, Allow Once, Allow Always) | ask | lower right |
+| `main.ts` | "2 pictures in this document aren’t where their links say." (Find Pictures…) | ask | lower right |
+| `main.ts` | A document that opens with pictures inside its text: they don't show on GitHub and cost an agent many tokens. (Save as Files) | ask | lower right |
+| `main.ts` | "Found 2 in ~/old/project. Copy them here?" (Copy) | ask | lower right |
+| `main.ts` | Find Pictures… found them all: "Found 2 pictures in ~/old/project." It passes by. | news | lower right |
+| `main.ts` | "3 changes accepted. Track Changes is off." (Undo) | news | lower right |
+| `main.ts` | What a plugin says after what the person did: "Replaced 2 matches." (Undo) | news | lower right |
+| `crash.ts` | "Redlines had a problem and reloaded this window.", "Redlines stopped responding for a while, and is back.", "Redlines had a problem and recovered your document." (Dismiss, Reveal Log, Report…) | warning | top center |
+| `crash.ts` | "Redlines recovered your unsaved edits." (Show the Saved Version) | news | lower right |
+| `document.ts` | A name or a move refused: "“a/b.md” isn’t a name a file can have.", "There is already a file called *name*.", "Close the document’s other windows to rename it.", "Couldn’t rename *name*.", "Couldn’t open *name*.", "Redlines opens Markdown and text files." | refusal | top center |
+| `document.ts` | A Save that failed: "Couldn’t save *name*.", why ("The disk is full. Your edits are still here."), "The window that writes this document’s file didn’t save it." | warning | top center |
+| `document.ts` | What the file's place on disk may lose: "This file was moved or deleted. Save to keep it.", "This file changed on disk and is no longer UTF-8 text.", "Redlines can’t watch this file for changes.", "The pictures were copied, but the new file’s links to them couldn’t be saved." | warning | top center |
+| `document.ts` | The file's own setting, or a change that came in: "Track Changes is on, because this file asks everyone to track their changes.", "This file changed on disk. Your unsaved edits are kept." | news | lower right |
+| `pictures-along.ts` | Save As or Move To: "Couldn’t copy the pictures. The new file’s pictures will show as missing.", and a picture left behind ("“big.png” is too large."). | warning | top center |
+| `main.ts` | "Rendering with Quarto…" while it runs. (Cancel) | ask | lower right |
+| `pictures-along.ts` | "A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?" (Copy) | ask | lower right |
+| `pictures-along.ts` | "Copied 2 pictures to the new folder. One link now points to its copy." It passes by. | news | lower right |
+| `pictures-inside.ts` | A copy saved with its pictures inside, and "Saved 2 pictures as files in images." They pass by. | news | lower right |
+| `pictures-inside.ts` | A picture that couldn't be read or saved: "1 picture couldn’t be read.", "Couldn’t save the pictures as files." | warning | top center |
+| `project-notice.ts` | "This file is in your home folder or above, which is too much of your disk to take as a project. It opens on its own, without a folder." | news | lower right |
+| `update-notifications.ts` | "Redlines 0.2.0 is ready to install." (Restart to update, Later) | ask | lower right |
+| `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
+| `update-notifications.ts` | "Redlines couldn’t update itself. It will try again later." | warning | top center |
+| `update-notifications.ts` | The check that didn't happen: "Redlines couldn’t check for updates. Try again later.", "This is a development build of Redlines. It doesn’t update itself." | refusal | top center |
+| `word-export.ts` | "Exported to “Plan.docx”." (Show in Finder) It passes by. | news | lower right |
+| `word-export.ts` | The same, with what Word can't hold: "An image is written as its description." It stays until it is read. | warning | top center |
+| `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
+| `word-import.ts` | "Opened “plan.docx” as a new document." It passes by. | news | lower right |
+| `word-import.ts` | The same, with what didn't come in: "The pictures were not added, because the document was not saved." It stays until it is read. | warning | top center |
+| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in. Run claude auth login." (Open Preferences, or Show log) | warning | top center |
+| `plugins/agents/src/live-line.ts` | A question waiting out of view: "Claude is waiting for your answer." (Show) | ask | lower right |
 
 ## 6. Architecture
 

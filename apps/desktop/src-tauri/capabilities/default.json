@@ -80,6 +80,8 @@
     "allow-quarto-result-taken",
     "allow-quit-all",
     "allow-read-named-file",
+    "allow-append-bibliography-entry",
+    "allow-lookup-citation",
     "allow-read-office-picture",
     "allow-real-path",
     "allow-relaunch",
