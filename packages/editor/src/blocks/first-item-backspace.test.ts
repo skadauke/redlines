@@ -62,6 +62,24 @@ describe('#291: Backspace at a file’s first item, Track Changes on', () => {
       tc: true,
       expect: { newest: '---⏎title: T⏎---⏎one⏎⏎2. two' },
     },
+    // Above a line of dashes, a rule under the item, which would underline the text as a heading
+    // once the item leaves its list: the blank line keeps it a rule (it refused before).
+    ...['- ‸one⏎---', '1. ‸one⏎---', '- ‸one⏎---⏎⏎after', '---⏎title: T⏎---⏎- ‸one⏎---'].map(
+      (doc) => ({
+        name: `above a line of dashes: ${doc}`,
+        doc,
+        keys: ['Backspace' as const],
+        tc: true,
+        expect: { newest: doc.replace(/(?:- |1\. )‸one⏎/, 'one⏎⏎') },
+      }),
+    ),
+    {
+      name: 'above a line of dashes, in a quote',
+      doc: '> - ‸one⏎> ---',
+      keys: ['Backspace'],
+      tc: true,
+      expect: { newest: '> one⏎>⏎> ---⏎' },
+    },
   ]);
 });
 
@@ -81,6 +99,9 @@ describe('#291: beside another person’s change in the list’s lines, the item
     ['1. ‸a⏎<ins>⏎</ins>2. b', BULLET],
     ['1. ‸one⏎2. <ins>two</ins>', NUMBERED],
     ['1. ‸one<ins>x</ins>⏎2. two', NUMBERED],
+    // Above a line of dashes: their change in the item's line keeps the item, by the ruling.
+    ['- ‸one<ins>x</ins>⏎---', NUMBERED],
+    ['- ‸one⏎<ins>⏎</ins>---', BULLET],
   ];
   for (const [doc, refusal] of rows) {
     it(JSON.stringify(doc), () => {
