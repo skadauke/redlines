@@ -50,8 +50,9 @@ identifier stand on, on APFS), and the birth time. Run on an APFS volume of this
 
 ## The rule
 
-1. A chat file keeps, beside the path it is kept under, the identity of the file it is about: the inode and
-   the birth time. Not the device number, which macOS gives a volume when it mounts it, and which is not
+1. A chat file keeps, beside the path it is kept under, the identity of the file it is about: the inode, the
+   birth time (to the nanosecond) and the size: Linux gives a freed inode to the next file at once and
+   a file system's clock can be coarse, so a different file can take over the first two. Not the device number, which macOS gives a volume when it mounts it, and which is not
    the same after a restart. Not in the document: a plain Markdown file stays byte for byte as it was
    written (format §5.6, §9.2).
 2. When a document is opened: the chat of its path; else the chat whose identity is this file's, when

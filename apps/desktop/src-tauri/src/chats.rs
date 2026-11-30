@@ -25,12 +25,19 @@ use tauri::{AppHandle, Manager};
 /// The most a chat may hold, so that a page can't fill the disk through it.
 const LIMIT: usize = 8 * 1024 * 1024;
 
-/// What a file keeps of its identity through a rename or a move on its volume: its inode and its
-/// birth time (in ms). Not the device number, which a restart changes (chat-identity.md).
+/// What a file keeps of its identity through a rename or a move on its volume: its inode, its birth
+/// time (in ns) and its size. Not the device number, which a restart changes (chat-identity.md). The
+/// inode alone is not enough: Linux gives a freed inode to the next file at once, and a file system's
+/// clock can be coarse, so a different file that takes the place of the one the chat was about can
+/// have its inode and its birth time too. Its size is the third, which a rename or a move never
+/// changes, and which the identity renews whenever the file is looked at.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 struct FileId {
     ino: u64,
     born: Option<i64>,
+    /// What the file held when it was seen; absent in a chat of an earlier build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    len: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,10 +62,11 @@ fn identity_of(path: &Path) -> Option<FileId> {
         .created()
         .ok()
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .and_then(|since| i64::try_from(since.as_millis()).ok());
+        .and_then(|since| i64::try_from(since.as_nanos()).ok());
     Some(FileId {
         ino: meta.ino(),
         born,
+        len: Some(meta.len()),
     })
 }
 
@@ -70,7 +78,9 @@ fn identity_of(_path: &Path) -> Option<FileId> {
 /// Whether two identities are of one file: the same inode, and the same birth time when both are
 /// known (an inode alone is reused after a file is deleted).
 fn same_file(a: FileId, b: FileId) -> bool {
-    a.ino == b.ino && (a.born.is_none() || b.born.is_none() || a.born == b.born)
+    a.ino == b.ino
+        && (a.born.is_none() || b.born.is_none() || a.born == b.born)
+        && (a.len.is_none() || b.len.is_none() || a.len == b.len)
 }
 
 /// FNV-1a, which names a file the same way in every run.
@@ -401,6 +411,40 @@ mod tests {
         assert_eq!(read(&chats, &key(&old)), None);
         assert!(moved(&chats).is_empty());
         let _ = fs::remove_dir_all(docs.parent().unwrap());
+    }
+
+    #[test]
+    fn a_file_that_took_the_inode_and_the_birth_time_of_another_is_told_by_its_size() {
+        let one = FileId {
+            ino: 7,
+            born: Some(5),
+            len: Some(6),
+        };
+        assert!(same_file(one, one));
+        assert!(!same_file(one, FileId { ino: 8, ..one }));
+        assert!(!same_file(
+            one,
+            FileId {
+                born: Some(6),
+                ..one
+            }
+        ));
+        assert!(!same_file(
+            one,
+            FileId {
+                len: Some(9),
+                ..one
+            }
+        ));
+        // What an earlier build kept, or a system that tells less, is not held against a file.
+        assert!(same_file(
+            one,
+            FileId {
+                born: None,
+                len: None,
+                ..one
+            }
+        ));
     }
 
     #[test]
