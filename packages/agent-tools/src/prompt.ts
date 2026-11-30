@@ -13,11 +13,30 @@ function oneLine(s: string): string {
 const FOLDERS_NAMED = 30;
 
 /** The folders as a list on one line, from `~`, and the rest counted. */
-function readableFolders({ folder, roots }: { folder: string; roots: readonly string[] }): string {
+function readableFolders({ folder, roots }: { folder: string; roots: readonly string[] }): {
+  text: string;
+  more: number;
+} {
   const inside = roots.filter((root) => root === folder || root.startsWith(`${folder}/`));
   const named = inside.slice(0, FOLDERS_NAMED).map((root) => oneLine(root.replace(folder, '~')));
   const more = inside.length - named.length;
-  return more > 0 ? `${named.join(', ')} and ${more} more` : named.join(', ');
+  return { text: more > 0 ? `${named.join(', ')} and ${more} more` : named.join(', '), more };
+}
+
+/**
+ * The characters that keep a folder out of the home folder's list: a name that holds one would be
+ * taken for a glob or a table key in an agent's limits (agents/reach.rs, `NOT_IN_A_HOME`).
+ */
+const NOT_IN_A_HOME = '* ? [ ] { } ! " \\';
+
+/** The line that names the home folder's folders, and says when the list is cut and not closed. */
+function homeFolderLine(home: { folder: string; roots: readonly string[] }): string {
+  const { text, more } = readableFolders(home);
+  const cut =
+    more > 0
+      ? ' The list is cut, not closed: a folder that is not named here may be readable too, so if the person names one, look in it.'
+      : '';
+  return `- The folders of the home folder you may read are: ${text}. Look in them one by one, and name a folder that is a link: a search of the home folder itself may be refused, and a search skips folders that are links.${cut}`;
 }
 
 function scopeLines(scope: AgentScope, folder: string | undefined): string[] {
@@ -36,7 +55,7 @@ function scopeLines(scope: AgentScope, folder: string | undefined): string[] {
         folder === undefined
           ? "You may read the files in this document's folder, and in the person's home folder."
           : `You may read the files in this folder: ${oneLine(folder)}, and in the person's home folder.`,
-        'Hidden files and folders, and the Library folder (except its cloud storage folders), are not available to you. That includes a folder that is itself inside a hidden folder, such as a project there, and files named .env.',
+        `Hidden files and folders, and the Library folder (except its cloud storage folders), are not available to you. That includes a folder that is itself inside a hidden folder, such as a project there, and files named .env. A folder whose name has one of the characters ${NOT_IN_A_HOME} is not available either.`,
         'Use them to answer, and do not change them.',
       ];
   }
@@ -127,9 +146,7 @@ export function agentPrompt(args: {
     '- You cannot accept, reject or resolve anything, and should not try.',
     ...scopeLines(args.scope, args.folder).map((line) => `- ${line}`),
     ...(args.scope === 'everything' && args.home && args.home.roots.length > 0
-      ? [
-          `- The folders of the home folder you may read are: ${readableFolders(args.home)}. Look in them one by one, and name a folder that is a link: a search of the home folder itself may be refused, and a search skips folders that are links.`,
-        ]
+      ? [homeFolderLine(args.home)]
       : []),
     ...(args.outOfReach?.length
       ? [

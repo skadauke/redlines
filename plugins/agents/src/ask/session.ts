@@ -41,7 +41,7 @@ import type {
 } from '@redlines/plugin-api';
 import { DEFAULT_HANDLES } from '../handles.ts';
 import { mentionedAgents } from '../mentions.ts';
-import { decideReach } from '../reach.ts';
+import { decideReach, folderOf } from '../reach.ts';
 import { agentHandle, type LiveLine, type RunDeps } from '../runs.ts';
 import { splitNext } from './answer.ts';
 import { addedChanges, type AskChange } from './changes.ts';
@@ -506,10 +506,11 @@ export function createAskSession(
   });
 
   /**
-   * What the agent may read, as a run decides it: This document for a document with no file, a
-   * folder that is too broad or Preferences saying so; otherwise what the person allowed for this
-   * agent and folder, asked until they allow something. An agent that can't be held to less than the
-   * machine is always asked, and has no This document. Null when the person said Not now.
+   * What the agent may read, as a run decides it (`decideReach`): This document for a document with
+   * no file or a folder that is too broad; otherwise what Preferences' Agents may read says, which
+   * is a level, or asks the first time in a folder, once for every agent that can be held to one.
+   * An agent that can't be held to less than the machine is always asked, for itself, and has no
+   * This document. Null when the person said Not now.
    */
   async function reachOf(
     mine: number,
@@ -521,7 +522,8 @@ export function createAskSession(
     const reach = await decideReach({
       agent,
       root,
-      defaultScope: () => deps.settings.defaultScope(),
+      documentFolder: path === null ? null : folderOf(path),
+      access: () => deps.settings.access(),
       consent: (id, folder) => deps.settings.consent(id, folder),
       setConsent: (id, folder, answer) => deps.settings.setConsent(id, folder, answer),
       ask: (folder) => consent(mine, agent, folder),

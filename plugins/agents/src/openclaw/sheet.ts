@@ -1,4 +1,4 @@
-// The setup sheet of Preferences › Agents › Connect OpenClaw
+// The setup sheet of Preferences › Agents › Add Agent… › OpenClaw on another computer
 // (docs/research/openclaw-connection.md, "The journey", and its mockups): Start, Check this Mac,
 // Choose the computer, Ask your agent, Approval, Test and Done, with a gray card for every way it
 // can fail. It draws from what its `deps` give, so that the same screens run in the app, in a plain

@@ -52,7 +52,10 @@ import { createReview, manifest as reviewManifest } from '@redlines/review';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { watchAgentsChanged } from './agent-changes.ts';
+import { trackAgentRuns } from './agent-activity.ts';
+import { announceAgentsChanged, watchAgentsChanged } from './agent-changes.ts';
+import { createAgentUpdates, offersOf } from './agent-updates.ts';
+import { hostUpdates } from './agent-updates-host.ts';
 import { agentsUnavailable, noAgents } from './agents-available.ts';
 import {
   acpAgents,
@@ -76,7 +79,9 @@ import { joinSession, type Session } from './session.ts';
 import type { SyncState } from '@redlines/sync';
 import { tauriSessionPorts } from './session-tauri.ts';
 import { browserSessionPorts, tabsCanShare } from './session-browser.ts';
-import { documentKind } from './file-names.ts';
+import { documentKind, markdownDialect } from './file-names.ts';
+import { findWorks, prepareWork } from './citation-insert.ts';
+import { createCitationSheet } from './ui/citation-sheet.ts';
 import {
   createHost,
   dirname,
@@ -111,7 +116,11 @@ import {
 } from './native-menu.ts';
 import { HEADINGS_EVENT, NO_HEADINGS } from '@redlines/outline';
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
-import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
+import {
+  requestPane,
+  type RequestedAction,
+  type RequestedPane,
+} from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
 import {
   carryAlong,
@@ -930,7 +939,7 @@ const webAccess = {
 // On Windows the app has no agents yet (agents-available.ts): nothing looks for one or runs one,
 // and Ask, the chat and the @ picker say so.
 const noAgentsHere = isTauri ? agentsUnavailable() : null;
-const agents = noAgentsHere
+const hostAgents = noAgentsHere
   ? noAgents(noAgentsHere)
   : !isTauri && import.meta.env.DEV
     ? // A plain page has no agent programs: in development a scripted one stands in, which answers
@@ -964,6 +973,10 @@ const agents = noAgentsHere
             : {}),
         },
       );
+// Every run goes through these agents, so they know whether one is under way in this window, and the
+// other windows' word of theirs: the update notices wait for none (#1558).
+const agentWork = trackAgentRuns(hostAgents);
+const agents = agentWork.agents;
 // An agent added or removed by another window, or one that Preferences has updated, signed in or
 // found changed, is looked for again at the next comment box.
 if (isTauri && !noAgentsHere) acpAgents.watch(() => agents.forget());
@@ -1065,6 +1078,82 @@ editor.commands.register([
       const spot = editor.imageSpot();
       if (!spot) return false;
       void insertChosenImages(spot);
+      return true;
+    },
+  },
+]);
+
+/**
+ * Insert Citation… (`citation.insert`, #1603): a work looked up by its DOI or in Crossref, added to
+ * the document's bibliography (`references.bib` beside it, named in the front matter, when it has
+ * none) and cited at the caret as `[@key]`, in one step. The lookup goes out only when the person
+ * presses Look Up (`host.lookupCitation`). The app's own command, since the sheet and the files are.
+ */
+const citationSheet = createCitationSheet({
+  container: app,
+  find: (input) => findWorks(host, input),
+  insert: async (work) => {
+    const prepared = await prepareWork(
+      { host, text: () => editor.getDoc(), resolve: includedFile },
+      work,
+    );
+    const { view } = editor;
+    const at = view.state.selection.main.to;
+    // A space apart from the word before it, as a citation is written after one.
+    const before = view.state.sliceDoc(Math.max(0, at - 1), at);
+    const cite = `${before !== '' && !/[\s([]/.test(before) ? ' ' : ''}[@${prepared.key}]`;
+    // The citation goes in first, alone, as the person's own insertion (tracked while Track Changes
+    // is on); the entry is written only once it is in, so that an edit the editor holds leaves
+    // nothing behind in the bibliography.
+    const length = view.state.doc.length;
+    view.dispatch({
+      changes: { from: at, insert: cite },
+      selection: { anchor: at + cite.length },
+      userEvent: 'input.type',
+      scrollIntoView: true,
+    });
+    if (view.state.doc.length === length) {
+      throw new Error('The citation can’t be put there.');
+    }
+    await prepared.write();
+    // The front matter's line is an edit of its own: it can't be tracked, so the editor asks as it
+    // does for any such edit, and the citation doesn't wait on the answer.
+    if (prepared.field) {
+      const front = view.state.doc.length;
+      view.dispatch({ changes: prepared.field, userEvent: 'input.type' });
+      if (view.state.doc.length === front) {
+        notice.flash(
+          `Added ${prepared.key} to ${prepared.file}. Name it in the front matter (bibliography: ${prepared.file}) to draw the citation.`,
+        );
+        return;
+      }
+    }
+    notice.flash(
+      prepared.reused
+        ? `Cited ${prepared.key}, which ${prepared.file} has already.`
+        : `Added ${prepared.key} to ${prepared.file}.`,
+    );
+  },
+  restoreFocus: () => editor.focus(),
+});
+
+editor.commands.register([
+  {
+    id: 'citation.insert',
+    title: 'Citation…',
+    menu: 'insert',
+    group: 'insert',
+    run: () => {
+      const name = controller.state.name;
+      if (markdownDialect(name) !== 'pandoc') {
+        notice.flash('Citations are for Quarto documents (.qmd).');
+        return true;
+      }
+      if (controller.state.path === null) {
+        notice.flash('Save the document first, so that its bibliography has a folder to go in.');
+        return true;
+      }
+      citationSheet.open();
       return true;
     },
   },
@@ -1463,7 +1552,7 @@ const chat = createChat({
   },
   projectRoot: (path) => projectOf(path),
   settings: {
-    defaultScope: () => agentSettings.defaultScope(),
+    access: () => agentSettings.access(),
     consent: (agent, folder) => agentSettings.consent(agent, folder),
     setConsent: (agent, folder, answer) => agentSettings.setConsent(agent, folder, answer),
   },
@@ -1675,9 +1764,13 @@ async function openHere(path: string): Promise<void> {
 
 const consentKey = (agent: string, folder: string) => `${agent}|${folder}`;
 
-/** What an agent may read, as Preferences and the person's answers say: a run's and an Ask's. */
+/**
+ * What an agent may read, as Preferences and the person's answers say: a run's and an Ask's. Preferences'
+ * Agents may read is `access` (#1594); an answer is kept for a folder, under `*` for every agent held
+ * to a folder, else under the agent's own id.
+ */
 const agentSettings = {
-  defaultScope: () => settings.agentScope,
+  access: () => settings.agentAccess,
   consent: (agent: string, folder: string) => loadSettings().consent[consentKey(agent, folder)],
   setConsent: (agent: string, folder: string, answer: AgentScope | 'no') =>
     changeSettings({
@@ -1951,10 +2044,13 @@ function openAgentPreferences(): void {
   openPreferencesPane('agents');
 }
 
-/** Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above). */
-function openPreferencesPane(pane: RequestedPane): void {
+/**
+ * Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above), with
+ * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
+ */
+function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
   if (!isTauri) return notice.flash('Preferences are in the app.');
-  requestPane(pane);
+  requestPane(pane, Date.now(), action);
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
     notice.flash('Couldn’t open Preferences.');
@@ -2150,6 +2246,70 @@ function toolbarCommands(): AppCommand[] {
       run: () => commands.checkForUpdates(),
       available: () => updateNotifications !== undefined,
     },
+    // The agents (#1382): the pane's own buttons, which the palette reaches by name. Updating an
+    // agent and its skill is offered where there is an update to make (#1558). Where the system
+    // has no agents, none of them is offered.
+    ...(noAgentsHere
+      ? []
+      : ([
+          {
+            id: 'app.agents.add',
+            title: 'Add Agent…',
+            synonyms: ['agent', 'claude', 'codex', 'openclaw', 'connect', 'new'],
+            run: () => openPreferencesPane('agents', 'add'),
+          },
+          {
+            id: 'app.agents.settings',
+            title: 'Agent Settings…',
+            synonyms: ['agents', 'claude', 'codex', 'openclaw', 'preferences'],
+            run: () => openPreferencesPane('agents'),
+          },
+          {
+            id: 'app.agents.check',
+            title: 'Check Agents Again',
+            synonyms: ['agents', 'claude', 'codex', 'sign in', 'update', 'version'],
+            run: () => openPreferencesPane('agents', 'check'),
+          },
+          ...(agentUpdates
+            ? ([
+                {
+                  id: 'app.agents.update-claude',
+                  title: 'Update Claude Code',
+                  synonyms: ['upgrade', 'claude', 'version', 'agent'],
+                  run: () =>
+                    void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'claude')),
+                  available: () => offersOf(agentUpdates.offers(), 'program', 'claude').length > 0,
+                },
+                {
+                  id: 'app.agents.update-codex',
+                  title: 'Update Codex',
+                  synonyms: ['upgrade', 'codex', 'version', 'agent'],
+                  run: () =>
+                    void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'codex')),
+                  available: () => offersOf(agentUpdates.offers(), 'program', 'codex').length > 0,
+                },
+                {
+                  id: 'app.agents.update-skill',
+                  title: 'Update the Redlines Skill',
+                  synonyms: ['upgrade', 'skill', 'claude', 'codex', 'agent'],
+                  run: () => void agentUpdates.apply(offersOf(agentUpdates.offers(), 'skill')),
+                  available: () => offersOf(agentUpdates.offers(), 'skill').length > 0,
+                },
+              ] satisfies AppCommand[])
+            : []),
+          {
+            id: 'app.agents.web',
+            title: 'Let Agents Use the Web',
+            synonyms: ['web', 'internet', 'search', 'online'],
+            control: {
+              kind: 'switch',
+              get: () => settings.webAccess,
+              set: (on) => {
+                if (on !== settings.webAccess) changeSettings({ webAccess: on });
+              },
+            },
+          },
+        ] satisfies AppCommand[])),
     // Each pane of Preferences, to go to it by name (the Preferences window has its own search).
     ...PREFERENCE_PANES.map(([pane, label]): AppCommand => ({
       id: `app.preferences.${pane}`,
@@ -2356,6 +2516,50 @@ const updateNotifications =
         ? restartAfterAsking(windows, () => updates.install(), relaunch)
         : Promise.resolve(false),
   });
+
+// The agents' programs and the Redlines skill (#1558, agent-updates.ts): once a day a notification
+// says when one can be updated, and with Keep agents' programs and the Redlines skill up to date
+// on, the app runs the updates itself. Neither comes while an agent is at work in any window. In a
+// plain page in development, `?agent-updates` stands scripted answers in, for a look at the card.
+const devAgentUpdates =
+  !isTauri && import.meta.env.DEV && location.search.includes('agent-updates');
+const agentUpdates =
+  noAgentsHere === null && (isTauri || devAgentUpdates)
+    ? createAgentUpdates({
+        host: devAgentUpdates
+          ? await import('./dev-agent-updates.ts').then(({ devUpdateHost }) => devUpdateHost())
+          : {
+              agents: [
+                { id: 'claude', name: 'Claude Code' },
+                { id: 'codex', name: 'Codex' },
+              ].map(({ id, name }) => ({
+                id,
+                name,
+                // The program as it is now, not as it was found a minute ago.
+                installed: async () => {
+                  agents.forget?.();
+                  const found = (await agents.list()).find((one) => one.id === id);
+                  return found?.state.found ? found.state.version : undefined;
+                },
+              })),
+              latest: hostUpdates.latest,
+              update: hostUpdates.update,
+              skill: { status: hostUpdates.skillStatus, install: hostUpdates.skillInstall },
+            },
+        notifications,
+        busy: () => agentWork.busy(),
+        automatic: () => loadSettings().keepAgentsUpdated,
+        // A program that was updated is another program: the windows look at it again.
+        changed: () => {
+          agents.forget?.();
+          announceAgentsChanged();
+        },
+      })
+    : undefined;
+if (agentUpdates) {
+  agentUpdates.start();
+  if (devAgentUpdates) void agentUpdates.tick();
+}
 
 /** Whether the onboarding is under way, so that a second ask (Replay) doesn't start another. */
 let onboarding = false;

@@ -450,14 +450,17 @@ function askNote({
     const reads = `Redlines can’t keep ${agentName} to one folder: its own settings decide what it reads.`;
     return readOnly === true ? `${reads} It may also act on its own.` : reads;
   }
-  if (readOnly === true) {
-    // A question that may suggest changes (#1593) says what it may do: they are suggestions, and
-    // only in the selection.
-    return suggests === true
-      ? `${agentName} reads files here to answer, and may suggest changes to your selection.`
-      : `${agentName} reads files here to answer, and changes nothing.`;
-  }
-  return `${agentName} reads files here to answer, and changes only this document.`;
+  // An agent held to its folder: the answer is one for the folder, for every such agent (#1594), and
+  // Preferences can answer for every folder at once.
+  // A question that may suggest changes (#1593) says what it may do: they are suggestions, and
+  // only in the selection.
+  const changes =
+    readOnly === true
+      ? suggests === true
+        ? `${agentName} reads files here to answer, and may suggest changes to your selection.`
+        : `${agentName} reads files here to answer, and changes nothing.`
+      : `${agentName} reads files here to answer, and changes only this document.`;
+  return `${changes} Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.`;
 }
 
 let askCount = 0;
@@ -480,10 +483,7 @@ function asking(
   actions: LiveLineActions,
   panel: HTMLElement,
 ): Node[] {
-  const { agentName } = line;
   const machine = line.readLimit === 'machine';
-  // An agent that reads the whole machine can't be held to a home folder either.
-  const home = line.home === true && !machine;
   const id = `rl-ask-${++askCount}`;
   const title = block('rl-ask-title', askTitle(line));
   title.id = `${id}-title`;
@@ -502,17 +502,6 @@ function asking(
   note.id = `${id}-note`;
   described.push(note.id);
   children.push(note);
-  if (home) {
-    // The wider answer, said plainly where it is given: what it opens, what it leaves out, and the
-    // risk of what someone else wrote in the document.
-    const wider = block(
-      'rl-ask-note',
-      `Allow Folder and Home Folder also lets ${agentName} read other files in your home folder, except hidden files and ~/Library. macOS may ask whether Redlines can access your Documents, Desktop or Downloads folder or iCloud Drive, because agents read through Redlines: say yes there to let it. Text someone else wrote in the document could try to make it quote a private file in a comment.`,
-    );
-    wider.id = `${id}-home`;
-    described.push(wider.id);
-    children.push(wider);
-  }
 
   panel.setAttribute('aria-labelledby', title.id);
   panel.setAttribute('aria-describedby', described.join(' '));
@@ -532,7 +521,6 @@ function asking(
   answers.className = 'rl-ask-answers';
   answers.append(
     button('rl-ask-allow', 'Allow', () => give('folder')),
-    ...(home ? [button('', 'Allow Folder and Home Folder', () => give('everything'))] : []),
     // An agent that reads the whole machine can't be held to this document.
     ...(machine ? [] : [button('', 'Just This Document', () => give('document'))]),
     button('', 'Not Now', () => give('no')),

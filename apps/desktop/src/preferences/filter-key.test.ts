@@ -57,4 +57,14 @@ describe('the key that starts the filter', () => {
     expect(press(tab, { isComposing: true })).toBe(false);
     expect(press(tab, { key: 'Process' })).toBe(false);
   });
+
+  it('is no letter while a modal sheet is up, whatever has the focus', () => {
+    document.body.innerHTML =
+      '<button role="tab">General</button><div role="dialog" aria-modal="true" tabindex="-1"><button>Done</button></div>';
+    const done = document.querySelector('button:not([role=tab])')!;
+    expect(press(done)).toBe(false);
+    expect(press(document.querySelector('[aria-modal]')!)).toBe(false);
+    expect(press(document.querySelector('[role=tab]')!)).toBe(false);
+    expect(press(document.body)).toBe(false);
+  });
 });

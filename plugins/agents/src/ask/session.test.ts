@@ -1,5 +1,5 @@
 import { newestView, parse } from '@redlines/format';
-import type { AgentScope, AgentState, ProjectRoot } from '@redlines/plugin-api';
+import type { AgentAccess, AgentScope, AgentState, ProjectRoot } from '@redlines/plugin-api';
 import { describe, expect, it, vi } from 'vitest';
 import {
   events,
@@ -39,6 +39,8 @@ interface Options {
   /** The folder of the document can't be looked up. */
   rootFails?: boolean;
   scope?: 'folder' | 'document';
+  /** What Preferences' Agents may read says, where a test means more than `scope` says. */
+  access?: AgentAccess;
   consent?: Record<string, AgentScope | 'no'>;
   noAgents?: boolean;
   /** Why no agent can run on this system, as the host says on Windows. */
@@ -141,7 +143,8 @@ function setup(options: Options = {}) {
           : Promise.resolve(options.root ?? REPO);
       },
       settings: {
-        defaultScope: () => options.scope ?? 'document',
+        // 'folder' asks the first time, in the folder; otherwise only the document is read.
+        access: () => options.access ?? (options.scope === 'folder' ? 'ask' : 'document'),
         consent: (agent, folder) => consent[`${agent}|${folder}`],
         setConsent: (agent, folder, answer) => {
           consent[`${agent}|${folder}`] = answer;
@@ -438,7 +441,7 @@ describe('what the agent may read', () => {
   });
 
   it('is the folder once the person allowed it, and the question is not asked again', async () => {
-    const { session, claude } = setup({ scope: 'folder', consent: { 'claude|/repo': 'folder' } });
+    const { session, claude } = setup({ scope: 'folder', consent: { '*|/repo': 'folder' } });
     session.ask('What?');
     await done(session);
     expect(lastRequest(claude).scope).toBe('folder');
@@ -459,7 +462,8 @@ describe('what the agent may read', () => {
     expect(claude.requests).toHaveLength(0);
     session.answerConsent('folder');
     await done(session);
-    expect(consent['claude|/repo']).toBe('folder');
+    // One answer for the folder, for every agent held to one (#1594).
+    expect(consent['*|/repo']).toBe('folder');
     expect(lastRequest(claude).scope).toBe('folder');
     expect(states.some(({ line }) => line?.kind === 'asking')).toBe(true);
   });
@@ -470,7 +474,7 @@ describe('what the agent may read', () => {
     await vi.waitFor(() => expect(session.state.line?.kind).toBe('asking'));
     session.answerConsent('document');
     await done(session);
-    expect(consent['claude|/repo']).toBe('document');
+    expect(consent['*|/repo']).toBe('document');
     expect(lastRequest(claude).scope).toBe('document');
   });
 
@@ -484,6 +488,39 @@ describe('what the agent may read', () => {
     expect(consent).toEqual({});
     expect(session.state.turns).toEqual([]);
     expect(session.state.line).toBeNull();
+  });
+
+  it('asks once for every agent held to a folder: Claude’s answer serves Codex (#1594)', async () => {
+    const { session, claude, codex, consent } = setup({ scope: 'folder' });
+    session.ask('What?');
+    await vi.waitFor(() => expect(session.state.line?.kind).toBe('asking'));
+    session.answerConsent('folder');
+    await done(session);
+    expect(consent).toEqual({ '*|/repo': 'folder' });
+    session.ask('@codex and you?');
+    await done(session);
+    expect(session.state.line).toBeNull();
+    expect(lastRequest(codex)).toMatchObject({ scope: 'folder', folder: '/repo' });
+    expect(claude.requests).toHaveLength(1);
+    expect(consent).toEqual({ '*|/repo': 'folder' });
+  });
+
+  it('reads at the level Preferences give without asking, and an Ask never reaches the home folder', async () => {
+    const cases: [AgentAccess, unknown][] = [
+      ['document', { scope: 'document' }],
+      ['folder', { scope: 'folder', folder: '/repo/docs' }],
+      ['project', { scope: 'folder', folder: '/repo' }],
+      // The home folder is for a comment's run: an Ask reads the folder at most.
+      ['everything', { scope: 'folder', folder: '/repo' }],
+    ];
+    for (const [access, wanted] of cases) {
+      const { session, claude, consent } = setup({ access, path: '/repo/docs/plan.md' });
+      session.ask('What?');
+      await done(session);
+      expect(session.state.line, access).toBeNull();
+      expect(lastRequest(claude), access).toMatchObject(wanted as object);
+      expect(consent, access).toEqual({});
+    }
   });
 
   it('always asks for an agent that can only be held to the machine, and never takes This document', async () => {
@@ -845,8 +882,7 @@ describe('an agent with no toolbox, such as an OpenClaw agent, answers an Ask (#
   /** Each agent was allowed this folder, and Moby to be sent its documents. */
   const allowed = {
     'moby|/repo': 'folder' as const,
-    'claude|/repo': 'folder' as const,
-    'codex|/repo': 'folder' as const,
+    '*|/repo': 'folder' as const,
   };
   const MOBY = { id: 'moby', name: 'Moby' };
 
@@ -975,7 +1011,7 @@ describe('an agent with no toolbox, such as an OpenClaw agent, answers an Ask (#
         document: { path: () => '/repo/plan.md', generation: () => 0, read: () => PLAN },
         projectRoot: () => Promise.resolve(REPO),
         settings: {
-          defaultScope: () => 'folder',
+          access: () => 'ask',
           consent: () => 'folder',
           setConsent: () => {},
         },
@@ -1106,8 +1142,7 @@ describe('a host that writes edits never offers them to an agent with no toolbox
 describe('when an agent with no toolbox fails (#1595)', () => {
   const allowed = {
     'moby|/repo': 'folder' as const,
-    'claude|/repo': 'folder' as const,
-    'codex|/repo': 'folder' as const,
+    '*|/repo': 'folder' as const,
   };
   const down = events({
     type: 'error',
@@ -1260,8 +1295,7 @@ describe('who answered (#1595)', () => {
 describe('the default agent and a document’s own (#1595)', () => {
   const allowed = {
     'moby|/repo': 'folder' as const,
-    'claude|/repo': 'folder' as const,
-    'codex|/repo': 'folder' as const,
+    '*|/repo': 'folder' as const,
   };
 
   it('goes to the agent the document’s chat was given, before the default agent', async () => {

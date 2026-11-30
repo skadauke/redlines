@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { ALL_AGENTS as PLUGIN_ALL_AGENTS } from '@redlines/agents';
 import { createEditor, meetPeople, menuViewOf } from '@redlines/editor';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ALL_AGENTS,
   currentAppearance,
   DEFAULT_SETTINGS,
   authorFrom,
@@ -17,6 +19,7 @@ import {
   SETTINGS_KEY,
   watchAppearance,
   watchSettings,
+  type Settings,
 } from './settings.ts';
 
 afterEach(() => {
@@ -85,12 +88,13 @@ describe('settings', () => {
       showWordCount: true,
       showPlainOnlyFiles: true,
       toolbarAtBottom: false,
-      agentScope: 'folder',
+      agentAccess: 'ask',
       consent: {},
       agentHandles: {},
       defaultAgent: null,
       agentModels: {},
       webAccess: false,
+      keepAgentsUpdated: false,
       people: [],
       newDocumentFolder: null,
       imageFolderName: 'images',
@@ -122,12 +126,13 @@ describe('settings', () => {
       showWordCount: false,
       showPlainOnlyFiles: false,
       toolbarAtBottom: true,
-      agentScope: 'document',
-      consent: { 'claude|/notes': 'folder', 'codex|/notes': 'no' },
+      agentAccess: 'document',
+      consent: { '*|/notes': 'folder', 'moby|/notes': 'folder' },
       agentHandles: { claude: 'ada' },
       defaultAgent: 'codex',
       agentModels: { claude: 'opus' },
       webAccess: true,
+      keepAgentsUpdated: true,
       people: [
         { handle: 'bo', color: 2 },
         { handle: 'claude-bo', color: 3 },
@@ -138,10 +143,12 @@ describe('settings', () => {
     } as const;
     saveSettings(changed);
     // With the theme for each appearance, as earlier builds read it.
+    // And the scope an earlier build reads of what agents may read (#1594).
     expect(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '')).toEqual({
       ...changed,
       lightTheme: 'book',
       darkTheme: 'book',
+      agentScope: 'document',
     });
     expect(SETTINGS_KEY).toBe('redlines.settings');
     expect(loadSettings()).toEqual(changed);
@@ -512,12 +519,20 @@ describe('settings', () => {
         showLineBreakMarks: 'yes',
         showWordCount: 'no',
         agentScope: 'machine',
-        consent: { 'claude|/notes': 'folder', 'codex|/notes': 'maybe', 'x|y': 3 },
+        agentAccess: 'sometimes',
+        consent: {
+          'claude|/notes': 'folder',
+          'codex|/notes': 'folder',
+          'codex|/other': 'maybe',
+          'x|y': 3,
+        },
       }),
     );
     expect(loadSettings()).toEqual({
       ...DEFAULT_SETTINGS,
-      consent: { 'claude|/notes': 'folder' },
+      // One answer for the folder, for the agents that were asked each for themselves there; what
+      // names no scope is no answer.
+      consent: { '*|/notes': 'folder' },
     });
     localStorage.setItem(SETTINGS_KEY, '{"textSize":0}');
     expect(loadSettings().textSize).toBe(1);
@@ -530,31 +545,210 @@ describe('settings', () => {
     }
   });
 
-  it('keeps the three scopes an agent may read, and the answers that name them', () => {
-    for (const agentScope of ['document', 'folder', 'everything']) {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ agentScope }));
-      expect(loadSettings().agentScope).toBe(agentScope);
+  it('keeps an answer for every agent under the key the agents plugin looks it up by', () => {
+    expect(ALL_AGENTS).toBe(PLUGIN_ALL_AGENTS);
+  });
+
+  it('keeps what agents may read, and asks the first time by default (#1594)', () => {
+    for (const agentAccess of ['ask', 'document', 'folder', 'project', 'everything']) {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ agentAccess }));
+      expect(loadSettings().agentAccess).toBe(agentAccess);
     }
-    // The default stays This folder, for a setting that is missing or not a scope.
     localStorage.setItem(SETTINGS_KEY, '{}');
-    expect(loadSettings().agentScope).toBe('folder');
-    expect(DEFAULT_SETTINGS.agentScope).toBe('folder');
+    expect(loadSettings().agentAccess).toBe('ask');
+    expect(DEFAULT_SETTINGS.agentAccess).toBe('ask');
+    for (const bad of ['sometimes', 4, null, true]) {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ agentAccess: bad }));
+      expect(loadSettings().agentAccess).toBe('ask');
+    }
+  });
+
+  it('takes the level from the scope an earlier build stored, and from nothing else once it is there', () => {
+    const levels: [unknown, string][] = [
+      ['document', 'document'],
+      // This folder asked at the first run: that is Ask the first time. So did the home folder, which
+      // asked as well, and whose answers stand.
+      ['folder', 'ask'],
+      ['everything', 'ask'],
+      ['machine', 'ask'],
+      [undefined, 'ask'],
+    ];
+    for (const [agentScope, wanted] of levels) {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ agentScope }));
+      expect(loadSettings().agentAccess, String(agentScope)).toBe(wanted);
+    }
+    // Once the level is stored, the old scope is only for the build that wrote it.
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ agentScope: 'document', agentAccess: 'project' }),
+    );
+    expect(loadSettings().agentAccess).toBe('project');
+  });
+
+  it('writes the nearest scope an earlier build reads (its folder is the project)', () => {
+    const scopes: [string, string][] = [
+      ['ask', 'folder'],
+      ['document', 'document'],
+      ['folder', 'folder'],
+      ['project', 'folder'],
+      ['everything', 'everything'],
+    ];
+    for (const [agentAccess, agentScope] of scopes) {
+      saveSettings({ ...DEFAULT_SETTINGS, agentAccess } as Settings);
+      const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Record<
+        string,
+        unknown
+      >;
+      expect(stored['agentScope'], agentAccess).toBe(agentScope);
+      expect(stored['agentAccess'], agentAccess).toBe(agentAccess);
+      expect(loadSettings().agentAccess, agentAccess).toBe(agentAccess);
+    }
+  });
+
+  it('keeps the answers that name a scope, one for each agent that is not held to a folder', () => {
     localStorage.setItem(
       SETTINGS_KEY,
       JSON.stringify({
+        agentAccess: 'ask',
         consent: {
-          'claude|/notes': 'everything',
-          'codex|/notes': 'document',
-          'claude|/a': 'no',
-          'codex|/b': 'machine',
+          'moby|/notes': 'everything',
+          'gemini|/notes': 'document',
+          'moby|/a': 'no',
+          'gemini|/b': 'machine',
         },
       }),
     );
     expect(loadSettings().consent).toEqual({
-      'claude|/notes': 'everything',
-      'codex|/notes': 'document',
-      'claude|/a': 'no',
+      'moby|/notes': 'everything',
+      'gemini|/notes': 'document',
+      'moby|/a': 'no',
     });
+  });
+
+  it('makes one answer for a folder of the answers Claude and Codex were each asked for (#1594)', () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({
+        agentAccess: 'ask',
+        consent: {
+          // Told apart: the narrower is kept, for the folder, for both.
+          'claude|/a': 'folder',
+          'codex|/a': 'document',
+          // One answer there already, and both asked: the narrowest of the three.
+          '*|/d': 'folder',
+          'claude|/d': 'document',
+          'codex|/d': 'folder',
+          // Not held to a folder, so its own.
+          'moby|/a': 'folder',
+        },
+      }),
+    );
+    expect(loadSettings().consent).toEqual({
+      '*|/a': 'document',
+      '*|/d': 'document',
+      'moby|/a': 'folder',
+    });
+  });
+
+  it('keeps a folder only one of Claude and Codex was asked about for that agent alone, and never for the other (#1594)', () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({
+        agentAccess: 'ask',
+        consent: {
+          // Claude's answer for the home folder, and Codex was never asked.
+          'claude|/b': 'everything',
+          'codex|/e': 'folder',
+          // A no was never kept as one, so the other's answer is the only one there is.
+          'claude|/f': 'folder',
+          'codex|/f': 'no',
+          'codex|/c': 'no',
+          // The answer for every agent that is there already stands, and the lone one stays beside it.
+          '*|/g': 'folder',
+          'claude|/g': 'document',
+          // Not held to a folder, so its own.
+          'moby|/b': 'everything',
+        },
+      }),
+    );
+    const loaded = loadSettings().consent;
+    expect(loaded).toEqual({
+      'claude|/b': 'everything',
+      'codex|/e': 'folder',
+      'claude|/f': 'folder',
+      '*|/g': 'folder',
+      'claude|/g': 'document',
+      'moby|/b': 'everything',
+    });
+    // Nothing is given to an agent that was not asked: no answer for every agent comes of it.
+    for (const key of Object.keys(loaded)) {
+      if (key.startsWith('*|')) expect(key).toBe('*|/g');
+    }
+    // Saved, and loaded again, the answer is still there (the next save no longer erases it).
+    saveSettings(loadSettings());
+    expect(loadSettings().consent).toEqual(loaded);
+  });
+
+  it('holds a lone answer to the level, as every answer is (#1594)', () => {
+    for (const [agentScope, held] of [
+      ['folder', 'folder'],
+      ['everything', 'everything'],
+    ] as const) {
+      localStorage.setItem(
+        SETTINGS_KEY,
+        JSON.stringify({ agentScope, consent: { 'claude|/b': 'everything' } }),
+      );
+      expect(loadSettings().consent, agentScope).toEqual({ 'claude|/b': held });
+    }
+  });
+
+  it('holds the answers of an earlier build to the scope it had, so that nothing reads wider than it did', () => {
+    const answers = {
+      'claude|/a': 'everything',
+      'codex|/a': 'everything',
+      'claude|/b': 'everything',
+      'codex|/b': 'folder',
+      'claude|/c': 'document',
+      'codex|/c': 'document',
+      'moby|/a': 'folder',
+    };
+    const held: [string, string, Record<string, string>][] = [
+      // This folder: an answer for the home folder was held to the folder.
+      [
+        'folder',
+        'ask',
+        { '*|/a': 'folder', '*|/b': 'folder', '*|/c': 'document', 'moby|/a': 'folder' },
+      ],
+      // The home folder: every answer stands as it was.
+      [
+        'everything',
+        'ask',
+        { '*|/a': 'everything', '*|/b': 'folder', '*|/c': 'document', 'moby|/a': 'folder' },
+      ],
+      // This document: nothing of a folder was read, whatever was answered, and the level holds
+      // the answers as the scope did: they stand again if it is widened.
+      [
+        'document',
+        'document',
+        { '*|/a': 'everything', '*|/b': 'folder', '*|/c': 'document', 'moby|/a': 'folder' },
+      ],
+    ];
+    for (const [agentScope, access, consent] of held) {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ agentScope, consent: answers }));
+      const loaded = loadSettings();
+      expect(loaded.agentAccess, agentScope).toBe(access);
+      expect(loaded.consent, agentScope).toEqual(consent);
+    }
+    // Not again once the level is stored: the answers are the person's as they stand.
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({
+        agentScope: 'folder',
+        agentAccess: 'ask',
+        consent: { '*|/a': 'everything' },
+      }),
+    );
+    expect(loadSettings().consent).toEqual({ '*|/a': 'everything' });
   });
 
   it('keeps what other windows saved when one setting changes', () => {
@@ -761,6 +955,16 @@ describe('settings', () => {
     for (const bad of ['"yes"', '1', 'null']) {
       localStorage.setItem(SETTINGS_KEY, `{"webAccess":${bad}}`);
       expect(loadSettings().webAccess).toBe(false);
+    }
+  });
+
+  it('keeps agents up to date only when it is true, and not otherwise, by default (#1558)', () => {
+    expect(loadSettings().keepAgentsUpdated).toBe(false);
+    localStorage.setItem(SETTINGS_KEY, '{"keepAgentsUpdated":true}');
+    expect(loadSettings().keepAgentsUpdated).toBe(true);
+    for (const bad of ['"yes"', '1', 'null']) {
+      localStorage.setItem(SETTINGS_KEY, `{"keepAgentsUpdated":${bad}}`);
+      expect(loadSettings().keepAgentsUpdated).toBe(false);
     }
   });
 });

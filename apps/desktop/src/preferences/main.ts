@@ -5,7 +5,12 @@
 import { agentsUnavailable } from '../agents-available.ts';
 import { createClaudeProvider } from '@redlines/agent-claude';
 import { createCodexProvider } from '@redlines/agent-codex';
-import { renderAgentsPane, type GuidedDeps, type OpenClawDeps } from '@redlines/agents';
+import {
+  renderAgentsPane,
+  type GuidedDeps,
+  type OpenClawAgent,
+  type OpenClawDeps,
+} from '@redlines/agents';
 import type { AgentProvider, AgentState } from '@redlines/plugin-api';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -34,7 +39,12 @@ import { setAppearance } from '../appearance-command.ts';
 import { followTheme } from '../window-theme.ts';
 import { applyZoom, followZoom, initialZoom, tauriZoomLink } from '../zoom.ts';
 import { startsFilter } from './filter-key.ts';
-import { takePaneRequest, watchPaneRequests } from './pane-request.ts';
+import {
+  takePaneRequest,
+  takeRequestedAction,
+  watchPaneRequests,
+  type RequestedAction,
+} from './pane-request.ts';
 import { runWelcome, type InstallResult } from '../onboarding.ts';
 import { noteFinished } from '../onboarding-state.ts';
 import { reportWelcome, takeWelcomeRequest, watchWelcomeRequests } from '../welcome-request.ts';
@@ -70,6 +80,8 @@ const noAgentsHere = isTauri ? agentsUnavailable() : null;
 installTitleHints();
 
 let settings = loadSettings();
+/** What the palette asked of the Agents pane besides showing it, until the pane takes it. */
+let agentsAction: RequestedAction | null = null;
 // The theme, and the window itself in its appearance, as in every window (window-theme.ts). The
 // other windows' changes reach it by themselves; this one's are shown as it makes them.
 const theme = followTheme(document.documentElement, settings, {
@@ -170,11 +182,25 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
   const query = new URLSearchParams(location.search);
   if (!import.meta.env.DEV || query.get('oc') === null) return {};
   const refuse = () => Promise.reject(new Error('Only the app adds agents.'));
+  // `?oc=command` lists one agent added by command, for a look at its row and its sheet.
+  let added: OpenClawAgent[] = (query.get('oc') ?? '').split(',').includes('command')
+    ? [
+        {
+          id: 'aria',
+          name: 'Aria',
+          url: 'wss://gateway.example.org',
+          tokenFile: '/Users/ada/gateway-token',
+        },
+      ]
+    : [];
   return {
     openclaw: {
-      list: () => Promise.resolve([]),
+      list: () => Promise.resolve(added),
       add: refuse,
-      remove: refuse,
+      remove: (id) => {
+        added = added.filter((agent) => agent.id !== id);
+        return Promise.resolve(added);
+      },
       guided: devGuided(query),
     },
   };
@@ -303,6 +329,12 @@ const deps: PaneDeps = {
       // No `others`: the row of other agents (Agent Client Protocol) stays off until it works.
       settings: () => settings,
       update: (change) => deps.update(change),
+      // What the palette asked of the pane in opening it (Add Agent…, Check Agents Again), once.
+      takeAction: () => {
+        const action = agentsAction;
+        agentsAction = null;
+        return action;
+      },
       openLogs: async () => {
         if (!isTauri) throw new Error('The logs are opened from the app.');
         if (noAgentsHere) throw new Error(noAgentsHere);
@@ -340,7 +372,7 @@ watchSettings((next) => {
       : null;
   const editing =
     (active instanceof HTMLInputElement && !ownFilter) || active instanceof HTMLSelectElement;
-  if (!editing && !pane?.querySelector('[data-waiting], .rl-pref-krec')) {
+  if (!editing && !pane?.querySelector('[data-waiting], .rl-pref-krec, .rl-pref-sheet-backdrop')) {
     if (filter.hidden) show(current);
     else showFilter(true);
     if (ownFilter) {
@@ -483,12 +515,12 @@ window.addEventListener('keydown', (event) => {
 });
 
 // In development, `?oc=card` is a look at the OpenClaw agent's card (dev-openclaw.ts), in the Agents pane.
-show(
-  takePaneRequest() ??
-    (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'),
-);
+const requested = takePaneRequest();
+agentsAction = takeRequestedAction();
+show(requested ?? (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'));
 watchPaneRequests((id) => {
   clearFilter();
+  agentsAction = takeRequestedAction();
   show(id);
 });
 

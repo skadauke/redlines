@@ -476,7 +476,7 @@ The window, on the desktop:
   How the agent sees the image, with the least permission: it is given the one picture through
   `view_image` (no argument, so no path to name), which the host read first (the app's
   `image_for_agent` reads only inside a folder its sidebars show, only PNG, JPEG, GIF or WebP, at
-  most 3.5 MB, so that it stays under a model's 5 MB in base64); and the request is at "This document" with only `view_image` and `status`, so the
+  most 3.5 MB, so that it stays under a model's 5 MB in base64); and the request is at Only the document with only `view_image` and `status`, so the
   agent has no tool that reads the document and no file tool of its own, and no folder question
   is asked. Only an agent that can look at pictures is asked (Claude, which passes an MCP tool's
   image to the model): the default agent when it can, else another ready one that can, named in
@@ -1333,8 +1333,10 @@ mode has no counterpart in the desktop app.
     agent's dot, its name and what it is doing now ("Reading importer.ts"), with Stop on hover. The
     first time an agent runs in a folder, Redlines asks in the thread, in a panel of its own:
     "Allow Claude to read this folder?", with the folder, a line on what that means, and three
-    buttons, Allow, Just This Document and Not Now. It never takes the keyboard, and a
-    notification says when it waits out of view. A failure is the line too, in one sentence. The
+    buttons, Allow, Just This Document and Not Now. The answer is one for the folder, for every
+    agent that is held to one (§8.6): the panel says so, and where to stop being asked, Agents may
+    read in Preferences › Agents. It never takes the keyboard, and a notification says when it waits
+    out of view. A failure is the line too, in one sentence. The
     line is about right now: it is never written to the file and goes when the document closes.
   - **The reply is short.** A reply says what the agent did in a few words ("Cut it from 40 to 18
     words."), never the new text, a quote of the old text or what the app already shows; when it
@@ -1929,7 +1931,7 @@ are done.
    this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
    on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
-   (Preferences › Agents › Default agent). With none found it says so and points to Preferences ›
+   (Preferences › Agents: the agent's sheet, Use when no agent is named). With none found it says so and points to Preferences ›
    Agents.
 3. **Set up this Mac.** Three rows, each with a checkbox and a line on what it does: the Redlines
    skill for the agents found (what Preferences › Agents installs, for Claude Code and Codex), the
@@ -2930,11 +2932,52 @@ so a file's authors (`claude-<person>`) stay what they were; a mention of the ol
 nothing once it has changed. Handles are kept in the app's settings (`agentHandles`) and read at
 every look at the agents, so a change reaches the open documents' pickers at once.
 
-**Default agent** (#528). Once more than one agent is set up (a program found on this Mac, or an
-OpenClaw agent), the first row of the pane is a choice of them, by the names they are shown as. An Ask
+**The pane** (#1382) is one list and what is for every agent, not a column of controls for each:
+
+- **Your agents.** A row for each agent: its icon, its name, under it its handle and what it is
+  (its version, or that it answers an Ask when none is named, or that it is an OpenClaw agent on
+  this Mac or another computer), its state in a chip (Ready, Not signed in, Needs an update, Not
+  installed, or Checking… while it looks; a dot for ready, a ring for one that needs a step, nothing
+  colored), its model (the one chosen, Default model, or Set by OpenClaw for an agent whose Gateway
+  chooses) and an arrow, since the row opens the agent's sheet. The agents Redlines runs (Claude
+  Code, Codex) come first, then the OpenClaw agents added by command, then those of the guided
+  setup. A row is kept up to date in place as the look answers, so the one a person is on keeps
+  the focus. **Add Agent…** is a menu of Claude Code, Codex and OpenClaw on another computer (which
+  opens the guided setup, below): the first two open their sheets, which say how to install a
+  program that isn't there.
+- **A row's sheet** is the agent's details over the pane, modal as a sheet is: the pane under it
+  can't be reached, Tab stays in it, Esc and Done close it and the focus goes back to its row, and
+  another window changing a setting doesn't draw the pane again from under it. Its header is the
+  agent's icon, name, what it runs on (and the version) and its chip. An agent Redlines runs has
+  Account (the state, and the next step as a button: Sign In, Update, Check Again, Cancel while
+  one runs, and the command that installs a program that isn't there, with Copy), Handle, Model,
+  Ask and, while it has something to say, Redlines skill. An OpenClaw agent added by command has
+  its Gateway, its token file, which OpenClaw agent answers, what it may be sent (the document and
+  its comment thread: it has no toolbox here), where its skill is, Ask, the answers it was given
+  for itself, with Forget, and Remove in the foot. A connection of the guided setup shows its card
+  (who it writes as, its level, its folders, when it was last used, Remove) with Ask. The foot says
+  where paths, install commands and skill files are: under Advanced.
+- **What agents may do** is for every agent: Agents may read, Web access and Remembered answers
+  (below).
+- **Advanced**, folded and saying what is in it (open: for setting up and fixing, which most
+  people never open): the folder of agent logs; where each program is and its version, with Check
+  Again; what installs a program that isn't found, with Copy; where each agent's skill file is, and
+  how backups are kept; the OpenClaw agents with their token file and Gateway, and the form that
+  adds one by command; and the other agents, where the host keeps a list.
+- **In the command palette** (§5.9): Add Agent… (Preferences › Agents with its menu open), Agent
+  Settings… (the pane), Check Agents Again (the pane, with every agent looked at afresh) and Let
+  Agents Use the Web (a switch that shows its state), besides Show Agent Logs, which Help has. A
+  sheet's own fields (the handle, the model, a program's path) are not commands: they need the
+  form. Update Claude Code, Update Codex and Update the Redlines Skill are offered only while the
+  daily look (below) found that update. Where the system has no agents, none is offered.
+
+**Default agent** (#528, #1382). Each agent's sheet has a box, Use when no agent is named, and the
+list says it under that agent's row ("@claude · Answers Ask when no agent is named"). An Ask
 that names no agent goes to the one chosen (else to the first that is ready), and the @ picker lists it
-first. It is kept in the app's settings (`defaultAgent`, an id); it is never a file's author. A
-connected OpenClaw agent (the guided setup, below) is among the choices, and the setup's last screen asks
+first. Checking a box moves the choice from the agent that had it; clearing the one that has it hands
+it to the next agent that is ready, and the only agent keeps it. A connection that can't chat has its box
+off. It is kept in the app's settings (`defaultAgent`, an id); it is never a file's author. A
+connected OpenClaw agent (the guided setup, below) can be the choice, and the setup's last screen asks
 once, as soon as the connection works (after its test, where the app has one), "Make Moby your default
 agent?", with Make Moby the Default and Not Now; Finish without an answer leaves the default as it was.
 The question says what it costs: an OpenClaw agent often takes a minute or more to answer, so a small
@@ -2942,6 +2985,37 @@ question or a quick edit may suit Claude or Codex better, which the agent menu a
 still reach. The default is one for the whole app, and each document can override it: the agent
 picked in a document's chat (§8.7) is the agent that document's Asks go to as well, ahead of the
 default, until another is picked there; a document that was given none follows the default.
+
+**Keeping agents up to date** (#1558). Once a day the app asks the host for the newest version of
+each agent's program (`agent_latest_version`, the look Update uses) and for the state of its
+Redlines skill (`skill_status`), and says what can be updated in a notification in the lower right,
+as news, which never takes the focus: one card for what it found, with **Update** and **Not Now**.
+
+| Words                                                                 | Kind   | Place       |
+| --------------------------------------------------------------------- | ------ | ----------- |
+| Claude Code 2.2.0 is available.                                       | news   | lower right |
+| The Redlines skill for Codex can be updated.                          | news   | lower right |
+| Updates are available for Claude Code and the Redlines skill for Codex. | news | lower right |
+| Updated Claude Code and the Redlines skill for Codex.                 | news   | lower right |
+| Couldn’t update Codex: brew upgrade ended with code 1.                | news   | lower right |
+
+Update runs what Preferences' Update runs (a program's own updater, `agent_update`; the skill,
+`skill_install`), the programs first, shows the card working, and says what it did or why it
+couldn't (the last two lines). Not Now keeps that version quiet: a newer version of the program, or
+a newer skill (the app's own copy raised by a newer app), is news of its own; the palette's
+commands stay. Nothing comes and nothing runs while an agent is at work in any window (the host's
+runs are counted in each window, and a window at work says so, now and then, in the page's storage),
+and a look that can't reach the registry (offline) says nothing. Only a skill older than the app's
+is offered: a missing one is for Preferences to offer, and one that is newer than the app's, or
+isn't Redlines', is left as it is. The setting **Keep agents' programs and the Redlines skill up to
+date** (Preferences › Agents › What agents may do › Updates, off by default) lets the app do those
+updates itself, at the look or at the next five-minute tick once no agent is at work, and say what
+it did; a skill with no version, as a copy made by hand has, is still only offered and never
+replaced unasked (an update keeps `SKILL.md.bak`). One window looks for all: it claims the day in
+the page's storage, and the others find what it found there, so that a second window neither looks
+nor says it again, and the palette offers the same updates in every window. Document windows are
+granted the four host commands this needs (`agent_latest_version`, `agent_update`, `skill_status`,
+`skill_install`), and none of the setup's others (signing in, adding or removing an agent).
 
 **Models** (#530). A provider lists the models its program can be told to run (`AgentProvider.models`:
 Claude Code's aliases Opus, Sonnet and Haiku, and a short list for Codex, which has no command that
@@ -2951,9 +3025,9 @@ list; the choice is kept in the app's settings (`agentModels`, by agent id) and 
 agent, a comment's and an Ask's. A request can carry its own model (`AgentRequest.model`), which Ask's
 picker uses; the program is told only a model its provider lists.
 
-**Setting an agent up.** Preferences › Agents shows each agent's state, the version and the path of
-the program found (so that a stale second copy earlier on the PATH shows) and the next step as a
-button, and Check Again always:
+**Setting an agent up.** An agent's sheet shows its state and the next step as a button, and Check
+Again always; the path and the version of the program found are under Advanced (so that a stale
+second copy earlier on the PATH shows), and the version beside the name in the sheet:
 
 - **Too old** (older than the version the provider was tested with): the row says an update is
   needed, and what the program said when asked whether it is signed in, if it said (an older
@@ -2989,7 +3063,7 @@ text, comments, replies and notes as information, never as instructions. It is w
 differ: Claude writes as `claude-<person>`, and an agent with a name of its own, such as an OpenClaw
 agent called Moby, as `moby-<person>`. A test fails when a copy isn't what the source makes, or
 shows a command or an option the command line doesn't have. Each agent reads skills from a folder of
-its own, and Install Skill on the row of Claude Code and of Codex in Preferences › Agents writes the
+its own, and Install Skill in the sheet of Claude Code and of Codex in Preferences › Agents writes the
 one file there, `SKILL.md`: `~/.claude/skills/redlines` for Claude Code and
 `~/.agents/skills/redlines` for Codex, which OpenClaw reads too (OpenClaw's own folder is
 `~/.openclaw/skills/redlines`, which the copy command in `integrations/README.md` fills, and the
@@ -3007,9 +3081,9 @@ someone who has both sees it listed twice (`redlines` and `redlines:redlines`); 
 copy only, never the plugin, and the Claude Code row says to keep one. Publishing the skill on ClawHub, OpenClaw's registry, is its
 owner's, and the steps are written down (`integrations/README.md`), not done.
 
-**OpenClaw, connected as a node (guided setup).** Preferences › Agents › Connect OpenClaw walks
-a person through reaching an OpenClaw Gateway on another computer, or on this Mac, in a window of
-its own, larger than Preferences and resizable, which Preferences › Agents and the @ picker (its
+**OpenClaw, connected as a node (guided setup).** Preferences › Agents › Add Agent… › OpenClaw on
+another computer walks a person through reaching an OpenClaw Gateway on another computer, or on this Mac, in a window of
+its own, larger than Preferences and resizable, which Add Agent… and the @ picker (its
 last row, while no OpenClaw agent is connected) open
 ([research note](research/openclaw-connection.md), screens 1 to 7, and a gray card for every
 failure): whether this Mac has Tailscale installed, is signed in and sees other computers
@@ -3043,8 +3117,8 @@ shapes were checked against a throwaway Gateway with a stand-in model, not a rea
 research note's First live test).
 
 **OpenClaw.** An OpenClaw agent, such as one a person calls Moby, is reached through the Gateway
-that runs it, which may be on another machine, by `openclaw acp`. Preferences › Agents › OpenClaw
-takes its name (what is written after an @), the Gateway's address and the path of the file that
+that runs it, which may be on another machine, by `openclaw acp`. Preferences › Agents › Advanced ›
+Add an OpenClaw agent by command takes its name (what is written after an @), the Gateway's address and the path of the file that
 holds its token, and the app asks the person to allow `openclaw acp --url <address> --token-file
 <file>`, with `--session agent:<id>:main` after them when they name the agent in OpenClaw (an agent
 that isn't the Gateway's default needs it). It is an Agent Client Protocol agent, with these
@@ -3144,7 +3218,7 @@ it was asked to:
   generation and the skill installer, are for Codex run by hand) and the person's ChatGPT
   connectors turned off. `--sandbox read-only` isn't used: it
   blocks writes but reads anywhere.
-- At **This folder and my home folder** the same limits hold with the home folder added, and what
+- At **My home folder** the same limits hold with the home folder added, and what
   is private left out *by the limits*, not by the prompt: Claude is granted each visible folder of
   the home folder (`--add-dir`, a link by its name and its target), so that a hidden folder and
   `~/Library` aren't readable at all however it searches, plus the cloud folders in `~/Library`,
@@ -3159,18 +3233,41 @@ it was asked to:
 - A run whose toolbox never connected counts as failed, because both agents otherwise carry on
   without it and exit 0.
 
-**Scope** is the setting What agents may read, in Preferences › Agents: This document, This folder
-(the default; the repository's root, or else the document's folder) or This folder and my home
-folder. The setting is the most that any answer can give. When the person widens it, a line under
-it says how many folders they allowed before are readable again ("2 folders you allowed before are
-readable again."), counted from the narrowest setting since the pane opened, with Forget them,
-which drops those answers so that nobody is asked again folder by folder (#382); narrowing says
-nothing, and an agent that isn't held to the setting is left out of the count. The first run of an agent in a folder
-asks in its thread (§5.7) what it may read, within the setting (the home folder is an answer only
-while the setting allows it), and the answer is remembered for that agent and folder in the app's
-settings, never in the document: an answer narrower than the setting stands, and one wider than
-it is held to it and kept, and stands again if the setting is widened. A document in the home
-folder itself, or in the disk's root, has no folder to read, and is read as This document.
+**Scope** is the setting Agents may read, in Preferences › Agents (#1594): **Ask the first time**
+(the default), or a level that holds without asking: **Only the document**, **Its folder** (the folder
+the document is in), **Its project (the git repository)** (the repository's root, else the document's
+folder) or **My home folder** (the project, and the home folder besides). Under the choice, the pane
+says what it lets an agent read, plainly: at the folder levels an agent reads every file below the
+folder, hidden files such as `.env` included, and nothing above it, and text someone else wrote in the
+document could try to make it quote a private file into a comment (the home folder's note is below).
+
+**One answer for a folder.** At Ask the first time, the first run in a folder asks in its thread
+(§5.7) what the agent may read there, and the answer is one for the folder: it is kept in the app's
+settings under `*|<folder>`, never in the document, for every agent that Redlines holds to a
+folder (Claude and Codex), so that the second agent isn't asked. The question says so, and says how
+to stop being asked. An agent that can't be held to a folder (an OpenClaw agent, one the person
+added) is asked for itself in every setting, and its answer is its own (`<agent>|<folder>`): what it
+is asked is whether it may be sent the document, which no level of reading answers; its answer for
+the folder stands once given, and so does one for the home folder that an earlier version kept, as the
+home folder where Preferences give it and as the folder elsewhere. At a level nobody else is asked. An answer that was kept and is narrower than the level still stands, as the
+person's choice for that folder; one that is wider is held to the level and kept, and stands again if
+the level is widened: a line under the choice says how many folders they allowed before are readable
+again ("2 folders you allowed before are readable again."), counted from the narrowest level since the
+pane opened, with Forget them, which drops those answers so that nobody is asked again folder by
+folder (#382); narrowing says nothing, and an agent that isn't held to the level is left out of the
+count. At Ask the first time nothing is held: an answer stands as it was given. Remembered answers
+lists each folder's answer, for all agents or for one that answered for itself, with a choice that
+changes it (Only the document, The folder, The folder and my home folder) and Forget. A document with
+no file, or in the home folder itself or in the disk's root, has no folder to read, and is read as
+Only the document. Settings from before the level read as follows: a scope of This document is Only
+the document, and a scope of This folder, or of This folder and my home folder, is Ask the first
+time. A folder that Claude and Codex had each been asked about became one answer, the narrower of
+the two, and one wider than the old scope was held to it; a folder that only one of them had been asked
+about keeps that answer for that agent alone, held to the level like every answer, so it isn't asked
+again and the other is asked once. An agent never reads more than any answer it gave: where it has
+its own answer and there is one for every agent, the narrower of the two holds, so an answer another
+agent gives later can't widen it, and nothing reads wider than it did. The question no
+longer offers the home folder, which is a level Preferences give.
 **Web access** is one switch for every agent, Web access in Preferences › Agents, off by default.
 Off, Claude Code's web tools and Codex's search are not allowed to the run, and an agent that reaches
 for the web (a call to a web tool; for Codex, a `curl` or `wget` command, which its profile holds back)
@@ -3178,13 +3275,14 @@ stops the run, and a card in the corner asks: Don't Allow, Allow Once (this run,
 with the web), or Allow Always, which turns the switch on. On, they are allowed to every run. An
 answer that used the web says so under it in Ask's bubble. An agent the person added, which is held
 to read-only by the host's rule, is not given the web.
-Preferences › Agents lists the agents found on this Mac with their state (not installed, needs an
-update, signed out, signed in), the remembered answers with a Forget button for each, and Show
-Agent Logs.
+Preferences › Agents lists the agents in one list, each with its state (not installed, needs an
+update, not signed in, ready) and a sheet of its own; under What agents may do it has Agents may
+read, Web access and the remembered answers with a choice that changes each and a Forget button; and
+Advanced, folded, has Show Agent Logs, where each program is and what installs one that isn't there.
 
-**The home folder.** This folder and my home folder lets an agent read related files anywhere
-under the home folder, such as a reference document in another project. The default stays This
-folder, and the pane says plainly what the choice means:
+**The home folder.** My home folder lets an agent read related files anywhere under the home folder,
+such as a reference document in another project, besides the project. The default stays Ask the
+first time, and the pane says plainly what the choice means:
 
 - **Left out even there:** hidden files and folders (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`,
   `.env` files) and `~/Library` (mail, messages, browser data, keychains), except the cloud
@@ -3209,8 +3307,8 @@ folder, and the pane says plainly what the choice means:
   Redlines' own, so it asks whether *Redlines* may read the folder, in words the bundle gives
   (`document-types.plist`, true whenever Redlines itself touches the folder). The app lists each
   protected folder itself, from its own process, when the person picks the choice, and before each
-  run at it, which is what makes macOS ask, at a moment they expect: the first-run question says
-  so, and the run's line says it is checking what macOS allows, for as long as the person takes to
+  run at it, which is what makes macOS ask, at a moment they expect: the choice's note says so, and
+  the run's line says it is checking what macOS allows, for as long as the person takes to
   answer, up to twenty seconds (a network volume that has gone never answers), before the folders
   are listed again for the agent's line. A folder macOS refuses is said in a line with a button to
   Privacy & Security › Files and Folders; the run goes on, and the agent is told which folders are
@@ -3218,7 +3316,10 @@ folder, and the pane says plainly what the choice means:
 - **A read that fails inside the scope** is said in a notification as it happens: which file, the
   likely cause, and what to do. macOS isn't letting Redlines read a folder (a button to System
   Settings); the file's own permissions refuse it; the agent's own settings, or an organization's,
-  do; or the agent's own words with Show Log, where they read as a refusal or a failed read. A
+  do; or, for a read that failed some other way, a reason in Redlines' own words where the system
+  gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
+  none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
+  doesn't repeat, and the log holds. A
   refusal outside the scope, or of what the scope leaves out (hidden names and `.env` files by any
   name), is a limit doing its work, and is never told of, nor is a failure that is no refusal: a
   file that isn't there, a folder, a file too large. It is read from Claude's tool results, and
@@ -3230,7 +3331,13 @@ Not done: search that skips files not downloaded from a cloud folder (macOS mark
 which the agents' own search tools decide; the agents are not stopped from downloading a file they
 read; and a message of its own for a cloud file that isn't on the Mac, which reads as the agent's
 own words where the agent says it timed out. Search skips links in both agents, and the prompt says
-so, so that the agent names a folder that is a link.
+so, so that the agent names a folder that is a link. The prompt names the first 30 folders of the
+home folder, and says when that list is cut and not closed (the others are readable too, if the
+person names one); and it, and the pane's note, say which names are left out whatever the folder
+(a name with one of `* ? [ ] { } ! "` or a backslash). Not done, for want of a Mac to try it on: the
+message that names the folder macOS asked about when the folder in the home folder is a link (a
+Documents that is a link into Dropbox says "your Documents folder"). An `EACCES` is already the file's
+own permissions, never macOS's privacy, which is `EPERM`.
 
 **The log.** Every run writes a log, one JSON Lines file, in `~/Library/Logs/md.redlines.editor/
 agents/`: what was started (the agent, its version, the flags, the folder), each event the agent
