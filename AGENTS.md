@@ -214,7 +214,9 @@ repo root.
   is drawn, and the document icon of the default app (`document-types.plist`) is only what is drawn
   when none does. So with Redlines as the default app and no thumbnail extension, Finder shows
   Redlines' document icon, and with it, the page. `qlmanage -t` uses the old generators and never
-  asks the extension: to see Finder's picture, ask `QLThumbnailGenerator`.
+  asks the extension: to see Finder's picture, ask `QLThumbnailGenerator`, as
+  `apps/desktop/scripts/thumbnail-probe.swift` does, and says which extension the system launched
+  (docs/releasing.md, "Finder thumbnails": a type the extension lists is asked, and one it doesn't isn't).
 - Website: in `website/`, `npm ci`, `npm run embed` (builds the embed first), `npm test`,
   `npm run compare:check`, `npm run icons:check`, `npm run sync-release:check`, `npm run build` and
   `npm run test:e2e` (the browser smoke test of `out/`, in Chromium and WebKit) and `npm run perf`

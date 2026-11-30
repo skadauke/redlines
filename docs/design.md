@@ -3262,7 +3262,12 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     (`QLThumbnailProvider`, `apps/desktop/quicklook/swift/thumbnail`). It draws the first blocks of
     the Clean view as a page, from a script of its own in JavaScriptCore, reads the one file it is
     asked for (64 KB at most), has the sandbox and no network, and never calls the app or the
-    `redlines` program. The same script builds, signs and checks both extensions.
+    `redlines` program. The same script builds, signs and checks both extensions. It lists the
+    same types as the preview, and where it lists a file's type the system's thumbnail service asks
+    it and draws its page: measured for `.qmd` and `.Rmd` where another app's type is theirs, with
+    the type listed, and not for a type it doesn't list, where macOS's own text thumbnailer draws the
+    text (docs/releasing.md, "Finder thumbnails", #1560). A Markdown file's own type is Apple's, and
+    which extension Finder asks for it is not settled there.
 
 ## 11. Security and privacy
 
