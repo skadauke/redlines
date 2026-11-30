@@ -119,6 +119,12 @@ import {
 } from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage, printTitle } from './print.ts';
 import { exportToWord } from './word-export.ts';
+import {
+  embeddedSources,
+  embeddedText,
+  saveCopyWithPictures,
+  saveEmbeddedAsFiles,
+} from './pictures-inside.ts';
 import { openWord } from './word-import.ts';
 import { addRecent, dropRecent, shownRecent } from './recent.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
@@ -1082,6 +1088,9 @@ const toolbar = createToolbar(editor, {
   // A right-click on a change, a comment or a highlight, and ⇧⌘P there, stack its review card above
   // the bar, as one widget (#1190).
   bubbleAt: (at) => review.bubbleAt(at),
+  // And the right-click selects the whole of that comment, change or highlight, in place of the
+  // word under the pointer (#1576).
+  rangeAt: (at) => review.rangeAt(at),
   // The palette (type with the toolbar open) searches the app's own commands and settings beside
   // the registry's; a setting is a live control in its line (toolbar-commands.ts).
   appCommands: () => toolbarCommands(),
@@ -1211,6 +1220,41 @@ async function lookForMissingPictures(path: string): Promise<void> {
         void findPictures(path).finally(() => card.close());
       },
     },
+  });
+}
+
+/**
+ * A document that opens with pictures inside its text (#1604): they don't show on GitHub and cost
+ * an agent many tokens to read, so a quiet notification offers to save them as files.
+ */
+function offerPicturesAsFiles(path: string): void {
+  const embedded = embeddedSources(imageSources(editor.view.state)).length;
+  if (embedded === 0 || doc?.path !== path) return;
+  notifications.show({
+    text: embeddedText(embedded),
+    key: 'pictures-embedded',
+    action: {
+      label: 'Save as Files',
+      run: (card) => {
+        card.setBusy(true);
+        void saveEmbeddedAsFiles({
+          host,
+          view: editor.view,
+          path,
+          folderName: () => loadSettings().imageFolderName,
+          show: (options) => void notifications.show(options),
+        })
+          .then((saved) => {
+            if (saved > 0) {
+              imageWatch.forget();
+              imageSizes.forget();
+              editor.refreshImages();
+            }
+          })
+          .finally(() => card.close());
+      },
+    },
+    dismissLabel: 'Not Now',
   });
 }
 
@@ -1536,7 +1580,10 @@ async function findProject(path: string): Promise<void> {
     editor.refreshImages();
     imageWatch.settle();
     // A document moved elsewhere may have left its pictures behind (#1350).
-    if (isTauri) void lookForMissingPictures(path);
+    if (isTauri) {
+      void lookForMissingPictures(path);
+      offerPicturesAsFiles(path);
+    }
   } catch (error) {
     console.warn('Could not allow the images of the document', error);
   }
@@ -2296,6 +2343,18 @@ const commands: MenuCommands = {
   // The person asked: a failure is said in a sheet too (#1443).
   save: () => void controller.save({ tell: true }),
   saveAs: () => void controller.saveAs({ tell: true }),
+  saveCopyWithPictures: () =>
+    void saveCopyWithPictures({
+      host,
+      state: editor.view.state,
+      name: doc?.name ?? 'Untitled',
+      path: doc?.path ?? null,
+      images: readImageForWord,
+      show: (options) => void notifications.show(options),
+    }).catch((error: unknown) => {
+      console.error('Could not save a copy with pictures inside', error);
+      notice.flash('Couldn’t save the copy.');
+    }),
   moveTo: () => void controller.moveTo(),
   rename: renameDocument,
   openAnotherWindow: () => void openAnotherWindow(),
