@@ -28,8 +28,7 @@ describe('Return over a selection at the start of a nested first item', () => {
       keys: ['Enter'],
       tc: true,
       expect: {
-        refusal:
-          "A blank line can't be put right after a hard line break while Track Changes is on. Take the hard break out first (Backspace at the start of the next line), or turn Track Changes off.",
+        refusal: "A blank line right after a hard line break can't be tracked.",
       },
     },
     {
