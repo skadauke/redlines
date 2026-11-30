@@ -2161,7 +2161,11 @@ syntax Markdown needs, and never shows them.
   item's text (`1. a⏎   2. b`) is more of that text, not a sublist, so Return at its end makes the
   next item of the list that holds `a`, and the file reads, in every order of decisions, as the
   view shows it (format §3.2).
-- **The caret crosses a break in one press,** ← and → over hidden syntax and blank lines alike.
+- **The caret crosses a break in one press,** ← and → over hidden syntax and blank lines alike, and
+  ⇧← and ⇧→ select across it the same way: from the start of a block's text, the break and the
+  syntax in front of the text, never a part of that syntax (the space of a heading's `## `, which
+  Return or a letter would replace and leave `##alpha`, no heading). Return over the break alone
+  changes nothing and leaves the caret at the start of the text below, as Word does.
 
 Where Redlines departs from Word, and why: Return in an empty paragraph does nothing, because
 Markdown has no form for a second empty paragraph; a hard break is a backslash, not two trailing

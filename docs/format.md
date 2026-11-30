@@ -881,9 +881,15 @@ away.
   a blank line or the end of the file. Markdown would otherwise read the new block into the one
   next to it, as a lazy line. The same holds in the original text, with every pending change
   rejected. A paragraph under a heading, a thematic break or a closing fence is a block of its own,
-  also for the marks of other changes (the line is not a line of the block above). A
-  heading is one line, so a paragraph of more than one line doesn't become one. A quote of more than
-  one paragraph doesn't change type.
+  also for the marks of other changes (the line is not a line of the block above). With Track
+  Changes off, an item of a list at the left edge with no lines under it is taken out of its list
+  to be a heading, which starts a block of its own after any line, or a quote, after a blank line or
+  at the start of the file (a quote line above would take it in): its bullet goes, the heading's `#`s
+  or the quote's `>` take its place, and the items after it start a list again (#1601). Not where a
+  number other than 1 follows a quote, which would go on its text, nor a number other than 1 right
+  under a line that is no item, which is that line's text. Tracked, the list is replaced where a unit
+  holds the change (§3.12). A heading is one line, so a paragraph of more than one line doesn't
+  become one. A quote of more than one paragraph doesn't change type.
 - A block doesn't change type, indent or quote while a pending change, anyone's and your own
   included, adds or takes away a line break in it or between it and the block before or after it.
   What the block is, and where it ends, would depend on that change. Decide it first (a block that is

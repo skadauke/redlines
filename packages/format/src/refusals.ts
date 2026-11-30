@@ -1191,7 +1191,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'plugins/formatting/src/index.ts',
     'MARKER_ONLY',
     'disable',
-    'a bare marker has no text to format',
+    "a selection inside a change's marker formats the text of that change (#1601); only a deletion's marker, which holds no text to format, is refused",
   ],
   ['plugins/formatting/src/index.ts', 'MARKS_IN_CODE', 'widen', 'widen the block (Appendix B)'],
   [
@@ -1204,7 +1204,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'plugins/formatting/src/index.ts',
     'NOT_IN_ITEM(what)',
     'disable',
-    'a list item is not made a heading (12.5)',
+    'an item at the left edge is taken out of its list to be a heading or a quote where the format writes it (#1601); said where it refuses (an item with lines under it, a quote under a line), with the steps by hand',
   ],
   ['plugins/formatting/src/index.ts', 'NO_BOX', 'disable', 'Check Item works on a task list item'],
   [
