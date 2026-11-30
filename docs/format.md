@@ -414,7 +414,10 @@ Your own pending changes don't count:
     end of the line rest in front of it, #434). The block is read by its text, not by the side of a
     marker.
   - *What is all your own.* Every character of the line or lines the change reads or writes is inside
-    insertions of yours, the syntax of the block included. A paragraph you typed qualifies, and so
+    insertions of yours, or the new text of substitutions of yours (which is typed text too, as above:
+    rejecting the substitution gives back its old text, the block change with the rest, and a
+    replacement of a list that Tab or Shift-Tab wrote is edited further in place, not replaced again
+    inside itself, #1321), the syntax of the block included. A paragraph you typed qualifies, and so
     does any paragraph of a document you typed in one go, which is one insertion with your split
     between its paragraphs: the title, the first of them, as the last. A block that is only partly
     yours, such as words typed in front of or behind older text, or into a heading, an item or a quote
