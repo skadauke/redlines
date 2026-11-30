@@ -3874,9 +3874,11 @@ accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?", Cancel a
 "Don't ask again" (#1601). The pending changes in the smallest unit that holds the edit (§3.12), the
 person's own and other people's, are accepted, and the edit is made on the text that results, as one
 step, so that one Undo gives back the file as it was. Where accepting those doesn't let the edit be
-made, the changes of the unit right before it are tried with them, then those of the unit right
-after, then both: another person's line break at the end of the paragraph before is in the way of a
-heading typed at the start of this one (#107), and a blank line between two units is a paragraph
+made, one change of the unit right before it is tried with them, the nearest first, then one of the
+unit right after; only then all of the unit before, after, and both. So the smallest set is accepted,
+and nothing that isn't in the edit's way: another person's line break at the end of the paragraph
+before is in the way of a heading typed at the start of this one (#107), and is accepted alone,
+while another change in that paragraph stays pending. A blank line between two units is a paragraph
 break's own (#111), with no unit of its own. The title then says where they are: "next to this
 paragraph", or "here" on a blank line. Where the refusal says what the edit would do to them, the
 title does too: "This edit would hide Bo Chen's pending change inside code. Accept it and make the

@@ -1335,7 +1335,7 @@ const UNIT_WORDS: Record<UnitKind, string> = {
 function unitAround(
   text: string,
   parsed: Parsed,
-  edits: readonly Edit[],
+  edits: readonly { from: number; to: number }[],
 ): { range: Range; word: string | null; before?: Range; after?: Range } {
   const from = Math.min(...edits.map((edit) => edit.from));
   const to = Math.max(...edits.map((edit) => edit.to));
@@ -1438,12 +1438,11 @@ const pendingIn = (parsed: Parsed, range: Range) =>
 
 /**
  * An edit that can't be made beside the pending changes around it is made after they are accepted
- * (design §3.4): they are the text that the person sees, and the edit was made against it. Those in
- * its unit are tried first, then with those of the unit before it, after it, and both, for a change
- * at the unit's edge (another person's line break at the end of the paragraph before, #107). With
- * Track Changes off the edit is then made as it is; with it on (`tracking`), tracked. Nothing when
- * there are none to accept, or the edit still can't be made after them. The changes are one step:
- * the acceptance and the edit, in the offsets of `text`. `why` is the refusal it answers.
+ * (design §3.4): they are the text that the person sees, and the edit was made against it. The
+ * smallest set that lets it be made is accepted (`acceptLadder`). With Track Changes off the edit is
+ * then made as it is; with it on (`tracking`), tracked. Nothing when there are none to accept, or
+ * the edit still can't be made after them. The changes are one step: the acceptance and the edit,
+ * in the offsets of `text`. `why` is the refusal it answers.
  */
 function acceptPlan(
   state: EditorState,
@@ -1454,31 +1453,73 @@ function acceptPlan(
   why?: EditError,
   tracking = false,
 ): { tracked: Tracked; words: UntrackedWords } | null {
-  const unit = unitAround(text, parsed, edits);
-  const { range, before, after } = unit;
-  const tries: Range[] = [
-    ...(unit.word ? [range] : []),
-    ...(before ? [{ from: before.from, to: range.to }] : []),
-    ...(after ? [{ from: range.from, to: after.to }] : []),
-    ...(before && after ? [{ from: before.from, to: after.to }] : []),
-  ];
-  const inUnit = new Set(pendingIn(parsed, range).map((mark) => mark.id));
-  const tried = new Set<string>();
-  for (const around of tries) {
-    const marks = pendingIn(parsed, around);
-    const key = marks.map((mark) => mark.id).join(' ');
-    if (marks.length === 0 || tried.has(key)) continue;
-    tried.add(key);
+  for (const { marks, where } of acceptLadder(text, parsed, edits)) {
     const made = acceptedThen(state, text, marks, edits, backward, tracking);
-    if (!made) continue;
-    const where = !unit.word
-      ? 'here'
-      : marks.every((mark) => inUnit.has(mark.id))
-        ? `in this ${unit.word}`
-        : `next to this ${unit.word}`;
-    return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
+    if (made) return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
   }
   return null;
+}
+
+/** The most changes of a unit next to the edit that are tried one at a time. */
+const ONE_AT_A_TIME = 6;
+
+/**
+ * The pending changes an edit can be made after, smallest first, so that nothing is accepted that
+ * isn't in its way: those of its unit; then with one change of the unit right before it, the
+ * nearest first, then one of the unit right after it (another person's line break at the end of the
+ * paragraph before, #107, is accepted alone, and a change elsewhere in that paragraph stays
+ * pending); only then with all of the unit before, after, and both. Each with where they are, as the
+ * question says it ("in this paragraph", "next to this paragraph", or "here" on a blank line).
+ */
+function acceptLadder(
+  text: string,
+  parsed: Parsed,
+  edits: readonly { from: number; to: number }[],
+): { marks: MarkRange[]; where: string }[] {
+  const unit = unitAround(text, parsed, edits);
+  const { range, before, after } = unit;
+  const own = unit.word ? pendingIn(parsed, range) : [];
+  const ownIds = new Set(own.map((mark) => mark.id));
+  const start = (mark: MarkRange) => mark.segments[0]?.open.from ?? 0;
+  const near = (side: Range | undefined, last: boolean) =>
+    side
+      ? pendingIn(parsed, side)
+          .filter((mark) => !ownIds.has(mark.id))
+          .sort((a, b) => (last ? start(b) - start(a) : start(a) - start(b)))
+      : [];
+  const above = near(before, true);
+  const below = near(after, false);
+  // A change goes with the other changes of its suggestion, which are decided together.
+  const withGroup = (mark: MarkRange) =>
+    [...above, ...below].filter(
+      (other) =>
+        other.id === mark.id || (!!mark.entry.group && other.entry.group === mark.entry.group),
+    );
+  const tries: MarkRange[][] = [
+    own,
+    ...above.slice(0, ONE_AT_A_TIME).map((mark) => [...own, ...withGroup(mark)]),
+    ...below.slice(0, ONE_AT_A_TIME).map((mark) => [...own, ...withGroup(mark)]),
+    [...own, ...above],
+    [...own, ...below],
+    [...own, ...above, ...below],
+  ];
+  const tried = new Set<string>();
+  const ladder: { marks: MarkRange[]; where: string }[] = [];
+  for (const marks of tries) {
+    const key = marks
+      .map((mark) => mark.id)
+      .sort()
+      .join(' ');
+    if (marks.length === 0 || tried.has(key)) continue;
+    tried.add(key);
+    const where = !unit.word
+      ? 'here'
+      : marks.every((mark) => ownIds.has(mark.id))
+        ? `in this ${unit.word}`
+        : `next to this ${unit.word}`;
+    ladder.push({ marks, where });
+  }
+  return ladder;
 }
 
 /** The edits made after `marks` are accepted, tracked or not, as one change of `text`; nothing when

@@ -168,7 +168,7 @@ describe('a delimiter typed beside a comment only is written, with no question (
   });
 });
 
-/** A file of `body` with Ada and Bo Chen as its people, `marks` by id and author, and `comments`. */
+/** A file of `body` with Ada, Bo Chen and Cy Dee as its people, `marks` by id and author, and `comments`. */
 function file(body: string, marks: Record<string, string>, comments: string[] = []): string {
   return [
     body,
@@ -178,6 +178,7 @@ function file(body: string, marks: Record<string, string>, comments: string[] = 
     'people:',
     '  ada: {name: Ada Lovelace}',
     '  bo: {name: Bo Chen}',
+    '  cy: {name: Cy Dee}',
     ...(Object.keys(marks).length ? ['marks:'] : []),
     ...Object.entries(marks).map(([id, by]) => `  ${id}: {by: ${by}, at: 2026-10-13T22:30Z}`),
     ...(comments.length ? ['comments:', ...comments] : []),
@@ -246,6 +247,22 @@ describe('the changes next to the unit, with Track Changes off (#1601)', () => {
     ]);
     // Ada's own line break stays hers, after Bo's, accepted.
     expect(body(editor.getDoc())).toBe('one \n<!--split w8nn-->\ntwo');
+  });
+
+  it("accepts only Bo's line break, and leaves Cy's change in that paragraph pending", async () => {
+    // Only the change at the paragraph's edge is in the edit's way: the smallest set is accepted.
+    const doc = file('alpha <!--ins c7dd-->BOGUS<!--/c7dd--> end <!--split s3vb-->\n\nbeta', {
+      c7dd: 'cy',
+      s3vb: 'bo',
+    });
+    const { editor, asked } = load(doc, ['make']);
+    edit(editor, { from: doc.indexOf('beta'), to: doc.indexOf('beta'), insert: '## x' }, 'input');
+    await tick();
+    expect(asked.map((a) => a.words?.title)).toEqual([
+      "Making this edit accepts Bo Chen's 1 pending change next to this paragraph. Make the edit?",
+    ]);
+    expect(body(editor.getDoc())).toBe('alpha <!--ins c7dd-->BOGUS<!--/c7dd--> end \n\n## xbeta');
+    expect(editor.getParsed().marks.map((mark) => mark.id)).toEqual(['c7dd']);
   });
 
   it('leaves it all as it was on Cancel', async () => {
