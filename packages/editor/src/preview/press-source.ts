@@ -15,7 +15,7 @@ type Inside = (state: EditorState, from: number) => number;
 const sources = new WeakMap<Element, Inside>();
 
 /** Whether a press is a plain click, the only one a drawn piece takes; any other is the editor's. */
-export function plainPress(event: Event): boolean {
+function plainPress(event: Event): boolean {
   return (
     event.type === 'mousedown' &&
     event instanceof MouseEvent &&

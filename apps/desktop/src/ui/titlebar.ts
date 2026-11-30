@@ -16,6 +16,8 @@ import { ariaKey, displayKey } from '../shortcuts.ts';
 export interface TitleBarState {
   name: string;
   dirty: boolean;
+  /** The document is shown to be read, and can't be edited (#1597): the title says so beside its name. */
+  readOnly?: boolean;
   /**
    * Where the document stands in a session with other windows, beside its name: "Window 2", or
    * that edits are kept while the session can't be reached. Nothing for a document held alone.
@@ -544,7 +546,11 @@ export function createTitleBar(
   const update = (next: TitleBarState) => {
     state = next;
     titleName.textContent = next.name;
-    titleEdited.textContent = [next.dirty ? 'Edited' : '', next.sync ?? '']
+    titleEdited.textContent = [
+      next.readOnly ? 'Read only' : '',
+      next.dirty ? 'Edited' : '',
+      next.sync ?? '',
+    ]
       .filter(Boolean)
       .map((part) => ` — ${part}`)
       .join('');

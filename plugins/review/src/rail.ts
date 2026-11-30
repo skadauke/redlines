@@ -77,7 +77,7 @@ import {
 } from './shared.ts';
 import { MARGIN, NOTE_GAP, RAIL_SPACE, RAIL_WIDTH } from './styles.ts';
 
-export interface ThreadExtras {
+interface ThreadExtras {
   /** Turns a comment's text into what the note shows (More, citation links). Default: the text. */
   renderText?(
     entry: { id?: string; by: Handle; text: string; resized(): void },
@@ -524,7 +524,7 @@ const COMPACT_MARGIN = 24;
  * The least text size at which the notes are drawn beside the text (#1389): below it, 50% and less,
  * the rail is its dots, as in a narrow window.
  */
-export const NOTES_LEAST = 0.67;
+const NOTES_LEAST = 0.67;
 /**
  * Whether the editor, `width` px wide, shows the notes as dots (design §5.7). The column is
  * `column` px at the theme's size, times `textScale`; with notes beside it, it gives up width, down

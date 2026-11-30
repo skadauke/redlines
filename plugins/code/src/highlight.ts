@@ -18,7 +18,7 @@ import { highlightTree, tags as t } from '@lezer/highlight';
 const color = (kind: string) => ({ color: `var(--rl-code-${kind})` });
 
 /** The colors, as a style that can also be run over a tree. */
-export const codeStyle = HighlightStyle.define([
+const codeStyle = HighlightStyle.define([
   {
     tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword, t.definitionKeyword],
     ...color('keyword'),

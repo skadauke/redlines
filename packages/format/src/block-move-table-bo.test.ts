@@ -85,7 +85,6 @@ function run(block: string, bo: string, where: Where, threads: string[], seed = 
 }
 
 describe('a tracked table move past another person’s marks (#1279)', () => {
-  const rows: string[] = [];
   for (const [name, bo] of Object.entries(BO)) {
     for (const where of ['down', 'up', 'first', 'last'] as const) {
       it(`${name}, ${where}`, () => {
@@ -98,25 +97,12 @@ describe('a tracked table move past another person’s marks (#1279)', () => {
           // the person is asked, and nothing is written.
           if (!(error instanceof Untrackable)) throw error;
           expect(error.others, `${name} ${where}`).toContain('k3x9');
-          rows.push(
-            `${name} ${where}: table asks first (Untrackable), paragraph ${expectEveryOrderRead(`${name} ${where} (paragraph)`, paragraph.after).length}`,
-          );
+          expectEveryOrderRead(`${name} ${where} (paragraph)`, paragraph.after);
           return;
         }
         const label = `${name} ${where}`;
-        const refusedTable = expectEveryOrderRead(label, table.after);
-        const refusedParagraph = expectEveryOrderRead(`${label} (paragraph)`, paragraph.after);
-        rows.push(`${label}: table ${refusedTable.length}, paragraph ${refusedParagraph.length}`);
-        const rejected = (r: { text: string; after: string }) =>
-          bodyOf(
-            applyChanges(
-              r.after,
-              rejectAll(r.after, (mark) => mark.entry.by === 'ada'),
-            ),
-          ) === bodyOf(r.text);
-        rows.push(
-          `  byte for byte on reject: table ${rejected(table)}, paragraph ${rejected(paragraph)}`,
-        );
+        expectEveryOrderRead(label, table.after);
+        expectEveryOrderRead(`${label} (paragraph)`, paragraph.after);
         // Rejecting everything gives the body back byte for byte.
         const back = bodyOf(
           applyChanges(
@@ -141,7 +127,4 @@ describe('a tracked table move past another person’s marks (#1279)', () => {
       });
     }
   }
-  it('prints the counts', () => {
-    console.log(rows.join('\n'));
-  });
 });

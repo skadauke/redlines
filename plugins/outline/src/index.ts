@@ -6,9 +6,7 @@ import type { Editor } from '@redlines/editor';
 import type { Plugin } from '@redlines/plugin-api';
 import { createOutline } from './outline.ts';
 
-export { createOutline, FLOATING_EVENT, HEADINGS_EVENT, NO_HEADINGS } from './outline.ts';
-export type { OutlineGeometry, OutlineOptions, PaneBox } from './outline.ts';
-export { headingsOf, type Heading } from './headings.ts';
+export { createOutline, HEADINGS_EVENT, NO_HEADINGS } from './outline.ts';
 
 export const plugin: Plugin = {
   manifest: {

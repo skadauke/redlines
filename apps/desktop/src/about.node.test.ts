@@ -23,7 +23,7 @@ describe('the copyright line', () => {
 });
 
 describe('the acknowledgements', () => {
-  it('ship every license of what the app bundles, in its resources, and About shows them', () => {
+  it('ship every license of what the app bundles, in its resources, and About opens them', () => {
     const notices = readFileSync(
       new URL('../src-tauri/notices/third-party-notices.txt', import.meta.url),
       'utf8',
@@ -43,8 +43,26 @@ describe('the acknowledgements', () => {
     expect(conf.bundle.resources['notices/third-party-notices.txt']).toBeDefined();
     const html = readFileSync(new URL('../about.html', import.meta.url), 'utf8');
     expect(html).toContain('id="acknowledgements"');
-    const main = readFileSync(new URL('./about/main.ts', import.meta.url), 'utf8');
+    // The link opens a window of the app that shows them as a document (#1597), not a text block
+    // in About's own: About holds none of the notices, and the page that shows them loads them.
+    expect(html).not.toContain('notices-text');
+    const about = readFileSync(new URL('./about/main.ts', import.meta.url), 'utf8');
+    expect(about).toContain("invoke('open_acknowledgements')");
+    expect(about).not.toContain('third-party-notices');
+    const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
     expect(main).toContain('third-party-notices.txt?raw');
+    expect(main).toContain('showReadOnly(ACKNOWLEDGEMENTS, noticesAsMarkdown(');
+  });
+
+  it('are opened by a command About may call, and no other window of the small ones', () => {
+    const capability = JSON.parse(
+      readFileSync(new URL('../src-tauri/capabilities/about.json', import.meta.url), 'utf8'),
+    ) as { permissions: string[] };
+    expect(capability.permissions).toContain('allow-open-acknowledgements');
+    const build = readFileSync(new URL('../src-tauri/build.rs', import.meta.url), 'utf8');
+    expect(build).toContain('"open_acknowledgements"');
+    const lib = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+    expect(lib).toContain('windows::open_acknowledgements');
   });
 });
 

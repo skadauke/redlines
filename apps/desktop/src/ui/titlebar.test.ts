@@ -806,6 +806,18 @@ describe('title bar', () => {
     expect(title?.textContent).toBe('launch-plan.md — Edited');
   });
 
+  it('says beside the name that the document is read-only (#1597)', () => {
+    const { root, bar } = setup();
+    const title = root.querySelector('.rl-title');
+    bar.update({ ...BASE, name: 'Acknowledgements', readOnly: true });
+    expect(title?.textContent).toBe('Acknowledgements — Read only');
+    bar.update({ ...BASE, name: 'Acknowledgements', readOnly: true, sync: 'Window 2' });
+    expect(title?.textContent).toBe('Acknowledgements — Read only — Window 2');
+    // A copy saved from it is an ordinary document.
+    bar.update({ ...BASE, name: 'acknowledgements.md' });
+    expect(title?.textContent).toBe('acknowledgements.md');
+  });
+
   it('says beside the name that the document is in several windows, or that edits are kept', () => {
     const { root, bar } = setup();
     const title = root.querySelector('.rl-title');

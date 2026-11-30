@@ -43,7 +43,7 @@ export interface AltDescriber {
   describe(image: AltImage, signal: AbortSignal): Promise<string>;
 }
 
-export interface AltTextOptions {
+interface AltTextOptions {
   /** Shows a one-line message that doesn't interrupt, for what can't be done. */
   notice(message: string): void;
   /** Bumped whenever another document replaces this one; the bubble goes when it changes. */
