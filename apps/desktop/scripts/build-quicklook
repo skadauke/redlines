@@ -1,38 +1,38 @@
 #!/usr/bin/env python3
-"""Builds the Quick Look extension that goes inside the app (apps/desktop/quicklook): the preview of
+"""Builds the Quick Look extensions that go inside the app (apps/desktop/quicklook): the preview of
 Markdown, R Markdown and Quarto files in the Clean view, which macOS draws for a press of Space on
-one in Finder, and in Mail, Spotlight and the Open dialog (#316). It builds no extension for Finder's
-thumbnails: macOS draws those itself (docs/releasing.md, "Finder thumbnails", #1560).
+one in Finder, and in Mail, Spotlight and the Open dialog (#316), and the thumbnails of them that
+Finder's icons, columns and gallery show (#345).
 
     scripts/build-quicklook [--sign-only] [--check | --check-only] [--check-app APP [--signed]]
 
-With no argument it bundles the script that the extension runs (quicklook/src, in JavaScriptCore),
-compiles the extension for Apple silicon and Intel (Swift, with no Xcode project: swiftc), and
-assembles quicklook/build/RedlinesPreview.appex. It is signed there, with the sandbox entitlement
-and the hardened runtime: ad hoc, or with the identity in APPLE_SIGNING_IDENTITY when that is set.
-`bundle.macOS.files` in src-tauri/tauri.conf.json copies it to Redlines.app/Contents/PlugIns, and
-Tauri signs the app around it without touching what is inside (it signs the app and the programs it
-copies, never a plug-in), so it must be signed when `tauri bundle` runs, and with the same identity
-as the app.
+With no argument it bundles the scripts that the extensions run (quicklook/src, in JavaScriptCore),
+compiles each extension for Apple silicon and Intel (Swift, with no Xcode project: swiftc), and
+assembles quicklook/build/RedlinesPreview.appex and quicklook/build/RedlinesThumbnail.appex. Each is
+signed there, with the sandbox entitlement and the hardened runtime: ad hoc, or with the identity in
+APPLE_SIGNING_IDENTITY when that is set. `bundle.macOS.files` in src-tauri/tauri.conf.json copies
+them to Redlines.app/Contents/PlugIns, and Tauri signs the app around them without touching what is
+inside (it signs the app and the programs it copies, never a plug-in), so they must be signed when
+`tauri bundle` runs, and with the same identity as the app.
 
-`pnpm build` runs this, so `tauri build` makes the extension as part of compiling the app, as it
+`pnpm build` runs this, so `tauri build` makes the extensions as part of compiling the app, as it
 makes the `redlines` program (scripts/build-redlines). `pnpm tauri dev` doesn't bundle, and needs
 none. The release workflow compiles the app before any credential is unpacked, so it signs the
-extension afterwards: `--sign-only` signs the built extension again with APPLE_SIGNING_IDENTITY,
+extensions afterwards: `--sign-only` signs the built extensions again with APPLE_SIGNING_IDENTITY,
 with a secure timestamp, which notarization asks for.
 
-`--check` builds the extension, then renders the folder's fixtures (quicklook/fixtures) with
-`preview-render`, a command line that runs the same Swift and the same script as the extension in
-the system's JavaScriptCore, and checks the extension's layout, its Info.plist, its entitlements
-and its signature; `--check-only` does the checks of what is built, without building it again.
-`--check-app APP` checks the extension inside a built app: where it is, that it holds both
-architectures, that it is signed with the hardened runtime and the sandbox, and, with `--signed`,
-that it is signed with a Developer ID and a secure timestamp, by the team that signed the app, and
-that the app's own seal holds with it inside.
+`--check` builds the extensions, then renders the folder's fixtures (quicklook/fixtures) with
+`preview-render`, a command line that runs the same Swift and the same scripts as the extensions in
+the system's JavaScriptCore, draws the thumbnails, and checks each extension's layout, its
+Info.plist, its entitlements and its signature; `--check-only` does the checks of what is built,
+without building it again. `--check-app APP` checks the extensions inside a built app: where they
+are, that each holds both architectures, that it is signed with the hardened runtime and the sandbox,
+and, with `--signed`, that it is signed with a Developer ID and a secure timestamp, by the team that
+signed the app, and that the app's own seal holds with them inside.
 
-The extension lists the types of the files it takes (`QLSupportedContentTypes`), and Quick Look matches a
+The extensions list the types of the files they take (`QLSupportedContentTypes`), and Quick Look matches a
 file's own type against them exactly. A `.qmd` file has Quarto's type where nobody else claims the
-extension, and another app's type where one does (#1359): the extension lists the types that are
+extension, and another app's type where one does (#1359): the extensions list the types that are
 written down below, and any more that the environment names in QUICK_LOOK_EXTRA_TYPES, words
 separated by spaces, commas or semicolons. The release workflow sets it from a secret of the `release`
 environment, so that the repository never names another app's type, and nothing here prints what it
@@ -40,7 +40,7 @@ holds: a check says how many types it counted, and a refusal doesn't say what wa
 isn't set, the checks hold an extension to the types written down here, and take more after them as
 the release's.
 
-The extension is for the Mac: on any other system this does nothing, so that the rest of the
+The extensions are for the Mac: on any other system this does nothing, so that the rest of the
 workspace builds there as it always did.
 """
 
@@ -91,8 +91,8 @@ ARCHS = ["arm64", "x86_64"]
 # `org.quarto.qmarkdown`, which the app imports (document-types.plist) as other Quarto tools do, is
 # the file's type only where nobody else declares `.qmd` as a type of their own. Where another app
 # does, the file has that app's type, which usually conforms to plain text before Markdown, so the
-# walk reaches the system's plain-text preview first. So the extension lists the types that can take
-# `.qmd`: Quarto's; the one that earlier builds of Redlines
+# walk reaches the system's plain-text preview first, and Finder draws the text's thumbnail. So the
+# extensions list the types that can take `.qmd`: Quarto's; the one that earlier builds of Redlines
 # exported, for a copy that still has it; another app's that is published; and the ones in
 # QUICK_LOOK_EXTRA_TYPES, which the repository doesn't name (`extra_types`). R Markdown has no type:
 # macOS gives its files a dynamic type, made from the extension.
@@ -102,9 +102,17 @@ OTHER_QUARTO_TYPES = ["md.redlines.quarto", "pt.miguelsilva.imark.qmd"]
 EXTENSIONS_WITH_NO_TYPE = ["rmd"]
 EXTRA_TYPES_VARIABLE = "QUICK_LOOK_EXTRA_TYPES"
 
+# The theme's fonts that the thumbnails are drawn in (Carlito for the text, Cousine for code, design
+# §6.6), as the files of @fontsource that the preview inlines in its page.
+FONT_FILES: Dict[str, List[str]] = {
+    "carlito": ["carlito-latin-400-normal.woff2", "carlito-latin-700-normal.woff2"],
+    "cousine": ["cousine-latin-400-normal.woff2"],
+}
+
+
 @dataclass(frozen=True)
 class Extension:
-    """An extension that goes in the app: what it is called, what it carries and what it may."""
+    """One of the extensions that go in the app: what it is called, what it carries and what it may."""
 
     # The program's name, and the folder's: RedlinesPreview.appex.
     name: str
@@ -124,6 +132,8 @@ class Extension:
     granted: Tuple[str, ...]
     # NSExtensionAttributes, besides the types it handles.
     attributes: Dict[str, object]
+    # Whether it carries the theme's font files, in Resources/fonts.
+    fonts: bool = False
 
     @property
     def appex(self) -> Path:
@@ -155,17 +165,32 @@ PREVIEW = Extension(
     # A data-based preview: the extension answers with a page of HTML.
     attributes={"QLIsDataBasedPreview": True, "QLSupportsSearchableItems": False},
 )
-EXTENSIONS = [PREVIEW]
+THUMBNAIL = Extension(
+    name="RedlinesThumbnail",
+    bundle_id="md.redlines.editor.thumbnail",
+    title="Redlines Thumbnails",
+    point="com.apple.quicklook.thumbnail",
+    principal="RedlinesThumbnailProvider",
+    script="thumbnail.js",
+    sources=("PreviewRenderer.swift", "ThumbnailPage.swift", "thumbnail/ThumbnailProvider.swift"),
+    frameworks=("QuickLookThumbnailing", "JavaScriptCore", "AppKit"),
+    entitlements=SWIFT / "RedlinesThumbnail.entitlements",
+    # The sandbox, and nothing else: no compiler, since a thumbnail reads 64 KB (swift/RedlinesThumbnail.entitlements).
+    granted=("com.apple.security.app-sandbox",),
+    attributes={"QLThumbnailMinimumDimension": 16},
+    fonts=True,
+)
+EXTENSIONS = [PREVIEW, THUMBNAIL]
 
 
 def known_types() -> List[str]:
-    """The types that this repository writes down, which the extension lists."""
+    """The types that this repository writes down, which both extensions list."""
     return MARKDOWN_TYPES + [QUARTO_TYPE] + OTHER_QUARTO_TYPES + [dynamic_type(extension) for extension in EXTENSIONS_WITH_NO_TYPE]
 
 
 def quick_look_types() -> List[str]:
-    """The types that the extension lists: what macOS asks it for. The ones written down, and then those
-    that QUICK_LOOK_EXTRA_TYPES adds."""
+    """The types that both extensions list: what macOS asks each extension for. The ones written down,
+    and then those that QUICK_LOOK_EXTRA_TYPES adds."""
     known = known_types()
     return known + [kind for kind in extra_types() if kind not in known]
 
@@ -270,11 +295,12 @@ def sdk_path() -> str:
 
 
 def bundle_scripts() -> None:
-    """The script that the extension runs, as one script for JavaScriptCore: the `bundle` script of
+    """The scripts that the extensions run, each as one script for JavaScriptCore: the `bundle` script of
     quicklook, without pnpm."""
     if not ROLLDOWN.exists():
         fail(f"{ROLLDOWN} isn't there. Run pnpm install at the root of the repository.")
-    run(ROLLDOWN, "-c", "rolldown.config.mjs", cwd=QUICKLOOK)
+    for config in ("rolldown.config.mjs", "rolldown.thumbnail.config.mjs"):
+        run(ROLLDOWN, "-c", config, cwd=QUICKLOOK)
     for extension in EXTENSIONS:
         script = BUILD / extension.script
         if not script.exists():
@@ -330,6 +356,17 @@ def sign(extension: Extension, identity: Optional[str]) -> None:
     print(f"build-quicklook: signed {extension.appex.name} ({'ad hoc' if identity == '-' else 'with the identity'})", flush=True)
 
 
+def copy_fonts(into: Path) -> None:
+    """The theme's font files, for the extension that draws text itself."""
+    into.mkdir(parents=True)
+    for family, files in FONT_FILES.items():
+        for file in files:
+            source = QUICKLOOK / "node_modules" / "@fontsource" / family / "files" / file
+            if not source.exists():
+                fail(f"{source} isn't there. Run pnpm install at the root of the repository.")
+            shutil.copy(source, into / file)
+
+
 def build_extension(extension: Extension, identity: Optional[str]) -> None:
     if extension.appex.exists():
         shutil.rmtree(extension.appex)
@@ -355,6 +392,8 @@ def build_extension(extension: Extension, identity: Optional[str]) -> None:
     for part in parts:
         part.unlink()
     shutil.copy(BUILD / extension.script, contents / "Resources" / extension.script)
+    if extension.fonts:
+        copy_fonts(contents / "Resources" / "fonts")
     with open(contents / "Info.plist", "wb") as plist:
         plistlib.dump(info_plist(extension), plist)
     sign(extension, identity)
@@ -368,11 +407,12 @@ def build(identity: Optional[str]) -> None:
 
 
 def build_harness() -> None:
-    """`preview-render`, which runs the script as the extension does, for this machine's processor."""
+    """`preview-render`, which runs the scripts and draws the thumbnails as the extensions do, for this
+    machine's processor."""
     arch = "arm64" if platform.machine() == "arm64" else "x86_64"
     swiftc(
         arch,
-        [SWIFT / "PreviewRenderer.swift", SWIFT / "PreviewImages.swift", SWIFT / "harness" / "main.swift"],
+        [SWIFT / "PreviewRenderer.swift", SWIFT / "PreviewImages.swift", SWIFT / "ThumbnailPage.swift", SWIFT / "harness" / "main.swift"],
         HARNESS,
         "-framework", "JavaScriptCore",
         "-framework", "UniformTypeIdentifiers",
@@ -473,6 +513,9 @@ def check_layout(extension: Extension, appex: Path, checks: Checks, signed: bool
     resources = appex / "Contents" / "Resources"
     checks.ok(binary.is_file(), f"{name} has its program")
     checks.ok((resources / extension.script).is_file(), f"{name} has its script")
+    if extension.fonts:
+        for file in [file for files in FONT_FILES.values() for file in files]:
+            checks.ok((resources / "fonts" / file).is_file(), f"{name} has the font {file}")
     if not binary.is_file():
         return
     both = sorted(architectures(binary)) == sorted(ARCHS)
@@ -605,6 +648,67 @@ def fixture_checks(checks: Checks) -> None:
     # or Lockdown Mode) it takes several times that, which this lets by: what it is after is a render
     # that never ends, since Quick Look gives an extension no more than a little while.
     checks.ok(seconds < 30, f"large.md ({large.stat().st_size // 1024} KB) renders in under 30 s", f"{seconds:.1f} s")
+    large.unlink()
+
+
+def thumbnail_checks(checks: Checks) -> None:
+    """Draws the thumbnail of each fixture as the extension does, from the extension's own script and
+    fonts, and reads what it drew: the blocks of the Clean view, and a picture of the page."""
+    script = BUILD / THUMBNAIL.script
+    fonts = THUMBNAIL.appex / "Contents" / "Resources" / "fonts"
+    pictures = BUILD / "thumbnails"
+    pictures.mkdir(exist_ok=True)
+
+    def blocks(path: Path) -> str:
+        done = subprocess.run([HARNESS, "--blocks", script, path], capture_output=True, text=True)
+        if done.returncode != 0:
+            checks.ok(False, f"{path.name} gives its blocks", done.stderr.strip())
+        return done.stdout
+
+    def has(text: str, label: str, *wanted: str) -> None:
+        for each in wanted:
+            checks.ok(each in text, f"{label} has {each[:60]!r}")
+
+    def lacks(text: str, label: str, *unwanted: str) -> None:
+        for each in unwanted:
+            checks.ok(each not in text, f"{label} has no {each[:60]!r}")
+
+    page = blocks(FIXTURES / "plain.md")
+    has(page, "the blocks of plain.md", '{"kind":"heading","level":1,"text":"Field notes"}', '"kind":"item"', '"kind":"quote"', '"kind":"code"', '"kind":"rule"')
+    lacks(page, "the blocks of plain.md", "only the author sees", "<!--", "**")
+    page = blocks(FIXTURES / "redlines.md")
+    has(page, "the blocks of redlines.md", "We will ship the new importer in April, after the security review.", "A second paragraph")
+    lacks(page, "the blocks of redlines.md", "March", "The old exporter", "k3x9", "Who signs off", "version", "<!--")
+    page = blocks(FIXTURES / "frontmatter.qmd")
+    has(page, "the blocks of frontmatter.qmd", '"text":"Setup"', "library(palmerpenguins)")
+    lacks(page, "the blocks of frontmatter.qmd", "Penguin bills", "include=FALSE")
+    page = blocks(FIXTURES / "table.md")
+    has(page, "the blocks of table.md", '"kind":"table"', '"Baseline"')
+
+    # A file with nothing in it but its ledger has no blocks: no thumbnail, and the icon stays.
+    empty = BUILD / "empty.md"
+    empty.write_text("<!-- redlines\nversion: 1\npeople: {}\nmarks: {}\ncomments: []\n-->\n", encoding="utf-8")
+    checks.ok(blocks(empty).strip() == "[]", "a file with only a ledger has no blocks")
+    empty.unlink()
+
+    # A picture of each page: it holds text, and is not all ink.
+    for fixture in ["plain.md", "redlines.md", "table.md", "frontmatter.qmd", "analysis.Rmd"]:
+        out = pictures / f"{fixture}.png"
+        done = subprocess.run([HARNESS, "--thumbnail", script, fonts, FIXTURES / fixture, out, "--width", "256"], capture_output=True, text=True)
+        found = re.search(r"thumbnail (\d+)x(\d+), (\d+) blocks .*, ink ([0-9.]+), in (\d+) ms", done.stdout)
+        checks.ok(done.returncode == 0 and found is not None, f"{fixture} has a thumbnail", (done.stderr or done.stdout).strip())
+        if found is not None:
+            print(f"       {done.stdout.strip()}", flush=True)
+            checks.ok(0.002 < float(found.group(4)) < 0.6, f"the thumbnail of {fixture} holds text, and is not all ink", f"ink {found.group(4)}")
+            checks.ok(out.is_file() and out.stat().st_size > 1000, f"the thumbnail of {fixture} is a picture")
+
+    # A large file gives its thumbnail as fast as a small one: a thumbnail reads the start of a file.
+    large = BUILD / "large-thumbnail.md"
+    large.write_text("# A long document\n\n" + "## A section\n\nA paragraph of text, which goes on for a while.\n\n- one\n- two\n\n" * 40000, encoding="utf-8")
+    started = time.monotonic()
+    done = subprocess.run([HARNESS, "--thumbnail", script, fonts, large, pictures / "large.png", "--width", "256"], capture_output=True, text=True)
+    seconds = time.monotonic() - started
+    checks.ok(done.returncode == 0 and seconds < 5, f"the thumbnail of a large file ({large.stat().st_size // 1024} KB) takes under 5 s", f"{seconds:.1f} s; {done.stderr.strip()}")
     large.unlink()
 
 
@@ -874,6 +978,8 @@ def check() -> None:
     checks.ok(asked == dynamic_type("zzqmdx"), "the dynamic types are the Mac's", f"{asked} vs {dynamic_type('zzqmdx')}")
     print("build-quicklook: the renderer in JavaScriptCore", flush=True)
     fixture_checks(checks)
+    print("build-quicklook: the thumbnails", flush=True)
+    thumbnail_checks(checks)
     print("build-quicklook: the local images", flush=True)
     image_checks(checks)
     print("build-quicklook: the pictures embedded as base64", flush=True)
@@ -891,7 +997,7 @@ def check_app(app: Path, signed: bool) -> None:
         if appex.is_dir():
             check_layout(extension, appex, checks, signed=signed)
             found.append(appex)
-    # The app imports the type that the extension lists for `.qmd`, conforming to Markdown, so that a
+    # The app imports the type that the extensions list for `.qmd`, conforming to Markdown, so that a
     # Mac where no other app claims `.qmd` gives its files that type (#1359).
     with open(app / "Contents" / "Info.plist", "rb") as handle:
         check_declared_types(plistlib.load(handle), checks)
@@ -916,7 +1022,7 @@ def main() -> None:
         print(__doc__)
         return
     if sys.platform != "darwin":
-        print("build-quicklook: skipped; the Quick Look extension is for the Mac app.", flush=True)
+        print("build-quicklook: skipped; the Quick Look extensions are for the Mac app.", flush=True)
         return
     identity = None
     if "--check-app" in args:

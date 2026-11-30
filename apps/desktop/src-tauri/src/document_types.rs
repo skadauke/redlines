@@ -23,7 +23,7 @@ const PUBLIC_MARKDOWN: &str = "public.markdown";
 
 /// Quarto's own type for its `.qmd` files (#1359), which the app imports and claims, as other
 /// Quarto tools do. It isn't Redlines' to export: the name is Quarto's, and a Mac where another app
-/// exports a type for `.qmd` gives its files that type. The Quick Look extension lists it, and the
+/// exports a type for `.qmd` gives its files that type. The Quick Look extensions list it, and the
 /// other types that can take `.qmd` (`QUARTO_TYPE` in `scripts/build-quicklook`).
 const QUARTO: &str = "org.quarto.qmarkdown";
 
@@ -256,7 +256,7 @@ fn the_quick_look_preview_lists_the_type_that_the_bundle_imports_for_quarto() {
         .find(|line| line.starts_with("QUARTO_TYPE = "))
         .expect("scripts/build-quicklook names QUARTO_TYPE");
     assert_eq!(line.split('"').nth(1), Some(QUARTO));
-    // The types that can take `.qmd` from it, which the extension lists too (#1359): the type that
+    // The types that can take `.qmd` from it, which the extensions list too (#1359): the type that
     // earlier builds exported, so that a copy that still has it is previewed, and the one that
     // another Markdown previewer's app declares. A third comes from the build's environment.
     let others = script

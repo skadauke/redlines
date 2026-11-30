@@ -11,10 +11,13 @@
 //
 // Prints one line a file: the file's name, what macOS gave back ("a thumbnail 512x512" or the error),
 // and the bundle identifiers of the extensions that were launched meanwhile. The log is read a few
-// seconds after each request, since the agent writes it a moment late.
+// seconds after each request, since the agent writes it a moment late. With PROBE_PICTURES set to a
+// folder it also writes each thumbnail it gets there, as `<file name>.png`.
 
 import Foundation
+import ImageIO
 import QuickLookThumbnailing
+import UniformTypeIdentifiers
 
 /// The thumbnail, or why there is none, of the file at `url`.
 func thumbnail(of url: URL) -> String {
@@ -25,6 +28,13 @@ func thumbnail(of url: URL) -> String {
     QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { representation, error in
         if let representation {
             said = "a thumbnail \(representation.cgImage.width)x\(representation.cgImage.height)"
+            if let folder = ProcessInfo.processInfo.environment["PROBE_PICTURES"],
+               let out = CGImageDestinationCreateWithURL(
+                   URL(fileURLWithPath: folder).appendingPathComponent(url.lastPathComponent + ".png") as CFURL,
+                   UTType.png.identifier as CFString, 1, nil) {
+                CGImageDestinationAddImage(out, representation.cgImage, nil)
+                CGImageDestinationFinalize(out)
+            }
         } else {
             said = "no thumbnail (\((error as NSError?)?.localizedDescription ?? "no reason given"))"
         }

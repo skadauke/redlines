@@ -35,13 +35,13 @@
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 #
 # One more secret of the `release` environment is not a credential, and a release builds without it:
-# QUICK_LOOK_EXTRA_TYPES, other apps' types for `.qmd` files, which the Quick Look extension lists so
+# QUICK_LOOK_EXTRA_TYPES, other apps' types for `.qmd` files, which the Quick Look extensions list so
 # that Space previews a Quarto file in Redlines whichever app's type the Mac gives it (#1359). The
 # repository never names those types, so they come from a secret, never a variable: Actions masks a
 # secret in its log and prints a variable's value in the header of each step that takes it, and this
 # repository's logs are public (docs/releasing.md, "Quick Look and `.qmd`"). Only the steps that
-# build and check the extension take it, and neither prints what it holds. Without it, the
-# extension lists only the types that scripts/build-quicklook writes down.
+# build and check the extensions take it, and neither prints what it holds. Without it, the
+# extensions list only the types that scripts/build-quicklook writes down.
 #
 # A release of this repository fails without any one of the credentials: it never ships an unsigned
 # app or an app without its update. A test build without them is built anyway, unsigned or not notarized or

@@ -1,4 +1,4 @@
-// The types that the Quick Look extension lists (scripts/build-quicklook, #1359). Quick Look asks an
+// The types that the Quick Look extensions list (scripts/build-quicklook, #1359). Quick Look asks an
 // extension for a file by the file's own type, never by what the type conforms to, so a Mac where
 // another app's type wins `.qmd` previews it in Redlines only if the extension lists that type. Two
 // such types are known and written in the script. The others come from the build's environment
@@ -40,7 +40,7 @@ ${body}
 
 const types = (extra?: string) => inScript('print(json.dumps(m.quick_look_types()))', extra);
 
-/** What the extension lists with nothing in the environment. */
+/** What the extensions list with nothing in the environment. */
 const KNOWN = [
   'net.daringfireball.markdown',
   'public.markdown',
@@ -51,18 +51,20 @@ const KNOWN = [
   'dyn.ah62d4rv4ge81e5pe',
 ];
 
-describe('the types the Quick Look extension lists', () => {
+describe('the types the Quick Look extensions list', () => {
   it('are Markdown’s, every type that can take .qmd that is written down, and R Markdown’s', () => {
     expect(types().value).toEqual(KNOWN);
   });
 
-  it('go in the extension’s Info.plist, and it is the only extension there is', () => {
+  it('go in both extensions’ Info.plist, as one list', () => {
     const listed = inScript(
       `print(json.dumps([m.info_plist(e)["NSExtension"]["NSExtensionAttributes"]["QLSupportedContentTypes"] for e in m.EXTENSIONS]))`,
       'com.example.one',
     ).value;
-    // One extension, the preview: macOS draws Finder's thumbnails of text itself (#1560).
-    expect(listed).toEqual([[...KNOWN, 'com.example.one']]);
+    expect(listed).toEqual([
+      [...KNOWN, 'com.example.one'],
+      [...KNOWN, 'com.example.one'],
+    ]);
   });
 
   it('add the types of QUICK_LOOK_EXTRA_TYPES after them, by whatever separates them', () => {

@@ -622,7 +622,9 @@ Redlines covers everything in the Markdown Guide's
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
-  then grows, and keeps its shape at every width and zoom (#1367); the page counts a picture's line at
+  then grows, and keeps its shape at every width and zoom (#1367); a picture on a line of its own has
+  only the space between blocks above it, so that in a column it lines up with the text beside it
+  (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
   into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
   size is stored as `<img width>`
@@ -1728,7 +1730,10 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at
   the gap nearest the pointer, with the same drop line. It is the project's own file, so it is
   never copied: the link is its path from the document. It is one step to undo, and a tracked
-  insertion with Track Changes on, and is refused where an image may not go (in code, say).
+  insertion with Track Changes on, and is refused where an image may not go (in code, say). A
+  picture dropped between blocks, from the sidebar or from Finder, leaves the text above the drop
+  where it is on the screen and grows down from the drop, even on the last screen of a page, which
+  the editor would otherwise keep at its end as the document grows (#1574).
 - **Cropping an image** (#624). Image › Crop… puts a crop box with a handle at each corner and edge over a
   local image; Return or Done applies it, Escape cancels. With the keys alone: the arrow keys move the
   box, Tab reaches each of the eight handles (named, "Top left corner, crop handle"), and the arrow keys
@@ -1884,7 +1889,10 @@ syntax Markdown needs, and never shows them.
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
-  block, which is taken back when the caret leaves it, as the empty paragraph is. A heading and a table cell
+  block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
+  list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
+  own and the text goes under it (#1568); at the start of any other paragraph it does what Return
+  does. A heading and a table cell
   are one line in Markdown: Shift-Return is refused inside them, with a word of why, and over a
   selection there it refuses before it deletes anything. At a heading's start or end it does what
   Return does (an empty paragraph beside it).
@@ -3254,12 +3262,16 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     exception for files (§11), loads the images itself (`PreviewImages.swift`), and hands them to
     Quick Look as the attachments of its answer, which the page names by `cid:` and which its
     Content-Security-Policy allows and nothing else (`img-src cid:`).
-  - **No thumbnails in Finder.** Redlines has no thumbnail extension, though an earlier build had
-    one (#345, #422). On macOS 27 the system's own text thumbnailer takes every file whose type
-    conforms to plain text, Markdown's and Quarto's among them, before any app's extension is
-    asked, so Finder draws such a file's text, markers and all, and an extension of Redlines'
-    could not run (#1560; docs/releasing.md, "Finder thumbnails", says what was checked, and what
-    is not known of macOS 13.3 to 26).
+  - **Thumbnails in Finder** are a second extension, `RedlinesThumbnail.appex`
+    (`QLThumbnailProvider`, `apps/desktop/quicklook/swift/thumbnail`). It draws the first blocks of
+    the Clean view as a page, from a script of its own in JavaScriptCore, reads the one file it is
+    asked for (64 KB at most), has the sandbox and no network, and never calls the app or the
+    `redlines` program. The same script builds, signs and checks both extensions. It lists the
+    same types as the preview, and where it lists a file's type the system's thumbnail service asks
+    it and draws its page: measured for `.qmd` and `.Rmd` where another app's type is theirs, with
+    the type listed, and not for a type it doesn't list, where macOS's own text thumbnailer draws the
+    text (docs/releasing.md, "Finder thumbnails", #1560). A Markdown file's own type is Apple's, and
+    which extension Finder asks for it is not settled there.
 
 ## 11. Security and privacy
 

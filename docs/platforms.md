@@ -36,7 +36,7 @@ Linux do today.
 | The default app for Markdown | `default_app.rs` | NSWorkspace | Says nothing yet (#1449) |
 | File types | `document-types.plist` | Info.plist's document types | None declared yet (#1449) |
 | The command line | `command_line.rs`, `command_line/administrator.rs` | `/usr/local/bin`, through `osascript`, or `~/.local/bin` | Linux: `/usr/local/bin` or `~/.local/bin`, with no administrator's prompt; Windows: not yet (#1448) |
-| Quick Look | `apps/desktop/quicklook` (Swift, about 500 lines), `quick_look.rs` | The preview extension | No preview yet (#1450) |
+| Quick Look | `apps/desktop/quicklook` (Swift, about 1,000 lines), `quick_look.rs` | The preview and thumbnail extension | No preview yet (#1450) |
 | The Dock icon | `dock_icon.rs` | AppKit | The window's icon, from a PNG; the setting says "Rotate the Window Icon" (`src/dock-icon.ts`) |
 | Showing a file, opening a link or an image | `files.rs` (`reveal`), `links.rs` (`opener`), `project.rs` (`viewer`) | `open -R`, `open`, Preview | `explorer`, `rundll32`; `xdg-open` |
 | What Finder keeps beside a name | `project.rs` (`finder`) | Aliases and Open With, refused before opening | Not checked yet (#1452) |
