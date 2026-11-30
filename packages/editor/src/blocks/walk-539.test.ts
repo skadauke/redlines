@@ -79,3 +79,73 @@ describe('walk seed 539: ⇧← and ⇧→ across a break, over the syntax in fr
     },
   ]);
 });
+
+// Return over a selection that ends inside the syntax in front of the text below (#1795's review):
+// ⇧⌘→ and ⇧⌥→ at the end of a paragraph can select `para[⏎⏎-] item`. Return there has nothing of
+// the text to delete, and the caret goes in front of the text below, past its bullet, number, `>`,
+// `#` or task box, where a letter typed reads as text of the block; it stood after the `-`, and
+// the `x` typed then took the item apart (`-x item`).
+const ends: [string, string, string][] = [
+  ['a bullet', 'para[⏎⏎-] item', 'para⏎⏎- xitem'],
+  ['a number', 'para[⏎⏎1]. item', 'para⏎⏎1. xitem'],
+  ["a number's delimiter", 'para[⏎⏎1.] item', 'para⏎⏎1. xitem'],
+  ["a heading's `#`", 'para[⏎⏎##] head', 'para⏎⏎## xhead'],
+  ["a quote's `>`", 'para[⏎⏎>] quote', 'para⏎⏎> xquote'],
+  ["a quote's `>` with no blank line", 'a[⏎>] quote', 'a⏎> xquote'],
+  ["a task item's bullet, before its box", 'para⟦⏎⏎-⟧ [ ] task', 'para⏎⏎- [ ] xtask'],
+  ["a task item's box", 'para⟦⏎⏎- [⟧ ] task', 'para⏎⏎- [ ] xtask'],
+  ['a bullet, from inside the text above', 'pa[ra⏎⏎-] item', 'pa⏎⏎- xitem'],
+];
+
+describe('Return over a selection that ends in the syntax in front of the text below', () => {
+  scriptRows(
+    ends.flatMap(([name, doc, file]) => [
+      {
+        name: `${name}: the caret goes in front of the text, Track Changes off`,
+        doc,
+        keys: ['Enter', { type: 'x' }],
+        tc: false,
+        expect: { file },
+      },
+      {
+        name: `${name}: Track Changes on`,
+        doc,
+        keys: ['Enter', { type: 'x' }],
+        tc: true,
+        expect: { newest: file },
+      },
+    ]),
+  );
+  scriptRows([
+    {
+      // Ctrl on the tests' platform, where CodeMirror's ⇧⌃→ selects as far as the `-`, as ⇧⌘→
+      // does on a Mac.
+      name: '⇧⌘→ at the end of a paragraph, Return and a letter',
+      doc: 'para‸⏎⏎- item',
+      keys: ['Mod-Shift-ArrowRight', 'Enter', { type: 'x' }],
+      tc: false,
+      expect: { file: 'para⏎⏎- xitem' },
+    },
+    {
+      name: '⇧⌘→ before a heading, Return and a letter, tracked',
+      doc: 'para‸⏎⏎## head',
+      keys: ['Mod-Shift-ArrowRight', 'Enter', { type: 'x' }],
+      tc: true,
+      expect: { caret: 'para⏎⏎## <ins>x‸</ins>head' },
+    },
+    {
+      name: '⇧⌥→ at the end of a paragraph selects the word below, and Return and a letter replace it',
+      doc: 'para‸⏎⏎1. item',
+      keys: ['Shift-Alt-ArrowRight', 'Enter', { type: 'x' }],
+      tc: false,
+      expect: { file: 'para⏎⏎1. x' },
+    },
+    {
+      name: '⇧↓ from the end of a paragraph, Return and a letter',
+      doc: 'para‸⏎⏎> quote',
+      keys: ['Shift-ArrowDown', 'Enter', { type: 'x' }],
+      tc: true,
+      expect: {},
+    },
+  ]);
+});
