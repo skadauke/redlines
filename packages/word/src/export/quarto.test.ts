@@ -174,6 +174,18 @@ describe('citations in the Word export (#1171)', () => {
     ).toContain('Knuth (1984) [emphasis mine] and Knuth (1984) [x](u).');
   });
 
+  it('leaves an escaped citation as the text it is, and counts it nowhere (#1628)', () => {
+    const citations = { bib: parseBibtex(BIB), style: 'chicago-author-date' as const };
+    const doc = (body: string) => DOC.replace(/^As .*$/m, body);
+    const out = quartoToMarkdown(
+      doc('Plain \\@knuth1984 and \\[@knuth1984; @lamport1994] but @knuth1984 and \\\\@knuth1984.'),
+      citations,
+    );
+    expect(out).toContain(
+      'Plain \\@knuth1984 and \\[@knuth1984; @lamport1994] but Knuth (1984) and \\\\Knuth (1984).',
+    );
+  });
+
   it('writes a key the bibliography lacks as the editor draws it, and names it (#1540)', async () => {
     const missing = new Set<string>();
     const citations = { bib: parseBibtex(BIB), style: 'chicago-author-date' as const };

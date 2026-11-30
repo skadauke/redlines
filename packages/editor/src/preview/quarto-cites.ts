@@ -42,7 +42,7 @@ import type { BibliographyTrouble } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { type Div, divsOf } from './divs.ts';
-import { blanked, pressLink } from './quarto-refs.ts';
+import { blanked, escapedAt, pressLink } from './quarto-refs.ts';
 import { includeFacet, includeTextsField } from './include-texts.ts';
 import { outerDoc, outerFacet, rootState } from './reading.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
@@ -157,6 +157,8 @@ function read(doc: Text): Citation[] {
     for (const bracket of whole.matchAll(BRACKET)) {
       const end = bracket.index + bracket[0].length;
       spans.push({ from: bracket.index, to: end });
+      // `\[@key]` is the text "[@key]", and what is inside it is no citation either.
+      if (escapedAt(whole, bracket.index)) continue;
       // A bracket that a `(`, `{` or `[` follows is a link or a span.
       if (/^[({[]/.test(whole.slice(end, end + 1)) || !plain(bracket.index, end)) continue;
       const said = bracketText(bracket[0]);
@@ -165,7 +167,7 @@ function read(doc: Text): Citation[] {
     for (const key of whole.matchAll(NARRATIVE)) {
       const from = key.index;
       const to = from + key[0].length;
-      if (XREF.test(key[1] ?? '') || !plain(from, to)) continue;
+      if (XREF.test(key[1] ?? '') || !plain(from, to) || escapedAt(whole, from)) continue;
       if (spans.some((span) => from >= span.from && to <= span.to)) continue;
       // Not in an address or an autolink.
       const word =
@@ -212,20 +214,35 @@ export function printedCitations(state: EditorState, text: string): string {
   const context = loaded ? contextOf(loaded, state) : undefined;
   const piecesOf = (items: Item[]) =>
     loaded && context ? piecesText(loaded.api.bracketPieces(items, context)) : undefined;
-  const brackets = text.replace(BRACKET, (bracket) => {
+  // `\[@key]` and `\@key` are text, printed without the backslash: their `@` is held out of
+  // the passes below, and put back at the end.
+  const held = '\uE0F0';
+  const literal = text.replace(BRACKET, (bracket, at: number) =>
+    escapedAt(text, at) ? bracket.replace(/@/g, held) : bracket,
+  );
+  const brackets = literal.replace(BRACKET, (bracket, at: number) => {
+    if (escapedAt(literal, at)) return bracket;
     const said = bracketText(bracket);
     if (!said) return bracket;
     return piecesOf(said.items) ?? said.text;
   });
-  return brackets.replace(LOCATED, (whole, key: string, bracket: string | undefined) => {
-    if (XREF.test(key)) return whole;
-    // The brackets after it are its locator, or else text that stays.
-    const where = bracket?.trim() ?? '';
-    const located = LOCATOR.test(where);
-    const rest = bracket === undefined || located ? '' : whole.slice(key.length + 1);
-    if (!loaded || !context) return `${located ? `${key} ${where}` : key}${rest}`;
-    return piecesText(loaded.api.narrativePieces(key, context, located ? where : '')) + rest;
-  });
+  const printed = brackets.replace(
+    LOCATED,
+    (whole, key: string, bracket: string | undefined, at: number) => {
+      if (XREF.test(key)) return whole;
+      if (escapedAt(brackets, at)) return whole;
+      // The brackets after it are its locator, or else text that stays.
+      const where = bracket?.trim() ?? '';
+      const located = LOCATOR.test(where);
+      const rest = bracket === undefined || located ? '' : whole.slice(key.length + 1);
+      if (!loaded || !context) return `${located ? `${key} ${where}` : key}${rest}`;
+      return piecesText(loaded.api.narrativePieces(key, context, located ? where : '')) + rest;
+    },
+  );
+  // The backslash of an escaped `@` or `[` isn't printed, as pandoc prints the text.
+  return printed
+    .replace(/(?<!\\)((?:\\\\)*)\\(?=@|\[[^\][\n]*\uE0F0)/g, '$1')
+    .replace(new RegExp(held, 'g'), '@');
 }
 
 /**
