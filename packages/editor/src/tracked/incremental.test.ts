@@ -3,8 +3,8 @@
 // is what drawing the whole text again gives: after edits that open and close marks and comments,
 // moves of the caret, changes of view and steps of the parse, in a document of every kind of block
 // and mark.
-import { forceParsing } from '@codemirror/language';
-import { afterEach, describe, expect, it } from 'vitest';
+import { forceParsing, syntaxTree } from '@codemirror/language';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setViewModeEffect } from './field.ts';
 import { createEditor, type Editor } from '../index.ts';
 import { freshDisplay, keptDisplay, trackedStats } from './decorations.ts';
@@ -23,11 +23,18 @@ const IDS = Array.from(
     `b${'cdfghjkmnpqrstvwxz23456789'[i % 26]}${'cdfg'[Math.floor(i / 26) % 4]}${'hjkm'[Math.floor(i / 104)]}`,
 );
 
+/** More ids, for a longer document whose marks are all apart: 6,859 of them. */
+const L = 'bcdfghjkmnpqrstvwxz';
+const MORE_IDS = Array.from(
+  { length: 19 ** 3 },
+  (_, i) => `b${L[Math.floor(i / 361) % 19]}${L[Math.floor(i / 19) % 19]}${L[i % 19]}`,
+);
+
 /** A document of every kind of block, with marks of every kind, and the ledger that goes with them. */
-function documentOf(blocks: number): string {
+function documentOf(blocks: number, idList: readonly string[] = IDS): string {
   const parts: string[] = [];
   let m = 0;
-  const id = () => IDS[m++ % IDS.length]!;
+  const id = () => idList[m++ % idList.length]!;
   for (let n = 0; n < blocks; n++) {
     const a = id();
     const b = id();
@@ -50,7 +57,7 @@ function documentOf(blocks: number): string {
       ][n % 12]!,
     );
   }
-  const ids = IDS.slice(0, Math.min(m, IDS.length));
+  const ids = idList.slice(0, Math.min(m, idList.length));
   const entries = ids.map((id) => `  ${id}: {by: ada, at: 2026-10-31T09:30Z}\n`).join('');
   return `${parts.join('\n\n')}\n\n<!-- redlines\nversion: 1\nmarks:\n${entries}-->\n`;
 }
@@ -204,6 +211,107 @@ describe('the tracked display, kept and drawn again in windows', () => {
         expect(keptDisplay(view.state), what).toEqual(freshDisplay(view.state));
       }
       expect(trackedStats.windowed).toBeGreaterThan(trackedStats.whole * 3);
+    },
+    120_000,
+  );
+
+  /**
+   * A walk of edits, carets and steps of the parse, in a document of every kind of block: with
+   * `slow`, the clock steps 30 ms a call during each edit, as on a slow machine, so that every
+   * reparse runs out of its 20 ms and keeps a tree cut short (#1423). Wherever the parse has reached
+   * the end, the display is the one drawing it all again gives.
+   */
+  function walk(seed: number, slow: boolean, snippets: readonly string[] = SNIPPETS) {
+    const doc = documentOf(600, MORE_IDS);
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, { doc, author, view: 'redlines' });
+    open.push(editor);
+    const { view } = editor;
+    forceParsing(view, view.state.doc.length, 10_000);
+    const next = random(seed);
+    let cut = 0;
+    let checks = 0;
+    /** The parse to `to`, in steps, as the background parse goes: a slice at a time. */
+    const parseTo = (to: number) => {
+      for (let at = syntaxTree(view.state).length; at < to;) {
+        at = Math.min(to, at + 6000);
+        forceParsing(view, at, 10_000);
+      }
+    };
+    const dispatch = (spec: Parameters<typeof view.dispatch>[0]) => {
+      let clock = Date.now();
+      const now = slow ? vi.spyOn(Date, 'now').mockImplementation(() => (clock += 30)) : null;
+      try {
+        view.dispatch(spec);
+      } finally {
+        now?.mockRestore();
+      }
+      if (syntaxTree(view.state).length < view.state.doc.length) cut++;
+    };
+    trackedStats.windowed = trackedStats.whole = 0;
+    for (let step = 0; step < 240; step++) {
+      const length = view.state.doc.length;
+      const pos = Math.floor(next() * length);
+      const kind = next();
+      let what: string;
+      if (kind < 0.4) {
+        const insert = snippets[Math.floor(next() * snippets.length)]!;
+        dispatch({ changes: { from: pos, insert }, selection: { anchor: pos + insert.length } });
+        what = `insert ${JSON.stringify(insert)} at ${pos}`;
+      } else if (kind < 0.55) {
+        const to = Math.min(length, pos + Math.floor(next() * 60));
+        dispatch({ changes: { from: pos, to } });
+        what = `delete ${pos}-${to}`;
+      } else if (kind < 0.7) {
+        dispatch({ selection: { anchor: pos } });
+        what = `select ${pos}`;
+      } else if (kind < 0.85) {
+        const tree = syntaxTree(view.state).length;
+        parseTo(Math.min(length, tree + Math.floor(next() * 6000)));
+        what = 'parse further';
+      } else {
+        parseTo(length);
+        what = 'parse to the end';
+      }
+      if (syntaxTree(view.state).length >= view.state.doc.length) {
+        checks++;
+        expect(keptDisplay(view.state), `${what}, step ${step}`).toEqual(freshDisplay(view.state));
+      }
+    }
+    forceParsing(view, view.state.doc.length, 10_000);
+    expect(keptDisplay(view.state), 'the end').toEqual(freshDisplay(view.state));
+    editor.destroy();
+    return { cut, checks, ...trackedStats };
+  }
+
+  it.each([2, 11, 23, 37, 53])(
+    'is what drawing it all again gives once the parse ends, after edits whose reparse was cut short (seed %i)',
+    (seed) => {
+      const { cut, checks } = walk(seed, true);
+      // Most edits' reparses were cut short, and the display was checked often.
+      expect(cut).toBeGreaterThan(60);
+      expect(checks).toBeGreaterThan(20);
+    },
+    120_000,
+  );
+
+  it.each([3, 17, 41])(
+    'draws a keystroke whose reparse is cut short in a window, as one whose reparse finishes (seed %i)',
+    (seed) => {
+      // Typing: text, words, line breaks, list and quote markup, no unclosed comment or fence,
+      // which reach to the end of the text and draw it whole however the parse goes.
+      const typing = ['x', ' word ', '\n\n', '\n', '- ', '> ', '<!--ins bddj-->', '<!-- note -->'];
+      const slow = walk(seed, true, typing);
+      const idle = walk(seed, false, typing);
+      expect(slow.cut).toBeGreaterThan(60);
+      // Drawn in windows, as when the parse finishes, where a new author's color draws it whole. A
+      // window drawn past the end of a tree cut short is drawn again when the parse gets there, and
+      // two of them at once (the ledger, here a third of the text) can be more than a window may
+      // be: a few more are drawn whole. Before #1423 a reparse cut short drew whole over a hundred
+      // times in these walks.
+      expect(slow.whole, JSON.stringify({ slow, idle })).toBeLessThan(slow.windowed / 40);
+      expect(slow.whole).toBeLessThanOrEqual(idle.whole + 8);
     },
     120_000,
   );
