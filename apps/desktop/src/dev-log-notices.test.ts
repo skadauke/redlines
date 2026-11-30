@@ -8,7 +8,7 @@
 import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor, type ViewMode } from '@redlines/editor';
 import { createFormatting } from '@redlines/formatting';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createDevLog,
   documentHash,
@@ -28,13 +28,19 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** The writes are asynchronous (the document's hash is a digest): wait for them to land. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/**
+ * Waits for the entries to land. An entry is written after the document's hash, which is a digest
+ * and takes as long as the machine lets it: a wait of a fixed time failed under load.
+ */
+const landed = (entries: unknown[], count = 1) =>
+  vi.waitFor(() => expect(entries).toHaveLength(count), { timeout: 4000, interval: 5 });
 
 /**
  * An editor and the Format plugin, as `main.ts` wires them to the dev log: the logged notice, the
  * editor's `onNotice` and the plugin's `refuse` from `logNotices`. What the link is asked to write
  * is kept: `lines` for the log's lines, `entries` for its folders; `shown` is what the person saw.
+ * An entry is written only after the app has read where it was (`reads`, the times it did, which
+ * is at the moment of the refusal): a notice that asks for none writes none, and no waiting shows it.
  */
 async function mount(
   doc: string,
@@ -64,7 +70,11 @@ async function mount(
   const shown: string[] = [];
   const notice: Notice = { flash: (text) => shown.push(text), destroy: () => {} };
   // The editor says its notices to `notices`, which reads the editor: as `main.ts` is written.
-  const notices = logNotices(notice, devLog, () => eventContext(editor, 'notes.md'));
+  let reads = 0;
+  const notices = logNotices(notice, devLog, () => {
+    reads++;
+    return eventContext(editor, 'notes.md');
+  });
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, {
@@ -81,7 +91,7 @@ async function mount(
     refuse: notices.refuse,
   });
   forceParsing(editor.view, editor.view.state.doc.length, 10_000);
-  return { editor, notice, shown, lines, entries };
+  return { editor, notice, shown, lines, entries, reads: () => reads };
 }
 
 const select = (editor: Editor, anchor: number, head = anchor) =>
@@ -114,7 +124,7 @@ describe('a refusal that a command says (#1561)', () => {
     select(editor, 10, 14);
     // Format ▸ Paragraph ▸ Code Block: the plugin refuses, and says why in its own words.
     expect(editor.commands.run('block.code')).toBe(false);
-    await settle();
+    await landed(entries);
     expect(shown).toEqual([NO_HEADING_CODE]);
     expect(entries.map(({ kind, summary }) => [kind, summary])).toEqual([
       ['refusal', NO_HEADING_CODE],
@@ -138,7 +148,7 @@ describe('a refusal that a command says (#1561)', () => {
     select(editor, 10, 14);
     editor.commands.run('block.code');
     select(editor, 0);
-    await settle();
+    await landed(entries);
     expect(parsed(entries[0]!.files, 'refusal.json')['selection']).toEqual({
       anchor: 10,
       head: 14,
@@ -150,7 +160,7 @@ describe('a refusal that a command says (#1561)', () => {
     const { editor, entries } = await mount('One two three.\n', { tracking: true, view: 'raw' });
     select(editor, 4, 7);
     expect(editor.commands.run('format.bold')).toBe(false);
-    await settle();
+    await landed(entries);
     expect(entries.map(({ kind }) => kind)).toEqual(['refusal']);
     expect(parsed(entries[0]!.files, 'refusal.json')).toMatchObject({
       view: 'raw',
@@ -160,11 +170,15 @@ describe('a refusal that a command says (#1561)', () => {
   });
 
   it('writes nothing in a release build, which keeps no log, and still tells the person', async () => {
-    const { editor, shown, lines, entries } = await mount(HEADING, { tracking: true, log: false });
+    const { editor, shown, lines, entries, reads } = await mount(HEADING, {
+      tracking: true,
+      log: false,
+    });
     select(editor, 10, 14);
     editor.commands.run('block.code');
-    await settle();
     expect(shown).toEqual([NO_HEADING_CODE]);
+    // Nothing is read for a log that isn't kept, and nothing is written.
+    expect(reads()).toBe(0);
     expect(lines).toEqual([]);
     expect(entries).toEqual([]);
   });
@@ -173,29 +187,30 @@ describe('a refusal that a command says (#1561)', () => {
 describe('a notice that refuses nothing (#1561)', () => {
   it('is an alert line and no entry, whoever says it', async () => {
     const doc = 'Intro.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nEnd.\n';
-    const { editor, notice, shown, lines, entries } = await mount(doc, { tracking: true });
+    const { editor, notice, shown, lines, entries, reads } = await mount(doc, { tracking: true });
     // The app's own notices: "Copied the answer.", "Couldn’t open the image.".
     notice.flash('Copied the answer.');
     notice.flash('Couldn’t open the image.');
     // A command's: Quote over a table goes below it, and says so (not a refusal).
     select(editor, 2, doc.indexOf('| 1') + 4);
     expect(editor.commands.run('insert.quote')).toBe(true);
-    await settle();
     expect(shown).toHaveLength(3);
     expect(shown[2]).toMatch(/put below it/);
     expect(lines).toEqual(shown.map((text) => ['alert', text]));
+    // An entry begins by reading where the window is: none was asked for, so none will land.
+    expect(reads()).toBe(0);
     expect(entries).toEqual([]);
   });
 
   it('is a note line, and no entry, when an edit was widened to keep the file and the document alike', async () => {
-    const { editor, shown, lines, entries } = await mount(CROSSING, { tracking: true });
+    const { editor, shown, lines, entries, reads } = await mount(CROSSING, { tracking: true });
     select(editor, CROSSING.indexOf('12'), CROSSING.indexOf('33') + 2);
     editor.commands.run('format.bold');
-    await settle();
     expect(editor.getDoc()).not.toBe(CROSSING);
     // The person still sees it, once; the log calls it a note, which is not a refusal to study.
     expect(shown).toEqual([WIDENED]);
     expect(lines.filter(([kind]) => kind === 'note')).toEqual([['note', WIDENED]]);
+    expect(reads()).toBe(0);
     expect(entries).toEqual([]);
   });
 });
