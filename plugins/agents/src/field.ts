@@ -39,7 +39,7 @@ export function fitField(field: HTMLTextAreaElement, maxLines: number): void {
   field.style.overflowY = content > most + 1 ? 'auto' : 'hidden';
 }
 
-export interface Suggestion {
+interface Suggestion {
   /** Offers `text`, or none. A new suggestion shows again after one was put away. */
   set(text: string | null): void;
   /** The suggestion that shows now, or null. */
