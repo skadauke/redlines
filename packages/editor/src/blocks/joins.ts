@@ -196,7 +196,7 @@ const BELOW_CHANGES =
 
 /** Why an item can't go up a level where the line after it would become part of its text. */
 const ABSORBED =
-  "This item can't go up a level: the line after it would read as part of its text, since a number other than 1, an empty item or an underline can't start a block right under text. Put a blank line between them first.";
+  "This item can't go up a level: the line after it would become part of its text. Put a blank line between them first.";
 
 /**
  * A line as the original view reads it, every change on it rejected (an insertion's text goes, a

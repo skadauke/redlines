@@ -344,7 +344,7 @@ describe('Undo and Redo that have nothing to take back', () => {
     const ui = editor.getUiState();
     expect(ui).toMatchObject({ canUndo: false, canRedo: false });
     expect(ui.disabledReasons['edit.undo']).toBe(
-      'Undo isn’t available after the file changed on disk.',
+      'Undo starts again after the file reloads from disk.',
     );
     expect(ui.disabledReasons['edit.redo']).toBe(
       'Redo isn’t available after the file changed on disk.',

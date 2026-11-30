@@ -297,3 +297,41 @@ describe('deleting the first block of an item, beside its neighbors (#1519)', ()
     );
   }, 60_000);
 });
+
+// #1715, what #1743 left: a task item's text deleted with Delete a key at a time, a block under it.
+// After the first key the author's deletion's opener stands alone after the box (format §3.3), and
+// the rest of the text on the next line. The last key was written as the deletion of the whole
+// item, its marker and box with it, and the block under it left the list in the newest view. It
+// reads as the text deleted at once now, and alike in every order. LF and CRLF.
+describe('a task item’s text deleted with Delete a key at a time, a block under it (#1715)', () => {
+  const shapes: [label: string, body: string][] = [
+    ['a paragraph under it, an item after', '- [x] One\n\n- [ ] Two\n\n  Three.\n\n- [ ] Four'],
+    ['a rule under it', '- [ ] One\n\n- [ ] Two\n\n  ---'],
+    ['a quote under it', '- [ ] One\n\n- [ ] Two\n\n  > q'],
+    ['a numbered task item', '1. [ ] One\n\n2. [ ] Two\n\n   Three.'],
+    ['in a quote', '> - [ ] One\n>\n> - [ ] Two\n>\n>   Three.'],
+  ];
+  /** The file after Delete at the start of `Two`'s first letter that is left, as the editor sends it. */
+  const deleteNext = (text: string, ids: string[]): string => {
+    const own = /<!--del k3x9 [^]*?-->(?:\r?\n[ \t>]*)?/.exec(text);
+    const at = own ? own.index + own[0].length : text.indexOf('Two');
+    const edit = { from: at, to: at + 1, insert: '' };
+    return applyChanges(text, trackedEdits(text, [edit], context(ada, ids)).changes);
+  };
+  for (const crlf of [false, true]) {
+    for (const [label, raw] of shapes) {
+      it(`${label}${crlf ? ', CRLF' : ''}`, () => {
+        const body = crlf ? raw.replaceAll('\n', '\r\n') : raw;
+        let out = file(body);
+        for (const step of [0, 1, 2]) {
+          out = deleteNext(out, step === 0 ? ['k3x9'] : ['m2bd']);
+          expectSound(`${label}, key ${step + 1}`, out);
+        }
+        // As the text deleted at once reads.
+        expect(newestView(out).text.trimEnd()).toBe(
+          newestView(deleted(file(body), 'Two')).text.trimEnd(),
+        );
+      }, 60_000);
+    }
+  }
+});
