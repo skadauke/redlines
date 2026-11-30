@@ -202,6 +202,41 @@ describe('walk seed 483: Shift-Tab in an empty item with nested items', () => {
       expect: {},
     },
     {
+      // An empty item of the file, not the author's own: the marker's line and the lines under it
+      // are one substitution, so that no decision of one change alone leaves them apart (the
+      // marker's change rejected alone read `<li></li><li>alpha</li>` where the newest view had
+      // the item under `text`).
+      name: 'an empty item of the file, tracked, then one decision',
+      doc: '* note⏎    1. text⏎        1. ‸⏎            1. alpha',
+      keys: ['Shift-Tab', { decide: 'reject' }],
+      tc: true,
+      expect: { file: '* note⏎    1. text⏎        1. ⏎            1. alpha' },
+    },
+    {
+      name: 'an empty item of the file, tracked, accepted',
+      doc: '* note⏎    1. text⏎        1. ‸⏎            1. alpha',
+      keys: ['Shift-Tab', { decide: 'accept' }],
+      tc: true,
+      expect: {},
+    },
+    {
+      // Code under the item is code already. Tracked, it stays where it is, as Backspace leaves it
+      // (no substitution in an item can hold it), and the key writes the marker's line as before,
+      // not a refusal; untracked, it moves with the item, which keeps its text.
+      name: 'code under it, tracked, stays',
+      doc: '- a⏎  - ‸⏎        - c',
+      keys: ['Shift-Tab'],
+      tc: true,
+      expect: { file: '- a⏎- ⏎        - c' },
+    },
+    {
+      name: 'code under it, untracked, moves and keeps its text',
+      doc: '- a⏎  - ‸⏎        - c',
+      keys: ['Shift-Tab'],
+      tc: false,
+      expect: { file: '- a⏎- ⏎      - c' },
+    },
+    {
       // Where the nested items still stand under the item's text, as a list, they stay.
       name: 'nothing moves where the sublist stays a list',
       doc: '- text⏎  - beta‸⏎    - alpha',

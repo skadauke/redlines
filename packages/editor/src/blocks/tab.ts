@@ -10,8 +10,10 @@
 
 import { type ChangeSpec, EditorSelection, type EditorState } from '@codemirror/state';
 import {
+  accept,
   applyChanges,
   EditError,
+  reject,
   trackedEdits,
   type FormatOp,
   type TextChange,
@@ -202,8 +204,13 @@ function nestedMove(
   const { doc } = state;
   const column = lines[0]!.column + by;
   let needed = false;
+  const tracking = state.field(trackingField, false);
   for (let child = item.node.firstChild; child; child = child.nextSibling) {
     if (child.name === 'ListMark' || child.name === 'Task') continue;
+    // Code under it is code already, and keeps being code. Untracked it moves with the rest, which
+    // keeps its text; tracked, as Backspace leaves it (`leaving` in `joins.ts`), it stays where it
+    // is, with the spaces its text gains, since no substitution in an item can hold it.
+    if (tracking && (child.name === 'CodeBlock' || child.name === 'FencedCode')) continue;
     const row = doc.lineAt(child.from);
     if (row.number === item.line.number) continue;
     const lead = /^[ \t>]*/.exec(row.text)![0].length;
@@ -259,11 +266,26 @@ function trackedMove(
       doc.sliceString(mark.to, one.from) +
       one.insert,
   };
+  const ctx = contextFor(state);
+  const forms: (() => { changes: TextChange[]; markIds: readonly string[] } | null)[] = [
+    // The marker's line and the lines' substitution, side by side: where the marker's line is the
+    // break of the author's own split, the tracked layer writes it as it stands.
+    () => trackedEdits(text, [mark, one], ctx),
+  ];
+  if (whole) {
+    forms.push(() => trackedEdits(text, [whole], ctx));
+    forms.push(() => widenedFirstEdits(text, [whole], ctx));
+  }
   let error: unknown = null;
-  for (const edits of whole ? [[mark, one], [whole]] : [[mark, one]]) {
+  for (const form of forms) {
     try {
-      const { changes } = trackedEdits(text, edits, contextFor(state));
-      if (readsWorse(text, applyChanges(text, changes))) continue;
+      const made = form();
+      if (!made) continue;
+      const { changes, markIds } = made;
+      const after = applyChanges(text, changes);
+      if (readsWorse(text, after)) continue;
+      // Every state of the decisions reads alike, a decision of one mark alone included.
+      if (markIds.some((id) => decidedAloneReadsWorse(text, after, id))) continue;
       const caret = caretKeptInLine(state, changes, head);
       return {
         changes,
@@ -281,6 +303,21 @@ function trackedMove(
   if (error instanceof EditError)
     return { ...nothing(state), userEvent: 'indent', refusal: error.message };
   return null;
+}
+
+/** Whether accepting or rejecting the mark `id` alone leaves a file that reads worse than `text`. */
+function decidedAloneReadsWorse(text: string, after: string, id: string): boolean {
+  for (const decide of [accept, reject]) {
+    let decided: string;
+    try {
+      decided = applyChanges(after, decide(after, id));
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      continue;
+    }
+    if (readsWorse(text, decided)) return true;
+  }
+  return false;
 }
 
 /**
