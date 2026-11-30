@@ -25,6 +25,14 @@ export { idsIn, isId, newId } from './ids.ts';
 export { decodePayload, encodePayload } from './payload.ts';
 export { plainPayload } from './changes.ts';
 export { describePictureChange, pictureOf } from './picture-change.ts';
+export {
+  embeddedPictures,
+  expandStandIns,
+  hideEmbedded,
+  standInOf,
+  withoutEmbedded,
+} from './embedded.ts';
+export type { EmbeddedPicture } from './embedded.ts';
 export type { Picture } from './picture-change.ts';
 export { parse, parseStats } from './parse.ts';
 export type { Change as ParseChange } from './scan.ts';

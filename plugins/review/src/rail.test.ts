@@ -2715,6 +2715,8 @@ describe('the notes follow the view', () => {
     expect(slides).toEqual([
       '.rl-rail-sliding .rl-note',
       '.rl-rail-sliding.rl-rail-compact .rl-note-dot',
+      // A badge (#1377) is in the stack as a note is, and slides with the notes.
+      '.rl-rail-sliding .rl-badge',
     ]);
     // Every selector that moves something by a transition is among those Reduce Motion stops, and
     // each stops it.
