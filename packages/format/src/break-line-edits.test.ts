@@ -272,7 +272,7 @@ describe('what the rule leaves as it was', () => {
   it("is told where the break is another person's split (#447)", () => {
     const text = file('> 41<!--split k3x9-->\n>\n> 42', { k3x9: 'bo' });
     const at = newestView(text).text.indexOf('>\n> 42');
-    expect(() => edited(text, at, at + 1, '', ada, counting())).toThrow(/Decide Bo/);
+    expect(() => edited(text, at, at + 1, '', ada, counting())).toThrow(/This edit would leave Bo/);
   });
 });
 
@@ -301,7 +301,9 @@ describe('a hard break above the blank line', () => {
       '> One <!--ins k3x9--><!--del m2bd x--><!--/k3x9--> <!--ins n8fx--><!--del p7qd y--><!--/n8fx-->\n>\n> Two';
     const text = file(body, { k3x9: 'bo', m2bd: 'ada', n8fx: 'ada', p7qd: 'bo' });
     const at = newestView(text).text.indexOf('\n>\n') + 1;
-    expect(() => edited(text, at, at + 1, 'x')).toThrow(/ends in two spaces/);
+    expect(() => edited(text, at, at + 1, 'x')).toThrow(
+      /beside the change at the end of the line above/,
+    );
     // Typed blank, the paragraph still ends there, and the change is written as it was.
     const { after, typed } = edited(text, at, at + 1, '> ');
     expect(newestView(after).text).toBe(typed);
@@ -333,7 +335,7 @@ describe('a change inside the underline of a setext heading, which is a line of 
   it('refuses a change of a part of it, as a change in a line that is only syntax', () => {
     // In a quote the underline's text starts after the `> `: a range that starts there is a part
     // of the line, as the rule for a setext underline reads it.
-    const words = 'A line that is only Markdown syntax takes no change.';
+    const words = "Changes on a line made only of formatting symbols can't be tracked.";
     for (const [body, at, length, insert] of [
       ['Title\n---\n\nLast', '--', 1, 'x'],
       ['Title\n---\n\nLast', '-\n', 1, '=\n'],

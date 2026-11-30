@@ -59,7 +59,7 @@ function underBare(marker: string): Script[] {
 /** The words of the refusals that Return meets at a bare marker with Track Changes on: no write of the
  * Return that reads alike in every order is known for these shapes yet (lane R widens the edit). */
 const NOT_IN_INDENTATION =
-  "A marker can't go in a line's indentation, or in front of or inside its list marker, quote marker or heading #s.";
+  "Changes in front of a line's bullet, quote mark or heading # can't be tracked.";
 
 /** Return at a bare marker under an item of another kind of list (the second bug). */
 function returnAtBare(marker: string): Script[] {

@@ -84,6 +84,7 @@ describe('Save a Copy with Pictures Inside…', () => {
     expect(shown[0]!.text).toContain('with 1 picture inside');
     expect(shown[0]!.text).toContain('GitHub');
     expect(shown[0]!.text).toContain('unchanged');
+    expect(shown[0]!.kind).toBe('news');
   });
 
   it('keeps a picture it can’t read as a link and says so; a cancelled panel says nothing', async () => {
@@ -104,6 +105,8 @@ describe('Save a Copy with Pictures Inside…', () => {
     expect(saveAs.mock.calls[1]![0]).toBe(DOC);
     expect(shown[0]!.text).toContain('1 picture couldn’t be read');
     expect(shown[0]!.text).toContain('“pics/cat.png”');
+    // A picture the copy couldn't hold stays said: a warning.
+    expect(shown[0]!.kind).toBe('warning');
     expect(copySavedText('c.md', 0, [], 0)).toBe('Saved “c.md”.');
   });
 });
@@ -149,6 +152,7 @@ describe('Save as Files', () => {
     expect(editor.getDoc()).toBe(DOC);
     expect(shown[0]!.text).toContain('Too large.');
     expect(shown[0]!.timeout).toBeUndefined();
+    expect(shown[0]!.kind).toBe('warning');
   });
 });
 

@@ -167,6 +167,7 @@ describe('carrying the pictures along with Save As and Move To (#1350, #1557)', 
     expect(shown[0]).toMatchObject({
       text: 'Copied 1 picture to the new folder. One link now points to its copy.',
       key: 'pictures-along',
+      kind: 'news',
     });
     expect(shown[0]?.timeout).toBeGreaterThan(0);
     expect(shown[0]?.action).toBeUndefined();
@@ -184,6 +185,7 @@ describe('carrying the pictures along with Save As and Move To (#1350, #1557)', 
     expect(shown[0]).toMatchObject({
       text: 'A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?',
       key: 'pictures-along',
+      kind: 'ask',
       action: { label: 'Copy' },
     });
     // It stays until it is answered.
@@ -226,6 +228,17 @@ describe('carrying the pictures along with Save As and Move To (#1350, #1557)', 
     expect(shown[1]?.action).toBeUndefined();
   });
 
+  it('keeps what it couldn’t copy said, as a warning, until it is read (#1556)', async () => {
+    const { along, shown } = page([{ ...none, copied: 1, refused: ['“big.png” is too large.'] }]);
+    await carryAlong(along, '/new/plan.md', ['a.png', 'big.png']);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({
+      text: 'Copied 1 picture to the new folder. “big.png” is too large.',
+      kind: 'warning',
+    });
+    expect(shown[0]?.timeout).toBeUndefined();
+  });
+
   it('does nothing to a document that another has taken the place of', async () => {
     const { along, shown, relinked } = page(
       [{ ...none, copied: 1, relinked: [{ from: '../a.png', to: 'images/a.png' }] }],
@@ -240,7 +253,7 @@ describe('carrying the pictures along with Save As and Move To (#1350, #1557)', 
     const { along, shown } = page([]);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await carryAlong(along, '/new/plan.md', ['a.png'])).toBe(false);
-    expect(shown).toEqual([{ text: PICTURES_NOT_CARRIED, key: 'pictures-along' }]);
+    expect(shown).toEqual([{ text: PICTURES_NOT_CARRIED, key: 'pictures-along', kind: 'warning' }]);
     shown.length = 0;
     expect(await carryAlong(along, '/new/plan.md', [])).toBe(false);
     expect(shown).toEqual([]);

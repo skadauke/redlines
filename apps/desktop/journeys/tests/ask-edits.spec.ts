@@ -178,3 +178,94 @@ test('an answer that suggests nothing has no list, and the text is as it was (li
   await expect(j.page.locator('.cm-content')).not.toContainText('begins once');
   await j.shot('ask-edits-none-light');
 });
+
+/** Decides the agent's changes one by one, as the rail's cards do: the first accepted, the second rejected. */
+async function decideTwo(j: Journey): Promise<void> {
+  await j.page.evaluate(() => {
+    const { editor } = window.__redlines!;
+    const [first, second] = editor.getParsed().marks.map((mark) => mark.id);
+    editor.accept([first!]);
+    editor.reject([second!]);
+  });
+  await j.settle();
+}
+
+for (const textSize of [1, 2]) {
+  for (const scheme of ['light', 'dark'] as const) {
+    const look = `${scheme}${textSize === 2 ? '-200' : ''}`;
+
+    test(`the chat shows each change the Ask suggested, and what became of it (${look})`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: DOC, tracking: false, view: 'redlines', scheme, textSize });
+      await asked(j, EVERYWHERE);
+      const bubble = j.page.locator('.rl-qa');
+      await bubble.getByRole('button', { name: 'Allow' }).click();
+      await expect(bubble.locator('.rl-qa-changes-title')).toHaveText('3 suggested changes');
+      await decideTwo(j);
+      await bubble.getByRole('button', { name: 'Open in Chat' }).click();
+      await expect(bubble).toBeHidden();
+
+      const chat = j.page.locator('.rl-chat');
+      await expect(chat).toBeVisible();
+      const cards = chat.locator('.rl-chat-change');
+      // The three changes, in the answer's message, with what became of each.
+      await expect(cards).toHaveCount(3);
+      await expect(chat.locator('.rl-chat-theirs')).toHaveCount(1);
+      await expect(cards.locator('.rl-chat-change-kind')).toHaveText([
+        'Replaced',
+        'Replaced',
+        'Replaced',
+      ]);
+      await expect(cards.locator('.rl-chat-change-state')).toHaveText([
+        'Accepted',
+        'Rejected',
+        'Pending',
+      ]);
+      await expect(cards.nth(2).locator('.rl-chat-change-new')).toHaveText('once');
+      // Nothing is cut off at the side of the column, and the words are the text's, not markup.
+      const log = chat.locator('.rl-chat-log');
+      expect(await log.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await log.innerText()).not.toMatch(/<!--|\\n|\*\*/);
+      await j.shot(`ask-edits-chat-${look}`);
+
+      // Undo takes the rejection back, and the card says Pending again.
+      await j.page.locator('.cm-content').getByText('We start with the 40 pilot teams').click();
+      await j.press('Meta+z');
+      await j.settle();
+      await expect(cards.locator('.rl-chat-change-state')).toHaveText([
+        'Accepted',
+        'Pending',
+        'Pending',
+      ]);
+    });
+  }
+}
+
+test('a pending card shows its change in the text, and a decided one does nothing (light)', async ({
+  start,
+}) => {
+  const j = await start({ doc: DOC, tracking: false, view: 'redlines', scheme: 'light' });
+  await asked(j, EVERYWHERE);
+  const bubble = j.page.locator('.rl-qa');
+  await bubble.getByRole('button', { name: 'Allow' }).click();
+  await expect(bubble.locator('.rl-qa-changes-title')).toHaveText('3 suggested changes');
+  await decideTwo(j);
+  await bubble.getByRole('button', { name: 'Open in Chat' }).click();
+  const cards = j.page.locator('.rl-chat .rl-chat-change');
+  await expect(cards).toHaveCount(3);
+  // The line the caret is on, from the editor's own state: the caret may be at a hidden marker.
+  const lineAtCaret = () =>
+    j.page.evaluate(() => {
+      const { state } = window.__redlines!.editor.view;
+      return state.doc.lineAt(state.selection.main.head).text;
+    });
+  await j.page.locator('.cm-content').getByText('We start with the 40 pilot teams').click();
+  // A decided card does nothing (it is marked disabled, which a click is not to wait for).
+  await cards.nth(0).click({ force: true });
+  expect(await lineAtCaret()).toContain('We start with the 40 pilot teams');
+  // The pending one, the third, goes to its paragraph.
+  await cards.nth(2).click();
+  await j.settle();
+  expect(await lineAtCaret()).toContain('Customers hear about the new date');
+});

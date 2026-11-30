@@ -360,9 +360,17 @@ repo root.
   both lists and granted to the windows whose code calls it; `src/command-permissions.node.test.ts`
   fails when a window's grants and the commands its code names (its entry point and what it
   imports) differ. Code a window shouldn't call goes in a file that window doesn't import.
-- News that must not interrupt goes in a notification (`apps/desktop/src/ui/notifications.ts`):
-  small cards stacked in the lower-right corner, in the theme's grays (never red), that never take
-  the focus. Updates use them (`src/update-notifications.ts`); no dialog ever tells of an update.
+- What the app says is one of four kinds, and its kind decides where it shows (#1556,
+  `apps/desktop/src/ui/messages.ts`, [design §5.15](docs/design.md)): a **refusal** (something you
+  tried didn't happen) or a **warning** (something went wrong, or may be lost) at the top center,
+  under the title bar, where a warning stays until it has been read; **news** (worth knowing, asks
+  nothing now) or a **question** (waits for its buttons) in the lower right, where it must not
+  interrupt. It is a notification (`apps/desktop/src/ui/notifications.ts`): a small card in the
+  theme's grays (never red) that never takes the focus, and it says its kind (`kind`). What a
+  person's own action did, in a word or two ("Track Changes on"), is passing words
+  (`notice.flash`). The table of design §5.15 has a row for every kind of message each source
+  makes: a new message adds its row, and `messages.node.test.ts` fails without it. Updates use
+  notifications (`src/update-notifications.ts`); no dialog ever tells of an update.
 - Interface text is never too small to read: at least 13 px, and 12 px for a caption, a timestamp
   or a hint. Give it the theme's sizes, `var(--rl-size-ui)` and `var(--rl-size-ui-small)`, or,
   where it follows the text size as the margin notes do, `var(--rl-size-ui-scaled)` and

@@ -47,6 +47,8 @@ export function pickerEntries(
   query: string,
   met?: readonly MetPerson[] | null,
   agentsOnly = false,
+  /** The author color you picked for yourself (`Author.color`): no one else is shown in it. */
+  picked?: number,
 ): PickerEntry[] {
   const wanted = query.trim().toLowerCase();
   const people = parsed.ledger.people;
@@ -70,6 +72,7 @@ export function pickerEntries(
       : parsed,
     me,
     met,
+    picked,
   );
   const colorOf = (handle: Handle) => colors.get(handle) ?? 0;
 
@@ -123,6 +126,8 @@ interface PickerDeps {
   getMet?(): readonly MetPerson[] | null;
   /** The handle of the person using the app. */
   me: Handle;
+  /** The author color the person picked for themselves, 1 to 8 (`Author.color`), if they did. */
+  getOwnColor?(): number | undefined;
   /** The agents the host lists, asked for each time the picker opens. */
   agents(): readonly AgentInfo[];
   /** List only the agents, as a question to an agent does (Ask). */
@@ -291,6 +296,7 @@ export function attachPicker(field: HTMLTextAreaElement, deps: PickerDeps): () =
       mention.query,
       deps.getMet?.(),
       deps.agentsOnly === true,
+      deps.getOwnColor?.(),
     );
     // The row that sets up an OpenClaw agent, for someone who has none (and is looking).
     const connect = deps.connectOpenClaw;
