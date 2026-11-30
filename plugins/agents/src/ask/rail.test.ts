@@ -114,7 +114,7 @@ async function mount(doc = DOC) {
     document: { path: () => '/repo/loan.md', generation: () => 0, read: () => editor.getDoc() },
     projectRoot: () => Promise.resolve({ folder: '/repo', isRepo: true, tooBroad: false }),
     settings: {
-      defaultScope: () => 'document',
+      access: () => 'document',
       consent: () => undefined,
       setConsent: () => {},
     },

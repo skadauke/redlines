@@ -5,6 +5,7 @@ import {
   REQUEST_MS,
   requestPane,
   takePaneRequest,
+  takeRequestedAction,
   watchPaneRequests,
 } from './pane-request.ts';
 import { PANES } from './panes.ts';
@@ -101,6 +102,50 @@ describe('watching for requests', () => {
     told('agents');
     told(JSON.stringify({ pane: 'agents', at: Date.now() - REQUEST_MS - 5 }));
     expect(shown).toEqual([]);
+    stop();
+  });
+});
+
+describe('a request that asks for something besides the pane (#1382)', () => {
+  it('carries Add Agent… or a new look at the agents, which the window takes once', () => {
+    for (const action of ['add', 'check'] as const) {
+      requestPane('agents', 1000, action);
+      expect(takePaneRequest(1500)).toBe('agents');
+      expect(takeRequestedAction()).toBe(action);
+      expect(takeRequestedAction()).toBeNull();
+    }
+  });
+
+  it('asks nothing besides the pane when it has no action, and forgets an earlier one', () => {
+    requestPane('agents', 1000, 'add');
+    expect(takePaneRequest(1000)).toBe('agents');
+    // Not taken by the window, and another request comes with none.
+    requestPane('agents', 2000);
+    expect(takePaneRequest(2000)).toBe('agents');
+    expect(takeRequestedAction()).toBeNull();
+  });
+
+  it('knows no other action, and none from a request that is no request', () => {
+    localStorage.setItem(
+      PANE_REQUEST_KEY,
+      JSON.stringify({ pane: 'agents', at: 1000, action: 'x' }),
+    );
+    expect(takePaneRequest(1000)).toBe('agents');
+    expect(takeRequestedAction()).toBeNull();
+    localStorage.setItem(
+      PANE_REQUEST_KEY,
+      JSON.stringify({ pane: 'nowhere', at: 1000, action: 'add' }),
+    );
+    expect(takePaneRequest(1000)).toBeNull();
+    expect(takeRequestedAction()).toBeNull();
+  });
+
+  it('reaches a window that is open with the pane, and the action to take', () => {
+    const heard: (string | null)[] = [];
+    const stop = watchPaneRequests((pane) => heard.push(`${pane}:${takeRequestedAction()}`));
+    requestPane('agents', Date.now(), 'check');
+    told(localStorage.getItem(PANE_REQUEST_KEY));
+    expect(heard).toEqual(['agents:check']);
     stop();
   });
 });
