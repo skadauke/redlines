@@ -102,3 +102,25 @@ describe('walk seed 376: Shift-Return at the end of a paragraph, taken back, the
     },
   ]);
 });
+
+describe('walk seed 307: ⌥↑ after Return at a soft line break, with Track Changes on', () => {
+  scriptRows([
+    {
+      // Return there writes two line breaks that read as one after its split: the move put the
+      // paragraphs apart by both, a stray blank line in the moved text.
+      name: 'the paragraph below the break moves up',
+      doc: 'éclair delta‸⏎42 gamma',
+      keys: ['Enter', 'Alt-ArrowUp'],
+      tc: true,
+      expect: { file: '<sub éclair delta⏎42 gamma>⏎⏎42 gamma⏎⏎éclair delta</sub>' },
+    },
+    {
+      name: "the walk: in another person's insertion, twice Return, then ⌥↑",
+      doc: 'éclair <ins>delta‸⏎42</ins> gamma',
+      keys: ['Enter', 'Enter', 'Alt-ArrowUp'],
+      tc: true,
+      others: 'bo',
+      expect: {},
+    },
+  ]);
+});

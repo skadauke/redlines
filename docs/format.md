@@ -3921,7 +3921,9 @@ deletion.
   Track Changes on, and moves the closed block, in one step to undo (#1203). Where the closed block
   would have nowhere to go either (it is the only block), nothing is written.
 - **The text.** The moved text is the newest view of the blocks, with the break that the siblings
-  have between them. Ordered lists keep their written numbers.
+  have between them, with one blank line at most: a second blank line between them (as the two
+  line breaks a tracked Return at a soft line break writes, §3.4) is not carried into the moved
+  text. Ordered lists keep their written numbers.
 - **The blocks' own marks go with them (#1569).** Where the blocks hold marks wholly inside them
   (another person's insertion, deletion, replacement, comment or highlight, or the mover's own), the
   copy carries them: the move is written as it would be of the blocks as the original view reads
