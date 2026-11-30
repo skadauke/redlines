@@ -1749,11 +1749,14 @@ Export as PDF are built.
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
-  nested items keep their own markers. A loose list stays as loose as it was. With Track Changes
+  nested items keep their own markers. A loose list stays as loose as it was, and the items of a
+  loose list pasted into a tight one are tight there, as any pasted item takes the target's
+  spacing (#1566: cut from a loose list and pasted into an empty item, they went in as text, two
+  markers on one line). With Track Changes
   on the new items are one insertion, written as Return and typing write them, and every order of
   decisions reads alike. One Undo takes back the whole paste, the selection's deletion with it.
-  Pasting list items into a paragraph outside any list, a paste with a blank line between its
-  items, one with items that hold more than text and nested items, a selection over a marker, and
+  Pasting list items into a paragraph outside any list, one with items that hold more than text
+  and nested items (a second paragraph, code), a selection over a marker, and
   places where Return itself works another way (inside a code span's marks, at a line break inside
   an item's text) go in as text, as they did.
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
