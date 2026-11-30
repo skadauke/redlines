@@ -574,6 +574,20 @@ function holdsOthersChange(state: EditorState, from: number, to: number): string
   return `This line holds a tracked change by ${names.join(' and ')}, which the join would have to write again. Decide that change first, or edit it in the Plain view.`;
 }
 
+/** Whether every mark with a marker in `from`–`to` is the author's own (and there is one). */
+function onlyOwnMarks(state: EditorState, from: number, to: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  if (!parsed || !me) return false;
+  const marks = parsed.marks.filter((mark) =>
+    mark.segments.some(
+      ({ open, close }) =>
+        (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+    ),
+  );
+  return marks.length > 0 && marks.every((mark) => mark.entry.by === me);
+}
+
 /** The names of the people whose marks have a marker in `from`–`to`. */
 function markNames(state: EditorState, from: number, to: number): string[] {
   const parsed = state.field(parsedField, false);
@@ -977,6 +991,16 @@ function outdent(state: EditorState, block: Block): KeyEdit {
   );
 }
 
+/** The prefix and number of a numbered item on `line`, or of an empty item (no number): an item
+ * that reads as text of a paragraph right above it, unless it is numbered 1. Null for any other
+ * line. */
+function itemNumberedOn(line: { text: string }): RegExpExecArray | null {
+  return (
+    /^([ \t>]*)(\d{1,9})[.)](?:[ \t]|$)/.exec(line.text) ??
+    /^([ \t>]*)(?:[-+*]|(\d{1,9})[.)])[ \t]*$/.exec(line.text)
+  );
+}
+
 /**
  * The first item of a list at the top level, out of the list: a paragraph. A one-item list as the
  * format's block change; otherwise the break and the item's marker replaced by a blank line, as a
@@ -1028,11 +1052,49 @@ function outOfList(
   // empty; an underline), which the format's reading of them would also differ on (#248).
   const bodyFirst =
     line.number === 1 || (matter && doc.lineAt(above.lines.to).number === line.number - 1);
-  if (!prev && bodyFirst && state.field(trackingField, false)) {
+  // (An item numbered other than 1, or an empty one, right under it takes the blank line below, in
+  // one replacement of the item's line, which the format writes as a replacement of the list where
+  // no finer form reads alike: the lines below are the list's then, #291.)
+  // Only an item of its own list, at its own column: a number further in is text of this item's
+  // paragraph to CommonMark (it can't interrupt it), which the editor's parse may read as a
+  // sublist, and the line keeps the item, as before (`1. a⏎   2. b⏎      - c`).
+  const numberBelow =
+    ownEnd.number < doc.lines ? itemNumberedOn(doc.line(ownEnd.number + 1)) : null;
+  const blankBelow =
+    numberBelow !== null &&
+    numberBelow[2] !== '1' &&
+    numberBelow[1] === state.sliceDoc(line.from, own.prefix.from);
+  // A pending change in the lines the replacement takes in is no part of it: the format holds a list
+  // with one only as several lists, not a paragraph and a list (the review of #1754), and the key
+  // keeps the item, in its own words, as before.
+  if (
+    blankBelow &&
+    !prev &&
+    bodyFirst &&
+    state.field(trackingField, false) &&
+    holdsOthersChange(state, line.from, doc.line(ownEnd.number + 1).to)
+  ) {
+    return { ...nothing(state), refusal: FIRST_NUMBERED };
+  }
+  if (!prev && !blankBelow && state.field(trackingField, false)) {
     for (let n = line.number + 1; n <= doc.lines; n++) {
       const row = doc.line(n).text;
       if (/^[ \t>]*$/.test(row)) break;
-      if (readsAsText(row)) {
+      if (bodyFirst && readsAsText(row)) {
+        return { ...nothing(state), refusal: FIRST_NUMBERED };
+      }
+      // A line of the author's own pending marks and nothing else (their insertion of a line
+      // break, `- a⏎<ins>⏎</ins>2. b`), or with them in front of text that would join this one:
+      // the list's replacement would fold it in and lose the break, so that the item below read
+      // as text of this one. The key keeps the item, as before, at the file's first line and
+      // under front matter, with a blank line after it or not; beside another person's mark the
+      // format refuses it in its own words (#1759).
+      const plain = row.replace(MARKER, '');
+      if (
+        plain !== row &&
+        (/^[ \t>]*$/.test(plain) || readsAsText(plain)) &&
+        onlyOwnMarks(state, doc.line(n).from, doc.line(n).to)
+      ) {
         return { ...nothing(state), refusal: FIRST_NUMBERED };
       }
     }
@@ -1053,10 +1115,7 @@ function outOfList(
   // The next item, numbered other than 1, right under it would be read into the paragraph.
   const last = ownEnd;
   if (last.number < doc.lines) {
-    const next = doc.line(last.number + 1);
-    const number =
-      /^([ \t>]*)(\d{1,9})[.)](?:[ \t]|$)/.exec(next.text) ??
-      /^([ \t>]*)(?:[-+*]|(\d{1,9})[.)])[ \t]*$/.exec(next.text);
+    const number = itemNumberedOn(doc.line(last.number + 1));
     if (number && number[2] !== '1') {
       // The first line of the file, Track Changes on: the format takes the marker out as a change
       // of its own, and has no place for the blank line that this item's number needs after it
@@ -1117,6 +1176,18 @@ function outOfList(
     if (first.to > block.text.from && 'insert' in first) {
       const rest = { ...done };
       delete rest.caretAt;
+      // At the body's first line with Track Changes on, the item numbered other than 1 below takes
+      // the blank line, and the format writes the replacement of the list, whose opener stands
+      // alone on its line in front of the new text: the caret goes to the start of that text,
+      // after the first line break and the quote's prefix (#291). (Kept from the replacement's
+      // end, it would stand after the text, in front of the new blank line.)
+      if (blankBelow && bodyFirst && state.field(trackingField, false)) {
+        return {
+          ...rest,
+          selection: EditorSelection.single(first.from),
+          caretAfterText: { from: first.from, text: `\n${outer}` },
+        };
+      }
       return {
         ...rest,
         selection: EditorSelection.single(first.from),
