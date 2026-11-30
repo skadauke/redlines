@@ -577,7 +577,7 @@ const HARD_BREAK_END = /(?:(?<!\\)(?:\\\\)*\\| {2,})$/;
 
 /** Why Return at the start of a nested list's first item, under the text of its item, is refused. */
 const NEEDS_BLANK_LINE =
-  "An empty item can't start a list right under a line of text in Markdown, and a blank line there would make the item above it loose. Put a blank line above the list first.";
+  "A list can't start right under a line of text. Put a blank line above it first.";
 
 /** Why Return at the start of a nested list's first item, under a line that ends in a hard break, is refused. */
 const NEEDS_BLANK_AFTER_HARD_BREAK = "A blank line right after a hard line break can't be tracked.";
