@@ -75,10 +75,12 @@ const question = (what: string) => `${what} Make the edit without tracking?`;
 describe('a block key that Track Changes refuses', () => {
   for (const [name, doc, key, words] of [
     [
-      'Backspace takes the first numbered item out of its list',
-      '1. ‸a\n2. b\n',
+      // (The first numbered item of a list above `2.` was the example here, which the list's
+      // replacement now holds, #1754.)
+      'Backspace takes a quote mark out of a quote in a quote, on the first line',
+      '> > ‸a\n> > b\n',
       'Backspace',
-      "Taking this item out of its list can't be tracked.",
+      "Taking out a bullet or quote mark on the first line of the file can't be tracked.",
     ],
     [
       'Backspace joins a block to a heading underlined in a quote',
@@ -128,9 +130,10 @@ describe('a block key that Track Changes refuses', () => {
   }
 
   it("asks in the key's own words where its other form only refuses: a bullet on the first line", async () => {
-    // Backspace in front of an item in a quote, on the file's first line: the key's edit is asked
-    // about, and its other form, the refusal, gives the words.
-    const doc = '> - ‸a\n> - b\n';
+    // Backspace in front of an item in a list, on the file's first line: the key's edit is asked
+    // about, and its other form, the refusal, gives the words. (An item in a quote was the example,
+    // which the quote's replacement now holds, #1759.)
+    const doc = '- - ‸a\n  - b\n';
     const made = untracked(doc, 'Backspace');
     const { editor, asked, notices } = load(doc, ['make']);
     press(editor, 'Backspace');
