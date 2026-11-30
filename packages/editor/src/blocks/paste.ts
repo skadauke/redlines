@@ -87,13 +87,14 @@ export const LOOKS_LIKE_ITEMS = /^[\r\n]*[ ]{0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+\S/;
 
 /**
  * The list items a pasted text is, or null when it is anything else: a text whose blocks are all
- * lists, with no blank line in it, whose items hold only text and nested items.
+ * lists, whose items hold only text and nested items. The items of a loose list are items as well
+ * (#1566): they take the target list's spacing, as every pasted item does, and the
+ * blank lines between them go.
  */
 export function pastedItems(raw: string): PastedItem[] | null {
   // The head first, on the text as it is, so that a long paste that is no list costs nothing.
   if (!LOOKS_LIKE_ITEMS.test(raw)) return null;
   const text = raw.replace(/\r\n?/g, '\n').replace(/^\n+/, '').trimEnd();
-  if (/\n[ \t]*\n/.test(text)) return null;
   const items: PastedItem[] = [];
   for (let list = markdown.parse(text).topNode.firstChild; list; list = list.nextSibling) {
     if (list.name !== 'BulletList' && list.name !== 'OrderedList') return null;

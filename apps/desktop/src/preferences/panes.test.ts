@@ -1268,6 +1268,274 @@ describe('the panes', () => {
       expect(row.button.disabled).toBe(true);
     });
 
+    /** The line about `.qmd` files, once it is there (#1559). */
+    const qmdLine = (container: HTMLElement) =>
+      container.querySelector<HTMLElement>(
+        '[data-row="Default app for Markdown"] [data-note="qmd"]',
+      );
+
+    const example = (also: string[]): DefaultApp => ({
+      status: 'other',
+      app: 'TextEdit',
+      qmd: { status: 'other', app: 'Example Editor', also },
+    });
+
+    it('says which app opens .qmd files, and which other files share their type', async () => {
+      const { container } = draw('general', {
+        defaultApp: () => Promise.resolve(example(['mdx', 'rmd'])),
+      });
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      expect(qmdLine(container)?.textContent).toBe(
+        '.qmd files open in Example Editor. Their file type is shared with .mdx and .rmd files, which would open in Redlines too, though it opens only .rmd of them.',
+      );
+      expect(qmdLine(container)?.getAttribute('role')).toBe('status');
+      // The Markdown line is what it was, above it, and the button is there for both.
+      const row = defaultApp(container);
+      expect(row.said()).toBe('Markdown files open in TextEdit.');
+      expect(row.button.disabled).toBe(false);
+    });
+
+    it('names the files that share the type as a list: one, two, or many', async () => {
+      const said = async (also: string[]) => {
+        const { container } = draw('general', {
+          defaultApp: () => Promise.resolve(example(also)),
+        });
+        await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+        return qmdLine(container)?.textContent;
+      };
+      expect(await said(['rmd'])).toBe(
+        '.qmd files open in Example Editor. Their file type is shared with .rmd files, which would open in Redlines too.',
+      );
+      expect(
+        await said([
+          'apib',
+          'mdown',
+          'mdtext',
+          'mdtxt',
+          'mdwn',
+          'mdx',
+          'mkd',
+          'mmd',
+          'rmarkdown',
+          'rmd',
+        ]),
+      ).toBe(
+        '.qmd files open in Example Editor. Their file type is shared with .apib, .mdown, .mdtext, .mdtxt, .mdwn, .mdx, .mkd, .mmd, .rmarkdown and .rmd files, which would open in Redlines too, though it opens only .rmd of them.',
+      );
+    });
+
+    it('says what Redlines opens of the files that share the type, which is part, all or none of them', async () => {
+      const said = async (also: string[]) => {
+        const { container } = draw('general', {
+          defaultApp: () => Promise.resolve(example(also)),
+        });
+        await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+        return qmdLine(container)?.textContent;
+      };
+      // None of them: macOS would hand Redlines files that it doesn't open.
+      expect(await said(['mdx'])).toBe(
+        '.qmd files open in Example Editor. Their file type is shared with .mdx files, which would open in Redlines too, though it doesn’t open them.',
+      );
+      expect(await said(['mdx', 'mkd'])).toBe(
+        '.qmd files open in Example Editor. Their file type is shared with .mdx and .mkd files, which would open in Redlines too, though it doesn’t open them.',
+      );
+      // All of them, as `.rmd` and `.md` are: nothing more to say.
+      expect(await said(['markdown', 'rmd'])).toBe(
+        '.qmd files open in Example Editor. Their file type is shared with .markdown and .rmd files, which would open in Redlines too.',
+      );
+    });
+
+    it('says only which app opens .qmd files where nothing shares their type', async () => {
+      const named = draw('general', { defaultApp: () => Promise.resolve(example([])) });
+      await vi.waitFor(() => expect(qmdLine(named.container)).not.toBeNull());
+      expect(qmdLine(named.container)?.textContent).toBe('.qmd files open in Example Editor.');
+      const none = draw('general', {
+        defaultApp: () =>
+          Promise.resolve({
+            status: 'other',
+            app: 'TextEdit',
+            qmd: { status: 'other', app: null, also: [] },
+          }),
+      });
+      await vi.waitFor(() => expect(qmdLine(none.container)).not.toBeNull());
+      expect(qmdLine(none.container)?.textContent).toBe('No app opens .qmd files yet.');
+    });
+
+    it('keeps the button while another app opens .qmd files, though Redlines opens Markdown', async () => {
+      const only = defaultApp(
+        draw('general', {
+          defaultApp: () =>
+            Promise.resolve({
+              status: 'redlines',
+              qmd: { status: 'other', app: 'Example Editor', also: [] },
+            }),
+        }).container,
+      );
+      await vi.waitFor(() => expect(only.said()).toBe('Markdown files open in Redlines.'));
+      expect(only.button.disabled).toBe(false);
+
+      // The other way round: Markdown is another app's, and `.qmd` files are Redlines'.
+      const { container } = draw('general', {
+        defaultApp: () =>
+          Promise.resolve({ status: 'other', app: 'TextEdit', qmd: { status: 'redlines' } }),
+      });
+      const markdown = defaultApp(container);
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      expect(qmdLine(container)?.textContent).toBe('.qmd files open in Redlines.');
+      expect(markdown.button.disabled).toBe(false);
+
+      // Redlines opens both: nothing is left for the button.
+      const both = draw('general', {
+        defaultApp: () => Promise.resolve({ status: 'redlines', qmd: { status: 'redlines' } }),
+      });
+      const bothRow = defaultApp(both.container);
+      await vi.waitFor(() => expect(qmdLine(both.container)).not.toBeNull());
+      expect(bothRow.button.disabled).toBe(true);
+    });
+
+    it('has no .qmd line where the app says nothing of them', async () => {
+      const { container } = draw('general');
+      const row = defaultApp(container);
+      await vi.waitFor(() => expect(row.said()).toBe('Markdown files open in TextEdit.'));
+      expect(qmdLine(container)).toBeNull();
+    });
+
+    it('makes Redlines the default for both, and says so of each', async () => {
+      const answer = later<DefaultAppChange>();
+      const { container } = draw('general', {
+        defaultApp: () => Promise.resolve(example(['rmd'])),
+        makeDefaultApp: () => answer.promise,
+      });
+      const row = defaultApp(container);
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      row.press();
+      // While macOS answers, neither line says anything, and the button can't be pressed again.
+      expect(row.said()).toBe('');
+      expect(qmdLine(container)).toBeNull();
+      expect(row.button.disabled).toBe(true);
+      answer.resolve({ outcome: 'made', qmd: { outcome: 'made' } });
+      await vi.waitFor(() => expect(row.said()).toBe('Markdown files now open in Redlines.'));
+      expect(qmdLine(container)?.textContent).toBe('.qmd files now open in Redlines.');
+      expect(row.failed()).toBe(false);
+      expect(qmdLine(container)?.classList.contains('rl-pref-failure')).toBe(false);
+      expect(row.button.disabled).toBe(true);
+    });
+
+    it('says which app macOS kept for .qmd files, beside what it made of Markdown', async () => {
+      const { container } = draw('general', {
+        defaultApp: () => Promise.resolve(example([])),
+        makeDefaultApp: () =>
+          Promise.resolve({
+            outcome: 'made',
+            qmd: { outcome: 'kept', app: 'Example Editor' },
+          }),
+      });
+      const row = defaultApp(container);
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      row.press();
+      await vi.waitFor(() => expect(row.said()).toBe('Markdown files now open in Redlines.'));
+      expect(qmdLine(container)?.textContent).toBe('.qmd files still open in Example Editor.');
+      expect(qmdLine(container)?.classList.contains('rl-pref-failure')).toBe(true);
+      expect(row.failed()).toBe(false);
+      // Something is left for the button to do.
+      expect(row.button.disabled).toBe(false);
+
+      const none = draw('general', {
+        defaultApp: () => Promise.resolve(example([])),
+        makeDefaultApp: () =>
+          Promise.resolve({
+            outcome: 'kept',
+            app: 'TextEdit',
+            qmd: { outcome: 'kept', app: null },
+          }),
+      });
+      const noneRow = defaultApp(none.container);
+      await vi.waitFor(() => expect(qmdLine(none.container)).not.toBeNull());
+      noneRow.press();
+      await vi.waitFor(() =>
+        expect(qmdLine(none.container)?.textContent).toBe(
+          '.qmd files still don’t open in Redlines.',
+        ),
+      );
+      expect(noneRow.said()).toBe('Markdown files still open in TextEdit.');
+      expect(noneRow.failed()).toBe(true);
+    });
+
+    it('says that .qmd files still do not open in Redlines when macOS refused them, beside Markdown made', async () => {
+      const { container } = draw('general', {
+        defaultApp: () => Promise.resolve(example([])),
+        makeDefaultApp: () =>
+          Promise.resolve({ outcome: 'made', qmd: { outcome: 'kept', app: null } }),
+      });
+      const row = defaultApp(container);
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      row.press();
+      await vi.waitFor(() => expect(row.said()).toBe('Markdown files now open in Redlines.'));
+      expect(qmdLine(container)?.textContent).toBe('.qmd files still don’t open in Redlines.');
+      expect(qmdLine(container)?.classList.contains('rl-pref-failure')).toBe(true);
+      expect(row.button.disabled).toBe(false);
+    });
+
+    it('gives the button back when .qmd files were left to ask for', async () => {
+      // macOS reported an error for Markdown files and asked no more, but Redlines opens them all
+      // the same: `.qmd` files are another app's still, and the button has them left to do.
+      const { container } = draw('general', {
+        defaultApp: () => Promise.resolve(example(['rmd'])),
+        makeDefaultApp: () => Promise.resolve({ outcome: 'made' }),
+      });
+      const row = defaultApp(container);
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      const before = qmdLine(container)?.textContent;
+      row.press();
+      await vi.waitFor(() => expect(row.said()).toBe('Markdown files now open in Redlines.'));
+      expect(qmdLine(container)?.textContent).toBe(before);
+      expect(row.button.disabled).toBe(false);
+    });
+
+    it('leaves the .qmd line as it was when the app did not ask for them', async () => {
+      const { container } = draw('general', {
+        defaultApp: () => Promise.resolve(example(['rmd'])),
+        makeDefaultApp: () => Promise.resolve({ outcome: 'kept', app: 'TextEdit' }),
+      });
+      const row = defaultApp(container);
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      const before = qmdLine(container)?.textContent;
+      row.press();
+      await vi.waitFor(() => expect(row.said()).toBe('Markdown files still open in TextEdit.'));
+      expect(qmdLine(container)?.textContent).toBe(before);
+      expect(qmdLine(container)?.classList.contains('rl-pref-failure')).toBe(false);
+    });
+
+    it('gives the .qmd line back when the app refuses', async () => {
+      const { container } = draw('general', {
+        defaultApp: () => Promise.resolve(example([])),
+        makeDefaultApp: () => Promise.reject(new Error(moveFirst)),
+      });
+      const row = defaultApp(container);
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      row.press();
+      await vi.waitFor(() => expect(row.said()).toBe(moveFirst));
+      expect(row.failed()).toBe(true);
+      expect(qmdLine(container)?.textContent).toBe('.qmd files open in Example Editor.');
+    });
+
+    it('keeps what the button said when the first answer about .qmd files comes after it', async () => {
+      const first = later<DefaultApp>();
+      const { container } = draw('general', {
+        defaultApp: () => first.promise,
+        makeDefaultApp: () => Promise.resolve({ outcome: 'made', qmd: { outcome: 'made' } }),
+      });
+      const row = defaultApp(container);
+      row.press();
+      await vi.waitFor(() =>
+        expect(qmdLine(container)?.textContent).toBe('.qmd files now open in Redlines.'),
+      );
+      first.resolve(example(['rmd']));
+      await first.promise;
+      expect(qmdLine(container)?.textContent).toBe('.qmd files now open in Redlines.');
+      expect(row.said()).toBe('Markdown files now open in Redlines.');
+    });
+
     it('gives the focus back to the button once a refusal ends the wait, unless it was moved', async () => {
       const refusing = later<DefaultAppChange>();
       const kept = later<DefaultAppChange>();
