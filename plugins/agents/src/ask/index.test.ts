@@ -1957,6 +1957,32 @@ describe('the bubble moves by its top edge (#1590)', () => {
     expect(spot()).toEqual(['1084px', '684px']);
   });
 
+  it('is as wide as it wants once it is moved: the cap of the margin it was in is taken away', () => {
+    const { editor } = mount();
+    lay(editor, 1300);
+    start(editor);
+    // Beside the column the margin leaves it 324 of its 400, and the cap holds it to that.
+    expect(bubble()!.style.maxWidth).toBe('324px');
+    dragTop(-300, 60);
+    // In the text column it is no longer in the margin: the cap is gone, and the window's own
+    // limit is all that is left, so that its resize edge can make it wider than the margin was.
+    expect(bubble()!.style.maxWidth).toBe('');
+    // A later place of it (the window's size, the text) does not put the cap back.
+    window.dispatchEvent(new Event('resize'));
+    editor.view.dispatch({ changes: { from: 0, insert: 'Added line.\n\n' } });
+    expect(bubble()!.style.maxWidth).toBe('');
+  });
+
+  it('is as wide as it wants once it is moved off the rail, which held it to the margin', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    lay(editor, 1300);
+    start(editor);
+    expect(bubble()!.style.maxWidth).toBe('324px');
+    dragTop(-300, 60);
+    expect(bubble()!.style.maxWidth).toBe('');
+  });
+
   it('is not moved by another button than the main one', () => {
     const { editor } = mount();
     lay(editor, 1500);

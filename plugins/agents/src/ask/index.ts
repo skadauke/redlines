@@ -300,6 +300,9 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       mine.pin?.release();
       mine.pin = null;
       mine.bubble.el.classList.remove(RAILED);
+      // It is no longer in the margin, which held it to what the margin left: it is as wide as it
+      // wants, and the window's own limit is all that bounds it, so that its edge can widen it.
+      mine.bubble.el.style.maxWidth = '';
     }
     mine.moved = clampMoved(at, mine.bubble.el);
     place();

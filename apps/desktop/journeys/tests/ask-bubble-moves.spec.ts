@@ -219,6 +219,32 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   }
 
+  test(`moved out of the margin, it is as wide as it wants, and its edge can widen it (${scheme})`, async ({
+    start,
+  }) => {
+    const j = await start({ doc: WITH_COMMENT, tracking: false, view: 'redlines', scheme });
+    await j.page.setViewportSize({ width: 1280, height: 800 });
+    await j.settle();
+    await openAsk(j);
+    // In the rail at 1,280 the margin leaves it less than the 400 it wants.
+    const held = await bubbleBox(j);
+    expect(held.width, 'held to the margin').toBeLessThan(399);
+    await dragByTopEdge(j, -500, 120);
+    const moved = await bubbleBox(j);
+    expect(Math.abs(moved.width - 400), 'as wide as it wants').toBeLessThan(2);
+    // Its right edge makes it wider than the margin ever left it.
+    const edge = (await j.page.locator('.rl-qa .rl-qa-edge-right').boundingBox())!;
+    const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2];
+    await j.page.mouse.move(x, y);
+    await j.page.mouse.down();
+    await j.page.mouse.move(x + 60, y, { steps: 4 });
+    await j.page.mouse.move(x + 120, y, { steps: 4 });
+    await j.page.mouse.up();
+    await j.settle();
+    expect((await bubbleBox(j)).width, 'wider by its edge').toBeGreaterThan(500);
+    await j.shot(`ask-moved-wider-${scheme}`);
+  });
+
   test(`next to the comment rail, moved, it lets the notes go back to their places (${scheme})`, async ({
     start,
   }) => {
