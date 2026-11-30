@@ -1906,7 +1906,7 @@ Export as PDF are built.
   but an image, in Preview. Only when the person asks does one picture in it get read: Alt Text
   (`image_for_agent`) hands the one picture to the agent, and Crop (`image_for_crop`) hands it to
   the page. Neither reads anything else there. The reach is never the whole disk: for a document on
-  the system volume, outside the home folder's drive, it is the document's own folder. Redlines still adds no picture outside the project's folder for images,
+  the system volume (on a Mac, where firmlinks give it the data volume's device id, told by name: `/System`, `/bin`, `/sbin`, `/usr` but `/usr/local`), outside the home folder's drive, it is the document's own folder. Redlines still adds no picture outside the project's folder for images,
   and Save As and Move To ask before one from outside the project goes along. For a picture in
   Documents, Desktop or Downloads macOS may ask once whether Redlines may read that folder. Only
   image files go in, by their
@@ -3486,9 +3486,16 @@ are attached to a document, or to none:
 **Where it is kept.** In the app's own data, never in the Markdown file: a chat is a private
 conversation, and a file is shared and stays clean (§8.5). One file for a document's conversations
 in the app's data folder (`chats/`), found by the document's path; a record of an earlier build, one
-long chat, is read as one conversation. To follow a document that was renamed or moved in Finder,
-the file's identity (its inode and birth time, never the device number, which a restart changes) is
-to be kept beside the path, as [chat-identity.md](research/chat-identity.md) says: not built yet. A
+long chat, is read as one conversation. A document renamed or moved in Finder is followed by the file's identity (its inode and birth time,
+never the device number, which a restart changes), kept beside the path in the chat's file and
+renewed whenever the chat is written, the document is opened and Redlines saves it, as
+[chat-identity.md](research/chat-identity.md) says: the path finds a chat first, and the identity
+finds the chat of the file now at a path when the chat's own path holds no such file, which moves
+it there. A copy is a new document with no chat. A chat whose path holds no file and which no
+open document matches (a rename followed by an atomic save before anyone looked, or a file on a
+volume that is gone) is listed in the Chat tab under "Chats for documents that moved", where
+Attach adds its conversations to the open document's and Delete… removes them; none is ever
+attached by a guess. A
 conversation holds its title, its messages (who wrote each, when, the words, the agent and model
 that wrote it), and what is needed to go on: the agent's own session, where it has one (not in the
 first version). Only the person's own words and the agent's final
@@ -3496,9 +3503,8 @@ answers are kept: a run's status lines are drawn live and then dropped, and a fa
 shown on its line and not kept.
 
 - **A move or a rename in Redlines** carries the chat with it (the index is updated with the
-  file). A file moved by another program is a path the index doesn't know: its chat stays where it
-  was, and the sidebar lists it as the chat of a document that moved, since there is no honest way
-  to know it is the same document.
+  file). A file moved by another program is found by its identity (above); when that fails, its
+  chat stays where it was, and the sidebar lists it as the chat of a document that moved.
 - **Windows.** Two windows of one document are one chat (§7.3, the session's leader): only the
   window that leads runs the turn, and the others draw the same messages as they are written.
 - **Size.** A chat is kept whole while it is under a limit (about 2 MB, thousands of turns), and
