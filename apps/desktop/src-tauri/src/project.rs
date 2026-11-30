@@ -5,8 +5,9 @@
 //!
 //! The pictures a document shows come from further than its project (#1557): from anywhere in the
 //! home folder, or for a document on another drive, anywhere on that drive (`reach_of`), with a
-//! repository or without one. That reach is for pictures alone: no sidebar lists it, no agent
-//! reads it, and no window opens what is in it but an image.
+//! repository or without one, and never the whole disk. That reach is for pictures alone: no sidebar
+//! lists it, no agent browses it (Alt Text and Crop read the one picture the person asks for), and
+//! no window opens what is in it but an image.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -159,7 +160,16 @@ fn reach_with(document: &Path, home: Option<&Path>, drives: &dyn Drives) -> Opti
     if real(own).starts_with(real(home)) || drives.same(own, home) {
         return Some(home.to_path_buf());
     }
-    Some(drives.root(own))
+    // The drive's root, unless that is the disk's own root, which a document on the read-only
+    // system volume (under `/usr/share`) is on: that would be the whole disk. Then the document's
+    // own folder, not the home folder: the document isn't in the home folder, so its pictures
+    // are by it, and the home folder's are none of its business. Where the folder is the root
+    // itself, nothing is reached.
+    let top = drives.root(own);
+    if top.parent().is_none() {
+        return own.parent().is_some().then(|| own.to_path_buf());
+    }
+    Some(top)
 }
 
 /// Whether a folder is too broad to be a project: the disk's root, by whatever name (such as
@@ -1385,6 +1395,18 @@ mod tests {
             ),
             Some(home.to_path_buf())
         );
+    }
+
+    #[test]
+    fn the_reach_is_never_the_whole_disk() {
+        let home = Path::new("/disks/main/Users/ada");
+        // A document on the system volume, outside the home folder's drive: its own folder.
+        assert_eq!(
+            reach_with(Path::new("/usr/share/doc/plan.md"), Some(home), &Fake),
+            Some(PathBuf::from("/usr/share/doc"))
+        );
+        // One in the root itself: nothing.
+        assert_eq!(reach_with(Path::new("/plan.md"), Some(home), &Fake), None);
     }
 
     #[test]
