@@ -184,7 +184,8 @@ The window, on the desktop:
 - **A small word count** sits in the lower right corner, "1,204 words", and stays visible while you
   write; with a selection it says how many of the words are selected, "120 of 1,204 words". It is
   one gray line of small text, not a status bar. It counts what a reader sees, the newest text and
-  never the markers or the ledger, a moment after you stop typing, so that a long document stays
+  never the markers or the ledger, nor the base64 of a picture embedded as a `data:` address (#1622:
+  it is no word and no character), a moment after you stop typing, so that a long document stays
   fast. It rests on a fade of the page's color, as the title bar does, so that nothing scrolls under
   it unfaded, and what scrolls into view, the line being typed on included, stops above the fade. It
   follows the theme and the zoom. Preferences › Editor › Show word count hides it.
@@ -320,6 +321,8 @@ The window, on the desktop:
     the corner offers Undo), and each match is a change of its own: with Track Changes on, N
     matches are N tracked changes, each with its own margin note, as if every one had been replaced
     by hand. With Track Changes on, text that is already in a tracked change is not matched. A
+    picture embedded as a `data:` address (base64) is one thing, not the letters it is written
+    in: no match is made in it or across it, so Replace All can't damage it (#1622). A
     replacement the editor refuses is left, and the panel says how many.
   - *Hook.* A later feature that hides text, such as a closed fold, opens it while its match is
     current through `currentMatchHandlers` (or `createFind`'s `onCurrentMatch`), which is called
@@ -559,7 +562,7 @@ How it works:
   Tables, scrolling, input methods, the caret and each platform's keyboard conventions need
   deliberate work on top of it. A prototype tested on long documents and real input settles it.
 - **Search, word count and spellcheck** run over the visible text, never over markers or the
-  ledger.
+  ledger, nor over the base64 of a picture embedded as a `data:` address (#1622).
 
 ### 5.2 Markdown coverage
 
@@ -622,7 +625,9 @@ Redlines covers everything in the Markdown Guide's
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
-  then grows, and keeps its shape at every width and zoom (#1367); the page counts a picture's line at
+  then grows, and keeps its shape at every width and zoom (#1367); a picture on a line of its own has
+  only the space between blocks above it, so that in a column it lines up with the text beside it
+  (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
   into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
   size is stored as `<img width>`
@@ -1612,7 +1617,11 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   reach into the next item), the item splits at the caret and they go between the halves. So
   Return and Tab after an item, then a paste, make the pasted items its sub-items. That holds in
   the empty sub-item that Return and Tab open under a line of text too, which Markdown can't hold
-  until it has text. Pasted nesting keeps
+  until it has text (the file would read its line as the underline of the text above). With Track
+  Changes on, what is typed or pasted there is written against the file, as Return, Tab and the
+  text in one insertion, so that it has the structure an untracked paste has, and rejecting it gives
+  the text back as it was (#1567). An insertion's underline runs under its text, never under the
+  indentation or bullets of its lines. Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
@@ -1728,7 +1737,10 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at
   the gap nearest the pointer, with the same drop line. It is the project's own file, so it is
   never copied: the link is its path from the document. It is one step to undo, and a tracked
-  insertion with Track Changes on, and is refused where an image may not go (in code, say).
+  insertion with Track Changes on, and is refused where an image may not go (in code, say). A
+  picture dropped between blocks, from the sidebar or from Finder, leaves the text above the drop
+  where it is on the screen and grows down from the drop, even on the last screen of a page, which
+  the editor would otherwise keep at its end as the document grows (#1574).
 - **Cropping an image** (#624). Image › Crop… puts a crop box with a handle at each corner and edge over a
   local image; Return or Done applies it, Escape cancels. With the keys alone: the arrow keys move the
   box, Tab reaches each of the eight handles (named, "Top left corner, crop handle"), and the arrow keys
@@ -1884,7 +1896,10 @@ syntax Markdown needs, and never shows them.
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
-  block, which is taken back when the caret leaves it, as the empty paragraph is. A heading and a table cell
+  block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
+  list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
+  own and the text goes under it (#1568); at the start of any other paragraph it does what Return
+  does. A heading and a table cell
   are one line in Markdown: Shift-Return is refused inside them, with a word of why, and over a
   selection there it refuses before it deletes anything. At a heading's start or end it does what
   Return does (an empty paragraph beside it).

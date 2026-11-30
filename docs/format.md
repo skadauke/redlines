@@ -1529,6 +1529,14 @@ Alpha one <!--del k3x9 two three.\n\n## Middle heading\n\nGamma four -->five six
 
 The merged block keeps the first block's type, as in Word. Rejecting puts the exact bytes back.
 
+A deletion of whole lines, from the start of a block's line to the start of a later block's, merges
+nothing: the lines go, and the block after them keeps its own type, as in Word when whole paragraphs
+are deleted with their marks. A write of it that the newest view reads with other line prefixes
+than the edit asked for (the deletion of a bullet list and the first item of a numbered list after
+it, written from the bullet's text to the next item's, which keeps the bullet and takes the number)
+is no write: the unit is replaced (§3.12), or, where no unit can be, the change is refused with words
+(#438).
+
 **A join** is a deletion of the break and the second block's prefix:
 `Para<!--del j7mm \n\n## -->Heading text`. A change that starts at the first column of a line with
 a prefix (`- `, `> `, `## `) and goes on past it changes the text after the prefix, and the prefix
@@ -1746,13 +1754,15 @@ doesn't know the markers, and the item would be tight in the file and loose in t
 As one split the blank line is a line of the file as it is, and rejecting the split takes the blank
 line and the item away with it, the item above tight again.
 
-The same holds at the top level for a `-` item (#443): Return or Shift-Return at the start of the
+The same holds at the top level for a `-` item (#443): Return at the start of the
 first item of a `- ` list right under a line of text, with Track Changes on, is one split of the
 same form (`Fruit:<!--split k3x9-->\n\n- \n- apples`). Written as two changes, the blank line
 and the new item, an order of decisions that keeps the item and rejects the blank line would put
 an empty `-` right under the text, which Markdown reads as the text's underline. A bullet of `+`
 or `*`, and a number, read as text there, and keep the two changes. Backspace right after the key
-takes it back whole.
+takes it back whole. Shift-Return there is no new item but a line break in the item (#1568), as
+it is at the start of any item's text: `- \⏎  apples` (micromark 4.0.2: `<li><br />apples</li>`),
+with Track Changes on the item's text replaced (§3.12).
 
 **Tab under the empty item a Return just left (#1202).** Where the author's own Return made an empty
 item whose split's break holds a blank line before the next item, Tab on that next item would put

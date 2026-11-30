@@ -224,6 +224,15 @@ function widenIn(
   ) {
     sourceFrom = Math.min(sourceFrom, view.map.toSource(spanFrom, -1));
   }
+  // The end of the body in front of the closing delimiter of another person's format change, which
+  // the newest view spells anew (`_f_` as `*f*`): the view's delimiter is none of the file's, and the
+  // point maps past it and the line breaks to the ledger. It is the point in front of the delimiter
+  // in the file (#1136).
+  if (spanFrom === spanTo && parsed.ledgerRange && sourceFrom > parsed.ledgerRange.from) {
+    const before = view.map.toSource(spanFrom, -1);
+    const rest = text.slice(before, parsed.ledgerRange.from).replace(/<!--[^]*?-->/g, '');
+    if (/[*_~]/.test(rest) && /^[*_~\s]*$/.test(rest)) sourceFrom = Math.min(sourceFrom, before);
+  }
   const sourceTo = Math.max(sourceFrom, view.map.toSource(spanTo, -1));
   if (
     sourceFrom < bodyStart(text) ||
