@@ -1906,7 +1906,7 @@ Export as PDF are built.
   but an image, in Preview. Only when the person asks does one picture in it get read: Alt Text
   (`image_for_agent`) hands the one picture to the agent, and Crop (`image_for_crop`) hands it to
   the page. Neither reads anything else there. The reach is never the whole disk: for a document on
-  the system volume, outside the home folder's drive, it is the document's own folder. Redlines still adds no picture outside the project's folder for images,
+  the system volume (on a Mac, where firmlinks give it the data volume's device id, told by name: `/System`, `/bin`, `/sbin`, `/usr` but `/usr/local`), outside the home folder's drive, it is the document's own folder. Redlines still adds no picture outside the project's folder for images,
   and Save As and Move To ask before one from outside the project goes along. For a picture in
   Documents, Desktop or Downloads macOS may ask once whether Redlines may read that folder. Only
   image files go in, by their

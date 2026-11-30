@@ -411,8 +411,8 @@ What it found, on macOS 27.0.1 (2026-11-30), on this repository's own text:
 | the same two with the 0.2.0 build's types, which don't list it | none of Redlines' | `TextThumbnailExtension`: 512 × 512, the text |
 | `.zzqmdx` (an extension nobody declares, control) | none | no thumbnail, nothing launched |
 
-So an extension that lists the file's type is asked, and its page is what the system draws; one that
-doesn't list it is not asked (#1560 found only that, with the 0.2.0 build). The thumbnail extension
+So, on this Mac, an extension that lists the file's type is asked, and its page is what the system
+draws; one that doesn't list it is not asked (#1560 found only that, with the 0.2.0 build). The thumbnail extension
 lists the same types as the preview, which `build-quicklook` writes into both.
 
 `.md`, whose type is Apple's own (`net.daringfireball.markdown`, which both extensions list), is
@@ -421,8 +421,8 @@ Redlines' too (checked on macOS 27.0.1, 2026-11-30, with the installed 0.2.0 bui
 `md.redlines.editor.thumbnail` and nothing of Apple's, and Finder's call got Redlines' page, 396 × 512,
 with the headings, the numbered list and the ellipsis where a paragraph runs on. The system log of a
 Finder window shows the same (`RedlinesThumbnail`: "thumbnail of 7292 bytes, 25 blocks, in 3 ms"). So
-macOS does ask a third-party extension for a type its own text thumbnailer covers, when the extension
-lists it, `.md` included. #1560 found the text thumbnailer for `.md` on 2026-11-29, on a Mac where
+on this Mac macOS does ask a third-party extension for a type its own text thumbnailer covers, when
+the extension lists it, `.md` included; no other macOS version or Mac has been measured. #1560 found the text thumbnailer for `.md` on 2026-11-29, on a Mac where
 the app was installed that day; that could not be repeated, and the log of that day is gone, so
 nothing says why. Two earlier runs of this section's probe saw no answer in 30 seconds from the
 installed extension: that was the first launch of its process, which answers in milliseconds once
