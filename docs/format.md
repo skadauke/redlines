@@ -2970,7 +2970,7 @@ it, one per line:
   the header row's last cell. `SPEC` is the old delimiter row as written, as a value (§2.6: a space
   is `\x20`, a pipe `\|`), and the delimiter row holds the new alignment. An agent's replacement
   that changes only the delimiter row is not an alignment change: it is refused, with a change
-  pending or not ("A line that is only Markdown syntax takes no change."). The mark is the table's,
+  pending or not ("Changes on a line made only of formatting symbols can't be tracked."). The mark is the table's,
   not its last column's: here Count is centered, and the mark ends the cell of Price, the last
   column.
 
@@ -3802,15 +3802,38 @@ ledger entry. In a file that keeps its full history it is an `edit` event, as ev
 Changes off is (§3.10, §6.2). An agent's edit is never made so: it is refused, with words for the
 agent.
 
-The question is a sheet with the title "This edit can't be tracked. Make it without tracking?", a line
-that says why, "Don't ask again in this document", Cancel and Make Edit. Return and Escape are
-Cancel; Make Edit is a click or ⌘↩. The edit waits for the answer, whether it is a key, a paste, a drop
-or an input method's composition (which is asked about when it ends), and is made if the document is
-still the one it was made against, and dropped if not. One answer holds for the edits that follow in
-the same run (the same reason, no pause of five seconds). "Don't ask again" is the app's, kept for
-the file by its path and never in the file, so that somebody else who opens it is asked. Where the
-host has no sheet, such an edit is refused as before. One "Don't ask again" covers front matter and
-Plain together: a person who has said it doesn't want either asked.
+Every refusal of a tracked edit that a replacement of a unit is tried for (a mark that can't stand
+where the edit is, code, a pending change that a mark would change) is such an edit: none of them is
+refused where the edit can be made without tracking (#1601). The refusals that stay are those that no
+write sets right: an unreadable ledger, a file that ends inside unclosed code or a comment, Redlines'
+own markup in the new text, and an author nobody named. Another person's pending change in the
+edit's way (their line break taken in or changed with other text, their changes the edit would hide
+in code) is theirs to accept, not to edit around without tracking: it stays a refusal, until the
+question of accepting it covers Track Changes on too. An edit that can't be made without tracking
+either is refused in the same words, so that nobody is asked a question whose yes would be refused.
+A block key (Return, Shift-Return, Backspace, Delete, Tab and Shift-Tab, and Indent and Outdent)
+that Track Changes refuses asks the same, in the words of its refusal ("Taking this item out of its
+list can't be tracked. Make the edit without tracking?"), where the key makes an edit with Track
+Changes off: Make Edit makes that edit. As for typing, one answer holds for five seconds for any
+key that asks in the same words, so a second Backspace that is refused for the same reason in that
+time, on another item, is made at once. Where the key does nothing with Track Changes off either (the
+first item of a list has no item above it to go under), the refusal stands.
+
+The question is a sheet whose title says what can't be tracked and asks: "Changes on a ::: line can't
+be tracked. Make the edit without tracking?" Its first sentence is the refusal's own words, which
+say what can't be tracked and never what to decide first; in front matter it is "Changes in front
+matter can't be tracked.", and in Plain "Changes in Plain can't be tracked.". A line under it says
+why front matter and Plain take no mark, and for every other edit what Make Edit does ("Without
+tracking, the edit leaves no change to accept or reject."); then "Don't ask again in this document",
+Cancel and Make Edit. Return and Escape are Cancel; Make Edit is a click or ⌘↩. The edit waits for the
+answer, whether it is a key, a paste, a drop or an input method's composition (which is asked about
+when it ends), and is made if the document is still the one it was made against, and dropped if not.
+One answer holds for the edits that follow in the same run (the same reason and the same title, no
+pause of five seconds), so that a word typed on a `:::` line is one question. "Don't ask again" is the
+app's, kept for the file by its path and never in the file, so that somebody else who opens it is
+asked. Where the host has no sheet, such an edit is refused as before, in the same words. One "Don't
+ask again" covers every question of an edit that can't be tracked: a person who has said it doesn't
+want any of them asked.
 
 **With Track Changes off** an edit that §3.10 refuses, because it can't be made without changing the
 pending changes around it, is asked about in the same way, with its own title, "This edit can't be
@@ -4871,8 +4894,9 @@ A file changes only when its content does.
   where nothing of the list follows the item. Where more of the list follows, the list is replaced
   (§3.12: `<!--sub k3x9 - one⏎- two-->⏎- one⏎  :::…⏎- two<!--/k3x9-->`). Where no list holds it
   (a line of the div that leaves the item, which has no form), the person is asked before it is made
-  without tracking, "This div can't be tracked in a list item. Make it without tracking?" (§3.13), and
-  an agent, which can't be asked, is told in words that say what to do. A div in a list in a quote
+  without tracking, "A div in a list item can't be tracked here, since more of the list follows it.
+  Make the edit without tracking?" (§3.13), and an agent, which can't be asked, is told the same
+  words. A div in a list in a quote
   nested two levels deep, with more of the list after it, is not built.
 - knitr runs code it finds inside HTML comments, in payloads and in the ledger alike, so both
   escape every backtick (§2.5). This was verified with knitr 1.51.

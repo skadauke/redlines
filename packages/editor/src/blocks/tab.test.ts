@@ -510,7 +510,10 @@ describe('an unsound empty item the file already holds is an ordinary line', () 
         keys: [{ type: 'x' }, 'Mod-z'],
         off: { file: '- one⏎  - ', caret: '- one⏎  - ‸' },
         // The format takes no typing in a line of syntax alone, in a file that holds one already.
-        on: { file: '- one⏎  - ', refusal: 'A line that is only Markdown syntax takes no change.' },
+        on: {
+          file: '- one⏎  - ',
+          refusal: "Changes on a line made only of formatting symbols can't be tracked.",
+        },
       },
       {
         name: 'a nested empty numbered item, typed in and Undone',
@@ -524,7 +527,10 @@ describe('an unsound empty item the file already holds is an ordinary line', () 
         doc: '- one⏎  - ‸',
         keys: [{ type: 'x' }, 'Mod-z', 'Mod-y'],
         off: { file: '- one⏎  - x' },
-        on: { file: '- one⏎  - ', refusal: 'A line that is only Markdown syntax takes no change.' },
+        on: {
+          file: '- one⏎  - ',
+          refusal: "Changes on a line made only of formatting symbols can't be tracked.",
+        },
       },
     ]),
   );

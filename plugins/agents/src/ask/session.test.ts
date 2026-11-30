@@ -9,7 +9,14 @@ import {
   type FakeScript,
 } from '../fake-provider.ts';
 import { createMacAgents } from '../mac-agents.ts';
-import { askText, createAskSession, EXPLAIN, type AskSession, type AskState } from './session.ts';
+import {
+  askText,
+  createAskSession,
+  EXPLAIN,
+  type AskSession,
+  type AskState,
+  type AskTurn,
+} from './session.ts';
 
 const PLAN = 'The importer ships in April.\n\nThe tests run in CI.\n';
 const REPO: ProjectRoot = { folder: '/repo', isRepo: true, tooBroad: false };
@@ -55,6 +62,10 @@ interface Options {
   generation?: { value: number };
   /** The host writes an agent's edit (#1593): the steps it was told of, in order. */
   edits?: { step: { group: string; agent: string }; base: string | undefined }[];
+  /** The selection the host reports, as it reads now: the words a change may be made in. */
+  selection?: () => string;
+  /** Hears each turn the session reports as answered (#1194). */
+  onTurn?: (turn: AskTurn) => void;
   /** The words the selection starts with, in the text; it follows the agent's own changes. */
   selected?: string;
 }
@@ -136,6 +147,7 @@ function setup(options: Options = {}) {
           consent[`${agent}|${folder}`] = answer;
         },
       },
+      ...(options.onTurn ? { onTurn: options.onTurn } : {}),
       ...(options.defaultAgent ? { defaultAgent: () => options.defaultAgent } : {}),
       ...(options.documentAgent ? { documentAgent: () => options.documentAgent } : {}),
       ...(options.chosenModel ? { chosenModel: () => options.chosenModel } : {}),
@@ -1455,6 +1467,72 @@ describe('an Ask that may suggest changes (#1593)', () => {
     await done(session);
     expect(session.state.reach).toBeNull();
     expect(session.state.changes.length).toBeGreaterThan(0);
+  });
+
+  it('gives a turn an id where it may suggest changes, so that what is allowed later goes with it', async () => {
+    const writing = setup({ edits: [], claude: changes(['ships in April', 'ships in May']) });
+    writing.session.ask('Tighten this.');
+    await done(writing.session);
+    expect(writing.session.state.turns[0]?.id).toMatch(/\S/);
+    // Without a host that writes, a turn is as it was.
+    const reading = setup();
+    reading.session.ask('What?');
+    await done(reading.session);
+    expect(reading.session.state.turns[0]).not.toHaveProperty('id');
+    // Two questions are two ids.
+    writing.session.ask('And?');
+    await done(writing.session);
+    const [first, second] = writing.session.state.turns;
+    expect(first?.id).not.toBe(second?.id);
+  });
+
+  it('tells the turn again when the person allows, with the same id and the changes it was allowed', async () => {
+    const heard: AskTurn[] = [];
+    const steps: NonNullable<Options['edits']> = [];
+    const { session } = setup({
+      edits: steps,
+      onTurn: (turn) => heard.push(turn),
+      claude: changes(
+        ['ships in April', 'ships in May'],
+        ['The tests run in CI', 'The tests run in CI on every pull request'],
+      ),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]?.changes).toHaveLength(1);
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(heard).toHaveLength(2), { timeout: 2000 });
+    expect(heard[1]?.id).toBe(heard[0]?.id);
+    expect(heard[1]?.changes).toHaveLength(2);
+    expect(heard[1]?.answer).toBe(heard[0]?.answer);
+    // The turn the bubble has is the same, with its changes.
+    expect(session.state.turns).toHaveLength(1);
+    expect(session.state.turns[0]?.changes).toHaveLength(2);
+    // Only the Selection tells nothing more.
+    const again = setup({
+      edits: [],
+      onTurn: (turn) => heard.push(turn),
+      claude: changes(['The tests run in CI', 'x']),
+    });
+    const before = heard.length;
+    again.session.ask('Use the same wording everywhere.');
+    await done(again.session);
+    again.session.answerReach('selection');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(heard.length).toBe(before + 1);
+  });
+
+  it('puts a turn that has the id of one it has in its place, and adds any other', () => {
+    const { session } = setup();
+    const turn = { question: 'Q', answer: 'A', agent: { id: 'claude', name: 'Claude' }, id: 'k1' };
+    session.addTurn(turn);
+    session.addTurn({ ...turn, id: 'k2', question: 'Q2' });
+    session.addTurn({ ...turn, answer: 'A again' });
+    expect(session.state.turns.map(({ id, answer }) => [id, answer])).toEqual([
+      ['k1', 'A again'],
+      ['k2', 'A'],
+    ]);
   });
 
   it('asks about words that are the selection’s, but in another place, even after the agent changed the selected ones', async () => {

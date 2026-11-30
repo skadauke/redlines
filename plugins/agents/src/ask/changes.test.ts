@@ -75,6 +75,16 @@ describe('the changes an edit added (#1593)', () => {
     expect(addedChanges(PLAN, someone, 'claude-ada')).toEqual([]);
   });
 
+  it('cuts words that are very long, for the chat to keep, and keeps the marks whole', () => {
+    const long = `${'word '.repeat(600)}end`;
+    const after = edit(`${long}\n`, long, 'short');
+    const [change] = addedChanges(`${long}\n`, after, 'claude-ada');
+    expect(change?.old.length).toBeLessThanOrEqual(1000);
+    expect(change?.old.endsWith('…')).toBe(true);
+    expect(change?.new).toContain('short');
+    expect(change?.ids.length).toBeGreaterThan(0);
+  });
+
   it('is empty for an edit that added nothing', () => {
     expect(addedChanges(PLAN, PLAN, 'claude-ada')).toEqual([]);
   });

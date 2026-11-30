@@ -480,9 +480,7 @@ describe('tracked typing', () => {
         // A reader would show a marker there as code, so no marker goes in.
         expect(editor.getDoc(), doc).toBe(doc);
         expect(notices, doc).toEqual(
-          Array(3).fill(
-            "A tracked change can't go in indented code in a list item or a quote yet. Turn off Track Changes to edit it.",
-          ),
+          Array(3).fill("A change in indented code inside a list or a quote can't be tracked."),
         );
       } else {
         // The first edit replaces the block whole (format §3.5); the others edit its newest code. Code
@@ -512,7 +510,7 @@ describe('tracked typing', () => {
       press(editor, 'Backspace');
       expect(editor.getDoc(), doc).toBe(entered);
       expect(notices, doc).toEqual([
-        "This would make indented code of the empty list item, where the change's markers would not be read. Undo the line break that made the item instead, or take the item away with Track Changes off.",
+        "This edit would turn the empty list item into code, so it can't be tracked.",
       ]);
     }
   });
@@ -551,7 +549,7 @@ describe('tracked typing', () => {
       'Backspace at the middle: changed',
       'Delete at the middle: changed',
       'x at the end: changed',
-      'Enter at the end: A marker here would start a line.',
+      "Enter at the end: A change at the start of this line can't be tracked.",
       'Backspace at the end: changed',
       // CodeMirror's Delete at the end of the text would step over the hidden blank line into the
       // next item: the backstop drops it (design: block editing), as the block keys' Delete there
@@ -1917,7 +1915,7 @@ describe("typing at the start of a block's text under another person's block cha
         // Where no fine form has a place for it, the item is replaced (format §3.12).
         if (docText(editor) === doc) {
           expect(head(editor), how).toBe(lineStart);
-          expect(notices.at(-1), how).toMatch(/^A marker can't go in a line's indentation/);
+          expect(notices.at(-1), how).toMatch(/^Changes in front of a line's bullet/);
         } else {
           expect(docText(editor), how).toContain('<!--sub ');
         }

@@ -91,7 +91,7 @@ describe('keystroke scripts', () => {
   });
 
   it('takes a refusal only where the script expects it, in its words', () => {
-    const FRONT = "Front matter can't be edited with Track Changes on yet.";
+    const FRONT = "Changes in front matter can't be tracked.";
     const script = {
       name: 'front matter',
       doc: '---⏎title: ‸x⏎---⏎⏎Body.',
