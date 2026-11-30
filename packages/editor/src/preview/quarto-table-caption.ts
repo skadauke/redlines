@@ -18,6 +18,7 @@ import { viewModeField } from '../tracked/field.ts';
 import { tablesField } from '../table/model.ts';
 import { ChipWidget, headingAttributes } from './quarto-heading-attrs.ts';
 import { targetsOf } from './quarto-refs.ts';
+import { revealsSource } from './reveal.ts';
 
 /** A caption line: a colon and a space, then the text. */
 const CAPTION = /^:[ \t]+\S/;
@@ -78,7 +79,7 @@ function draw(view: EditorView): { all: DecorationSet; atoms: DecorationSet } {
         if (!CAPTION.test(line.text) || !besideTable(state, line.number)) return;
         ranges.push(Decoration.line({ class: 'rl-table-caption' }).range(line.from));
         const found = headingAttributes(line.text);
-        const touched = state.selection.ranges.some((r) => r.from <= line.to && r.to >= line.from);
+        const touched = revealsSource(state, line.from, line.to);
         if (touched) {
           ranges.push(SOURCE.range(line.from, line.to));
           return;

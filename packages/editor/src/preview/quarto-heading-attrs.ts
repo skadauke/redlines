@@ -18,6 +18,7 @@ import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { headingAttributes } from './heading-attributes.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
+import { revealsSource } from './reveal.ts';
 
 export { headingAttributes };
 
@@ -81,7 +82,7 @@ function draw(view: EditorView): { all: DecorationSet; chips: DecorationSet } {
         if (!found) return;
         const start = line.from + found.from;
         const end = line.from + found.to;
-        const touched = state.selection.ranges.some((r) => r.from <= end && r.to >= start);
+        const touched = revealsSource(state, start, end);
         if (touched) ranges.push(SOURCE.range(start, end));
         else {
           const widget = new ChipWidget(found.inner);

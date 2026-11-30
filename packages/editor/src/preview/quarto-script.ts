@@ -16,6 +16,7 @@ import {
 } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
+import { revealsSource } from './reveal.ts';
 
 /** `~sub~` (not `~~`), and `^sup^` (not `^[`): no space, no mark and no backslash between. */
 const SCRIPT = /(?<![~\\])~([^\s~\\]+)~(?!~)|(?<![\^\\])\^([^\s^\\[][^\s^\\]*)\^/g;
@@ -88,7 +89,7 @@ function draw(view: EditorView): DecorationSet {
         const start = line.from + script.from;
         const end = line.from + script.to;
         if (inPlain(state, start)) continue;
-        const touched = state.selection.ranges.some((r) => r.from <= end && r.to >= start);
+        const touched = revealsSource(state, start, end);
         ranges.push((script.kind === 'sub' ? SUB : SUP).range(start + 1, end - 1));
         if (touched) {
           ranges.push(SYNTAX.range(start, start + 1), SYNTAX.range(end - 1, end));

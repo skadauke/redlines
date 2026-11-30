@@ -169,6 +169,58 @@ export const ASK_STYLE = `
 }
 .rl-qa-actions .rl-note-icon { flex: none; }
 .rl-qa-live { margin-top: ${px(2)}; }
+/* The question of changes outside the selection: a card under the answer (#1593). */
+.rl-qa-reach {
+  margin-top: ${px(8)};
+  padding: ${px(8)} ${px(10)} ${px(10)};
+  border: 1px solid var(--rl-ink-3);
+  border-radius: ${px(8)};
+}
+.rl-qa-reach[hidden] { display: none; }
+.rl-qa-reach-title { display: flex; gap: ${px(6)}; font-weight: 700; color: var(--rl-ink); overflow-wrap: anywhere; }
+.rl-qa-reach-title .rl-dot { flex: none; margin-top: ${px(6)}; }
+.rl-qa-reach-note { margin-top: ${px(4)}; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small-scaled); overflow-wrap: anywhere; }
+.rl-qa-reach-answers { display: flex; flex-wrap: wrap; gap: ${px(6)}; margin-top: ${px(8)}; }
+.rl-qa-reach-answers button,
+.rl-qa-changes-row .rl-qa-decide {
+  min-height: ${px(26)};
+  padding: ${px(3)} ${px(12)};
+  border: 1px solid var(--rl-ink-3);
+  border-radius: ${px(6)};
+  background: var(--rl-page);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.06);
+  color: var(--rl-ink);
+  font: inherit;
+  font-size: var(--rl-size-ui-scaled);
+  cursor: default;
+}
+.rl-qa-reach-answers .rl-qa-reach-allow { border-color: var(--rl-ink-2); font-weight: 700; }
+.rl-qa-reach-answers button:hover, .rl-qa-reach-answers button:focus-visible,
+.rl-qa-changes-row button:hover, .rl-qa-changes-row button:focus-visible { background: color-mix(in srgb, var(--rl-pressed) 55%, transparent); outline: none; }
+/* The changes the agent suggested, under the answer, to accept or reject (#1593). */
+.rl-qa-changes {
+  margin-top: ${px(8)};
+  padding-top: ${px(8)};
+  border-top: 1px solid var(--rl-rule);
+}
+.rl-qa-changes[hidden] { display: none; }
+.rl-qa-changes-title { display: flex; align-items: center; gap: ${px(6)}; font-weight: 700; color: var(--rl-ink); overflow-wrap: anywhere; }
+.rl-qa-changes-title .rl-dot { flex: none; }
+.rl-qa-changes-title svg { flex: none; }
+.rl-qa-changes-row { display: flex; flex-wrap: wrap; align-items: center; gap: ${px(6)}; margin-top: ${px(6)}; }
+.rl-qa-changes-row .rl-qa-decide { display: inline-flex; align-items: center; gap: ${px(5)}; padding: ${px(3)} ${px(10)}; }
+.rl-qa-changes-row .rl-qa-changes-show {
+  margin-left: auto;
+  padding: ${px(3)} ${px(6)};
+  border: 0;
+  border-radius: ${px(6)};
+  background: none;
+  color: var(--rl-ink-2);
+  font: inherit;
+  font-size: var(--rl-size-ui-scaled);
+  cursor: default;
+}
+.rl-qa-changes-note { margin-top: ${px(6)}; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small-scaled); overflow-wrap: anywhere; }
 .rl-qa-composer { display: flex; flex-direction: column; }
 /* The field is drawn first, over its row, which comes first in the keyboard's order. */
 .rl-qa-composer > textarea { order: -1; }
@@ -176,6 +228,7 @@ export const ASK_STYLE = `
 .rl-qa .rl-qa-who.rl-agent-button { height: ${px(22)}; margin: 0 auto 0 ${px(-4)}; padding: 0 ${px(5)} 0 ${px(4)}; border-radius: ${px(6)}; font-size: var(--rl-size-ui-small-scaled); }
 .rl-qa .rl-qa-who[hidden] { display: none; }
 .rl-qa-composer textarea { min-height: ${px(24)}; }
+.rl-qa-composer textarea[data-suggestion]::placeholder { color: var(--rl-ink-3); }
 .rl-qa-composer-follow { margin-top: ${px(6)}; }
 @media print { .rl-qa { display: none !important; } }
 `;
@@ -192,4 +245,27 @@ export function addStyle(): void {
 /** The tint of the text the question is about, while the bubble is open. */
 export const askTheme = EditorView.baseTheme({
   '.rl-qa-target': { backgroundColor: 'color-mix(in srgb, var(--rl-ink) 14%, transparent)' },
+  // The paragraphs the agent wants to change past the selection (#1593): a tint in its color, which
+  // reaches a little left of the text, and a dashed bar beyond it, never over the words.
+  '.cm-line.rl-qa-held': {
+    position: 'relative',
+    backgroundColor: 'color-mix(in srgb, var(--rl-color, var(--rl-ink-2)) 9%, transparent)',
+  },
+  '.cm-line.rl-qa-held::before': {
+    content: '""',
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '-10px',
+    width: '10px',
+    backgroundColor: 'color-mix(in srgb, var(--rl-color, var(--rl-ink-2)) 9%, transparent)',
+  },
+  '.cm-line.rl-qa-held::after': {
+    content: '""',
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '-18px',
+    borderLeft: '2px dashed var(--rl-color, var(--rl-ink-2))',
+  },
 });
