@@ -21,9 +21,11 @@ use crate::project::PLAIN_ONLY;
 /// (#347). It is not Redlines' to declare, so the bundle only claims it.
 const PUBLIC_MARKDOWN: &str = "public.markdown";
 
-/// The type that Redlines declares for Quarto's `.qmd` files (#1177): its own identifier, under the
-/// app's, which the Quick Look extension lists (`QUARTO_TYPE` in `scripts/build-quicklook`).
-const QUARTO: &str = "md.redlines.quarto";
+/// Quarto's own type for its `.qmd` files (#1359), which the app imports and claims, as other
+/// Quarto tools do. It isn't Redlines' to export: the name is Quarto's, and a Mac where another app
+/// exports a type for `.qmd` gives its files that type. The Quick Look extensions list it, and the
+/// other types that can take `.qmd` (`QUARTO_TYPE` in `scripts/build-quicklook`).
+const QUARTO: &str = "org.quarto.qmarkdown";
 
 /// The parts of an Info.plist that say which documents an app opens.
 #[derive(Debug, Deserialize)]
@@ -130,7 +132,8 @@ fn expected() -> Vec<Document> {
     .collect()
 }
 
-/// What the bundle exports: Quarto's type, which conforms to Markdown and to plain text.
+/// What the bundle imports for Quarto: its type, which conforms to Markdown and to plain text, so
+/// that a Mac where no app declares it still knows what a `.qmd` file is.
 fn quarto_type() -> Type {
     Type {
         identifier: QUARTO.to_owned(),
@@ -142,8 +145,9 @@ fn quarto_type() -> Type {
     }
 }
 
-/// What the bundle imports: what Markdown is, for a macOS that doesn't say. The app owns no type,
-/// and imports none that others declare: `PUBLIC_MARKDOWN` is only claimed.
+/// What the bundle imports: what Markdown is, for a macOS that doesn't say, and what Quarto's file
+/// is. The app owns no type, and imports none that others declare but those two: `PUBLIC_MARKDOWN`
+/// is only claimed.
 fn markdown_type() -> Type {
     Type {
         identifier: MARKDOWN.to_owned(),
@@ -159,8 +163,10 @@ fn markdown_type() -> Type {
 fn the_bundle_declares_markdown_r_markdown_quarto_and_plain_text_for_editing() {
     let declared: Declared = read(&source());
     assert_eq!(declared.documents, expected());
-    assert_eq!(declared.imported, [markdown_type()]);
-    assert_eq!(declared.exported, [quarto_type()]);
+    assert_eq!(declared.imported, [markdown_type(), quarto_type()]);
+    // The app exports no type: Quarto's name is Quarto's, and `md.redlines.quarto`, which earlier
+    // builds exported for `.qmd`, is only listed by the Quick Look extensions now.
+    assert!(declared.exported.is_empty(), "{:?}", declared.exported);
 }
 
 #[test]
@@ -243,14 +249,23 @@ fn the_quick_look_preview_is_built_for_the_markdown_types_the_bundle_claims() {
 }
 
 #[test]
-fn the_quick_look_preview_lists_the_type_that_the_bundle_exports_for_quarto() {
+fn the_quick_look_preview_lists_the_type_that_the_bundle_imports_for_quarto() {
     let script = include_str!("../../scripts/build-quicklook");
     let line = script
         .lines()
         .find(|line| line.starts_with("QUARTO_TYPE = "))
         .expect("scripts/build-quicklook names QUARTO_TYPE");
     assert_eq!(line.split('"').nth(1), Some(QUARTO));
-    // R Markdown keeps the type that macOS makes from its extension; `.qmd` has Redlines' own.
+    // The types that can take `.qmd` from it, which the extensions list too (#1359): the type that
+    // earlier builds exported, so that a copy that still has it is previewed, and the one that
+    // another Markdown previewer's app declares. A third comes from the build's environment.
+    let others = script
+        .lines()
+        .find(|line| line.starts_with("OTHER_QUARTO_TYPES = "))
+        .expect("scripts/build-quicklook lists OTHER_QUARTO_TYPES");
+    let others: Vec<&str> = others.split('"').skip(1).step_by(2).collect();
+    assert_eq!(others, ["md.redlines.quarto", "pt.miguelsilva.imark.qmd"]);
+    // R Markdown keeps the type that macOS makes from its extension; `.qmd` has Quarto's own.
     let none = script
         .lines()
         .find(|line| line.starts_with("EXTENSIONS_WITH_NO_TYPE = "))
@@ -299,7 +314,6 @@ fn the_file_holds_only_what_tauri_adds_to_its_own() {
         [
             "CFBundleDocumentTypes",
             "UTImportedTypeDeclarations",
-            "UTExportedTypeDeclarations",
             "NSDesktopFolderUsageDescription",
             "NSDocumentsFolderUsageDescription",
             "NSDownloadsFolderUsageDescription",
@@ -331,8 +345,8 @@ fn the_built_app_declares_them_and_keeps_what_tauri_writes() {
     let info = built_app().join("Contents/Info.plist");
     let declared: Declared = read(&info);
     assert_eq!(declared.documents, expected());
-    assert_eq!(declared.imported, [markdown_type()]);
-    assert_eq!(declared.exported, [quarto_type()]);
+    assert_eq!(declared.imported, [markdown_type(), quarto_type()]);
+    assert!(declared.exported.is_empty(), "{:?}", declared.exported);
     // Merged into Tauri's own, not in place of it: this app, with its program.
     let keys: plist::Dictionary = read(&info);
     let config: serde_json::Value = serde_json::from_slice(
