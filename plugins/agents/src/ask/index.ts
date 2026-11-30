@@ -597,6 +597,9 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       typing: (text) => session.draft(text),
       consent: (answer) => session.answerConsent(answer),
       dismiss: () => session.dismiss(),
+      // The agent that failed is never answered for: the failure offers the built-in agent, and
+      // the question is asked again of it only when the person presses (#1595).
+      askInstead: (agent) => session.askInstead(agent),
       answerReach: (answer) => session.answerReach(answer),
       decideChanges: decide,
       showChange,

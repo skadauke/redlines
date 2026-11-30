@@ -2413,7 +2413,7 @@ describe('a run, with the live editor and the file', () => {
         applyAgentEdit: (next, step) => doc.applyAgentEdit(next, step),
       },
       projectRoot: () => Promise.resolve({ folder: '/docs', isRepo: false, tooBroad: false }),
-      settings: { defaultScope: () => 'folder', consent: () => 'folder', setConsent: () => {} },
+      settings: { access: () => 'ask', consent: () => 'folder', setConsent: () => {} },
       onEnded: () => {},
     });
     const doc = new DocumentController(host, editor, (next) => (state = next), {

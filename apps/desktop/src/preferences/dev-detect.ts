@@ -1,6 +1,6 @@
 // What the Agents pane shows in a plain page in development (`pnpm dev`), where there are no agent
 // programs to ask: both found and signed in, as the page's scripted agent stands in for Claude. It
-// lets the pane's cards, its Default agent row and the journeys be seen in a browser. Never in a
+// lets the pane's list, the agents' sheets and the journeys be seen in a browser. Never in a
 // release build, and never in the app.
 
 import type { AgentState } from '@redlines/plugin-api';
