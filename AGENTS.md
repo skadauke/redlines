@@ -188,7 +188,9 @@ repo root.
 - The `redlines` program: in `apps/desktop/redlines`, the same two commands. Its tests run the real
   program on real files (`tests/commands.rs`), and need the bundle: run `scripts/build-redlines`
   again after changing `packages/cli` or `packages/format`. `src/engine.rs` is the host that
-  `packages/cli/src/quickjs-entry.ts` describes, and `redlines mcp --relay <socket>`
+  `packages/cli/src/quickjs-entry.ts` describes, `src/app.rs` asks the running app about a file
+  open in it, whose window then takes the edit (#1351; the app's end is
+  `src-tauri/src/command_line/documents.rs`), and `redlines mcp --relay <socket>`
   (`src/relay.rs`) is the pipe from an agent to the app, with no JavaScript
 - The skill (`integrations/skill/body.md`) is one text, and `scripts/build-skills.ts` makes its copies
   for Claude Code, Codex and OpenClaw (`integrations/*/skills/redlines/SKILL.md`), the Claude Code

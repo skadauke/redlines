@@ -9,6 +9,21 @@ import type { Command } from './commands.ts';
 import { cannot, readText, readTextOptions, saveText } from './files.ts';
 import { isPlainOnly } from './plain-only.ts';
 
+/**
+ * The file open in Redlines (#1351): its text as the window holds it, unsaved edits and all, and
+ * the way to hand that window an edit, which it shows at once as a step of the agent's. The file is
+ * written when someone saves it there.
+ */
+export interface OpenDocument {
+  text: string;
+  /**
+   * Hands the window `next`, made from `text`, as `agent`'s. Resolves to how many of its changes
+   * couldn't be placed, since the person changed the same words meanwhile. Rejects with what the
+   * app said when it couldn't take it.
+   */
+  apply(next: string, agent: string): Promise<{ dropped: number }>;
+}
+
 /** What the command line reads and writes, so tests can run it in memory. */
 export interface CliIo {
   /** The text of a file. Rejects with an `EditError` when the file isn't UTF-8 text. */
@@ -47,6 +62,29 @@ export interface CliIo {
     text: string,
     images?: (src: string) => Promise<Uint8Array | undefined>,
   ): Promise<{ bytes: Uint8Array; notes: string[] }>;
+  /**
+   * The file at `path` (its real path) as a window of the running Redlines holds it, or null when
+   * the app isn't running or the file isn't open in it. Rejects with an `EditError` when a window
+   * holds it but doesn't say what it shows. Absent where no app can be asked.
+   */
+  openDocument?(path: string): Promise<OpenDocument | null>;
+}
+
+/** Said on stderr when an edit went to the open window rather than to the file. */
+export const IN_THE_APP =
+  'The file is open in Redlines: the edit is in its window, and the file is written when it is saved there.';
+
+/** The window that holds `file`, or null: the app is asked by the file's real path, and an app that
+ * can't be asked holds nothing. An app that says a window holds it but can't tell what it shows
+ * (an `EditError`) fails the command: the file isn't to be written behind that window. */
+async function openIn(io: CliIo, file: string): Promise<OpenDocument | null> {
+  if (!io.openDocument) return null;
+  try {
+    return await io.openDocument(await io.realpath(file));
+  } catch (error) {
+    if (error instanceof EditError) throw error;
+    return null;
+  }
 }
 
 const USAGE = `Usage: redlines <command> <file> [options]
@@ -295,7 +333,9 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
     const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
     if (command === undefined) throw new UsageError(`Unknown command: ${name}`);
     const { file, args, flags } = parseArguments(command, rest);
-    const text = await readText(io, file);
+    // Open in Redlines, the file is what its window shows, and the edit goes there (#1351).
+    const open = isPlainOnly(file) ? null : await openIn(io, file);
+    const text = open ? open.text : await readText(io, file);
     if (isPlainOnly(file)) {
       // Text and code hold no marks: `view` is the file as it is, and no command makes one.
       if (name !== 'view') {
@@ -309,7 +349,22 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
     await readTextOptions(io, command, flags);
     const outcome = command.run(text, { args, flags, now: io.now(), file });
     for (const note of outcome.notes ?? []) io.stderr(`${note}\n`);
-    if (outcome.text !== undefined) await saveText(io, file, text, outcome.text);
+    if (outcome.text !== undefined && open) {
+      // Undo names the step for the agent; a decision, which names nobody, for the command line.
+      const agent = flags.get('name') ?? flags.get('as') ?? 'Command Line';
+      const { dropped } = await open.apply(outcome.text, agent).catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new EditError(`Redlines didn't take the edit: ${reason} Run the command again.`);
+      });
+      io.stderr(`${IN_THE_APP}\n`);
+      if (dropped > 0) {
+        io.stderr(
+          `${dropped} of its changes were left out: the words they changed were edited in the window meanwhile. View the file again.\n`,
+        );
+      }
+    } else if (outcome.text !== undefined) {
+      await saveText(io, file, text, outcome.text);
+    }
     io.stdout(outcome.output);
     return 0;
   } catch (error) {

@@ -76,6 +76,7 @@ import {
   type DocumentState,
 } from './document.ts';
 import { joinSession, type Session } from './session.ts';
+import { answerCommandLine, type Asked } from './command-line-documents.ts';
 import type { SyncState } from '@redlines/sync';
 import { tauriSessionPorts } from './session-tauri.ts';
 import { browserSessionPorts, tabsCanShare } from './session-browser.ts';
@@ -878,6 +879,18 @@ if (isTauri) {
   );
 }
 watchLearned((word) => editor.forgetSpelling(word));
+// An agent's `redlines` command on the document open here reads what this window shows and hands
+// it the edit, which lands as the agent's step (#1351); the file is written when it is saved.
+if (isTauri) {
+  const here = getCurrentWebviewWindow();
+  void answerCommandLine(
+    {
+      listen: (event, handler) => here.listen<Asked>(event, ({ payload }) => handler(payload)),
+      answer: (id, answer) => invoke('command_line_answer', { id, answer }),
+    },
+    editor,
+  ).catch((error: unknown) => console.error('Could not listen for the command line', error));
+}
 // The agents on this Mac, run through their own programs; a plain browser has none. Claude and
 // Codex have providers of their own, and the agents the person added, which the app keeps (Preferences
 // doesn't offer adding one for now), are each run through the Agent Client Protocol provider.

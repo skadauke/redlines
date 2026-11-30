@@ -89,6 +89,7 @@
     "allow-relay-answer",
     "allow-relay-close",
     "allow-relay-open",
+    "allow-command-line-answer",
     "allow-chat-delete",
     "allow-chat-move",
     "allow-chat-read",

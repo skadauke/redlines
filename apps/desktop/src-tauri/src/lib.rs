@@ -455,6 +455,9 @@ pub fn run() {
             images::set_up(app.handle())?;
             #[cfg(unix)]
             agents::set_up(app.handle());
+            // A `redlines` command edits a document open here through its window (#1351).
+            #[cfg(unix)]
+            command_line::documents::set_up(app.handle());
             // Quitting from the Dock, or logging out, asks about unsaved edits too.
             #[cfg(target_os = "macos")]
             windows::macos::answer_should_terminate(app.handle());
@@ -630,6 +633,8 @@ pub fn run() {
             agents::relay::relay_answer,
             #[cfg(unix)]
             agents::relay::relay_close,
+            #[cfg(unix)]
+            command_line::documents::command_line_answer,
             #[cfg(unix)]
             agents::gateway::gateway_probe,
             #[cfg(unix)]
