@@ -45,7 +45,7 @@ const MATHML = 'http://www.w3.org/1998/Math/MathML';
 
 /**
  * A formula as the MathML element Word reads from pasted HTML: the engine's, with its own `class`
- * and `style` taken off (they are for its stylesheet), the namespace said and a display marked a
+ * and `style` taken off every element (they are for its stylesheet), the namespace said and a display marked a
  * block. Null where the engine gave no MathML, or an error in its place.
  */
 function wordFormula(range: MathRange, engine: MathEngine): string | null {
@@ -57,7 +57,10 @@ function wordFormula(range: MathRange, engine: MathEngine): string | null {
   }
   const found = /^\s*<math\b[^>]*>([\s\S]*)<\/math>\s*$/.exec(drawn);
   if (!found?.[1] || found[1].includes('<merror')) return null;
-  const inner = found[1].replace(/(<[a-z][^>]*?)\s(?:class|style)="[^"]*"/g, '$1');
+  // Each tag loses both, `class` and `style` (Temml's `aligned` has them on one `<mtd>`).
+  const inner = found[1].replace(/<[a-z][^>]*>/g, (tag) =>
+    tag.replace(/\s(?:class|style)="[^"]*"/g, ''),
+  );
   return `<math xmlns="${MATHML}"${range.display ? ' display="block"' : ''}>${inner}</math>`;
 }
 

@@ -542,7 +542,7 @@ describe('formulas in a copy for Word (#1588)', () => {
   const math = {
     renderToString: (tex: string, options?: { displayMode?: boolean }) =>
       options?.displayMode
-        ? `<math display="block" class="tml-display" style="display:block math;"><mrow><mi class="tml-sml-pad">${tex}</mi></mrow></math>`
+        ? `<math display="block" class="tml-display" style="display:block math;"><mrow><mi class="tml-sml-pad">${tex}</mi></mrow><mtable><mtr><mtd class="tml-right" style="padding-left:0em;">x</mtd></mtr></mtable></math>`
         : `<math><mrow><mi>${tex}</mi></mrow></math>`,
   };
   const MATHML = 'xmlns="http://www.w3.org/1998/Math/MathML"';
@@ -559,10 +559,11 @@ describe('formulas in a copy for Word (#1588)', () => {
     // A display is a block of its own, with none of the engine's own class or style.
     expect(html).toMatch(
       new RegExp(
-        `<p style="[^"]*"><math ${MATHML} display="block"><mrow><mi>E = mc\\^2</mi></mrow></math></p>`,
+        `<p style="[^"]*"><math ${MATHML} display="block"><mrow><mi>E = mc\\^2</mi></mrow><mtable><mtr><mtd>x</mtd></mtr></mtable></math></p>`,
       ),
     );
-    expect(html).not.toMatch(/\$|rl-math|tml-|class=/);
+    expect(html).toContain('<mtd>x</mtd>');
+    expect(html).not.toMatch(/\$|rl-math|tml-|class=|style="[^"]*(?:padding|display:block math)/);
   });
 
   it('never reads TeX as Markdown, and numbers none', () => {
