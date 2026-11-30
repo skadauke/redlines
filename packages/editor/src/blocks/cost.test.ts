@@ -5,7 +5,8 @@
 // keys. Both go through `runScopeHandlers`, on 16 KB and 150 KB documents with 200 marks, in one
 // process, Track Changes on and off. The recorded numbers are scaled by how fast this machine runs
 // a fixed piece of work next to the one they were recorded on (`CALIBRATION`), and a key may take
-// at most twice what main's takes (plus a millisecond for noise).
+// at most twice what main's takes (plus a millisecond for noise). A few bounds are looser, each one
+// where it is set: CI's runners measured those keys nearer to twice main's than that bound allows.
 import { forceParsing } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorSelection, EditorState } from '@codemirror/state';
@@ -138,16 +139,17 @@ function held(first: Held, again: () => Held): Held {
  * A timing against main's recorded number, scaled by how fast this machine runs the calibration, the
  * two taking turns (#432): the median of five runs of the timing, and of five of the calibration,
  * each pair one after the other. A runner slowed for a few seconds slows both, where a calibration
- * timed once before the runs left the bound as it was; and one slow run is not the median.
+ * timed once before the runs left the bound as it was; and one slow run is not the median. The
+ * bound is `times` main's number (twice, unless the test says it measured nearer to that on CI).
  */
-function againstMain(timing: () => number, main: number, baseline: number): Held {
+function againstMain(timing: () => number, main: number, baseline: number, times = 2): Held {
   const ours: number[] = [];
   const speed: number[] = [];
   for (let turn = 0; turn < 5; turn++) {
     ours.push(timing());
     speed.push(calibrate());
   }
-  return { ours: median(ours), limit: 2 * main * (median(speed) / baseline) + 1 };
+  return { ours: median(ours), limit: times * main * (median(speed) / baseline) + 1 };
 }
 
 /**
@@ -173,6 +175,15 @@ const MAIN: Record<string, number> = {
   '150 KB, Track Changes off, end, return': 12.15,
   '150 KB, Track Changes off, end, type': 11.15,
 };
+
+/**
+ * The keys that are held to more than twice main's number, and how many times it. CI's runners
+ * measured Return at the end of a 150 KB document, Track Changes off, at 1.57 times main's at the
+ * median and 1.97 at the worst of the 16 full runs from 2026-11-18 to 2026-11-30, so that a bound of
+ * twice main's sat on the worst reading and a run was over it now and then (#432); no other key
+ * went over 1.4 times. The bound sits a quarter over the worst, as the column move's does (#1150).
+ */
+const LOOSER: Record<string, number> = { '150 KB, Track Changes off, end, return': 2.5 };
 
 // A timing test: it runs when REDLINES_COST is set (`check`, or `record` to write main's numbers),
 // as CI's check job does, and is skipped otherwise, since a machine busy with other work can't time it.
@@ -217,10 +228,12 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of Return, typing and B
             // Shift-Return is measured against main's Return, which it replaces at a block's end.
             const main = MAIN[label.replace('shift', 'return')];
             expect(main, `${label}: main's number is recorded`).toBeTypeOf('number');
-            const attempt = () => againstMain(() => time(editor, at, pair), main!, CALIBRATION);
+            const times = LOOSER[label] ?? 2;
+            const attempt = () =>
+              againstMain(() => time(editor, at, pair), main!, CALIBRATION, times);
             const result = held(attempt(), attempt);
             console.log(
-              `cost: ${label}: main ${((result.limit - 1) / 2).toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+              `cost: ${label}: main ${((result.limit - 1) / times).toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
             );
             expect(result.ours, label).toBeLessThan(result.limit);
           }
@@ -241,6 +254,18 @@ const TABLE_MAIN: Record<string, number> = {
   'Track Changes on, cell, type': 36.81,
   'Track Changes off, cell, type': 14.19,
 };
+
+/**
+ * What a keystroke in a table with something pending is held to, as a multiple of main's number
+ * (#432): in a moved column or row, with an alignment change pending, and at the end of the header's
+ * last cell. Main's numbers and the calibration come from a Mac, and CI's runners measured these keys
+ * at 1.4 to 1.9 times main's at the median and up to 2.03 at the worst of the 16 full runs from
+ * 2026-11-18 to 2026-11-30, so that a bound of twice main's sat on the worst reading, and a runner
+ * slower for a table's keys than for the calibration was over it. The bound sits a quarter over the
+ * worst, as the column move's does (#1150); a key that gets 1.3 to 1.8 times slower than it measures
+ * at the median still fails it.
+ */
+const TABLE_KEY_TIMES = 2.5;
 
 // A timing test too: it runs with REDLINES_COST set, as CI's check job does, since a busy machine
 // can't time it.
@@ -325,7 +350,7 @@ describe.skipIf(!process.env['REDLINES_COST'])(
 // the median of five runs is taken in turns with the calibration (`againstMain`), and a run over
 // the bound is taken twice more before it fails.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in a moved cell', () => {
-  it('costs at most twice what main’s build costs, in a moved column and a moved row', () => {
+  it('costs at most 2.5 times what main’s build costs, in a moved column and a moved row', () => {
     const { doc } = longDocument({ table: true });
     for (const axis of ['column', 'row'] as const) {
       const parent = document.createElement('div');
@@ -351,10 +376,11 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in a mov
       const label = 'Track Changes off, cell, type';
       const main = TABLE_MAIN[label];
       expect(main, `${label}: main's number is recorded`).toBeTypeOf('number');
-      const attempt = () => againstMain(() => time(editor, at, 'type'), main!, TABLE_CALIBRATION);
+      const attempt = () =>
+        againstMain(() => time(editor, at, 'type'), main!, TABLE_CALIBRATION, TABLE_KEY_TIMES);
       const result = held(attempt(), attempt);
       console.log(
-        `cost: moved ${axis}, ${label}: main ${((result.limit - 1) / 2).toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+        `cost: moved ${axis}, ${label}: main ${((result.limit - 1) / TABLE_KEY_TIMES).toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
       );
       expect(result.ours, `a moved ${axis}`).toBeLessThan(result.limit);
     }
@@ -415,10 +441,10 @@ describe.skipIf(!process.env['REDLINES_COST'])(
 // parse costs, as the long-document tests hold an update, but with more of it: a move measures about
 // 5 times the parse with Track Changes on (the format plans it in about 14 ms, with the views the
 // placement checks read, and the editor reads and draws the table again in about 19) and 4 times with
-// it off, where an update is bound to 2; the bound is 8 parses and two milliseconds for noise: CI's runners measured up to 5.4 parses on 2026-11-18, and the bound sits a quarter over that (#1150). With Track Changes on, the table has a deleted row, whose ghost is drawn and looked for on
+// it off, where an update is bound to 2; the bound is 10 parses and two milliseconds for noise: CI's runners measured up to 5.4 parses on 2026-11-18 and up to 7.35, at a median of 4.2, over the 16 full runs from 2026-11-18 to 2026-11-30, and the bound sits a quarter over that (#1150, #432). With Track Changes on, the table has a deleted row, whose ghost is drawn and looked for on
 // every update. A timing test: it runs with REDLINES_COST set, and a run over the bound is timed twice
 // more, each time with the parse, before it fails.
-const MOVE_PARSES = 8;
+const MOVE_PARSES = 10;
 
 function parseOnce(doc: string): number {
   const start = performance.now();
@@ -455,7 +481,7 @@ function againstParse(timing: () => number, doc: () => string, parses: number): 
 }
 
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of moving a row in a table', () => {
-  it('costs at most 8 times the document’s parse, in a 300-row table', () => {
+  it('costs at most 10 times the document’s parse, in a 300-row table', () => {
     const { doc } = longDocument({ table: true });
     for (const tracking of [true, false]) {
       const parent = document.createElement('div');
@@ -497,16 +523,18 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of moving a row in a ta
 // draws the table again; it is held to the document's parse as a row move is, with a bound found
 // the same way: a column move measures about 7 times the parse (the format plans it in about 13 ms,
 // and the editor writes it as one change, since 301 scattered changes made the syntax tree read the
-// table 301 times, 130 ms, and draws it again in about 17), so the bound is 15 parses and two
-// milliseconds: CI's runners measured 4 to 11.3 parses on 2026-11-18, the parse's time swinging
-// more than the move's, and the bound sits a quarter over the worst (#1150).
+// table 301 times, 130 ms, and draws it again in about 17), so the bound is 19 parses and two
+// milliseconds: CI's runners measured 4 to 11.3 parses on 2026-11-18, and up to 14.6, at a median of
+// 8, over the 16 full runs from 2026-11-18 to 2026-11-30 (a tenth of the runs read 13 to 14.6), the
+// parse's time swinging more than the move's, and the bound sits a quarter over the worst (#1150,
+// #432).
 // With Track Changes on, the table has a deleted column, whose ghosts (a cell in every
 // row) are drawn and looked for on every update. A timing test: it runs with REDLINES_COST set, and a
 // run over the bound is timed twice more, each time with the parse, before it fails.
-const COLUMN_PARSES = 15;
+const COLUMN_PARSES = 19;
 
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of moving a column in a table', () => {
-  it('costs at most 15 times the document’s parse, in a 300-row table', () => {
+  it('costs at most 19 times the document’s parse, in a 300-row table', () => {
     const { doc } = longDocument({ table: true });
     for (const tracking of [true, false]) {
       const parent = document.createElement('div');
@@ -552,10 +580,10 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of moving a column in a
 // reads the table again. On, the first command also writes the point mark at the end of the header's last
 // cell, which the format looks at in every order of deciding the changes there (#281), and the second
 // takes it away with its entry, the old alignments being back. Both are held to what a column move is,
-// the document's parse 15 times and two milliseconds, with the bound found the same way. A timing test: it
+// the document's parse 19 times and two milliseconds, with the bound found the same way. A timing test: it
 // runs with REDLINES_COST set, and a run over the bound is timed twice more, each time with the parse.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of aligning a column in a table', () => {
-  it('costs at most 15 times the document’s parse, in a 300-row table', () => {
+  it('costs at most 19 times the document’s parse, in a 300-row table', () => {
     const { doc } = longDocument({ table: true });
     for (const tracking of [false, true]) {
       const parent = document.createElement('div');
@@ -603,7 +631,7 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of aligning a column in
 describe.skipIf(!process.env['REDLINES_COST'])(
   'the cost of a keystroke in a table with an alignment change pending',
   () => {
-    it('costs at most twice what main’s build costs, in a cell of a 300-row table', () => {
+    it('costs at most 2.5 times what main’s build costs, in a cell of a 300-row table', () => {
       const plain = longDocument({ table: true }).doc;
       // Bo's change, written by the format.
       const table = readTables(plain, parse(plain))[0]!.from;
@@ -633,10 +661,11 @@ describe.skipIf(!process.env['REDLINES_COST'])(
         if (record) continue;
         const main = TABLE_MAIN[label];
         expect(main, `${label}: main's number is recorded`).toBeTypeOf('number');
-        const attempt = () => againstMain(() => time(editor, at, 'type'), main!, TABLE_CALIBRATION);
+        const attempt = () =>
+          againstMain(() => time(editor, at, 'type'), main!, TABLE_CALIBRATION, TABLE_KEY_TIMES);
         const result = held(attempt(), attempt);
         console.log(
-          `cost: alignment pending, ${label}: main ${((result.limit - 1) / 2).toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+          `cost: alignment pending, ${label}: main ${((result.limit - 1) / TABLE_KEY_TIMES).toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
         );
         expect(result.ours, label).toBeLessThan(result.limit);
       }
@@ -648,11 +677,12 @@ describe.skipIf(!process.env['REDLINES_COST'])(
 // and another pending change ends the text in front of it (#281): it lands after that change and in front
 // of the mark, and the format walks the orders in which the changes of that cell can be decided, as it
 // does for an edit in no other cell, to see that the mark is read where it stands in each
-// (`assertPointHolds`). It is held to what the keystroke in any other cell is: twice main's. A timing test.
+// (`assertPointHolds`). It is held to what the other keystrokes with something pending are: 2.5 times
+// main's (`TABLE_KEY_TIMES`). A timing test.
 describe.skipIf(!process.env['REDLINES_COST'])(
   'the cost of a keystroke at the end of the header’s last cell with an alignment change pending',
   () => {
-    it('costs at most twice what main’s build costs, in a 300-row table', () => {
+    it('costs at most 2.5 times what main’s build costs, in a 300-row table', () => {
       const plain = longDocument({ table: true }).doc;
       const bo = { author: { handle: 'bo', name: 'Bo Chen' }, time: '2026-11-01T10:00Z' };
       // Bo's alignment change, written by the format, and his insertion in front of its mark.
@@ -689,10 +719,11 @@ describe.skipIf(!process.env['REDLINES_COST'])(
       if (record) return;
       const main = TABLE_MAIN[label];
       expect(main, `${label}: main's number is recorded`).toBeTypeOf('number');
-      const attempt = () => againstMain(() => time(editor, at, 'type'), main!, TABLE_CALIBRATION);
+      const attempt = () =>
+        againstMain(() => time(editor, at, 'type'), main!, TABLE_CALIBRATION, TABLE_KEY_TIMES);
       const result = held(attempt(), attempt);
       console.log(
-        `cost: alignment pending, last header cell, ${label}: main ${((result.limit - 1) / 2).toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+        `cost: alignment pending, last header cell, ${label}: main ${((result.limit - 1) / TABLE_KEY_TIMES).toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
       );
       expect(result.ours, label).toBeLessThan(result.limit);
     }, 600_000);
@@ -738,9 +769,13 @@ describe.skipIf(!process.env['REDLINES_COST'])(
 // Tab on an item of a list under review, in a list numbered 1, 2, 3 and in a bulleted one, with 20
 // pending changes in the items below it (format §2.6, rule 6): a numbered item with a number other
 // than 1 reads the lines above it, and the marks of the items below must not be tried for it, nor
-// read again once for each of them. At most twice the bulleted list's time (plus a millisecond).
+// read again once for each of them. At most three times the bulleted list's time (plus a
+// millisecond): CI's runners measured it at up to 2.17 times, at a median of 1.85, over the 16 full runs
+// from 2026-11-18 to 2026-11-30, so that twice sat on the worst reading (#432), and the bound sits a
+// quarter over the worst (#1150). A numbered Tab that read the marks below again for each of them
+// would cost many times the bound.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered list', () => {
-  it('is at most twice what it is in a bulleted list, with 20 pending changes below', () => {
+  it('is at most three times what it is in a bulleted list, with 20 pending changes below', () => {
     const ids = Array.from(
       { length: 20 },
       (_, i) => `k${'bcdfghjkmnpqrstvwxz'[i % 19]}${'ab'[Math.floor(i / 19)]}x9`,
@@ -789,11 +824,11 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered li
         ours.push(measure(numbered));
         yardstick.push(measure(bulleted));
       }
-      return { ours: median(ours), limit: 2 * median(yardstick) + 1 };
+      return { ours: median(ours), limit: 3 * median(yardstick) + 1 };
     };
     const result = held(attempt(), attempt);
     console.log(
-      `cost: Tab with 20 changes below: bulleted ${((result.limit - 1) / 2).toFixed(2)} ms, numbered ${result.ours.toFixed(2)} ms`,
+      `cost: Tab with 20 changes below: bulleted ${((result.limit - 1) / 3).toFixed(2)} ms, numbered ${result.ours.toFixed(2)} ms`,
     );
     expect(result.ours).toBeLessThan(result.limit);
   }, 120_000);
@@ -954,7 +989,7 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of the first key in cod
   }
 
   it.each([200, 2000])(
-    'is at most three keys in a paragraph of the same document, plus 1 ms: %i lines',
+    'is at most four keys in a paragraph of the same document, plus 1 ms: %i lines',
     (lines) => {
       const doc = codeDocument(lines);
       const parent = document.createElement('div');
@@ -976,13 +1011,15 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of the first key in cod
           paragraph.push(pair(editor, doc, inParagraph));
         }
         // CI's runners measured 1.99, 2.18 and 2.52 times a paragraph key at 2000 lines on one day
-        // (2026-11-18), and this Mac 1.8 on the same commits: the spread is the runner's. A key that
-        // read the whole code block again would cost many times the bound.
-        return { ours: median(code), limit: 3 * median(paragraph) + 1 };
+        // (2026-11-18), and this Mac 1.8 on the same commits: the spread is the runner's. Over the 16
+        // full runs from 2026-11-18 to 2026-11-30 they measured 2.0 to 3.0 times, at a median of 2.3, so
+        // that three sat on the worst reading (#432); the bound sits a quarter over it (#1150). A key
+        // that read the whole code block again would cost many times the bound.
+        return { ours: median(code), limit: 4 * median(paragraph) + 1 };
       };
       const result = held(attempt(), attempt);
       console.log(
-        `cost: first key in code, ${lines} lines: bound ${result.limit.toFixed(2)} ms (three paragraph keys plus 1), now ${result.ours.toFixed(2)} ms`,
+        `cost: first key in code, ${lines} lines: bound ${result.limit.toFixed(2)} ms (four paragraph keys plus 1), now ${result.ours.toFixed(2)} ms`,
       );
       pair(editor, doc, inCode);
       expect(editor.view.state.doc.toString()).toContain('<!--sub ');

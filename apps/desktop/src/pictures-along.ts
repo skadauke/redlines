@@ -56,7 +56,7 @@ export function carriedText(carried: Carried, changed: number): string | null {
 }
 
 /** A folder pictures were found in, and how many (`FoundIn` in image_files.rs). */
-export interface FoundIn {
+interface FoundIn {
   /** Written from the home folder (`~/old/project`) where it is in it. */
   folder: string;
   count: number;

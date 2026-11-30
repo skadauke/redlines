@@ -14,7 +14,7 @@ import type {
 } from '@redlines/plugin-api';
 import { toolClient, type FakeConnection, type ToolAnswer } from './tool-client.ts';
 
-export { toolClient, type FakeConnection, type ToolAnswer };
+export { type ToolAnswer };
 
 export interface FakeRelay extends HostRelay {
   /** Connects to the relay that `endpoint` names, as `redlines mcp --relay <socket>` would. */

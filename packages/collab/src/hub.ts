@@ -7,7 +7,7 @@ import type { ProtocolError } from './protocol.ts';
 import type { Call, Notice, Reply } from './wire.ts';
 import type { DurableLog } from './wal.ts';
 
-export type NoticeListener = (to: string, notice: Notice) => void;
+type NoticeListener = (to: string, notice: Notice) => void;
 
 export class Hub {
   readonly authority: Authority;

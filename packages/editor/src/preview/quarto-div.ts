@@ -11,6 +11,7 @@ import { viewModeField } from '../tracked/field.ts';
 import { divsOf, QUARTO_CALLOUTS, type Div } from './divs.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 import { listMayChange, refsDivDrawn } from './quarto-cites.ts';
+import { quartoColumnEdges } from './quarto-column-edges.ts';
 import {
   columnsFrom,
   columnsOfDiv,
@@ -147,5 +148,5 @@ const theme = EditorView.baseTheme({
 
 /** The divs that are not callouts, drawn as a quiet chip and no fences; the columns side by side. */
 export function quartoDivs(): Extension {
-  return [field, theme, quartoColumns(), sourcePresses];
+  return [field, theme, quartoColumns(), quartoColumnEdges(), sourcePresses];
 }

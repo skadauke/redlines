@@ -38,6 +38,7 @@ import { divsOf, type Div } from './divs.ts';
 import { citationsStamp } from './quarto-cites.ts';
 import { targetsOf } from './quarto-refs.ts';
 import { mountReading, outerDoc, readingImages, rootState } from './reading.ts';
+import { selectionIn } from './reveal.ts';
 
 /** A column: where its body is in the document, its text, and its share of the width. */
 interface Column {
@@ -47,7 +48,7 @@ interface Column {
 }
 
 /** A `.columns` div that is drawn: its lines, from its opening fence to its closing one. */
-export interface DrawnColumns {
+interface DrawnColumns {
   div: Div;
   from: number;
   to: number;
@@ -118,6 +119,13 @@ export function columnsOfDiv(
   });
   return { div, from: doc.line(div.open).from, to: doc.line(div.close).to, columns };
 }
+
+/**
+ * Whether a selection is in the lines `from` to `to` (1-based) of a columns div, which opens it to
+ * its source: a caret there, or a selection with an end there. One that spans the whole div (Select
+ * All) leaves it drawn.
+ */
+export const caretIn = selectionIn;
 
 // ---- Held while a button is down ------------------------------------------------------------
 
@@ -250,7 +258,7 @@ function onBar(box: HTMLElement, x: number, y: number): boolean {
 
 // ---- The widget -----------------------------------------------------------------------------
 
-export class ColumnsWidget extends WidgetType {
+class ColumnsWidget extends WidgetType {
   readonly texts: readonly string[];
   readonly shares: readonly number[];
   /** Where each column's text starts, from the start of the div. */
