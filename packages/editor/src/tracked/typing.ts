@@ -1105,7 +1105,8 @@ function underlineItemEdit(state: EditorState, edit: Edit | undefined): Edit | n
   // those stay as they were (refused, and asked about where there is a host). A word, lines of plain
   // text, and the items a list paste plans after the empty item's own marker (`a⏎    - b`, #1652)
   // go in as typed.
-  // Nor text that starts with a line break (Return's `⏎    - `, a paste of `⏎x`): it would put a
+  // Nor text that starts with a line break, after white space at most (Return's `⏎    - `, a paste
+  // of `⏎x`, or of ` ⏎- b`, a no-break space or a form feed first among it): it would put a
   // split under the item's line, which leaves the text out of the list (the reviews of #1706 and
   // #1732).
   const item = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
@@ -1113,7 +1114,7 @@ function underlineItemEdit(state: EditorState, edit: Edit | undefined): Edit | n
   if (
     edit.insert.trim() === '' ||
     /\n[ \t]*$/.test(edit.insert) ||
-    /^[ \t]*\r?\n/.test(edit.insert) ||
+    /^\s*\n/.test(edit.insert) ||
     item.test(head) ||
     /^[ \t]*(?:#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|<[a-zA-Z/!?])/m.test(
       edit.insert,

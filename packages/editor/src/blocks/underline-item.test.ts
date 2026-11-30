@@ -6,7 +6,7 @@
 // which reads alike in every order of decisions.
 import { describe, expect, it } from 'vitest';
 import { micromark } from 'micromark';
-import { newestView, originalView } from '@redlines/format';
+import { SYNTAX_ONLY, newestView, originalView } from '@redlines/format';
 import { invariantProblems, notation, runScript, scriptRows } from './script.ts';
 
 describe('typing in an empty item the file reads as an underline (#1652)', () => {
@@ -187,8 +187,8 @@ describe('pasting into an empty item the file reads as an underline (#1706)', ()
 // The reviews of #1706 and #1732: text that starts with a line break, pasted there with Track
 // Changes on, was written by the retry as a split under the item's line (`t⏎    - ⏎x`), which
 // leaves `x` out of the list, and next to another person's mark in `t` reads otherwise than the
-// newest view. The retry takes no such text: it falls back to the answer before it, as Return then
-// typing does.
+// newest view. The retry takes no such text, after white space at most (a space, a no-break space,
+// a form feed): it falls back to the answer before it, the refusal of a line of syntax alone.
 describe('pasting text that starts with a line break there (#1706, #1732)', () => {
   const docs = [
     '- o⏎  - <ins>t</ins>⏎    - ‸⏎',
@@ -197,17 +197,14 @@ describe('pasting text that starts with a line break there (#1706, #1732)', () =
     '- o⏎  - t⏎    - ‸⏎- z⏎',
   ];
   for (const doc of docs) {
-    for (const paste of ['⏎x', '⏎⏎x', ' ⏎x']) {
+    for (const paste of ['⏎x', '⏎⏎x', ' ⏎x', ' ⏎- b', '\u00a0⏎x', '\f⏎x']) {
       it(`${doc} + ${paste}`, () => {
         const result = runScript(
           { name: doc, doc, keys: [{ paste: paste.replaceAll('⏎', '\n') }], tc: true, expect: {} },
           { light: true },
         );
-        if (result.refusals.length > 0) return;
-        expect(
-          Object.entries(invariantProblems(result)).filter(([, found]) => found.length > 0),
-          notation(result.file),
-        ).toEqual([]);
+        expect(result.refusals).toEqual([SYNTAX_ONLY]);
+        expect(result.file).toBe(result.start);
       });
     }
   }
