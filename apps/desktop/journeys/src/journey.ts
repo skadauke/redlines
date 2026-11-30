@@ -101,9 +101,10 @@ interface Hook {
     createWith(text: string): Promise<void>;
     /** Looks at the file again, as the watcher has it do when the file changes on disk. */
     externalChange(): Promise<void>;
-    state: { dirty: boolean; notice: string | null };
+    state: { path: string | null; dirty: boolean; notice: string | null };
   };
   openFile(path: string, text: string): Promise<void>;
+  keepMovedChat(key: string, text: string): Promise<void>;
   dockToolbar(docked: boolean): void;
   askAboutRefusals(kept: number, fit: number): Promise<string>;
   menuRow(text: string): { enabled: boolean; run(): boolean } | null;
