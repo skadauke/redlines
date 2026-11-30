@@ -646,21 +646,20 @@ describe('settings', () => {
     });
   });
 
-  it('gives a folder only one of Claude and Codex was asked about to nobody: the other asks (#1594)', () => {
-    // Claude's answer for the home folder, and Codex was never asked: one answer for both would give
-    // Codex the home folder, which nobody had allowed it.
+  it('keeps a folder only one of Claude and Codex was asked about for that agent alone, and never for the other (#1594)', () => {
     localStorage.setItem(
       SETTINGS_KEY,
       JSON.stringify({
         agentAccess: 'ask',
         consent: {
+          // Claude's answer for the home folder, and Codex was never asked.
           'claude|/b': 'everything',
           'codex|/e': 'folder',
           // A no was never kept as one, so the other's answer is the only one there is.
           'claude|/f': 'folder',
           'codex|/f': 'no',
           'codex|/c': 'no',
-          // The answer for every agent that is there already stands; one agent's alone adds nothing.
+          // The answer for every agent that is there already stands, and the lone one stays beside it.
           '*|/g': 'folder',
           'claude|/g': 'document',
           // Not held to a folder, so its own.
@@ -668,14 +667,34 @@ describe('settings', () => {
         },
       }),
     );
-    expect(loadSettings().consent).toEqual({ '*|/g': 'folder', 'moby|/b': 'everything' });
-    // The same, through the old scope that holds an answer: nothing of the folder is given either.
-    for (const agentScope of ['document', 'folder', 'everything']) {
+    const loaded = loadSettings().consent;
+    expect(loaded).toEqual({
+      'claude|/b': 'everything',
+      'codex|/e': 'folder',
+      'claude|/f': 'folder',
+      '*|/g': 'folder',
+      'claude|/g': 'document',
+      'moby|/b': 'everything',
+    });
+    // Nothing is given to an agent that was not asked: no answer for every agent comes of it.
+    for (const key of Object.keys(loaded)) {
+      if (key.startsWith('*|')) expect(key).toBe('*|/g');
+    }
+    // Saved, and loaded again, the answer is still there (the next save no longer erases it).
+    saveSettings(loadSettings());
+    expect(loadSettings().consent).toEqual(loaded);
+  });
+
+  it('holds a lone answer to the level, as every answer is (#1594)', () => {
+    for (const [agentScope, held] of [
+      ['folder', 'folder'],
+      ['everything', 'everything'],
+    ] as const) {
       localStorage.setItem(
         SETTINGS_KEY,
         JSON.stringify({ agentScope, consent: { 'claude|/b': 'everything' } }),
       );
-      expect(loadSettings().consent, agentScope).toEqual({});
+      expect(loadSettings().consent, agentScope).toEqual({ 'claude|/b': held });
     }
   });
 

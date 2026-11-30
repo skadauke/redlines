@@ -414,10 +414,13 @@ function narrowerOf(one: AgentScope, other: AgentScope): AgentScope {
 /**
  * The answers as stored, and one for each folder where Claude and Codex were each asked (#1594): the
  * narrower of what they were told, for both, held to `held`, and no wider than the one for every
- * agent that is kept there already. A folder that only one of them was asked about is dropped, not
- * given to the other: the other has never been asked, and is asked once, so that no agent reads
- * where it was not allowed. A no, which was never kept as one, is no answer. An agent that isn't
- * held to a folder keeps its own, as it was.
+ * agent that is kept there already. A folder that only one of them was asked about keeps that
+ * answer under the agent's own key, held to `held` as every answer is, and not for the other: the
+ * other has never been asked and is asked once, so that no agent reads where it was not allowed,
+ * while the one that was asked isn't asked again and keeps what it was allowed (the home folder
+ * too, where Preferences give it). `decideReach` reads the folder's shared answer first and the
+ * agent's own after it. A no, which was never kept as one, is no answer. An agent that isn't held
+ * to a folder keeps its own, as it was.
  */
 function consentOf(value: unknown, held: AgentScope = 'everything'): Settings['consent'] {
   const consent: Settings['consent'] = {};
@@ -440,7 +443,11 @@ function consentOf(value: unknown, held: AgentScope = 'everything'): Settings['c
     told.set(folder, folded);
   }
   for (const [folder, answers] of told) {
-    if (answers.size < ASKED_APART.size) continue;
+    if (answers.size < ASKED_APART.size) {
+      // Nobody else was asked, so it stays that agent's alone (never the other's, never wider).
+      for (const [agent, answer] of answers) consent[`${agent}|${folder}`] = answer;
+      continue;
+    }
     const shared = `${ALL_AGENTS}|${folder}`;
     const both = [...answers.values()].reduce(narrowerOf);
     const was = consent[shared];

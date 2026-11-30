@@ -233,6 +233,41 @@ describe('decideReach', () => {
     });
   });
 
+  describe('an answer one agent alone gave before one was kept for every agent (#1594)', () => {
+    it('stands for that agent, with no question, held to Preferences like every answer', async () => {
+      for (const [access, scope, folder] of [
+        ['ask', 'everything', '/p'],
+        ['everything', 'everything', '/p'],
+        ['project', 'folder', '/p'],
+        ['folder', 'folder', '/p/docs'],
+      ] as const) {
+        const ask = vi.fn(() => Promise.resolve('folder' as const));
+        const i = input({ access: () => access, ask });
+        i.stored.set('claude:/p', 'everything');
+        const reach = await decideReach(i);
+        expect(reach, access).toEqual({ scope, folder });
+        expect(ask, access).not.toHaveBeenCalled();
+      }
+    });
+
+    it('never stands for another agent, which is asked once', async () => {
+      const ask = vi.fn(() => Promise.resolve('document' as const));
+      const i = input({ agent: { id: 'codex' }, ask });
+      i.stored.set('claude:/p', 'everything');
+      expect(await decideReach(i)).toEqual({ scope: 'document' });
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives way to the answer for every agent where there is one', async () => {
+      const ask = vi.fn();
+      const i = input({ ask });
+      i.stored.set('claude:/p', 'everything');
+      i.stored.set(`${ALL_AGENTS}:/p`, 'document');
+      expect(await decideReach(i)).toEqual({ scope: 'document' });
+      expect(ask).not.toHaveBeenCalled();
+    });
+  });
+
   describe('an agent that can only be held to the machine', () => {
     const machine = { id: 'moby', readLimit: 'machine' };
 
