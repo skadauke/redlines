@@ -6,7 +6,7 @@ import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFormatting } from '../../../plugins/formatting/src/index.ts';
 import { createEditor, type Editor } from './index.ts';
-import { widenedNotice } from './tracked/intent.ts';
+import { isWidenedNotice, widenedNotice } from './tracked/intent.ts';
 
 const LEDGER = (marks: string) =>
   `\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n${marks}-->\n`;
@@ -75,6 +75,14 @@ describe('the notice of a widened edit (#1188)', () => {
     expect(widenedNotice(['block', 'item'])).toContain('whole list item');
     expect(widenedNotice(['block'])).toContain('whole paragraph');
     expect(widenedNotice(['code', 'table'])).toContain('whole table');
+  });
+
+  it('is told from a refusal, for every unit it names: the dev log keeps it as a note (#1561)', () => {
+    for (const kind of ['table', 'list', 'quote', 'code', 'item', 'block'] as const) {
+      expect(isWidenedNotice(widenedNotice([kind])), kind).toBe(true);
+    }
+    expect(isWidenedNotice('A marker can’t go at the end of this line.')).toBe(false);
+    expect(isWidenedNotice('Plain is read-only while Track Changes is on.')).toBe(false);
   });
 
   it('is shown once when a format over a table is written as a replacement of the table', () => {

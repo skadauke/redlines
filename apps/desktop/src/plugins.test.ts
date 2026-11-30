@@ -74,6 +74,38 @@ describe('activatePlugins', () => {
     expect(notices).toEqual(['hi']);
   });
 
+  it('gives each plugin the host’s way to say a refusal, where it has one, beside its notice (#1561)', () => {
+    const notices: string[] = [];
+    const refusals: string[] = [];
+    const spy: Plugin = {
+      manifest: { id: 'spy', name: 's', version: '0.0.0' },
+      activate: (context) => {
+        context.notice('hi');
+        context.refuse?.('no');
+        return () => {};
+      },
+    };
+    activatePlugins(editor, host, [spy], {
+      notice: (m) => notices.push(m),
+      refuse: (m) => refusals.push(m),
+    });
+    expect(notices).toEqual(['hi']);
+    expect(refusals).toEqual(['no']);
+  });
+
+  it('leaves it out where the host has none, so that a plugin says its refusal as a notice', () => {
+    const seen: boolean[] = [];
+    const spy: Plugin = {
+      manifest: { id: 'spy', name: 's', version: '0.0.0' },
+      activate: (context) => {
+        seen.push('refuse' in context);
+        return () => {};
+      },
+    };
+    activatePlugins(editor, host, [spy], { notice: () => {} });
+    expect(seen).toEqual([false]);
+  });
+
   it('refuses a second plugin with an id already activated, and asks no data for it', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const log: string[] = [];

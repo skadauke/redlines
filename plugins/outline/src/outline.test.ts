@@ -503,6 +503,23 @@ describe('the outline hidden for want of headings', () => {
     expect(editor.commands.run('outline.focus')).toBe(false);
   });
 
+  it('says it as a refusal where the host keeps its refusals (#1561), and not as a notice', () => {
+    const notice = vi.fn();
+    const refuse = vi.fn();
+    const { editor } = mount('Just text.\n', { notice, refuse });
+    expect(editor.commands.run('outline.focus')).toBe(true);
+    expect(refuse).toHaveBeenCalledOnce();
+    expect(refuse.mock.calls[0]![0]).toBe(NO_HEADINGS);
+    expect(notice).not.toHaveBeenCalled();
+  });
+
+  it('is a command that said something where the host has only `refuse`', () => {
+    const refuse = vi.fn();
+    const { editor } = mount('Just text.\n', { refuse });
+    expect(editor.commands.run('outline.focus')).toBe(true);
+    expect(refuse).toHaveBeenCalledOnce();
+  });
+
   it('shows one heading when asked for, with the focus on it', () => {
     const notice = vi.fn();
     const { editor } = mount('# Only\n\nText.\n', { notice });
