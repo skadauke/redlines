@@ -22,7 +22,7 @@ import {
 } from '@redlines/agent-tools';
 import type { ToolContext } from '@redlines/agent-tools';
 import type { Author } from '@redlines/editor';
-import type { Person } from '@redlines/format';
+import { newestView, type Person } from '@redlines/format';
 import type {
   AgentEvent,
   AgentInfo,
@@ -46,6 +46,23 @@ export const EXPLAIN = 'Explain this in the context of the document.';
 
 /** The line a run starts with, until the agent says what it is doing. */
 const STARTING = 'Starting…';
+
+/** A change outside the selection that is held, with the paragraph it was made in. */
+interface HeldEdit {
+  old_str: string;
+  new_str: string;
+  /** Where the paragraph starts, and its text then: the passage the person is asked about. */
+  paragraph: { at: number; text: string } | null;
+}
+
+/** The paragraph of `text` that holds the passage `words`, or null where it isn't found once. */
+function paragraphOf(text: string, words: string): { at: number; text: string } | null {
+  const first = text.indexOf(words);
+  if (first < 0 || text.indexOf(words, first + 1) >= 0) return null;
+  const at = Math.max(0, text.lastIndexOf('\n\n', first) + 2);
+  const end = text.indexOf('\n\n', first);
+  return { at, text: text.slice(at, end < 0 ? text.length : end) };
+}
 
 /** What an agent is told of a change outside the selection, which is held, not made (#1593). */
 const HELD =
@@ -283,12 +300,12 @@ export function createAskSession(
   about: {
     quote: string;
     /**
-     * The selected text whole, as it reads (`quote` is cut for the prompt): a change of words inside
-     * it is the selection's, and one that reaches past it asks first (#1593). Given as a function,
-     * it is asked each time the agent makes a change, for the words that are selected then: they
-     * are not those it was asked about once it has changed them. Default: `quote`.
+     * Where the selection is now, in the text the agent reads (the newest view, in characters), as
+     * the host keeps it: a change whose words lie in it is the selection's, and one that lies
+     * anywhere else asks first (#1593). Given as a function, it is asked each time the agent makes
+     * a change, since the agent's own earlier changes move it. Without it, no change is inside.
      */
-    selection?: string | (() => string);
+    selection?: () => { from: number; to: number } | null;
     /**
      * A document's chat (#1194), not one question: the prompt is a conversation's, the picked
      * agent and model stay for every turn, and only the last turns go with a new one.
@@ -314,7 +331,7 @@ export function createAskSession(
     agent: AgentInfo;
     group: string;
     generation: number;
-    edits: { old_str: string; new_str: string }[];
+    edits: HeldEdit[];
   } | null = null;
   /** The model picked in the bubble, for every question after it; Preferences' choice until then. */
   let picked: { model: string | undefined } | null = null;
@@ -568,14 +585,21 @@ export function createAskSession(
     /** The text the agent's tool last read, which an edit it makes is worked out from. */
     let lastRead: string | undefined;
     /** The changes outside the selection that this question held back. */
-    const outside: { old_str: string; new_str: string }[] = [];
+    const outside: HeldEdit[] = [];
     /** The changes this question made, by their marks, and those the questions before it made. */
     const made: AskChange[] = [];
     const before = state.changes;
-    /** Whether `words` are in the selection: the words it was asked about, or those it holds now. */
+    /**
+     * Whether the passage `words` matches, where it lies in the text now, is in the selection. The
+     * words alone say nothing: once the agent has changed the selected words, they may be unique
+     * elsewhere. What is not found as it is written is not inside.
+     */
     const inside = (words: string): boolean => {
-      const now = typeof about.selection === 'function' ? about.selection() : about.selection;
-      return (now ?? about.quote).includes(words) || about.quote.includes(words);
+      const range = about.selection?.();
+      if (!range) return false;
+      const text = newestView(deps.document.read()).text;
+      const at = text.indexOf(words);
+      return at >= 0 && at >= range.from && at + words.length <= range.to;
     };
     const ctx: ToolContext = {
       doc: {
@@ -614,9 +638,10 @@ export function createAskSession(
       // the person is asked once the question is answered (#1593).
       beforeEdit: ({ old_str, new_str }) => {
         if (inside(old_str)) return null;
+        const paragraph = paragraphOf(newestView(deps.document.read()).text, old_str);
         const same = outside.findIndex((edit) => edit.old_str === old_str);
-        if (same >= 0) outside[same] = { old_str, new_str };
-        else outside.push({ old_str, new_str });
+        if (same >= 0) outside[same] = { old_str, new_str, paragraph };
+        else outside.push({ old_str, new_str, paragraph });
         return HELD;
       },
     };
@@ -713,7 +738,9 @@ export function createAskSession(
                 : {
                     agentName: agent.name,
                     handle: author.handle,
-                    count: outside.length,
+                    // Paragraphs, not changes: two phrases of one paragraph are one to read.
+                    count: new Set(outside.map(({ paragraph }, i) => paragraph?.at ?? `#${i}`))
+                      .size,
                     quotes: outside.map(({ old_str }) => old_str),
                   },
           });
@@ -772,7 +799,16 @@ export function createAskSession(
     }
     for (const edit of pending.edits) {
       if (closed) return;
-      const result = await callTool(ctx, 'str_replace', edit);
+      // The words may be elsewhere now, or once more: not the passage the person was asked about.
+      const now = paragraphOf(newestView(deps.document.read()).text, edit.old_str);
+      if (edit.paragraph !== null && now?.text !== edit.paragraph.text) {
+        failed++;
+        continue;
+      }
+      const result = await callTool(ctx, 'str_replace', {
+        old_str: edit.old_str,
+        new_str: edit.new_str,
+      });
       if (result.isError) failed++;
     }
     if (closed) return;
@@ -788,8 +824,8 @@ export function createAskSession(
               agentName: pending.agent.name,
               message:
                 failed === 1
-                  ? 'One of the changes was not made: its words are no longer in the text.'
-                  : `${failed} of the changes were not made: their words are no longer in the text.`,
+                  ? 'One of the changes was not made: its passage is no longer as it was.'
+                  : `${failed} of the changes were not made: their passages are no longer as they were.`,
             },
           }),
     });
