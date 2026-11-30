@@ -93,6 +93,7 @@ describe('settings', () => {
       defaultAgent: null,
       agentModels: {},
       webAccess: false,
+      keepAgentsUpdated: false,
       people: [],
       newDocumentFolder: null,
       imageFolderName: 'images',
@@ -129,6 +130,7 @@ describe('settings', () => {
       defaultAgent: 'codex',
       agentModels: { claude: 'opus' },
       webAccess: true,
+      keepAgentsUpdated: true,
       people: [
         { handle: 'bo', color: 2 },
         { handle: 'claude-bo', color: 3 },
@@ -873,6 +875,16 @@ describe('settings', () => {
     for (const bad of ['"yes"', '1', 'null']) {
       localStorage.setItem(SETTINGS_KEY, `{"webAccess":${bad}}`);
       expect(loadSettings().webAccess).toBe(false);
+    }
+  });
+
+  it('keeps agents up to date only when it is true, and not otherwise, by default (#1558)', () => {
+    expect(loadSettings().keepAgentsUpdated).toBe(false);
+    localStorage.setItem(SETTINGS_KEY, '{"keepAgentsUpdated":true}');
+    expect(loadSettings().keepAgentsUpdated).toBe(true);
+    for (const bad of ['"yes"', '1', 'null']) {
+      localStorage.setItem(SETTINGS_KEY, `{"keepAgentsUpdated":${bad}}`);
+      expect(loadSettings().keepAgentsUpdated).toBe(false);
     }
   });
 });

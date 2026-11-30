@@ -22,6 +22,11 @@ export interface AgentsPaneSettings {
   agentModels?: Record<string, string>;
   /** Whether agents may use the web (#529): one switch for every agent. */
   webAccess?: boolean;
+  /**
+   * Whether the app keeps the agents' programs and the Redlines skill up to date itself (#1558): one
+   * switch for every agent.
+   */
+  keepAgentsUpdated?: boolean;
 }
 
 /** An agent the person added, as the pane shows it. */

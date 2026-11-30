@@ -148,6 +148,12 @@ export interface Settings {
    */
   webAccess: boolean;
   /**
+   * Whether the app keeps the agents' programs and the Redlines skill up to date itself (#1558): on,
+   * it runs the updates when no agent is at work, and says what it did; off, it says that there is
+   * one, once a day, and the person chooses. Off by default.
+   */
+  keepAgentsUpdated: boolean;
+  /**
    * The people this machine has met, in the order of meeting, each with the author color they were
    * given (design §5.5). Never you, who always have the first color.
    */
@@ -202,6 +208,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   defaultAgent: null,
   agentModels: {},
   webAccess: false,
+  keepAgentsUpdated: false,
   people: [],
   newDocumentFolder: null,
   imageFolderName: 'images',
@@ -270,6 +277,7 @@ export function loadSettings(): Settings {
         : null,
     agentModels: agentModelsOf(value['agentModels']),
     webAccess: value['webAccess'] === true,
+    keepAgentsUpdated: value['keepAgentsUpdated'] === true,
     people: peopleOf(value['people']),
     newDocumentFolder:
       typeof value['newDocumentFolder'] === 'string' && value['newDocumentFolder']

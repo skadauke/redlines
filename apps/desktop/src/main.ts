@@ -53,7 +53,10 @@ import { createReview, manifest as reviewManifest } from '@redlines/review';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { watchAgentsChanged } from './agent-changes.ts';
+import { trackAgentRuns } from './agent-activity.ts';
+import { announceAgentsChanged, watchAgentsChanged } from './agent-changes.ts';
+import { createAgentUpdates, offersOf } from './agent-updates.ts';
+import { hostUpdates } from './agent-updates-host.ts';
 import { agentsUnavailable, noAgents } from './agents-available.ts';
 import {
   acpAgents,
@@ -882,7 +885,7 @@ const webAccess = {
 // On Windows the app has no agents yet (agents-available.ts): nothing looks for one or runs one,
 // and Ask, the chat and the @ picker say so.
 const noAgentsHere = isTauri ? agentsUnavailable() : null;
-const agents = noAgentsHere
+const hostAgents = noAgentsHere
   ? noAgents(noAgentsHere)
   : !isTauri && import.meta.env.DEV
     ? // A plain page has no agent programs: in development a scripted one stands in, which answers
@@ -916,6 +919,10 @@ const agents = noAgentsHere
             : {}),
         },
       );
+// Every run goes through these agents, so they know whether one is under way in this window, and the
+// other windows' word of theirs: the update notices wait for none (#1558).
+const agentWork = trackAgentRuns(hostAgents);
+const agents = agentWork.agents;
 // An agent added or removed by another window, or one that Preferences has updated, signed in or
 // found changed, is looked for again at the next comment box.
 if (isTauri && !noAgentsHere) acpAgents.watch(() => agents.forget());
@@ -2118,6 +2125,33 @@ function toolbarCommands(): AppCommand[] {
             synonyms: ['agents', 'claude', 'codex', 'sign in', 'update', 'version'],
             run: () => openPreferencesPane('agents', 'check'),
           },
+          ...(agentUpdates
+            ? ([
+                {
+                  id: 'app.agents.update-claude',
+                  title: 'Update Claude Code',
+                  synonyms: ['upgrade', 'claude', 'version', 'agent'],
+                  run: () =>
+                    void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'claude')),
+                  available: () => offersOf(agentUpdates.offers(), 'program', 'claude').length > 0,
+                },
+                {
+                  id: 'app.agents.update-codex',
+                  title: 'Update Codex',
+                  synonyms: ['upgrade', 'codex', 'version', 'agent'],
+                  run: () =>
+                    void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'codex')),
+                  available: () => offersOf(agentUpdates.offers(), 'program', 'codex').length > 0,
+                },
+                {
+                  id: 'app.agents.update-skill',
+                  title: 'Update the Redlines Skill',
+                  synonyms: ['upgrade', 'skill', 'claude', 'codex', 'agent'],
+                  run: () => void agentUpdates.apply(offersOf(agentUpdates.offers(), 'skill')),
+                  available: () => offersOf(agentUpdates.offers(), 'skill').length > 0,
+                },
+              ] satisfies AppCommand[])
+            : []),
           {
             id: 'app.agents.web',
             title: 'Let Agents Use the Web',
@@ -2331,6 +2365,50 @@ const updateNotifications =
         ? restartAfterAsking(windows, () => updates.install(), relaunch)
         : Promise.resolve(false),
   });
+
+// The agents' programs and the Redlines skill (#1558, agent-updates.ts): once a day a notification
+// says when one can be updated, and with Keep agents' programs and the Redlines skill up to date
+// on, the app runs the updates itself. Neither comes while an agent is at work in any window. In a
+// plain page in development, `?agent-updates` stands scripted answers in, for a look at the card.
+const devAgentUpdates =
+  !isTauri && import.meta.env.DEV && location.search.includes('agent-updates');
+const agentUpdates =
+  noAgentsHere === null && (isTauri || devAgentUpdates)
+    ? createAgentUpdates({
+        host: devAgentUpdates
+          ? await import('./dev-agent-updates.ts').then(({ devUpdateHost }) => devUpdateHost())
+          : {
+              agents: [
+                { id: 'claude', name: 'Claude Code' },
+                { id: 'codex', name: 'Codex' },
+              ].map(({ id, name }) => ({
+                id,
+                name,
+                // The program as it is now, not as it was found a minute ago.
+                installed: async () => {
+                  agents.forget?.();
+                  const found = (await agents.list()).find((one) => one.id === id);
+                  return found?.state.found ? found.state.version : undefined;
+                },
+              })),
+              latest: hostUpdates.latest,
+              update: hostUpdates.update,
+              skill: { status: hostUpdates.skillStatus, install: hostUpdates.skillInstall },
+            },
+        notifications,
+        busy: () => agentWork.busy(),
+        automatic: () => loadSettings().keepAgentsUpdated,
+        // A program that was updated is another program: the windows look at it again.
+        changed: () => {
+          agents.forget?.();
+          announceAgentsChanged();
+        },
+      })
+    : undefined;
+if (agentUpdates) {
+  agentUpdates.start();
+  if (devAgentUpdates) void agentUpdates.tick();
+}
 
 /** Whether the onboarding is under way, so that a second ask (Replay) doesn't start another. */
 let onboarding = false;

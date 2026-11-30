@@ -870,6 +870,33 @@ describe('the Agents pane', () => {
     });
   });
 
+  it('has one switch that keeps the agents’ programs and the Redlines skill up to date, off by default (#1558)', () => {
+    const { deps, container, update, now } = setup({});
+    renderAgentsPane(container, deps);
+    const keep = row(container, 'Updates').querySelector('input')!;
+    expect(keep.type).toBe('checkbox');
+    expect(keep.checked).toBe(false);
+    expect(keep.getAttribute('aria-label')).toBe(
+      'Keep agents’ programs and the Redlines skill up to date',
+    );
+    const words = row(container, 'Updates').textContent ?? '';
+    expect(words).toContain('once a day');
+    expect(words).toContain('while no agent is at work');
+    expect(words).toContain('never replaced without asking');
+    keep.checked = true;
+    keep.dispatchEvent(new Event('change'));
+    expect(update).toHaveBeenCalledWith({ keepAgentsUpdated: true });
+    expect(now().keepAgentsUpdated).toBe(true);
+    // It shows what is set, and is cleared the same way.
+    const again = setup({}, { keepAgentsUpdated: true });
+    renderAgentsPane(again.container, again.deps);
+    const set = row(again.container, 'Updates').querySelector('input')!;
+    expect(set.checked).toBe(true);
+    set.checked = false;
+    set.dispatchEvent(new Event('change'));
+    expect(again.now().keepAgentsUpdated).toBe(false);
+  });
+
   it('has one switch for the web, off by default, for every agent (#529)', () => {
     const { deps, container, update, now } = setup({});
     renderAgentsPane(container, deps);
@@ -1259,7 +1286,7 @@ describe('the Agents pane', () => {
     ]);
     expect(
       [...container.querySelectorAll<HTMLElement>('.rl-pref-row')].map((r) => r.dataset['row']),
-    ).toEqual(['Agents may read', 'Web access', 'Remembered answers']);
+    ).toEqual(['Agents may read', 'Web access', 'Updates', 'Remembered answers']);
     expect(
       [...container.querySelectorAll<HTMLElement>('.rl-pref-section, .rl-pref-advanced-title')].map(
         (h) => h.textContent,
@@ -1324,7 +1351,7 @@ describe('the Agents pane', () => {
       // Under Advanced, after what agents may do.
       expect(
         [...container.querySelectorAll<HTMLElement>('.rl-pref-row')].map((r) => r.dataset['row']),
-      ).toEqual(['Agents may read', 'Web access', 'Other agents']);
+      ).toEqual(['Agents may read', 'Web access', 'Updates', 'Other agents']);
       const text = row(container, 'Other agents').textContent;
       expect(text).toContain('Gemini');
       expect(text).toContain('/opt/homebrew/bin/gemini --experimental-acp');

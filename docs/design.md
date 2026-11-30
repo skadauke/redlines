@@ -2688,8 +2688,8 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   Settings… (the pane), Check Agents Again (the pane, with every agent looked at afresh) and Let
   Agents Use the Web (a switch that shows its state), besides Show Agent Logs, which Help has. A
   sheet's own fields (the handle, the model, a program's path) are not commands: they need the
-  form. Update Claude Code, Update Codex and Update the Redlines Skill come with the notices that
-  say there is an update to make (#1558). Where the system has no agents, none is offered.
+  form. Update Claude Code, Update Codex and Update the Redlines Skill are offered only while the
+  daily look (below) found that update. Where the system has no agents, none is offered.
 
 **Default agent** (#528, #1382). Each agent's sheet has a box, Use when no agent is named, and the
 list says it under that agent's row ("@claude · Answers Ask when no agent is named"). An Ask
@@ -2705,6 +2705,37 @@ question or a quick edit may suit Claude or Codex better, which the agent menu a
 still reach. The default is one for the whole app, and each document can override it: the agent
 picked in a document's chat (§8.7) is the agent that document's Asks go to as well, ahead of the
 default, until another is picked there; a document that was given none follows the default.
+
+**Keeping agents up to date** (#1558). Once a day the app asks the host for the newest version of
+each agent's program (`agent_latest_version`, the look Update uses) and for the state of its
+Redlines skill (`skill_status`), and says what can be updated in a notification in the lower right,
+as news, which never takes the focus: one card for what it found, with **Update** and **Not Now**.
+
+| Words                                                                 | Kind   | Place       |
+| --------------------------------------------------------------------- | ------ | ----------- |
+| Claude Code 2.2.0 is available.                                       | news   | lower right |
+| The Redlines skill for Codex can be updated.                          | news   | lower right |
+| Updates are available for Claude Code and the Redlines skill for Codex. | news | lower right |
+| Updated Claude Code and the Redlines skill for Codex.                 | news   | lower right |
+| Couldn’t update Codex: brew upgrade ended with code 1.                | news   | lower right |
+
+Update runs what Preferences' Update runs (a program's own updater, `agent_update`; the skill,
+`skill_install`), the programs first, shows the card working, and says what it did or why it
+couldn't (the last two lines). Not Now keeps that version quiet: a newer version of the program, or
+a newer skill (the app's own copy raised by a newer app), is news of its own; the palette's
+commands stay. Nothing comes and nothing runs while an agent is at work in any window (the host's
+runs are counted in each window, and a window at work says so, now and then, in the page's storage),
+and a look that can't reach the registry (offline) says nothing. Only a skill older than the app's
+is offered: a missing one is for Preferences to offer, and one that is newer than the app's, or
+isn't Redlines', is left as it is. The setting **Keep agents' programs and the Redlines skill up to
+date** (Preferences › Agents › What agents may do › Updates, off by default) lets the app do those
+updates itself, at the look or at the next five-minute tick once no agent is at work, and say what
+it did; a skill with no version, as a copy made by hand has, is still only offered and never
+replaced unasked (an update keeps `SKILL.md.bak`). One window looks for all: it claims the day in
+the page's storage, and the others find what it found there, so that a second window neither looks
+nor says it again, and the palette offers the same updates in every window. Document windows are
+granted the four host commands this needs (`agent_latest_version`, `agent_update`, `skill_status`,
+`skill_install`), and none of the setup's others (signing in, adding or removing an agent).
 
 **Models** (#530). A provider lists the models its program can be told to run (`AgentProvider.models`:
 Claude Code's aliases Opus, Sonnet and Haiku, and a short list for Codex, which has no command that

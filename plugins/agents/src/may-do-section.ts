@@ -226,6 +226,27 @@ export function mayDoSection(options: MayDoOptions): {
     ),
   );
 
+  // Keeping agents up to date (#1558): off, the app says once a day that there is an update, and
+  // the person chooses; on, it does the updates itself while no agent is at work, and says so.
+  const keep = el('input');
+  keep.type = 'checkbox';
+  keep.setAttribute('aria-label', 'Keep agents’ programs and the Redlines skill up to date');
+  keep.checked = deps.settings().keepAgentsUpdated === true;
+  keep.addEventListener('change', () => deps.update({ keepAgentsUpdated: keep.checked }));
+  const keepLabel = el('label', 'rl-pref-choice');
+  keepLabel.append(keep, ' Keep agents’ programs and the Redlines skill up to date');
+  root.append(
+    row(
+      'Updates',
+      keepLabel,
+      el(
+        'div',
+        'rl-pref-note',
+        'Off, a notification says once a day when Claude Code, Codex or the Redlines skill can be updated, and you choose. On, Redlines runs those updates itself, each program’s own updater, while no agent is at work, and says what it did. A skill you changed yourself, or that is newer than this app’s, is never replaced without asking.',
+      ),
+    ),
+  );
+
   // The remembered answers: a row only while there are any.
   let remembered: HTMLElement | null = null;
   const drawRemembered = () => {
