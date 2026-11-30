@@ -42,6 +42,8 @@ function nodeHost(): Host {
     openDefault: () => Promise.resolve(),
     allowDocument: () => Promise.resolve(),
     readNamed: () => Promise.reject(new Error('none')),
+    appendBibliography: () => Promise.reject(new Error('none')),
+    lookupCitation: () => Promise.reject(new Error('none')),
     allowImages: () => Promise.resolve(null),
     imageUrl: () => null,
     imageStamps: () => Promise.resolve([]),

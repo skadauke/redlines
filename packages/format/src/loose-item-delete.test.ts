@@ -195,7 +195,7 @@ describe('deleting the first block of an item, beside its neighbors (#1519)', ()
   it("another person's deletion of the next block: decided first", () => {
     const text = bos(file('- One\n\n- Two\n\n  Three.\n\n- Four'), 'Three.', '');
     expect(message(() => deleted(text, 'Two'))).toBe(
-      "Decide Bo Chen's change to the block next to this one first.",
+      "This edit can't be tracked beside Bo Chen's change to the block next to it.",
     );
     // Without a sibling after it, the deletion is written, and reads alike.
     const alone = bos(file('- One\n\n- Two\n\n  Three.'), 'Three.', '');
@@ -208,7 +208,7 @@ describe('deleting the first block of an item, beside its neighbors (#1519)', ()
     const edit = { from: end, to: end, insert: ' more' };
     const text = applyChanges(base, trackedEdits(base, [edit], context(bo, ['bbbb'])).changes);
     expect(message(() => deleted(text, 'Two'))).toBe(
-      "Decide Bo Chen's change to this block first.",
+      "This edit can't be tracked inside Bo Chen's change to this block.",
     );
   }, 60_000);
 });
