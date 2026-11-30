@@ -415,12 +415,28 @@ So an extension that lists the file's type is asked, and its page is what the sy
 doesn't list it is not asked (#1560 found only that, with the 0.2.0 build). The thumbnail extension
 lists the same types as the preview, which `build-quicklook` writes into both.
 
-Not settled: `.md`, whose type is Apple's own (`net.daringfireball.markdown`), which both extensions list.
-With only the 0.2.0 build registered, the first run launched the text thumbnailer and no Redlines
-extension; the runs after it launched the 0.2.0 build's extension, which gave no answer in 30
-seconds, and still did with a second, newer build registered beside it (that one was not asked).
-Why the installed one doesn't answer, and what decides between two extensions that list one type,
-was not found, and the installed copy was left alone.
+`.md`, whose type is Apple's own (`net.daringfireball.markdown`, which both extensions list), is
+Redlines' too (checked on macOS 27.0.1, 2026-11-30, with the installed 0.2.0 build, registered on
+2026-11-29 and not touched): on a small and a long Markdown file the thumbnail agent launched
+`md.redlines.editor.thumbnail` and nothing of Apple's, and Finder's call got Redlines' page, 396 × 512,
+with the headings, the numbered list and the ellipsis where a paragraph runs on. The system log of a
+Finder window shows the same (`RedlinesThumbnail`: "thumbnail of 7292 bytes, 25 blocks, in 3 ms"). So
+macOS does ask a third-party extension for a type its own text thumbnailer covers, when the extension
+lists it, `.md` included. #1560 found the text thumbnailer for `.md` on 2026-11-29, on a Mac where
+the app was installed that day; that could not be repeated, and the log of that day is gone, so
+nothing says why. Two earlier runs of this section's probe saw no answer in 30 seconds from the
+installed extension: that was the first launch of its process, which answers in milliseconds once
+it runs. If a Markdown thumbnail is ever the plain text again, run this, on a file Finder has not
+drawn before (the probe copies it), after `qlmanage -r` and `qlmanage -r cache`:
+
+```sh
+PROBE_EXPECT=md.redlines.editor.thumbnail swift apps/desktop/scripts/thumbnail-probe.swift file.md
+```
+
+It exits 1 when Redlines' extension was not launched. The release's Test Drive runs it on the
+shipped build. `scripts/build-quicklook --check` and `--check-app` can't say this: they read the
+extension's types, layout and signature and run its renderer, and pass whether or not the system ever
+asks it; only the system's own call, which the probe makes, shows that.
 
 To repeat it with a build, without touching the installed copy (`$lsregister` is the `lsregister`
 of the section above):

@@ -24,6 +24,13 @@ describe('the raw-markup scan', () => {
     ]);
   });
 
+  it('leaves alone a reference as Quarto prints one that has no target: bold, with a question mark', () => {
+    // A part opened by itself, whose targets are in the document that includes it (#1531).
+    expect(rules(['See ?@sec-methods and ?@fig-plot.'])).toEqual([]);
+    // The bare token is raw, beside the printed one.
+    expect(rules(['See ?@sec-methods and @fig-plot.'])).toEqual([['reference', '@fig-plot']]);
+  });
+
   it('leaves alone what is not raw: prices, an author’s own comment, ordinary braces', () => {
     expect(rules(['It costs $5 and $6 more.'])).toEqual([]);
     expect(rules(['<!-- A note that only the author sees. -->'])).toEqual([]);

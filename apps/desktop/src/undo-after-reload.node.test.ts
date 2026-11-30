@@ -1,18 +1,16 @@
 // @vitest-environment happy-dom
 // Undo after an agent changed the open file from the command line (design: Changes from outside,
 // and Tests › Stage 3). The real `redlines` commands write the file, and the watcher fires. A change
-// that is nothing but the work of Ada's agents, Claude for Ada among them, is a step that ⌘Z takes
-// back exactly, while the file keeps it until ⌘S. Any other change starts the history over, as
-// before: what was done before it can't be undone over it, and the file stays sound.
+// on disk is a step that ⌘Z takes back exactly, while the file keeps it until ⌘S (#1352), named for
+// Ada's agents when it is nothing but their work. Under unsaved edits, it comes in beneath them.
 
 import { parse, resolve, applyChanges, reviewView, type Parsed } from '@redlines/format';
 import { run, type CliIo } from 'redlines';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CHANGED_ON_DISK } from './document.ts';
+import { mergedFromDisk } from './document.ts';
 import sample from './sample.md?raw';
-import { ada, openWindow, PATH, settle, type Window } from './undo-harness.ts';
+import { ada, openWindow, PATH, type Window } from './undo-harness.ts';
 
-const UNDO_AFTER_RELOAD = 'Undo isn’t available after the file changed on disk.';
 const CLAUDE_ADA = ['--as', 'claude-ada', '--name', 'Claude', '--for', 'ada'];
 const CLAUDE_BO = ['--as', 'claude-bo', '--name', 'Claude', '--for', 'bo'];
 
@@ -225,59 +223,53 @@ describe('undo after your agent changed the file from the command line', () => {
     });
   });
 
-  it('keeps your ⌘Z of Claude’s change when Claude writes again, and asks before ⌘S overwrites', async () => {
+  it('brings Claude’s newer change in under your ⌘Z of its last one, which ⌘Z takes back too', async () => {
     const { w, runs, claudeRuns } = await open();
     const before = w.editor.getDoc();
     await claudeRuns('reply', 'c8d2', '--text', 'Thanks, Ada.');
     w.undoKey();
     expect(w.editor.getDoc()).toBe(before);
     const newer = await runs(CLAUDE_ADA, 'str-replace', '--old', 'Try it', '--new', 'Try it now');
-    expect(w.editor.getDoc()).toBe(before);
-    expect(w.controller.state).toMatchObject({ dirty: true, notice: CHANGED_ON_DISK });
-    expect(await w.controller.save()).toBe(false);
-    expect(w.overwriteAsked()).toBe(1);
-    expect(w.files.get(PATH)).toBe(newer);
-  });
-
-  it('takes Claude’s newer change as a step when ⇧⌘Z brings back the text it was made on', async () => {
-    const { w, runs, claudeRuns } = await open();
-    const before = w.editor.getDoc();
-    const first = await claudeRuns('reply', 'c8d2', '--text', 'Thanks, Ada.');
+    // Its suggestion is in, and its reply stays taken back: the ⌘Z is an unsaved edit of yours.
+    const merged = w.editor.getDoc();
+    const parsed = expectSound(merged);
+    expect(parsed.marks.filter((mark) => mark.entry.by === 'claude-ada')).toHaveLength(
+      parse(newer).marks.filter((mark) => mark.entry.by === 'claude-ada').length,
+    );
+    const thread = parsed.ledger.comments.find(({ id }) => id === 'c8d2');
+    expect(thread?.replies.map(({ text }) => text)).not.toContain('Thanks, Ada.');
+    expect(w.controller.state).toMatchObject({ dirty: true, notice: mergedFromDisk('Claude', 1) });
+    // ⌘Z takes the change on disk back, ⇧⌘Z brings it again.
     w.undoKey();
-    const newer = await runs(CLAUDE_ADA, 'str-replace', '--old', 'Try it', '--new', 'Try it now');
     expect(w.editor.getDoc()).toBe(before);
-    // No edits are left to keep: the file as it is now becomes the text, as Claude's step.
     w.redoKey();
-    await settle();
-    expect(w.editor.getDoc()).toBe(newer);
-    expect(w.controller.state).toMatchObject({ dirty: false, notice: null });
-    w.undoKey();
-    expect(w.editor.getDoc()).toBe(first);
-    w.undoKey();
-    expect(w.editor.getDoc()).toBe(before);
+    expect(w.editor.getDoc()).toBe(merged);
+    // ⌘S writes it, with nothing to ask: the file's change is in it.
+    expect(await w.controller.save()).toBe(true);
+    expect(w.overwriteAsked()).toBe(0);
+    expect(w.files.get(PATH)).toBe(w.editor.getDoc());
+    expect(w.controller.state).toMatchObject({ dirty: false });
   });
 });
 
 describe('undo after anyone else changed the file', () => {
-  it('starts over after Claude for Bo’s change, keeping its work, as before', async () => {
+  it('takes back Claude for Bo’s change with ⌘Z, exactly, as one step (#1352)', async () => {
     // Your reply, then Claude for Bo's reply.
     {
       const { w, runs } = await open();
       w.replyIn('c8d2', 'Agreed.');
       expect(w.controller.state.dirty).toBe(true);
       await w.controller.save();
+      const before = w.editor.getDoc();
       const theirs = await runs(CLAUDE_BO, 'reply', 'c8d2', '--text', 'Thanks, Ada.');
       expect(w.editor.getDoc()).toBe(theirs);
-      w.undoKey();
-      expect(w.notices).toEqual([UNDO_AFTER_RELOAD]);
-      expect(await w.controller.save()).toBe(true);
-      expect(w.files.get(PATH)).toBe(theirs);
       const thread = expectSound(theirs).ledger.comments.find(({ id }) => id === 'c8d2');
       expect(thread?.replies.map(({ by, text }) => `${by}: ${text}`)).toEqual([
         'claude-ada: Yes. Mention me in a comment and I answer in its thread, and I can suggest changes to the text it is about.',
         'ada: Agreed.',
         'claude-bo: Thanks, Ada.',
       ]);
+      await expectTakenBack(w, before, theirs);
     }
     // Your tracked typing, then its suggestion.
     {
@@ -285,6 +277,7 @@ describe('undo after anyone else changed the file', () => {
       w.editor.setTracking(true);
       w.type(w.editor.view.state.doc.toString().indexOf('Each person'), 'Hello ');
       await w.controller.save();
+      const before = w.editor.getDoc();
       const theirs = await runs(
         CLAUDE_BO,
         'str-replace',
@@ -295,7 +288,6 @@ describe('undo after anyone else changed the file', () => {
         '--note',
         'Clearer',
       );
-      w.undoKey();
       expect(w.editor.getDoc()).toBe(theirs);
       const parsed = expectSound(theirs);
       const suggestion = parsed.marks.find((mark) => mark.entry.note === 'Clearer');
@@ -303,31 +295,32 @@ describe('undo after anyone else changed the file', () => {
       expect(reviewView(theirs)).toContain(
         `## Try {~~it~>this now~~}[${suggestion?.id} claude-bo]`,
       );
+      await expectTakenBack(w, before, theirs);
     }
     // Your decision, then its comment.
     {
       const { w, runs } = await open();
       w.editor.accept('k3x9');
       await w.controller.save();
+      const before = w.editor.getDoc();
       const theirs = await runs(CLAUDE_BO, 'comment', '--quote', 'Try it', '--text', 'A heading?');
-      w.undoKey();
       expect(w.editor.getDoc()).toBe(theirs);
       expect(expectSound(theirs).ledger.comments.map(({ by, text }) => `${by}: ${text}`)).toContain(
         'claude-bo: A heading?',
       );
+      await expectTakenBack(w, before, theirs);
     }
   });
 
-  it('starts over after a change of Claude’s with one plain character more', async () => {
+  it('takes back a change of Claude’s with one plain character more as one step', async () => {
     const { w, command } = await open();
     w.editor.accept('k3x9');
     await w.controller.save();
+    const before = w.editor.getDoc();
     const theirs = await command(CLAUDE_ADA, 'reply', 'c8d2', '--text', 'Thanks, Ada.');
     const more = theirs.replace('# Welcome to Redlines', '# Welcome to Redlines!');
     await w.changeOnDisk(more);
     expect(w.editor.getDoc()).toBe(more);
-    w.undoKey();
-    expect(w.editor.getDoc()).toBe(more);
-    expect(w.notices).toEqual([UNDO_AFTER_RELOAD]);
+    await expectTakenBack(w, before, more);
   });
 });

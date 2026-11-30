@@ -605,7 +605,12 @@ The window, on the desktop:
   Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch. Its
   Acknowledgements link opens the notices of the software and word lists the app includes, which
   their licenses ask to be shown, in a window of the app that shows them as a Markdown document: a
-  heading for each package, with what it is and its license, word for word. The window is a
+  heading for each package, with its license and its kind, and its license text word for word. It lists every
+  third-party package the app ships: the npm packages of the page and of the Quick Look preview (the fonts
+  among them), and the Rust crates of the app and of its command line, then the works that are no package.
+  `apps/desktop/scripts/make-notices.ts` writes the file from the packages (`--write`), CI's desktop job
+  fails when it is not what they make (`--check`), and `src/notices.node.test.ts` fails when a shipped
+  package has no notice (#1656). The window is a
   document window that is read-only: the person reads, selects, finds and copies, and no key,
   command or paste edits it (each says why), and "Read only" stands beside its name. It has no file
   and nothing unsaved, so closing it asks nothing; Save As… writes a copy, which is an ordinary
@@ -1032,10 +1037,11 @@ mode has no counterpart in the desktop app.
   notice makes that a deliberate choice. A file that comes to ask while it is open, when the window
   reloads it from disk (the change came by git or a shared folder), is read as one that is opened:
   Track Changes turns on, with the same notification, and nothing is written, since the file asks
-  already. A file that stops asking leaves the window's Track Changes as it is, so that nobody's
-  tracking is switched off under them; the next switch they make is recorded at the next save.
-  A window with unsaved edits doesn't reload, and so reads nothing until it does. There is no "Just
-  Mine" for now: a person's own tracking, apart from the file's, is left for later.
+  already. So does a window with unsaved edits, which brings the change in under them (§7.3): its
+  notification says what came in, and why Track Changes is on. A file that stops asking leaves the
+  window's Track Changes as it is, so that nobody's tracking is switched off under them; the next
+  switch they make is recorded at the next save. There is no "Just Mine" for now: a person's own
+  tracking, apart from the file's, is left for later.
 - **Roles,** where the embedding app enforces them (Syrus, for example): the owner can turn
   tracking off, other editors have it locked on, and commenters can only comment. Hovering over a
   locked pen says why.
@@ -2024,7 +2030,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, and a figure's caption in a `.qmd`, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it: an escape as its character, an underscore inside a word kept, code and formulas as written, a link as its text, a pending deletion's text not there and a row of nothing else left out; a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". A cross-reference whose target isn't in the file reads as Quarto prints one it can't resolve, in bold with a question mark, `?@sec-x` (Quarto's crossref filter yields `Strong("?@" .. label)`, [refs.lua](https://github.com/quarto-dev/quarto-cli/blob/main/src/resources/filters/crossref/refs.lua)), with a card that says the target isn't in this file; it is drawn only once every file the document includes has been read, never in a column's reading view, and a click puts the caret there (an included file opened by itself therefore shows its parent's references so, #1531; Word and Quick Look still print them raw, #1709). ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -2050,8 +2056,9 @@ and its reply, so one ⌘Z after a run gives the document back as it was; where 
 between its edits, each stretch is a step, in time order. Your agent's changes from outside, made
 through the `redlines` command line in its name, are a step each when they are nothing but its
 suggestions, comments and replies. Someone is your agent when the file, before the change or after
-it, lists them with `agent: true` and `for:` you. What other apps, people and their agents did
-stays: ⌘Z never takes it back, and a tracked change of theirs is rejected like any. Undo makes no
+it, lists them with `agent: true` and `for:` you. Any other change on disk, by other apps, people
+and their agents, is a step too, "Change on Disk", which ⌘Z takes back whole while the file keeps
+it until ⌘S (§7.3); a tracked change of theirs is also rejected like any. Undo makes no
 mark, with Track Changes on or off, and waits for ⌘S like any edit. Saving records the view in the
 step before it rather than as a step of its own, so one ⌘Z after ⌘S takes back the last edit,
 as it did before.
@@ -2204,7 +2211,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `document.ts` | A name or a move refused: "“a/b.md” isn’t a name a file can have.", "There is already a file called *name*.", "Close the document’s other windows to rename it.", "Couldn’t rename *name*.", "Couldn’t open *name*.", "Redlines opens Markdown and text files." | refusal | top center |
 | `document.ts` | A Save that failed: "Couldn’t save *name*.", why ("The disk is full. Your edits are still here."), "The window that writes this document’s file didn’t save it." | warning | top center |
 | `document.ts` | What the file's place on disk may lose: "This file was moved or deleted. Save to keep it.", "This file changed on disk and is no longer UTF-8 text.", "Redlines can’t watch this file for changes.", "The pictures were copied, but the new file’s links to them couldn’t be saved." | warning | top center |
-| `document.ts` | The file's own setting, or a change that came in: "Track Changes is on, because this file asks everyone to track their changes.", "This file changed on disk. Your unsaved edits are kept." | news | lower right |
+| `document.ts` | The file's own setting, or a change that came in: "Track Changes is on, because this file asks everyone to track their changes.", "Changed on disk: 3 changes, now in your review.", "This file changed on disk. Your unsaved edits are kept." | news | lower right |
 | `pictures-along.ts` | Save As or Move To: "Couldn’t copy the pictures. The new file’s pictures will show as missing.", and a picture left behind ("“big.png” is too large."). | warning | top center |
 | `main.ts` | "Rendering with Quarto…" while it runs. (Cancel) | ask | lower right |
 | `pictures-along.ts` | "A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?" (Copy) | ask | lower right |
@@ -2290,7 +2297,8 @@ the format. It does two things:
 
 - `redlines view|str-replace|comment|reply|accept|reject <file> …` act on the file on disk. This
   is how an agent outside the app, such as a Claude Code session in a terminal, works. The app
-  reloads a file that changed on disk, and keeps unsaved edits.
+  takes a file that changed on disk as a step, and brings it in under unsaved edits as the
+  agent's tracked changes (§7.3).
 - `redlines mcp --relay <socket>` is the pipe from an agent that Redlines started to the running
   app, over a Unix socket made for that run. It runs no JavaScript. The agent's toolbox calls
   reach the live editor through it, so the app is the only writer to an open document and an
@@ -2610,7 +2618,8 @@ one session on one Mac, with no network, no account and no invitation.
   "Edited". Save in any window saves for all of them: the leader writes the file once, whether
   its own window saved or another asked it to (a window that doesn't lead asks), and tells every
   other window what it holds, so that "Edited" clears in each (#1596). An agent's edit, from whichever
-  window runs it (a window that doesn't lead asks the leader to write it), is told the same way (#1625): no window is left saying "Edited" for
+  window runs it (a window that doesn't lead asks the leader to write it), is told the same way (#1625), and so is a change on disk the leader
+  took in, as a step or under unsaved edits (#1352, §7.3): no window is left saying "Edited" for
   a file that holds what it shows, and a window with edits of its own stays edited.
 - **Closing asks once, at the last window.** A window closes without a question while another
   window of the document stays open, and the authority has everything it made: the leader too,
@@ -2677,14 +2686,28 @@ run a public relay, so invitations work everywhere without setup, is an open que
 ### 7.3 Files changed outside Redlines
 
 When an open file changes on disk, because of another editor, a script, an agent writing the file
-directly or a sync service:
+directly, git or a sync service:
 
-- in a file that tracks changes for everyone, Redlines offers to show the outside edits as tracked
-  changes, credited to whoever made them when that is known ("Bo changed this file outside
-  Redlines");
-- otherwise the new text becomes the text, with no marks.
+- **With no unsaved edits,** the new text becomes the text, as one step that ⌘Z takes back
+  (§5.13), and the file keeps it until ⌘S. The step is named for your agents when it is nothing but
+  their work ("Undo Claude's Changes"), and otherwise "Undo Change on Disk".
+- **With unsaved edits,** what changed from the text you last saved to the file's new text comes in
+  under your edits, as tracked changes by its writer, in one step. What touches markup (someone's
+  marks, comments, replies and decisions) comes in as it was written, in their names. Plain text
+  that no one tracked becomes suggestions: by the agent the new marks name, when they are all one
+  agent's, and otherwise by `unknown`, shown as "Changed on disk" (format §2.4). A notification
+  says what came in: "Changed on disk: 3 changes, now in your review.", with ", and 1 change not
+  tracked" for plain edits no suggestion could hold. Your edits stay as they were, and ⌘S writes
+  both without asking, for the file's change is in what it writes. A file that changes back to what
+  it was before, with nothing done since, takes that step back rather than adding its reverse.
+- **Where the change can't be placed among your edits** (both sides changed the same words), or the
+  placing wouldn't hold it whole (a mark of the file's lost, a marker inside another, or rejecting
+  what came in not giving back your view), your edits stay apart from it: "This file changed on disk. Your unsaved edits are kept." Save then asks
+  whether to overwrite the file or save a copy. A plain edit that no suggestion can hold, such as
+  one in front matter, comes in as it was written.
 
-A change from outside isn't undone by ⌘Z (§5.13).
+In a document open in several windows, the window that leads its session looks at the file, and
+what came in reaches every window as one update.
 
 Nothing is written until you accept or edit. A file reformatted by Google Docs' Markdown mode
 opens normally; Redlines' next save puts its markers back where they belong and leaves the rest as
@@ -3792,7 +3815,8 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     it and draws its page: measured for `.qmd` and `.Rmd` where another app's type is theirs, with
     the type listed, and not for a type it doesn't list, where macOS's own text thumbnailer draws the
     text (docs/releasing.md, "Finder thumbnails", #1560). A Markdown file's own type is Apple's, and
-    which extension Finder asks for it is not settled there.
+    there too the system asks Redlines' extension and draws its page (measured with the installed
+    build; `PROBE_EXPECT=md.redlines.editor.thumbnail` makes the probe fail where it doesn't).
 
 ## 11. Security and privacy
 

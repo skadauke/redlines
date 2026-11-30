@@ -1,0 +1,3 @@
+## Results
+
+These follow the method in @sec-methods and the sketch in @fig-sketch. Opened by itself, this part has neither: their targets are in the report that includes it, and a file that says so reads as Quarto prints it.
