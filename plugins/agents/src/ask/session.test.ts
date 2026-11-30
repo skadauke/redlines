@@ -963,6 +963,29 @@ describe('an agent with no toolbox, such as an OpenClaw agent, answers an Ask (#
     for (const thread of threads) expect(thread).toMatch(/^ask-/);
   });
 
+  it('says it did not start, and sends nothing, when the document changed before it was sent', async () => {
+    const generation = { value: 0 };
+    const { session, moby } = setup({
+      moby: true,
+      defaultAgent: 'moby',
+      scope: 'folder',
+      generation,
+    });
+    session.ask('What does this mean?');
+    await vi.waitFor(() => expect(session.state.line?.kind).toBe('asking'));
+    // Another document takes the window while the first-run question is up.
+    generation.value = 1;
+    session.answerConsent('folder');
+    await done(session);
+    expect(moby.requests).toHaveLength(0);
+    expect(session.state.line).toMatchObject({
+      kind: 'failed',
+      agent: 'moby',
+      message: expect.stringMatching(/^Moby didn't start: .*document changed/) as unknown,
+    });
+    expect(session.state.turns).toEqual([]);
+  });
+
   it('keeps its tools, which reach it through a node, to the two that read', async () => {
     let listed: string[] = [];
     let attempts: boolean[] = [];
