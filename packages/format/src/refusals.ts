@@ -206,8 +206,8 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'packages/editor/src/images.ts',
     'IMAGE_NOT_DRAWN',
-    'disable',
-    'an image is not put where it would never be drawn: front matter, HTML, a comment, display math, a link address (#375)',
+    'widen',
+    'an image put where it would never be drawn (front matter, HTML, a comment, display math, a link address, #375) goes on its own line after the block, as the words implied (#1601); this is said only where no such line takes it',
   ],
   [
     'packages/editor/src/index.ts',
@@ -484,7 +484,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'inventory #23: the block types are grayed with these words where the container refuses them (#1601)',
   ],
   ['packages/format/src/format-blocks.ts', 'LOST', 'disable', 'inventory #41'],
-  ['packages/format/src/format-blocks.ts', 'NARROWER', 'widen', 'inventory #36'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'NARROWER',
+    'widen',
+    'inventory #36: a narrower marker keeps the column of the text with spaces after it (`-  ` for `1. `, #1601); only a text more than four spaces past the marker, where those spaces would start code, or a number from 2 that nothing shows is an item, is refused',
+  ],
   ['packages/format/src/format-blocks.ts', 'NEXT_ITEM', 'widen', 'inventory #34'],
   ['packages/format/src/format-blocks.ts', 'NOT_A_TYPE', 'widen', 'inventory #22'],
   ['packages/format/src/format-blocks.ts', 'NO_PARENT', 'disable', 'inventory #17'],
@@ -511,7 +516,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/format-blocks.ts', 'STACKED', 'widen', 'inventory #40'],
   ['packages/format/src/format-blocks.ts', 'STARTS_BLOCK', 'widen', 'inventory #27'],
   ['packages/format/src/format-blocks.ts', 'TABS', 'widen', 'inventory #20'],
-  ['packages/format/src/format-blocks.ts', 'UNDER_IT', 'widen', 'inventory #35'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'UNDER_IT',
+    'widen',
+    "inventory #35: the lines under the item move with its text in the same change (`was=column=N`, #1601); only a lazy line read as an underline or a next item, a tab, a heading's underline, or tracked code under it is refused",
+  ],
   [
     'packages/format/src/format-blocks.ts',
     'reason',
@@ -597,12 +607,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'an argument error: an index or a place that is not there (design §5)',
   ],
   [
-    'packages/format/src/table-widen.ts',
-    'Nothing to paste.',
-    'keep',
-    'an argument error: a paste that changes no cell has nothing to write',
-  ],
-  [
     'packages/format/src/table-ops.ts',
     'IN_REPLACEMENT',
     'widen',
@@ -636,13 +640,13 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/table-fill.ts',
-    'NOT_MISSING',
-    'widen',
-    'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
+    'NO_SUCH_ROW',
+    'keep',
+    'an argument error: an index or a place that is not there (design §5)',
   ],
   [
     'packages/format/src/table-fill.ts',
-    'NO_SUCH_ROW',
+    'NO_SUCH_PLACE',
     'keep',
     'an argument error: an index or a place that is not there (design §5)',
   ],
@@ -699,14 +703,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'an argument error: an index or a place that is not there (design §5)',
   ],
   ['packages/format/src/table-ops.ts', 'ROWS_FIRST', 'widen', 'inventory #89'],
-  ['packages/format/src/table-ops.ts', 'SHORT_ROW', 'widen', 'inventory #91'],
+  [
+    'packages/format/src/table-ops.ts',
+    'SHORT_ROW',
+    'widen',
+    "inventory #91: the short rows are filled plain first, as the words asked (#1601); what is left is a short row that is a pending row move's copy or ends in a marker, which `tableEdit` widens",
+  ],
   [
     'packages/format/src/table-ops.ts',
     'The columns are already there.',
     'disable',
     'inventory #109',
   ],
-  ['packages/format/src/table-ops.ts', 'The rows are already there.', 'disable', 'inventory #113'],
   [
     'packages/format/src/table-ops.ts',
     'There is no such column in this table.',
@@ -798,7 +806,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
-  ['packages/format/src/table-rules.ts', 'ONE_LINE_CELL', 'disable', 'inventory #116'],
+  [
+    'packages/format/src/table-rules.ts',
+    'ONE_LINE_CELL',
+    'disable',
+    "inventory #116: text typed into one cell is written with `\\|` and `<br>`, as the words asked (`cellEdits`, #1601); what is left takes a pipe or a line break of a row away, or is an agent's pipe or line break, which means a cell or a row",
+  ],
   ['packages/format/src/table-rules.ts', 'PENDING_PIPE', 'widen', 'inventory #117'],
   [
     'packages/format/src/track.ts',
