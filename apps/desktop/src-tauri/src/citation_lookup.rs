@@ -1,9 +1,12 @@
-//! Insert Citation's one question to the network: a work by its DOI, or a search, asked of Crossref.
+//! Insert Citation's one question to the network: a work by its DOI, or a search, asked of the
+//! service the person chose: Crossref, DataCite or PubMed.
 //!
 //! The page can't ask (its content security policy allows no host), and the app talks to the
-//! network only when a person asks for it, so the page asks here, once per click of Look Up. The
-//! command is no general fetch. It takes `https` addresses of `api.crossref.org` under `/works`
-//! only, with no user, no password and the default port; it follows no redirect, sends no cookies
+//! network only when a person asks for it, so the page asks here, once per click of Look Up (twice
+//! for PubMed, whose search lists numbers that a second question turns into works). The command is
+//! no general fetch. It takes `https` addresses of three hosts under the paths of their lookups
+//! only (`api.crossref.org/works`, `api.datacite.org/dois`, and `eutils.ncbi.nlm.nih.gov`'s
+//! `esearch.fcgi` and `esummary.fcgi`), with no user, no password and the default port; it follows no redirect, sends no cookies
 //! and no credentials, gives up after [`TIMEOUT`], reads no more than [`MAX_BYTES`], and hands back
 //! the text of a JSON answer, nothing else. What the text means is the page's to read
 //! (`packages/citations/src/lookup.ts`).
@@ -21,51 +24,71 @@ pub(crate) const MAX_BYTES: usize = 2 * 1024 * 1024;
 /// How long a lookup may take, from the request to the last byte.
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Whether `url` is an address a lookup may ask: `https://api.crossref.org/works…`.
+/// The service whose lookup `url` is: Crossref's `/works`, DataCite's `/dois`, or PubMed's search
+/// and summaries, over `https`, with no user and the default port. `None` for any other address.
+pub(crate) fn service(url: &str) -> Option<&'static str> {
+    let url = reqwest::Url::parse(url).ok()?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return None;
+    }
+    let path = url.path();
+    match url.host_str()? {
+        "api.crossref.org" if path == "/works" || path.starts_with("/works/") => Some("Crossref"),
+        "api.datacite.org" if path == "/dois" || path.starts_with("/dois/") => Some("DataCite"),
+        "eutils.ncbi.nlm.nih.gov"
+            if path == "/entrez/eutils/esearch.fcgi" || path == "/entrez/eutils/esummary.fcgi" =>
+        {
+            Some("PubMed")
+        }
+        _ => None,
+    }
+}
+
+/// Whether `url` is an address a lookup may ask.
+#[cfg(test)]
 pub(crate) fn allowed(url: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(url) else {
-        return false;
-    };
-    url.scheme() == "https"
-        && url.host_str() == Some("api.crossref.org")
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.port().is_none()
-        && (url.path() == "/works" || url.path().starts_with("/works/"))
+    service(url).is_some()
 }
 
 async fn lookup_inner(transport: &dyn Transport, url: &str) -> Result<String, String> {
-    if !allowed(url) {
+    let Some(name) = service(url) else {
         return Err("That address isn’t one citations are looked up at.".to_string());
-    }
+    };
     let mut reply = transport.get(url).await?;
     match reply.status() {
         200..=299 => {}
-        404 => return Err("Crossref has no work with that DOI.".to_string()),
-        _ => return Err("Crossref didn’t answer.".to_string()),
+        404 => return Err(format!("{name} has no work with that DOI.")),
+        _ => return Err(format!("{name} didn’t answer.")),
     }
     let kind = reply
         .content_type()
         .unwrap_or_default()
         .to_ascii_lowercase();
     if !kind.contains("json") {
-        return Err("Crossref didn’t answer.".to_string());
+        return Err(format!("{name} didn’t answer."));
     }
     let mut bytes: Vec<u8> = Vec::new();
     while let Some(chunk) = reply.chunk().await? {
         if bytes.len() + chunk.len() > MAX_BYTES {
-            return Err("Crossref’s answer is too large.".to_string());
+            return Err(format!("{name}’s answer is too large."));
         }
         bytes.extend_from_slice(&chunk);
     }
-    String::from_utf8(bytes).map_err(|_| "Crossref didn’t answer.".to_string())
+    String::from_utf8(bytes).map_err(|_| format!("{name} didn’t answer."))
 }
 
-/// The text of Crossref's answer at `url`, through `transport`, within [`TIMEOUT`].
+/// The text of the service's answer at `url`, through `transport`, within [`TIMEOUT`].
 pub(crate) async fn lookup(transport: &dyn Transport, url: &str) -> Result<String, String> {
     match tokio::time::timeout(TIMEOUT, lookup_inner(transport, url)).await {
         Ok(result) => result,
-        Err(_) => Err("Crossref took too long.".to_string()),
+        Err(_) => Err(format!(
+            "{} took too long.",
+            service(url).unwrap_or("The service")
+        )),
     }
 }
 
@@ -96,7 +119,7 @@ impl Reply for WebReply {
                 .0
                 .chunk()
                 .await
-                .map_err(|_| "Crossref’s answer didn’t come.".to_string())?;
+                .map_err(|_| "The answer didn’t come.".to_string())?;
             Ok(chunk.map(|bytes| bytes.to_vec()))
         })
     }
@@ -122,19 +145,22 @@ impl Transport for Web {
                 .timeout(TIMEOUT)
                 .user_agent("Redlines")
                 .build()
-                .map_err(|_| "Crossref didn’t answer.".to_string())?;
+                .map_err(|_| "The service didn’t answer.".to_string())?;
             let reply = client
                 .get(&url)
                 .header(reqwest::header::ACCEPT, "application/json")
                 .send()
                 .await
-                .map_err(|_| "Couldn’t reach Crossref.".to_string())?;
+                .map_err(|_| match service(&url) {
+                    Some(name) => format!("Couldn’t reach {name}."),
+                    None => "Couldn’t reach the service.".to_string(),
+                })?;
             Ok(Box::new(WebReply(reply)) as Box<dyn Reply>)
         })
     }
 }
 
-/// Crossref's answer at `url`, for Insert Citation (see the module's note). Any failure is an
+/// The answer of Crossref, DataCite or PubMed at `url`, for Insert Citation (see the module's note). Any failure is an
 /// error with a line to show the person.
 #[tauri::command]
 pub async fn lookup_citation(url: String) -> Result<String, String> {
@@ -234,6 +260,71 @@ mod tests {
         ] {
             assert!(!allowed(url), "{url}");
         }
+    }
+
+    #[test]
+    fn asks_the_three_services_lookups_only() {
+        assert_eq!(service(WORK), Some("Crossref"));
+        assert_eq!(
+            service("https://api.datacite.org/dois/10.5281%2Fzenodo.3233133"),
+            Some("DataCite")
+        );
+        assert_eq!(
+            service("https://api.datacite.org/dois?query=mesh&page%5Bsize%5D=6"),
+            Some("DataCite")
+        );
+        assert_eq!(
+            service("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=x"),
+            Some("PubMed")
+        );
+        assert_eq!(
+            service("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=1"),
+            Some("PubMed")
+        );
+        for url in [
+            "http://api.datacite.org/dois/10.1/x",
+            "https://api.datacite.org/clients",
+            "https://api.datacite.org/doisx",
+            "https://api.datacite.org:8443/dois/10.1/x",
+            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=1",
+            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi/../x",
+            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/",
+            "https://www.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?term=x",
+            "https://user@eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?term=x",
+            "https://eutils.ncbi.nlm.nih.gov.example.com/entrez/eutils/esearch.fcgi",
+            "https://api.datacite.org.example.com/dois/10.1/x",
+        ] {
+            assert_eq!(service(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn names_the_service_that_failed() {
+        let datacite = "https://api.datacite.org/dois/10.5281%2Fzenodo.1";
+        let pubmed = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=1";
+        assert_eq!(
+            run(lookup(
+                &canned(404, Some("application/json"), vec![]),
+                datacite
+            ))
+            .unwrap_err(),
+            "DataCite has no work with that DOI."
+        );
+        assert_eq!(
+            run(lookup(
+                &canned(503, Some("application/json"), vec![]),
+                pubmed
+            ))
+            .unwrap_err(),
+            "PubMed didn’t answer."
+        );
+        let transport = canned(
+            200,
+            Some("application/json; charset=UTF-8"),
+            vec![b"{}".to_vec()],
+        );
+        assert_eq!(run(lookup(&transport, pubmed)).unwrap(), "{}");
+        assert_eq!(*transport.asked.lock().unwrap(), vec![pubmed.to_string()]);
     }
 
     #[test]

@@ -641,10 +641,10 @@ describe('marks on and in another person’s change in the copy, and other shape
     });
   }
 
-  // A third person's edit that is widened over the copy takes the move's insertion into the old
-  // text of a replacement, and not its kept copy: the move's link goes, and every order still reads
-  // alike (an accepted change in that old text could not reach the kept copy).
-  it('an edit widened over the copy drops the move’s link, and reads alike in every order', () => {
+  // A third person's edit that is widened over the copy takes the whole move into the old text of a
+  // replacement, the kept copy with the copy (#1517): the link stays, and every order reads alike.
+  // Before, the old text took the copy alone, and the move's link was dropped.
+  it('an edit widened over the copy takes the whole move into its old text, and reads alike in every order', () => {
     // block-move-carried-random seed 63: Cy's deletion of Bo's word is widened over two headings.
     const { after } = scenario(
       [
@@ -666,6 +666,8 @@ describe('marks on and in another person’s change in the copy, and other shape
     expectEveryOrderAlike('widened', after, exactly);
     const all = [...parse(after).marks, ...payloadMarksOf(parse(after)).map((found) => found.mark)];
     const top = new Set(parse(after).marks.map((mark) => mark.id));
+    const halves = all.filter((mark) => mark.entry.move !== undefined);
+    expect(halves.map((mark) => mark.kind).sort(), 'both halves, linked').toEqual(['del', 'ins']);
     for (const mark of all) {
       const partner = mark.entry.move;
       if (partner === undefined) continue;
