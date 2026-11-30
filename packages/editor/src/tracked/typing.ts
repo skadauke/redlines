@@ -59,6 +59,7 @@ import {
   fineEdit,
   fineEdits,
   trackedEdit,
+  type Unit,
   type UnitKind,
   unitsOf,
   untrackedEdit,
@@ -1222,6 +1223,17 @@ function trackedSpec(
         const asked = askedUntrackable(tr, plain, backward, error.message);
         if (asked) return asked;
       }
+      // Another person's pending change in its way: asked whether to accept it, and the edit is
+      // tracked after (#1601).
+      if (
+        pendingInTheWay(error) &&
+        start.facet(untrackedAskFacet) &&
+        !tr.isUserEvent(AUTOCORRECTION) &&
+        tr.annotation(probeAnnotation) !== true
+      ) {
+        const asked = acceptedTracked(tr, edits, backward, error);
+        if (asked) return asked;
+      }
       return refused(tr, error);
     }
     throw error;
@@ -1240,7 +1252,7 @@ function trackedSpec(
  * code, a pending change that a mark would change), and none that no write sets right (an unreadable
  * ledger, Redlines' own markup in the text, an author nobody named), which stay refusals. Another
  * person's pending change in the edit's way is for the person to accept, not to edit around without
- * tracking (`pendingInTheWay`): it stays a refusal until that question is built (#1601).
+ * tracking (`pendingInTheWay`): they are asked whether to accept it (`acceptedTracked`, #1601).
  */
 const asksFirst = (error: EditError): boolean =>
   tierOfCode(error.code) === 'widen' && !pendingInTheWay(error);
@@ -1315,36 +1327,52 @@ const UNIT_WORDS: Record<UnitKind, string> = {
   quote: 'quote',
 };
 
-/** The smallest unit that holds the edits, or the range of the units they reach. */
+/**
+ * The smallest unit that holds the edits, or the range of the units they reach, with the nearest
+ * unit wholly before it and wholly after it, whose changes an edit at its edge can be in the way of
+ * (another person's line break at the end of the paragraph before, #107).
+ */
 function unitAround(
   text: string,
   parsed: Parsed,
   edits: readonly Edit[],
-): { range: Range; word: string } | null {
+): { range: Range; word: string | null; before?: Range; after?: Range } {
   const from = Math.min(...edits.map((edit) => edit.from));
   const to = Math.max(...edits.map((edit) => edit.to));
-  let units = unitsOf(text, parsed).filter((unit) => unit.lineFrom <= to && from <= unit.to);
-  if (units.length === 0) return null;
+  const all = unitsOf(text, parsed);
+  let units = all.filter((unit) => unit.lineFrom <= to && from <= unit.to);
   while (units.length === 1) {
     const inside = units[0]!.children.filter((unit) => unit.lineFrom <= to && from <= unit.to);
     if (inside.length === 0) break;
     units = inside;
   }
-  const first = units[0]!;
-  const last = units.at(-1)!;
+  const first = units[0];
+  const last = units.at(-1);
+  // On a blank line between units (the blank line of a paragraph break): the units around it.
+  const range = first && last ? { from: first.lineFrom, to: last.to } : { from, to };
+  let before: Range | undefined;
+  let after: Range | undefined;
+  const visit = (unit: Unit) => {
+    // Of the units that end before the range, the one that ends last, and the smallest of those.
+    if (unit.to < range.from && (!before || unit.to > before.to || unit.lineFrom > before.from)) {
+      before = { from: unit.lineFrom, to: unit.to };
+    }
+    if (unit.lineFrom > range.to && (!after || unit.lineFrom < after.from || unit.to < after.to)) {
+      after = { from: unit.lineFrom, to: unit.to };
+    }
+    unit.children.forEach(visit);
+  };
+  all.forEach(visit);
   return {
-    range: { from: first.lineFrom, to: last.to },
-    word: units.length === 1 ? UNIT_WORDS[first.kind] : 'selection',
+    range,
+    word: !first ? null : units.length === 1 ? UNIT_WORDS[first.kind] : 'selection',
+    ...(before ? { before } : {}),
+    ...(after ? { after } : {}),
   };
 }
 
-/** "Bo Chen's and your 2 pending changes": whose changes the edit decides, and how many. */
-function acceptWords(
-  state: EditorState,
-  parsed: Parsed,
-  marks: readonly MarkRange[],
-  word: string,
-): UntrackedWords {
+/** "Bo Chen's and your": whose changes `marks` are. */
+function ownersOf(state: EditorState, parsed: Parsed, marks: readonly MarkRange[]): string {
   const me = state.facet(authorFacet)?.handle;
   const others: string[] = [];
   let mine = false;
@@ -1359,25 +1387,63 @@ function acceptWords(
     }
   }
   const owners = [...others.map((name) => `${name}'s`), ...(mine ? ['your'] : [])];
-  const who =
-    owners.length > 2
-      ? `${owners.slice(0, -1).join(', ')} and ${owners.at(-1)}`
-      : owners.join(' and ');
-  const n = marks.length;
-  const changes = n === 1 ? '1 pending change' : `${n} pending changes`;
-  return {
-    // Changes of one suggestion are decided together, so some may lie outside the unit.
-    title: `This edit can't be made without accepting ${who} ${changes} in this ${word}${
-      marks.some((mark) => mark.entry.group) ? ', with the rest of their suggestion' : ''
-    }. Make the edit?`,
-  };
+  return owners.length > 2
+    ? `${owners.slice(0, -1).join(', ')} and ${owners.at(-1)}`
+    : owners.join(' and ');
 }
 
 /**
- * With Track Changes off, an edit that can't be made beside the pending changes around it is made
- * after those in its unit are accepted (design §3.4): they are the text that the person sees, and
- * the edit was made against it. Nothing when there are none to accept, or the edit still can't be
- * made after them. The changes are one step: the acceptance and the edit, in the offsets of `text`.
+ * The question of an edit that accepting `marks` lets be made (#1601): "Making this edit accepts Bo
+ * Chen's 1 pending change in this paragraph. Make the edit?", whose changes, how many and where;
+ * or, where the refusal (`why`) was changes the edit would hide in code, or another person's line
+ * break that it takes in, what the edit would do to them.
+ */
+function acceptWords(
+  state: EditorState,
+  parsed: Parsed,
+  marks: readonly MarkRange[],
+  where: string,
+  why?: EditError,
+): UntrackedWords {
+  const who = ownersOf(state, parsed, marks);
+  const n = marks.length;
+  // Changes of one suggestion are decided together, so some may lie outside the unit.
+  const group = marks.some((mark) => mark.entry.group) ? ', with the rest of their suggestion' : '';
+  if (why?.code === 'would-hide-marks' && !group) {
+    const changes = n === 1 ? 'pending change' : `${n} pending changes`;
+    const them = n === 1 ? 'it' : 'them';
+    return {
+      title: `This edit would hide ${who} ${changes} inside code. Accept ${them} and make the edit?`,
+    };
+  }
+  if (why && pendingInTheWay(why) && n === 1 && marks[0]!.kind === 'split') {
+    return {
+      title: `This edit would take in ${who} pending line break. Accept it and make the edit?`,
+    };
+  }
+  if (marks.every((mark) => mark.entry.by === 'unknown')) {
+    const changes = n === 1 ? 'a pending change' : `${n} pending changes`;
+    return {
+      title: `This edit would accept ${changes} whose author is unknown ${where}${group}. Make the edit?`,
+    };
+  }
+  const changes = n === 1 ? '1 pending change' : `${n} pending changes`;
+  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}. Make the edit?` };
+}
+
+/** The changes that `range` touches, as `changesIn` finds them, but no comment: it has nothing to
+ * accept. */
+const pendingIn = (parsed: Parsed, range: Range) =>
+  changesIn(parsed, range).filter((mark) => mark.kind !== 'cmt');
+
+/**
+ * An edit that can't be made beside the pending changes around it is made after they are accepted
+ * (design §3.4): they are the text that the person sees, and the edit was made against it. Those in
+ * its unit are tried first, then with those of the unit before it, after it, and both, for a change
+ * at the unit's edge (another person's line break at the end of the paragraph before, #107). With
+ * Track Changes off the edit is then made as it is; with it on (`tracking`), tracked. Nothing when
+ * there are none to accept, or the edit still can't be made after them. The changes are one step:
+ * the acceptance and the edit, in the offsets of `text`. `why` is the refusal it answers.
  */
 function acceptPlan(
   state: EditorState,
@@ -1385,11 +1451,46 @@ function acceptPlan(
   parsed: Parsed,
   edits: readonly Edit[],
   backward: boolean,
+  why?: EditError,
+  tracking = false,
 ): { tracked: Tracked; words: UntrackedWords } | null {
   const unit = unitAround(text, parsed, edits);
-  if (!unit) return null;
-  const marks = changesIn(parsed, unit.range);
-  if (marks.length === 0) return null;
+  const { range, before, after } = unit;
+  const tries: Range[] = [
+    ...(unit.word ? [range] : []),
+    ...(before ? [{ from: before.from, to: range.to }] : []),
+    ...(after ? [{ from: range.from, to: after.to }] : []),
+    ...(before && after ? [{ from: before.from, to: after.to }] : []),
+  ];
+  const inUnit = new Set(pendingIn(parsed, range).map((mark) => mark.id));
+  const tried = new Set<string>();
+  for (const around of tries) {
+    const marks = pendingIn(parsed, around);
+    const key = marks.map((mark) => mark.id).join(' ');
+    if (marks.length === 0 || tried.has(key)) continue;
+    tried.add(key);
+    const made = acceptedThen(state, text, marks, edits, backward, tracking);
+    if (!made) continue;
+    const where = !unit.word
+      ? 'here'
+      : marks.every((mark) => inUnit.has(mark.id))
+        ? `in this ${unit.word}`
+        : `next to this ${unit.word}`;
+    return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
+  }
+  return null;
+}
+
+/** The edits made after `marks` are accepted, tracked or not, as one change of `text`; nothing when
+ * they still can't be made, or are inside text that accepting takes away. */
+function acceptedThen(
+  state: EditorState,
+  text: string,
+  marks: readonly MarkRange[],
+  edits: readonly Edit[],
+  backward: boolean,
+  tracking: boolean,
+): Tracked | null {
   try {
     const decided = acceptMarks(
       text,
@@ -1404,11 +1505,19 @@ function acceptPlan(
     }));
     // An edit inside text that accepting takes away has nowhere to go: not this way.
     if (moved.some((edit) => edit.from > edit.to)) return null;
-    const made = untrackEdits(state, accepted, parse(accepted), moved, backward);
-    return {
-      tracked: { changes: accept.compose(made.changes), caret: made.caret },
-      words: acceptWords(state, parsed, marks, unit.word),
-    };
+    const reparsed = parse(accepted);
+    let made: Tracked;
+    if (!tracking) made = untrackEdits(state, accepted, reparsed, moved, backward);
+    else {
+      // As typing tracks it: a fine form, else the unit that holds it replaced.
+      try {
+        made = trackEdits(state, accepted, reparsed, moved, backward);
+      } catch (error) {
+        if (!(error instanceof EditError) || moved.length > 1) throw error;
+        made = trackEdits(state, accepted, reparsed, moved, backward, false, true);
+      }
+    }
+    return { changes: accept.compose(made.changes), caret: made.caret };
   } catch (error) {
     if (error instanceof EditError) return null;
     throw error;
@@ -1436,7 +1545,7 @@ function untrackedSpec(
       !start.field(trackingField) &&
       start.facet(untrackedAskFacet) &&
       !tr.isUserEvent(AUTOCORRECTION)
-        ? acceptPlan(start, start.doc.toString(), start.field(parsedField), edits, backward)
+        ? acceptPlan(start, start.doc.toString(), start.field(parsedField), edits, backward, error)
         : null;
     if (!plan) return refused(tr, error);
     if (tr.annotation(untrackedAnswerAnnotation) === true) {
@@ -1445,6 +1554,47 @@ function untrackedSpec(
     return holdEdit(tr, 'accept-pending', annotationsOfTransaction(tr), plan.words);
   }
   return untrackedResult(tr, result);
+}
+
+/** Put on a tracked edit held for the question of accepting (`acceptedTracked`): Make Edit makes it
+ * tracked, after the acceptance. */
+const acceptTrackedAnnotation = Annotation.define<boolean>();
+
+/**
+ * With Track Changes on, an edit that another person's pending change is in the way of (`why`: their
+ * line break taken in, or their changes hidden in code), which no unit holds either: the person is
+ * asked whether to accept the changes around it, and the edit is tracked after (#1601). Made at once
+ * when this is Make Edit's answer. Null when accepting them doesn't let the edit be tracked.
+ */
+function acceptedTracked(
+  tr: Transaction,
+  edits: Edit[],
+  backward: boolean,
+  why?: EditError,
+): TransactionSpec | null {
+  const start = tr.startState;
+  const plan = acceptPlan(
+    start,
+    start.doc.toString(),
+    start.field(parsedField),
+    edits,
+    backward,
+    why,
+    true,
+  );
+  if (!plan) return null;
+  if (tr.annotation(untrackedAnswerAnnotation) !== true) {
+    return holdEdit(
+      tr,
+      'accept-pending',
+      [...annotationsOfTransaction(tr), acceptTrackedAnnotation.of(true)],
+      plan.words,
+    );
+  }
+  const toRedlines = suggests(start, start.doc, edits, plan.tracked.changes)
+    ? [setViewModeEffect.of(start.facet(markupViewFacet))]
+    : [];
+  return rewritten(tr, plan.tracked.changes, plan.tracked.caret, toRedlines);
 }
 
 /** An edit made without tracking, as `untrackEdits` wrote it for the transaction. */
@@ -1545,6 +1695,10 @@ const typingFilter = EditorState.transactionFilter.of((tr) => {
   ) {
     edits = emptiedFormats(start, edits);
   }
+  if (start.field(trackingField) && answered && tr.annotation(acceptTrackedAnnotation)) {
+    // Make Edit on the question of accepting: the changes around it accepted, the edit tracked.
+    return acceptedTracked(tr, keepingSpaces(tr, edits), backward) ?? {};
+  }
   if (start.field(trackingField) && !answered) {
     return trackedSpec(tr, keepingSpaces(tr, edits), backward, edits);
   }
@@ -1636,7 +1790,7 @@ function finishComposition(view: EditorView): void {
   const inRaw = state.field(viewModeField) === 'raw';
   const asker = state.facet(untrackedAskFacet);
   /** The composition taken back, and held for the sheet (design §3.1). */
-  const hold = (reason: UntrackedReason, words?: UntrackedWords) => {
+  const hold = (reason: UntrackedReason, words?: UntrackedWords, tracked = false) => {
     const base = back.apply(state.doc);
     const last = edits.at(-1);
     view.dispatch({
@@ -1652,7 +1806,10 @@ function finishComposition(view: EditorView): void {
             base.length,
           ),
           selection: last && EditorSelection.single(last.from + last.insert.length),
-          annotations: [Transaction.userEvent.of('input.type')],
+          annotations: [
+            Transaction.userEvent.of('input.type'),
+            ...(tracked ? [acceptTrackedAnnotation.of(true)] : []),
+          ],
           scrollIntoView: true,
         }),
       ],
@@ -1680,10 +1837,11 @@ function finishComposition(view: EditorView): void {
     try {
       made = (tracking ? trackEdits : untrackEdits)(state, text, parsed, edits, false);
     } catch (error) {
-      if (error instanceof EditError && asker && !tracking) {
-        // Beside other people's pending changes: asked whether to accept them (design §3.4).
-        const plan = acceptPlan(state, text, parsed, edits, false);
-        if (plan) return hold('accept-pending', plan.words);
+      if (error instanceof EditError && asker && (!tracking || pendingInTheWay(error))) {
+        // Beside other people's pending changes: asked whether to accept them (design §3.4), and
+        // with Track Changes on, the composition is tracked after (#1601).
+        const plan = acceptPlan(state, text, parsed, edits, false, error, tracking);
+        if (plan) return hold('accept-pending', plan.words, tracking);
       }
       if (error instanceof EditError && asker && tracking && asksFirst(error)) {
         // No mark holds it (format §3.13): asked about as typing is, in the words of the refusal,

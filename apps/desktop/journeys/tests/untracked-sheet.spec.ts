@@ -6,6 +6,19 @@
 import { expect, test } from '../src/journey.ts';
 
 const FRONT = '---\ntitle: Notes\n---\n';
+
+/** A ledger in which Bo Chen made the mark `k3x9`. */
+const BO = [
+  '<!-- redlines',
+  'version: 1',
+  'people:',
+  '  ada: {name: Ada}',
+  '  bo: {name: Bo Chen}',
+  'marks:',
+  '  k3x9: {by: bo, at: 2026-11-29T09:02Z}',
+  '-->',
+  '',
+].join('\n');
 const DOC = `${FRONT}\nFirst words, then more.\n`;
 
 // Columns whose last holds a callout: no replacement holds an edit of a column's fence (#1601).
@@ -50,8 +63,10 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     await j.caretAfter('First <!--ins k3x9-->new');
     await j.type('X');
     const sheet = j.page.locator('.rl-sheet');
-    await expect(sheet).toContainText('accepting');
-    await expect(sheet).toContainText('pending change in this paragraph. Make the edit?');
+    // Nobody is named for the insertion in the file: the question says so (#1601).
+    await expect(sheet).toContainText(
+      'This edit would accept a pending change whose author is unknown in this paragraph. Make the edit?',
+    );
     // No detail line and no "Don't ask again": it decides other people's changes, every time.
     await expect(sheet.getByRole('checkbox')).toHaveCount(0);
     expect(await j.text()).toBe(doc);
@@ -60,6 +75,46 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     await sheet.getByRole('button', { name: 'Make Edit' }).click();
     await expect(sheet).toBeHidden();
     expect(await j.text()).toBe('First newX words here.\n\nSecond paragraph.\n');
+  });
+
+  test('with Track Changes off, a heading typed after Bo’s line break asks to accept it', async ({
+    start,
+  }) => {
+    // Bo's line break ends the paragraph before: it is next to the edit, not in it (#107, #1601).
+    const doc = `alpha <!--split k3x9-->\n\nbeta\n${BO}`;
+    const j = await start({ doc, tracking: false, view: 'redlines' });
+    await j.caretBefore('beta');
+    await j.type('# ');
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet).toContainText(
+      "Making this edit accepts Bo Chen's 1 pending change next to this paragraph. Make the edit?",
+    );
+    await j.shot('sheet-accept-next-to');
+    await j.page.waitForTimeout(200);
+    await sheet.getByRole('button', { name: 'Make Edit' }).click();
+    await expect(sheet).toBeHidden();
+    expect((await j.text()).startsWith('alpha \n\n# beta\n')).toBe(true);
+  });
+
+  test('with Track Changes on, a key that takes in Bo’s line break asks to accept it', async ({
+    start,
+  }) => {
+    const doc = `- one<!--split k3x9-->\n  - x\n${BO}`;
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    await j.caretAfter('  - x');
+    await j.press('Backspace');
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet).toContainText(
+      "This edit would take in Bo Chen's pending line break. Accept it and make the edit?",
+    );
+    // Never "without tracking": the edit is tracked after Bo's line break is accepted.
+    await expect(sheet.getByRole('checkbox')).toHaveCount(0);
+    expect(await j.text()).toBe(doc);
+    await j.shot('sheet-accept-tracked');
+    await j.page.waitForTimeout(200);
+    await sheet.getByRole('button', { name: 'Make Edit' }).click();
+    await expect(sheet).toBeHidden();
+    expect(await j.text()).toMatch(/^- one<!--del [a-z2-9]{4} \\n {2}- x-->\n/);
   });
 
   test('a ::: line that no unit holds asks in its own words, once for a word', async ({

@@ -3869,16 +3869,31 @@ ask again" covers every question of an edit that can't be tracked: a person who 
 want any of them asked.
 
 **With Track Changes off** an edit that §3.10 refuses, because it can't be made without changing the
-pending changes around it, is asked about in the same way, with its own title, "This edit can't be
-made without accepting Bo Chen's 2 pending changes in this paragraph. Make the edit?", Cancel and
-Make Edit, and no "Don't ask again". The pending changes in the smallest unit that holds the edit
-(§3.12), the person's own and other people's, are accepted, and the edit is made on the text that
-results, as one step, so that one Undo gives back the file as it was. It is asked only where that
-unit holds a change to accept: comments and highlights are not changes, and an edit beside them
-alone is written without a question. Rejecting is never chosen for
-the person. It is asked every time, since no answer to it stands for the next edit: the changes are
-gone after the first. Where accepting them doesn't let the edit be made either, the refusal stands as
-before. The same words are used for an input method's composition, asked about when it ends.
+pending changes around it, is asked about in the same way, with its own title, "Making this edit
+accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?", Cancel and Make Edit, and no
+"Don't ask again" (#1601). The pending changes in the smallest unit that holds the edit (§3.12), the
+person's own and other people's, are accepted, and the edit is made on the text that results, as one
+step, so that one Undo gives back the file as it was. Where accepting those doesn't let the edit be
+made, the changes of the unit right before it are tried with them, then those of the unit right
+after, then both: another person's line break at the end of the paragraph before is in the way of a
+heading typed at the start of this one (#107), and a blank line between two units is a paragraph
+break's own (#111), with no unit of its own. The title then says where they are: "next to this
+paragraph", or "here" on a blank line. Where the refusal says what the edit would do to them, the
+title does too: "This edit would hide Bo Chen's pending change inside code. Accept it and make the
+edit?" for a backtick that would make code of them, and "This edit would accept a pending change
+whose author is unknown in this paragraph. Make the edit?" for a change that no ledger entry names.
+It is asked only where those units hold a change to accept: comments and highlights are not changes,
+and an edit beside them alone is written without a question, or refused, as a backslash in front of
+a comment's marker is. Rejecting is never chosen for the person. It is asked every time, since no
+answer to it stands for the next edit: the changes are gone after the first. Where accepting them
+doesn't let the edit be made either, the refusal stands as before. The same words are used for an
+input method's composition, asked about when it ends.
+
+**With Track Changes on** an edit that another person's pending change is in the way of, which no
+unit holds either (their line break taken in or changed together with other text, or their changes
+that the edit would hide in code), is asked about in the same way, never made without tracking: "This
+edit would take in Bo Chen's pending line break. Accept it and make the edit?" Make Edit accepts the
+changes around it, as above, and tracks the edit on the text that results, as one step.
 
 ### 3.14 Moving blocks
 

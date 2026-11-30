@@ -1015,10 +1015,14 @@ mode has no counterpart in the desktop app.
   Editor › Alerts takes every one back). Every such edit asks, except where no write sets it right
   (an unreadable ledger, Redlines' own markup pasted in) and where it can't be made without tracking
   either. One answer holds for the edits of the same kind that follow within five seconds. With Track
-  Changes off, an edit that can't be made beside the pending changes around it asks "This edit
-  can't be made without accepting Bo Chen's 2 pending changes in this paragraph. Make the edit?":
-  Make Edit accepts them (never rejects) and makes the edit, as one step to undo, and it is asked
-  every time. A host with no sheet refuses as before, and an agent's edit is never made untracked.
+  Changes off, an edit that can't be made beside the pending changes around it asks "Making this
+  edit accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?" (#1601; "next to this
+  paragraph" for a change at its edge, such as the line break before it): Make Edit accepts them
+  (never rejects) and makes the edit, as one step to undo, and it is asked every time. With Track
+  Changes on, an edit that another person's pending change is in the way of, which no unit holds,
+  asks the same, "This edit would take in Bo Chen's pending line break. Accept it and make the
+  edit?", and tracks the edit after. A host with no sheet refuses as before, and an agent's edit is
+  never made untracked.
   A refusal is kept only where every write would leave the file wrong. Where the unit a widened
   edit would replace has another person's pending mark at its edge, which no replacement holds yet
   ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.

@@ -363,9 +363,9 @@ describe('the question for an edit that no mark and no unit holds', () => {
   });
 });
 
-// Another person's pending change in the edit's way is for the person to accept: the audit asks
-// "accept it and make the edit?" there (#1601, step 2). Until that question is built these stay
-// refusals, and are never asked about to be made without tracking.
+// Another person's pending change in the edit's way is for the person to accept: they are asked
+// whether to accept it and make the edit, which is then tracked (#1601, step 2), and never asked
+// whether to make it without tracking.
 const BO = (ids: string[]) =>
   `\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n${ids.map((id) => `  ${id}: {by: bo, at: 2026-11-29T09:02Z}\n`).join('')}-->\n`;
 
@@ -377,13 +377,48 @@ function press(editor: Editor, key: string): void {
 }
 
 describe("another person's pending change in the edit's way", () => {
-  it("keeps the refusal of a deletion that takes in Bo's line break", async () => {
+  it("asks whether to accept Bo's line break that a deletion takes in, and tracks it after", async () => {
     const doc = `- one<!--split k3x9-->\n  - x${BO(['k3x9'])}`;
     const { editor, asked, notices } = loadWords(doc, ['make']);
     caret(editor, doc.indexOf('- x') + 3);
     press(editor, 'Backspace');
+    // Held: nothing is decided while the sheet is up.
+    expect(editor.getDoc()).toBe(doc);
     await tick();
-    expect(asked).toEqual([]);
+    expect(asked).toEqual([
+      {
+        reason: 'accept-pending',
+        title: "This edit would take in Bo's pending line break. Accept it and make the edit?",
+      },
+    ]);
+    expect(notices).toEqual([]);
+    // Bo's line break is accepted, and the deletion is Ada's tracked change.
+    const marks = editor.getParsed().marks;
+    expect(marks.map((mark) => mark.id)).not.toContain('k3x9');
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every((mark) => mark.entry.by === 'ada')).toBe(true);
+    expect(editor.getDoc()).toMatch(/^- one<!--del [a-z2-9]{4} \\n {2}- x-->\n/);
+    // One step: Undo gives back the file as it was.
+    editor.undo();
+    expect(editor.getDoc()).toBe(doc);
+  });
+
+  it("leaves Bo's line break and the text as they were on Cancel", async () => {
+    const doc = `- one<!--split k3x9-->\n  - x${BO(['k3x9'])}`;
+    const { editor, asked } = loadWords(doc, ['cancel']);
+    caret(editor, doc.indexOf('- x') + 3);
+    press(editor, 'Backspace');
+    await tick();
+    expect(asked.map((a) => a.reason)).toEqual(['accept-pending']);
+    expect(editor.getDoc()).toBe(doc);
+  });
+
+  it('keeps the refusal where there is no host to ask', async () => {
+    const doc = `- one<!--split k3x9-->\n  - x${BO(['k3x9'])}`;
+    const { editor, notices } = loadWords(doc, [], { ask: false });
+    caret(editor, doc.indexOf('- x') + 3);
+    press(editor, 'Backspace');
+    await tick();
     expect(notices).toEqual([
       'This edit takes in a line break that someone else inserted. Accept or reject that line break first.',
     ]);
