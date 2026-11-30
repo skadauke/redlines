@@ -589,7 +589,7 @@ Redlines covers everything in the Markdown Guide's
   to make one. Changing the type is a block format change ([format §2.6](format.md#26-format-changes),
   "Alerts"): in Redlines the title is in the author's color until it is decided. The source shows
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
-  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title; Quick Look
+  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title, in a list item too, at any depth, under the item's text (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it is in, #1538, #1550); Quick Look
   draws a `.callout-*` div as a quiet labelled box and any other div as its text.
 - **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
   the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
