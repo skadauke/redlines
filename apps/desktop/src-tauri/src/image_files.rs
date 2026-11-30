@@ -655,13 +655,51 @@ pub fn dropped(
 }
 
 /// What carrying a document's pictures to the place it was saved as did (#1350): the links whose
-/// path had to change, how many pictures were copied, and a sentence for each that couldn't be. The
+/// path had to change, how many pictures were copied, a sentence for each that couldn't be, and the
+/// pictures outside the project that were not copied, which the person is asked about (#1557). The
 /// page reads the fields by name.
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Carried {
     relinked: Vec<Relinked>,
     copied: usize,
     refused: Vec<String>,
+    /// Pictures the document links to that are outside its project, in the home folder or on its
+    /// drive (`project::reach_of`), by folder: left where they are until the person says to copy
+    /// them (`Outside::copy`).
+    outside: Vec<OutsideIn>,
+}
+
+/// Pictures outside the project that a document links to, in one folder (#1557). The page reads
+/// the fields by name, and gives the links back to have them copied.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct OutsideIn {
+    /// The folder, written from the home folder (`~/shared`) where it is in it.
+    folder: String,
+    /// The links, as the document writes them.
+    links: Vec<String>,
+}
+
+/// What carrying does with a picture its link leads to outside the old project, but in the reach of
+/// the old document (#1557): the preview showed it, and it is the person's to say whether it goes
+/// along, for it may be a file of someone else's document that links anywhere on the Mac.
+#[derive(Clone, Copy)]
+struct Outside<'a> {
+    /// The reach of the old document (`project::reach_of`): with none, such a picture is left alone.
+    reach: Option<&'a Path>,
+    /// The home folder, which the folders asked about are written from.
+    home: Option<&'a Path>,
+    /// The person said to copy them. Otherwise they are told of (`Carried::outside`) and left.
+    copy: bool,
+}
+
+#[cfg(test)]
+impl Outside<'_> {
+    /// No reach: only the old project's pictures go along, as they did.
+    const NONE: Outside<'static> = Outside {
+        reach: None,
+        home: None,
+        copy: false,
+    };
 }
 
 /// A link written anew: the path the document had, and the one it has now.
@@ -743,8 +781,10 @@ fn inside_target(
 /// beside the new document, so that its link doesn't change. One whose link leads out of the
 /// folder (`..`, or a path from the root) is copied into the new place's folder for images
 /// (`destination`), and its link is written anew. A picture is copied, never moved: another
-/// document may show it. Only pictures inside the old document's project (`old_project`) are
-/// carried, as the preview loads no other; a link to anything else is left as it is.
+/// document may show it. Pictures inside the old document's project (`old_project`) go along as
+/// they are. One outside it, in the reach of the old document (`outside`, #1557), which the preview
+/// showed, goes along only when the person has said to: until then it is told of (`Carried::outside`)
+/// and left where it is. A link to anything else is left as it is.
 #[allow(clippy::too_many_arguments)]
 fn carry(
     from: &Path,
@@ -755,6 +795,7 @@ fn carry(
     new_project: &Path,
     too_broad: bool,
     max: u64,
+    outside: Outside,
 ) -> Carried {
     let mut carried = Carried::default();
     let (Some(old_folder), Some(new_folder)) = (from.parent(), to.parent()) else {
@@ -766,6 +807,13 @@ fn carry(
     ) else {
         return carried;
     };
+    let real_reach = outside
+        .reach
+        .and_then(|reach| std::fs::canonicalize(reach).ok());
+    // The folders are told as they really are, so the home folder is too.
+    let real_home = outside
+        .home
+        .and_then(|home| std::fs::canonicalize(home).ok());
     let mut prepared: Option<Result<Prepared, String>> = None;
     let mut seen = std::collections::HashSet::new();
     let mut held: HashMap<PathBuf, std::collections::HashSet<std::ffi::OsString>> = HashMap::new();
@@ -776,17 +824,42 @@ fn carry(
         // A link writes a space and the like as percent codes; the file has the characters.
         let decoded = percent_decode_str(written).decode_utf8_lossy();
         let link = decoded.as_ref();
-        // Only a picture of the old project, which is there, and which the new place doesn't reach.
+        // Only a picture of the old project, or one in its reach (`outside`), which is there, and
+        // which the new place doesn't reach.
         let Some(source) = link_target(old_folder, link) else {
             continue;
         };
         let Ok(real_source) = std::fs::canonicalize(&source) else {
             continue;
         };
-        if !real_source.starts_with(&real_old_project) || !real_source.is_file() {
+        if !real_source.is_file() {
+            continue;
+        }
+        let in_project = real_source.starts_with(&real_old_project);
+        let in_reach = real_reach.as_ref().is_some_and(|reach| {
+            real_source
+                .strip_prefix(reach)
+                .is_ok_and(|below| !file_scope::is_hidden_below(below))
+        });
+        if !in_project && !(in_reach && has_image_name(&real_source)) {
             continue;
         }
         if link_target(new_folder, link).is_some_and(|there| same_file(&there, &source)) {
+            continue;
+        }
+        // Outside the project: the person says whether it goes along (#1557).
+        if !in_project && !outside.copy {
+            let shown = folder_shown(
+                real_source.parent().unwrap_or(&real_source),
+                real_home.as_deref(),
+            );
+            match carried.outside.iter_mut().find(|each| each.folder == shown) {
+                Some(each) => each.links.push(written.clone()),
+                None => carried.outside.push(OutsideIn {
+                    folder: shown,
+                    links: vec![written.clone()],
+                }),
+            }
             continue;
         }
         let place = if stays_inside(link) {
@@ -838,7 +911,8 @@ fn carry(
 
 /// Save As put the document `from` at `to`, in another folder: its local pictures go along, as
 /// `carry` says, into `folder` (the settings' folder for images, `images` for ''). Both are files
-/// the window may use; the page names the links, as its document writes them.
+/// the window may use; the page names the links, as its document writes them. Pictures outside the
+/// project are told of and left, unless `outside` says the person wants them copied (#1557).
 #[tauri::command(async)]
 pub fn carry_images(
     app: AppHandle,
@@ -846,6 +920,7 @@ pub fn carry_images(
     to: String,
     links: Vec<String>,
     folder: String,
+    outside: Option<bool>,
 ) -> Result<Carried, String> {
     let scope = app.fs_scope();
     let (from, to) = (Path::new(&from), Path::new(&to));
@@ -860,6 +935,7 @@ pub fn carry_images(
     let home = std::env::home_dir();
     let old_root = project::root_of(from, home.as_deref());
     let new_root = project::root_of(to, home.as_deref());
+    let reach = project::reach_of(from, home.as_deref());
     Ok(carry(
         from,
         to,
@@ -869,6 +945,11 @@ pub fn carry_images(
         &new_root.folder(),
         new_root.is_too_broad(),
         MAX_IMAGE_BYTES,
+        Outside {
+            reach: reach.as_deref(),
+            home: home.as_deref(),
+            copy: outside == Some(true),
+        },
     ))
 }
 
@@ -2183,6 +2264,7 @@ mod tests {
             to.parent().unwrap(),
             false,
             1000,
+            Outside::NONE,
         )
     }
 
@@ -2225,7 +2307,17 @@ mod tests {
         let (new, _) = document("carry-out-to");
         let to = new.join("plan.md");
         let links = ["../images/a.png".to_owned()];
-        let carried = carry(&from, &to, &links, "images", &project, &new, false, 1000);
+        let carried = carry(
+            &from,
+            &to,
+            &links,
+            "images",
+            &project,
+            &new,
+            false,
+            1000,
+            Outside::NONE,
+        );
         // Into the new project's folder for images, linked from there.
         assert_eq!(
             carried.relinked,
@@ -2259,10 +2351,182 @@ mod tests {
             "../images/gone.png".to_owned(),
         ];
         let carried = carry(
-            &from, &to, &links, "images", &project, &project, false, 1000,
+            &from,
+            &to,
+            &links,
+            "images",
+            &project,
+            &project,
+            false,
+            1000,
+            Outside::NONE,
         );
         assert_eq!(carried, Carried::default());
         assert!(!project.join("b/images").exists());
+    }
+
+    /// A home folder `base` with a plain folder of documents and a folder of pictures beside it
+    /// that no project holds, and the picture's link from the document (#1557).
+    fn plain_home(name: &str) -> (PathBuf, PathBuf) {
+        let base = folder(name);
+        std::fs::create_dir_all(base.join("docs")).unwrap();
+        std::fs::create_dir_all(base.join("shared")).unwrap();
+        std::fs::create_dir_all(base.join(".hidden")).unwrap();
+        std::fs::write(base.join("docs/plan.md"), "# Plan\n").unwrap();
+        std::fs::write(base.join("shared/map.png"), PNG).unwrap();
+        std::fs::write(base.join("shared/notes.pdf"), b"%PDF-1.4").unwrap();
+        std::fs::write(base.join(".hidden/secret.png"), PNG).unwrap();
+        (base.clone(), base.join("docs/plan.md"))
+    }
+
+    /// Carries a plain folder's document to `to` as the command does, with `base` as the home
+    /// folder and so the reach, and `copy` as the person's answer.
+    fn carry_outside(base: &Path, from: &Path, to: &Path, links: &[&str], copy: bool) -> Carried {
+        let links: Vec<String> = links.iter().map(|link| (*link).to_owned()).collect();
+        carry(
+            from,
+            to,
+            &links,
+            "images",
+            from.parent().unwrap(),
+            to.parent().unwrap(),
+            false,
+            1000,
+            Outside {
+                reach: Some(base),
+                home: Some(base),
+                copy,
+            },
+        )
+    }
+
+    #[test]
+    fn save_as_asks_before_it_copies_a_picture_from_outside_the_documents_folder() {
+        let (base, from) = plain_home("carry-ask");
+        let (new, _) = document("carry-ask-to");
+        let to = new.join("plan.md");
+        // In a plain folder the project is the document's own folder, so `../shared` is outside it.
+        let carried = carry_outside(
+            &base,
+            &from,
+            &to,
+            &["../shared/map.png", "../shared/map.png"],
+            false,
+        );
+        assert_eq!(
+            carried.outside,
+            [OutsideIn {
+                folder: "~/shared".to_owned(),
+                links: vec!["../shared/map.png".to_owned()],
+            }]
+        );
+        // Nothing was copied or linked anew, and no folder was made for it.
+        assert_eq!((carried.copied, carried.relinked.len()), (0, 0));
+        assert!(!new.join("images").exists());
+        assert!(base.join("shared/map.png").is_file());
+    }
+
+    #[test]
+    fn save_as_copies_what_the_person_said_to_and_links_the_copy() {
+        let (base, from) = plain_home("carry-answer");
+        let (new, _) = document("carry-answer-to");
+        let to = new.join("plan.md");
+        let carried = carry_outside(&base, &from, &to, &["../shared/map.png"], true);
+        assert_eq!(carried.outside, []);
+        assert_eq!(carried.copied, 1);
+        assert_eq!(
+            carried.relinked,
+            [Relinked {
+                from: "../shared/map.png".to_owned(),
+                to: "images/map.png".to_owned(),
+            }]
+        );
+        assert_eq!(std::fs::read(new.join("images/map.png")).unwrap(), PNG);
+        // Copied, never moved.
+        assert!(base.join("shared/map.png").is_file());
+    }
+
+    #[test]
+    fn save_as_leaves_a_picture_written_as_a_path_from_the_root_where_the_link_reaches_it() {
+        let (base, from) = plain_home("carry-root-path");
+        let (new, _) = document("carry-root-path-to");
+        let to = new.join("plan.md");
+        // The link leads to the same file from the new place: there is nothing to copy or to ask.
+        let link = base.join("shared/map.png").to_string_lossy().into_owned();
+        for copy in [false, true] {
+            let carried = carry_outside(&base, &from, &to, &[&link], copy);
+            assert_eq!(carried, Carried::default(), "copy {copy}");
+        }
+    }
+
+    #[test]
+    fn save_as_copies_a_picture_from_outside_the_folder_without_asking_inside_a_repository() {
+        // The repository is the project: `../shared` is in it, and goes along as it did.
+        let repo = folder("carry-repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::create_dir_all(repo.join("docs")).unwrap();
+        std::fs::create_dir_all(repo.join("shared")).unwrap();
+        std::fs::write(repo.join("docs/plan.md"), "# Plan\n").unwrap();
+        std::fs::write(repo.join("shared/map.png"), PNG).unwrap();
+        let (new, _) = document("carry-repo-to");
+        let links = ["../shared/map.png".to_owned()];
+        let from = repo.join("docs/plan.md");
+        let carried = carry(
+            &from,
+            &new.join("plan.md"),
+            &links,
+            "images",
+            &repo,
+            &new,
+            false,
+            1000,
+            Outside {
+                reach: Some(repo.parent().unwrap()),
+                home: Some(repo.parent().unwrap()),
+                copy: false,
+            },
+        );
+        assert_eq!(carried.outside, []);
+        assert_eq!(carried.copied, 1);
+        assert!(new.join("images/map.png").is_file());
+    }
+
+    #[test]
+    fn save_as_does_not_ask_about_what_the_preview_never_showed() {
+        let (base, from) = plain_home("carry-never");
+        let (new, _) = document("carry-never-to");
+        let to = new.join("plan.md");
+        // Hidden, not a picture, gone, and outside the reach altogether.
+        let beside = folder("carry-never-beside").join("owl.png");
+        std::fs::write(&beside, PNG).unwrap();
+        let beside = beside.to_string_lossy().into_owned();
+        for copy in [false, true] {
+            let carried = carry_outside(
+                &base,
+                &from,
+                &to,
+                &[
+                    "../.hidden/secret.png",
+                    "../shared/notes.pdf",
+                    "../shared/gone.png",
+                    &beside,
+                ],
+                copy,
+            );
+            assert_eq!(carried, Carried::default(), "copy {copy}");
+        }
+        assert!(!new.join("images").exists());
+    }
+
+    #[test]
+    fn save_as_does_not_ask_about_a_picture_the_new_place_reaches_already() {
+        let (base, from) = plain_home("carry-reaches");
+        // Saved as into another folder of the same home folder: `../shared/map.png` leads to the
+        // same file from there.
+        std::fs::create_dir_all(base.join("other")).unwrap();
+        let to = base.join("other/plan.md");
+        let carried = carry_outside(&base, &from, &to, &["../shared/map.png"], false);
+        assert_eq!(carried, Carried::default());
     }
 
     #[test]
