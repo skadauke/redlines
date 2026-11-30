@@ -12,6 +12,7 @@ import { type ChangeSpec, EditorSelection, type EditorState } from '@codemirror/
 import {
   applyChanges,
   EditError,
+  trackedEdits,
   type FormatOp,
   type TextChange,
   widenedFirstEdits,
@@ -140,16 +141,9 @@ function planEmptyItem(state: EditorState, item: Item, outdent: boolean): KeyEdi
       open && state.field(trackingField, false)
         ? null
         : nestedMove(state, item, parent.indent.length - (mark.from - line.from));
-    if (under?.replace) {
-      const all = [changes[0]!, under.replace];
-      return {
-        changes: all,
-        selection: EditorSelection.single(state.changes(all).mapPos(head, 1)),
-        userEvent: 'indent',
-        caretAt: head,
-        ...more,
-      };
-    }
+    // (Where no tracked form reads right, the marker's line alone, as before.)
+    const tracked = under?.replace ? trackedMove(state, changes[0]!, under.replace, more) : null;
+    if (tracked) return tracked;
     changes.push(...(under?.changes ?? []));
     return planned(state, changes, more, item);
   }
@@ -202,10 +196,22 @@ function nestedMove(
   by: number,
 ): { changes: ChangeSpec[]; replace: ChangeSpec | null } | null {
   const lines = nestedLines(state, item);
-  if (by >= 0 || !lines.some((row) => row.lead - (row.column + by) >= 4)) return null;
+  if (by >= 0 || !lines.length) return null;
+  // The blocks right in the item (its sublist, not that sublist's own): one that would stand four
+  // columns or more past the item's new text column is what makes the move needed.
+  const { doc } = state;
+  const column = lines[0]!.column + by;
+  let needed = false;
+  for (let child = item.node.firstChild; child; child = child.nextSibling) {
+    if (child.name === 'ListMark' || child.name === 'Task') continue;
+    const row = doc.lineAt(child.from);
+    if (row.number === item.line.number) continue;
+    const lead = /^[ \t>]*/.exec(row.text)![0].length;
+    if (lead - column >= 4) needed = true;
+  }
+  if (!needed) return null;
   const changes = lines.map(({ at }): ChangeSpec => ({ from: at, to: at - by }));
   if (!state.field(trackingField, false)) return { changes, replace: null };
-  const { doc } = state;
   const from = item.line.to;
   const to = doc.lineAt(item.node.to).to;
   const moved = state.changes(changes);
@@ -213,6 +219,68 @@ function nestedMove(
     .update({ changes })
     .state.doc.sliceString(moved.mapPos(from, -1), moved.mapPos(to, 1));
   return { changes: [], replace: { from, to, insert } };
+}
+
+/**
+ * Shift-Tab in an empty item with Track Changes on, its nested items moved with it (`nestedMove`):
+ * written as the tracked layer writes the marker's line and the substitution of the lines under
+ * it, or, where those two can't stand side by side (the item's line right under the break of the
+ * author's split), as one substitution from the end of the line above to the end of the item, as
+ * Backspace writes an item that leaves its list under a block. Where the tracked layer refuses
+ * both, the key says why and writes nothing; where both are written but read otherwise, null.
+ */
+function trackedMove(
+  state: EditorState,
+  marker: ChangeSpec,
+  replace: ChangeSpec,
+  more: Partial<KeyEdit>,
+): KeyEdit | null {
+  const { doc } = state;
+  const head = state.selection.main.head;
+  const text = doc.toString();
+  const plain = (change: ChangeSpec) => {
+    const {
+      from,
+      to = from,
+      insert = '',
+    } = change as { from: number; to?: number; insert?: string };
+    return { from, to, insert: String(insert) };
+  };
+  const one = plain(replace);
+  const mark = plain(marker);
+  const above =
+    doc.lineAt(mark.from).number > 1 ? doc.line(doc.lineAt(mark.from).number - 1) : null;
+  const whole = above && {
+    from: above.to,
+    to: one.to,
+    insert:
+      doc.sliceString(above.to, mark.from) +
+      mark.insert +
+      doc.sliceString(mark.to, one.from) +
+      one.insert,
+  };
+  let error: unknown = null;
+  for (const edits of whole ? [[mark, one], [whole]] : [[mark, one]]) {
+    try {
+      const { changes } = trackedEdits(text, edits, contextFor(state));
+      if (readsWorse(text, applyChanges(text, changes))) continue;
+      const caret = caretKeptInLine(state, changes, head);
+      return {
+        changes,
+        selection: EditorSelection.single(caret),
+        userEvent: 'indent',
+        caretExact: caret,
+        final: true,
+        ...more,
+      };
+    } catch (caught) {
+      if (!(caught instanceof EditError)) throw caught;
+      error = caught;
+    }
+  }
+  if (error instanceof EditError)
+    return { ...nothing(state), userEvent: 'indent', refusal: error.message };
+  return null;
 }
 
 /**
