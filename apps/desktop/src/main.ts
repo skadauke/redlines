@@ -14,6 +14,7 @@ import {
   createAltText,
   createAsk,
   createChat,
+  documentKeeper,
   trackChanges,
   createLiveLines,
   documentPassages,
@@ -1549,6 +1550,12 @@ const chat = createChat({
   chosenModel: (agent) => loadSettings().agentModels[agent],
   store: isTauri ? tauriChatStore() : browserChatStore(),
   changes: changeTracker,
+  // Keep in Document (#1592): a kept answer is a comment thread, shown in the margin as it is made.
+  keeper: documentKeeper({
+    editor: () => editor,
+    author,
+    showThread: (thread) => review.showThread(thread),
+  }),
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
   openPreferences: () => openAgentPreferences(),

@@ -15,6 +15,7 @@ import type { ChangeState, ChangeTracker } from '../ask/decisions.ts';
 import type { AskChoice, AskTurn } from '../ask/session.ts';
 import { parseAnswer } from '../ask/answer.ts';
 import { EXPLAIN } from '../ask/session.ts';
+import type { KeepScope } from './keep.ts';
 import { renderMarkdown } from './markdown.ts';
 import { type ChatPassages, linkSources } from './sources.ts';
 import { addChatStyle } from './styles.ts';
@@ -52,6 +53,17 @@ interface ChatView {
   unavailable?: string | undefined;
 }
 
+/** What a keep would do, as the panel says it. */
+export interface KeepSummary {
+  /** How many messages (a question with its answer) the thread holds, of `of` in the exchange. */
+  messages: number;
+  of: number;
+  /** Whether the thread is anchored on the passage the chat was about, or goes at the top. */
+  place: 'passage' | 'top';
+  /** The passage, when there is one the chat was about. */
+  passage?: string;
+}
+
 interface ChatHandlers {
   /** The conversation `id` was chosen in the list. */
   open(id: string): void;
@@ -76,6 +88,15 @@ interface ChatHandlers {
   /** Asks the message that failed again, of the built-in agent the failure offers (#1595). */
   askInstead?: (agent: string) => void;
   copy(text: string): void;
+  /**
+   * Keep in Document (#1592): what keeping would do with the answer of `turn`, or its whole exchange,
+   * to say it before it is done; and doing it, after the person said yes. Without it, a chat can't
+   * keep anything in the document.
+   */
+  keep?: {
+    plan(turn: AskTurn, scope: KeepScope): KeepSummary;
+    run(turn: AskTurn, scope: KeepScope): void;
+  };
   openLink?: (url: string) => void;
   /** The panel needs the agents listed again (the menu opened). */
   refreshAgents?: () => void;
@@ -162,6 +183,7 @@ const PENCIL = 'M10.6 3.4l2 2-7.2 7.2-2.7.7.7-2.7z';
 const TRASH = 'M3.5 4.8h9M6.4 4.8V3.4h3.2v1.4M4.6 4.8l.5 7.8h5.8l.5-7.8M6.8 7v3.6M9.2 7v3.6';
 const UP = 'M8 13V3.5M4 7.2L8 3.2l4 4';
 const STOP = 'M4.6 4.6h6.8v6.8H4.6z';
+const KEEP = 'M3 3.5h10v7H8l-3 2.5v-2.5H3zM8 5.2v3.2M6.4 6.8h3.2';
 const COPY = 'M5.5 5.5h7v7h-7zM3.5 10.5v-7h7';
 
 /** The lines the composer grows to before it scrolls. */
@@ -446,6 +468,80 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
       el('div', 'rl-chat-menu-rule'),
       menuItem('Delete…', TRASH, confirm),
     );
+    mountMenu(box, anchor);
+    box.querySelector<HTMLButtonElement>('.rl-chat-menu-item')?.focus();
+  }
+
+  /**
+   * Asks whether to keep an answer or the whole exchange in the document, and says where it goes:
+   * as a comment thread, on the passage the chat was about or at the top, which goes wherever the
+   * file goes. Nothing is kept until a button says so.
+   */
+  function openKeep(anchor: HTMLElement, turn: AskTurn): void {
+    const keep = handlers.keep;
+    if (!keep) return;
+    closeMenu();
+    const box = el('div', 'rl-chat-menu rl-chat-keep');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', 'Keep in Document');
+    const ask = el('div', 'rl-chat-confirm');
+    const one = keep.plan(turn, 'answer');
+    const all = keep.plan(turn, 'exchange');
+    const where =
+      one.place === 'passage' && one.passage !== undefined
+        ? `On \u201c${shortQuote(one.passage)}\u201d`
+        : 'At the top of the document';
+    ask.append(
+      el('div', 'rl-chat-confirm-text', 'Keep in Document'),
+      el(
+        'div',
+        'rl-chat-keep-line',
+        'Your question and the answer are written as a comment thread.',
+      ),
+      el('div', 'rl-chat-keep-line rl-chat-keep-where', where),
+      el(
+        'div',
+        'rl-chat-keep-line rl-chat-keep-warn',
+        'A kept chat goes wherever the file goes: anyone who gets the file can read it, and so can their agents.',
+      ),
+    );
+    const row = el('div', 'rl-chat-keep-actions');
+    const choose = (scope: KeepScope, label: string, note?: string) => {
+      const button = el('button', 'rl-chat-keep-choice');
+      button.type = 'button';
+      button.append(el('span', 'rl-chat-keep-label', label));
+      if (note !== undefined) button.append(el('span', 'rl-chat-keep-note', note));
+      button.addEventListener('click', () => {
+        closeMenu();
+        keep.run(turn, scope);
+      });
+      return button;
+    };
+    row.append(choose('answer', 'Keep This Answer'));
+    // The whole exchange is offered when there is more than this answer to it.
+    if (all.of > 1) {
+      row.append(
+        choose(
+          'exchange',
+          'Keep the Whole Exchange',
+          all.messages < all.of
+            ? `The latest ${all.messages} of ${all.of} messages: a keep is capped.`
+            : `${all.messages} messages`,
+        ),
+      );
+    }
+    const no = el('button', 'rl-chat-confirm-no', 'Cancel');
+    no.type = 'button';
+    no.addEventListener('click', () => closeMenu());
+    row.append(no);
+    ask.append(row);
+    box.append(ask);
+    mountMenu(box, anchor);
+    box.querySelector<HTMLButtonElement>('button')?.focus();
+  }
+
+  /** Puts `box` under `anchor`, closed by a click away or Escape. */
+  function mountMenu(box: HTMLElement, anchor: HTMLElement): void {
     root.append(box);
     const place = root.getBoundingClientRect();
     const at = anchor.getBoundingClientRect();
@@ -472,7 +568,6 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
         menu = null;
       },
     };
-    box.querySelector<HTMLButtonElement>('.rl-chat-menu-item')?.focus();
   }
 
   /**
@@ -602,6 +697,15 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     copy.append(glyph(COPY, 14));
     copy.addEventListener('click', () => handlers.copy(turn.answer));
     row.append(copy);
+    if (handlers.keep) {
+      const keepButton = el('button', 'rl-chat-act');
+      keepButton.type = 'button';
+      keepButton.title = 'Keep in Document…';
+      keepButton.setAttribute('aria-label', 'Keep in Document');
+      keepButton.append(glyph(KEEP, 14));
+      keepButton.addEventListener('click', () => openKeep(keepButton, turn));
+      row.append(keepButton);
+    }
     theirs.append(row);
     return [mine, theirs];
   }

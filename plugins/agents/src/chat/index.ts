@@ -6,6 +6,7 @@
 // kept as it arrives. This file ties the sessions, the store and the panel together; the panel
 // draws, and the host decides where it sits.
 
+import { EditError } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
 import { copyText } from '../ask/actions.ts';
 import type { ChangeTracker } from '../ask/decisions.ts';
@@ -29,6 +30,7 @@ import {
   TURNS_KEPT,
   whenOf,
 } from './history.ts';
+import { type ChatKeeper, planKeep } from './keep.ts';
 import { type ChatRow, createChatPanel, type ChatPanel } from './panel.ts';
 import type { ChatPassages } from './sources.ts';
 
@@ -54,6 +56,11 @@ interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
    * gone from the text by then (`trackChanges`, for the editor).
    */
   changes?: ChangeTracker;
+  /**
+   * Keep in Document (#1592): writes an answer or an exchange as a comment thread (`documentKeeper`,
+   * for the editor). Without it a chat keeps nothing in the document.
+   */
+  keeper?: ChatKeeper;
 }
 
 interface Chat {
@@ -158,6 +165,9 @@ export function createChat(options: ChatOptions): Chat {
     return made;
   }
 
+  /** The turns the conversation shown has, as they are drawn. */
+  const shownTurns = (): readonly AskTurn[] => current?.session?.state.turns ?? [];
+
   const panel: ChatPanel = createChatPanel({
     open: (id) => current && openConversation(current, id),
     back: () => current && showList(current),
@@ -232,6 +242,36 @@ export function createChat(options: ChatOptions): Chat {
     ...(options.openLink ? { openLink: options.openLink } : {}),
     ...(options.passages ? { passages: options.passages } : {}),
     ...(options.changes ? { changes: options.changes } : {}),
+    ...(options.keeper
+      ? {
+          keep: {
+            plan: (turn, scope) => {
+              const plan = planKeep(turn, shownTurns(), scope);
+              const place = options.keeper?.placed(plan.about) ?? 'top';
+              return {
+                messages: plan.turns.length,
+                of: plan.of,
+                place,
+                ...(plan.about === undefined ? {} : { passage: plan.about }),
+              };
+            },
+            run: (turn, scope) => {
+              const plan = planKeep(turn, shownTurns(), scope);
+              try {
+                options.keeper?.keep(plan.turns, plan.about);
+                const said =
+                  plan.turns.length > 1
+                    ? 'Kept the exchange in the document as a comment.'
+                    : 'Kept the answer in the document as a comment.';
+                options.notice(said);
+              } catch (error) {
+                if (!(error instanceof EditError)) throw error;
+                options.notice(error.message);
+              }
+            },
+          },
+        }
+      : {}),
     copy: (text) => {
       void new Promise<void>((resolve) => resolve((options.copy ?? copyText)(text))).then(
         () => options.notice('Copied the answer.'),
