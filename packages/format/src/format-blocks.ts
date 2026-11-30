@@ -9,6 +9,8 @@
 // - The type of an alert, `> [!NOTE]`, is a mark that covers the whole alert, `was=callout-TYPE`,
 //   alone on the line before it, so that the alert's own lines are as they were in every renderer.
 // - An indent is a mark after the bullet that covers the item and the lines under it, `was=indent=N`.
+// - A list item that gets a wider marker moves the lines under it with its text, in one mark that
+//   covers them, `was=TYPE was=column=N`; a narrower one gets the spaces that keep its text's column.
 // - A box is a point mark at the end of the item's first line, `+check` or `-check`.
 // - A block that Markdown would read into the block next to it once changed is refused, not
 //   repaired: one that changes into another kind of block stands on its own, between blank lines.
@@ -42,6 +44,7 @@ import { decodePayload } from './payload.ts';
 import {
   encodeValue,
   isAlignOps,
+  isColumnOps,
   isIndentOps,
   isInlineFormat,
   opsOf,
@@ -653,6 +656,105 @@ function subtreeEnd(reader: BlockReader, block: Block): number {
   return end;
 }
 
+/** What can start a block of its own, after a line's indentation: a line that starts one is no lazy
+ * line of the paragraph above it. A number other than 1 can't interrupt a paragraph. */
+const STARTS_OWN =
+  /^(?:[-*+](?:[ \t]|$)|0*1[.)](?:[ \t]|$)|>|#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$|<[A-Za-z/!?]|\|)/;
+
+/** A line's content past the markers of the quotes and list items it starts with, and their boxes. */
+const innermost = (line: string) =>
+  line.replace(
+    /^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)(?:\[[ xX]\](?:[ \t]+|$))?))*/,
+    '',
+  );
+
+/**
+ * The lines that move with the text of a list item whose marker gets wider, read as CommonMark
+ * reads the item's extent: the lines of its own paragraph after the first; the lines under it that
+ * stand at `column`, where its text starts, or further in; and a lazy line, short of `column`, that
+ * goes on a paragraph of the item (its own or a child's), with the lines after it that stand at
+ * `column` again. The item ends at a blank line followed by a line short of `column`, and at a line
+ * short of it that starts a block or follows no paragraph. Undefined where one of them can't move by
+ * the same columns and read as it did: a line indented with a tab (a tab goes to the next stop), a
+ * lazy line that some reading takes as the underline of a heading (`===`, `---`), and a lazy line
+ * that starts with a number, which the numbered item's list can take as its next item.
+ */
+function linesUnder(
+  reader: BlockReader,
+  block: Block,
+  column: number,
+): { lines: number[]; last: number } | undefined {
+  const { text } = reader;
+  const under: number[] = [];
+  /** Whether a paragraph of the item is open, which a lazy line goes on. */
+  let open = true;
+  let blank = false;
+  /** The run of a fence that a line of the item opened, until one closes it. */
+  let fence: string | undefined;
+  for (let at = nextLine(reader, block.end); at !== undefined; at = nextLine(reader, at)) {
+    const raw = lineAt(text, at);
+    if (raw.trim() === '') {
+      blank = true;
+      open = false;
+      continue;
+    }
+    const content = innermost(raw).trimStart();
+    if (columnsOf(raw) < column) {
+      // A line short of the item's text is its own only as a lazy line of an open paragraph.
+      if (blank || fence !== undefined || !open) break;
+      if (/^(?:=+|-+)[ \t]*$/.test(raw.trim())) return undefined;
+      // A number other than 1 goes on a paragraph of a bulleted item; under a numbered one it can
+      // be the next item of its list.
+      if (/^\d{1,9}[.)](?:[ \t]|$)/.test(raw.trimStart())) return undefined;
+      if (STARTS_OWN.test(raw.trimStart())) break;
+      under.push(at);
+      continue;
+    }
+    under.push(at);
+    blank = false;
+    const run = /^(`{3,}|~{3,})/.exec(content)?.[1];
+    if (fence !== undefined) {
+      const closing = fence[0] === '~' ? /^~+[ \t]*$/ : /^`+[ \t]*$/;
+      if (closing.test(content) && content.trim().length >= fence.length) fence = undefined;
+      open = false;
+    } else if (run !== undefined) {
+      fence = run;
+      open = false;
+    } else {
+      // Indented code, four columns past the item's text after a blank line, takes no lazy line.
+      open = content.trim() !== '' && !STARTS_OWN.test(content) && !/^ {4}/.test(raw.slice(column));
+    }
+  }
+  const lines = [...block.lines, ...under].filter((at) => !isBlank(text, at));
+  if (lines.some((at) => /^ *\t/.test(lineAt(text, at)))) return undefined;
+  const end = under.at(-1);
+  return { lines, last: end === undefined ? block.end : lineEnd(text, end) };
+}
+
+/** Whether a numbered item that doesn't start at 1 is read as an item: at the start of the body;
+ * where the nearest line above it at its indent or less, past blank lines and the lines under the
+ * items before it, is an item of a numbered list with the same delimiter, which it goes on; or after
+ * a blank line, when no line right above that could be code, which can take the blank line in. */
+function numberedGoesOn(reader: BlockReader, block: Block, delimiter: string): boolean {
+  const { text } = reader;
+  const lead = block.indent - block.line;
+  if (isBodyStart(text, block.line)) return true;
+  const blankAbove = isBlank(text, lineStart(text, block.line - 1));
+  let nearest: number | undefined;
+  for (let at = block.line; !isBodyStart(text, at);) {
+    at = lineStart(text, at - 1);
+    const line = lineAt(text, at);
+    if (line.trim() === '') continue;
+    const indent = columnsOf(line);
+    nearest ??= indent;
+    if (indent > lead) continue;
+    const item = /^(\d{1,9})([.)])(?:[ \t]|$)/.exec(line.slice(indent));
+    if (indent === lead && item?.[2] === delimiter) return true;
+    break;
+  }
+  return blankAbove && (nearest === undefined || nearest < lead + 4);
+}
+
 /** The starts of the lines that are not blank in `(from, to]`. */
 function linesIn(reader: BlockReader, from: number, to: number): number[] {
   const starts: number[] = [];
@@ -774,20 +876,29 @@ function planType(
   const { text } = reader;
   const { own } = block;
   const lead = block.indent - block.line;
-  const extent = { from: block.top, to: block.end };
   let was = wasOp(block);
   /** The lines of a paragraph that a heading joins to the line above, with Track Changes off. */
   let joined: number[] = [];
+  /** The syntax the block's container gets, and where the change ends. */
+  let container = isContainer(to) ? SYNTAX[to] : '';
+  let end = block.end;
+  /** The lines that move with the text of an item that gets a wider marker, by `shift`. */
+  let moved: number[] | undefined;
+  let shift = 0;
   if (own) {
     if (!tracked) throw refused(OWN_FIRST);
     const [old] = own.ops;
     const read = readWas(old?.value);
-    if (!read || own.ops.length !== 1) throw refused(OWN_FIRST);
+    // A change that moved the lines under the item with its text goes back whole, or is decided
+    // first.
+    const column = isColumnOps(own.ops);
+    if (!read || (own.ops.length !== 1 && !column)) throw refused(OWN_FIRST);
+    if (column && read.type !== to) throw refused(OWN_FIRST);
     if (read.type === to) {
       return {
         kind: 'edit',
         at: block.top,
-        extent,
+        extent: { from: block.top, to: block.end },
         id: own.mark.id,
         kept: false,
         changes: blockUndo(reader, own.segment, own.ops),
@@ -837,18 +948,51 @@ function planType(
     // Between the types of list, an item changes where it stands.
     const children = subtreeEnd(reader, block) > block.end;
     const width = to === 'ol' ? 3 : 2;
-    if (children && width > columnOf(block.syntax)) throw refused(UNDER_IT);
+    const old = columnOf(block.syntax);
     // A line under it that stands between the two content columns is read as part of the item in
     // one type and not in the other (a bullet two columns in is a list of its own under `1. `, and
     // an item of `- [ ] `; so is a quote, a fence or a line of HTML): the change would read a line it
     // does not write otherwise. Each line is read at the column it starts at, its quote markers
     // included (#263).
-    const old = columnOf(block.syntax);
-    if (
+    const between =
       width !== old &&
-      changesMembership(reader, block, lead + Math.min(width, old), lead + Math.max(width, old))
-    ) {
-      throw refused(width < old ? NARROWER : UNDER_IT);
+      changesMembership(reader, block, lead + Math.min(width, old), lead + Math.max(width, old));
+    // A line of `-` or `=` right under the item's text, at a column its text reaches, makes the text
+    // a heading, which a box can't start and a move can read otherwise: refused as before.
+    const below = nextLine(reader, block.end);
+    const underline =
+      below !== undefined &&
+      /^[ \t]*(?:=+|-+)[ \t]*$/.test(lineAt(text, below)) &&
+      columnsOf(lineAt(text, below)) >= lead + old;
+    if (underline && ((width > old && children) || between))
+      throw refused(width > old ? UNDER_IT : NARROWER);
+    if (width > old && (children || between)) {
+      // A wider marker moves the item's text: the lines under it move with it, as one change, and
+      // rejecting moves them back (`was=column=N`, format §2.6).
+      const under = own ? undefined : linesUnder(reader, block, lead + old);
+      if (!under) throw refused(UNDER_IT);
+      ({ lines: moved, last: end } = under);
+      shift = width - old;
+      assertNoBreakPending(reader, block, end);
+      // Only a tracked change has a closer to place at the end of the last line under the item;
+      // where none can go (a closing fence), it is refused as before.
+      if (tracked) {
+        try {
+          assertPlace(reader, end);
+        } catch {
+          throw refused(UNDER_IT);
+        }
+      }
+    } else if (between) {
+      // A narrower marker keeps the column its text starts at, with spaces after it, so that what
+      // stands under the item is read as it was: `-  ` for `1. `.
+      const spaces = old - SYNTAX[to].indexOf(' ');
+      if (spaces > 4) throw refused(NARROWER);
+      // A number other than 1 is an item only where it goes on a numbered list: above it, text or
+      // code can read it as more of their own (`numberedGoesOn`), and a bullet would start a list.
+      const delimiter = numberedFromTwo(block.syntax);
+      if (delimiter && !numberedGoesOn(reader, block, delimiter)) throw refused(NARROWER);
+      container = SYNTAX[to].replace(' ', ' '.repeat(spaces));
     }
     const after = nextLine(reader, block.end);
     if (after !== undefined) {
@@ -864,8 +1008,7 @@ function planType(
     }
     // The next item of its list, past the lines under it: numbered, and not from 1, it can't
     // start a list of its own right after text, so it would be read into the text above it.
-    const last = subtreeEnd(reader, block);
-    const following = nextLine(reader, last);
+    const following = nextLine(reader, subtreeEnd(reader, block));
     if (following !== undefined && to !== 'ol') {
       const next = lineAt(text, following);
       const nextLead = /^[ \t]*/.exec(next)?.[0].length ?? 0;
@@ -910,9 +1053,9 @@ function planType(
     if (isList(block.type) && subtreeEnd(reader, block) > block.end) throw refused(ON_ITS_OWN);
   }
   const quoted = block.type === 'quote';
+  const extent = { from: block.top, to: end };
   const write = (open: string, close: string): TextChange[] => {
     const changes: TextChange[] = [];
-    const container = isContainer(to) ? SYNTAX[to] : '';
     changes.push({ from: block.indent, to: block.prefix, insert: container });
     if (own) {
       changes.push({ from: own.segment.open.from, to: block.head, insert: '' });
@@ -936,8 +1079,9 @@ function planType(
       if (quoted && to !== 'quote') changes.push({ from: at, to: at + 2, insert: '' });
       if (!quoted && to === 'quote') changes.push({ from: at, to: at, insert: '> ' });
     }
+    for (const at of moved ?? []) changes.push({ from: at, to: at, insert: ' '.repeat(shift) });
     if (own?.segment.close) changes.push({ ...own.segment.close, insert: '' });
-    changes.push({ from: block.end, to: block.end, insert: close });
+    changes.push({ from: end, to: end, insert: close });
     return merged(changes.toSorted((a, b) => a.from - b.from || a.to - b.to));
   };
   if (own) {
@@ -955,7 +1099,11 @@ function planType(
     kind: 'mark',
     at: block.top,
     extent,
-    write: (open, close) => write(open.replace('{op}', was), close),
+    write: (open, close) =>
+      write(
+        open.replace('{op}', moved ? `${was} was=column=${columnOf(block.syntax)}` : was),
+        close,
+      ),
   };
 }
 
@@ -1815,6 +1963,18 @@ export function blockUndo(
       if (!text.startsWith('> ', at)) throw refused(LOST);
       changes.push({ from: at, to: at + 2, insert: was.type === 'quote' ? '> ' : '' });
     } else if (was.type === 'quote') changes.push({ from: at, to: at, insert: '> ' });
+  }
+  // The lines that moved with the item's text move back, by as many columns as its marker had
+  // fewer (`was=column=N`).
+  if (isColumnOps(ops)) {
+    const n = Number(ops[1]?.value?.slice('column='.length));
+    const shift = columnOf(container) - n;
+    if (!isList(was.type) || columnOf(was.syntax) !== n || shift < 0) throw refused(LOST);
+    for (const at of lines) {
+      if (isBlank(text, at)) continue;
+      if (!text.startsWith(' '.repeat(shift), at)) throw refused(LOST);
+      changes.push({ from: at, to: at + shift, insert: '' });
+    }
   }
   changes.push({ ...close, insert: '' });
   return merged(changes.toSorted((a, b) => a.from - b.from || a.to - b.to));
