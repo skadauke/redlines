@@ -210,6 +210,9 @@ function wordIn(
     while (from > 0 && letter.test(value[from - 1] ?? '')) from -= 1;
     while (to < value.length && letter.test(value[to] ?? '')) to += 1;
   }
+  // An apostrophe or a hyphen at an edge is punctuation around the word (`teh'`, `-teh`), not in it.
+  while (from < to && /['’-]/.test(value[from] ?? '')) from += 1;
+  while (to > from && /['’-]/.test(value[to - 1] ?? '')) to -= 1;
   const word = value.slice(from, to);
   return WORD.test(word) ? { word, from, to } : null;
 }
@@ -222,8 +225,24 @@ function replaceWord(field: Field, from: number, to: number, word: string, guess
   if (field.value.slice(from, to) !== word) return;
   field.setSelectionRange(from, to);
   if (field.ownerDocument.execCommand('insertText', false, guess)) return;
+  // The page would not insert it, so its own Undo knows nothing of the edit: the field's next Undo,
+  // if nothing was typed in between, puts the word back instead.
   field.setRangeText(guess, from, to, 'end');
   field.dispatchEvent(new Event('input', { bubbles: true }));
+  const after = field.value;
+  const forget = () => {
+    field.removeEventListener('beforeinput', onInput);
+    field.removeEventListener('blur', forget);
+  };
+  const onInput = (event: Event) => {
+    if ((event as InputEvent).inputType !== 'historyUndo' || field.value !== after) return forget();
+    event.preventDefault();
+    forget();
+    field.setRangeText(word, from, from + guess.length, 'end');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  field.addEventListener('beforeinput', onInput);
+  field.addEventListener('blur', forget);
 }
 
 /** The guesses for a misspelled word, then Ignore Spelling and Learn Spelling where it can. */

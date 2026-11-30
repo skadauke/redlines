@@ -12,7 +12,9 @@
 // Prints one line a file: the file's name, what macOS gave back ("a thumbnail 512x512" or the error),
 // and the bundle identifiers of the extensions that were launched meanwhile. The log is read a few
 // seconds after each request, since the agent writes it a moment late. With PROBE_PICTURES set to a
-// folder it also writes each thumbnail it gets there, as `<file name>.png`.
+// folder it also writes each thumbnail it gets there, as `<file name>.png`. With PROBE_EXPECT set to a
+// bundle identifier (`md.redlines.editor.thumbnail`) it exits 1 when that extension was not launched
+// for a file, so that a release build's Test Drive can fail on a Markdown thumbnail that is Apple's.
 
 import Foundation
 import ImageIO
@@ -78,6 +80,8 @@ if paths.isEmpty {
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("thumbnail-probe-\(UUID().uuidString)")
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: folder) }
+let expected = ProcessInfo.processInfo.environment["PROBE_EXPECT"]
+var missed = false
 for path in paths {
     let original = URL(fileURLWithPath: path)
     let copy = folder.appendingPathComponent(original.lastPathComponent)
@@ -91,4 +95,10 @@ for path in paths {
     Thread.sleep(forTimeInterval: 3)
     let who = launched(since: start)
     print("\(original.lastPathComponent): \(said); launched \(who.isEmpty ? "nothing" : who.joined(separator: ", "))")
+    if let expected, !who.contains(expected) { missed = true }
+}
+if missed {
+    try? FileManager.default.removeItem(at: folder)
+    FileHandle.standardError.write(Data("the extension \(expected ?? "") was not launched for every file\n".utf8))
+    exit(1)
 }
