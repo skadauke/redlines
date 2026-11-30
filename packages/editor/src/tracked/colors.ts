@@ -1,7 +1,7 @@
 // Author colors (design §5.5, §6.6). Color means a person, and people keep their colors: you take
 // the first of the theme's eight author colors, or the one you picked (`Author.color`, #1316), and
-// everyone else the color that their handle leads to, which stays theirs when changes are decided and is the same in every document. Two
-// people whose handles lead to the same color are told apart: the one later in the order of
+// everyone else the color that their handle leads to, which stays theirs when changes are decided
+// and is the same in every document. Two people whose handles lead to the same color are told apart: the one later in the order of
 // handles takes the next color that nobody has. Past seven other people, colors repeat. An author
 // nobody recorded is gray.
 //
