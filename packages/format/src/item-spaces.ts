@@ -45,12 +45,14 @@ function withoutMarkersIn(
  */
 export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   const lead = /^ */.exec(edit.insert)![0].length;
-  if (lead === 0) return edit;
+  // An edit outside the text is the writer's to refuse, as it is.
+  if (lead === 0 || edit.from < 0 || edit.to < edit.from || edit.to > text.length) return edit;
   const start = lineStart(text, edit.from);
   const end = lineEnd(text, edit.from);
   if (edit.to > end) return edit;
   const markers = markerRanges(parse(text));
-  const before = /^(.*?)( *)$/.exec(withoutMarkersIn(text, start, edit.from, markers))!;
+  // `[^]`, not `.`: a file with only CR line breaks has them inside what `lineStart` takes as a line.
+  const before = /^([^]*?)( *)$/.exec(withoutMarkersIn(text, start, edit.from, markers))!;
   if (!ENDS_IN_MARKER.test(before[1] ?? '')) return edit;
   const after = /^ */.exec(withoutMarkersIn(text, edit.to, end, markers))![0].length;
   const keep = Math.max(0, Math.min(lead, 4 - (before[2] ?? '').length - after));
@@ -63,9 +65,10 @@ export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   return { ...edit, insert: edit.insert.slice(lead - keep) };
 }
 
-/** `edits` through `itemStartSpaces`, without those that are left writing nothing. */
+/** `edits` through `itemStartSpaces`, without those that it leaves writing nothing. */
 export function itemStartSpacesAll(text: string, edits: readonly TextChange[]): TextChange[] {
-  return edits
-    .map((edit) => itemStartSpaces(text, edit))
-    .filter((edit) => edit.from < edit.to || edit.insert !== '');
+  return edits.flatMap((edit) => {
+    const spaced = itemStartSpaces(text, edit);
+    return spaced !== edit && spaced.from === spaced.to && spaced.insert === '' ? [] : [spaced];
+  });
 }
