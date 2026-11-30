@@ -42,7 +42,9 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     expect(await j.text()).toBe(DOC);
     await j.shot('sheet-front-matter');
 
-    // Return is Cancel.
+    // Return is Cancel, once the sheet answers keys: one pressed as it opens is meant for the text
+    // (`untracked-sheet.ts`), and a fast run reached it before.
+    await expect(sheet).toHaveAttribute('data-ready', '');
     await j.press('Enter');
     await expect(sheet).toBeHidden();
     expect(await j.text()).toBe(DOC);
@@ -215,6 +217,7 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     await expect(sheet).toContainText("Changes in Plain can't be tracked.");
     await expect(sheet).toContainText("Plain shows the file's own text");
     await j.shot('sheet-raw');
+    await expect(sheet).toHaveAttribute('data-ready', '');
     await sheet.getByRole('button', { name: 'Make Edit' }).click();
     await expect(sheet).toBeHidden();
     await j.type('bc');
