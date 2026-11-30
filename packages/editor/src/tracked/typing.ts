@@ -758,15 +758,10 @@ function trackEditsWith(
             : (at: string, change: TextChange, made: typeof ctx) => {
                 const fine = fineEdit(at, change, made);
                 // A fine write that micromark reads otherwise than the newest view is replaced by the
-                // write of the whole unit (#597, #601, #588); where no unit holds it, the fine write
-                // stays, as it was.
-                if (readsOtherAtBoundary(at, [change], fine)) {
-                  try {
-                    return trackedEdit(at, change, made);
-                  } catch {
-                    return fine;
-                  }
-                }
+                // write of the whole unit (#597, #601, #588), as the format library writes it; where
+                // it refuses (another person's change that no unit can take in, #1519), so do the
+                // keys, and the fine write never goes in.
+                if (readsOtherAtBoundary(at, [change], fine)) return trackedEdit(at, change, made);
                 return fine;
               };
       if (edit.from !== edit.to) return write(doc, edit, ctx);
