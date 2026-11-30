@@ -119,7 +119,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/decide.ts',
-    'This change is in text that ends inside a commen',
+    'This change is inside a code block or comment th',
     'keep',
     'the old text of a replacement takes the ledger into itself, so no decision in it can be written (format §3.12)',
   ],
@@ -428,7 +428,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/edit-support.ts', 'PLACEMENT.rawHtml', 'widen', 'inventory #79'],
   [
     'packages/format/src/edit-support.ts',
-    'This decision would bring the markers of the com',
+    'Accepting this would lose a comment next to it. ',
     'widen',
     'inventory #134',
   ],
@@ -440,7 +440,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/edit-support.ts',
-    'This text holds Redlines markup, such as <!--ins',
+    "This text holds Redlines' own marks. Paste it in",
     'keep',
     'inventory #176',
   ],
@@ -603,13 +603,13 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/ids.ts', 'BROKEN_RANDOM', 'keep', 'inventory #178'],
   [
     'packages/format/src/ledger-write.ts',
-    'The end of this file is inside a code block or a',
+    'This file ends inside an unclosed code block or ',
     'keep',
     'inventory #139',
   ],
   [
     'packages/format/src/ledger-write.ts',
-    "The ledger at the end of this file can't be read",
+    'The list of changes at the end of this file is d',
     'keep',
     'inventory #177',
   ],
@@ -1216,7 +1216,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'plugins/formatting/src/index.ts',
     'MARKER_ONLY',
     'disable',
-    'a bare marker has no text to format',
+    "a selection inside a change's marker formats the text of that change (#1601); only a deletion's marker, which holds no text to format, is refused",
   ],
   ['plugins/formatting/src/index.ts', 'MARKS_IN_CODE', 'widen', 'widen the block (Appendix B)'],
   [
@@ -1229,7 +1229,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'plugins/formatting/src/index.ts',
     'NOT_IN_ITEM(what)',
     'disable',
-    'a list item is not made a heading (12.5)',
+    'an item at the left edge is taken out of its list to be a heading or a quote where the format writes it (#1601); said where it refuses (an item with lines under it, a quote under a line), with the steps by hand',
   ],
   ['plugins/formatting/src/index.ts', 'NO_BOX', 'disable', 'Check Item works on a task list item'],
   [
