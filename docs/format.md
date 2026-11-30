@@ -120,7 +120,15 @@ by accident.
 
 A comment inside code, in a fenced code block or a code span, is part of the code: it is neither a
 marker nor a ledger, whatever it says, so a document can show examples of both. Readers do not look
-for indented code blocks, and read a marker there as a marker. A fenced code block ends where
+for indented code blocks, and read a marker there as a marker. A code span ends with its paragraph,
+and in the rows of a table with its cell, as GFM reads it (§3.7, "Cells apart"): a backtick in one
+cell never pairs with one in another cell or row, so a marker between them is a marker (#376). The
+rows of a table are, for this, the lines of a block from the first line with a pipe that a
+delimiter row (with a pipe) follows, as micromark reads them: a table's delimiter row is not a
+bullet (`- | -` starts a list item, and no table), and neither it nor the header is a lazy line
+(under a list item's line they are indented, under a quote line they have its `>`). In a row, `\|`
+is one character, in a code span too, and no marker goes between the backslash and the pipe, where
+the pipe would end the cell: a comment's or a highlight's end there goes around both. A fenced code block ends where
 CommonMark ends it: at a closing fence in the same container, indented at most three columns past
 where the container's content starts (the left edge at the top level, a list item's content
 column, the text after the quote markers in a quote); where its container ends (at a line with
@@ -1116,7 +1124,15 @@ at the outer edge of a whole inline construct. A marker never goes:
 2. inside a link destination, title or reference label, between `]` and `(`, or inside the text of
    a collapsed or shortcut reference link (`[text]`, `[text][]`). The text of an inline link is
    fine;
-3. directly before `www.`;
+3. directly before `www.`. A change whose closer would stand there, as when text is typed in front
+   of the address, takes the whole address into the change, as a substitution of it
+   (`see <!--sub k3x9 www.example.com-->xwww.example.com<!--/k3x9--> now`); one whose new text starts
+   with an address starts in front of the character before it; and one that leaves no address
+   after its opener (the first `w` deleted) is written as it is (#1601). These hold where no
+   emphasis delimiter (`*`, `_`, `~`) is near the place or in the change, where the address is no
+   `<www.…>` in angle brackets, and where the marker isn't at the start of a line's text (after a
+   heading's `#`s or a task item's box, where a space typed would be read as text in the file).
+   Elsewhere the fine form refuses the place, and the writer widens the edit to its unit (§3.12);
 4. directly after an unescaped backslash. Visible text that ends in a backslash is written `\\`.
    The change takes in what follows instead, so that its closer does not stand there:
 
@@ -1218,8 +1234,14 @@ at the outer edge of a whole inline construct. A marker never goes:
    as the emoji in the file and as written in the newest view. A change whose end would stand there,
    as when text is typed or a word is replaced in front of a shortcode, takes the shortcode into the
    change, as a substitution of it (`Camp <!--sub k3x9 :tent:-->x:tent:<!--/k3x9--> here`), which
-   reads alike in every order of decisions; a change whose start or edge would stand there, such as
-   deleting the character or formatting the shortcode alone, is refused, in words that say so. The
+   reads alike in every order of decisions. A change whose start would stand there, such as
+   deleting the character in front, starts in front of the word that character ends (back to white
+   space, a line's prefix, a bracket or another marker), and its end then takes the shortcode in:
+   `Say <!--sub k3x9 abc:tent:-->ab:tent:<!--/k3x9--> here` (#1601), where no emphasis delimiter is
+   near (as for `www.`, rule 3). Where no such word is there (a marker or a bracket right in front),
+   or a delimiter is near, the fine form refuses the place, and the writer widens the edit to its
+   unit (§3.12); where a format's edge would stand there (formatting the shortcode alone), the
+   format is refused, in words that say so. The
    letter after a shortcode, where GitHub shows the emoji too, is no place of this rule. A pair of
    emphasis around a shortcode (`*:tent:*`) is a construct (above), and the markers stand outside it. The rule is held where a marker is placed: text that an author types or
    edits inside their own pending insertion keeps the markers it has.
@@ -3813,7 +3835,8 @@ payload, whoever's they are.
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all
-  rejects the marks that come back with it.
+  rejects the marks that come back with it. Deleting the thread of a comment in the payload takes
+  its markers out of the old text the same way (§4, `deleteThread`, #1753).
 - Every order of these decisions reads alike: the old text is, after any decisions, what deciding
   them in the file before the edit would have left, and rejecting the replacement gives that;
   accepting it gives the new text whatever was decided.
@@ -4243,7 +4266,11 @@ A comment thread is anchored in the body and stored in the ledger under the same
 - **Typing** at the end of a comment's range extends it. Typing at its start doesn't. A highlight's
   range takes typed text the same way, with Track Changes on or off. A line break is not text of
   the range: Enter at its end goes after the closer, and in front of it after the opener, so that
-  no marker starts a line (§3.10).
+  no marker starts a line (§3.10). But where the opener ends its line, a range that starts with the
+  line break (`- one<!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), Enter that makes a new item goes in front
+  of the opener: the new item stays outside the range, and the opener follows its bullet
+  (`- one`⏎`- <!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), where it starts no line (#1570). Before, the new
+  item was in the range.
 - **A comment about a change,** like Word's comment on an insertion, has `about: ID` in the
   ledger and a point anchor right after the mark, so it keeps its place when the mark is accepted
   or rejected.
@@ -4282,7 +4309,10 @@ A comment thread is anchored in the body and stored in the ledger under the same
   reply. An edit changes the text and `edited`, and nothing else in the file.
 - **Deleting** is its author's too, and is not tracked. A reply is deleted on its own. The author
   of a thread's first comment deletes the thread: its replies, whoever wrote them, and its anchor,
-  whose text stays.
+  whose text stays. An anchor in the old text of a pending replacement (§3.12) goes from that old
+  text, at any depth, as it would go from the file before the edit, and the new text is not
+  touched: rejecting the replacement afterwards gives the file before the edit without the
+  comment, and no marker of a thread that is gone comes back (#1753).
 - **Edits and deletions meet the same way wherever they meet.** In a session, and in a merge
   (§7.4), a comment's or a reply's `text` and `edited` are taken together, from the side whose
   `edited` is later (with no edit on one side, from the side that edited). A deletion beats an

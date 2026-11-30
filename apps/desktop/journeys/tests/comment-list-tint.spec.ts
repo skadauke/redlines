@@ -24,6 +24,9 @@ const LEDGER = [
 /** A comment that starts at the end of an item's line and covers the nested items after it. */
 const DOC = `A paragraph before the list.\n\n- OpenClaw<!--cmt c2dk-->\n  - Connection worked!\n  - We should of course now be able to ask OpenClaw as well, and the onboarding should ask if it should be the default.\n  - Third item<!--/c2dk-->\n  - When it is available it must be an option.\n\n${LEDGER}\n`;
 
+/** The same comment over the items after its line at the same level. */
+const SIBLINGS = `A paragraph before the list.\n\n- OpenClaw<!--cmt c2dk-->\n- Connection worked!\n- Third item<!--/c2dk-->\n- When it is available it must be an option.\n\n${LEDGER}\n`;
+
 test.describe('a comment over list items @lists @review', () => {
   test('is one band per line, with no boxes at the markers', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
@@ -60,4 +63,28 @@ test.describe('a comment over list items @lists @review', () => {
     expect(outside.left).toBeGreaterThan(Math.min(...outside.lines) + 20);
     await j.shot('list-tint', { clip: { x: 100, y: 60, width: 760, height: 330 } });
   });
+
+  // Return at the end of the line whose end the comment starts at, over the items after it at the
+  // same level: the new item stays outside the comment, and what is typed in it is not tinted
+  // (#1570). Before, the new item was in the comment.
+  for (const tracking of [false, true]) {
+    test(`Return before it leaves the new item out of it, Track Changes ${tracking ? 'on' : 'off'}`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: SIBLINGS, tracking, view: 'redlines' });
+      await j.caretAfter('OpenClaw');
+      await j.press('Enter');
+      await j.type('Added');
+      await j.settle();
+      const bands = await j.page
+        .locator('.rl-cmt, .rl-anchor')
+        .evaluateAll((all) => all.map((band) => band.textContent ?? ''));
+      expect(bands.length, 'the comment is still tinted').toBeGreaterThan(0);
+      expect(bands.some((band) => band.includes('Added'))).toBe(false);
+      expect(bands.some((band) => band.includes('Connection worked!'))).toBe(true);
+      await j.shot(`return-before-${tracking ? 'tracked' : 'plain'}`, {
+        clip: { x: 100, y: 60, width: 760, height: 360 },
+      });
+    });
+  }
 });
