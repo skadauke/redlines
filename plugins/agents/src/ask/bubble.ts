@@ -16,7 +16,7 @@ import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
 import { renderAnswer } from './render.ts';
-import { EXPLAIN, type AskChoice, type AskTurn } from './session.ts';
+import { EXPLAIN, type AskChoice, type AskReach, type AskTurn } from './session.ts';
 import { noteScale } from './place.ts';
 import { addStyle, BUBBLE_MAX_WIDTH, BUBBLE_MIN_HEIGHT, BUBBLE_MIN_WIDTH } from './styles.ts';
 
@@ -49,6 +49,8 @@ export interface BubbleView {
   canOpenWindow: boolean;
   /** Whether Open in Chat is offered: the document's chat is in the window (#1194). */
   canOpenChat?: boolean;
+  /** The question of changes outside the selection, while it waits for the person (#1593). */
+  reach?: AskReach | null;
 }
 
 interface BubbleHandlers {
@@ -56,6 +58,8 @@ interface BubbleHandlers {
   submit(text: string): void;
   /** The close button. */
   close(): void;
+  /** The answer to the question of changes outside the selection (#1593). */
+  answerReach?: (answer: 'allow' | 'selection') => void;
   stop(): void;
   /** An agent and its model were picked in the menu; undefined is the agent's default model. */
   pick?: (agent: string, model: string | undefined | null) => void;
@@ -130,6 +134,10 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   // An answer is said when it comes, to VoiceOver as to the eye.
   exchange.setAttribute('aria-live', 'polite');
   const live = el('div', 'rl-qa-live');
+  // The question of changes outside the selection, under the answer (#1593).
+  const reachCard = el('div', 'rl-qa-reach');
+  reachCard.setAttribute('role', 'group');
+  reachCard.hidden = true;
   const actions = el('div', 'rl-qa-actions');
   const composer = el('div', 'rl-note-box rl-qa-composer');
   const field = el('textarea');
@@ -174,7 +182,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   closeButton.append(icon('close', 14), closeHint);
   closeButton.addEventListener('mousedown', (event) => event.preventDefault());
   closeButton.addEventListener('click', () => handlers.close());
-  root.append(closeButton, exchange, live, actions, composer, ...edges());
+  root.append(closeButton, exchange, live, reachCard, actions, composer, ...edges());
 
   /** The size the person gave the bubble, or null for its own. */
   let chosen: BubbleSize | null = null;
@@ -315,6 +323,30 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     return note;
   };
 
+  /** What the card shows now, to draw it again only when it changes. */
+  let reachShown = '';
+  /** The question of changes the agent made outside the selection, which are held (#1593). */
+  const drawReach = (reach: AskReach | null) => {
+    reachCard.hidden = reach === null;
+    const wanted = reach === null ? '' : `${reach.agentName}\n${reach.count}`;
+    if (wanted === reachShown) return;
+    reachShown = wanted;
+    if (reach === null) return reachCard.replaceChildren();
+    const title = el('div', 'rl-qa-reach-title rl-author-0');
+    const dot = el('span', 'rl-dot');
+    const words = el('span');
+    words.textContent = `${reach.agentName} wants to change ${reach.count} more ${reach.count === 1 ? 'paragraph' : 'paragraphs'}. Allow?`;
+    title.append(dot, words);
+    const note = el('div', 'rl-qa-reach-note');
+    note.textContent = 'They are outside your selection. Changes stay suggestions you can reject.';
+    const answers = el('div', 'rl-qa-reach-answers');
+    answers.append(
+      button('Allow', () => handlers.answerReach?.('allow'), 'rl-qa-reach-allow'),
+      button('Only the Selection', () => handlers.answerReach?.('selection'), ''),
+    );
+    reachCard.replaceChildren(title, note, answers);
+  };
+
   /** The agent's name over its answer, and the answer: what a question is answered with. */
   const answerOf = ({ answer, agent, web }: AskTurn): Node[] => {
     const head = el('div', 'rl-note-head rl-author-0');
@@ -446,9 +478,13 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
         disabled: working,
       });
 
-      // The actions, once there is an answer to keep and nothing is going on.
+      // The question of changes outside the selection, once the answer is there (#1593).
+      const reach = view.reach ?? null;
+      drawReach(reach);
+
+      // The actions, once there is an answer to keep and nothing is going on (and no question).
       actions.replaceChildren();
-      if (answered && !working && next === null) {
+      if (answered && !working && next === null && reach === null) {
         actions.append(
           action('Make Comment', 'comment', () => handlers.makeComment()),
           ...(view.canOpenChat === true

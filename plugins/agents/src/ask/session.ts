@@ -11,7 +11,15 @@
 // The reach (what the agent may read) is decided by the function a comment's run calls too
 // (`decideReach`, reach.ts), so that the two can't differ.
 
-import { answerMcp, ASK_TOOLS, askPrompt, chatPrompt, quoteBlock } from '@redlines/agent-tools';
+import {
+  answerMcp,
+  ASK_EDIT_TOOLS,
+  callTool,
+  ASK_TOOLS,
+  askPrompt,
+  chatPrompt,
+  quoteBlock,
+} from '@redlines/agent-tools';
 import type { ToolContext } from '@redlines/agent-tools';
 import type { Author } from '@redlines/editor';
 import type { Person } from '@redlines/format';
@@ -35,6 +43,10 @@ export const EXPLAIN = 'Explain this in the context of the document.';
 
 /** The line a run starts with, until the agent says what it is doing. */
 const STARTING = 'Starting…';
+
+/** What an agent is told of a change outside the selection, which is held, not made (#1593). */
+const HELD =
+  'This change is outside the selection, so it is not made now: the person is asked, after your answer, whether to allow changes outside it. Do not try it again. Say in your answer what you changed and what you would change there, and where.';
 
 export interface AskDeps {
   agents: HostAgents;
@@ -60,6 +72,22 @@ export interface AskDeps {
   chosenModel?: (agent: string) => string | undefined;
   /** Called with each answered turn, once, as it is added (the chat keeps its history by it). */
   onTurn?: (turn: AskTurn) => void;
+  /**
+   * What lets a question suggest changes (#1593). Without it a question changes nothing, as before:
+   * the agent is given the tools that read, and the document it reads refuses a write.
+   */
+  edits?: {
+    /**
+     * Writes an agent's edit: the whole new text its tool worked out from `base`, the text it last
+     * read. Each is a step of the question's own (`step.group`), so that one Undo takes all of
+     * them back, and the change it holds is tracked in the agent's name.
+     */
+    apply(
+      next: string,
+      step: { group: string; agent: string },
+      base?: string,
+    ): void | Promise<void>;
+  };
 }
 
 /**
@@ -101,6 +129,18 @@ export interface AskChoice {
   model: string | undefined;
 }
 
+/**
+ * The question of changes outside the selection (#1593): an agent made changes there, which are held,
+ * and the person is asked whether to allow them. `quotes` are the passages they are about, which
+ * the text marks.
+ */
+export interface AskReach {
+  agentName: string;
+  /** How many passages. */
+  count: number;
+  quotes: readonly string[];
+}
+
 export interface AskState {
   /** The exchange so far. */
   turns: readonly AskTurn[];
@@ -110,6 +150,8 @@ export interface AskState {
   line: LiveLine | null;
   /** Who answers next and with which model, once the agents are known; null before. */
   choice: AskChoice | null;
+  /** The question of changes outside the selection, while it waits for the person; else null. */
+  reach: AskReach | null;
 }
 
 export interface AskSession {
@@ -141,6 +183,11 @@ export interface AskSession {
   addTurn(turn: AskTurn): void;
   /** The answer to the first-run question: read the folder, just this document, or not at all. */
   answerConsent(answer: AgentScope | 'no'): void;
+  /**
+   * The answer to the question of a change outside the selection (#1593): allow it, and any more
+   * that this question makes, or only the selection, which refuses it and the rest.
+   */
+  answerReach(answer: 'allow' | 'selection'): void;
   /** Stops the run, and leaves the question unanswered. */
   stop(): void;
   /** Puts a failure away. */
@@ -221,6 +268,11 @@ export function createAskSession(
   about: {
     quote: string;
     /**
+     * The selected text whole, as it reads (`quote` is cut for the prompt): a change of words inside
+     * it is the selection's, and one that reaches past it asks first (#1593). Default: `quote`.
+     */
+    selection?: string;
+    /**
      * A document's chat (#1194), not one question: the prompt is a conversation's, the picked
      * agent and model stay for every turn, and only the last turns go with a new one.
      */
@@ -229,7 +281,23 @@ export function createAskSession(
     turns?: readonly AskTurn[];
   },
 ): AskSession {
-  let state: AskState = { turns: about.turns ?? [], pending: null, line: null, choice: null };
+  let state: AskState = {
+    turns: about.turns ?? [],
+    pending: null,
+    line: null,
+    choice: null,
+    reach: null,
+  };
+  /**
+   * The changes an agent made outside the selection, which are held until the person allows them
+   * (#1593): who made them, in which step of the undo history, and which document.
+   */
+  let held: {
+    agent: AgentInfo;
+    group: string;
+    generation: number;
+    edits: { old_str: string; new_str: string }[];
+  } | null = null;
   /** The model picked in the bubble, for every question after it; Preferences' choice until then. */
   let picked: { model: string | undefined } | null = null;
   /** The agent picked for every question (`setAgent`), by id. */
@@ -243,6 +311,8 @@ export function createAskSession(
     /** The agent that was asked, once there is one. */
     agent?: AgentInfo;
     answer?: (answer: 'folder' | 'document' | 'no' | null) => void;
+    /** The question of a change outside the selection, while it waits (#1593). */
+    reach?: (answer: 'allow' | 'selection' | null) => void;
     over: boolean;
   } | null = null;
 
@@ -378,7 +448,8 @@ export function createAskSession(
     const abort = new AbortController();
     run = { abort, over: false };
     const generation = deps.document.generation();
-    set({ pending: question, line: null });
+    held = null;
+    set({ pending: question, line: null, reach: null });
     let agent: AgentInfo | null = null;
     let started = false;
     try {
@@ -472,16 +543,29 @@ export function createAskSession(
         throw new Error('The document changed under this question, so it has stopped.');
       }
     };
+    // A question may suggest changes where the host writes an edit, and a chat never does (#1593).
+    const edits = deps.edits !== undefined && about.chat !== true;
+    /** The text the agent's tool last read, which an edit it makes is worked out from. */
+    let lastRead: string | undefined;
+    /** The changes outside the selection that this question held back. */
+    const outside: { old_str: string; new_str: string }[] = [];
+    const selection = about.selection ?? about.quote;
     const ctx: ToolContext = {
       doc: {
         read() {
           guarded();
-          return deps.document.read();
+          lastRead = deps.document.read();
+          return lastRead;
         },
-        // A question changes nothing: the toolbox has no tool that writes, and this is the last
-        // word if one were ever reached.
-        write() {
-          throw new Error('This is a question: nothing is written to the document.');
+        // A question changes nothing unless the host writes its agent's edits: then it only
+        // suggests, as a tracked change in the agent's name. This is the last word if a tool that
+        // writes were reached without it.
+        write(next) {
+          guarded();
+          if (!edits || !deps.edits) {
+            throw new Error('This is a question: nothing is written to the document.');
+          }
+          return deps.edits.apply(next, { group: `ask-${mine}`, agent: agent.name }, lastRead);
         },
       },
       author,
@@ -492,8 +576,17 @@ export function createAskSession(
         if (mine === epoch && !abort.signal.aborted) set({ line: running(agent, status) });
       },
       onReply: () => {},
+      // The selection's words may change as they are; a change that reaches past them is held, and
+      // the person is asked once the question is answered (#1593).
+      beforeEdit: ({ old_str, new_str }) => {
+        if (selection.includes(old_str)) return null;
+        const same = outside.findIndex((edit) => edit.old_str === old_str);
+        if (same >= 0) outside[same] = { old_str, new_str };
+        else outside.push({ old_str, new_str });
+        return HELD;
+      },
     };
-    const answer = answerMcp(ctx, { only: ASK_TOOLS });
+    const answer = answerMcp(ctx, { only: edits ? ASK_EDIT_TOOLS : ASK_TOOLS });
     const tools: ToolLines = async (line) => {
       try {
         guarded();
@@ -521,6 +614,7 @@ export function createAskSession(
               quote: about.quote,
               scope: reach.scope,
               folder: reach.folder,
+              ...(edits ? { edits: true as const } : {}),
             }),
       thread: `ask-${mine}`,
       ...(modelFor(agent) === undefined ? {} : { model: modelFor(agent) }),
@@ -571,7 +665,21 @@ export function createAskSession(
           } catch (error) {
             console.error('An Ask turn listener failed', error);
           }
-          finish(mine, { turns: [...state.turns, turn], line: null });
+          if (outside.length > 0) {
+            held = { agent, group: `ask-${mine}`, generation, edits: outside };
+          }
+          finish(mine, {
+            turns: [...state.turns, turn],
+            line: null,
+            reach:
+              outside.length === 0
+                ? null
+                : {
+                    agentName: agent.name,
+                    count: outside.length,
+                    quotes: outside.map(({ old_str }) => old_str),
+                  },
+          });
           return;
         }
       }
@@ -579,6 +687,71 @@ export function createAskSession(
       // Let go of the agent, which closes its relay once it is let go of.
       void events.return?.(undefined).catch(() => {});
     }
+  }
+
+  /**
+   * Writes the changes that were held, as the agent that made them would have (the same tool, the
+   * same step of the history, its name), once the person allowed them (#1593). A change whose words
+   * are no longer in the text, or not once, is not made, and the line says so.
+   */
+  async function applyHeld(pending: NonNullable<typeof held>): Promise<void> {
+    const me = deps.author.handle;
+    const author: Person = {
+      handle: agentHandle(pending.agent.id, me),
+      name: pending.agent.name,
+      agent: true,
+      for: me,
+    };
+    let lastRead: string | undefined;
+    const ctx: ToolContext = {
+      doc: {
+        read() {
+          lastRead = deps.document.read();
+          return lastRead;
+        },
+        write(next) {
+          return deps.edits?.apply(
+            next,
+            { group: pending.group, agent: pending.agent.name },
+            lastRead,
+          );
+        },
+      },
+      author,
+      thread: '',
+      now: () => new Date(),
+      requestedBy: me,
+      onStatus: () => {},
+      onReply: () => {},
+    };
+    let failed = 0;
+    // The document may be another one by now: its text is not what these changes were made for.
+    if (deps.document.generation() !== pending.generation) {
+      set({ reach: null });
+      return;
+    }
+    for (const edit of pending.edits) {
+      if (closed) return;
+      const result = await callTool(ctx, 'str_replace', edit);
+      if (result.isError) failed++;
+    }
+    if (closed) return;
+    set({
+      reach: null,
+      ...(failed === 0
+        ? {}
+        : {
+            line: {
+              kind: 'failed' as const,
+              agent: pending.agent.id,
+              agentName: pending.agent.name,
+              message:
+                failed === 1
+                  ? 'One of the changes was not made: its words are no longer in the text.'
+                  : `${failed} of the changes were not made: their words are no longer in the text.`,
+            },
+          }),
+    });
   }
 
   // Who would answer, and with which models, is known before the first question: the picker shows it.
@@ -644,6 +817,16 @@ export function createAskSession(
       lastAgent = agent;
       set({ choice: choiceOf(agent) });
     },
+    answerReach(answer) {
+      const mine = held;
+      if (closed || !mine || state.reach === null) return;
+      held = null;
+      if (answer === 'selection') {
+        set({ reach: null });
+        return;
+      }
+      void applyHeld(mine);
+    },
     answerConsent(answer) {
       // An agent that reads the whole machine can't be held to this document.
       if (answer === 'document' && run?.agent?.readLimit === 'machine') return;
@@ -653,6 +836,7 @@ export function createAskSession(
       run?.answer?.(answer);
     },
     stop() {
+      held = null;
       if (!run || run.over) return;
       const mine = epoch;
       run.abort.abort();
@@ -671,6 +855,7 @@ export function createAskSession(
     },
     close() {
       if (closed) return;
+      held = null;
       epoch++;
       run?.abort.abort();
       run?.answer?.(null);

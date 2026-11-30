@@ -1,3 +1,4 @@
+import { parse } from '@redlines/format';
 import type { AgentScope, AgentState, ProjectRoot } from '@redlines/plugin-api';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -46,6 +47,8 @@ interface Options {
   doc?: string;
   /** The document's generation, which a test bumps when another document takes its place. */
   generation?: { value: number };
+  /** The host writes an agent's edit (#1593): the steps it was told of, in order. */
+  edits?: { step: { group: string; agent: string }; base: string | undefined }[];
 }
 
 function setup(options: Options = {}) {
@@ -108,8 +111,18 @@ function setup(options: Options = {}) {
       },
       ...(options.defaultAgent ? { defaultAgent: () => options.defaultAgent } : {}),
       ...(options.chosenModel ? { chosenModel: () => options.chosenModel } : {}),
+      ...(options.edits
+        ? {
+            edits: {
+              apply: (next: string, step: { group: string; agent: string }, base?: string) => {
+                options.edits?.push({ step, base });
+                doc.text = next;
+              },
+            },
+          }
+        : {}),
     },
-    { quote: 'ships in April' },
+    { quote: 'ships in April', selection: 'ships in April' },
   );
   const states: AskState[] = [];
   session.subscribe((state) => states.push(state));
@@ -809,5 +822,190 @@ describe('the model an Ask runs (#507)', () => {
     session.ask('What?');
     await done(session);
     expect(lastRequest(claude).model).toBeUndefined();
+  });
+});
+
+describe('an Ask that may suggest changes (#1593)', () => {
+  /** An agent that reads the document, makes the changes, and answers. */
+  const changes = (...edits: [string, string][]): FakeScript =>
+    async function* ({ tools }) {
+      await tools.initialize();
+      await tools.call('view', {});
+      for (const [old_str, new_str] of edits) await tools.call('str_replace', { old_str, new_str });
+      yield { type: 'done', finalText: 'Done.' };
+    };
+
+  it('has str_replace among its tools only where the host writes an edit, and the question’s prompt says so', async () => {
+    let listed: string[] = [];
+    const script: FakeScript = async function* ({ tools }) {
+      await tools.initialize();
+      const answer = await tools.send(
+        JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }),
+      );
+      listed = (
+        JSON.parse(answer ?? '{}') as { result: { tools: { name: string }[] } }
+      ).result.tools.map(({ name }) => name);
+      yield { type: 'done', finalText: 'Answer.' };
+    };
+    const writing = setup({ claude: script, edits: [] });
+    writing.session.ask('Can you tighten this?');
+    await done(writing.session);
+    expect(listed).toEqual(['view', 'str_replace', 'status']);
+    expect(lastRequest(writing.claude).systemPrompt).toMatch(/`str_replace`/);
+    // Without a host that writes, as before: the tools that read, and a prompt that says so.
+    const reading = setup({ claude: script });
+    reading.session.ask('Can you tighten this?');
+    await done(reading.session);
+    expect(listed).toEqual(['view', 'status']);
+    expect(lastRequest(reading.claude).systemPrompt).toMatch(/nothing you say is written/);
+  });
+
+  it('writes a change inside the selection as a tracked change in the agent’s name, one step for the question', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(['ships in April', 'ships in May'], ['ships', 'sails']),
+    });
+    session.ask('Can you tighten this?');
+    await done(session);
+    // Each edit is a step of the question's own, which Undo takes back in one.
+    expect(steps).toHaveLength(2);
+    expect(new Set(steps.map(({ step }) => step.group)).size).toBe(1);
+    expect(steps[0]?.step).toMatchObject({ agent: 'Claude' });
+    expect(steps[0]?.base).toBe(PLAN);
+    const marks = parse(doc.text).marks;
+    expect(marks.length).toBeGreaterThan(0);
+    for (const mark of marks) expect(mark.entry.by).toBe('claude-ada');
+    expect(session.state.line).toBeNull();
+  });
+
+  it('holds a change outside the selection: the agent is told it is held, nothing is written, and the person is asked once the question is answered', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const told: { isError: boolean; text: string }[] = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: async function* ({ tools }) {
+        await tools.initialize();
+        await tools.call('view', {});
+        told.push(
+          await tools.call('str_replace', {
+            old_str: 'The tests run in CI',
+            new_str: 'The tests run in CI on every pull request',
+          }),
+        );
+        yield { type: 'done', finalText: 'The same phrase is in another paragraph.' };
+      },
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    expect(steps).toHaveLength(0);
+    expect(doc.text).toBe(PLAN);
+    // The agent is told in words it can use: not made now, outside the selection, the person is asked.
+    expect(told[0]?.isError).toBe(true);
+    expect(told[0]?.text).toMatch(/outside the selection/i);
+    expect(told[0]?.text).toMatch(/asked/i);
+    // The answer is there, and so is the question of the change.
+    expect(session.state.turns[0]?.answer).toBe('The same phrase is in another paragraph.');
+    expect(session.state.reach).toEqual({
+      agentName: 'Claude',
+      count: 1,
+      quotes: ['The tests run in CI'],
+    });
+  });
+
+  it('counts each passage once, and asks nothing of a question whose changes are all in the selection', async () => {
+    const { session } = setup({
+      edits: [],
+      claude: changes(
+        ['The tests run in CI', 'a'],
+        ['The tests run in CI', 'b'],
+        ['importer', 'reader'],
+      ),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    expect(session.state.reach?.count).toBe(2);
+    expect(session.state.reach?.quotes).toEqual(['The tests run in CI', 'importer']);
+    const inside = setup({ edits: [], claude: changes(['ships in April', 'ships in May']) });
+    inside.session.ask('Tighten.');
+    await done(inside.session);
+    expect(inside.session.state.reach).toBeNull();
+  });
+
+  it('writes the held changes, as steps of the question that made them, when the person allows', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(
+        ['ships in April', 'ships in May'],
+        ['The tests run in CI', 'The tests run in CI on every pull request'],
+      ),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    expect(steps).toHaveLength(1);
+    const group = steps[0]?.step.group;
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(2);
+    expect(steps[1]?.step).toEqual({ group, agent: 'Claude' });
+    const marks = parse(doc.text).marks;
+    expect(marks.length).toBeGreaterThan(1);
+    for (const mark of marks) expect(mark.entry.by).toBe('claude-ada');
+  });
+
+  it('drops them when the person says Only the Selection, and writes nothing more', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(['The tests run in CI', 'x']),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    session.answerReach('selection');
+    expect(session.state.reach).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(steps).toHaveLength(0);
+    expect(doc.text).toBe(PLAN);
+  });
+
+  it('drops them when the next question is asked, and when the session is closed', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    // The first question makes a change outside the selection, and the next makes none.
+    let asked = 0;
+    const { session } = setup({
+      edits: steps,
+      claude: async function* (run) {
+        yield* (asked++ === 0 ? changes(['The tests run in CI', 'x']) : answers('Fine.'))(run);
+      },
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    expect(session.state.reach).not.toBeNull();
+    session.ask('And?');
+    expect(session.state.reach).toBeNull();
+    await done(session);
+    session.answerReach('allow');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(steps).toHaveLength(0);
+  });
+
+  it('says so when a held change no longer matches the text it was made for', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(['The tests run in CI', 'x']),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    // Someone changed those words meanwhile.
+    doc.text = 'The importer ships in April.\n\nThe checks run in CI.\n';
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(0);
+    expect(session.state.line).toMatchObject({
+      kind: 'failed',
+      message: expect.stringMatching(/no longer/i),
+    });
   });
 });

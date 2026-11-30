@@ -351,3 +351,79 @@ describe('the bubble’s agent menu (#507, #1379)', () => {
     expect(bubble.el.querySelector<HTMLButtonElement>('.rl-qa-who')?.disabled).toBe(true);
   });
 });
+
+describe('the bubble’s question of changes outside the selection (#1593)', () => {
+  const asked = view({
+    turns: [turn('Use the same wording everywhere.', 'The same phrase is in two more paragraphs.')],
+    reach: { agentName: 'Claude', count: 2, quotes: ['first passage', 'second passage'] },
+  });
+
+  /** A bubble that says what was answered to the question. */
+  function asking() {
+    const answers: string[] = [];
+    const bubble = createBubble({
+      submit: noop,
+      close: noop,
+      stop: noop,
+      consent: noop,
+      dismiss: noop,
+      makeComment: noop,
+      openWindow: noop,
+      copy: noop,
+      has: () => true,
+      show: noop,
+      resized: noop,
+      focusDocument: noop,
+      answerReach: (answer) => answers.push(answer),
+    });
+    document.body.append(bubble.el);
+    return { bubble, answers };
+  }
+  const card = (bubble: Bubble) => bubble.el.querySelector<HTMLElement>('.rl-qa-reach');
+
+  it('asks under the answer how many paragraphs the agent wants to change, and offers Allow and Only the Selection', () => {
+    const { bubble, answers } = asking();
+    bubble.render(asked);
+    expect(card(bubble)?.hidden).toBe(false);
+    expect(card(bubble)?.textContent).toContain('Claude wants to change 2 more paragraphs. Allow?');
+    expect(card(bubble)?.textContent).toContain(
+      'They are outside your selection. Changes stay suggestions you can reject.',
+    );
+    const buttons = [...card(bubble)!.querySelectorAll('button')];
+    expect(buttons.map((button) => button.textContent)).toEqual(['Allow', 'Only the Selection']);
+    buttons[0]!.click();
+    buttons[1]!.click();
+    expect(answers).toEqual(['allow', 'selection']);
+    // It follows the answer in the exchange, and comes before the follow-up field.
+    const at = (name: string) =>
+      [...bubble.el.children].findIndex((child) => child.classList.contains(name));
+    expect(at('rl-qa-exchange')).toBeLessThan(at('rl-qa-reach'));
+    expect(at('rl-qa-reach')).toBeLessThan(at('rl-qa-composer'));
+  });
+
+  it('says one paragraph for one, and goes when there is no question', () => {
+    const { bubble } = asking();
+    bubble.render({ ...asked, reach: { agentName: 'Codex', count: 1, quotes: ['passage'] } });
+    expect(card(bubble)?.textContent).toContain('Codex wants to change 1 more paragraph. Allow?');
+    bubble.render({ ...asked, reach: null });
+    expect(card(bubble)?.hidden).toBe(true);
+  });
+
+  it('keeps the actions away while it asks, and gives them back', () => {
+    const { bubble } = asking();
+    bubble.render(asked);
+    expect(bubble.el.querySelector<HTMLElement>('.rl-qa-actions')?.hidden).toBe(true);
+    bubble.render({ ...asked, reach: null });
+    expect(bubble.el.querySelector<HTMLElement>('.rl-qa-actions')?.hidden).toBe(false);
+  });
+
+  it('never takes the keyboard from the field', () => {
+    const { bubble } = asking();
+    bubble.render(view({ turns: asked.turns }));
+    bubble.focusField();
+    const field = bubble.el.querySelector('textarea')!;
+    expect(document.activeElement).toBe(field);
+    bubble.render(asked);
+    expect(document.activeElement).toBe(field);
+  });
+});

@@ -145,6 +145,32 @@ export const ASK_STYLE = `
 }
 .rl-qa-actions .rl-note-icon { flex: none; }
 .rl-qa-live { margin-top: ${px(2)}; }
+/* The question of changes outside the selection: a card under the answer (#1593). */
+.rl-qa-reach {
+  margin-top: ${px(8)};
+  padding: ${px(8)} ${px(10)} ${px(10)};
+  border: 1px solid var(--rl-ink-3);
+  border-radius: ${px(8)};
+}
+.rl-qa-reach[hidden] { display: none; }
+.rl-qa-reach-title { display: flex; gap: ${px(6)}; font-weight: 700; color: var(--rl-ink); overflow-wrap: anywhere; }
+.rl-qa-reach-title .rl-dot { flex: none; margin-top: ${px(6)}; }
+.rl-qa-reach-note { margin-top: ${px(4)}; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small-scaled); overflow-wrap: anywhere; }
+.rl-qa-reach-answers { display: flex; flex-wrap: wrap; gap: ${px(6)}; margin-top: ${px(8)}; }
+.rl-qa-reach-answers button {
+  min-height: ${px(26)};
+  padding: ${px(3)} ${px(12)};
+  border: 1px solid var(--rl-ink-3);
+  border-radius: ${px(6)};
+  background: var(--rl-page);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.06);
+  color: var(--rl-ink);
+  font: inherit;
+  font-size: var(--rl-size-ui-scaled);
+  cursor: default;
+}
+.rl-qa-reach-answers .rl-qa-reach-allow { border-color: var(--rl-ink-2); font-weight: 700; }
+.rl-qa-reach-answers button:hover, .rl-qa-reach-answers button:focus-visible { background: color-mix(in srgb, var(--rl-pressed) 55%, transparent); outline: none; }
 .rl-qa-composer { display: flex; flex-direction: column; }
 /* The field is drawn first, over its row, which comes first in the keyboard's order. */
 .rl-qa-composer > textarea { order: -1; }
