@@ -145,4 +145,13 @@ test('two tabs show one document, each with its own Undo, and the other goes on 
     .poll(async () => (await textOf(left)) === (await textOf(right)), { timeout: 20_000 })
     .toBe(true);
   expect(await textOf(left)).toContain('AFTER');
+
+  // The window that leads now saves: the other, which didn't ask, stops saying "Edited" too (#1596).
+  const edited = (frame: Frame) => frame.locator('.rl-title-edited');
+  await expect(edited(left)).toContainText('Edited');
+  await expect(edited(right)).toContainText('Edited');
+  await caretAfter(right, 'Redlines shows every change');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(edited(right)).not.toContainText('Edited');
+  await expect(edited(left)).not.toContainText('Edited');
 });

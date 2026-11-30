@@ -61,8 +61,14 @@ import { closeLinkPopover, linkTheme, openLinkPopover } from './link-popover.ts'
 export interface FormattingOptions {
   /** Who formats. Read at each command, so a change of name in Preferences shows. */
   author: Author;
-  /** Shows a one-line message for what can't be done. Nothing is changed then. */
+  /** Shows a one-line message for what can't be done, or for what was done in its place. */
   notice(message: string): void;
+  /**
+   * Says why a command did nothing, to a host that keeps its refusals with the text around them (the
+   * dev log, #1561). Without it `notice` says it; a message of what was done instead (a block put
+   * below a selection that can't be wrapped) is no refusal, and is always the `notice`'s.
+   */
+  refuse?(message: string): void;
 }
 
 const RAW_READ_ONLY =
@@ -382,9 +388,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const { view } = editor;
   /** How many notices have been shown, to know whether a refusal said something. */
   let noticed = 0;
+  /**
+   * Says why a command did nothing, which is all a notice of this plugin says but one (`NOT_WRAPPED`):
+   * to the host that keeps its refusals (`options.refuse`, #1561), or else as the notice it was.
+   */
   const notice = (message: string) => {
     noticed++;
-    options.notice(message);
+    if (options.refuse) options.refuse(message);
+    else options.notice(message);
   };
   const removeTheme = editor.addExtension(linkTheme);
 
@@ -815,7 +826,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     const { head, from, to, empty } = view.state.selection.main;
     if (empty) return head;
     // The selection is of text that can't be wrapped: say where the block went instead.
-    if (unwrapped) notice(NOT_WRAPPED);
+    if (unwrapped) {
+      noticed++;
+      options.notice(NOT_WRAPPED);
+    }
     // A selection that ends at the start of a line ends in the block before it.
     return to > from && to === view.state.doc.lineAt(to).from ? to - 1 : to;
   };
@@ -1452,5 +1466,6 @@ export const plugin: Plugin = {
     createFormatting(context.editor as Editor, {
       author: context.author,
       notice: (message) => context.notice(message),
+      ...(context.refuse ? { refuse: (message) => context.refuse?.(message) } : {}),
     }),
 };

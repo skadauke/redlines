@@ -19,5 +19,8 @@ export const plugin: Plugin = {
     },
   },
   activate: (context) =>
-    createOutline(context.editor as Editor, { notice: (message) => context.notice(message) }),
+    createOutline(context.editor as Editor, {
+      notice: (message) => context.notice(message),
+      ...(context.refuse ? { refuse: (message) => context.refuse?.(message) } : {}),
+    }),
 };
