@@ -346,13 +346,16 @@ function render(
   function inlines(node: SyntaxNode, from = node.from, to = node.to): string {
     let pos = from;
     let out = '';
+    /** Where the attribute block of the last image, which is left out, ends. */
+    let left = 0;
     for (let child = node.firstChild; child; child = child.nextSibling) {
-      // (A child inside an image's attribute block, which is left out, is no child of the text.)
-      if (child.to <= from || child.from >= to || child.from < pos) continue;
+      // (A child inside an image's attribute block is no child of the text.)
+      if (child.to <= from || child.from >= to || child.from < left) continue;
       out += prose(pos, child.from);
       const block = attributesAfter(child, to);
       out += inline(child, block);
       pos = child.to + (block?.length ?? 0);
+      if (block) left = pos;
     }
     return out + prose(pos, to);
   }
@@ -361,12 +364,14 @@ function render(
   function inner(node: SyntaxNode, marks: ReadonlySet<string>): string {
     let pos = node.from;
     let out = '';
+    let left = 0;
     for (let child = node.firstChild; child; child = child.nextSibling) {
-      if (child.from < pos) continue;
+      if (child.from < left) continue;
       out += prose(pos, child.from);
       const block = attributesAfter(child, node.to);
       if (!marks.has(child.name)) out += inline(child, block);
       pos = child.to + (block?.length ?? 0);
+      if (block) left = pos;
     }
     return out + prose(pos, node.to);
   }

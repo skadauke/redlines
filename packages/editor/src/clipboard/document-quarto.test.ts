@@ -300,7 +300,10 @@ function bibliographyOf(
 function pageOf(source: string, parts: QuartoParts = {}): HTMLElement {
   const quarto: PageQuarto = pageQuarto(parts);
   const page = document.createElement('div');
-  page.innerHTML = documentHtml(source, 'clean', { quarto });
+  page.innerHTML = documentHtml(source, 'clean', {
+    quarto,
+    resolveImage: (path) => `file:///project/${path}`,
+  });
   return page;
 }
 
@@ -464,13 +467,32 @@ describe('a Quarto page’s own syntax', () => {
         '',
         '![Two](b.png){width="25%"} and ![Three](c.png) {#after-a-space}',
         '',
+        '![Four](d.png){fig-alt="has *emphasis* and _more_" .lightbox}',
+        '',
+        'A *picture ![Five](e.png){width=50%} inside* emphasis.',
+        '',
       ].join('\n'),
-      {},
     );
-    // (Pictures draw as their alt text where the page can't find them: no resolver here.)
-    expect(page.textContent).not.toContain('{width');
-    expect(page.textContent).not.toContain('#fig-a');
-    expect(page.textContent).toContain('{#after-a-space}');
+    const pictures = [...page.querySelectorAll('img')];
+    expect(pictures.map((picture) => picture.getAttribute('alt'))).toEqual([
+      'One',
+      'Two',
+      'Three',
+      'Four',
+      'Five',
+    ]);
+    expect(pictures[0]!.getAttribute('width')).toBe('300');
+    expect((pictures[1] as HTMLElement).style.width).toBe('25%');
+    expect(
+      pictures[2]!.hasAttribute('width') || (pictures[2] as HTMLElement).style.width,
+    ).toBeFalsy();
+    expect((pictures[4] as HTMLElement).style.width).toBe('50%');
+    // Nothing of a block is text, even where it holds marks of its own; a block after a space is text.
+    const text = page.textContent ?? '';
+    expect(text).not.toMatch(/\{width|#fig-a|fig-alt|lightbox|emphasis and/);
+    expect(text).toContain('{#after-a-space}');
+    expect(page.querySelectorAll('em')).toHaveLength(1);
+    expect(page.querySelector('em')?.textContent).toBe('picture  inside');
   });
 
   it('reads no subscript or superscript in a footnote’s mark, an inline note, an escape or code', () => {
