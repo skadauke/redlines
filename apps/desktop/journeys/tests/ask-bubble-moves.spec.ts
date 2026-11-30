@@ -164,13 +164,16 @@ for (const scheme of ['light', 'dark'] as const) {
     // As far up and to the left as the pointer goes.
     await dragByTopEdge(j, -4000, -4000);
     const top = await bubbleBox(j);
+    expect(top.x, 'it moved to the left edge').toBeLessThan(40);
     expect(top.x, 'not past the left edge').toBeGreaterThanOrEqual(0);
+    expect(top.y, 'it moved up').toBeLessThan(placed.y);
     expect(top.y, 'not above the page').toBeGreaterThanOrEqual(0);
     expect(top.y, 'not under the title bar').toBeGreaterThanOrEqual(40);
     await j.shot(`ask-moves-corner-${scheme}`);
     // As far down and to the right.
     await dragByTopEdge(j, 4000, 4000);
     const foot = await bubbleBox(j);
+    expect(foot.x + foot.width, 'it moved to the right edge').toBeGreaterThan(1700 - 40);
     expect(foot.x + foot.width, 'not past the right edge').toBeLessThanOrEqual(1700);
     expect(foot.y, 'its top edge is in the window').toBeLessThan(800 - 20);
     // The close button, and the next bubble is placed by its text again.
