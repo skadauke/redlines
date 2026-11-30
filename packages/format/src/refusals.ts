@@ -347,9 +347,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/characters.ts',
-    'This change would cut a character in two: an emo',
+    'This change would write half a character: an emo',
     'keep',
-    'inventory #175',
+    'inventory #175: typing half a character, which no file can hold; an edit that starts or ends inside one takes it whole (#1601)',
   ],
   [
     'packages/format/src/code-edit.ts',

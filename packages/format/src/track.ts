@@ -77,7 +77,7 @@ import {
 import type { PipeWrite } from './table-rules.ts';
 import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
-import { assertWholeCharacters } from './characters.ts';
+import { wholeCharacters } from './characters.ts';
 import { EditError } from './errors.ts';
 import {
   addPerson,
@@ -5745,7 +5745,7 @@ function editsWidening(
   ctx: EditContext,
   widening: boolean,
 ): TrackedEdits {
-  for (const edit of edits) assertWholeCharacters(text, edit);
+  edits = edits.map((edit) => wholeCharacters(text, edit));
   // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
   // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edits = itemStartSpacesAll(text, edits);

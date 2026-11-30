@@ -1103,9 +1103,10 @@ at the outer edge of a whole inline construct. A marker never goes:
    its variation selector) and is two UTF-16 units outside the first plane: a position inside one
    is on the whole of it, as inside an entity, so that a change that starts inside one takes all of
    it as a substitution (`<!--sub k3x9 👨‍👩‍👧-->👨<!--/k3x9-->`). A change that starts or ends between
-   the two units of one character, or inserts half of one, is refused, in words that say so: it
-   would leave half a character in the file, which no tool reads back (the editor never makes one;
-   a program that counts in code units can). A shortcode is `:name:` of gemoji's kind: lowercase
+   the two units of one character takes the whole character, and text typed between them goes
+   after it (#1601): half a character in the file is something no tool reads back. A change that
+   inserts half of one is refused, in words that say so, since no edit could hold it (the editor
+   never makes either; a program that counts in code units can). A shortcode is `:name:` of gemoji's kind: lowercase
    letters, digits, `_` and `-` with a letter among them, `+1`, `-1`, `100` and `1234`, and the
    six names of one letter (`:x:`), whichever of them GitHub knows. The construct is read as it is when pending deletions are rejected, too: a comment's or a
    highlight's marker never stands between the pieces of an entity, a tag or a link's syntax that
@@ -2718,7 +2719,12 @@ it, one per line:
   that ends in an unescaped backslash goes in front of the backslash, since after it the backslash
   would escape the marker and the file would read otherwise than its newest view: the comment moves
   by one character, and nothing is escaped or added (#476; an escaped backslash, an even run of them,
-  stays in front of the point). A comment with a part that stays
+  stays in front of the point). A comment that starts a row with no pipe at its start has its
+  opener at the end of the row above, after its text and any closing pipe (below); where the
+  comment is all in rows that leave, and the row above stays, that opener is the first of those
+  rows', and goes with them: the comment becomes a point where the rule puts one, and the opener is
+  taken off the row above. Before, it stayed there with the closer written in front of it, which
+  hid it after a closing pipe, and the deletion was refused (#295). A comment with a part that stays
   loses only the part in the row, and one with an end in the row keeps its other end, the end that
   left standing where the point goes. A highlight has no point form and goes.
 - **Rules 3 and 4 for columns.** A column with another person's pending change in it, and a column
