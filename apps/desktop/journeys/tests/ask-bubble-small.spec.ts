@@ -1,6 +1,7 @@
 // Ask's bubble made as small as it goes (#1589): it never gets smaller than its field and its agent
-// row need, and grows to hold them and a few lines of what was said, so that nothing in it overlaps
-// another part or hangs out of its box over the text behind.
+// row need, and grows to hold them and the newest turn down to two lines of its answer, under the
+// agent's name, so that nothing in it overlaps another part or hangs out of its box over the text
+// behind.
 
 import { expect, test, type Journey } from '../src/journey.ts';
 
@@ -42,6 +43,34 @@ const MEASURE = `(() => {
   if (field && who && field.bottom > who.top + 0.5 && field.top < who.bottom - 0.5) out.overlapping.push('field/who');
   const ex = parts.exchange;
   out.exchangeShown = ex ? { client: ex.clientHeight, scroll: ex.scrollHeight } : null;
+  // The newest turn's answer: the lines it is laid out in, and how many of them show whole in the
+  // exchange, which scrolls, with the agent's name over them.
+  const turn = ex && ex.lastElementChild;
+  const answer = turn && turn.querySelector('.rl-qa-answer');
+  if (answer) {
+    const view = ex.getBoundingClientRect();
+    const walker = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const boxes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent.trim()) continue;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) if (r.height > 0) boxes.push([r.top, r.bottom]);
+    }
+    boxes.sort((a, b) => a[0] - b[0]);
+    const lines = [];
+    for (const [top, bottom] of boxes) {
+      const last = lines[lines.length - 1];
+      if (last && top < last.bottom - 1) last.bottom = Math.max(last.bottom, bottom);
+      else lines.push({ top, bottom });
+    }
+    const head = turn.querySelector('.rl-note-head').getBoundingClientRect();
+    out.answer = {
+      lines: lines.length,
+      shown: lines.filter((l) => l.top >= view.top - 0.5 && l.bottom <= view.bottom + 0.5).length,
+      nameShown: head.top >= view.top - 0.5 && head.bottom <= view.bottom + 0.5,
+    };
+  }
   out.fieldOverflow = parts.field ? { client: parts.field.clientHeight, scroll: parts.field.scrollHeight } : null;
   return out;
 })()`;
@@ -52,6 +81,8 @@ type Measure = {
   exchangeShown: { client: number; scroll: number };
   fieldOverflow: { client: number; scroll: number };
   root: { height: number };
+  /** The newest turn's answer, when it has one. */
+  answer?: { lines: number; shown: number; nameShown: boolean };
 };
 
 /** What shows of the bubble is whole: inside its box, apart, the field's text uncut. */
@@ -62,12 +93,20 @@ async function expectHolds(j: Journey, textSize: number, what: string): Promise<
   expect(found.fieldOverflow.scroll, `${what}: the field's text is cut off`).toBeLessThanOrEqual(
     found.fieldOverflow.client + 1,
   );
-  // At least three lines of what was said show (a line is 18 px), or all of it when it is shorter:
-  // four where half the window has the room.
-  expect(
-    found.exchangeShown.client,
-    `${what}: the exchange is squeezed away`,
-  ).toBeGreaterThanOrEqual(Math.min(found.exchangeShown.scroll, 50 * textSize));
+  // The agent's name shows, and two lines of the answer under it, or all of it when it is shorter.
+  // This is what it holds at the least, and the exchange is not squeezed away.
+  if (found.answer) {
+    expect(found.answer.nameShown, `${what}: the agent's name is out of view`).toBe(true);
+    expect(
+      found.answer.shown,
+      `${what}: two lines of the answer show (of ${found.answer.lines})`,
+    ).toBeGreaterThanOrEqual(Math.min(2, found.answer.lines));
+  } else {
+    expect(
+      found.exchangeShown.client,
+      `${what}: the exchange is squeezed away`,
+    ).toBeGreaterThanOrEqual(Math.min(found.exchangeShown.scroll, 30 * textSize));
+  }
   return found;
 }
 

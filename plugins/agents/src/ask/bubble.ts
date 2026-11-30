@@ -273,13 +273,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
    */
   let least = 0;
   const holdLeast = () => {
-    least = leastHeight(
-      root,
-      exchange,
-      [live, actions, composer],
-      noteScale(root),
-      win.innerHeight / 2,
-    );
+    least = leastHeight(root, exchange, [live, actions, composer], noteScale(root));
     root.style.minHeight = least > 0 ? `min(${least}px, calc(100vh - 32px))` : '';
   };
   /** The field as high as its text, up to its most lines, and no scroll bar until it passes them (#1380). */

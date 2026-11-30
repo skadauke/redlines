@@ -357,10 +357,11 @@ describe('the bubble’s agent menu (#507, #1379)', () => {
 
 describe('the bubble’s least height (#1589)', () => {
   const answered = view({ turns: [turn('When does it ship?', 'In April, after the review.')] });
-  /** Three and four lines of the exchange, at the theme's own size: the least the bubble holds of it. */
-  const THREE_LINES = 54;
-  const FOUR_LINES = 72;
+  /** A line of the bubble's text at the theme's own size is 19, and two are held of the answer. */
+  const TWO_LINES = 38;
   const PADDING = 9;
+  /** The question over two lines and the agent's name, 62 high, then an answer of seven lines. */
+  const TURN = { block: 62 + 126, answerAt: 62, answer: 126 };
 
   /** A bubble with an answer, laid out as `parts` say, and measured as it is when it changes. */
   function laidOut(parts: Parameters<typeof fakeLayout>[1], view = answered) {
@@ -373,20 +374,69 @@ describe('the bubble’s least height (#1589)', () => {
   }
   const floor = (px: number) => `min(${px}px, calc(100vh - 32px))`;
 
-  it('holds its field, its agent row and four lines of its answer, however small it was made', () => {
+  it('holds its field, its agent row, the question, the agent’s name and two lines of the answer, however small it was made', () => {
     // The exchange is squeezed away (`shown` 0) in a box made too small for it, as Stephan saw.
-    const { bubble, chrome } = laidOut({ all: 300, shown: 0, actions: 28, composer: 80 });
-    expect(bubble.el.style.minHeight).toBe(floor(chrome + FOUR_LINES + PADDING));
+    const { bubble, chrome } = laidOut({
+      all: 188,
+      shown: 0,
+      actions: 28,
+      composer: 80,
+      turn: TURN,
+    });
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + PADDING + 62 + TWO_LINES));
   });
 
   it('holds the same when its answer is shown at its full height, which it never exceeds', () => {
-    const { bubble, chrome } = laidOut({ all: 300, shown: 300, actions: 28, composer: 80 });
-    expect(bubble.el.style.minHeight).toBe(floor(chrome + FOUR_LINES + PADDING));
+    const { bubble, chrome } = laidOut({
+      all: 188,
+      shown: 188,
+      actions: 28,
+      composer: 80,
+      turn: TURN,
+    });
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + PADDING + 62 + TWO_LINES));
   });
 
-  it('holds the whole of an exchange that is shorter than four lines', () => {
-    const { bubble, chrome } = laidOut({ all: 30, shown: 30, actions: 28, composer: 80 });
-    expect(bubble.el.style.minHeight).toBe(floor(chrome + 30 + PADDING));
+  it('counts the two lines from the answer, whatever is above it: a question of three lines', () => {
+    const { bubble, chrome } = laidOut({
+      all: 206,
+      shown: 0,
+      actions: 28,
+      composer: 80,
+      turn: { block: 80 + 126, answerAt: 80, answer: 126 },
+    });
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + PADDING + 80 + TWO_LINES));
+  });
+
+  it('holds the whole of an answer of one line', () => {
+    const { bubble, chrome } = laidOut({
+      all: 80,
+      shown: 0,
+      actions: 28,
+      composer: 80,
+      turn: { block: 62 + 18, answerAt: 62, answer: 18 },
+    });
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + PADDING + 62 + 18));
+  });
+
+  it('holds a question that waits for its answer, up to three lines of it', () => {
+    const waiting = () => view({ pending: 'What?', line: running('Reading the document') });
+    const long = laidOut(
+      {
+        all: 100,
+        shown: 0,
+        live: 24,
+        composer: 0,
+        turn: { block: 100, answerAt: null, answer: 0 },
+      },
+      waiting(),
+    );
+    expect(long.bubble.el.style.minHeight).toBe(floor(long.chrome + PADDING + 57));
+    const short = laidOut(
+      { all: 30, shown: 0, live: 24, composer: 0, turn: { block: 30, answerAt: null, answer: 0 } },
+      waiting(),
+    );
+    expect(short.bubble.el.style.minHeight).toBe(floor(short.chrome + PADDING + 30));
   });
 
   it('holds only its field and agent row before there is an exchange', () => {
@@ -395,48 +445,78 @@ describe('the bubble’s least height (#1589)', () => {
   });
 
   it('grows as what it holds does: a field of more lines, a live line', () => {
-    const { bubble, chrome } = laidOut({ all: 300, shown: 120, actions: 28, composer: 80 });
-    expect(bubble.el.style.minHeight).toBe(floor(chrome + FOUR_LINES + PADDING));
+    const parts = { all: 188, shown: 120, actions: 28, composer: 80, turn: TURN };
+    const { bubble, chrome } = laidOut(parts);
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + PADDING + 62 + TWO_LINES));
     // The person types a longer question: the field is 40 higher, and the bubble must be too.
-    const taller = fakeLayout(bubble.el, { all: 300, shown: 120, actions: 28, composer: 120 });
+    const taller = fakeLayout(bubble.el, { ...parts, composer: 120 });
     bubble.el.querySelector('textarea')!.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(bubble.el.style.minHeight).toBe(floor(taller + FOUR_LINES + PADDING));
+    expect(bubble.el.style.minHeight).toBe(floor(taller + PADDING + 62 + TWO_LINES));
     expect(taller).toBe(chrome + 40);
-    // The agent starts on the next question: a live line of two lines' height.
+    // The agent starts on the next question: a live line of two lines' height, and the question
+    // that waits is the newest turn.
     const working = view({ turns: answered.turns, pending: 'And then?', line: running('Reading') });
     bubble.render(working);
-    const live = fakeLayout(bubble.el, { all: 300, shown: 120, live: 36, composer: 0 });
+    const live = fakeLayout(bubble.el, {
+      all: 188,
+      shown: 120,
+      live: 36,
+      composer: 0,
+      turn: { block: 30, answerAt: null, answer: 0 },
+    });
     bubble.render(working);
-    expect(bubble.el.style.minHeight).toBe(floor(live + FOUR_LINES + PADDING));
-  });
-
-  it('holds four lines of the exchange where half the window has room, and three where it has less', () => {
-    // happy-dom's window is 768 high: half of it is 384.
-    expect(window.innerHeight).toBe(768);
-    // The parts that are not the exchange are 137 with the padding: half the window has room.
-    const roomy = laidOut({ all: 300, shown: 0, actions: 28, composer: 80 });
-    expect(roomy.bubble.el.style.minHeight).toBe(floor(roomy.chrome + PADDING + FOUR_LINES));
-    // They are 337: half the window leaves 47, and three lines are held (54), not the 47.
-    const tight = laidOut({ all: 300, shown: 0, actions: 28, composer: 280 });
-    expect(tight.bubble.el.style.minHeight).toBe(floor(tight.chrome + PADDING + THREE_LINES));
-    // They are 557, more than half the window: the field and the agent row are held, and three
-    // lines of the exchange with them.
-    const over = laidOut({ all: 300, shown: 0, actions: 28, composer: 500 });
-    expect(over.chrome + PADDING).toBeGreaterThan(384);
-    expect(over.bubble.el.style.minHeight).toBe(floor(over.chrome + PADDING + THREE_LINES));
+    expect(bubble.el.style.minHeight).toBe(floor(live + PADDING + 30));
   });
 
   it('follows the text size, as every length of the bubble does', () => {
-    const { bubble } = laidOut({ all: 300, shown: 0, actions: 28, composer: 80 });
-    // The note scale is 2: every length is twice the theme's own. happy-dom reads no custom
-    // property from a style, so the one that is read is said.
+    const { bubble } = laidOut({ all: 188, shown: 0, actions: 28, composer: 80, turn: TURN });
+    // The note scale is 2: a line is twice the theme's own. happy-dom reads no custom property
+    // from a style, so the one that is read is said.
     vi.spyOn(window, 'getComputedStyle').mockReturnValue({
       getPropertyValue: (name: string) => (name === '--rl-note-scale' ? '2' : ''),
       paddingBottom: `${PADDING}px`,
     } as unknown as CSSStyleDeclaration);
-    const chrome = fakeLayout(bubble.el, { all: 300, shown: 0, actions: 28, composer: 80 });
+    const chrome = fakeLayout(bubble.el, {
+      all: 188,
+      shown: 0,
+      actions: 28,
+      composer: 80,
+      turn: TURN,
+    });
     bubble.render(answered);
-    expect(bubble.el.style.minHeight).toBe(floor(chrome + FOUR_LINES * 2 + PADDING));
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + PADDING + 62 + TWO_LINES * 2));
+  });
+
+  it('counts the two lines from the lines the answer is laid out in, where it can: a short first paragraph and the margin under it', () => {
+    const { bubble, chrome } = laidOut({
+      all: 188,
+      shown: 0,
+      actions: 28,
+      composer: 80,
+      turn: TURN,
+    });
+    const answer = bubble.el.querySelector<HTMLElement>('.rl-qa-answer')!;
+    // The answer starts at 68 (6 of padding, and 62 of the question and the name above it). One
+    // paragraph of a line (68–86), the next 6 under it, of two lines (92–110, 110–128): the second
+    // line ends 42 from the answer's top, not 38.
+    const lines = new Map<string, DOMRect[]>();
+    answer.replaceChildren(
+      ...['Yes.', 'In April, after the review.'].map((text) => {
+        const p = document.createElement('p');
+        p.textContent = text;
+        return p;
+      }),
+    );
+    lines.set('Yes.', [{ top: 68, bottom: 86, height: 18 } as DOMRect]);
+    lines.set('In April, after the review.', [
+      { top: 92, bottom: 110, height: 18 } as DOMRect,
+      { top: 110, bottom: 128, height: 18 } as DOMRect,
+    ]);
+    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
+      return (lines.get(this.startContainer.textContent ?? '') ?? []) as unknown as DOMRectList;
+    });
+    bubble.render(answered);
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + PADDING + 62 + 42));
   });
 });
 
