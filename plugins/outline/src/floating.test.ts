@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
-// The outline as a window under the title bar's button (#1193): it opens wherever the margin is,
-// even where the margin has no room for the lines at all (a text zoomed so far that it is gone).
+// The outline as a window under the title bar's button (#1193): the pointer resting on the button
+// shows it (#1392), wherever the margin is, even where the margin has no room for the lines at all
+// (a text zoomed so far that it is gone). It goes when the pointer leaves it and on Esc, it never
+// moves, and a click on the button changes nothing (#1581).
 
 import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor } from '@redlines/editor';
@@ -63,13 +65,45 @@ const key = (target: Element, name: string) =>
     new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }),
   );
 
+/** The title bar's button, which the outline knows by its mark. */
+function control() {
+  const button = document.createElement('button');
+  button.dataset['outlineControl'] = '';
+  button.append(document.createElement('span'));
+  document.body.append(button);
+  return button;
+}
+const outside = () => document.body;
+/** The pointer moves from `from` onto `to`, as the browser says it: out of one, over the other. */
+const move = (from: Element, to: Element, pointerType = 'mouse') => {
+  from.dispatchEvent(
+    new PointerEvent('pointerout', { bubbles: true, relatedTarget: to, pointerType }),
+  );
+  from.dispatchEvent(new PointerEvent('pointerleave', { relatedTarget: to, pointerType }));
+  to.dispatchEvent(
+    new PointerEvent('pointerover', { bubbles: true, relatedTarget: from, pointerType }),
+  );
+  to.dispatchEvent(new PointerEvent('pointerenter', { relatedTarget: from, pointerType }));
+};
+/** The pointer rests on the button: the window shows after the menus' pause. */
+const rest = (button: Element) => {
+  move(outside(), button);
+  vi.advanceTimersByTime(120);
+};
+/** The pointer leaves the button, or the window: the window goes after the menus' pause. */
+const leave = (from: Element) => {
+  move(from, outside());
+  vi.advanceTimersByTime(200);
+};
+const showing = () => nav().dataset['floating'] === 'true';
+
 describe('the outline as a window', () => {
   it('opens under the button, over the page, with every heading, where the margin has no room', () => {
-    const { editor } = mount();
+    mount();
     // The margin shows no lines here.
     expect(nav().dataset['ticks']).toBe('false');
-    expect(editor.commands.run('outline.toggle')).toBe(true);
-    expect(nav().dataset['floating']).toBe('true');
+    rest(control());
+    expect(showing()).toBe(true);
     expect(nav().hidden).toBe(false);
     expect(nav().parentElement).toBe(document.body);
     expect([nav().style.top, nav().style.right]).toEqual(['50px', '80px']);
@@ -78,13 +112,14 @@ describe('the outline as a window', () => {
   });
 
   it('tells the page when it shows and when it goes', () => {
-    const { editor } = mount();
+    mount();
     const heard: boolean[] = [];
     document.addEventListener(FLOATING_EVENT, (event) =>
       heard.push((event as CustomEvent<boolean>).detail),
     );
-    editor.commands.run('outline.toggle');
-    editor.commands.run('outline.toggle');
+    const button = control();
+    rest(button);
+    leave(button);
     expect(heard).toEqual([true, false]);
     expect(nav().dataset['floating']).toBeUndefined();
     // Back in the margin, in the pane.
@@ -93,7 +128,7 @@ describe('the outline as a window', () => {
 
   it('goes to a heading on a click, and puts itself away', () => {
     const { editor } = mount();
-    editor.commands.run('outline.toggle');
+    rest(control());
     items()[2]!.click();
     expect(
       editor.view.state.sliceDoc(editor.view.state.selection.main.head).startsWith('## Second'),
@@ -102,59 +137,74 @@ describe('the outline as a window', () => {
   });
 
   it('is put away by Esc, and by a press elsewhere but not on its button', () => {
-    const { editor } = mount();
-    editor.commands.run('outline.toggle');
+    mount();
+    const button = control();
+    rest(button);
     key(items()[0]!, 'Escape');
     expect(nav().dataset['floating']).toBeUndefined();
 
-    editor.commands.run('outline.toggle');
-    const control = document.createElement('button');
-    control.dataset['outlineControl'] = '';
-    document.body.append(control);
-    control.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
-    expect(nav().dataset['floating']).toBe('true');
+    move(button, outside());
+    rest(button);
+    button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(showing()).toBe(true);
     document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     expect(nav().dataset['floating']).toBeUndefined();
   });
 
-  it('puts the keyboard in the list, on the heading being read', () => {
-    const { editor } = mount();
-    editor.commands.run('outline.toggle');
-    expect(document.activeElement).toBe(items()[0]);
-    key(items()[0]!, 'ArrowDown');
-    expect(document.activeElement).toBe(items()[1]);
+  it('never moves: it stays where it opened until it goes (#1581)', () => {
+    mount();
+    const button = control();
+    rest(button);
+    const opened = { css: nav().style.cssText, parent: nav().parentElement };
+    // The page scrolls and the window is resized under it; the pointer goes from the button onto the
+    // window, and the focus comes into it.
+    document.dispatchEvent(new Event('scroll'));
+    window.dispatchEvent(new Event('resize'));
+    move(button, outside());
+    vi.advanceTimersByTime(100);
+    move(outside(), nav());
+    items()[2]!.focus();
+    vi.advanceTimersByTime(1000);
+    expect(showing()).toBe(true);
+    expect({ css: nav().style.cssText, parent: nav().parentElement }).toEqual(opened);
+    expect(nav().dataset['open']).toBe('true');
   });
 
-  it('says why when the document has too few headings, and shows nothing', () => {
-    const { editor, notice } = mount('# Only one\n\nText.\n');
-    editor.commands.run('outline.toggle');
-    expect(notice).toHaveBeenCalledOnce();
-    expect(nav().dataset['floating']).toBeUndefined();
+  it('does nothing for a click on the button: not shown, it stays away; shown, it stays', () => {
+    mount();
+    const button = control();
+    const click = () =>
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    click();
+    vi.advanceTimersByTime(1000);
+    expect(showing()).toBe(false);
+    rest(button);
+    const css = nav().style.cssText;
+    click();
+    vi.advanceTimersByTime(1000);
+    expect(showing()).toBe(true);
+    expect(nav().style.cssText).toBe(css);
+    expect(nav().dataset['open']).toBe('true');
+  });
+
+  it('is an outline for one heading', () => {
+    mount('# Only one\n\nText.\n');
+    rest(control());
+    expect(showing()).toBe(true);
+    expect(items().map((b) => b.textContent)).toEqual(['Only one']);
+  });
+
+  it('shows nothing, and says nothing, where there are no headings', () => {
+    const { notice } = mount('Just text.\n');
+    rest(control());
+    vi.advanceTimersByTime(1000);
+    expect(showing()).toBe(false);
+    expect(nav().hidden).toBe(true);
+    expect(notice).not.toHaveBeenCalled();
   });
 });
 
 describe('the window shown by the pointer resting on its button (#1392)', () => {
-  /** The title bar's button, which the outline knows by its mark. */
-  function control() {
-    const button = document.createElement('button');
-    button.dataset['outlineControl'] = '';
-    button.append(document.createElement('span'));
-    document.body.append(button);
-    return button;
-  }
-  const outside = () => document.body;
-  /** The pointer moves from `from` onto `to`, as the browser says it: out of one, over the other. */
-  const move = (from: Element, to: Element, pointerType = 'mouse') => {
-    from.dispatchEvent(
-      new PointerEvent('pointerout', { bubbles: true, relatedTarget: to, pointerType }),
-    );
-    from.dispatchEvent(new PointerEvent('pointerleave', { relatedTarget: to, pointerType }));
-    to.dispatchEvent(
-      new PointerEvent('pointerover', { bubbles: true, relatedTarget: from, pointerType }),
-    );
-    to.dispatchEvent(new PointerEvent('pointerenter', { relatedTarget: from, pointerType }));
-  };
-
   it('shows after the menus’ pause, and leaves the focus in the text', () => {
     mount();
     const button = control();
@@ -190,37 +240,6 @@ describe('the window shown by the pointer resting on its button (#1392)', () => 
     expect(nav().dataset['floating']).toBeUndefined();
   });
 
-  it('is pinned by a click, which puts the keyboard in it, and put away by the next', () => {
-    const { editor } = mount();
-    const button = control();
-    move(outside(), button);
-    vi.advanceTimersByTime(120);
-    expect(editor.commands.run('outline.toggle')).toBe(true);
-    expect(document.activeElement).toBe(items()[0]);
-    move(button, outside());
-    vi.advanceTimersByTime(1000);
-    expect(nav().dataset['floating']).toBe('true');
-    move(outside(), button);
-    editor.commands.run('outline.toggle');
-    expect(nav().dataset['floating']).toBeUndefined();
-    // The pointer that stays shows nothing again until it comes back.
-    vi.advanceTimersByTime(1000);
-    expect(nav().dataset['floating']).toBeUndefined();
-  });
-
-  it('opens pinned on a click before the pause, and the pause shows nothing after', () => {
-    const { editor } = mount();
-    const button = control();
-    move(outside(), button);
-    vi.advanceTimersByTime(50);
-    editor.commands.run('outline.toggle');
-    expect(nav().dataset['floating']).toBe('true');
-    vi.advanceTimersByTime(100);
-    move(button, outside());
-    vi.advanceTimersByTime(1000);
-    expect(nav().dataset['floating']).toBe('true');
-  });
-
   it('shows nothing for a pointer that only passes over the button', () => {
     mount();
     const button = control();
@@ -231,22 +250,14 @@ describe('the window shown by the pointer resting on its button (#1392)', () => 
     expect(nav().dataset['floating']).toBeUndefined();
   });
 
-  it('shows nothing, and says nothing, where there are too few headings', () => {
-    const { notice } = mount('# Only one\n\nText.\n');
-    move(outside(), control());
-    vi.advanceTimersByTime(1000);
-    expect(nav().dataset['floating']).toBeUndefined();
-    expect(notice).not.toHaveBeenCalled();
-  });
-
-  it('leaves a finger’s tap to the click', () => {
+  it('leaves a finger’s tap to the click, which changes nothing', () => {
     mount();
     move(outside(), control(), 'touch');
     vi.advanceTimersByTime(1000);
     expect(nav().dataset['floating']).toBeUndefined();
   });
 
-  it('is put away by Esc and by a press elsewhere, as the pinned window is', () => {
+  it('is put away by Esc and by a press elsewhere', () => {
     mount();
     const button = control();
     move(outside(), button);
@@ -259,5 +270,28 @@ describe('the window shown by the pointer resting on its button (#1392)', () => 
     expect(nav().dataset['floating']).toBe('true');
     document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     expect(nav().dataset['floating']).toBeUndefined();
+  });
+
+  it('goes when the pointer leaves it with the keyboard in its list, and takes nothing with it (#1581)', () => {
+    const { editor } = mount();
+    const button = control();
+    rest(button);
+    // ⌃⌘O while the window shows: the keyboard goes into its list.
+    expect(editor.commands.run('outline.focus')).toBe(true);
+    expect(nav().contains(document.activeElement)).toBe(true);
+    leave(button);
+    expect(nav().dataset['floating']).toBeUndefined();
+    // Back in the margin, closed: it was drawn again under the focus, which took the list open there
+    // and left it open for good, where neither the pointer leaving nor Esc closed it.
+    expect(nav().dataset['open']).toBe('false');
+    expect(nav().parentElement?.className).toBe('rl-main');
+    // The pointer opens the margin's list and closes it again, as ever.
+    const panel = nav().querySelector<HTMLElement>('.rl-outline-panel')!;
+    panel.dispatchEvent(new MouseEvent('mouseenter'));
+    vi.advanceTimersByTime(100);
+    expect(nav().dataset['open']).toBe('true');
+    panel.dispatchEvent(new MouseEvent('mouseleave'));
+    vi.advanceTimersByTime(300);
+    expect(nav().dataset['open']).toBe('false');
   });
 });

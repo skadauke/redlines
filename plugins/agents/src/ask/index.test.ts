@@ -1844,3 +1844,212 @@ describe('the bubble’s size (#1378)', () => {
     expect(heardOf(rail.pins[0]!.held).resized).toBeGreaterThan(before);
   });
 });
+
+const geometry = (left: number, top: number, right: number, bottom: number) =>
+  ({ left, top, right, bottom, width: right - left, height: bottom - top }) as DOMRect;
+
+/**
+ * Gives the editor a window `width` wide, with its text column from 260 to 940 and 24 of padding
+ * either side, and the bubble a box of 400 by 200: happy-dom lays nothing out. What it returns is
+ * what a test changes to change the window. One stand-in answers for every element, since a
+ * second one on the same prototype would take the first one's place.
+ */
+function lay(editor: Editor, width: number) {
+  const page = { width, bubble: { width: 400, height: 200 } };
+  const { scrollDOM, contentDOM } = editor.view;
+  Object.defineProperty(scrollDOM, 'clientWidth', { configurable: true, get: () => page.width });
+  contentDOM.style.paddingLeft = '24px';
+  contentDOM.style.paddingRight = '24px';
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this === scrollDOM) return geometry(0, 52, page.width, 652);
+    if (this === contentDOM) return geometry(260, 0, 940, 3000);
+    if (this.classList.contains('rl-qa')) {
+      return geometry(0, 0, page.bubble.width, page.bubble.height);
+    }
+    return geometry(0, 0, 0, 0);
+  });
+  return page;
+}
+
+describe('the bubble’s width in the margin (#1590)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is held to the margin where the rail lays it out, which a window of this size leaves 324', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    lay(editor, 1300);
+    start(editor);
+    expect(rail.pins).toHaveLength(1);
+    // The column ends at 916, the rail starts at 960, and 16 are left to the window's edge.
+    expect(bubble()?.style.maxWidth).toBe('324px');
+  });
+
+  it('is whole where the margin has the room, and is held again when the window narrows', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    const page = lay(editor, 1500);
+    start(editor);
+    expect(bubble()?.style.maxWidth).toBe('');
+    page.width = 1250;
+    window.dispatchEvent(new Event('resize'));
+    expect(bubble()?.style.maxWidth).toBe('274px');
+    // And whole again where the window is wide again.
+    page.width = 1500;
+    window.dispatchEvent(new Event('resize'));
+    expect(bubble()?.style.maxWidth).toBe('');
+  });
+
+  it('is as wide as the margin where Ask places it itself, beside the column', () => {
+    const { editor } = mount();
+    lay(editor, 1300);
+    start(editor);
+    expect(bubble()?.style.left).toBe('960px');
+    expect(bubble()?.style.maxWidth).toBe('324px');
+  });
+});
+
+describe('the bubble moves by its top edge (#1590)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Drags the bubble's top edge by `dx`, `dy`, as a pointer does. */
+  function dragTop(dx: number, dy: number, button = 0): void {
+    const grip = document.querySelector<HTMLElement>('.rl-qa-grip')!;
+    const at = (target: EventTarget, type: string, x: number, y: number) =>
+      target.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button }),
+      );
+    at(grip, 'pointerdown', 500, 300);
+    at(window, 'pointermove', 500 + dx / 2, 300 + dy / 2);
+    at(window, 'pointermove', 500 + dx, 300 + dy);
+    at(window, 'pointerup', 500 + dx, 300 + dy);
+  }
+  const spot = () => [bubble()!.style.left, bubble()!.style.top];
+
+  it('follows the pointer from its top edge, and keeps its place while it is open', async () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    start(editor);
+    // Beside the column: 960, level with the selection's top (the editor's own top is 52).
+    expect(bubble()!.style.left).toBe('960px');
+    const [left, top] = [parseFloat(bubble()!.style.left), parseFloat(bubble()!.style.top)];
+    dragTop(-300, 90);
+    expect(spot()).toEqual([`${left - 300}px`, `${top + 90}px`]);
+    // The text moves, the window is resized, an answer comes: it stays where it was left.
+    editor.view.dispatch({ changes: { from: 0, insert: 'Added line.\n\n' } });
+    window.dispatchEvent(new Event('resize'));
+    ask('Q');
+    await answered();
+    expect(spot()).toEqual([`${left - 300}px`, `${top + 90}px`]);
+  });
+
+  it('is kept inside the window, and its top edge in view', () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    start(editor);
+    dragTop(-5000, -5000);
+    // 16 from the left edge; at the top of the page, which is what shows under the editor's top.
+    expect(spot()).toEqual(['16px', '0px']);
+    dragTop(9000, 9000);
+    // 1500 less its 400 and 16: the right edge; and its top edge a grip's reach above the window's
+    // foot: 768 less 32, less the 52 that the editor starts at.
+    expect(spot()).toEqual(['1084px', '684px']);
+  });
+
+  it('is as wide as it wants once it is moved: the cap of the margin it was in is taken away', () => {
+    const { editor } = mount();
+    lay(editor, 1300);
+    start(editor);
+    // Beside the column the margin leaves it 324 of its 400, and the cap holds it to that.
+    expect(bubble()!.style.maxWidth).toBe('324px');
+    dragTop(-300, 60);
+    // In the text column it is no longer in the margin: the cap is gone, and the window's own
+    // limit is all that is left, so that its resize edge can make it wider than the margin was.
+    expect(bubble()!.style.maxWidth).toBe('');
+    // A later place of it (the window's size, the text) does not put the cap back.
+    window.dispatchEvent(new Event('resize'));
+    editor.view.dispatch({ changes: { from: 0, insert: 'Added line.\n\n' } });
+    expect(bubble()!.style.maxWidth).toBe('');
+  });
+
+  it('is as wide as it wants once it is moved off the rail, which held it to the margin', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    lay(editor, 1300);
+    start(editor);
+    expect(bubble()!.style.maxWidth).toBe('324px');
+    dragTop(-300, 60);
+    expect(bubble()!.style.maxWidth).toBe('');
+  });
+
+  it('is not moved by another button than the main one', () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    start(editor);
+    const before = spot();
+    dragTop(-200, 50, 2);
+    expect(spot()).toEqual(before);
+  });
+
+  it('lets the rail go when it is moved, and the rail does not take it back', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    lay(editor, 1500);
+    start(editor);
+    const held = rail.pins[0]!.held;
+    expect(bubble()!.classList).toContain('rl-qa-railed');
+    // The rail wrote its place, as it does.
+    bubble()!.style.left = '960px';
+    bubble()!.style.top = '295px';
+    // A press on the strip is not a move: the rail keeps it.
+    const grip = document.querySelector<HTMLElement>('.rl-qa-grip')!;
+    grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 500, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 500 }));
+    expect(heardOf(held).release).toBe(0);
+    dragTop(-200, 40);
+    expect(heardOf(held).release).toBe(1);
+    expect(spot()).toEqual(['760px', '335px']);
+    expect(bubble()!.classList).not.toContain('rl-qa-railed');
+    // It is its own again: the rail is not asked, and not told of a layout, whatever changes.
+    const asked = rail.pinToRail.mock.calls.length;
+    const told = heardOf(held).resized;
+    window.dispatchEvent(new Event('resize'));
+    editor.view.dispatch({ changes: { from: 0, insert: 'Added line.\n\n' } });
+    expect(rail.pinToRail.mock.calls.length).toBe(asked);
+    expect(heardOf(held).resized).toBe(told);
+    expect(spot()).toEqual(['760px', '335px']);
+    // The rail is let go once: closing the bubble does not release it again.
+    key('Escape');
+    expect(heardOf(held).release).toBe(1);
+  });
+
+  it('asks the editor’s scroller for the room under it, where it is moved below a short document', () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    const scroller = editor.view.scrollDOM;
+    vi.spyOn(scroller, 'clientHeight', 'get').mockImplementation(
+      () => 400 + (parseFloat(scroller.style.paddingBottom) || 0),
+    );
+    start(editor);
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(380);
+    dragTop(0, 200);
+    // 300 + 380 + 16 is 296 more than the scroller's 400.
+    expect(scroller.style.paddingBottom).toBe('296px');
+    key('Escape');
+    expect(scroller.style.paddingBottom).toBe('');
+  });
+
+  it('is placed by the text again for the next question, and not where the last was left', () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    start(editor);
+    const placedBy = spot();
+    dragTop(-300, 120);
+    expect(spot()).not.toEqual(placedBy);
+    key('Escape');
+    start(editor);
+    expect(spot()).toEqual(placedBy);
+  });
+});

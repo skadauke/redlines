@@ -9,6 +9,8 @@ import {
   referenceList,
   type Run,
   type StyleName,
+  type Substitute,
+  substituteOfCsl,
 } from './index.ts';
 
 const BIB = `
@@ -87,8 +89,13 @@ const BIB = `
 const bib = parseBibtex(BIB);
 /** The runs as Markdown says them: italics between asterisks. */
 const said = (runs: Run[]) => runs.map((run) => (run.italic ? `*${run.text}*` : run.text)).join('');
-const list = (keys: string[], style: StyleName = 'chicago-author-date', nocite: string[] = []) =>
-  referenceList(makeContext(bib, style, keys), keys, nocite).map((each) =>
+const list = (
+  keys: string[],
+  style: StyleName = 'chicago-author-date',
+  nocite: string[] = [],
+  substitute?: Substitute,
+) =>
+  referenceList(makeContext(bib, style, keys, substitute), keys, nocite).map((each) =>
     each.label ? `[${each.label}] ${said(each.runs)}` : said(each.runs),
   );
 
@@ -124,12 +131,59 @@ describe('the list of works cited, Chicago author-date', () => {
     ]);
   });
 
-  it('sorts by author and year, tells one author’s works of a year apart, and prints an author again as a rule', () => {
+  it('sorts by author and year, tells one author’s works of a year apart, and prints the author again, as Pandoc does (#1602)', () => {
     expect(list(['notes', 'literate', 'knuth1984', 'lamport1994'])).toEqual([
+      'Knuth, Donald E. 1984a. “Literate Programming.” *The Computer Journal* 27 (2): 97–111. https://doi.org/10.1093/comjnl/27.2.97.',
+      'Knuth, Donald E. 1984b. *The TeXbook*. Addison-Wesley.',
+      'Lamport, Leslie. 1994. *LaTeX: A Document Preparation System*. Reading, MA: Addison-Wesley.',
+      'Lovelace, Ada. 1843. “Notes on the Engine.” In *Scientific Memoirs*, edited by Richard Taylor, 666–731. London: Richard and John E. Taylor.',
+    ]);
+  });
+
+  it('uses the substitute a CSL file sets, by its rule (#1602)', () => {
+    const keys = ['notes', 'literate', 'knuth1984', 'lamport1994'];
+    const csl = (attrs: string) => `<style><bibliography ${attrs}><layout/></bibliography></style>`;
+    const dashes = substituteOfCsl(csl('subsequent-author-substitute="———"'));
+    expect(dashes).toEqual({ text: '———', rule: 'complete-all' });
+    expect(list(keys, 'chicago-author-date', [], dashes)).toEqual([
       'Knuth, Donald E. 1984a. “Literate Programming.” *The Computer Journal* 27 (2): 97–111. https://doi.org/10.1093/comjnl/27.2.97.',
       '———. 1984b. *The TeXbook*. Addison-Wesley.',
       'Lamport, Leslie. 1994. *LaTeX: A Document Preparation System*. Reading, MA: Addison-Wesley.',
       'Lovelace, Ada. 1843. “Notes on the Engine.” In *Scientific Memoirs*, edited by Richard Taylor, 666–731. London: Richard and John E. Taylor.',
+    ]);
+    const each = substituteOfCsl(
+      csl('subsequent-author-substitute="--" subsequent-author-substitute-rule="complete-each"'),
+    );
+    expect(each?.rule).toBe('complete-each');
+    expect(list(['literate', 'knuth1984'], 'chicago-author-date', [], each)[1]).toBe(
+      '--. 1984b. *The TeXbook*. Addison-Wesley.',
+    );
+    expect(substituteOfCsl(csl('class="in-text"'))).toBeUndefined();
+    expect(
+      substituteOfCsl('<style><bibliography subsequent-author-substitute="">'),
+    ).toBeUndefined();
+  });
+
+  it('finds the bibliography tag past a comment and a > in an attribute (#1602)', () => {
+    expect(
+      substituteOfCsl(
+        '<!-- <bibliography x> --><style><bibliography note="a > b" subsequent-author-substitute="&amp;&gt;"><layout/></bibliography></style>',
+      ),
+    ).toEqual({ text: '&>', rule: 'complete-all' });
+  });
+
+  it('does not match an editor with an author of the same name (#1602)', () => {
+    const mixed = parseBibtex(
+      '@book{w, author = {Knuth, Donald E.}, title = {Written}, year = {1989}}\n@book{e, editor = {Knuth, Donald E.}, title = {Edited}, year = {1990}}',
+    );
+    const dashes: Substitute = { text: '———', rule: 'complete-all' };
+    const lines = referenceList(makeContext(mixed, 'chicago-author-date', ['w', 'e'], dashes), [
+      'w',
+      'e',
+    ]).map((each) => said(each.runs));
+    expect(lines).toEqual([
+      'Knuth, Donald E. 1989. *Written*.',
+      'Knuth, Donald E., ed. 1990. *Edited*.',
     ]);
   });
 
@@ -161,6 +215,25 @@ describe('the list of works cited, APA and numbers', () => {
     expect(list(['edited'], 'apa')).toEqual([
       'Hopper, G. (Ed.). (1952). *Compilers*. Remington Rand.',
     ]);
+  });
+
+  it('prints the author in every APA entry, year in parentheses after it (#1602)', () => {
+    expect(list(['literate', 'knuth1984'], 'apa')).toEqual([
+      'Knuth, D. E. (1984a). Literate Programming. *The Computer Journal*, *27*(2), 97–111. https://doi.org/10.1093/comjnl/27.2.97',
+      'Knuth, D. E. (1984b). *The TeXbook*. Addison-Wesley.',
+    ]);
+    expect(list(['org'], 'apa')).toEqual(['World Health Organization. (2020). *Report*.']);
+    expect(
+      list(['literate', 'knuth1984'], 'apa', [], { text: '———', rule: 'complete-all' })[1],
+    ).toBe('———. (1984b). *The TeXbook*. Addison-Wesley.');
+  });
+
+  it('puts the title first, ahead of the year, where an APA work has no author (#1602)', () => {
+    const anon = parseBibtex(
+      '@book{anon, title = {Unsigned Work}, year = {2001}, publisher = {Press}}',
+    );
+    const runs = referenceList(makeContext(anon, 'apa', ['anon']), ['anon'])[0]?.runs ?? [];
+    expect(said(runs)).toBe('*Unsigned Work*. (2001). Press.');
   });
 
   it('numbers the works in the order they are first cited', () => {

@@ -635,6 +635,7 @@ const bibliographyLoader = ViewPlugin.fromClass(
         if (refs.csl && cslText === null) trouble.push({ path: refs.csl, problem: 'unread' });
         this.tell(trouble);
         const style = (cslText ? api.styleOfCsl(cslText) : undefined) ?? 'chicago-author-date';
+        const substitute = cslText ? api.substituteOfCsl(cslText) : undefined;
         const loaded: Loaded | null =
           bib.size === 0
             ? null
@@ -642,7 +643,7 @@ const bibliographyLoader = ViewPlugin.fromClass(
                 stamp: named,
                 api,
                 options,
-                context: (cited) => api.makeContext(bib, style, cited),
+                context: (cited) => api.makeContext(bib, style, cited, substitute),
               };
         view.dispatch({ effects: setBibliography.of(loaded) });
       } catch {

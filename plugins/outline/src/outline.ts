@@ -1,7 +1,9 @@
 // The outline (design §6.4): an animated outline of the document's headings in the left margin. At
-// rest it is a column of short lines, one for each heading, longer for the higher levels, with the
-// line of the section being read in ink; with the pointer on it, or the focus in it, it opens into a
-// list of the headings' text; a click on one goes to it, and when the pointer leaves it closes.
+// rest it is a column of short lines, one for each heading (one is enough), longer for the higher
+// levels, with the line of the section being read in ink; with the pointer on it, or the focus in
+// it, it opens into a list of the headings' text; a click on one goes to it, and when the pointer
+// leaves it closes. The title bar's button shows it as a window while the pointer rests on it, and
+// that is all the button does.
 //
 // It stands in the pane the editor scrolls in, at its left edge, and not in the editor, so that it
 // stays where it is as the text scrolls, and moves with the pane when the file sidebar opens. Only
@@ -18,7 +20,7 @@ import { type Heading, headingsOf } from './headings.ts';
 import { STYLE, STYLE_ID } from './styles.ts';
 
 /** Where the editor's pane is, which the outline is placed by. */
-export interface PaneBox {
+interface PaneBox {
   /** The element that holds the outline: the pane's parent, which the outline is positioned in. */
   host: HTMLElement;
   /** The pane's left and top in `host`, and its height, in px. */
@@ -43,12 +45,12 @@ export interface OutlineGeometry {
 
 export interface OutlineOptions {
   geometry?: OutlineGeometry;
-  /** Says a short word to the person, as when the outline has too few headings to show. */
+  /** Says a short word to the person, as when the outline has no headings to show. */
   notice?: (message: string) => void;
   /** How long the pointer rests on a cut-off heading before its full text shows: the title bar's `TOOLTIP_MS`. */
   tooltipMs?: number;
   /**
-   * The box of the control that opens the outline as a window (the title bar's button): the window
+   * The box of the control that shows the outline as a window (the title bar's button): the window
    * hangs under it, at the right. Default: under the element marked `data-outline-control`, else at
    * the top right of the window.
    */
@@ -64,6 +66,13 @@ export interface OutlineOptions {
 /** Sent from the document, bubbling, when the outline's window opens or closes (`detail`: whether it shows). */
 export const FLOATING_EVENT = 'rl-outline-floating';
 
+/**
+ * Sent from the document, bubbling, when the number of headings the outline has changes, and once
+ * when it is made (`detail`: how many). The outline is there for one, and not for none, which the
+ * title bar's button shows by being dimmed, and says why.
+ */
+export const HEADINGS_EVENT = 'rl-outline-headings';
+
 /** How long after the text changes the headings are read again: not at each keystroke. */
 const REFRESH_MS = 250;
 /** How long after a scroll or a resize the reading place and the placing are worked out again. */
@@ -73,10 +82,10 @@ const OPEN_MS = 70;
 const CLOSE_MS = 160;
 /** A heading is the section being read once its line is this far below the top of the pane or above. */
 const READING_LINE = 80;
-/** Fewer headings than this are not worth an outline. */
-const MIN_HEADINGS = 2;
-/** What the command says when there are fewer. */
-const TOO_FEW = 'The outline needs a document with two headings.';
+/** Fewer headings than this are no outline: a document with one has one (#1581). */
+const MIN_HEADINGS = 1;
+/** Why there is no outline: what the command says, and what the title bar's button says on hover. */
+export const NO_HEADINGS = 'The outline needs a heading.';
 /** The room the lines need in the margin: the change bars' reach, the strip, and a gap. */
 const BAR_REACH = 36;
 const STRIP = 38;
@@ -167,13 +176,13 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
      */
     private pinned: number | null = null;
     private open = false;
-    /** Shown as a window over the page, from the title bar's button, wherever the margin is. */
-    private floating = false;
     /**
-     * The window was shown by the pointer resting on its button, and goes when the pointer has left
-     * both; a click on the button pins it (#1392).
+     * Shown as a window over the page, wherever the margin is, by the pointer resting on the title
+     * bar's button: it goes when the pointer has left both, and on Esc (#1392, #1581).
      */
-    private peeking = false;
+    private floating = false;
+    /** How many headings the page was last told of (`HEADINGS_EVENT`): none before the first. */
+    private told = -1;
     private peekTimer: ReturnType<typeof setTimeout> | undefined;
     private unpeekTimer: ReturnType<typeof setTimeout> | undefined;
     private hovered = false;
@@ -282,36 +291,11 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       return true;
     }
 
-    isFloating(): boolean {
-      return this.floating;
-    }
-
     /**
-     * Opens the outline as a window under the title bar's button, wherever the margin is, or puts it
-     * away: a click on the button. A window the pointer showed is pinned instead, and stays when the
-     * pointer leaves. False where there are too few headings to show one.
+     * Shows the window under the title bar's button, wherever the margin is. It leaves the focus in
+     * the text, and doesn't move again until it goes. False where there are no headings to show.
      */
-    toggleFloating(): boolean {
-      // The pause that was running shows nothing after the click: the pointer has to come again.
-      clearTimeout(this.peekTimer);
-      if (this.peeking) {
-        this.peeking = false;
-        clearTimeout(this.unpeekTimer);
-        this.focusItem(this.current);
-        return true;
-      }
-      if (this.floating) {
-        this.closeFloating();
-        return true;
-      }
-      return this.showFloating(true);
-    }
-
-    /**
-     * Shows the window. Given `focus`, the keyboard goes to the heading being read, as for a click
-     * or a key; a window the pointer shows leaves the focus in the text.
-     */
-    private showFloating(focus: boolean): boolean {
+    private showFloating(): boolean {
       if (this.headings.length < MIN_HEADINGS) return false;
       this.floating = true;
       const { nav } = this;
@@ -333,7 +317,6 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       this.doc.addEventListener('pointerdown', this.pressed, true);
       this.locate();
       this.setOpen(true);
-      if (focus) this.focusItem(this.current);
       this.announce();
       return true;
     }
@@ -348,12 +331,12 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       clearTimeout(this.peekTimer);
       this.peekTimer = setTimeout(() => {
         if (this.floating) return;
-        // Too few headings: the pointer shows nothing, and says nothing (a click says why).
-        this.peeking = this.showFloating(false);
+        // No headings: the pointer shows nothing and says nothing; the button says why (#1581).
+        this.showFloating();
       }, hoverOpenMs);
     };
 
-    /** The pointer left the control: a window it showed goes soon, unless it is on the window. */
+    /** The pointer left the control: the window goes soon, unless it is on the window. */
     private readonly outOfControl = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return;
       const control = controlOf(event.target);
@@ -374,17 +357,23 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
     };
 
     private leaveSoon(): void {
-      if (!this.peeking) return;
+      if (!this.floating) return;
       clearTimeout(this.unpeekTimer);
-      this.unpeekTimer = setTimeout(() => {
-        if (this.peeking) this.closeFloating(false);
-      }, hoverCloseMs);
+      this.unpeekTimer = setTimeout(() => this.closeFloating(), hoverCloseMs);
     }
 
-    private closeFloating(refocus = true): void {
+    private closeFloating(): void {
       if (!this.floating) return;
+      // The keyboard goes back to the text first. The list is drawn again below and the outline
+      // moved to the margin, which would take the focus from it without a word, or give it to the
+      // list there and open it for good: neither the pointer leaving nor Esc closed it then (#1581).
+      const kept = this.doc.activeElement;
+      if (kept instanceof HTMLElement && this.nav.contains(kept)) {
+        this.view.focus();
+        if (this.nav.contains(this.doc.activeElement)) kept.blur();
+      }
+      this.focusedIn = false;
       this.floating = false;
-      this.peeking = false;
       clearTimeout(this.peekTimer);
       clearTimeout(this.unpeekTimer);
       const { nav } = this;
@@ -396,7 +385,6 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       this.host = null;
       this.render();
       this.locate();
-      if (refocus && nav.contains(this.doc.activeElement)) this.view.focus();
       this.announce();
     }
 
@@ -411,7 +399,7 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       const target = event.target;
       if (!(target instanceof Node) || this.nav.contains(target)) return;
       if (target instanceof Element && target.closest('[data-outline-control]')) return;
-      this.closeFloating(false);
+      this.closeFloating();
     };
 
     /**
@@ -477,8 +465,15 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
         const moved = this.headings.findIndex((heading) => heading.from === focusedFrom);
         if (moved >= 0) hadFocus = moved;
       }
-      if (this.floating && this.headings.length < MIN_HEADINGS) this.closeFloating(false);
+      if (this.floating && this.headings.length < MIN_HEADINGS) this.closeFloating();
       this.nav.hidden = this.headings.length < MIN_HEADINGS;
+      this.nav.dataset['headings'] = String(this.headings.length);
+      if (this.told !== this.headings.length) {
+        this.told = this.headings.length;
+        this.doc.dispatchEvent(
+          new CustomEvent(HEADINGS_EVENT, { bubbles: true, detail: this.headings.length }),
+        );
+      }
       this.ticks.replaceChildren(
         ...this.headings.map(({ level }) => {
           const tick = element(this.doc, 'span', 'rl-outline-tick');
@@ -639,7 +634,7 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
       // Out of the way at once: the pointer that stays over it opens nothing until it comes again.
       clearTimeout(this.openTimer);
       this.setOpen(false);
-      this.closeFloating(false);
+      this.closeFloating();
     }
 
     private readonly hint = (event: MouseEvent) => {
@@ -755,20 +750,7 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
         if (!instance) return false;
         if (instance.focusCurrent()) return true;
         // Nothing to show: a key that did nothing without a word would be no answer.
-        options.notice?.(TOO_FEW);
-        return options.notice !== undefined;
-      },
-    },
-    {
-      id: 'outline.toggle',
-      title: 'Outline',
-      group: 'outline',
-      runsInFields: true,
-      // The title bar's button: the outline as a window under it, at every text size.
-      run: () => {
-        if (!instance) return false;
-        if (instance.toggleFloating()) return true;
-        options.notice?.(TOO_FEW);
+        options.notice?.(NO_HEADINGS);
         return options.notice !== undefined;
       },
     },
