@@ -302,12 +302,10 @@ describe('blocks', () => {
     select(editor, 4);
     // The first item has nothing to go under: Indent is disabled, and says why.
     expect(editor.getUiState().disabledReasons['block.indent']).toBe(
-      "The first item of a list can't be indented: there is no item to put it under.",
+      'The first item has no item above it to go under.',
     );
     editor.commands.run('block.indent');
-    expect(refused).toEqual([
-      "The first item of a list can't be indented: there is no item to put it under.",
-    ]);
+    expect(refused).toEqual(['The first item has no item above it to go under.']);
     refused.length = 0;
     // A top-level item is under no item to come out of.
     editor.commands.run('block.outdent');

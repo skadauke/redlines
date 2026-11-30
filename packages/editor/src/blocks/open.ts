@@ -479,7 +479,7 @@ const EMPTIED_NEXT_TO_CHANGE =
   "This would leave an empty item that Markdown can't hold under the text above it, and a pending change or a comment next to it can't be taken out with it. Decide the change (or remove the comment) first, or leave some text in the item.";
 
 const EMPTIED_BELOW =
-  "This would leave an empty item that Markdown can't hold under the text above it, and what follows it would read as part of that text (its own next lines, or a number other than 1). Leave some text in the item.";
+  "An item with no text can't stay under a line of text. Leave some text in it, or delete the whole item.";
 
 /**
  * An edit of the person's, Track Changes off, that would leave an empty item Markdown can't hold

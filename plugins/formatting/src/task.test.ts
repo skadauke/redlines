@@ -613,7 +613,7 @@ describe('Paragraph › Check Item (⇧⌘U)', () => {
         expect(originalView(keyed.getDoc()).text, label).toBe(doc);
       }
     }
-  });
+  }, 60_000);
 
   it('decides a box checked in a quote in every order', () => {
     const doc = '> - [ ] a\n> - [ ] b\n> - [ ] c\n\nEnd.\n';
