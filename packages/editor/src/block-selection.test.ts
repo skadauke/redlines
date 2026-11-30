@@ -153,8 +153,23 @@ describe('the space between the blocks of a selection (#1572)', () => {
     expect(spans([band(10, 30), band(40, 60)])[0]?.[1]).toBe(60);
   });
 
-  it('leaves a table away from every band alone, and draws no band for it', () => {
+  it('leaves a table away from every piece alone, and draws no band for it', () => {
     expect(spans([tinted(10, 40)])).toEqual([]);
-    expect(spans([tinted(10, 40), tinted(60, 90)])).toEqual([]);
+    expect(spans([tinted(10, 40), tinted(40, 90)])).toEqual([]);
+  });
+
+  it('fills the space between two pieces tinted on their own, a band of its own', () => {
+    // The text of the block the selection starts in, and a table below it.
+    expect(spans([tinted(10, 22), tinted(40, 80)])).toEqual([[22, 40]]);
+    // Two tables, and the table and the text of the block the selection ends in.
+    expect(spans([tinted(10, 40), tinted(60, 90), tinted(110, 122)])).toEqual([
+      [40, 60],
+      [90, 110],
+    ]);
+    // With a band after the table, which goes on to the table's edge as well.
+    expect(spans([tinted(10, 22), tinted(40, 80), band(100, 140)])).toEqual([
+      [22, 40],
+      [80, 140],
+    ]);
   });
 });

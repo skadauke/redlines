@@ -206,15 +206,21 @@ function textOf(line: HTMLElement): Piece | null {
   };
 }
 
-/** The line drawn next to `line` in the direction asked, past the room between blocks. */
+/**
+ * The line drawn next to `el` in the direction asked, past the room between blocks, and past a table
+ * or a struck block, which are the selection's own and have no text to join. Null where another
+ * widget stands first.
+ */
 function lineBeside(
-  line: HTMLElement | undefined,
+  el: HTMLElement | undefined,
   step: 'previousElementSibling' | 'nextElementSibling',
 ): HTMLElement | null {
-  for (let el = line?.[step]; el; el = el[step]) {
-    if (!(el instanceof HTMLElement) || el.getBoundingClientRect().height === 0) continue;
-    // A table or a widget is no line of text.
-    return el.classList.contains('cm-line') ? el : null;
+  for (let next = el?.[step]; next; next = next[step]) {
+    if (!(next instanceof HTMLElement) || next.getBoundingClientRect().height === 0) continue;
+    if (next.classList.contains('rl-tbl-scroll') || next.classList.contains('rl-struck-blocks')) {
+      continue;
+    }
+    return next.classList.contains('cm-line') ? next : null;
   }
   return null;
 }
@@ -249,8 +255,10 @@ function tablesReached(view: EditorView): Piece[] {
 
 /**
  * The bands with the space between the blocks filled (#1572): two bands that follow each other are
- * one, and a band goes on to the piece tinted beside it, a table or the text of the block the
- * selection starts or ends in. No band goes past the first block it covers or the last.
+ * one, a band goes on to the piece tinted beside it, a table or the text of the block the selection
+ * starts or ends in, and the space between two such pieces (the text of the first block and a table
+ * below it, two tables) is a band of its own. No band goes past the first block the selection
+ * covers or the last.
  */
 export function filled(pieces: Piece[]): Piece[] {
   const sorted = [...pieces].sort((a, b) => a.top - b.top);
@@ -263,6 +271,9 @@ export function filled(pieces: Piece[]): Piece[] {
     }
     if (before?.band) before.bottom = Math.max(before.bottom, piece.top);
     else if (before && piece.band) piece.top = Math.min(piece.top, before.bottom);
+    else if (before && piece.top > before.bottom) {
+      out.push({ top: before.bottom, bottom: piece.top, band: true });
+    }
     out.push(piece);
   }
   return out.filter((piece) => piece.band);
@@ -288,8 +299,9 @@ const bands = layer({
     const left = box.left + (parseFloat(style.paddingLeft) || 0);
     const right = box.right - (parseFloat(style.paddingRight) || 0);
     const pieces: Piece[] = [];
-    let firstLines: HTMLElement[] | null = null;
-    let lastLines: HTMLElement[] = [];
+    // What stands first in the first band and last in the last: a line, or a widget with none.
+    let first: HTMLElement | undefined;
+    let last: HTMLElement | undefined;
     for (const run of runs) {
       let top = Infinity;
       let bottom = -Infinity;
@@ -312,7 +324,8 @@ const bands = layer({
       }
       // A block drawn as a widget in the run (a display formula) has no line: its own box is in
       // the band.
-      for (const widget of wholeWidgets(view, run.from, run.to)) {
+      const widgets = wholeWidgets(view, run.from, run.to);
+      for (const widget of widgets) {
         const rect = widget.getBoundingClientRect();
         if (rect.height === 0) continue;
         top = Math.min(top, rect.top);
@@ -327,21 +340,24 @@ const bands = layer({
       }
       if (!(bottom > top)) continue;
       pieces.push({ top, bottom, band: true });
-      firstLines ??= lines;
-      lastLines = lines;
+      const inOrder = [...lines, ...widgets].sort((a, b) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      );
+      first ??= inOrder[0];
+      last = inOrder.at(-1) ?? last;
     }
     // What is tinted beside the bands on its own: the tables the selection reaches, and the text of
     // the blocks it starts and ends in, when they come right before and after the first and the
     // last band.
     pieces.push(...tablesReached(view));
     const { from, to } = view.state.selection.main;
-    const above = lineBeside(firstLines?.[0], 'previousElementSibling');
+    const above = lineBeside(first, 'previousElementSibling');
     const upper = above && docLine(view, above);
     if (above && upper && from < upper.to) {
       const text = textOf(above);
       if (text) pieces.push(text);
     }
-    const below = lineBeside(lastLines.at(-1), 'nextElementSibling');
+    const below = lineBeside(last, 'nextElementSibling');
     const lower = below && docLine(view, below);
     if (below && lower && to > lower.from) {
       const text = textOf(below);

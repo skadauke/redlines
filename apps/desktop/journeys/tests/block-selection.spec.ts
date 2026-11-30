@@ -219,6 +219,45 @@ const textEdges = (page: Page, text: string) =>
     };
   }, text);
 
+/**
+ * The stretches from the text of the line that holds \`first\` to the text of the line that holds
+ * \`last\` that nothing selected covers: the text of those two lines, a band, or a table (#1572).
+ */
+const whiteFrom = (page: Page, first: string, last: string) =>
+  page.evaluate(
+    ([from, to]) => {
+      const textOf = (needle: string): [number, number] => {
+        const line = Array.from(document.querySelectorAll<HTMLElement>('.cm-line')).find((el) =>
+          el.textContent?.includes(needle),
+        )!;
+        const box = line.getBoundingClientRect();
+        const style = getComputedStyle(line);
+        return [
+          box.top + (parseFloat(style.paddingTop) || 0),
+          box.bottom - (parseFloat(style.paddingBottom) || 0),
+        ];
+      };
+      const start = textOf(from!);
+      const end = textOf(to!);
+      const spans: [number, number][] = [start, end];
+      for (const el of document.querySelectorAll('.rl-sel-band, .cm-content > .rl-tbl-scroll')) {
+        const box = el.getBoundingClientRect();
+        spans.push([box.top, box.bottom]);
+      }
+      spans.sort((a, b) => a[0] - b[0]);
+      const found: [number, number][] = [];
+      let reach = spans[0]![1];
+      for (const [top, bottom] of spans.slice(1)) {
+        if (top > start[1] - 1 && top > reach + 0.5 && top < end[0] + 1) {
+          found.push([Math.round(reach), Math.round(top)]);
+        }
+        reach = Math.max(reach, bottom);
+      }
+      return found;
+    },
+    [first, last],
+  );
+
 /** The first band's top and the last band's bottom. */
 const bandEnds = (page: Page) =>
   page.evaluate(() => {
@@ -280,6 +319,44 @@ test.describe('a selection across blocks @selection', () => {
       below.top,
       0,
     );
+  });
+
+  test('joins the text it starts in to a table below it, and the table to what follows (#1572)', async ({
+    start,
+  }) => {
+    const j = await start({ tracking: false, view: 'redlines' });
+    const doc = [
+      'First paragraph, where the selection starts in it.',
+      '',
+      '| One | Two |',
+      '| --- | --- |',
+      '| a | b |',
+      '',
+      'Second paragraph, covered whole.',
+      '',
+      '| Three | Four |',
+      '| --- | --- |',
+      '| c | d |',
+      '',
+      'Last paragraph, where the selection ends in it.',
+      '',
+    ].join('\n');
+    await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), doc);
+    await j.settle();
+    const text = await j.cmText();
+    await j.place(
+      text.indexOf('paragraph, where the selection starts'),
+      text.indexOf('Last paragraph') + 8,
+    );
+    await j.page.evaluate(() =>
+      document.querySelector<HTMLElement>('.rl-scroller')!.scrollTo(0, 0),
+    );
+    await j.settle();
+    await j.shot('selected-through-tables');
+    expect(
+      await whiteFrom(j.page, 'First paragraph', 'Last paragraph'),
+      'no white between the two paragraphs’ text, the bands and the tables',
+    ).toEqual([]);
   });
 
   test('is drawn as whole blocks, a picture in it with one tint (#1368)', async ({ start }) => {
