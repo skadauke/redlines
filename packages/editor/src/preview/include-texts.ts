@@ -107,6 +107,42 @@ export function sameTexts(a: IncludeTexts, b: IncludeTexts): boolean {
   return true;
 }
 
+/**
+ * Whether every file that the document includes has been read, and every file those include, as far
+ * as Quarto reads includes (`INCLUDE_DEPTH`): a target that the document and the files read lack
+ * may be in a file that is not read yet, or can't be, so none is called missing before (#1531).
+ * True for a document that includes nothing.
+ */
+export function includesRead(state: EditorState): boolean {
+  const ledger = state.field(parsedField, false)?.ledgerRange;
+  const lines = includeLinesOf(state.doc, ledger?.from ?? state.doc.length);
+  if (lines.length === 0) return true;
+  const texts = state.field(includeTextsField, false);
+  if (!texts) return false;
+  const known = (paths: readonly string[], seen: readonly string[]): boolean => {
+    for (const path of paths) {
+      if (seen.includes(path)) continue;
+      const text = texts.get(path);
+      if (text === undefined || text === null) return false;
+      // As `includedText` reads: the includes of an included file are not followed past the depth.
+      if (seen.length + 1 >= INCLUDE_DEPTH) continue;
+      const inner = includeLinesOfText(newestView(text).text.replace(/\s+$/, ''));
+      if (
+        !known(
+          inner.map((line) => line.path),
+          [...seen, path],
+        )
+      )
+        return false;
+    }
+    return true;
+  };
+  return known(
+    lines.map((line) => line.path),
+    [],
+  );
+}
+
 /** The document with its includes in it, and where each place of it is in the document. */
 interface Expansion {
   doc: Text;

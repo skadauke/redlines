@@ -1,7 +1,8 @@
 // Cross-references as links (docs/research/quarto.md, decision 3): `@fig-plot`, `@tbl-x`, `@eq-x`,
 // `@lst-x` and `@sec-x` are drawn as the target's label and number ("Figure 2", or a section's title
 // where the file doesn't number sections) in the text's own look, with a fine dotted underline, where
-// the target exists in the file, and stay plain text where it doesn't. A click puts the caret there,
+// the target exists in the file, and as Quarto prints one whose target is not in it, in bold with a
+// question mark before the label (`?@sec-x`), where it doesn't (#1531). A click puts the caret there,
 // which shows the source (as any syntax does); ⌘-click goes to the target and scrolls the whole
 // figure, table, equation, listing or section into view (`goToTarget`). The file's labels
 // come from `{#fig-x}` attributes (images, tables, divs, headings, equations) and `#| label:` lines
@@ -22,7 +23,7 @@ import { dialectFacet } from '../dialect.ts';
 import { tablesOf } from '../table/model.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { imageResolver } from './image.ts';
-import { expansionOf, includeTextsField } from './include-texts.ts';
+import { expansionOf, includesRead, includeTextsField } from './include-texts.ts';
 import { mathFacet, mathOf } from './math.ts';
 import { printedCitations } from './quarto-cites.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
@@ -506,6 +507,66 @@ class RefWidget extends WidgetType {
   }
 }
 
+/** What a reference with no target says on hover: where it is not. */
+const missingTarget = (label: string) => `The target “${label}” isn’t in this file.`;
+
+/** The card of a reference with no target: that it is not in this file, and nowhere to go. */
+function missingCard(label: string): LinkCard {
+  const body = document.createElement('div');
+  const line = document.createElement('div');
+  line.className = 'rl-xref-card-text';
+  line.textContent = missingTarget(label);
+  body.append(line);
+  return { body, goes: false };
+}
+
+/**
+ * A reference whose label no target of the file has, as Quarto prints it: in bold, with a question
+ * mark before the label (`?@sec-methods`), which is what a part of a document says of the targets
+ * that are in the document that includes it (#1531).
+ */
+class MissingRefWidget extends WidgetType {
+  readonly label: string;
+  /** What it prints. */
+  readonly text: string;
+  readonly length: number;
+
+  constructor(label: string, length: number) {
+    super();
+    this.label = label;
+    this.text = `?@${label}`;
+    this.length = length;
+  }
+
+  override eq(other: MissingRefWidget): boolean {
+    return other.label === this.label && other.length === this.length;
+  }
+
+  override toDOM(view: EditorView): HTMLElement {
+    const link = document.createElement('span');
+    link.className = 'rl-xref rl-xref-missing';
+    // A label is no word to check the spelling of.
+    link.spellcheck = false;
+    const printed = document.createElement('strong');
+    printed.textContent = this.text;
+    link.append(printed);
+    const label = this.label;
+    linkCards.set(link, () => missingCard(label));
+    link.setAttribute('role', 'link');
+    link.setAttribute(
+      'aria-label',
+      `Cross-reference ${this.text}, not in this file. Click to edit`,
+    );
+    link.setAttribute('aria-description', missingTarget(label));
+    link.addEventListener('mousedown', (event) => pressLink(view, event, link, this.length, null));
+    return link;
+  }
+
+  override ignoreEvent(event: Event): boolean {
+    return event.type === 'mousedown';
+  }
+}
+
 const mapped = new WeakMap<Text, Map<string, Target>>();
 
 /**
@@ -537,18 +598,23 @@ export function refDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const { references } = read(state.doc);
+  if (references.length === 0) return Decoration.none;
   const targets = targetsIn(state);
-  if (targets.size === 0 || references.length === 0) return Decoration.none;
+  // A reference that no target answers is called missing only where every file that could hold the
+  // target has been read, and not in a reading view, whose targets are the outer document's (#1531).
+  const mayBeMissing = !state.facet(outerFacet) && includesRead(state);
+  if (targets.size === 0 && !mayBeMissing) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
   const ranges: Range<Decoration>[] = [];
   for (const { from, to, label } of references) {
     const target = targets.get(label);
-    if (!target) continue;
+    if (!target && !mayBeMissing) continue;
     if (ledger && from >= ledger.from) break;
     if (state.selection.ranges.some((range) => range.from <= to && range.to >= from)) continue;
-    ranges.push(
-      Decoration.replace({ widget: new RefWidget(target.text, target, to - from) }).range(from, to),
-    );
+    const widget = target
+      ? new RefWidget(target.text, target, to - from)
+      : new MissingRefWidget(label, to - from);
+    ranges.push(Decoration.replace({ widget }).range(from, to));
   }
   return Decoration.set(ranges, true);
 }
