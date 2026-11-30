@@ -175,7 +175,7 @@ test.describe('the beta demo @demo', () => {
       query: '?demo',
       tracking: false,
       // The rehearsal answered each agent's question about the folder (docs/demo/README.md).
-      settings: { consent: { 'claude|': 'folder', 'codex|': 'folder' } },
+      settings: { consent: { '*|': 'folder' } },
     });
     await watch(j.page);
     await holdStatusLines(j.page);
