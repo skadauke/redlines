@@ -206,7 +206,7 @@ describe('styles.css', () => {
     expect(declared('.rl-icon-button')).toContain('height: calc(28 * var(--rl-frame))');
     expect(declared('.rl-title')).toContain('font-size: var(--rl-size-ui-frame)');
     expect(declared('.rl-sidebar-head')).toContain('height: calc(52 * var(--rl-pt))');
-    expect(declared('.rl-notice')).toContain('top: calc(56 * var(--rl-pt))');
+    expect(declared('.rl-notices')).toContain('top: calc(56 * var(--rl-pt))');
     expect(declared('.rl-menu')).toContain('max-width: calc(100vw - 32px)');
     const preferences = rules(
       readFileSync(new URL('./preferences/preferences.css', import.meta.url), 'utf8'),

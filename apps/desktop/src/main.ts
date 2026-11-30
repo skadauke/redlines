@@ -272,7 +272,9 @@ if (devLog.enabled) {
   };
   devLog.watchKeys(document);
 }
-const notifications = createNotifications(app);
+// The warnings and refusals that stay are cards at the top center, in the notice's column; news and
+// questions are in the lower right (ui/messages.ts, #1556).
+const notifications = createNotifications(app, { top: notice.column });
 const documentNotice = createDocumentNotice(notifications);
 
 let doc: DocumentState | null = null;
@@ -746,7 +748,11 @@ const editor = createEditor(element('#editor'), {
       unreadCard = null;
       return;
     }
-    unreadCard = notifications.show({ key: 'bibliography-unread', text: unreadMessage(files) });
+    unreadCard = notifications.show({
+      key: 'bibliography-unread',
+      kind: 'warning',
+      text: unreadMessage(files),
+    });
   },
   // Math is drawn as MathML by Temml, loaded when a document has a formula.
   math: () => import('temml').then((module) => module.default),
@@ -880,6 +886,7 @@ const webAccess = {
       // Its own key: another run's card doesn't take this one's place.
       const card = notifications.show({
         key: `web-access ${++webAsks}`,
+        kind: 'ask',
         text: `${name} wants to use the web, to look something up or check a source.`,
         dismissLabel: 'Don’t Allow',
         onDismiss: () => done('no')(card),
@@ -1222,6 +1229,7 @@ async function lookForMissingPictures(path: string): Promise<void> {
   notifications.show({
     text: missingText(missing),
     key: 'pictures-missing',
+    kind: 'ask',
     action: {
       label: 'Find Pictures…',
       run: (card) => {
@@ -1242,6 +1250,7 @@ function offerPicturesAsFiles(path: string): void {
   notifications.show({
     text: embeddedText(embedded),
     key: 'pictures-embedded',
+    kind: 'ask',
     action: {
       label: 'Save as Files',
       run: (card) => {
@@ -1285,7 +1294,11 @@ async function findPictures(path: string, copy = false): Promise<void> {
     });
   } catch (error) {
     console.error('Could not find the pictures', error);
-    notifications.show({ text: 'Couldn’t look for the pictures.', key: 'pictures-missing' });
+    notifications.show({
+      text: 'Couldn’t look for the pictures.',
+      key: 'pictures-missing',
+      kind: 'warning',
+    });
     return;
   }
   if (doc?.path !== path) return;
@@ -1303,6 +1316,7 @@ async function findPictures(path: string, copy = false): Promise<void> {
     notifications.show({
       text: found.found > 0 ? `${foundText(found, changed)} ${ask}` : ask,
       key: 'pictures-missing',
+      kind: 'ask',
       action: {
         label: 'Copy',
         run: (card) => {
@@ -1313,13 +1327,13 @@ async function findPictures(path: string, copy = false): Promise<void> {
     });
     return;
   }
+  // All found passes by, as news; what is left missing stays said, as a warning.
+  const all = found.found === found.missing && found.refused.length === 0 && !found.stopped;
   notifications.show({
     text: foundText(found, changed),
     key: 'pictures-missing',
-    // All found passes by; what is left missing stays said.
-    ...(found.found === found.missing && found.refused.length === 0 && !found.stopped
-      ? { timeout: PASSING_MS }
-      : {}),
+    kind: all ? 'news' : 'warning',
+    ...(all ? { timeout: PASSING_MS } : {}),
   });
 }
 
@@ -1386,7 +1400,7 @@ function showDocument(state: DocumentState): void {
   }
   recovery?.follow(state);
   // What the document says of itself is a notification in the corner, as all news is (#1325).
-  documentNotice.set(state.notice, () => controller.dismissNotice());
+  documentNotice.set(state.notice, state.noticeKind ?? 'warning', () => controller.dismissNotice());
   // The plugins' data is the document's: another document, or the same at another path.
   documentData.follow(controller.generation, state.path);
   reportWindow();
@@ -1662,6 +1676,8 @@ const runs = createRuns({
     const { text, action } = blockedMessage(notice);
     notifications.show({
       key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
+      // The agent couldn't do what it was asked to: a warning, with what to do about it.
+      kind: 'warning',
       text,
       ...(action
         ? {
@@ -1707,9 +1723,10 @@ const liveLines = createLiveLines({
   openPreferences: () => openAgentPreferences(),
   showThread: (thread) => review.showThread(thread),
   focusDocument: () => editor.focus(),
-  notify: ({ key, text, action }) =>
+  notify: ({ key, kind, text, action }) =>
     notifications.show({
       key,
+      kind,
       text,
       ...(action
         ? {
@@ -1961,6 +1978,7 @@ const acceptAllAndStopTracking = () => {
   // Said with the count, and with the way back: one Undo gives the changes and Track Changes back.
   notifications.show({
     key: 'accept-all',
+    kind: 'news',
     text: `${count === 1 ? '1 change' : `${count} changes`} accepted. Track Changes is off.`,
     action: {
       label: 'Undo',
@@ -2562,6 +2580,8 @@ activatePlugins(editor, {}, DESKTOP_PLUGINS, {
     notifications.show({
       text,
       key: 'plugin toast',
+      // What a plugin says after what the person did, such as Replace All's count: news.
+      kind: 'news',
       timeout: 8000,
       ...(action
         ? {

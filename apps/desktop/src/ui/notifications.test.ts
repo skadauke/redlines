@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MESSAGE_PLACES, type MessageKind } from './messages.ts';
+import { createNotice } from './notice.ts';
 import {
   createNotifications,
+  kindOf,
   PASSING_MS,
   READING_BASE_MS,
   stayMs,
@@ -269,5 +272,107 @@ describe('stayMs', () => {
     expect(stayMs('Redlines is up to date.', PASSING_MS)).toBe(PASSING_MS);
     // A long one stays for its reading, longer than it was asked to.
     expect(stayMs('word '.repeat(100), PASSING_MS)).toBe(READING_BASE_MS + 100 * WORD_MS);
+  });
+});
+
+describe('where a message shows (#1556)', () => {
+  /** The notice's column and the notifications that stack above its line at the top center. */
+  function setupTop() {
+    const editor = document.createElement('textarea');
+    document.body.append(editor);
+    editor.focus();
+    const notice = createNotice(document.body);
+    const notifications = createNotifications(document.body, { top: notice.column });
+    const top = () => document.querySelector<HTMLElement>('.rl-notifications-top')!;
+    const corner = () =>
+      document.querySelector<HTMLElement>('.rl-notifications:not(.rl-notifications-top)')!;
+    const texts = (stack: HTMLElement) =>
+      [...stack.querySelectorAll('.rl-notification-text')].map((text) => text.textContent);
+    return { editor, notice, notifications, top, corner, texts };
+  }
+
+  it('puts a refusal and a warning at the top center, and news and a question in the corner', () => {
+    const { notifications, top, corner, texts } = setupTop();
+    const kinds: MessageKind[] = ['refusal', 'warning', 'ask', 'news'];
+    for (const kind of kinds) notifications.show({ text: kind, kind });
+    expect(texts(top())).toEqual(['refusal', 'warning']);
+    expect(texts(corner())).toEqual(['ask', 'news']);
+    // The table in the design says the same: the places are the kinds'.
+    expect(Object.entries(MESSAGE_PLACES)).toEqual([
+      ['refusal', 'top'],
+      ['warning', 'top'],
+      ['ask', 'corner'],
+      ['news', 'corner'],
+    ]);
+  });
+
+  it('is a column at the top center, the cards above the passing line', () => {
+    const { notice, notifications, top } = setupTop();
+    notifications.show({ text: 'Couldn’t save plan.md.', kind: 'warning' });
+    notice.flash('Track Changes on');
+    expect([...notice.column.children].map((child) => child.className)).toEqual([
+      'rl-notifications rl-notifications-top',
+      'rl-notice',
+    ]);
+    expect(top().getAttribute('aria-label')).toBe('Warnings');
+    expect(top().getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('keeps a warning until it is dismissed, and lets one with a timeout pass by', () => {
+    const { notifications, top, texts } = setupTop();
+    notifications.show({ text: 'Stays', kind: 'warning' });
+    notifications.show({ text: 'Passes', kind: 'refusal', timeout: PASSING_MS });
+    vi.advanceTimersByTime(60_000);
+    expect(texts(top())).toEqual(['Stays']);
+    top().querySelector<HTMLButtonElement>('.rl-notification-close')!.click();
+    expect(texts(top())).toEqual([]);
+  });
+
+  it('never takes the focus, at the top as in the corner', () => {
+    const { editor, notifications, top } = setupTop();
+    notifications.show({ text: 'Couldn’t save plan.md.', kind: 'warning' });
+    expect(document.activeElement).toBe(editor);
+    // Esc on the card dismisses it, and the keyboard goes back where it was.
+    const card = top().querySelector<HTMLElement>('.rl-notification')!;
+    card.querySelector('button')!.focus();
+    press(card.querySelector('button')!, 'Escape');
+    expect(top().querySelector('.rl-notification')).toBeNull();
+    expect(document.activeElement).toBe(editor);
+  });
+
+  it('replaces a message of the same key wherever it was, and says its kind', () => {
+    const { notifications, top, corner, texts } = setupTop();
+    notifications.show({ text: 'Found 2.', kind: 'news', key: 'pictures' });
+    notifications.show({ text: 'Couldn’t look.', kind: 'warning', key: 'pictures' });
+    expect(texts(corner())).toEqual([]);
+    expect(texts(top())).toEqual(['Couldn’t look.']);
+    expect(top().querySelector<HTMLElement>('.rl-notification')?.dataset['kind']).toBe('warning');
+  });
+
+  it('puts every message in the corner where there is no top center to show it', () => {
+    const { notifications, texts } = setup();
+    notifications.show({ text: 'Warned', kind: 'warning' });
+    expect(texts()).toEqual(['Warned']);
+  });
+
+  it('takes a card with buttons to answer with for a question, and any other for news', () => {
+    expect(kindOf({ text: 'x' })).toBe('news');
+    expect(kindOf({ text: 'x', action: { label: 'Yes', run: () => {} } })).toBe('ask');
+    expect(kindOf({ text: 'x', dismissLabel: 'Later' })).toBe('ask');
+    // A card that says its kind is what it says, buttons or none.
+    expect(
+      kindOf({ text: 'x', kind: 'warning', action: { label: 'Report…', run: () => {} } }),
+    ).toBe('warning');
+    expect(kindOf({ text: 'x', kind: 'news', action: { label: 'Undo', run: () => {} } })).toBe(
+      'news',
+    );
+  });
+
+  it('takes both stacks away with the notifications', () => {
+    const { notifications } = setupTop();
+    notifications.show({ text: 'Warned', kind: 'warning' });
+    notifications.destroy();
+    expect(document.querySelector('.rl-notifications')).toBeNull();
+    expect(document.querySelector('.rl-notice')).not.toBeNull();
   });
 });
