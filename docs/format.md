@@ -2972,9 +2972,14 @@ it, one per line:
   rejecting it moves the column itself back, with what was typed in it since and its comments, and
   takes the deletion line away. Either half decides both. Another person's pending changes travel
   with a moved column; their pending insertion or move can't be moved. A column that is your own
-  pending insertion is moved plainly. A column that has no cell in some row of the table (a row
-  shorter than the header) can't be deleted (with Track Changes on) or moved ("A row of this table
-  has fewer cells than its header. Fill it in first."). **With Track Changes off, an edit in a cell
+  pending insertion is moved plainly. A column deleted or moved in a table with a row shorter than the
+  header is made after the cells the short rows lack are written, plain, as typing into a cell a
+  row lacks writes them (below): both versions have the pipes, and GFM reads a missing cell and an
+  empty one alike, so every order of decisions reads as before. Where a short row is the copy of a
+  pending row move, or ends in a marker, its cells are not written (the kept copy would not have
+  them, or they would stand outside the change the marker ends): a column it lacks can't be deleted
+  (with Track Changes on) or moved ("A row of this table has fewer cells than its header. Fill it in
+  first."), and Track Changes writes the operation as a replacement of the table (§3.12). **With Track Changes off, an edit in a cell
   of a pending move's copy (a moved column or a moved row) is written in both halves of the move:**
   the cell at its new place, and the same cell in the kept copy below the table, escaped as the
   payload is. A plain edit changes both views as it says, and the original reads the cell at the old
@@ -3035,10 +3040,16 @@ it, one per line:
   while its opener stands in another row, takes its closer to the point where the row was, as its
   opener does.
 - **A cell is one line.** Text in a row never holds an unescaped `|` or a line break: a pipe in
-  a cell is written `\|`, a line break `<br>`. An edit that changes a table's lines or the
-  unescaped pipes in them, so that it would add a cell, take one away or split a row, is refused:
-  "In a table, write a pipe as \| and a line break as <br>." An agent's `str_replace` is held to
-  the same rule. An edit over the whole table is a change of a block, not of its cells, and is not
+  a cell is written `\|`, a line break `<br>`. Text typed into one cell (an edit whose old text lies
+  between the pipes of one cell of the header or a body row, and takes none of them) is written so,
+  with Track Changes on and off, as the editor writes what goes into a cell: `a|b` typed in `Apples`
+  gives `App<!--ins k3x9-->a\|b<!--/k3x9-->les`, and a line break `<br>`. A pipe that a backslash in
+  front of it escapes already is left. Any other edit that changes a table's lines or the unescaped
+  pipes in them, so that it would add a cell, take one away or split a row (a pipe or a line break
+  deleted, a line break after a row's closing pipe), is refused: "In a table, write a pipe as \| and
+  a line break as <br>." An agent's `str_replace` is held to the rule as it asks: a pipe or a line
+  break it writes in a row is a cell or a row it means to make, and is refused in those words, not
+  written as text. An edit over the whole table is a change of a block, not of its cells, and is not
   held to this: a deletion of a whole table is the block deletion of §3.4 (rule 6 above), and the
   table is the marker's payload. A row whose cells are all dashes is a row like any
   other; with Track Changes on, only the delimiter row takes no change. With it off, a plain edit
