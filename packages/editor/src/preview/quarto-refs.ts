@@ -28,6 +28,7 @@ import { mathFacet, mathOf } from './math.ts';
 import { printedCitations } from './quarto-cites.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
 import { outerDoc, outerFacet } from './reading.ts';
+import { cellText, deletedAway } from './quarto-cell-text.ts';
 import { revealsSource } from './reveal.ts';
 
 /** The kinds of target whose chips are drawn, with the word before the number. */
@@ -352,28 +353,6 @@ const CARD_ROWS = 3;
 const CARD_COLUMNS = 5;
 
 /**
- * A table cell's text as the table draws it, for a card: no marker of a change, no mark of emphasis or
- * a link, a link as its text, and code and a formula as written, without their marks.
- */
-function cellText(written: string): string {
-  return written
-    .split(/(`+[^`]*?`+)/)
-    .map((part, i) =>
-      i % 2 === 1
-        ? part.replace(/^`+|`+$/g, '')
-        : part
-            .replace(/<!--[^]*?-->/g, '')
-            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-            .replace(/(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1/g, '$2')
-            .replace(/\\([!-/:-@[-`{-~])/g, '$1')
-            .replace(/\$(\S(?:[^$]*\S)?)\$/g, '$1'),
-    )
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/**
  * The first rows of the table a target is the caption of, as a small grid for its card: the header
  * and the first body rows, each cell's text, a column's alignment kept, and how many rows are left
  * out. Null where the target holds no table of this document (an include's, for one).
@@ -387,7 +366,15 @@ function tableGrid(state: EditorState, target: Pick<Target, 'pos' | 'end'>): HTM
   const wrap = document.createElement('div');
   const grid = document.createElement('table');
   grid.className = 'rl-xref-card-table';
-  const shown = table.rows.slice(0, 1 + CARD_ROWS);
+  // A row whose every cell is a pending deletion is no row of the table as it reads now.
+  const rows = table.rows.filter(
+    (row) =>
+      row.header ||
+      !row.cells.every(
+        (cell) => !cell.missing && deletedAway(state.sliceDoc(cell.textFrom, cell.textTo)),
+      ),
+  );
+  const shown = rows.slice(0, 1 + CARD_ROWS);
   for (const row of shown) {
     const line = grid.insertRow();
     for (let col = 0; col < columns; col++) {
@@ -402,7 +389,7 @@ function tableGrid(state: EditorState, target: Pick<Target, 'pos' | 'end'>): HTM
     }
   }
   wrap.append(grid);
-  const left = table.rows.length - shown.length;
+  const left = rows.length - shown.length;
   if (left > 0 || table.columns > columns) {
     const more = document.createElement('div');
     more.className = 'rl-xref-card-more';

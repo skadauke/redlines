@@ -425,6 +425,36 @@ describe("another person's pending change in the edit's way", () => {
     expect(editor.getDoc()).toBe(doc);
   });
 
+  it("asks when a composition over a backtick would hide Bo's change in code, and tracks it", async () => {
+    // A composition is tracked as it ends, in a fine form only: an accent typed over the first
+    // backtick would make code of the text up to the next one, Bo's insertion with it.
+    const doc = `Use \`foo\` and <!--ins k3x9-->more<!--/k3x9--> here \`bar\` end.${BO(['k3x9'])}`;
+    const { editor, asked } = loadWords(doc, ['make']);
+    const tick1 = doc.indexOf('`foo`');
+    composing(editor).composing = 1;
+    editor.view.dispatch({
+      changes: { from: tick1, to: tick1 + 1, insert: 'ö' },
+      selection: { anchor: tick1 + 1 },
+      userEvent: 'input.type.compose.start',
+    });
+
+    composing(editor).composing = -1;
+    editor.view.contentDOM.dispatchEvent(new Event('compositionend', { bubbles: true }));
+    await tick();
+    expect(asked).toEqual([
+      {
+        reason: 'accept-pending',
+        title: "This edit would hide Bo's pending change inside code. Accept it and make the edit?",
+      },
+    ]);
+    // Bo's insertion is accepted, and the composed text is Ada's tracked change.
+    const marks = editor.getParsed().marks;
+    expect(marks.map((mark) => mark.id)).not.toContain('k3x9');
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every((mark) => mark.entry.by === 'ada')).toBe(true);
+    expect(editor.getDoc()).not.toContain('<!--ins k3x9-->');
+  });
+
   // Where the unit that holds them is written as a replacement, which keeps Bo's changes in its old
   // text (format §3.12), nothing is refused or asked.
   it("writes an edit that changes Bo's line break with other text as a replacement, unasked", async () => {

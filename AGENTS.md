@@ -200,6 +200,12 @@ repo root.
   makes, or shows a command or option that `redlines` doesn't have, and CI runs for these files
   though they are Markdown. The app embeds the copies (`src-tauri/src/agents/skills.rs`) and
   installs them from Preferences › Agents
+- The acknowledgements (About Redlines): `src-tauri/notices/third-party-notices.txt` lists every
+  npm package of the page and of the Quick Look renderer and every Rust crate of the app and of the
+  `redlines` program, each with its license text, and is written, not edited: after a dependency
+  changes, run `node scripts/make-notices.ts --write` in `apps/desktop` (Node 24, and Cargo with the
+  crates' sources) and commit it. `--check` is a step of CI's desktop job; the works that are no
+  package are written by hand in `src-tauri/notices/other-notices.txt`
 - The Quick Look extension (macOS only), in `apps/desktop`: `scripts/build-quicklook` bundles the
   renderer (`apps/desktop/quicklook`, with `rolldown`), compiles the Swift extension for both
   architectures with `swiftc` (no Xcode project), and writes

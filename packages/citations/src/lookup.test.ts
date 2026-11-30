@@ -129,7 +129,7 @@ describe('a Crossref answer as a work and a BibTeX entry (#1603)', () => {
     expect(bibtexOf('b', { ...chapter, type: 'book', container: undefined })).toMatch(/^@book\{b,/);
   });
 
-  it('escapes braces and a backslash, so that no value closes its field early', () => {
+  it('keeps braces in pairs and escapes a backslash, so that no value closes its field early', () => {
     const work = parseCrossrefWork(
       JSON.stringify({
         message: {
@@ -141,8 +141,8 @@ describe('a Crossref answer as a work and a BibTeX entry (#1603)', () => {
       }),
     )!;
     const text = bibtexOf('k', work);
-    expect(text).toContain('title = {{Sets \\{A and \\textbackslash{}}}');
-    expect(text).toContain('author = {O\\{b\\}rien, Ann}');
+    expect(text).toContain('title = {{Sets A and \\textbackslash{}}}');
+    expect(text).toContain('author = {O{b}rien, Ann}');
     // The entry still reads back as one.
     expect(parseBibtex(text).get('k')?.year).toBe('2001');
   });

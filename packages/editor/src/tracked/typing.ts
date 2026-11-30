@@ -55,6 +55,7 @@ import {
   type Person,
   type Range,
   rangeEdge,
+  SYNTAX_ONLY,
   type TextChange,
   fineEdit,
   fineEdits,
@@ -1089,6 +1090,54 @@ export function untrackedWrite(
 }
 
 /**
+ * An edit in an empty list item's line right under a line of text (`  - t⏎    - ‸`), which the
+ * editor reads as an item and the file as that text's setext underline, so that the format answers
+ * it as a line of syntax alone: the same edit as the item's line typed again from the end of the
+ * line above, which a replacement of the unit that holds both can write (#1652). Null for any other
+ * edit.
+ */
+function underlineItemEdit(state: EditorState, edit: Edit | undefined): Edit | null {
+  // Text typed or pasted there; a deletion in the line is the keys' to answer, as before.
+  if (!edit || edit.from !== edit.to || edit.insert === '') return null;
+  // Text whose first line starts no item (`- a⏎- b`, `1. a`, `  - a`), and with no line that starts
+  // another block (a heading, a quote, a fence, a thematic break, a setext underline, an HTML
+  // block), and not a blank or ending in a blank line: an item at its start would write two markers
+  // on one line, or move `t` off its own marker, and a block would read otherwise than it shows, so
+  // those stay as they were (refused, and asked about where there is a host). A word, lines of plain
+  // text, and the items a list paste plans after the empty item's own marker (`a⏎    - b`, #1652)
+  // go in as typed.
+  // (A first line with no text, as Return's `⏎    - `, takes no item on any line.)
+  const item = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+  const [head = '', ...rest] = edit.insert.split('\n');
+  if (
+    edit.insert.trim() === '' ||
+    /\n[ \t]*$/.test(edit.insert) ||
+    item.test(head) ||
+    (head.trim() === '' && rest.some((text) => item.test(text))) ||
+    /^[ \t]*(?:#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|<[a-zA-Z/!?])/m.test(
+      edit.insert,
+    )
+  )
+    return null;
+  const { doc } = state;
+  const line = doc.lineAt(edit.from);
+  if (line.number === 1 || edit.to > line.to) return null;
+  const bare = line.text.replace(/<!--[^]*?-->/g, '');
+  if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]*$/.test(bare)) return null;
+  if (doc.line(line.number - 1).text.trim() === '') return null;
+  return {
+    from: line.from - 1,
+    to: line.to,
+    insert:
+      `\n${doc.sliceString(line.from, edit.from)}${edit.insert}${doc.sliceString(edit.to, line.to)}`.replace(
+        /[ \t]+$/,
+        '',
+      ),
+    main: edit.main,
+  };
+}
+
+/**
  * The open empty item (`blocks/open.ts`): an empty list item that Markdown can't hold at its level
  * yet, as the empty sub-item that Return and Tab open under a line of text, which the file reads as
  * that text's setext underline. Its line, from start to end, and the changes that take it back out
@@ -1168,12 +1217,12 @@ function trackedSpec(
   const through = throughOpenItem(start, edits);
   const text = through ? through.text.toString() : start.doc.toString();
   const parsed = through ? parse(text, start.field(parsedField)) : start.field(parsedField);
-  const track = (widening: boolean | 'first') => {
+  const track = (widening: boolean | 'first', these: readonly Edit[] = edits) => {
     const made = trackEdits(
       start,
       text,
       parsed,
-      through ? [through.edit] : edits,
+      through ? [through.edit] : these,
       backward,
       tr.annotation(editGroupAnnotation) === true,
       widening,
@@ -1195,10 +1244,31 @@ function trackedSpec(
     } catch (error) {
       // No fine form: the unit that holds the edit is replaced, unless a key has another form to
       // try first.
-      if (!(error instanceof EditError) || tr.annotation(probeAnnotation) === true) throw error;
+      if (!(error instanceof EditError)) throw error;
       // (Several edits are composed by position, which a replacement moves: they stay refused.)
       if (edits.length > 1) throw error;
-      tracked = track(true);
+      if (tr.annotation(probeAnnotation) === true) {
+        // But in an empty item the file reads as the underline of the text above (#1652), the
+        // item's line typed again (below) is the only form the edit has: a list paste's plan,
+        // whose other form is the paste as text, takes it.
+        const again = error.message === SYNTAX_ONLY ? underlineItemEdit(start, edits[0]) : null;
+        if (!again) throw error;
+        tracked = track(true, [again]);
+      } else {
+        try {
+          tracked = track(true);
+        } catch (wider) {
+          // Typed in an empty item the file reads as the underline of the text above (#1652): the
+          // edit is the item's line typed again after that text's end, which the unit's
+          // replacement holds.
+          const again =
+            wider instanceof EditError && wider.message === SYNTAX_ONLY
+              ? underlineItemEdit(start, edits[0])
+              : null;
+          if (!again) throw wider;
+          tracked = track(true, [again]);
+        }
+      }
     }
   } catch (error) {
     if (error instanceof EditError) {
@@ -1445,12 +1515,11 @@ const pendingIn = (parsed: Parsed, range: Range) =>
 
 /**
  * An edit that can't be made beside the pending changes around it is made after they are accepted
- * (design §3.4): they are the text that the person sees, and the edit was made against it. Those in
- * its unit are tried first, then with those of the unit before it, after it, and both, for a change
- * at the unit's edge (another person's line break at the end of the paragraph before, #107). With
- * Track Changes off the edit is then made as it is; with it on (`tracking`), tracked. Nothing when
- * there are none to accept, or the edit still can't be made after them. The changes are one step:
- * the acceptance and the edit, in the offsets of `text`. `why` is the refusal it answers.
+ * (design §3.4): they are the text that the person sees, and the edit was made against it. The
+ * smallest set that lets it be made is accepted (`acceptLadder`). With Track Changes off the edit is
+ * then made as it is; with it on (`tracking`), tracked. Nothing when there are none to accept, or
+ * the edit still can't be made after them. The changes are one step: the acceptance and the edit,
+ * in the offsets of `text`. `why` is the refusal it answers.
  */
 function acceptPlan(
   state: EditorState,
@@ -1466,42 +1535,6 @@ function acceptPlan(
     if (made) return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
   }
   return null;
-}
-
-/**
- * The pending changes an edit can be made after, in the order they are tried: those of its unit,
- * then with those of the unit before it, after it, and both. Each with where they are, as the
- * question says it ("in this paragraph", "next to this paragraph", or "here" on a blank line).
- */
-function acceptLadder(
-  text: string,
-  parsed: Parsed,
-  edits: readonly { from: number; to: number }[],
-): { marks: MarkRange[]; where: string }[] {
-  const unit = unitAround(text, parsed, edits);
-  const { range, before, after } = unit;
-  const tries: Range[] = [
-    ...(unit.word ? [range] : []),
-    ...(before ? [{ from: before.from, to: range.to }] : []),
-    ...(after ? [{ from: range.from, to: after.to }] : []),
-    ...(before && after ? [{ from: before.from, to: after.to }] : []),
-  ];
-  const inUnit = new Set(pendingIn(parsed, range).map((mark) => mark.id));
-  const tried = new Set<string>();
-  const ladder: { marks: MarkRange[]; where: string }[] = [];
-  for (const around of tries) {
-    const marks = pendingIn(parsed, around);
-    const key = marks.map((mark) => mark.id).join(' ');
-    if (marks.length === 0 || tried.has(key)) continue;
-    tried.add(key);
-    const where = !unit.word
-      ? 'here'
-      : marks.every((mark) => inUnit.has(mark.id))
-        ? `in this ${unit.word}`
-        : `next to this ${unit.word}`;
-    ladder.push({ marks, where });
-  }
-  return ladder;
 }
 
 /**
@@ -1529,6 +1562,68 @@ export function acceptChoices(state: EditorState): { changes: ChangeSet; words: 
     }
   }
   return choices;
+}
+
+/** The most changes of a unit next to the edit that are tried one at a time. */
+const ONE_AT_A_TIME = 6;
+
+/**
+ * The pending changes an edit can be made after, smallest first, so that nothing is accepted that
+ * isn't in its way: those of its unit; then with one change of the unit right before it, the
+ * nearest first, then one of the unit right after it (another person's line break at the end of the
+ * paragraph before, #107, is accepted alone, and a change elsewhere in that paragraph stays
+ * pending); only then with all of the unit before, after, and both. Each with where they are, as the
+ * question says it ("in this paragraph", "next to this paragraph", or "here" on a blank line).
+ */
+function acceptLadder(
+  text: string,
+  parsed: Parsed,
+  edits: readonly { from: number; to: number }[],
+): { marks: MarkRange[]; where: string }[] {
+  const unit = unitAround(text, parsed, edits);
+  const { range, before, after } = unit;
+  const own = unit.word ? pendingIn(parsed, range) : [];
+  const ownIds = new Set(own.map((mark) => mark.id));
+  const start = (mark: MarkRange) => mark.segments[0]?.open.from ?? 0;
+  const near = (side: Range | undefined, last: boolean) =>
+    side
+      ? pendingIn(parsed, side)
+          .filter((mark) => !ownIds.has(mark.id))
+          .sort((a, b) => (last ? start(b) - start(a) : start(a) - start(b)))
+      : [];
+  const above = near(before, true);
+  const below = near(after, false);
+  // A change goes with the other changes of its suggestion, which are decided together.
+  const withGroup = (mark: MarkRange) =>
+    [...above, ...below].filter(
+      (other) =>
+        other.id === mark.id || (!!mark.entry.group && other.entry.group === mark.entry.group),
+    );
+  const tries: MarkRange[][] = [
+    own,
+    ...above.slice(0, ONE_AT_A_TIME).map((mark) => [...own, ...withGroup(mark)]),
+    ...below.slice(0, ONE_AT_A_TIME).map((mark) => [...own, ...withGroup(mark)]),
+    [...own, ...above],
+    [...own, ...below],
+    [...own, ...above, ...below],
+  ];
+  const tried = new Set<string>();
+  const ladder: { marks: MarkRange[]; where: string }[] = [];
+  for (const marks of tries) {
+    const key = marks
+      .map((mark) => mark.id)
+      .sort()
+      .join(' ');
+    if (marks.length === 0 || tried.has(key)) continue;
+    tried.add(key);
+    const where = !unit.word
+      ? 'here'
+      : marks.every((mark) => ownIds.has(mark.id))
+        ? `in this ${unit.word}`
+        : `next to this ${unit.word}`;
+    ladder.push({ marks, where });
+  }
+  return ladder;
 }
 
 /** The edits made after `marks` are accepted, tracked or not, as one change of `text`; nothing when
