@@ -582,7 +582,7 @@ Redlines covers everything in the Markdown Guide's
 
 - **Admonitions:** GitHub alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and
   `[!CAUTION]`), shown as boxes with an icon and the type's name as a title, whose menu changes the
-  type. The box is drawn for a quote at the left edge whose first line is the type; a title and a
+  type. The box is drawn for a quote at the left edge whose first line is the type (GitHub reads none in a list item or another quote); a title and a
   fold mark after the type (`> [!info]- A title`) are read, kept as written, and shown with it, and
   a type that GitHub doesn't have is offered in the menu only where the file has it already. The
   title's menu and Paragraph › Alert, which writes a new alert with its body selected, are the ways
@@ -704,6 +704,12 @@ Redlines covers everything in the Markdown Guide's
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
 - **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists.
+- **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
+  stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
+  rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
+  its own, inside the box, and a wrapped line returns to the box's padding. An alert in a list item
+  is a plain quote that starts with `[!NOTE]`: GitHub reads an alert only at the left edge, and so
+  does Redlines.
 - **Subscript and superscript:** the tags `<sub>` and `<sup>`, in every file type, drawn smaller and
   lowered or raised with the tags hidden unless the caret is in them, like any inline format. They
   are in the Format menu and the toolbar's Format menu (§5.1), and are tracked as format changes (`+sub`, `+sup`). They are the first of a short list of inline HTML tags that the editor
