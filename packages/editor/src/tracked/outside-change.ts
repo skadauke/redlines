@@ -20,6 +20,7 @@ import {
   EditError,
   newestView,
   parse,
+  rejectMarks,
   suggestReplace,
   type MarkdownDialect,
   type Person,
@@ -27,7 +28,7 @@ import {
   type Time,
 } from '@redlines/format';
 import { lineChanges } from '../diff.ts';
-import { bodyOf } from './agent-rebase.ts';
+import { bodyOf, rebaseAgentEdit } from './agent-rebase.ts';
 
 /** The name the plain part of a change on disk is credited to when no one is named. */
 export const CHANGED_ON_DISK_NAME = 'Changed on disk';
@@ -344,4 +345,56 @@ export function outsideChange(
     return allAsWritten;
   }
   return { text, writer: author.name, marks: fresh(text), untracked: plain.length - tracked };
+}
+
+/** Whether a comment of the body holds the opener of another: a marker written into a payload. */
+function nestedComment(text: string): boolean {
+  return commentSpans(bodyOf(text)).some((span) =>
+    text.slice(span.from + 4, span.to).includes('<!--'),
+  );
+}
+
+/**
+ * Whether `placed`, the change on disk `incoming` (made from `base`) placed on the window's text
+ * `current`, holds the change whole and harms nothing (#1620): every new mark of `incoming` is in it,
+ * of its kind; no marker stands inside another comment; it has no more problems than either side;
+ * and rejecting what came in gives back the window's view, with what came in untracked, if anything
+ * did, placed on it too. A rejection the format refuses (a neighbour to decide first) can't be
+ * checked, and is no.
+ */
+export function placedWhole(
+  current: string,
+  base: string,
+  incoming: string,
+  placed: string,
+): boolean {
+  const known = new Set(parse(base).marks.map((mark) => mark.id));
+  const fresh = parse(incoming).marks.filter((mark) => !known.has(mark.id));
+  const after = parse(placed);
+  const kinds = new Map(after.marks.map((mark) => [mark.id, mark.kind]));
+  if (fresh.some((mark) => kinds.get(mark.id) !== mark.kind)) return false;
+  if (nestedComment(placed)) return false;
+  const problems = (text: string) => parse(text).warnings.length;
+  if (after.warnings.length > Math.max(problems(current), problems(incoming))) return false;
+  const ids = [
+    ...new Set(
+      fresh.filter((mark) => mark.kind !== 'cmt' && mark.kind !== 'hl').map((mark) => mark.id),
+    ),
+  ];
+  try {
+    const rejected = (text: string) =>
+      newestView(ids.length ? applyChanges(text, rejectMarks(text, ids)) : text).text;
+    const untracked = ids.length ? applyChanges(incoming, rejectMarks(incoming, ids)) : incoming;
+    let expected = newestView(current).text;
+    if (newestView(untracked).text !== newestView(base).text) {
+      // Something came in as it was written: it is in the window's view too.
+      const also = rebaseAgentEdit(current, base, untracked);
+      if (also.dropped.length > 0) return false;
+      expected = newestView(also.text).text;
+    }
+    return rejected(placed) === expected;
+  } catch (error) {
+    if (error instanceof EditError) return false;
+    throw error;
+  }
 }

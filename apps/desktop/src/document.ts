@@ -20,6 +20,7 @@
 import {
   CHANGED_ON_DISK_NAME,
   outsideChange,
+  placedWhole,
   rebaseAgentEdit,
   type AgentStep,
   type Editor,
@@ -65,12 +66,17 @@ export function isEdited(state: DocumentState, draftsPending = false): boolean {
 export const CHANGED_ON_DISK = 'This file changed on disk. Your unsaved edits are kept.';
 /**
  * What a change on disk brought in under unsaved edits (#1352): `marks` tracked changes by
- * `writer`, who is "Changed on disk" when the file names no one.
+ * `writer`, who is "Changed on disk" when the file names no one, and `untracked` plain edits that
+ * came in as they were written, which no suggestion could hold.
  */
-export function mergedFromDisk(writer: string, marks: number): string {
+export function mergedFromDisk(writer: string, marks: number, untracked = 0): string {
   const by = writer === CHANGED_ON_DISK_NAME ? 'Changed on disk' : `Changed on disk by ${writer}`;
-  if (marks === 0) return `${by}, and merged with your unsaved edits.`;
-  return `${by}: ${marks} ${marks === 1 ? 'change' : 'changes'}, now in your review.`;
+  const count = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`;
+  const plain = untracked > 0 ? `${count(untracked)} not tracked` : '';
+  if (marks === 0) {
+    return `${by}, and merged with your unsaved edits${plain ? `: ${plain}` : ''}.`;
+  }
+  return `${by}: ${count(marks)}, now in your review${plain ? `, and ${plain}` : ''}.`;
 }
 export const DELETED_ON_DISK = 'This file was moved or deleted. Save to keep it.';
 export const NOT_WATCHED =
@@ -129,6 +135,9 @@ const UNTITLED = 'Untitled';
 type DocumentEditor = Pick<
   Editor,
   | 'getDoc'
+  | 'undo'
+  | 'redo'
+  | 'setTracking'
   | 'getParsed'
   | 'setDoc'
   | 'setKind'
@@ -225,6 +234,11 @@ export class DocumentController {
   readonly #carryPictures: ((from: string, to: string) => Promise<boolean>) | null;
   /** Counts the document's changes on disk that became steps, for each its own group. */
   #diskSteps = 0;
+  /**
+   * The last change on disk brought in under unsaved edits: the file's text before it, and the
+   * editor's before and after. A file changed back takes that step back (#1620).
+   */
+  #lastMerge: { file: string; before: string; after: string } | null = null;
   /** Counts the documents this window has held: a new one each time another replaces it. */
   #generation = 0;
   /** The session this document is in, with other windows, or null. */
@@ -602,6 +616,8 @@ export class DocumentController {
     // The echo of our own save, or nothing new.
     if (text === this.#disk) return;
     this.#disk = text;
+    const lastMerge = this.#lastMerge;
+    this.#lastMerge = null;
     if (text === this.#editor.getDoc()) {
       // The file now holds what the editor shows, such as a deleted file put back.
       this.#base = text;
@@ -614,6 +630,14 @@ export class DocumentController {
       this.#update({ dirty: false, notice: newlyAsks ? TRACKING_FOR_EVERYONE : null });
     } else if (text === this.#base) {
       // A file changed back to the base is no conflict.
+      this.#update({ notice: null });
+    } else if (
+      lastMerge?.file === text &&
+      this.#editor.getDoc() === lastMerge.after &&
+      this.#takeBack(text, lastMerge.before)
+    ) {
+      // The file changed back to what it was before the last change came in, and nothing was done
+      // since: that change is taken back, rather than another put on it that undoes it.
       this.#update({ notice: null });
     } else {
       const merged = this.#mergeFromDisk(text);
@@ -632,34 +656,68 @@ export class DocumentController {
     const base = this.#base;
     const path = this.#state.path;
     const dialect = path === null ? undefined : markdownDialect(path);
+    const current = this.#editor.getDoc();
     let incoming: ReturnType<typeof outsideChange>;
     let placed: ReturnType<typeof rebaseAgentEdit>;
     try {
       incoming = outsideChange(base, text, dialect ? { dialect } : {});
-      placed = rebaseAgentEdit(this.#editor.getDoc(), base, incoming.text);
+      placed = rebaseAgentEdit(current, base, incoming.text);
+      // A change of the writer's whose text the edits took away, or a placing that doesn't hold it
+      // whole: neither side is given up, and they stay apart (#1620).
+      if (placed.dropped.length > 0 || !placedWhole(current, base, incoming.text, placed.text)) {
+        return null;
+      }
     } catch (error) {
       console.error('Could not bring the change on disk in under the edits', error);
       return null;
     }
-    // A change of the writer's whose text the edits took away: neither side is given up.
-    if (placed.dropped.length > 0) return null;
     // The agent the work is by, when it is nothing but the author's agents'.
     const writer = this.#agentWorkOn(text, base)?.agent ?? incoming.writer;
+    const asked = this.#editor.getParsed().ledger.tracking === 'everyone';
     // Set first: the step reports an edit, which compares against it.
     this.#base = text;
     this.#diskSteps++;
     try {
+      // Placed once, here: the editor takes it as it is.
       this.#editor.applyAgentEdit(
         incoming.text,
         { group: `disk-${this.#diskSteps}`, agent: writer },
         base,
+        placed,
       );
     } catch (error) {
       this.#base = base;
       console.error('Could not take the change on disk as a step', error);
       return null;
     }
-    return mergedFromDisk(writer, incoming.marks);
+    this.#lastMerge = { file: base, before: current, after: this.#editor.getDoc() };
+    const said = mergedFromDisk(writer, incoming.marks, incoming.untracked);
+    // A file that newly asks everyone to track changes turns Track Changes on, as opening it does
+    // (design §5.4), and says why.
+    if (!asked && this.#editor.getParsed().ledger.tracking === 'everyone') {
+      this.#editor.setTracking(true);
+      return `${said} ${TRACKING_FOR_EVERYONE}`;
+    }
+    return said;
+  }
+
+  /**
+   * Takes back the last change on disk brought in, the newest step, now that the file is `file`
+   * again: the editor shows `before` once more. Says whether it did.
+   */
+  #takeBack(file: string, before: string): boolean {
+    const base = this.#base;
+    // Set first: the step taken back reports an edit, which compares against it.
+    this.#base = file;
+    if (!this.#editor.undo()) {
+      this.#base = base;
+      return false;
+    }
+    if (this.#editor.getDoc() === before) return true;
+    // Not the step it was: what was undone is put back, and the change goes on as any does.
+    this.#editor.redo();
+    this.#base = base;
+    return false;
   }
 
   /**
@@ -1004,6 +1062,7 @@ export class DocumentController {
   #load(path: string | null, text: string, saved: string = text): void {
     this.#generation++;
     this.#diskSteps = 0;
+    this.#lastMerge = null;
     // Set first: replacing the editor's text may report an edit, which compares against it.
     this.#base = saved;
     this.#disk = saved;
@@ -1027,6 +1086,7 @@ export class DocumentController {
   }
 
   #saved(path: string, text: string): void {
+    this.#lastMerge = null;
     this.#savedAt = new Date();
     this.#base = text;
     this.#disk = text;

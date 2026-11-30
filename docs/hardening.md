@@ -196,8 +196,12 @@ now and then an agent's suggestion, and an unsaved suggestion of the person's. W
 as the file does (its newest view), has no more problems than it, reads as its newest view by
 micromark (the text after front matter, which micromark doesn't know), and rejecting what came in
 gives back what was saved; placed under the person's edit (`rebaseAgentEdit`), it reads as its
-newest view with no more problems than either side. The plain edits are written by the agent path
-(`suggestReplace`), so what holds an agent's edit holds them.
+newest view with no more problems than either side. Half the time the person's edit, a deletion or
+a replacement, is of the words the file's writer changed too: where the window takes such a
+placing (`placedWhole`, the window's own check), no marker stands inside another, every mark of
+the file's is there, and rejecting them gives back the person's view (#1620: a deletion on both
+sides was once written into the payload of the other's). The plain edits are written by the agent
+path (`suggestReplace`), so what holds an agent's edit holds them.
 
 ### The block walks: `packages/editor/src/blocks`
 

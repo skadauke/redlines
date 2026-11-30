@@ -896,10 +896,11 @@ mode has no counterpart in the desktop app.
   notice makes that a deliberate choice. A file that comes to ask while it is open, when the window
   reloads it from disk (the change came by git or a shared folder), is read as one that is opened:
   Track Changes turns on, with the same notification, and nothing is written, since the file asks
-  already. A file that stops asking leaves the window's Track Changes as it is, so that nobody's
-  tracking is switched off under them; the next switch they make is recorded at the next save.
-  A window with unsaved edits doesn't reload, and so reads nothing until it does. There is no "Just
-  Mine" for now: a person's own tracking, apart from the file's, is left for later.
+  already. So does a window with unsaved edits, which brings the change in under them (§7.3): its
+  notification says what came in, and why Track Changes is on. A file that stops asking leaves the
+  window's Track Changes as it is, so that nobody's tracking is switched off under them; the next
+  switch they make is recorded at the next save. There is no "Just Mine" for now: a person's own
+  tracking, apart from the file's, is left for later.
 - **Roles,** where the embedding app enforces them (Syrus, for example): the owner can turn
   tracking off, other editors have it locked on, and commenters can only comment. Hovering over a
   locked pen says why.
@@ -2338,10 +2339,13 @@ directly, git or a sync service:
   marks, comments, replies and decisions) comes in as it was written, in their names. Plain text
   that no one tracked becomes suggestions: by the agent the new marks name, when they are all one
   agent's, and otherwise by `unknown`, shown as "Changed on disk" (format §2.4). A notification
-  says what came in: "Changed on disk: 3 changes, now in your review." Your edits stay as they
-  were, and ⌘S writes both without asking, for the file's change is in what it writes.
-- **Where the change can't be placed among your edits** (both sides changed the same words), your
-  edits stay apart from it: "This file changed on disk. Your unsaved edits are kept." Save then asks
+  says what came in: "Changed on disk: 3 changes, now in your review.", with ", and 1 change not
+  tracked" for plain edits no suggestion could hold. Your edits stay as they were, and ⌘S writes
+  both without asking, for the file's change is in what it writes. A file that changes back to what
+  it was before, with nothing done since, takes that step back rather than adding its reverse.
+- **Where the change can't be placed among your edits** (both sides changed the same words), or the
+  placing wouldn't hold it whole (a mark of the file's lost, a marker inside another, or rejecting
+  what came in not giving back your view), your edits stay apart from it: "This file changed on disk. Your unsaved edits are kept." Save then asks
   whether to overwrite the file or save a copy. A plain edit that no suggestion can hold, such as
   one in front matter, comes in as it was written.
 

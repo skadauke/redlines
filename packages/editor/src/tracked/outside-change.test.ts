@@ -16,7 +16,7 @@ import { readAs, readsAsNewest } from '@redlines/format/oracle';
 import { describe, expect, it } from 'vitest';
 import { fuzzCount, randomDocument, seeded } from '../../../format/src/random-docs.ts';
 import { rebaseAgentEdit } from './agent-rebase.ts';
-import { CHANGED_ON_DISK_NAME, outsideChange } from './outside-change.ts';
+import { CHANGED_ON_DISK_NAME, outsideChange, placedWhole } from './outside-change.ts';
 
 const TIME = '2026-11-29T10:00Z';
 const ada: Person = { handle: 'ada', name: 'Ada Lovelace' };
@@ -165,6 +165,37 @@ describe('outsideChange', () => {
   });
 });
 
+describe('placedWhole', () => {
+  const plan = 'It reads CSV files and nothing else.\n';
+  const taken = (author: Person, seed: number) =>
+    suggest(plan, 'files and nothing else.', 'files.', author, seed);
+
+  it('holds a change placed among other edits', () => {
+    const mine = suggest(plan, 'CSV', 'CSV and JSON', ada, 11);
+    const incoming = suggest(
+      plan,
+      'nothing else',
+      'more',
+      { handle: 'unknown', name: 'Changed on disk' },
+      5,
+    );
+    const placed = rebaseAgentEdit(mine, plan, incoming);
+    expect(placed.dropped).toEqual([]);
+    expect(placedWhole(mine, plan, incoming, placed.text)).toBe(true);
+  });
+
+  it('refuses a marker written inside another’s payload, and a mark that went missing', () => {
+    const mine = taken(ada, 11);
+    const incoming = taken({ handle: 'unknown', name: 'Changed on disk' }, 5);
+    const id = parse(incoming).marks[0]!.id;
+    // What the rebase once made of it: the file's deletion inside Ada's.
+    const inside = mine.replace(' and nothing else-->', ` <!--del ${id}  and nothing else-->-->`);
+    expect(placedWhole(mine, plan, incoming, inside)).toBe(false);
+    // Ada's text alone: the file's mark is lost.
+    expect(placedWhole(mine, plan, incoming, mine)).toBe(false);
+  });
+});
+
 /** A word of the body of `text` outside every comment, at random: where it starts and ends. */
 function randomWord(
   text: string,
@@ -220,9 +251,13 @@ describe('outsideChange, at random', () => {
           }
         }
       }
+      // The first word the file's writer edits, as it stands in the saved text, for Ada's edit to
+      // overlap now and then.
+      let overlap: { from: number; to: number } | null = null;
       for (let n = 1 + below(3); n > 0; n--) {
         const word = randomWord(disk, below);
         if (!word) break;
+        if (disk === base) overlap = word;
         const insert = REPLACEMENTS[below(REPLACEMENTS.length)]!;
         // A word deleted goes with its space. (Left behind at a heading's start, the space makes the
         // word-by-word write read otherwise, as it does for an agent's edit: #1608.)
@@ -254,12 +289,14 @@ describe('outsideChange, at random', () => {
         }
       }
 
-      // Ada's unsaved edit of another word, with the change on disk placed under it.
-      const word = randomWord(base, below);
+      // Ada's unsaved edit, a deletion or a replacement, of another word or, half the time, of the
+      // word the file's writer edited too; the change on disk placed under it, as the window would.
+      const word = overlap && below(2) === 0 ? overlap : randomWord(base, below);
       if (!word) return;
       let mine: string;
       try {
-        mine = suggest(base, base.slice(word.from, word.to), 'mine', ada, seed + 1);
+        const shown = base.slice(word.from, word.to);
+        mine = suggest(base, shown, below(2) === 0 ? '' : 'mine', ada, seed + 1);
       } catch {
         return;
       }
@@ -268,8 +305,28 @@ describe('outsideChange, at random', () => {
       expect(problems(placed.text), label).toBeLessThanOrEqual(
         Math.max(problems(mine), problems(change.text)),
       );
-      if (reads(mine) && reads(change.text)) {
-        expect(reads(placed.text), `${label} placed ${JSON.stringify(placed.text)}`).toBe(true);
+      const merges =
+        placed.dropped.length === 0 && placedWhole(mine, base, change.text, placed.text);
+      if (!merges) return;
+      // What the window takes, it holds whole and sound: no marker inside another (#1620), every
+      // new mark of the file's, of its kind, read as its newest view, and rejecting what came in
+      // gives back Ada's view.
+      const placedLabel = `${label} placed ${JSON.stringify(placed.text)}`;
+      expect(
+        /<!--(?:(?!-->)[\s\S])*<!--/.test(placed.text.split('<!-- redlines')[0]!),
+        placedLabel,
+      ).toBe(false);
+      const kinds = new Map(parse(placed.text).marks.map((mark) => [mark.id, mark.kind]));
+      for (const mark of newMarks(base, change.text)) {
+        expect(kinds.get(mark.id), placedLabel).toBe(mark.kind);
+      }
+      if (reads(mine) && reads(change.text)) expect(reads(placed.text), placedLabel).toBe(true);
+      if (change.untracked === 0) {
+        const fresh = newMarks(base, change.text)
+          .filter((mark) => mark.kind !== 'cmt' && mark.kind !== 'hl')
+          .map((mark) => mark.id);
+        const back = applyChanges(placed.text, rejectMarks(placed.text, [...new Set(fresh)]));
+        expect(newestView(back).text, placedLabel).toBe(newestView(mine).text);
       }
     }, 60_000);
   }
