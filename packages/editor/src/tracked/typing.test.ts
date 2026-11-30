@@ -10,7 +10,7 @@ import {
   selectAll,
 } from '@codemirror/commands';
 import { deleteMarkupBackward, insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
-import { Annotation, Transaction } from '@codemirror/state';
+import { Annotation, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import {
   EditError,
@@ -37,7 +37,7 @@ import {
 import { list, visibleText, withoutBlankLines } from './test-helpers.ts';
 
 import { widenedNotice } from './intent.ts';
-import { editSourceFacet, RAW_READ_ONLY } from './typing.ts';
+import { contextFor, editSourceFacet, NEEDS_AUTHOR, RAW_READ_ONLY } from './typing.ts';
 
 // A path rather than a URL: under happy-dom, `URL` is the DOM's class, which node:fs rejects.
 const fixture = readFileSync(
@@ -2395,5 +2395,12 @@ describe("text typed after another person's pending line break (#107, #276)", ()
       // The split is still pending, whoever's change holds it now.
       expect(docText(editor), `${name}: ${typed}`).toContain('b2b2: {by: bo');
     }
+  });
+});
+
+describe('a tracked edit with no one named (#1601)', () => {
+  it('throws the words that send the person to Preferences', () => {
+    expect(NEEDS_AUTHOR).toBe('Add your name in Preferences to track changes.');
+    expect(() => contextFor(EditorState.create({ doc: 'Hello.\n' }))).toThrow(NEEDS_AUTHOR);
   });
 });

@@ -300,12 +300,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'inventory #72',
   ],
-  [
-    'packages/editor/src/tracked/typing.ts',
-    'Track Changes needs to know who is editing.',
-    'disable',
-    'inventory #75',
-  ],
+  ['packages/editor/src/tracked/typing.ts', 'NEEDS_AUTHOR', 'disable', 'inventory #75'],
   [
     'packages/editor/src/tracked/typing.ts',
     'error.message',
@@ -582,12 +577,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'keep',
     'inventory #139',
   ],
-  [
-    'packages/format/src/ledger-write.ts',
-    'The list of changes at the end of this file is d',
-    'keep',
-    'inventory #177',
-  ],
+  ['packages/format/src/ledger-write.ts', 'UNREADABLE_LEDGER', 'keep', 'inventory #177'],
   [
     'packages/format/src/placement.ts',
     "A change can't be made here: a marker would be l",
