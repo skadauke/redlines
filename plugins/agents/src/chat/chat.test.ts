@@ -6,7 +6,7 @@ import { createMacAgents } from '../mac-agents.ts';
 import type { AskChange } from '../ask/changes.ts';
 import type { ChangeState, ChangeTracker } from '../ask/decisions.ts';
 import { createChat } from './index.ts';
-import { memoryStore, parseRecord, recordText } from './history.ts';
+import { conversationTitle, memoryStore, parseRecord, recordText, whenOf } from './history.ts';
 import { renderMarkdown } from './markdown.ts';
 
 const REPO: ProjectRoot = { folder: '/repo', isRepo: true, tooBroad: false };
@@ -54,6 +54,16 @@ function setup(
   return { chat, claude, store, generation };
 }
 
+/** The turns kept for the document, in all its conversations. */
+const keptTurns = (store: { kept: ReadonlyMap<string, string> }) =>
+  parseRecord(store.kept.get('/repo/plan.md') ?? null).conversations.flatMap((one) => one.turns);
+
+/** Opens the first conversation of the list, which a document with chats opens at. */
+const openFirst = async (chat: { el: HTMLElement }) => {
+  await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-row-main')).not.toBeNull());
+  chat.el.querySelector<HTMLButtonElement>('.rl-chat-row-main')!.click();
+};
+
 const field = (chat: { el: HTMLElement }) => chat.el.querySelector('textarea')!;
 const send = (chat: { el: HTMLElement }, text: string) => {
   field(chat).value = text;
@@ -64,17 +74,99 @@ const send = (chat: { el: HTMLElement }, text: string) => {
 const theirs = (chat: { el: HTMLElement }) => [...chat.el.querySelectorAll('.rl-chat-theirs')];
 
 describe('a record', () => {
-  it('reads what it wrote, and an empty chat from anything else', () => {
+  const turn = { question: 'Q', answer: 'A', agent: { id: 'claude', name: 'Claude' }, at: 5 };
+
+  it('reads what it wrote, and an empty record from anything else', () => {
     const record = {
-      version: 1 as const,
-      agent: 'claude',
-      model: 'opus',
-      turns: [{ question: 'Q', answer: 'A', agent: { id: 'claude', name: 'Claude' }, at: 5 }],
+      version: 2 as const,
+      conversations: [
+        {
+          id: 'c1',
+          title: 'Named',
+          agent: 'claude',
+          model: 'opus',
+          turns: [turn],
+          created: 5,
+          updated: 9,
+        },
+        { id: 'c2', title: '', turns: [], created: 6, updated: 6 },
+      ],
     };
     expect(parseRecord(recordText(record))).toEqual(record);
-    for (const bad of [null, '', 'not json', '[]', '{"version":2,"turns":[]}', '{"version":1}']) {
-      expect(parseRecord(bad)).toEqual({ version: 1, turns: [] });
+    for (const bad of [
+      null,
+      '',
+      'not json',
+      '[]',
+      '{"version":3,"conversations":[]}',
+      '{"version":2}',
+    ]) {
+      expect(parseRecord(bad)).toEqual({ version: 2, conversations: [] });
     }
+  });
+
+  it('reads a version 1 record, a document’s one long chat, as one conversation named by its first question (#1592)', () => {
+    const old = JSON.stringify({
+      version: 1,
+      agent: 'claude',
+      model: 'opus',
+      turns: [
+        { ...turn, question: 'Who signs off on the release notes?', at: 100 },
+        { ...turn, at: 300 },
+      ],
+    });
+    const record = parseRecord(old);
+    expect(record.version).toBe(2);
+    expect(record.conversations).toHaveLength(1);
+    const [only] = record.conversations;
+    expect(only).toMatchObject({
+      title: '',
+      agent: 'claude',
+      model: 'opus',
+      created: 100,
+      updated: 300,
+    });
+    expect(only?.turns).toHaveLength(2);
+    expect(only?.id).toMatch(/\S/);
+    expect(conversationTitle(only!)).toBe('Who signs off on the release notes?');
+    // A version 1 record with no turns is no conversation.
+    expect(parseRecord('{"version":1,"turns":[]}').conversations).toEqual([]);
+  });
+
+  it('names a conversation by what the person called it, else by its first question, cut for a row', () => {
+    const base = { id: 'c', turns: [turn], created: 1, updated: 1 };
+    expect(conversationTitle({ ...base, title: 'Release plan' })).toBe('Release plan');
+    expect(
+      conversationTitle({
+        ...base,
+        title: '  ',
+        turns: [{ ...turn, question: '  Is the  June\ndate clear?  ' }],
+      }),
+    ).toBe('Is the June date clear?');
+    const long = 'word '.repeat(40);
+    const cut = conversationTitle({ ...base, title: '', turns: [{ ...turn, question: long }] });
+    expect(cut.length).toBeLessThanOrEqual(60);
+    expect(cut.endsWith('…')).toBe(true);
+    // An empty first question means "explain this": the passage it was about names it.
+    expect(
+      conversationTitle({
+        ...base,
+        title: '',
+        turns: [{ ...turn, question: '', about: 'a first lien on the property' }],
+      }),
+    ).toBe('Explain “a first lien on the property”');
+    expect(conversationTitle({ ...base, title: '', turns: [] })).toBe('New chat');
+  });
+
+  it('says when a conversation was last at, as the list shows it', () => {
+    const now = new Date(2026, 10, 30, 21, 41).getTime();
+    const at = (day: number, hour = 8, minute = 15) =>
+      new Date(2026, 10, day, hour, minute).getTime();
+    expect(whenOf(at(30, 20, 5), now)).toMatch(/^Today \d{1,2}:05\s?(PM|pm)?$|^Today 20:05$/);
+    expect(whenOf(at(29), now)).toBe('Yesterday');
+    expect(whenOf(at(27), now)).toBe('Fri, Nov 27');
+    expect(whenOf(at(22), now)).toBe('Nov 22');
+    expect(whenOf(new Date(2025, 11, 31, 10).getTime(), now)).toBe('Dec 31, 2025');
   });
 
   it('keeps a turn’s id and the changes its agent suggested, with what became of each (#1593)', () => {
@@ -97,7 +189,10 @@ describe('a record', () => {
         { ids: ['t8v6'], kind: 'other' as const, old: '', new: '' },
       ],
     };
-    const record = { version: 1 as const, turns: [turn] };
+    const record = {
+      version: 2 as const,
+      conversations: [{ id: 'c1', title: '', turns: [turn], created: 5, updated: 5 }],
+    };
     expect(parseRecord(recordText(record))).toEqual(record);
   });
 
@@ -119,7 +214,7 @@ describe('a record', () => {
         },
       ],
     });
-    const [turn] = parseRecord(text).turns;
+    const [turn] = parseRecord(text).conversations[0]?.turns ?? [];
     // Only the last is one, and its state, which is none of the two, is not kept.
     expect(turn?.changes).toEqual([{ ids: ['p5m3'], kind: 'replace', old: 'a', new: 'b' }]);
   });
@@ -129,7 +224,7 @@ describe('a record', () => {
       version: 1,
       turns: [{ question: 1 }, null, { question: 'q', answer: 'a', agent: { id: 'x', name: 'X' } }],
     });
-    expect(parseRecord(text).turns).toHaveLength(1);
+    expect(parseRecord(text).conversations[0]?.turns).toHaveLength(1);
   });
 });
 
@@ -154,7 +249,7 @@ describe('the chat of a document', () => {
     expect(chat.el.querySelector('.rl-chat-bubble')?.textContent).toBe('When does it ship?');
     expect(theirs(chat)[0]?.textContent).toContain('It ships in April.');
     await vi.waitFor(() => expect(store.kept.has('/repo/plan.md')).toBe(true));
-    expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns[0]).toMatchObject({
+    expect(keptTurns(store)[0]).toMatchObject({
       question: 'When does it ship?',
       answer: 'It ships in April.',
     });
@@ -170,6 +265,7 @@ describe('the chat of a document', () => {
     chat.follow('/repo/other.md', 2, 'other.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
     chat.follow('/repo/plan.md', 3, 'plan.md');
+    await openFirst(chat);
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     send(chat, 'And the tests?');
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(2));
@@ -196,7 +292,8 @@ describe('the chat of a document', () => {
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
     send(chat, 'Q');
-    await vi.waitFor(() => expect(store.kept.has('/repo/plan.md')).toBe(true));
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    await vi.waitFor(() => expect(keptTurns(store)).toHaveLength(1));
     chat.follow('/repo/renamed.md', 1, 'renamed.md');
     await vi.waitFor(() => expect(store.kept.has('/repo/renamed.md')).toBe(true));
     expect(store.kept.has('/repo/plan.md')).toBe(false);
@@ -239,9 +336,7 @@ describe('the chat of a document', () => {
     // The suggestion is the field's, never the answer's, and it is kept with the chat.
     expect(theirs(chat)[0]?.textContent).not.toContain('<<next');
     expect(box.placeholder).toBe('Who signs off on it?');
-    expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns[0]?.next).toBe(
-      'Who signs off on it?',
-    );
+    expect(keptTurns(store)[0]?.next).toBe('Who signs off on it?');
   });
 
   it('lists the agent and its models in the picker, and keeps the pick with the chat', async () => {
@@ -262,7 +357,7 @@ describe('the chat of a document', () => {
     send(chat, 'Q');
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     expect(claude.requests.at(-1)?.model).toBe('sonnet');
-    expect(parseRecord(store.kept.get('/repo/plan.md') ?? null)).toMatchObject({
+    expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).conversations[0]).toMatchObject({
       agent: 'claude',
       model: 'sonnet',
     });
@@ -285,7 +380,7 @@ describe('the chat of a document', () => {
       'Couldn’t answer: Claude stopped.',
     );
     await vi.waitFor(() => expect(store.kept.has('/repo/plan.md')).toBe(true));
-    expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns).toMatchObject([
+    expect(keptTurns(store)).toMatchObject([
       { question: 'What is the plan?', answer: 'Claude stopped.', ended: 'failed' },
     ]);
     // It is never sent to an agent as an answer.
@@ -309,7 +404,7 @@ describe('the chat of a document', () => {
     );
     expect(chat.el.querySelector('.rl-chat-bubble')?.textContent).toBe('A long question');
     await vi.waitFor(() =>
-      expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns).toMatchObject([
+      expect(keptTurns(store)).toMatchObject([
         { question: 'A long question', answer: 'Stopped.', ended: 'stopped' },
       ]),
     );
@@ -391,6 +486,7 @@ describe('an Ask’s turn in the chat (#1194)', () => {
     answer: 'A lien is a claim on property.',
     agent: { id: 'claude', name: 'Claude' },
     about: 'a first lien on the property',
+    conversation: 'a1',
   };
 
   it('is drawn with the passage it was about, kept, and read by the agent with the next message', async () => {
@@ -398,13 +494,14 @@ describe('an Ask’s turn in the chat (#1194)', () => {
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
     chat.addTurn(asked);
+    chat.show('a1');
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     expect(chat.el.querySelector('.rl-chat-about-quote')?.textContent).toBe(
       '“a first lien on the property”',
     );
     expect(chat.el.querySelector('.rl-chat-about-label')?.textContent).toBe('Asked about');
     await vi.waitFor(() => expect(store.kept.has('/repo/plan.md')).toBe(true));
-    expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns[0]).toMatchObject({
+    expect(keptTurns(store)[0]).toMatchObject({
       about: 'a first lien on the property',
       at: expect.any(Number) as number,
     });
@@ -421,6 +518,7 @@ describe('an Ask’s turn in the chat (#1194)', () => {
       ...asked,
       answer: 'A lien is a claim [1].\n\nSources:\n[1] "a first lien on the property"',
     });
+    chat.show('a1');
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     expect(chat.el.querySelector('.rl-chat-md')?.textContent).toBe('A lien is a claim [1].');
     expect(chat.el.querySelector('.rl-chat-source')?.textContent).toBe(
@@ -432,6 +530,7 @@ describe('an Ask’s turn in the chat (#1194)', () => {
   it('waits for the chat to be read when the Ask is answered first', async () => {
     const { chat } = setup();
     chat.addTurn(asked);
+    chat.show('a1');
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     expect(chat.el.querySelector('.rl-chat-bubble')?.textContent).toBe('What is a lien?');
@@ -442,6 +541,7 @@ describe('an Ask’s turn in the chat (#1194)', () => {
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
     chat.addTurn({ ...asked, question: '' });
+    chat.show('a1');
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     expect(chat.el.querySelector('.rl-chat-bubble')?.textContent).toContain('Explain this');
   });
@@ -510,6 +610,7 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     made.chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(made.chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
     made.chat.addTurn(turn(changes));
+    made.chat.show('t1');
     await vi.waitFor(() => expect(theirs(made.chat)).toHaveLength(1));
     return made;
   }
@@ -600,8 +701,7 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     const fake = fakeTracker();
     fake.quietly('p5m3', 'pending');
     const { chat, store } = await opened([REPLACE], fake);
-    const kept = () =>
-      parseRecord(store.kept.get('/repo/plan.md') ?? null).turns[0]?.changes?.[0]?.state;
+    const kept = () => keptTurns(store)[0]?.changes?.[0]?.state;
     await vi.waitFor(() => expect(store.kept.has('/repo/plan.md')).toBe(true));
     expect(kept()).toBeUndefined();
     fake.set('p5m3', 'accepted');
@@ -619,9 +719,17 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     await store.write(
       '/repo/plan.md',
       recordText({
-        version: 1,
-        turns: [
-          turn([{ ...REPLACE, state: 'accepted' }, { ...INSERT, state: 'rejected' }, DELETE]),
+        version: 2,
+        conversations: [
+          {
+            id: 'c1',
+            title: '',
+            created: 1,
+            updated: 1,
+            turns: [
+              turn([{ ...REPLACE, state: 'accepted' }, { ...INSERT, state: 'rejected' }, DELETE]),
+            ],
+          },
         ],
       }),
     );
@@ -640,6 +748,8 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     });
     document.body.append(chat.el);
     chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-row-main')).not.toBeNull());
+    chat.el.querySelector<HTMLButtonElement>('.rl-chat-row-main')!.click();
     await vi.waitFor(() => expect(cards(chat)).toHaveLength(3));
     expect(cards(chat).map((card) => label(card, 'state'))).toEqual([
       'Accepted',
@@ -657,10 +767,8 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     chat.addTurn(turn([REPLACE, INSERT]));
     await vi.waitFor(() => expect(cards(chat)).toHaveLength(2));
     expect(theirs(chat)).toHaveLength(1);
-    await vi.waitFor(() =>
-      expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns).toHaveLength(1),
-    );
-    const [kept] = parseRecord(store.kept.get('/repo/plan.md') ?? null).turns;
+    await vi.waitFor(() => expect(keptTurns(store)).toHaveLength(1));
+    const [kept] = keptTurns(store);
     expect(kept?.changes).toHaveLength(2);
     // It keeps the time of its first telling.
     expect(kept?.at).toEqual(expect.any(Number));
@@ -684,5 +792,258 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     const without = await opened([REPLACE]);
     expect(cards(without.chat).length).toBeGreaterThan(0);
     expect(without.chat.el.querySelector('.rl-chat-change-state')).toBeNull();
+  });
+});
+
+describe('the conversations of a document (#1592)', () => {
+  const turn = (question: string, answer = 'An answer.', at = 1_000) => ({
+    question,
+    answer,
+    agent: { id: 'claude', name: 'Claude' },
+    at,
+  });
+  const conversation = (id: string, title: string, turns: ReturnType<typeof turn>[]) => ({
+    id,
+    title,
+    turns,
+    created: turns[0]?.at ?? 0,
+    updated: turns.at(-1)?.at ?? 0,
+  });
+
+  /** A chat on /repo/plan.md, with `conversations` already kept for it. */
+  async function opened(conversations: ReturnType<typeof conversation>[] = []) {
+    const made = setup();
+    if (conversations.length > 0) {
+      await made.store.write('/repo/plan.md', recordText({ version: 2, conversations }));
+    }
+    made.chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() =>
+      expect(list(made.chat) ?? made.chat.el.querySelector('.rl-chat-empty')).not.toBeNull(),
+    );
+    return made;
+  }
+  const rows = (chat: { el: HTMLElement }) => [
+    ...chat.el.querySelectorAll<HTMLElement>('.rl-chat-row'),
+  ];
+  const titles = (chat: { el: HTMLElement }) =>
+    rows(chat).map((row) => row.querySelector('.rl-chat-row-title')?.textContent);
+  /** The list, when it is what the panel shows. */
+  const list = (chat: { el: HTMLElement }) => {
+    const found = chat.el.querySelector<HTMLElement>('.rl-chat-list');
+    return found && !found.hidden ? found : null;
+  };
+  /** Whether the composer is what the panel shows. */
+  const composing = (chat: { el: HTMLElement }) =>
+    chat.el.querySelector<HTMLElement>('.rl-chat-composer')?.hidden === false;
+  const named = (chat: { el: HTMLElement }, text: string) =>
+    [...chat.el.querySelectorAll<HTMLButtonElement>('button')].find(
+      (found) => found.textContent?.trim() === text,
+    );
+  const kept = (store: { kept: ReadonlyMap<string, string> }) =>
+    parseRecord(store.kept.get('/repo/plan.md') ?? null).conversations;
+  const chosen = (chat: { el: HTMLElement }, at: number) => {
+    rows(chat)[at]!.querySelector<HTMLButtonElement>('.rl-chat-row-main')!.click();
+  };
+
+  it('opens a document with no chats at a new one: the composer, and no list', async () => {
+    const { chat } = await opened();
+    expect(list(chat)).toBeNull();
+    expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull();
+    expect(composing(chat)).toBe(true);
+  });
+
+  it('opens a document with chats at the list, newest first, each with its title, agent and time', async () => {
+    const { chat } = await opened([
+      conversation('c1', '', [turn('Is the June date clear?', 'Mostly.', 1_000)]),
+      conversation('c2', 'Risks, tightened', [turn('Tighten the Risks section', 'Done.', 2_000)]),
+    ]);
+    expect(list(chat)).not.toBeNull();
+    expect(composing(chat)).toBe(false);
+    // The newest first, by its name, else its first question.
+    expect(titles(chat)).toEqual(['Risks, tightened', 'Is the June date clear?']);
+    expect(rows(chat)[0]?.querySelector('.rl-chat-row-meta')?.textContent).toMatch(/^Claude · /);
+    expect(chat.el.querySelector('.rl-chat-privacy')?.textContent).toBe(
+      'Kept on this Mac, for you alone. Follows the document when it’s renamed or moved, even in Finder.',
+    );
+  });
+
+  it('opens a conversation from its row, with its turns and a way back to the list', async () => {
+    const { chat } = await opened([
+      conversation('c1', '', [turn('Is the June date clear?', 'Mostly. June 10.', 1_000)]),
+      conversation('c2', '', [turn('Who signs off?', 'Design.', 2_000)]),
+    ]);
+    chosen(chat, 1);
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    expect(list(chat)).toBeNull();
+    expect(chat.el.querySelector('.rl-chat-head-title')?.textContent).toBe(
+      'Is the June date clear?',
+    );
+    expect(chat.el.querySelector('.rl-chat-head-meta')?.textContent).toMatch(/^Claude · /);
+    expect(chat.el.querySelector('.rl-chat-md')?.textContent).toContain('Mostly. June 10.');
+    chat.el.querySelector<HTMLButtonElement>('.rl-chat-back')!.click();
+    expect(titles(chat)).toHaveLength(2);
+    expect(composing(chat)).toBe(false);
+  });
+
+  it('starts a new chat from New Chat, which is a conversation once its first message is sent, named by it', async () => {
+    const { chat, store } = await opened([conversation('c1', '', [turn('Who signs off?')])]);
+    named(chat, 'New Chat')!.click();
+    expect(list(chat)).toBeNull();
+    expect(theirs(chat)).toHaveLength(0);
+    send(chat, 'What does the timeline say?');
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    await vi.waitFor(() => expect(kept(store)).toHaveLength(2));
+    expect(kept(store).map((one) => one.turns[0]?.question)).toContain(
+      'What does the timeline say?',
+    );
+    chat.el.querySelector<HTMLButtonElement>('.rl-chat-back')!.click();
+    // The one just used is first.
+    expect(titles(chat)[0]).toBe('What does the timeline say?');
+  });
+
+  it('keeps a follow-up in the conversation it was asked in, and no other', async () => {
+    const { chat, store } = await opened([conversation('c1', '', [turn('Who signs off?')])]);
+    chosen(chat, 0);
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    send(chat, 'And for the beta?');
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(2));
+    await vi.waitFor(() => expect(kept(store)[0]?.turns).toHaveLength(2));
+    expect(kept(store)).toHaveLength(1);
+  });
+
+  it('searches the titles and the words of the conversations, and says when none matches', async () => {
+    const { chat } = await opened([
+      conversation('c1', '', [turn('Is the June date clear?', 'Mostly.')]),
+      conversation('c2', '', [
+        turn('Who signs off?', 'Design and support sign off on the release notes.'),
+      ]),
+      conversation('c3', 'Risks', [turn('Tighten this', 'Done.')]),
+    ]);
+    const box = chat.el.querySelector<HTMLInputElement>('.rl-chat-search input')!;
+    const type = (text: string) => {
+      box.value = text;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    type('june');
+    expect(titles(chat)).toEqual(['Is the June date clear?']);
+    // The words of an answer count, and case does not.
+    type('RELEASE NOTES');
+    expect(titles(chat)).toEqual(['Who signs off?']);
+    type('risks');
+    expect(titles(chat)).toEqual(['Risks']);
+    type('nothing like it');
+    expect(rows(chat)).toHaveLength(0);
+    expect(chat.el.querySelector('.rl-chat-none')?.textContent).toBe(
+      'No chats match “nothing like it”.',
+    );
+    type('');
+    expect(rows(chat)).toHaveLength(3);
+    expect(box.getAttribute('aria-label')).toBe('Search chats');
+  });
+
+  it('renames a conversation from its ⋯ menu, and keeps the name', async () => {
+    const { chat, store } = await opened([
+      conversation('c1', '', [turn('Is the June date clear?')]),
+    ]);
+    rows(chat)[0]!.querySelector<HTMLButtonElement>('.rl-chat-row-more')!.click();
+    named(chat, 'Rename')!.click();
+    const box = chat.el.querySelector<HTMLInputElement>('.rl-chat-rename')!;
+    expect(box.value).toBe('Is the June date clear?');
+    box.value = 'The June date';
+    box.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    expect(titles(chat)).toEqual(['The June date']);
+    await vi.waitFor(() => expect(kept(store)[0]?.title).toBe('The June date'));
+    // Escape leaves the name as it was, and an empty name gives the first question back.
+    rows(chat)[0]!.querySelector<HTMLButtonElement>('.rl-chat-row-more')!.click();
+    named(chat, 'Rename')!.click();
+    const again = chat.el.querySelector<HTMLInputElement>('.rl-chat-rename')!;
+    again.value = 'Something else';
+    again.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(titles(chat)).toEqual(['The June date']);
+    rows(chat)[0]!.querySelector<HTMLButtonElement>('.rl-chat-row-more')!.click();
+    named(chat, 'Rename')!.click();
+    const empty = chat.el.querySelector<HTMLInputElement>('.rl-chat-rename')!;
+    empty.value = '  ';
+    empty.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    expect(titles(chat)).toEqual(['Is the June date clear?']);
+  });
+
+  it('asks before it deletes a conversation, and deletes it, and the open one goes back to the list', async () => {
+    const { chat, store } = await opened([
+      conversation('c1', '', [turn('Is the June date clear?', 'Mostly.', 1_000)]),
+      conversation('c2', '', [turn('Who signs off?', 'Design.', 2_000)]),
+    ]);
+    rows(chat)[0]!.querySelector<HTMLButtonElement>('.rl-chat-row-more')!.click();
+    named(chat, 'Delete…')!.click();
+    expect(chat.el.querySelector('.rl-chat-confirm-text')?.textContent).toBe(
+      'Delete this chat? It can’t be undone.',
+    );
+    expect(chat.el.querySelector('.rl-chat-confirm-title')?.textContent).toBe('“Who signs off?”');
+    named(chat, 'Cancel')!.click();
+    expect(rows(chat)).toHaveLength(2);
+    rows(chat)[0]!.querySelector<HTMLButtonElement>('.rl-chat-row-more')!.click();
+    named(chat, 'Delete…')!.click();
+    named(chat, 'Delete')!.click();
+    expect(titles(chat)).toEqual(['Is the June date clear?']);
+    await vi.waitFor(() => expect(kept(store)).toHaveLength(1));
+    // From the open conversation's own menu.
+    chosen(chat, 0);
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    chat.el.querySelector<HTMLButtonElement>('.rl-chat-head-more')!.click();
+    named(chat, 'Delete…')!.click();
+    named(chat, 'Delete')!.click();
+    expect(list(chat) ?? chat.el.querySelector('.rl-chat-empty')).not.toBeNull();
+    await vi.waitFor(() => expect(kept(store)).toHaveLength(0));
+  });
+
+  it('shows the list, not an untouched new chat, once an Ask has made a conversation, and leaves a chat being typed alone', async () => {
+    const { chat, store } = await opened();
+    expect(composing(chat)).toBe(true);
+    chat.addTurn({
+      ...turn('Tighten this', 'Shorter.'),
+      about: 'The rollout',
+      conversation: 'ask-1',
+    });
+    await vi.waitFor(() => expect(list(chat)).not.toBeNull());
+    expect(titles(chat)).toEqual(['Tighten this']);
+    // A new chat with words in its field stays as it is: the person is writing.
+    named(chat, 'New Chat')!.click();
+    field(chat).value = 'A question I am typing';
+    field(chat).dispatchEvent(new Event('input', { bubbles: true }));
+    chat.addTurn({ ...turn('Another', 'Yes.', 2_000), conversation: 'ask-2' });
+    await vi.waitFor(() => expect(kept(store)).toHaveLength(2));
+    expect(list(chat)).toBeNull();
+    expect(field(chat).value).toBe('A question I am typing');
+  });
+
+  it('puts the turns of one Ask in one conversation of its own, and opens it when asked to', async () => {
+    const { chat, store } = await opened([conversation('c1', '', [turn('Who signs off?')])]);
+    const asked = {
+      ...turn('Tighten this', 'Shorter.'),
+      about: 'The rollout',
+      conversation: 'ask-1',
+    };
+    chat.addTurn(asked);
+    chat.addTurn({
+      ...turn('And the date?', 'June 10.', 3_000),
+      about: 'The rollout',
+      conversation: 'ask-1',
+    });
+    await vi.waitFor(() => expect(kept(store)).toHaveLength(2));
+    const ask = kept(store).find((one) => one.id === 'ask-1');
+    expect(ask?.turns.map((one) => one.question)).toEqual(['Tighten this', 'And the date?']);
+    expect(titles(chat)).toContain('Tighten this');
+    chat.show('ask-1');
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(2));
+    expect(chat.el.querySelector('.rl-chat-head-title')?.textContent).toBe('Tighten this');
+    // A turn for the open conversation appears in it as it comes.
+    chat.addTurn({ ...turn('One more', 'Yes.', 4_000), conversation: 'ask-1' });
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(3));
   });
 });

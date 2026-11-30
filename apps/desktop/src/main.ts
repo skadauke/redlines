@@ -1753,7 +1753,7 @@ const ask = createAsk(editor, {
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
-  openInChat: () => openChat(),
+  openInChat: (conversation) => openChat(conversation),
   // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
   keepInChat: (text) => {
     chat.keepDraft(text);
@@ -2164,11 +2164,15 @@ const toggleSidebar = () => {
   render();
 };
 
-/** Opens the sidebar at the chat, at its newest message, with the keyboard in the composer. */
-const openChat = () => {
+/**
+ * Opens the sidebar at the chat: at the conversation `conversation` (an Ask's, #1592) and its newest
+ * message, with the keyboard in the composer.
+ */
+const openChat = (conversation?: string) => {
   sidebar.setView('chat');
   if (!settings.sidebarOpen) changeSettings({ sidebarOpen: true });
   render();
+  chat.show(conversation);
   chat.reveal();
   chat.focus();
 };

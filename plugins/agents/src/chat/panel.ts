@@ -19,9 +19,25 @@ import { renderMarkdown } from './markdown.ts';
 import { type ChatPassages, linkSources } from './sources.ts';
 import { addChatStyle } from './styles.ts';
 
-interface ChatView {
-  /** What the chat is about, shown at its head: the document's name. */
+/** One conversation in the list (#1592). */
+export interface ChatRow {
+  id: string;
   title: string;
+  /** What it is, under the title: the agent and when it was last. */
+  meta: string;
+}
+
+interface ChatView {
+  /** What the panel shows: the document's conversations, or one of them. */
+  mode: 'list' | 'chat';
+  /** In the list, the conversations that match the search, newest first. */
+  rows: readonly ChatRow[];
+  /** What the search field holds, which `rows` are the matches of. */
+  query: string;
+  /** Whether the document has conversations to go back to. */
+  canList: boolean;
+  /** In a conversation, its title and what it is, for the header; null for a new chat. */
+  head: ChatRow | null;
   turns: readonly AskTurn[];
   /** The message being answered, or null. */
   pending: string | null;
@@ -37,6 +53,18 @@ interface ChatView {
 }
 
 interface ChatHandlers {
+  /** The conversation `id` was chosen in the list. */
+  open(id: string): void;
+  /** Back to the list. */
+  back(): void;
+  /** New Chat. */
+  newChat(): void;
+  /** The conversation `id` was given a name; '' takes the name away. */
+  rename(id: string, title: string): void;
+  /** The conversation `id` was deleted, after the person said so. */
+  remove(id: string): void;
+  /** The search field changed. */
+  search(query: string): void;
   send(text: string): void;
   stop(): void;
   /** An agent was picked, with a model it lists (undefined: its default). */
@@ -64,6 +92,8 @@ export interface ChatPanel {
   focusComposer(): void;
   /** Puts `text` in the composer, after what is there, unsent: a question kept from elsewhere. */
   addDraft(text: string): void;
+  /** What the composer holds, unsent. */
+  readonly draft: string;
   /** Draws the state of each change card again, in place: something became of a change (#1593). */
   refreshChanges(): void;
   /** Scrolls to the newest message. */
@@ -122,6 +152,12 @@ const STATE_MARK: Record<ChangeState, string> = {
   gone: 'M4.4 8h7.2',
 };
 
+const BACK = 'M9.75 4.25L6 8l3.75 3.75';
+const PLUS = 'M8 3.5v9M3.5 8h9';
+const SEARCH = 'M7 11.2a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4zM10.2 10.2l3 3';
+const DOTS = 'M3.4 8h.01M8 8h.01M12.6 8h.01';
+const PENCIL = 'M10.6 3.4l2 2-7.2 7.2-2.7.7.7-2.7z';
+const TRASH = 'M3.5 4.8h9M6.4 4.8V3.4h3.2v1.4M4.6 4.8l.5 7.8h5.8l.5-7.8M6.8 7v3.6M9.2 7v3.6';
 const UP = 'M8 13V3.5M4 7.2L8 3.2l4 4';
 const STOP = 'M4.6 4.6h6.8v6.8H4.6z';
 const COPY = 'M5.5 5.5h7v7h-7zM3.5 10.5v-7h7';
@@ -142,7 +178,46 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
   const id = `rl-chat-${++count}`;
   const root = el('section', 'rl-chat');
   root.setAttribute('aria-label', 'Chat');
-  const title = el('div', 'rl-chat-title');
+  // The conversation's header: the way back, its title and what it is, and its menu (#1592).
+  const head = el('div', 'rl-chat-head');
+  const backButton = el('button', 'rl-chat-back');
+  backButton.type = 'button';
+  backButton.setAttribute('aria-label', 'All chats');
+  backButton.append(glyph(BACK, 16));
+  backButton.addEventListener('click', () => handlers.back());
+  const headText = el('div', 'rl-chat-head-text');
+  const headTitle = el('div', 'rl-chat-head-title');
+  const headMeta = el('div', 'rl-chat-head-meta');
+  headText.append(headTitle, headMeta);
+  const headMore = el('button', 'rl-chat-head-more');
+  headMore.type = 'button';
+  headMore.setAttribute('aria-label', 'More');
+  headMore.append(glyph(DOTS, 16));
+  head.append(backButton, headText, headMore);
+  // The list of the document's conversations: New Chat and Search above, the rows, and a note.
+  const list = el('div', 'rl-chat-list');
+  const tools = el('div', 'rl-chat-tools');
+  const newButton = el('button', 'rl-chat-new');
+  newButton.type = 'button';
+  newButton.append(glyph(PLUS, 14), document.createTextNode('New Chat'));
+  newButton.addEventListener('click', () => handlers.newChat());
+  const searchLabel = el('label', 'rl-chat-search');
+  const searchField = el('input');
+  searchField.type = 'text';
+  searchField.placeholder = 'Search';
+  searchField.setAttribute('aria-label', 'Search chats');
+  searchField.addEventListener('input', () => handlers.search(searchField.value));
+  searchLabel.append(glyph(SEARCH, 14), searchField);
+  tools.append(newButton, searchLabel);
+  const rowsEl = el('div', 'rl-chat-rows');
+  rowsEl.setAttribute('role', 'list');
+  const none = el('div', 'rl-chat-none');
+  const privacy = el(
+    'div',
+    'rl-chat-privacy',
+    'Kept on this Mac, for you alone. Follows the document when it’s renamed or moved, even in Finder.',
+  );
+  list.append(tools, rowsEl, none, privacy);
   const log = el('div', 'rl-chat-log');
   log.setAttribute('role', 'log');
   log.setAttribute('aria-label', 'Messages');
@@ -173,10 +248,14 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
   send.type = 'submit';
   bar.append(who, send);
   form.append(field, bar);
-  root.append(title, log, live, jump, form);
+  root.append(head, list, log, live, jump, form);
 
   let view: ChatView = {
-    title: '',
+    mode: 'chat',
+    rows: [],
+    query: '',
+    canList: false,
+    head: null,
     turns: [],
     pending: null,
     line: null,
@@ -317,6 +396,164 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     ...(handlers.openPreferences ? { openPreferences: handlers.openPreferences } : {}),
   });
 
+  /** The menu of a row or of the header, with its Rename and Delete…, while one is open. */
+  let menu: { box: HTMLElement; close(): void } | null = null;
+  const closeMenu = () => menu?.close();
+
+  /** A menu item: a mark, and its name. */
+  const menuItem = (name: string, mark: string, run: () => void) => {
+    const made = el('button', 'rl-chat-menu-item');
+    made.type = 'button';
+    made.setAttribute('role', 'menuitem');
+    made.append(glyph(mark, 14), document.createTextNode(name));
+    made.addEventListener('click', run);
+    return made;
+  };
+
+  /**
+   * Opens Rename and Delete… under `anchor`, for the conversation `target`; `rename` puts a field in
+   * the title's place. Delete… asks before it does anything.
+   */
+  function openMenu(anchor: HTMLElement, target: ChatRow, rename: () => void): void {
+    closeMenu();
+    const box = el('div', 'rl-chat-menu');
+    box.setAttribute('role', 'menu');
+    const confirm = () => {
+      const ask = el('div', 'rl-chat-confirm');
+      ask.append(
+        el('div', 'rl-chat-confirm-text', 'Delete this chat? It can’t be undone.'),
+        el('div', 'rl-chat-confirm-title', `“${target.title}”`),
+      );
+      const row = el('div', 'rl-chat-confirm-row');
+      const yes = el('button', 'rl-chat-confirm-yes', 'Delete');
+      yes.type = 'button';
+      yes.addEventListener('click', () => {
+        closeMenu();
+        handlers.remove(target.id);
+      });
+      const no = el('button', 'rl-chat-confirm-no', 'Cancel');
+      no.type = 'button';
+      no.addEventListener('click', () => closeMenu());
+      row.append(yes, no);
+      ask.append(row);
+      box.replaceChildren(ask);
+      no.focus();
+    };
+    box.append(
+      menuItem('Rename', PENCIL, () => {
+        closeMenu();
+        rename();
+      }),
+      el('div', 'rl-chat-menu-rule'),
+      menuItem('Delete…', TRASH, confirm),
+    );
+    root.append(box);
+    const place = root.getBoundingClientRect();
+    const at = anchor.getBoundingClientRect();
+    box.style.top = `${Math.round(at.bottom - place.top + 4)}px`;
+    box.style.right = '10px';
+    const away = (event: Event) => {
+      if (!box.contains(event.target as Node)) closeMenu();
+    };
+    const keys = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+    };
+    const doc = root.ownerDocument;
+    doc.addEventListener('mousedown', away, true);
+    doc.addEventListener('keydown', keys, true);
+    menu = {
+      box,
+      close() {
+        doc.removeEventListener('mousedown', away, true);
+        doc.removeEventListener('keydown', keys, true);
+        box.remove();
+        menu = null;
+      },
+    };
+    box.querySelector<HTMLButtonElement>('.rl-chat-menu-item')?.focus();
+  }
+
+  /**
+   * Puts a field in the place of a title, with the name as it is: Return keeps it (an empty name
+   * takes the name away), Escape leaves it as it was, and leaving the field keeps it too.
+   */
+  function startRename(target: ChatRow, host: HTMLElement, shown: HTMLElement): void {
+    const field = el('input', 'rl-chat-rename');
+    field.type = 'text';
+    field.value = target.title;
+    field.setAttribute('aria-label', 'Name of the chat');
+    let done = false;
+    const finish = (keep: boolean) => {
+      if (done) return;
+      done = true;
+      field.remove();
+      shown.hidden = false;
+      if (keep) handlers.rename(target.id, field.value);
+    };
+    field.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        finish(true);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(false);
+      }
+    });
+    field.addEventListener('blur', () => finish(true));
+    shown.hidden = true;
+    host.insertBefore(field, shown);
+    field.focus();
+    field.select();
+  }
+
+  /** One conversation of the list: its title and what it is, and its menu on hover. */
+  function rowOf(row: ChatRow): HTMLElement {
+    const item = el('div', 'rl-chat-row');
+    item.setAttribute('role', 'listitem');
+    const main = el('button', 'rl-chat-row-main');
+    main.type = 'button';
+    main.append(
+      el('span', 'rl-chat-row-title', row.title),
+      el('span', 'rl-chat-row-meta', row.meta),
+    );
+    main.addEventListener('click', () => handlers.open(row.id));
+    const more = el('button', 'rl-chat-row-more');
+    more.type = 'button';
+    more.setAttribute('aria-label', `More for ${row.title}`);
+    more.append(glyph(DOTS, 16));
+    more.addEventListener('click', () => openMenu(more, row, () => startRename(row, item, main)));
+    item.append(main, more);
+    return item;
+  }
+
+  function paintList(): void {
+    if (searchField.value !== view.query) searchField.value = view.query;
+    rowsEl.replaceChildren(...view.rows.map(rowOf));
+    const searching = view.query.trim() !== '';
+    none.hidden = view.rows.length > 0;
+    none.textContent = searching
+      ? `No chats match “${view.query.trim()}”.`
+      : 'No chats yet. Select text and choose Ask, or start a New Chat.';
+  }
+
+  function paintHead(): void {
+    backButton.hidden = !view.canList;
+    const named = view.head;
+    headTitle.textContent = named?.title ?? 'New chat';
+    headMeta.textContent = named?.meta ?? '';
+    headMeta.hidden = named === null;
+    headMore.hidden = named === null;
+    headMore.onclick = () => {
+      if (!named) return;
+      openMenu(headMore, named, () => startRename(named, headText, headTitle));
+    };
+  }
+
   function message(turn: AskTurn): HTMLElement[] {
     const mine = el('div', 'rl-chat-msg rl-chat-mine');
     // An Ask's turn says which passage it was about.
@@ -432,9 +669,25 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     render(next) {
       const was = view;
       view = next;
-      title.textContent = next.title;
+      const listing = next.mode === 'list';
+      list.hidden = !listing;
+      head.hidden = listing;
+      log.hidden = listing;
+      live.hidden = listing;
+      form.hidden = listing;
+      if (listing) {
+        jump.hidden = true;
+        closeMenu();
+        paintList();
+        return;
+      }
+      if (was.mode !== next.mode || was.head?.id !== next.head?.id) closeMenu();
+      paintHead();
       const changed =
-        was.turns !== next.turns || was.pending !== next.pending || was.title !== next.title;
+        was.turns !== next.turns ||
+        was.pending !== next.pending ||
+        was.mode !== next.mode ||
+        was.head?.id !== next.head?.id;
       if (changed) {
         cards = [];
         const rows: HTMLElement[] = [];
@@ -463,6 +716,9 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
       paintSend();
       if (following) toEnd();
     },
+    get draft() {
+      return field.value;
+    },
     focusComposer() {
       field.focus();
     },
@@ -480,6 +736,7 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
       toEnd();
     },
     destroy() {
+      closeMenu();
       picker.destroy();
       suggestion.destroy();
       root.remove();

@@ -136,6 +136,12 @@ export interface AskTurn {
    * it to put what the person allows later with the turn it belongs to.
    */
   id?: string;
+  /**
+   * For a turn that Ask made (#1592): the Ask it belongs to, which the host sets, so that the
+   * chat puts the turns of one Ask, and its follow-ups, in one conversation of its own. The
+   * session itself never sets it.
+   */
+  conversation?: string;
 }
 
 /** The agent that answers the next question, and the models it can be told to run (#507). */
