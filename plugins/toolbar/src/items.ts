@@ -58,7 +58,7 @@ interface ItemSpec {
   note?: (state: EditorState) => string | undefined;
 }
 
-export interface MenuSpec {
+interface MenuSpec {
   id: MenuId;
   label: string;
   /** The items, in lines; the items of a line share it (Accept | Reject). */

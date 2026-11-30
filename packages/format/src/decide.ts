@@ -48,7 +48,7 @@ import { colMarkIds, decideCols } from './table-cols.ts';
 import { isAlignMark, isAlignPoint } from './table-align.ts';
 import { wholeTableDeleted } from './table-bare.ts';
 import { decideRows, originalRowText, rowMarkIds } from './table-ops.ts';
-import { carriedMoves, rejectCarried, resyncCarried } from './moved-blocks.ts';
+import { acceptEdge, carriedMoves, rejectCarried, resyncCarried } from './moved-blocks.ts';
 import type { CarriedMove } from './moved-blocks.ts';
 import type { MarkRange, Parsed, PayloadMarks, Range, Segment, TextChange } from './types.ts';
 import { newestView, originalView, syntaxOnly } from './views.ts';
@@ -764,9 +764,27 @@ function decideNow(
       ? carriedOf(text, parsed).filter((move) => move.members.every((m) => ids.has(m.id)))
       : [];
   const carriedHalves = new Set(carried.flatMap((move) => [move.insertion.id, move.deletion.id]));
+  // An insertion at the edge of a carried move's copy that is accepted, the move still pending, goes
+  // on as the move's insertion: its text is the copy's (#1517).
+  const edges =
+    action === 'accept' && plainMoves !== true
+      ? carriedOf(text, parsed).flatMap((move) =>
+          move.members.some((m) => ids.has(m.id))
+            ? []
+            : move.edges.filter((edge) => ids.has(edge.id)).map((edge) => ({ move, edge })),
+        )
+      : [];
+  const edgeIds = new Set(edges.map(({ edge }) => edge.id));
   const raw = marks
-    .filter((mark) => !isRowMark(mark) && !isColMark(mark) && !carriedHalves.has(mark.id))
+    .filter(
+      (mark) =>
+        !isRowMark(mark) &&
+        !isColMark(mark) &&
+        !carriedHalves.has(mark.id) &&
+        !edgeIds.has(mark.id),
+    )
     .flatMap((mark) => decisionChanges(text, limit, deletions, mark, action, eol, reader, parsed));
+  for (const { move, edge } of edges) raw.push(...acceptEdge(text, move, edge));
   for (const move of carried) {
     raw.push(...rejectCarried(text, move));
     for (const mark of move.inner) travelling.add(mark.id);

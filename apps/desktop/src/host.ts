@@ -62,13 +62,31 @@ export interface DroppedImages {
 
 /**
  * What a window was opened for: a file, and a line in it; or text, for an Untitled document that
- * holds it; or none of these.
+ * holds it; or the acknowledgements; or none of these.
  */
+/** What the app says of a render with Quarto (`Host.renderWithQuarto`). */
+export interface QuartoRendered {
+  /** The file written, named after the document; null where Quarto failed or was stopped. */
+  path: string | null;
+  /** What Quarto said, its last lines, for a sheet. */
+  log: string;
+  /** The person stopped the render. */
+  cancelled: boolean;
+  /** Quarto said more than `log` has: the rest is in the log that Reveal Log shows. */
+  more: boolean;
+}
+
 export interface WindowStart {
   path: string | null;
   line: number | null;
   /** The window was opened to join the session of `path`, whose text it takes from its leader. */
   session?: boolean;
+  /**
+   * The window was opened to show the acknowledgements (#1597): the notices of what the app
+   * includes, as a document the person reads and can't edit, which the page makes from the notices
+   * it ships (`acknowledgements.ts`).
+   */
+  acknowledgements?: boolean;
   /**
    * The text of the Untitled document the window starts with, which is unsaved: never an empty
    * string, and null for a window opened for a file or for nothing. A page that reloads asks again
@@ -115,6 +133,49 @@ export interface Host {
    * (print.ts).
    */
   exportPdf(name: string, folder?: string | null): Promise<string | null>;
+  /**
+   * Whether Quarto is installed where the app looks for it (#1605): File › Render with Quarto…
+   * follows it. Only the Mac app has it; a browser tab can't run a program.
+   */
+  findQuarto?(): Promise<boolean>;
+  /**
+   * Asks which format Quarto renders the document as, in a sheet: HTML or PDF, or null for Cancel.
+   */
+  askQuartoFormat?(name: string): Promise<'html' | 'pdf' | null>;
+  /**
+   * The name of the file that rendering the window's document at `path` as `format` would make
+   * beside it (`notes.html`), when a file of that name is there; else null. The app answers for that
+   * one name, and for the window's own document alone.
+   */
+  quartoResultTaken?(path: string, format: 'html' | 'pdf'): Promise<string | null>;
+  /**
+   * Asks in a sheet what to do with the file `name` that is there: replace it, keep both (the
+   * result goes under another name), or null for Cancel.
+   */
+  askQuartoTaken?(name: string): Promise<'replace' | 'keep' | null>;
+  /**
+   * Renders the window's document at `path` with Quarto, from `text` (its clean text, every change
+   * accepted), beside the document and named after it, and opens the result: the file made, or what
+   * Quarto said where it failed, or `cancelled` where `cancelQuartoRender` stopped it. A file of
+   * the result's name is replaced only when `replace` says so. Rejects when the app refuses (not
+   * the window's own file).
+   */
+  renderWithQuarto?(
+    path: string,
+    text: string,
+    format: 'html' | 'pdf',
+    replace: boolean,
+  ): Promise<QuartoRendered>;
+  /**
+   * Stops the render under way in this window, with Quarto and all it started: whether there was
+   * one.
+   */
+  cancelQuartoRender?(): Promise<boolean>;
+  /**
+   * Tells in a sheet that Quarto couldn't render the document, with what it said (its last lines).
+   * Where `more` is true the sheet offers Reveal Log, for the rest.
+   */
+  tellQuartoFailed?(name: string, log: string, more: boolean): Promise<void>;
   /**
    * Asks where to save, starting from a file name or a full path, and writes the file there. For a
    * name alone, `folder` is where the dialog starts, if it is still there; without it, or when it
@@ -172,10 +233,24 @@ export interface Host {
    */
   readNamed(path: string): Promise<string>;
   /**
-   * Lets the page load the images in the project folder of the document at `path`, which the
-   * window must hold: true once it may, false when it may not (and no image loads).
+   * Adds a BibTeX entry to the bibliography at `path` (made when it isn't there), after a blank
+   * line: Insert Citation's write. In the app, only a `.bib` file inside a project a sidebar shows.
+   * Rejects with a line to show the person.
    */
-  allowImages(path: string): Promise<boolean>;
+  appendBibliography(path: string, text: string): Promise<void>;
+  /**
+   * The text of Crossref's answer at `url` (`https://api.crossref.org/works…`, and no other):
+   * Insert Citation's one question to the network, asked when the person asks. Rejects with a
+   * line to show the person.
+   */
+  lookupCitation(url: string): Promise<string>;
+  /**
+   * Lets the page load the images in the project folder of the document at `path`, which the
+   * window must hold, and in its reach (#1557): the folder its pictures may come from besides the
+   * project, the home folder or the document's drive. Resolves to that folder once the page may,
+   * and to null when it may not (and no image loads).
+   */
+  allowImages(path: string): Promise<string | null>;
   /** The URL the page loads the file at `path` from, once `allowImages` is true; null if none. */
   imageUrl(path: string): string | null;
   /**
@@ -539,6 +614,50 @@ function createTauriHost(): Host {
     print: () => invoke('print_window'),
     exportPdf: (name, folder) =>
       invoke<string | null>('export_pdf', { name, folder: folder ?? null }),
+    findQuarto: () => invoke<boolean>('quarto_found'),
+    async askQuartoFormat(name) {
+      const answer = await message(
+        'The document is rendered as it reads now, with its changes accepted, next to the file. The file itself is not changed.',
+        {
+          title: `Render “${name}” with Quarto as:`,
+          kind: 'info',
+          buttons: { yes: 'HTML', no: 'PDF', cancel: 'Cancel' },
+        },
+      );
+      return answer === 'HTML' ? 'html' : answer === 'PDF' ? 'pdf' : null;
+    },
+    quartoResultTaken: (path, format) =>
+      invoke<string | null>('quarto_result_taken', { path, format }),
+    async askQuartoTaken(name) {
+      // Keep Both is the button Return presses: nothing of the person's is lost by it.
+      const answer = await message(
+        'Do you want to replace it with the new render? Keep Both saves the new one under another name.',
+        {
+          title: `“${name}” already exists.`,
+          kind: 'warning',
+          buttons: { yes: 'Keep Both', no: 'Replace', cancel: 'Cancel' },
+        },
+      );
+      return answer === 'Keep Both' ? 'keep' : answer === 'Replace' ? 'replace' : null;
+    },
+    renderWithQuarto: (path, text, format, replace) =>
+      invoke<QuartoRendered>('render_with_quarto', { path, text, format, replace }),
+    cancelQuartoRender: () => invoke<boolean>('cancel_quarto_render'),
+    async tellQuartoFailed(name, log, more) {
+      const title = `Quarto couldn’t render “${name}”.`;
+      const words = log || 'Quarto said nothing.';
+      if (!more) {
+        await message(words, { title, kind: 'error' });
+        return;
+      }
+      // The sheet has the end of what Quarto said; the rest is in a log.
+      const answer = await message(`${words}\n\nThe rest is in the log.`, {
+        title,
+        kind: 'error',
+        buttons: { ok: 'OK', cancel: 'Reveal Log' },
+      });
+      if (answer === 'Reveal Log') await invoke('quarto_log_reveal');
+    },
     async saveAs(text, suggestedName, folder) {
       const filters = panelFilters(suggestedName);
       const defaultPath = await savePanelStart(suggestedName, folder);
@@ -583,7 +702,9 @@ function createTauriHost(): Host {
       await invoke('allow_document', { path });
     },
     readNamed: (path) => invoke<string>('read_named_file', { path }),
-    allowImages: (path) => invoke<boolean>('show_images', { path }),
+    appendBibliography: (path, text) => invoke('append_bibliography_entry', { path, text }),
+    lookupCitation: (url) => invoke<string>('lookup_citation', { url }),
+    allowImages: (path) => invoke<string | null>('show_images', { path }),
     imageUrl: (path) => convertFileSrc(path),
     imageStamps: (paths) => invoke<(string | null)[]>('image_stamps', { paths }),
     imageSizes: async (paths) =>
@@ -737,7 +858,10 @@ declare global {
   interface Window {
     __redlinesImages?: DevImages;
     /** The development page's folder in memory: puts a file beside the document (a journey's). */
-    __redlinesFiles?: { write(path: string, text: string): void };
+    __redlinesFiles?: {
+      write(path: string, text: string): void;
+      read(path: string): string | undefined;
+    };
     /** The windows the development page was asked to open, with their lines (a cited file's). */
     __redlinesWindows?: { path: string | null; line: number | null }[];
   }
@@ -766,7 +890,10 @@ function createBrowserHost(): Host {
     : null;
   if (dev) window.__redlinesImages = dev;
   if (import.meta.env.DEV)
-    window.__redlinesFiles = { write: (path, text) => void files.set(path, text) };
+    window.__redlinesFiles = {
+      write: (path, text) => void files.set(path, text),
+      read: (path) => files.get(path),
+    };
   const windows: { path: string | null; line: number | null }[] = [];
   if (import.meta.env.DEV) window.__redlinesWindows = windows;
   const read = (path: string) => {
@@ -864,8 +991,33 @@ function createBrowserHost(): Host {
     // Every file of the folder is the tab's own, and it remembers nothing.
     allowDocument: () => Promise.resolve(),
     readNamed: read,
-    // The images added in this tab are in its memory, in the folder of the document.
-    allowImages: () => Promise.resolve(true),
+    appendBibliography: (path, text) => {
+      const before = files.get(path) ?? '';
+      const gap =
+        before.trim() === '' || before.endsWith('\n\n')
+          ? ''
+          : before.endsWith('\n')
+            ? '\n'
+            : '\n\n';
+      files.set(path, `${before}${gap}${text.endsWith('\n') ? text : `${text}\n`}`);
+      return Promise.resolve();
+    },
+    // A tab asks the page's own network; only Crossref's works are asked, as the app does.
+    lookupCitation: async (url) => {
+      if (!/^https:\/\/api\.crossref\.org\/works(?:[/?]|$)/.test(url)) {
+        throw new Error('That address isn’t one citations are looked up at.');
+      }
+      const reply = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        redirect: 'error',
+      });
+      if (reply.status === 404) throw new Error('Crossref has no work with that DOI.');
+      if (!reply.ok) throw new Error('Crossref didn’t answer.');
+      return reply.text();
+    },
+    // The images added in this tab are in its memory, in the folder of the document, which is all
+    // there is to reach.
+    allowImages: () => Promise.resolve(''),
     imageUrl: (path) => {
       const image = images.get(path);
       if (!image) return null;

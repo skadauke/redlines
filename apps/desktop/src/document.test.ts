@@ -164,8 +164,14 @@ class FakeHost implements Host {
   readNamed() {
     return Promise.reject(new Error('none'));
   }
+  appendBibliography() {
+    return Promise.reject(new Error('none'));
+  }
+  lookupCitation() {
+    return Promise.reject(new Error('none'));
+  }
   allowImages() {
-    return Promise.resolve(false);
+    return Promise.resolve(null);
   }
   imageStamps() {
     return Promise.resolve([]);
@@ -221,6 +227,7 @@ class FakeHost implements Host {
  */
 function fakeEditor() {
   let doc = '';
+  let readOnly = false;
   const dialects: (string | undefined)[] = [];
   let onChange: (text: string) => void = () => {};
   return {
@@ -231,6 +238,7 @@ function fakeEditor() {
     setDoc: (text: string, _kind?: string, dialect?: string) => {
       dialects.push(dialect);
       doc = text;
+      readOnly = false;
       onChange(text);
     },
     setKind: vi.fn(),
@@ -243,6 +251,13 @@ function fakeEditor() {
       doc = text;
       onChange(text);
       return { rebased: false, dropped: [] };
+    }),
+    /** Whether the document was made read-only: each document starts editable (`setDoc`). */
+    get readOnly() {
+      return readOnly;
+    },
+    setReadOnly: vi.fn((on: boolean) => {
+      readOnly = on;
     }),
     /** Records the view in the file's ledger, which a save asks for: nothing, unless a test says. */
     recordView: vi.fn(() => {}),
@@ -398,6 +413,7 @@ describe('DocumentController', () => {
     expect(host.files.get('/docs/b.md')).toBe('B\n');
     expect(state()?.path).toBe('/docs/plan.md');
     expect(state()?.notice).toBe('There is already a file called b.md.');
+    expect(state()?.noticeKind).toBe('refusal');
     // The watch stays where it was.
     expect(host.watchers.has('/docs/plan.md')).toBe(true);
   });
@@ -413,6 +429,7 @@ describe('DocumentController', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await controller.rename('x.md')).toBe(false);
     expect(state()?.notice).toBe('Couldn’t rename plan.md.');
+    expect(state()?.noticeKind).toBe('refusal');
     errors.mockRestore();
   });
 
@@ -512,6 +529,7 @@ describe('DocumentController', () => {
     expect(host.files.get('/elsewhere/plan.md')).toBe('One ![](../images/a.png)\n');
     expect(state()?.dirty).toBe(true);
     expect(state()?.notice).toBe(PICTURE_LINKS_NOT_SAVED);
+    expect(state()?.noticeKind).toBe('warning');
   });
 
   it('moves or renames nothing while the document is open in another window too (#1350)', async () => {
@@ -532,8 +550,10 @@ describe('DocumentController', () => {
       host.moveTarget = '/elsewhere/plan.md';
       expect(await controller.moveTo()).toBe(false);
       expect(state()?.notice).toBe('Close the document’s other windows to move it.');
+      expect(state()?.noticeKind).toBe('refusal');
       expect(await controller.rename('notes')).toBe(false);
       expect(state()?.notice).toBe('Close the document’s other windows to rename it.');
+      expect(state()?.noticeKind).toBe('refusal');
       expect(host.renames).toEqual([]);
       expect(state()?.path).toBe('/docs/plan.md');
     }
@@ -555,6 +575,7 @@ describe('DocumentController', () => {
     expect(await controller.moveTo()).toBe(true);
     expect(state()?.path).toBe('/Volumes/Other/plan.md');
     expect(state()?.notice).toBe(host.moveLeft);
+    expect(state()?.noticeKind).toBe('warning');
   });
 
   it('moves nothing on Cancel, to the same place, or over a file that is there (#1350)', async () => {
@@ -570,6 +591,7 @@ describe('DocumentController', () => {
     host.moveTarget = '/elsewhere/plan.md';
     expect(await controller.moveTo()).toBe(false);
     expect(state()?.notice).toBe('There is already a file called plan.md there.');
+    expect(state()?.noticeKind).toBe('refusal');
     expect(host.files.get('/elsewhere/plan.md')).toBe('Theirs\n');
     expect(state()?.path).toBe('/docs/plan.md');
     expect(host.renames).toEqual([]);
@@ -592,6 +614,7 @@ describe('DocumentController', () => {
     host.saveAsPath = '/elsewhere/plan.md';
     expect(await controller.saveAs()).toBe(false);
     expect(state()?.notice).toBe(PICTURE_LINKS_NOT_SAVED);
+    expect(state()?.noticeKind).toBe('warning');
     expect(state()?.dirty).toBe(true);
   });
 
@@ -673,6 +696,7 @@ describe('DocumentController', () => {
     expect(editor.getDoc()).toBe('Mine\n');
     expect(state()?.notice).toBe('This file changed on disk. Your unsaved edits are kept.');
     expect(state()?.notice).toBe(CHANGED_ON_DISK);
+    expect(state()?.noticeKind).toBe('news');
     expect(state()?.dirty).toBe(true);
     expect(host.files.get('/docs/plan.md')).toBe('Theirs\n');
     expect(host.writes).toEqual([]);
@@ -726,6 +750,7 @@ describe('DocumentController', () => {
     host.files.set(PATH, later);
     await controller.externalChange();
     expect(state()?.notice).toBe(CHANGED_ON_DISK);
+    expect(state()?.noticeKind).toBe('news');
     editor.type(bo);
     expect(editor.getDoc()).toBe(later);
     expect(editor.applyAgentEdit).toHaveBeenLastCalledWith(later, {
@@ -951,6 +976,7 @@ describe('DocumentController', () => {
     expect(state()?.dirty).toBe(false);
     expect(state()?.notice).toBe('This file was moved or deleted. Save to keep it.');
     expect(state()?.notice).toBe(DELETED_ON_DISK);
+    expect(state()?.noticeKind).toBe('warning');
 
     // For example after switching git branches: the file is back, with other text.
     host.files.set('/docs/plan.md', 'Two\n');
@@ -973,6 +999,7 @@ describe('DocumentController', () => {
     await controller.externalChange();
     expect(state()?.dirty).toBe(true);
     expect(state()?.notice).toBe(DELETED_ON_DISK);
+    expect(state()?.noticeKind).toBe('warning');
     expect(await controller.save()).toBe(true);
     expect(host.files.get('/docs/plan.md')).toBe('Mine\n');
     expect(host.overwriteAsked).toBe(0);
@@ -1044,6 +1071,7 @@ describe('DocumentController', () => {
     host.files.set('/docs/plan.md', 'Theirs\n');
     await controller.externalChange();
     expect(state()?.notice).toBe(CHANGED_ON_DISK);
+    expect(state()?.noticeKind).toBe('news');
     editor.type('One\n');
     // No unsaved edits are left to keep, so the file as it is now is the text, and the notice,
     // which spoke of edits, goes.
@@ -1086,6 +1114,7 @@ describe('DocumentController', () => {
     editor.type('One\n');
     expect(editor.reloadDoc).not.toHaveBeenCalled();
     expect(state()?.notice).toBe(DELETED_ON_DISK);
+    expect(state()?.noticeKind).toBe('warning');
   });
 
   it('says so when the file cannot be watched', async () => {
@@ -1098,6 +1127,7 @@ describe('DocumentController', () => {
       'Redlines can’t watch this file for changes. Reopen it to see changes made elsewhere.',
     );
     expect(state()?.notice).toBe(NOT_WATCHED);
+    expect(state()?.noticeKind).toBe('warning');
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
   });
@@ -1107,6 +1137,7 @@ describe('DocumentController', () => {
     const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
     controller.couldNotOpen('/docs/notes.md', 'the path can’t be allowed');
     expect(state()?.notice).toBe('Couldn’t open notes.md.');
+    expect(state()?.noticeKind).toBe('refusal');
     // The reason, which is technical, goes to the console.
     expect(consoleError).toHaveBeenCalledWith(
       'Couldn’t open notes.md.',
@@ -1124,12 +1155,15 @@ describe('DocumentController', () => {
     const { host, editor, controller, state } = setup();
     controller.couldNotOpen('/docs/logo.png', 'Redlines opens Markdown and text files.');
     expect(state()?.notice).toBe('Redlines opens Markdown and text files.');
+    expect(state()?.noticeKind).toBe('refusal');
     // Whatever the reason the app gave: a file that isn't a document is never one to open.
     controller.couldNotOpen('/docs/main.zig', 'the path can’t be allowed');
     expect(state()?.notice).toBe('Redlines opens Markdown and text files.');
+    expect(state()?.noticeKind).toBe('refusal');
     // Nor is a folder, which only the app can tell from a document by its name, and says so.
     controller.couldNotOpen('/docs/notes.md', 'Redlines opens Markdown and text files.');
     expect(state()?.notice).toBe('Redlines opens Markdown and text files.');
+    expect(state()?.noticeKind).toBe('refusal');
     expect(state()).toMatchObject({ path: null, name: 'Untitled', dirty: false });
     expect(editor.getDoc()).toBe('');
     expect(host.writes).toEqual([]);
@@ -1296,6 +1330,7 @@ describe('the view a save records (format §5.6)', () => {
     expect(host.failures).toHaveLength(1);
     expect(host.failures[0]).toContain('The disk is full.');
     expect(state()?.notice).toBe('Couldn’t save plan.md.');
+    expect(state()?.noticeKind).toBe('warning');
     // Save As… from the sheet puts the edits in a new file, which can be written.
     host.failedChoice = 'saveAs';
     host.write = (path, text) =>
@@ -1340,6 +1375,7 @@ describe('the view a save records (format §5.6)', () => {
     expect(await controller.save()).toBe(false);
     expect(host.failures).toEqual([]);
     expect(state()?.notice).toBe('Couldn’t save plan.md.');
+    expect(state()?.noticeKind).toBe('warning');
   });
 
   it('says why in a sheet when the close question’s Save fails (#1443)', async () => {
@@ -1441,6 +1477,7 @@ describe('a file that asks everyone to track changes', () => {
     const { controller, state } = setup({ '/docs/plan.md': asking });
     await controller.open('/docs/plan.md');
     expect(state()?.notice).toBe(TRACKING_FOR_EVERYONE);
+    expect(state()?.noticeKind).toBe('news');
     expect(state()?.notice).toBe(
       'Track Changes is on, because this file asks everyone to track their changes.',
     );
@@ -1455,6 +1492,7 @@ describe('a file that asks everyone to track changes', () => {
     expect(state()?.notice).toBeNull();
     await controller.open('/docs/plan.md');
     expect(state()?.notice).toBe(TRACKING_FOR_EVERYONE);
+    expect(state()?.noticeKind).toBe('news');
   });
 
   it('shows it once: it does not come back when the file reloads', async () => {
@@ -1489,6 +1527,7 @@ describe('a file that asks everyone to track changes', () => {
     await controller.externalChange();
     // It asks again: that is news, as it is for a file that newly asks.
     expect(state()?.notice).toBe(TRACKING_FOR_EVERYONE);
+    expect(state()?.noticeKind).toBe('news');
   });
 
   it('keeps the edits and says nothing of tracking while there are unsaved edits', async () => {
@@ -1498,6 +1537,7 @@ describe('a file that asks everyone to track changes', () => {
     host.files.set('/docs/plan.md', asking);
     await controller.externalChange();
     expect(state()?.notice).toBe(CHANGED_ON_DISK);
+    expect(state()?.noticeKind).toBe('news');
   });
 
   it('is not announced for a file that does not ask, or for a new document', async () => {
@@ -1526,8 +1566,10 @@ describe('a file that asks everyone to track changes', () => {
     host.files.set('/docs/plan.md', 'Theirs\n');
     await controller.externalChange();
     expect(state()?.notice).toBe(CHANGED_ON_DISK);
+    expect(state()?.noticeKind).toBe('news');
     controller.dismissNotice(TRACKING_FOR_EVERYONE);
     expect(state()?.notice).toBe(CHANGED_ON_DISK);
+    expect(state()?.noticeKind).toBe('news');
   });
 });
 
@@ -2161,6 +2203,7 @@ describe('agent edits', () => {
     expect(host.files.get('/docs/plan.md')).toBe('Someone else wrote this.\n');
     expect(state()?.dirty).toBe(true);
     expect(state()?.notice).toBe(CHANGED_ON_DISK);
+    expect(state()?.noticeKind).toBe('news');
   });
 
   it('says so, and keeps the edit unsaved, when the file can’t be written', async () => {
@@ -2172,6 +2215,7 @@ describe('agent edits', () => {
     expect(editor.getDoc()).toBe(EDITED);
     expect(state()?.dirty).toBe(true);
     expect(state()?.notice).toBe('Couldn’t save plan.md.');
+    expect(state()?.noticeKind).toBe('warning');
     error.mockRestore();
   });
 
@@ -2377,7 +2421,7 @@ describe('a run, with the live editor and the file', () => {
         applyAgentEdit: (next, step) => doc.applyAgentEdit(next, step),
       },
       projectRoot: () => Promise.resolve({ folder: '/docs', isRepo: false, tooBroad: false }),
-      settings: { defaultScope: () => 'folder', consent: () => 'folder', setConsent: () => {} },
+      settings: { access: () => 'ask', consent: () => 'folder', setConsent: () => {} },
       onEnded: () => {},
     });
     const doc = new DocumentController(host, editor, (next) => (state = next), {
@@ -2498,6 +2542,67 @@ describe('whether a window shows its document as edited (#1348)', () => {
     // An agent's edits on their way to the file, and comments waiting to be kept, count too.
     expect(isEdited(state({ writing: true }))).toBe(true);
     expect(isEdited(state({}), true)).toBe(true);
+  });
+});
+
+describe('a read-only document (#1597)', () => {
+  const NOTICES = '# Acknowledgements\n\nWhat the app includes.\n';
+
+  it('shows its text under its own name, with no file, nothing unsaved, and no edits taken', async () => {
+    const { host, editor, controller, state } = setup();
+    await controller.showReadOnly('Acknowledgements', NOTICES);
+    expect(editor.getDoc()).toBe(NOTICES);
+    expect(editor.readOnly).toBe(true);
+    expect(state()).toMatchObject({
+      path: null,
+      name: 'Acknowledgements',
+      dirty: false,
+      readOnly: true,
+    });
+    expect(isEdited(state()!)).toBe(false);
+    // Closing and quitting ask nothing: there is nothing to keep.
+    expect(await controller.confirmDiscard()).toBe(true);
+    expect(host.asked).toBe(0);
+    expect(host.watchers.size).toBe(0);
+  });
+
+  it('is no empty window for a file to take the place of', async () => {
+    const { host, controller } = setup();
+    expect(controller.untouched).toBe(true);
+    await controller.showReadOnly('Acknowledgements', NOTICES);
+    expect(controller.untouched).toBe(false);
+    // A file chosen with Open… goes to a window of its own.
+    host.picked = { path: '/docs/plan.md', text: 'One\n' };
+    await controller.openWithDialog();
+    expect(host.openedWindows).toEqual(['/docs/plan.md']);
+  });
+
+  it('is an editable document again when another one takes its place', async () => {
+    const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.showReadOnly('Acknowledgements', NOTICES);
+    await controller.open('/docs/plan.md');
+    expect(editor.readOnly).toBe(false);
+    expect(state()?.readOnly).toBeFalsy();
+    expect(state()?.name).toBe('plan.md');
+    host.files.set('/docs/other.md', 'Other\n');
+    await controller.create();
+    expect(state()?.readOnly).toBeFalsy();
+  });
+
+  it('writes a copy with Save As…, which is an ordinary document the person can edit', async () => {
+    const { host, editor, controller, state } = setup();
+    await controller.showReadOnly('Acknowledgements', NOTICES);
+    host.saveAsPath = '/docs/acknowledgements.md';
+    // Save has no file to write to: it asks where, as it does for any document with none.
+    expect(await controller.save()).toBe(true);
+    expect(host.writes).toEqual([{ path: '/docs/acknowledgements.md', text: NOTICES }]);
+    expect(state()).toMatchObject({
+      path: '/docs/acknowledgements.md',
+      name: 'acknowledgements.md',
+      dirty: false,
+    });
+    expect(state()?.readOnly).toBeFalsy();
+    expect(editor.readOnly).toBe(false);
   });
 });
 

@@ -4,6 +4,7 @@ import { expectSound } from './oracle.ts';
 import { breakEnd, openerRange, splitEnd } from './blocks.ts';
 import { markerRanges } from './edit-support.ts';
 import { applyChanges } from './changes.ts';
+import { micromark } from 'micromark';
 import { EditError } from './errors.ts';
 import { inspectPlace } from './inline.ts';
 import { parse } from './parse.ts';
@@ -664,6 +665,16 @@ const loose = (s: string) =>
     .replace(/[ \t]*\n(?:[ \t]*\n)+[ \t]*/g, '\n\n')
     .trim();
 
+/** `loose` without the white space after a list marker, which is the marker's own and no view
+ * shows. */
+const padless = (s: string) =>
+  loose(s).replace(/^((?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))+)[ \t]+/gm, '$1 ');
+
+/** The text of the code blocks micromark reads in `text`. */
+function codeBlocks(text: string): string[] {
+  return [...micromark(text).matchAll(/<pre><code[^>]*>([^]*?)<\/code><\/pre>/g)].map((m) => m[1]!);
+}
+
 /** The new text of the insertions and substitutions of a parse, without their carriers. */
 function newTextRanges(parsed: Parsed): Range[] {
   return parsed.marks.flatMap((mark) =>
@@ -766,24 +777,40 @@ function expectPlainEdit(
   const view = newestView(text);
   const before = parse(text);
   const shown = `${label}\n=> ${JSON.stringify(bodyOf(after))}`;
-  const { from, to, insert } = edit;
+  // The writer leaves out the spaces an edit starts with at the start of an item's text, and a
+  // deletion there takes the spaces after it (format §3.2). Not computed here (that is the function
+  // under test): the text is compared without the marker's white space, and what Markdown reads is
+  // compared with micromark.
+  const { from, to } = edit;
   const start = view.map.fromSource(from);
-  const plain = { from: start, to: view.map.fromSource(to), insert };
+  const plain = { from: start, to: view.map.fromSource(to), insert: edit.insert };
   const newest = newestView(after);
-  expect(loose(newest.text), `${shown}: newest`).toBe(loose(applyChanges(view.text, [plain])));
+  const expected = applyChanges(view.text, [plain]);
+  expect(padless(newest.text), `${shown}: newest`).toBe(padless(expected));
+  // Code that the edit didn't delete is code still.
+  const deleted = view.text.slice(plain.from, plain.to);
+  const codeAfter = codeBlocks(newest.text).map((c) => c.trim());
+  for (const code of codeBlocks(view.text)) {
+    if (deleted.includes(code.trim())) continue;
+    expect(codeAfter, `${shown}: code ${JSON.stringify(code)}`).toContain(code.trim());
+  }
   const parsed = parse(after);
   let original = originalView(after).text;
+  // What is typed, less the spaces the writer leaves out of its start.
+  const typedAs = [edit.insert, edit.insert.replace(/^ +/, '')];
+  const at = newest.map.toSource(start, 1);
+  const insert = typedAs.find((t) => after.slice(at, at + t.length) === t) ?? '';
   if (insert !== '') {
-    const at = newest.map.toSource(start, 1);
     const end = at + insert.length;
-    expect(after.slice(at, end), `${shown}: typed`).toBe(insert);
     const changed = newTextRanges(parsed).some((r) => r.from < end && at < r.to);
     expect(changed, `${shown}: the typed text is in a change`).toBe(false);
     const k = originalView(after).map.fromSource(at);
     expect(original.slice(k, k + insert.length), `${shown}: typed`).toBe(insert);
     original = original.slice(0, k) + original.slice(k + insert.length);
+  } else {
+    expect(typedAs, `${shown}: typed`).toContain('');
   }
-  expect(loose(original), `${shown}: original`).toBe(loose(originalLeft(text, from, to)));
+  expect(padless(original), `${shown}: original`).toBe(padless(originalLeft(text, from, to)));
   const had = warningCounts(before);
   for (const [code, count] of warningCounts(parsed)) {
     expect(count, `${shown}: ${code}`).toBeLessThanOrEqual(had.get(code) ?? 0);
@@ -799,6 +826,23 @@ function expectPlainEdit(
     if (away) expect(segments.get(mark.id), `${shown}: ${mark.id}`).toBe(mark.segments.length);
   }
 }
+
+// The oracle on the first word of an item deleted (#1639): the code under the item stays code, and
+// a lazy line stays its text.
+describe('the first word of an item deleted, plain', () => {
+  for (const [body, deleted] of [
+    ['- one\n\n      code\n', 'one\n\n'],
+    ['- one\n        lazy\n', 'one\n'],
+    ['-    two words\n', 'two'],
+  ] as const) {
+    it(JSON.stringify(body), () => {
+      const from = body.indexOf(deleted);
+      const edit = { from, to: from + deleted.length, insert: '' };
+      const after = applyChanges(body, untrackedEdit(body, edit, {}));
+      expectPlainEdit(body, body, edit, after, []);
+    });
+  }
+});
 
 /**
  * The `nth` marker of `text` that reads `marker` (a mark's markers repeat in each of its segments),

@@ -415,8 +415,7 @@ describe('the closing fence typed at the end of a block that is never closed', (
         on: {
           original: 'Some text.⏎⏎```js⏎let x = 1⏎',
           newest: 'Some text.⏎⏎```js⏎let x = 1⏎``⏎```⏎',
-          refusal:
-            'This would end the code block it is typed in. Change the code first, or turn off Track Changes.',
+          refusal: "This edit would end the code block, so it can't be tracked.",
         },
       },
     ]),

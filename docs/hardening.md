@@ -30,8 +30,10 @@ isn't held*, and a gap is a bug.
    with other people's pending changes in its old text, or, where no unit can be written, made
    without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
-   agent's quote that is not there), in words that name the cause; one more is kept for now, where
-   another person's mark ends at the unit's edge (the guard of #808 and #107, below). A key that
+   agent's quote that is not there), in words that name the cause. Where another person's mark ends
+   at the unit's edge (the guard of #808 and #107, below), no replacement is written: the editor asks
+   whether to make the edit without tracking, as for any edit that no unit holds, and an agent is
+   refused (#1601). A key that
    does nothing and says nothing is a bug. `refusals.node.test.ts` holds it: every place in the sources that refuses an
    edit has a tier in `refusals.ts`, and a new one is a red test.
    Typing a reference or a citation next to another person's insertion in a `.qmd`, with Track Changes
@@ -154,9 +156,14 @@ marks on and in their insertion, a list item, the file's last block and CRLF fil
 with an edit in the copy by another person or by the mover, whose edits there are changes of their
 own (`track.ts`), and now and then a third person's comment, deletion or insertion nested in it: no
 warnings, the original view unchanged by the edits and by rejecting the move, their marks kept by
-it, and every order alike where the marks are few. What another person writes in the copy that the
-move can't carry back (an insertion at the copy's edge, an edit widened over the copy, a mark across
-its edge) is decided as before it, and is listed in #1517.
+it, and every order alike where the marks are few. Text typed at the copy's first or last character
+stands beside the move's insertion and is read as the copy's (`edgeInsertions` in `moved-blocks.ts`,
+#1517); what holds it is that the copy is read piece by piece, so that an insertion split around
+another at the edge is in the copy before either is decided and after, and accepting one makes its
+markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
+when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
+alone at the edge). What another person writes in the copy that the move can't carry back yet (an
+edit widened over the copy, a mark across its edge) is decided as before it, and is listed in #1517.
 
 ### The session harness: `packages/collab-sim`
 

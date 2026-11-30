@@ -1,9 +1,10 @@
-// The guided OpenClaw agents in Preferences › Agents: the agents the person connected (the agent's
-// card of the design's screen 7), and the button that opens the setup, a window of its own
-// (sheet.ts is what it shows; apps/desktop/src/openclaw-setup/main.ts). A card
-// shows who the agent writes as, what it may do (the level), which folders its tools reach, when
-// it was last used, and whether it is connected; every control changes the connection through the
-// host, which asks the person before it gives an agent more.
+// The guided OpenClaw agents in Preferences › Agents: the agents the person connected, as a model
+// the pane lists (a row each) and shows in a sheet (the agent's card of the design's screen 7),
+// and the setup that adds one, a window of its own (sheet.ts is what it shows;
+// apps/desktop/src/openclaw-setup/main.ts). A card shows who the agent writes as, what it may do
+// (the level), which folders its tools reach, when it was last used, and whether it is connected;
+// every control changes the connection through the host, which asks the person before it gives an
+// agent more.
 
 import { LEVELS, type OpenClawChange, type OpenClawConnection } from './connection.ts';
 import { failure } from './failures.ts';
@@ -36,10 +37,26 @@ export interface GuidedDeps {
   poll?: { node?: number };
 }
 
-export interface GuidedOptions {
+interface GuidedOptions {
   alive(): boolean;
-  /** The connections changed: the picker and the default agent follow. */
-  changed?(list: readonly OpenClawConnection[]): void;
+}
+
+/** The guided connections, as the pane lists them and shows one in a sheet. */
+export interface GuidedModel {
+  /** The connections as they were last looked at. */
+  list(): readonly OpenClawConnection[];
+  /** Whether a connection is connected, as it was last looked at; none until it has been. */
+  status(handle: string): NodeStatus | null;
+  /** A connection's card, drawn now: its sheet draws it again when the model says something changed. */
+  card(connection: OpenClawConnection): HTMLElement;
+  /** Called whenever the list, a status or what a card shows changes. */
+  subscribe(listener: () => void): void;
+  /** Opens the setup; a refusal is said in `problem`. */
+  openSetup(): void;
+  /** A line for what went wrong in a change, which the pane puts where it is seen. */
+  problem: HTMLElement;
+  /** Stops looking, once the pane is gone. */
+  stop(): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -62,7 +79,7 @@ function button(label: string, onClick: () => void, aria?: string): HTMLButtonEl
 }
 
 /** "just now", "5 minutes ago", or the day, for a time in seconds since the epoch. */
-export function ago(seconds: number, now: number = Date.now()): string {
+function ago(seconds: number, now: number = Date.now()): string {
   const passed = Math.max(0, Math.round(now / 1000 - seconds));
   if (passed < 60) return 'just now';
   if (passed < 3600) {
@@ -77,7 +94,7 @@ export function ago(seconds: number, now: number = Date.now()): string {
 }
 
 /** The last part of a path, for a chip: `/Users/ada/Documents/Work` is `Work`. */
-export function folderName(path: string): string {
+function folderName(path: string): string {
   const parts = path.split('/').filter(Boolean);
   return parts.at(-1) ?? path;
 }
@@ -88,9 +105,11 @@ function whereIs(connection: OpenClawConnection): string {
   return `on ${connection.computer}, over Tailscale`;
 }
 
-export function renderGuided(deps: GuidedDeps, options: GuidedOptions): HTMLElement {
-  const root = el('div', 'rl-oc-guided');
-  const cards = el('div', 'rl-pref-list');
+export function guidedModel(deps: GuidedDeps, options: GuidedOptions): GuidedModel {
+  const listeners: (() => void)[] = [];
+  const notify = () => {
+    if (alive()) for (const listener of listeners) listener();
+  };
   const problem = el('div', 'rl-pref-note rl-pref-failure');
   problem.setAttribute('role', 'status');
   let list: OpenClawConnection[] = [];
@@ -104,8 +123,7 @@ export function renderGuided(deps: GuidedDeps, options: GuidedOptions): HTMLElem
 
   const apply = (next: OpenClawConnection[]) => {
     list = next;
-    options.changed?.(next);
-    if (alive()) draw();
+    notify();
   };
 
   const change = (handle: string, edit: OpenClawChange) => {
@@ -229,7 +247,7 @@ export function renderGuided(deps: GuidedDeps, options: GuidedOptions): HTMLElem
         ),
         button('Keep', () => {
           removing = null;
-          draw();
+          notify();
         }),
       );
     } else {
@@ -238,7 +256,7 @@ export function renderGuided(deps: GuidedDeps, options: GuidedOptions): HTMLElem
           'Remove…',
           () => {
             removing = connection.handle;
-            draw();
+            notify();
           },
           `Remove ${connection.name}`,
         ),
@@ -287,18 +305,14 @@ export function renderGuided(deps: GuidedDeps, options: GuidedOptions): HTMLElem
     return box;
   }
 
-  function draw(): void {
-    cards.replaceChildren(...list.map(card));
-  }
-
-  const open = button('Connect OpenClaw…', () => {
+  const openSetup = () => {
     problem.textContent = '';
     try {
       deps.openSetup();
     } catch (error) {
       say(error);
     }
-  });
+  };
 
   async function refresh(): Promise<void> {
     try {
@@ -316,9 +330,9 @@ export function renderGuided(deps: GuidedDeps, options: GuidedOptions): HTMLElem
       const before = JSON.stringify([list, [...statuses]]);
       statuses = new Map(asked);
       list = next;
-      options.changed?.(next);
-      // Drawn again only when something changed: a card the person is using keeps its focus.
-      if (JSON.stringify([list, [...statuses]]) !== before || cards.childElementCount === 0) draw();
+      // Said only when something changed: a card the person is using keeps its focus.
+      if (JSON.stringify([list, [...statuses]]) !== before || !looked) notify();
+      looked = true;
     } catch (error) {
       if (alive()) say(error);
     }
@@ -327,6 +341,7 @@ export function renderGuided(deps: GuidedDeps, options: GuidedOptions): HTMLElem
   // Where each connection is, looked at again every few seconds while the pane is open: a
   // connection made in the setup window shows here when it is made.
   const every = deps.poll?.node ?? 3000;
+  let looked = false;
   const timer = setInterval(
     () => {
       if (!alive()) clearInterval(timer);
@@ -335,7 +350,14 @@ export function renderGuided(deps: GuidedDeps, options: GuidedOptions): HTMLElem
     Math.max(every, 1000),
   );
 
-  root.append(cards, open, problem);
   void refresh();
-  return root;
+  return {
+    list: () => list,
+    status: (handle) => statuses.get(handle) ?? null,
+    card,
+    subscribe: (listener) => void listeners.push(listener),
+    openSetup,
+    problem,
+    stop: () => clearInterval(timer),
+  };
 }

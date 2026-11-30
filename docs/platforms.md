@@ -33,13 +33,14 @@ Linux do today.
 | --- | --- | --- | --- |
 | Installing from the disk image | `install.rs`, `install/macos.rs` | `hdiutil`, `xattr`, translocation, the install question's window | Nothing yet (#1448) |
 | Updating | `updates.rs` | A release build in an Applications folder updates itself | No updates yet (#1448) |
-| The default app for Markdown | `default_app.rs` | NSWorkspace | Says nothing yet (#1449) |
+| The default app for Markdown and `.qmd` files | `default_app.rs` | NSWorkspace | Says nothing yet (#1449) |
 | File types | `document-types.plist` | Info.plist's document types | None declared yet (#1449) |
 | The command line | `command_line.rs`, `command_line/administrator.rs` | `/usr/local/bin`, through `osascript`, or `~/.local/bin` | Linux: `/usr/local/bin` or `~/.local/bin`, with no administrator's prompt; Windows: not yet (#1448) |
 | Quick Look | `apps/desktop/quicklook` (Swift, about 1,000 lines), `quick_look.rs` | The preview and thumbnail extension | No preview yet (#1450) |
 | The Dock icon | `dock_icon.rs` | AppKit | The window's icon, from a PNG; the setting says "Rotate the Window Icon" (`src/dock-icon.ts`) |
 | Showing a file, opening a link or an image | `files.rs` (`reveal`), `links.rs` (`opener`), `project.rs` (`viewer`) | `open -R`, `open`, Preview | `explorer`, `rundll32`; `xdg-open` |
 | What Finder keeps beside a name | `project.rs` (`finder`) | Aliases and Open With, refused before opening | Not checked yet (#1452) |
+| Which drive a folder is on, for the pictures a document may show beyond its project (#1557) | `project.rs` (`Drives`, `Disk`) | The folder's device, which differs from its parent's where a volume is mounted; Linux: the same | Windows: the path's prefix, a drive letter or a share; not checked yet (#1452) |
 | A rename that never replaces | `files.rs` (`exclusive_rename`) | `renamex_np` | The system's own |
 | Where a dropped file landed | `image_files.rs` (`drop_points`) | wry gives points already | Physical pixels, which the window's scale turns into points |
 | Agents' processes | `agents/` | Process groups, Unix sockets, Homebrew's paths, Terminal sign-in, Tailscale's install through `osascript`, this Mac's name through `scutil` (`openclaw_this_mac`) | Linux: the same, though Terminal sign-in and Tailscale's install call the Mac's programs; Windows: left out, and the page says "Agents aren't available on Windows yet." (`src/agents-available.ts`, #1451) |
@@ -50,6 +51,7 @@ Linux do today.
 | Undo, Redo and Paste in a text field | `edit_menu.rs` | Sent down AppKit's responder chain, Paste only when the pasteboard holds something | Not sent: the field's own keys do it (#1452) |
 | Quitting from the Dock or a logout | `windows.rs` (`macos`) | AppKit's question, answered after the documents' | The window's own close (#1413) |
 | Export as PDF | `pdf.rs` | WKWebView's print operation, saved to a file | Not yet (#1411) |
+| File › Render with Quarto… | `quarto.rs` | `quarto render` on a clean copy beside the document, with the login shell's `PATH`, found where Quarto's installers put it; the Unix `agents::Programs` gives the `PATH`; Quarto runs in a process group of its own, which Cancel stops whole (`killpg`); a result never replaces a file but by the person's word (`renamex_np` with `RENAME_EXCL`) | Not yet: the `PATH`, the places and the process group for Windows (#1605) |
 | A web view that stops | `crash.rs` (`terminated`) | WKWebView's ending, kept for the crash report | Not seen yet (#1452) |
 | Whether git is there | `lib.rs` (`git_available`) | `xcode-select -p`, so the stub `git` never asks to install | Assumed (#1452) |
 | Dragging the file out of the title bar | `drag.rs` (`platform`), `src/main.ts` (`canDragFile`) | An AppKit drag session | No drag yet (#1408) |

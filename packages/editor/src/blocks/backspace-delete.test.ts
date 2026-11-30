@@ -48,18 +48,16 @@ const BS: Step[] = ['Backspace'];
 const DEL: Step[] = ['Delete'];
 
 /** The words for taking the first numbered item out of its list at the start of the file. */
-const FIRST_NUMBERED =
-  "This item can't leave its list while Track Changes is on: a line below it (a number other than 1, an empty item or an underline) would read as part of its text. Take the marker out with Track Changes off, or move the lines below it first.";
+const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
 
 /** Words for a marker inside another container on the file's first line. */
 const DEEP_AT_START =
-  "A marker inside a quote or another list can't be taken out of the first line of the file while Track Changes is on. Turn Track Changes off for this change, or start the file with a line of text first.";
+  "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
 
 /** Words for a join onto a setext heading: its underline can't be written again behind a marker. */
-const SETEXT_JOIN =
-  "A heading underlined with === or --- can't take the block below it while Track Changes is on: its underline would have to be written again after the new text, behind a marker, where it would no longer be an underline. Join them with Track Changes off.";
+const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
 
-const SYNTAX_ONLY = 'A line that is only Markdown syntax takes no change.';
+const SYNTAX_ONLY = "Changes on a line made only of formatting symbols can't be tracked.";
 
 /** The design's: Backspace right after a Return over a selection joins, the text stays deleted. */
 const SELECTION_TAKE_BACK =

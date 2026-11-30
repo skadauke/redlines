@@ -5,7 +5,12 @@
 import { agentsUnavailable } from '../agents-available.ts';
 import { createClaudeProvider } from '@redlines/agent-claude';
 import { createCodexProvider } from '@redlines/agent-codex';
-import { renderAgentsPane, type GuidedDeps, type OpenClawDeps } from '@redlines/agents';
+import {
+  renderAgentsPane,
+  type GuidedDeps,
+  type OpenClawAgent,
+  type OpenClawDeps,
+} from '@redlines/agents';
 import type { AgentProvider, AgentState } from '@redlines/plugin-api';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -26,6 +31,7 @@ import { reportIconRotation } from '../dock-icon.ts';
 import { currentIdentity } from '../identity.ts';
 import { loadSettings, updateSettings, watchSettings, type Settings } from '../settings.ts';
 import { ignorePinch } from '../text-size.ts';
+import { installContextMenus } from '../ui/context-menu.ts';
 import { icon } from '../ui/icons.ts';
 import { publishedShortcutEntries } from '../shortcuts-published.ts';
 import { installTitleHints } from '../ui/title-hints.ts';
@@ -33,7 +39,12 @@ import { setAppearance } from '../appearance-command.ts';
 import { followTheme } from '../window-theme.ts';
 import { applyZoom, followZoom, initialZoom, tauriZoomLink } from '../zoom.ts';
 import { startsFilter } from './filter-key.ts';
-import { takePaneRequest, watchPaneRequests } from './pane-request.ts';
+import {
+  takePaneRequest,
+  takeRequestedAction,
+  watchPaneRequests,
+  type RequestedAction,
+} from './pane-request.ts';
 import { runWelcome, type InstallResult } from '../onboarding.ts';
 import { noteFinished } from '../onboarding-state.ts';
 import { reportWelcome, takeWelcomeRequest, watchWelcomeRequests } from '../welcome-request.ts';
@@ -69,11 +80,16 @@ const noAgentsHere = isTauri ? agentsUnavailable() : null;
 installTitleHints();
 
 let settings = loadSettings();
+/** What the palette asked of the Agents pane besides showing it, until the pane takes it. */
+let agentsAction: RequestedAction | null = null;
 // The theme, and the window itself in its appearance, as in every window (window-theme.ts). The
 // other windows' changes reach it by themselves; this one's are shown as it makes them.
 const theme = followTheme(document.documentElement, settings, {
   ...(isTauri ? { setAppearance } : {}),
 });
+// The system's own right-click menu (Reload, Look Up) never shows in a window of the app: a field
+// has Cut, Copy, Paste and Select All, and nothing else a menu (ui/context-menu.ts, #1575).
+installContextMenus(document);
 
 // The window zoom the app handed this page, before anything draws (zoom.ts).
 applyZoom(document.documentElement, initialZoom() ?? 1);
@@ -166,11 +182,25 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
   const query = new URLSearchParams(location.search);
   if (!import.meta.env.DEV || query.get('oc') === null) return {};
   const refuse = () => Promise.reject(new Error('Only the app adds agents.'));
+  // `?oc=command` lists one agent added by command, for a look at its row and its sheet.
+  let added: OpenClawAgent[] = (query.get('oc') ?? '').split(',').includes('command')
+    ? [
+        {
+          id: 'aria',
+          name: 'Aria',
+          url: 'wss://gateway.example.org',
+          tokenFile: '/Users/ada/gateway-token',
+        },
+      ]
+    : [];
   return {
     openclaw: {
-      list: () => Promise.resolve([]),
+      list: () => Promise.resolve(added),
       add: refuse,
-      remove: refuse,
+      remove: (id) => {
+        added = added.filter((agent) => agent.id !== id);
+        return Promise.resolve(added);
+      },
       guided: devGuided(query),
     },
   };
@@ -186,6 +216,49 @@ function devQuartoClaimed(): Partial<PaneDeps> {
     openQuickLookSettings: () => Promise.resolve(),
     quartoQuickLook: () =>
       Promise.resolve({ status: 'claimed', kind: 'Example Markdown', app: 'Example Editor' }),
+  };
+}
+
+/**
+ * In a plain browser, `?default-app=<state>` draws the Default app row as on a Mac where another
+ * editor opens Markdown and `.qmd` files (#1559), with made-up names, for a look at its lines:
+ * `other` (the type is shared with the extensions of one real Mac's), `few` (shared with two), `own`
+ * (shared with none), `redlines` (Redlines opens both), `markdown` (macOS says nothing of `.qmd`
+ * files: the row as it was before). The button answers as `&answer=made` (the default) or
+ * `&answer=kept` (macOS kept the other app for `.qmd` files) says.
+ */
+function devDefaultApp(): Partial<PaneDeps> {
+  if (!import.meta.env.DEV || isTauri) return {};
+  const query = new URLSearchParams(location.search);
+  const state = query.get('default-app');
+  if (state === null) return {};
+  const shared: Record<string, string[]> = {
+    other: ['apib', 'mdown', 'mdtext', 'mdtxt', 'mdwn', 'mdx', 'mkd', 'mmd', 'rmarkdown', 'rmd'],
+    few: ['mdx', 'rmd'],
+    own: [],
+  };
+  const also = shared[state];
+  const found: DefaultApp =
+    state === 'markdown'
+      ? { status: 'other', app: 'TextEdit' }
+      : also === undefined
+        ? { status: 'redlines', qmd: { status: 'redlines' } }
+        : {
+            status: 'other',
+            app: 'TextEdit',
+            qmd: { status: 'other', app: 'Example Editor', also },
+          };
+  const kept = query.get('answer') === 'kept';
+  return {
+    defaultApp: () => Promise.resolve(found),
+    makeDefaultApp: () =>
+      Promise.resolve<DefaultAppChange>(
+        state === 'markdown'
+          ? { outcome: 'made' }
+          : kept
+            ? { outcome: 'made', qmd: { outcome: 'kept', app: 'Example Editor' } }
+            : { outcome: 'made', qmd: { outcome: 'made' } },
+      ),
   };
 }
 
@@ -212,6 +285,7 @@ const deps: PaneDeps = {
       }
     : {}),
   ...devQuartoClaimed(),
+  ...devDefaultApp(),
   // The app shows the panel, a sheet of this window, and hands back only the folder's path.
   chooseFolder: (start) =>
     appCommand<string | null>('choose_folder', 'Folders are chosen in the app.', { start }),
@@ -299,6 +373,12 @@ const deps: PaneDeps = {
       // No `others`: the row of other agents (Agent Client Protocol) stays off until it works.
       settings: () => settings,
       update: (change) => deps.update(change),
+      // What the palette asked of the pane in opening it (Add Agent…, Check Agents Again), once.
+      takeAction: () => {
+        const action = agentsAction;
+        agentsAction = null;
+        return action;
+      },
       openLogs: async () => {
         if (!isTauri) throw new Error('The logs are opened from the app.');
         if (noAgentsHere) throw new Error(noAgentsHere);
@@ -336,7 +416,7 @@ watchSettings((next) => {
       : null;
   const editing =
     (active instanceof HTMLInputElement && !ownFilter) || active instanceof HTMLSelectElement;
-  if (!editing && !pane?.querySelector('[data-waiting], .rl-pref-krec')) {
+  if (!editing && !pane?.querySelector('[data-waiting], .rl-pref-krec, .rl-pref-sheet-backdrop')) {
     if (filter.hidden) show(current);
     else showFilter(true);
     if (ownFilter) {
@@ -479,12 +559,12 @@ window.addEventListener('keydown', (event) => {
 });
 
 // In development, `?oc=card` is a look at the OpenClaw agent's card (dev-openclaw.ts), in the Agents pane.
-show(
-  takePaneRequest() ??
-    (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'),
-);
+const requested = takePaneRequest();
+agentsAction = takeRequestedAction();
+show(requested ?? (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'));
 watchPaneRequests((id) => {
   clearFilter();
+  agentsAction = takeRequestedAction();
   show(id);
 });
 
@@ -550,6 +630,10 @@ async function startWelcome(): Promise<void> {
       identity: settings.identity ?? git ?? { name: '', handle: '' },
       saveIdentity: (name, handle) => {
         settings = updateSettings({ identity: { name, handle } });
+      },
+      color: settings.authorColor,
+      saveColor: (color) => {
+        settings = updateSettings({ authorColor: color });
       },
       agents: noAgentsHere ? () => Promise.resolve([]) : found,
       ...(noAgentsHere ? { agentsUnavailable: noAgentsHere } : {}),

@@ -13,7 +13,8 @@ describe('the sidebar’s foot', () => {
   it('is drawn again when Preferences change the name', () => {
     const listener = main.slice(main.indexOf('watchSettings((changed) => {'));
     const changed = listener.slice(
-      listener.indexOf('if (next.handle !== author.handle || next.name !== author.name) {'),
+      // The color is part of the author since #1316, so the condition also names it.
+      listener.indexOf('if (next.handle !== author.handle || next.name !== author.name'),
     );
     const block = changed.slice(0, changed.indexOf('\n  }\n') + 4);
     expect(block).toContain('setAuthor(next);');

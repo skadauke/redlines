@@ -16,26 +16,11 @@ import {
 } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
 import { viewModeField } from '../tracked/field.ts';
+import { headingAttributes } from './heading-attributes.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
+import { revealsSource } from './reveal.ts';
 
-/**
- * The attributes at the end of a heading's line: braces that hold an id, a class or a key, after a
- * space, followed by nothing but the markers of changes. The groups are the whitespace before, the
- * braces, and the markers after.
- */
-const ATTRIBUTES =
-  /([ \t]+)(\{[ \t]*(?:[#.][^\s{}]|-(?=[ \t]*\})|[\w:-]+=)[^{}\n]*\})((?:<!--[^]*?-->)*)[ \t]*$/;
-
-/** The attributes of a heading's line, and where they are: `from`–`to` are the braces. */
-export function headingAttributes(
-  text: string,
-): { from: number; to: number; inner: string } | null {
-  const found = ATTRIBUTES.exec(text);
-  if (!found) return null;
-  const from = found.index + (found[1]?.length ?? 0);
-  const braces = found[2] ?? '';
-  return { from, to: from + braces.length, inner: braces.slice(1, -1).trim() };
-}
+export { headingAttributes };
 
 export class ChipWidget extends WidgetType {
   readonly text: string;
@@ -97,7 +82,7 @@ function draw(view: EditorView): { all: DecorationSet; chips: DecorationSet } {
         if (!found) return;
         const start = line.from + found.from;
         const end = line.from + found.to;
-        const touched = state.selection.ranges.some((r) => r.from <= end && r.to >= start);
+        const touched = revealsSource(state, start, end);
         if (touched) ranges.push(SOURCE.range(start, end));
         else {
           const widget = new ChipWidget(found.inner);
@@ -144,17 +129,21 @@ const plugin = ViewPlugin.fromClass(
   },
 );
 
-/** The chip is small and quiet, as the other chips are: the grays, the interface's small size. */
+/**
+ * The chip is small and quiet, as the other chips are: the grays, the interface's small size. Opened
+ * for editing, the source is the size of the body, as a column chip's source is (its fence line is
+ * a line of the body), and never the size of the heading it stands in (#1582).
+ */
 const theme = EditorView.baseTheme({
   '.rl-attr-chip, .rl-attr-source': {
     fontFamily: 'var(--rl-font-ui)',
-    fontSize: 'var(--rl-size-ui-small)',
     fontWeight: '400',
     fontStyle: 'normal',
     letterSpacing: 'normal',
     color: 'var(--rl-ink-2)',
   },
   '.rl-attr-chip': {
+    fontSize: 'var(--rl-size-ui-small)',
     display: 'inline-block',
     verticalAlign: 'middle',
     backgroundColor: 'var(--rl-tint)',
@@ -162,6 +151,10 @@ const theme = EditorView.baseTheme({
     padding: '0 0.4em',
     lineHeight: '1.4',
     cursor: 'text',
+  },
+  '.rl-attr-source': {
+    fontFamily: 'var(--rl-font-body)',
+    fontSize: 'calc(var(--rl-size-body) * var(--rl-text-scale, 1))',
   },
 });
 

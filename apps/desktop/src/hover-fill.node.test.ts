@@ -32,6 +32,8 @@ const BUTTONS: readonly [file: string, selectors: readonly string[], css?: 'css'
   ['packages/editor/src/preview/theme.ts', ['.rl-callout-menu', '.rl-callout-fold']],
   // The agent menu of Ask's bubble and the chat (#1379), in the View menu's look.
   ['plugins/agents/src/agent-menu.ts', ['.rl-agent-button', '.rl-agent-item'], 'css'],
+  // The menu a right-click offers (#1575), in the table handles' menu's look.
+  ['apps/desktop/src/ui/context-menu.ts', ['.rl-context-item'], 'css'],
 ];
 
 /** The declarations of every rule (CSS, or the editor's style objects) with a selector ending `name`. */

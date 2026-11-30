@@ -78,12 +78,12 @@ describe('a callout typed in a list item, Track Changes on', () => {
     const cancelled = load('- one\n\nAfter.\n', 5, 'cancel');
     type(cancelled.editor, LAZY);
     await tick();
-    expect(cancelled.asked).toEqual(['accept-pending']);
+    expect(cancelled.asked).toEqual(['untrackable']);
     expect(cancelled.editor.getDoc()).toBe('- one\n\nAfter.\n');
     const made = load('- one\n\nAfter.\n', 5, 'make');
     type(made.editor, LAZY);
     await tick();
-    expect(made.asked).toEqual(['accept-pending']);
+    expect(made.asked).toEqual(['untrackable']);
     const file = made.editor.getDoc();
     expect(file).toContain('::: {.callout-tip}');
     expect(file).not.toContain('<!--ins');

@@ -25,12 +25,21 @@ import {
   viewModeField,
 } from '../tracked/field.ts';
 import { visibleSelection } from '../tracked/decorations.ts';
-import { heldEditEffect, wasHeld } from '../tracked/ask.ts';
+import {
+  answeredAlready,
+  heldEditEffect,
+  runOf,
+  untrackedAnswerAnnotation,
+  untrackedAskFacet,
+  untrackedTitle,
+  wasHeld,
+} from '../tracked/ask.ts';
 import { recordedAs } from '../tracked/intent.ts';
 import {
   caretKeptFromEnd,
   probeAnnotation,
   refusedEditEffect,
+  setTrackingEffect,
   trackingField,
   widenFirstAnnotation,
 } from '../tracked/typing.ts';
@@ -38,6 +47,7 @@ import {
   type KeyEdit,
   inRoomParagraph,
   NBSP_LINE,
+  planOpenAround,
   planReturn,
   planSelectionReturn,
   planShiftReturn,
@@ -47,6 +57,7 @@ import {
 } from './edits.ts';
 import { joinsStep } from '../history/index.ts';
 import { nextTextStart, planBackspace, planDelete } from './joins.ts';
+import { wrapCaret } from './wrap-caret.ts';
 import {
   atBlockEnd,
   atTextEnd,
@@ -234,6 +245,7 @@ export function applyKeyEdit(
   edit: KeyEdit & { isolateBefore?: boolean },
 ): boolean {
   if (edit.refusal) {
+    if (edit.untracked && askedUntracked(view, edit.refusal, edit.untracked)) return true;
     view.dispatch({ effects: refusedEditEffect.of(edit.refusal) });
     return true;
   }
@@ -249,6 +261,7 @@ export function applyKeyEdit(
   // A step that the next joins is isolated only from the step before it.
   const isolate = edit.isolateBefore ? 'before' : edit.join ? 'after' : 'full';
   const annotations: Annotation<unknown>[] = [isolateHistory.of(isolate)];
+  if (edit.untrackedAnswer) annotations.push(untrackedAnswerAnnotation.of(true));
   if (edit.join && !edit.isolateBefore) annotations.push(joinsStep.of(true));
   if (edit.record ?? edit.userEvent.startsWith('input.break')) {
     annotations.push(returnAnnotation.of(true));
@@ -310,13 +323,83 @@ export function applyKeyEdit(
       ? { annotations: [...annotations, probeAnnotation.of(true)] }
       : {}),
   });
-  // Refused, where the key has another form: that one.
-  if (edit.fallback && (wasHeld(tr) || tr.effects.some((effect) => effect.is(refusedEditEffect)))) {
-    return applyKeyEdit(view, edit.fallback);
+  // Refused, where the key has another form: that one. A question beats a refusal: where the other
+  // form only refuses, the person is asked whether to make this one without tracking, in the words
+  // of the key's refusal (#1601).
+  const held = wasHeld(tr);
+  const refusal = edit.fallback?.refusal;
+  if (held && refusal !== undefined && edit.fallback?.untracked === undefined) {
+    const title = untrackedTitle(refusal);
+    view.dispatch({
+      effects: tr.effects.map((effect) =>
+        effect.is(heldEditEffect) && effect.value.reason === 'untrackable'
+          ? heldEditEffect.of({ ...effect.value, words: { title } })
+          : effect,
+      ),
+    });
+    return true;
+  }
+  if (edit.fallback && (held || tr.effects.some((effect) => effect.is(refusedEditEffect)))) {
+    return applyKeyEdit(view, {
+      ...edit.fallback,
+      ...(edit.untrackedAnswer ? { untrackedAnswer: true } : {}),
+    });
   }
   view.dispatch(tr);
   if (tr.docChanged) seatCaret(view);
   return true;
+}
+
+/**
+ * A key that Track Changes refuses, whose plan with Track Changes off is an edit (`untracked`): held
+ * for the sheet, whose title says what can't be tracked in the words of the refusal, and made
+ * without tracking on Make Edit (format §3.13, #1601), or made at once when the person answered
+ * already. False where there is no host to ask.
+ */
+function askedUntracked(view: EditorView, refusal: string, untracked: KeyEdit): boolean {
+  const { state } = view;
+  if (!state.facet(untrackedAskFacet)) return false;
+  const title = untrackedTitle(refusal);
+  const make = (at: EditorView) => applyKeyEdit(at, { ...untracked, untrackedAnswer: true });
+  const now = Date.now();
+  if (answeredAlready(state, 'untrackable', now, title)) {
+    make(view);
+    view.dispatch({ effects: runOf('untrackable', now, title) });
+    return true;
+  }
+  view.dispatch({
+    effects: heldEditEffect.of({
+      reason: 'untrackable',
+      words: { title },
+      doc: state.doc,
+      changes: state.changes([]),
+      selection: undefined,
+      annotations: [],
+      scrollIntoView: false,
+      make,
+    }),
+  });
+  return true;
+}
+
+/**
+ * The edit a key plans (`plan`), and, where Track Changes refuses it and a host can ask, what the
+ * key does with Track Changes off (`untracked`), which the person is asked to make instead (#1601).
+ */
+function planOrAsk<T extends unknown[]>(
+  state: EditorState,
+  plan: (state: EditorState, ...rest: T) => KeyEdit | null,
+  ...rest: T
+): KeyEdit | null {
+  const edit = plan(state, ...rest);
+  if (!edit?.refusal || !state.field(trackingField, false) || !state.facet(untrackedAskFacet)) {
+    return edit;
+  }
+  const off = state.update({ effects: setTrackingEffect.of(false) }).state;
+  const untracked = plan(off, ...rest);
+  return untracked && !untracked.refusal && untracked.changes.length > 0
+    ? { ...edit, untracked }
+    : edit;
 }
 
 /**
@@ -436,7 +519,7 @@ const returnKey = blockKey((view) => {
   const open = openBlock(view.state);
   const { main } = view.state.selection;
   if (open?.item && main.empty && main.head >= open.empty.from && main.head <= open.empty.to) {
-    const out = planTab(view.state, true);
+    const out = planOrAsk(view.state, planTab, true);
     if (out) return applyKeyEdit(view, out);
   }
   if (open?.line && main.empty && main.head >= open.empty.from && main.head <= open.empty.to) {
@@ -488,7 +571,7 @@ const returnKey = blockKey((view) => {
     if (then) applyKeyEdit(view, then);
     return true;
   }
-  const edit = planReturn(view.state);
+  const edit = planOrAsk(view.state, planReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });
 
@@ -530,7 +613,7 @@ const shiftReturnKey = blockKey((view) => {
       applyKeyEdit(view, { ...then, userEvent: 'delete.selection', join: true, record: true });
     return true;
   }
-  const edit = planShiftReturn(view.state);
+  const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });
 
@@ -541,7 +624,7 @@ const shiftReturnKey = blockKey((view) => {
  */
 const backspaceKey = blockKey((view) => {
   if (takeBack(view)) return true;
-  const edit = planBackspace(view.state);
+  const edit = planOrAsk(view.state, planBackspace);
   return edit ? applyKeyEdit(view, edit) : false;
 });
 
@@ -551,7 +634,7 @@ const backspaceKey = blockKey((view) => {
  */
 const deleteKey = blockKey((view) => {
   if (takeBack(view, 'delete.forward.block', nextTextStart)) return true;
-  const edit = planDelete(view.state);
+  const edit = planOrAsk(view.state, planDelete);
   return edit ? applyKeyEdit(view, edit) : false;
 });
 
@@ -570,7 +653,7 @@ const tabKey = (outdent: boolean) =>
     // Tab in an item of an HTML list (that has an exact twin) converts the list first (#690), and
     // only when there is an item above to go under (or, for Shift-Tab, a level to leave).
     if (htmlListMoves(view.state, outdent) && convertTwin(view) !== true) return true;
-    const edit = planTab(view.state, outdent);
+    const edit = planOrAsk(view.state, planTab, outdent);
     if (edit) return applyKeyEdit(view, edit);
     const block = blockAt(view.state, view.state.selection.main.head);
     // Code, display math, HTML blocks and front matter indent by their own unit.
@@ -584,7 +667,7 @@ const tabKey = (outdent: boolean) =>
  * menu's Indent and Outdent, ⌘] and ⌘[). False where the selection isn't in a list item.
  */
 export function indentItems(view: EditorView, outdent: boolean): boolean {
-  const edit = planTab(view.state, outdent);
+  const edit = planOrAsk(view.state, planTab, outdent);
   return edit ? applyKeyEdit(view, edit) : false;
 }
 
@@ -663,6 +746,25 @@ const lineBoundaryKey = (forward: boolean) =>
 
 /** ⌃K and ⌘⌦ at the end of a block's text act as Delete; elsewhere CodeMirror's. */
 const deleteAtEndKey = blockKey((view) => atTextEnd(view.state) && deleteKey(view));
+
+/**
+ * An empty paragraph above or below the top-level block the caret is in, the caret in it (the
+ * command palette's ⌥↩ and ⌘↩). Whether the caret now stands on a line a block can be written on:
+ * true on a blank line already, false where no paragraph may be opened.
+ */
+export function openAround(view: EditorView, where: 'above' | 'below'): boolean {
+  const edit = planOpenAround(view.state, where);
+  if (edit) return applyKeyEdit(view, edit);
+  return onBlankLine(view.state);
+}
+
+const onBlankLine = (state: EditorState): boolean =>
+  state.selection.main.empty && state.doc.lineAt(state.selection.main.head).text.trim() === '';
+
+/** Whether `openAround` would leave the caret on a line a block can be written on. */
+export function canOpenAround(state: EditorState, where: 'above' | 'below'): boolean {
+  return planOpenAround(state, where) !== null || onBlankLine(state);
+}
 
 /** ⌘Return: Return at the end of the block (Word's page break has no Markdown form). */
 const returnAtEndKey = blockKey((view) => {
@@ -840,6 +942,8 @@ export function blockKeys(): Extension {
       ]),
     ),
     blockMotion({ paragraph: returnKey, line: shiftReturnKey }),
+    // Before `keyCaret`: the filters run from the last up, and this one reads what the others made.
+    wrapCaret,
     keyCaret,
     blockDrag(),
     Prec.lowest(openLineSpaces),

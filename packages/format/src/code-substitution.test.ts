@@ -367,7 +367,7 @@ describe('a block that a pending change holds, and front matter', () => {
     const text = file(body);
     const at = text.indexOf('one') + 3;
     expect(attempt(text, at, at, 'X')).toMatchObject({
-      error: "Front matter can't be edited with Track Changes on yet.",
+      error: "Changes in front matter can't be tracked.",
       code: 'front-matter',
     });
     // Code in the body after it is still code.
@@ -398,7 +398,7 @@ describe('the end of front matter’s closing line (format §3.8)', () => {
       [at - 3, at, ''],
     ] as const) {
       expect(attempt(text, from, to, insert), insert).toMatchObject({
-        error: "Front matter can't be edited with Track Changes on yet.",
+        error: "Changes in front matter can't be tracked.",
         code: 'front-matter',
       });
     }
@@ -525,7 +525,7 @@ describe('line breaks of a block (fix round 1)', () => {
     const text = file('Intro.\n\n```js\none\r\ntwo\n```\n\nAfter.');
     const at = text.indexOf('one') + 1;
     expect(attempt(text, at, at, 'x')).toMatchObject({ code: 'no-legal-placement' });
-    expect(attempt(text, at, at, 'x').error).toContain('line breaks');
+    expect(attempt(text, at, at, 'x').error).toContain('line endings');
   });
 });
 
@@ -548,8 +548,7 @@ describe('a marker above indented code (fix round 2)', () => {
     const text = file('## Head<!--del k3x9 \\n\\n-->    indented one\n    indented two\n\nAfter.', {
       k3x9: 'bo',
     });
-    const words =
-      "Bo Chen's pending change is in this code block. Decide it first, or turn off Track Changes.";
+    const words = "Bo Chen's pending change is in this code block, so this edit can't be tracked.";
     const end = text.indexOf('indented one') + 'indented one'.length;
     let written = 0;
     for (const [from, to, insert] of [

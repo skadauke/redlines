@@ -739,8 +739,7 @@ describe('Enter at the end of the last line of a quote goes on with the quote (#
   it('refuses to take out the quote markers of a blank line that the quote goes on after', () => {
     // Taking them out would part the quote in two, and no marker can stand in a prefix. Before, the
     // deletion took the whole break, and the paragraphs on either side of it were one.
-    const message =
-      "The quote markers of a blank line can't be taken out as a tracked change where the quote goes on after it: the quote would be parted in two.";
+    const message = "This edit would split the quote in two, so it can't be tracked.";
     // Enter twice at the end of a quote, and Backspace on the first of the two new lines.
     const twice = typed('> one two\n> \n\nNext para.', 12, '\n> ');
     expect(bodyText(twice)).toBe('> one two\n> \n> \n\nNext para.');
@@ -903,7 +902,7 @@ describe('Enter twice in the middle of a paragraph (format §3.4)', () => {
     const at = before.indexOf('\n two') + 1;
     expect(() =>
       trackedEdit(before, { from: at, to: at, insert: '\n' }, context(ada, ['w8nn'])),
-    ).toThrow('deciding one would change the other');
+    ).toThrow("so it can't be tracked");
   });
 
   it('goes on in front of the breaks of other people’s splits that come after it', () => {
@@ -1198,11 +1197,11 @@ describe('a line break next to a pending one reads the same in every decision or
         expect(
           () => typeAt(text, at, ' ', { author: bo, ids: ['d3x9'], side }),
           `${label}: a space`,
-        ).toThrow('deciding one would change the other');
+        ).toThrow("so it can't be tracked");
         expect(
           () => typeAt(text, at, '- x', { author: bo, ids: ['d3x9'], side }),
           `${label}: a bullet`,
-        ).toThrow('deciding one would change the other');
+        ).toThrow("so it can't be tracked");
         const words = typeAt(text, at, 'new words', { author: bo, ids: ['d3x9', 'p3qz'], side });
         expect(newestView(words).text, `${label}: words`).toMatch(/\n *new words\n/);
         expectOrderFree(`${label}: words`, words);
@@ -1220,7 +1219,7 @@ describe('a line break next to a pending one reads the same in every decision or
         const remove = () => typeAt(broken, 6, '', { author: bo, ids: ['d3x9'], side, to: 9 });
         const label = `${what}, side ${side}`;
         if (allowed) expectOrderFree(label, remove());
-        else expect(remove, label).toThrow('deciding one would change the other');
+        else expect(remove, label).toThrow("so it can't be tracked");
       }
     }
   });
@@ -1230,7 +1229,7 @@ describe('a line break next to a pending one reads the same in every decision or
     // the other's break a blank line, which rejecting the other then takes away.
     // The refusal names the two changes, and the other person's to decide first.
     const message = (theirs: string) =>
-      `This edit would leave your line break right next to ${theirs}'s line break, and deciding one would change the other. Decide ${theirs}'s line break first.`;
+      `This edit would leave your line break right next to ${theirs}'s line break, so it can't be tracked.`;
     for (const side of sides) {
       const bos = typeAt('one two\n', 4, '\n', { author: bo, ids: ['s3vb'], side });
       const over = typeAt('one two\n', 3, '\n', { author: bo, ids: ['d3x9', 's3vb'], side, to: 4 });
@@ -1261,7 +1260,7 @@ describe('a line break next to a pending one reads the same in every decision or
       expect(
         () => typeAt(joined, 4, '\n', { author: ada, ids: ['w8nn'], side }),
         `join, side ${side}`,
-      ).toThrow("Decide Bo Chen's deletion first.");
+      ).toThrow(/Bo Chen's deletion, so it can't be tracked\./);
     }
   });
 
@@ -1631,7 +1630,7 @@ describe('text typed in the break of a pending split stays where it was typed (#
         expectOrderFree(label, after);
         // Ada can't type there: the line break is Bo's.
         expect(() => typeAt(before, 9, 'x', { ids: ['w8nn'], side }), label).toThrow(
-          "Decide Bo Chen's line break first.",
+          "Text typed inside Bo Chen's line break can't be tracked.",
         );
       }
     }
@@ -1640,8 +1639,7 @@ describe('text typed in the break of a pending split stays where it was typed (#
   it('refuses text typed in another person’s break, which only they can part', () => {
     // On the blank line, the text would part Bo's break in two, and rejecting his change would then
     // take away one line break and leave the other. The refusal names the change to decide first.
-    const message =
-      "Text can't be typed inside Bo Chen's line break while it is pending. Decide Bo Chen's line break first.";
+    const message = "Text typed inside Bo Chen's line break can't be tracked.";
     for (const side of sides) {
       for (const [what, base, at, first, blank] of [
         ['a paragraph break', 'one two\n', 4, '\n\n', 5],
@@ -3111,7 +3109,7 @@ describe('a typed backslash is not followed by a closer (format §3.1)', () => {
     const at = own.indexOf('<!--/k3x9');
     expect(() =>
       trackedEdits(own, [{ from: at, to: at, insert: '\\' }], context(ada, ['m2bd', 'n8fx'])),
-    ).toThrow(/can't end a block/);
+    ).toThrow(/^A backslash here can't be tracked/);
   });
 
   it('holds a deletion that would leave a backslash before a closer to the same rule (review I3)', () => {
@@ -3237,7 +3235,7 @@ describe('a typed backslash is not followed by a closer (format §3.1)', () => {
     const at = before.indexOf('U<!--');
     expect(() =>
       trackedEdits(before, [{ from: at, to: at + 1, insert: '' }], context(ada, ['m2bd'])),
-    ).toThrow(/the marker of Bo Chen's deletion .* Decide Bo Chen's deletion first/);
+    ).toThrow("A backslash right before Bo Chen's deletion can't be tracked.");
   });
 
   it('is written in front of a line that starts with inline HTML or an autolink (review N7)', () => {
@@ -3307,7 +3305,7 @@ describe("Return at the end of an item's last paragraph in numbered steps (#204)
   it("writes white space after the line breaks plain, whatever the paragraph's indentation", () => {
     // The text column of `2. ` is 3; the paragraph is indented 4, as MkDocs writes steps. The
     // three spaces after the paragraph break are a blank line, not text: refused before as text
-    // whose closer would start the line ("A marker here would start a line.").
+    // whose closer would start the line ("A change at the start of this line can't be tracked.").
     for (const indent of ['   ', '    ']) {
       const body = `2. Configure:\n\n${indent}Set the port.\n\n3. Run it.`;
       const { after, markIds } = type(body, endOf(body, 'port.'), '\n\n   ');
@@ -3417,16 +3415,15 @@ describe("text typed after the list marker of your own pending split's break (#1
       expect(
         () => trackedEdits(before, [{ from: at, to: at, insert: 'x' }], context(ada, ['m2bd'])),
         body,
-      ).toThrow('A line that is only Markdown syntax takes no change.');
+      ).toThrow("Changes on a line made only of formatting symbols can't be tracked.");
     }
   });
 });
 
-const UNDERLINED =
-  'The line breaks typed after this bullet make it read as the underline of the text above it, so what is typed under it would be indented code, where its markers would not be read. Reject those line breaks first, or turn Track Changes off.';
+const UNDERLINED = "Text typed under this bullet would be code, so it can't be tracked.";
 const UNDERLINING_SPLIT =
-  "A line break at the start of this bullet would read differently in the file than in the document: the empty bullet would turn the text above it into a heading. Type the text first and then the line break, or decide the other person's change first.";
-const IN_CODE_WORDS = "A tracked change can't go inside code or an HTML comment";
+  "A line break at the start of this bullet can't be tracked: the empty bullet would turn the text above it into a heading.";
+const IN_CODE_WORDS = "A change inside code or an HTML comment can't be tracked here.";
 
 describe('text typed on a blank line of your own pending line breaks, under a bullet (#143)', () => {
   // The file after Enter three times at the start of an item's text, each line break typed as it
@@ -3650,7 +3647,7 @@ describe('text typed on a blank line of your own pending line breaks, under a bu
             context(bo, ['m2bd', 'n8fx']),
           ),
         body,
-      ).toThrow("A tracked change can't go inside code or an HTML comment");
+      ).toThrow("A change inside code or an HTML comment can't be tracked here.");
     }
   });
 
@@ -3694,11 +3691,11 @@ describe('text typed on a blank line of your own pending line breaks, under a bu
       expect(
         words(() => addComment(before, { from, to }, 'Why?', context(bo, ['m2bd', 'p7qd']))),
         label,
-      ).toBe('A line that is only Markdown syntax takes no change.');
+      ).toBe("Changes on a line made only of formatting symbols can't be tracked.");
       expect(
         words(() => addHighlight(before, { from, to }, context(bo, ['m2bd', 'p7qd']))),
         label,
-      ).toMatch(/^A line that is only Markdown syntax takes no change\./);
+      ).toMatch(/^Changes on a line made only of formatting symbols can't be tracked\./);
     }
   });
 
@@ -3712,7 +3709,7 @@ describe('text typed on a blank line of your own pending line breaks, under a bu
       words(() =>
         trackedEdit(before, { from: at, to: at, insert: 'new words' }, context(bo, ['m2bd'])),
       ),
-    ).toBe('A line that is only Markdown syntax takes no change.');
+    ).toBe("Changes on a line made only of formatting symbols can't be tracked.");
   });
 
   it('says why in words only where the bullet is the underline of text: not under a heading, a rule or a fence', () => {
@@ -4182,8 +4179,7 @@ describe('a raw line break at the start of a bullet item under text (#443)', () 
       }
       expect(error, body).toBeInstanceOf(EditError);
       expect((error as EditError).message, body).toBe(UNDERLINING_SPLIT);
-      expect((error as EditError).message, body).toMatch(/Type the text first/);
-      expect((error as EditError).message, body).toMatch(/decide the other person's change first/);
+      expect((error as EditError).message, body).toMatch(/turn the text above it into a heading/);
     }
   });
 

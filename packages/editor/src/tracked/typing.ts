@@ -64,10 +64,10 @@ import {
   untrackedEdit,
   readsOtherAtBoundary,
   widenedFirstEdits,
-  DIV_IN_ITEM,
-  DIV_IN_ITEM_ASK,
   newestView,
+  pendingInTheWay,
   standsWhole,
+  tierOfCode,
 } from '@redlines/format';
 import type { SyntaxNode } from '@lezer/common';
 import { dialectFacet } from '../dialect.ts';
@@ -84,6 +84,7 @@ import {
   untrackedAskFacet,
   untrackedAsking,
   untrackedRunField,
+  untrackedTitle,
   type UntrackedReason,
   type UntrackedWords,
 } from './ask.ts';
@@ -757,15 +758,10 @@ function trackEditsWith(
             : (at: string, change: TextChange, made: typeof ctx) => {
                 const fine = fineEdit(at, change, made);
                 // A fine write that micromark reads otherwise than the newest view is replaced by the
-                // write of the whole unit (#597, #601, #588); where no unit holds it, the fine write
-                // stays, as it was.
-                if (readsOtherAtBoundary(at, [change], fine)) {
-                  try {
-                    return trackedEdit(at, change, made);
-                  } catch {
-                    return fine;
-                  }
-                }
+                // write of the whole unit (#597, #601, #588), as the format library writes it; where
+                // it refuses (another person's change that no unit can take in, #1519), so do the
+                // keys, and the fine write never goes in.
+                if (readsOtherAtBoundary(at, [change], fine)) return trackedEdit(at, change, made);
                 return fine;
               };
       if (edit.from !== edit.to) return write(doc, edit, ctx);
@@ -773,6 +769,7 @@ function trackEditsWith(
       return write(doc, { from: at, to: at, insert: edit.insert }, ctx);
     },
     fileTextFor(state, text),
+    true,
   );
 }
 
@@ -927,7 +924,7 @@ export function deriveIntent(state: EditorState, intent: TypingIntent): ChangeSe
 
 /**
  * The edits as the changes that `make` gives for each, given the text and its parse, the last
- * first, and where the caret goes.
+ * first, and where the caret goes. Its refusals say what can't be `tracked`, for tracked changes.
  */
 function formatEdits(
   text: string,
@@ -936,6 +933,7 @@ function formatEdits(
   backward: boolean,
   make: (text: string, edit: TextChange, parsed: Parsed) => TextChange[],
   file: string | null = null,
+  tracked = false,
 ): Tracked {
   // A file with line breaks of more than one kind is written on its own text, so that the format
   // sees the kind of each break a change takes out (#924); what it writes comes back as the
@@ -956,7 +954,9 @@ function formatEdits(
     // whole construct does, would be lost: the keystroke is refused whole, and says so.
     if (edit.from < edit.to && mapped.from === mapped.to) {
       throw new EditError(
-        'A part of this edit falls inside a change that another part of it made. Make the changes one at a time.',
+        tracked
+          ? "These changes overlap, so they can't be tracked together."
+          : 'A part of this edit falls inside a change that another part of it made. Make the changes one at a time.',
         'no-legal-placement',
       );
     }
@@ -977,7 +977,12 @@ function formatEdits(
     // rest of the line as raw HTML. That is the format's to prevent; until it does everywhere, the
     // editor refuses such a change rather than write it.
     if (lineStartMarkers(after) > lineStartMarkers(before)) {
-      throw new EditError("Redlines can't make this change here yet.", 'no-legal-placement');
+      throw new EditError(
+        tracked
+          ? "Track Changes can't record this edit."
+          : "Redlines can't make this change here yet.",
+        'no-legal-placement',
+      );
     }
     if (edit.main) caret = caretAfter(before, after, mapped, backward);
     else if (caret !== null) caret = step.mapPos(caret, -1);
@@ -1082,24 +1087,107 @@ export function untrackedWrite(
   return { changes: done.changes, intent: done.intent! };
 }
 
-/** The author's edits as tracked changes, or nothing, with the reason, when they can't be. */
+/**
+ * The open empty item (`blocks/open.ts`): an empty list item that Markdown can't hold at its level
+ * yet, as the empty sub-item that Return and Tab open under a line of text, which the file reads as
+ * that text's setext underline. Its line, from start to end, and the changes that take it back out
+ * of the document with the Returns that opened it. Null when none is open. Provided by the block
+ * keys, which keep the open block.
+ */
+export const openItemFacet = Facet.define<OpenItemOf>();
+
+/** The open empty item of a state, as `openItemFacet` gives it. */
+type OpenItemOf = (state: EditorState) => { back: ChangeSet; from: number; to: number } | null;
+
+/** What an edit typed in the open empty item is, as an edit of the text without it (`throughOpenItem`). */
+interface OpenItemEdit {
+  /** The changes that take the open item back, from the document to `text`. */
+  back: ChangeSet;
+  /** The document's text without the open item: the file's. */
+  text: Text;
+  /** The edit, in the offsets of `text`: the item's line typed again with what was typed in it. */
+  edit: Edit;
+}
+
+/**
+ * An edit typed in the open empty item, with Track Changes on, as the file sees it (#1567): the
+ * line of the item, and the line break before it, typed with the edit as one insertion at the end of
+ * the line above, in the text without the open item. The document holds the item's line after the
+ * Return's split, where the file would read it as the underline of the text above (a split's break
+ * then reaches past it, to the next block), so the edit is written against the file's text, as the
+ * text of an input method is against the text before it. Null for any other edit.
+ */
+function throughOpenItem(state: EditorState, edits: readonly Edit[]): OpenItemEdit | null {
+  const edit = edits.length === 1 ? edits[0] : undefined;
+  if (!edit || edit.insert === '') return null;
+  const open = state
+    .facet(openItemFacet)
+    .reduce<ReturnType<OpenItemOf>>((found, of) => found ?? of(state), null);
+  if (!open || edit.from < open.from || edit.to > open.to) return null;
+  // The take-back deletes the line with what the Returns wrote before it (and the ledger's entries
+  // for them, which is elsewhere): that deletion is where the line goes again.
+  const found: { from: number; to: number; deleted: boolean }[] = [];
+  open.back.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    if (fromA <= open.from && toA >= open.to) {
+      found.push({ from: fromA, to: toA, deleted: inserted.length === 0 });
+    }
+  });
+  const range = found[0];
+  if (!range?.deleted) return null;
+  const { doc } = state;
+  // The Return's own split goes with the take-back; anything else in the line is no open item's.
+  const line = (
+    doc.sliceString(range.from, edit.from) +
+    edit.insert +
+    doc.sliceString(edit.to, range.to)
+  ).replace(/<!--split [^>]*-->/g, '');
+  if (line.includes('<!--')) return null;
+  const at = open.back.mapPos(range.from, -1);
+  return {
+    back: open.back,
+    text: open.back.apply(doc),
+    edit: { from: at, to: at, insert: line, main: edit.main },
+  };
+}
+
+/**
+ * The author's edits as tracked changes; or, where no mark and no unit holds them, the question
+ * whether to make them without tracking; or nothing, with the reason, when they can't be made.
+ * `plain` are the edits as the filter gives them to an edit made without tracking.
+ */
 function trackedSpec(
   tr: Transaction,
   edits: Edit[],
   backward: boolean,
+  plain: Edit[],
 ): TransactionSpec | readonly (Transaction | TransactionSpec)[] {
   const start = tr.startState;
   let tracked: Tracked;
-  const track = (widening: boolean | 'first') =>
-    trackEdits(
+  // Typed in the open empty item: written against the text without it, then put after its take-back.
+  const through = throughOpenItem(start, edits);
+  const text = through ? through.text.toString() : start.doc.toString();
+  const parsed = through ? parse(text, start.field(parsedField)) : start.field(parsedField);
+  const track = (widening: boolean | 'first') => {
+    const made = trackEdits(
       start,
-      start.doc.toString(),
-      start.field(parsedField),
-      edits,
+      text,
+      parsed,
+      through ? [through.edit] : edits,
       backward,
       tr.annotation(editGroupAnnotation) === true,
       widening,
     );
+    if (!through) return made;
+    const revert: TextChange[] = [];
+    through.back.iterChanges((from, to, _fromB, _toB, inserted) => {
+      revert.push({ from, to, insert: inserted.toString() });
+    });
+    return {
+      ...made,
+      changes: through.back.compose(made.changes),
+      ...(made.intent ? { intent: { ...made.intent, revert } } : {}),
+    };
+  };
   try {
     try {
       tracked = tr.annotation(widenFirstAnnotation) === true ? track('first') : track(false);
@@ -1122,16 +1210,17 @@ function trackedSpec(
       ) {
         return askedAbout(tr, edits, backward);
       }
-      // A div that no fine write and no list holds (format §9.4, #1234): asked about, as an edit that
-      // can't be tracked is, and made without tracking on Make Edit.
+      // No mark and no unit holds it (format §3.13): asked about, in the words of the refusal, and
+      // made without tracking on Make Edit (#1601). A key that has another form to try is refused
+      // here, and tries it.
       if (
-        error.message === DIV_IN_ITEM &&
+        asksFirst(error) &&
         start.facet(untrackedAskFacet) &&
-        !tr.isUserEvent(AUTOCORRECTION)
+        !tr.isUserEvent(AUTOCORRECTION) &&
+        tr.annotation(probeAnnotation) !== true
       ) {
-        return holdEdit(tr, 'accept-pending', annotationsOfTransaction(tr), {
-          title: DIV_IN_ITEM_ASK,
-        });
+        const asked = askedUntrackable(tr, plain, backward, error.message);
+        if (asked) return asked;
       }
       return refused(tr, error);
     }
@@ -1143,6 +1232,49 @@ function trackedSpec(
       ? [setViewModeEffect.of(start.facet(markupViewFacet))]
       : [];
   return rewritten(tr, tracked.changes, tracked.caret, toRedlines, tracked.intent);
+}
+
+/**
+ * Whether an edit that the tracked layer refused with `error` is asked about, to be made without
+ * tracking: any refusal that a replacement of a unit is tried for (a mark that can't stand there,
+ * code, a pending change that a mark would change), and none that no write sets right (an unreadable
+ * ledger, Redlines' own markup in the text, an author nobody named), which stay refusals. Another
+ * person's pending change in the edit's way is for the person to accept, not to edit around without
+ * tracking (`pendingInTheWay`): it stays a refusal until that question is built (#1601).
+ */
+const asksFirst = (error: EditError): boolean =>
+  tierOfCode(error.code) === 'widen' && !pendingInTheWay(error);
+
+/**
+ * An edit that can't be tracked, and that no unit holds (format §3.13): held for the sheet, whose
+ * title says what can't be tracked (`why`), or made at once without tracking when the person
+ * answered already. Null when it can't be made without tracking either, so that the refusal stands
+ * and nobody is asked a question whose yes would be refused.
+ */
+function askedUntrackable(
+  tr: Transaction,
+  edits: Edit[],
+  backward: boolean,
+  why: string,
+): TransactionSpec | readonly (Transaction | TransactionSpec)[] | null {
+  const start = tr.startState;
+  let made: Tracked;
+  try {
+    made = untrackEdits(start, start.doc.toString(), start.field(parsedField), edits, backward);
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
+  const title = untrackedTitle(why);
+  const now = Date.now();
+  if (!answeredAlready(start, 'untrackable', now, title)) {
+    return holdEdit(tr, 'untrackable', annotationsOfTransaction(tr), { title });
+  }
+  const spec = untrackedResult(tr, made);
+  const ran = { effects: runOf('untrackable', now, title), sequential: true };
+  return Array.isArray(spec)
+    ? [...(spec as readonly (Transaction | TransactionSpec)[]), ran]
+    : [spec as TransactionSpec, ran];
 }
 
 /** An edit in front matter: made at once without tracking when the person answered already, and
@@ -1312,6 +1444,14 @@ function untrackedSpec(
     }
     return holdEdit(tr, 'accept-pending', annotationsOfTransaction(tr), plan.words);
   }
+  return untrackedResult(tr, result);
+}
+
+/** An edit made without tracking, as `untrackEdits` wrote it for the transaction. */
+function untrackedResult(
+  tr: Transaction,
+  result: Tracked,
+): TransactionSpec | readonly (Transaction | TransactionSpec)[] {
   if (JSON.stringify(result.changes.toJSON()) === JSON.stringify(tr.changes.toJSON())) {
     // Marked so that the caret moves out of hidden text, which the edit can leave it in when it
     // brings markers together.
@@ -1406,7 +1546,7 @@ const typingFilter = EditorState.transactionFilter.of((tr) => {
     edits = emptiedFormats(start, edits);
   }
   if (start.field(trackingField) && !answered) {
-    return trackedSpec(tr, keepingSpaces(tr, edits), backward);
+    return trackedSpec(tr, keepingSpaces(tr, edits), backward, edits);
   }
   return untrackedSpec(tr, edits, backward);
 });
@@ -1545,13 +1685,31 @@ function finishComposition(view: EditorView): void {
         const plan = acceptPlan(state, text, parsed, edits, false);
         if (plan) return hold('accept-pending', plan.words);
       }
-      if (!(error instanceof EditError && error.code === 'front-matter' && asker && tracking)) {
-        throw error;
+      if (error instanceof EditError && asker && tracking && asksFirst(error)) {
+        // No mark holds it (format §3.13): asked about as typing is, in the words of the refusal,
+        // where it can be made without tracking; refused as it was where it can't.
+        let untracked: Tracked;
+        try {
+          untracked = untrackEdits(state, text, parsed, edits, false);
+        } catch (other) {
+          throw other instanceof EditError ? error : other;
+        }
+        const title = untrackedTitle(error.message);
+        if (!answeredAlready(state, 'untrackable', Date.now(), title)) {
+          return hold('untrackable', { title });
+        }
+        made = untracked;
+        kept = true;
+        effects.push(runOf('untrackable', Date.now(), title));
+      } else {
+        if (!(error instanceof EditError && error.code === 'front-matter' && asker && tracking)) {
+          throw error;
+        }
+        if (!answeredAlready(state, 'front-matter', Date.now())) return hold('front-matter');
+        made = untrackEdits(state, text, parsed, edits, false);
+        kept = true;
+        effects.push(runOf('front-matter', Date.now()));
       }
-      if (!answeredAlready(state, 'front-matter', Date.now())) return hold('front-matter');
-      made = untrackEdits(state, text, parsed, edits, false);
-      kept = true;
-      effects.push(runOf('front-matter', Date.now()));
     }
     // Text composed with Track Changes off that goes in as it was composed needs no step.
     if (kept && made.changes.apply(base).eq(state.doc)) {

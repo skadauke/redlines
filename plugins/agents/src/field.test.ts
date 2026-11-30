@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { attachSuggestion, fitField, TAB_HINT } from './field.ts';
+import { attachSuggestion, fitField } from './field.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -79,10 +79,39 @@ describe('a suggestion in the field (#1380)', () => {
     const { field, suggestion, changed } = setup();
     expect(field.placeholder).toBe('Ask a follow-up');
     suggestion.set('Who signs the loan?');
-    expect(field.placeholder).toBe(`Who signs the loan?${TAB_HINT}`);
-    expect(field.getAttribute('aria-description')).toContain('Press Tab');
+    // The suggestion alone, in the placeholder's gray, with no word about the key (#1591): a
+    // screen reader is told that Tab takes it, as it was.
+    expect(field.placeholder).toBe('Who signs the loan?');
+    expect(field.getAttribute('aria-description')).toBe(
+      'Suggested: Who signs the loan?. Press Tab to use it.',
+    );
     expect(suggestion.shown).toBe('Who signs the loan?');
     expect(changed).toHaveBeenCalled();
+  });
+
+  it('is drawn lighter than a placeholder only while it shows (#1591)', () => {
+    const { field, suggestion } = setup();
+    // The attribute the styles draw the tertiary gray by (text-contrast.node.test.ts names them).
+    const lighter = () => field.hasAttribute('data-suggestion');
+    expect(lighter()).toBe(false);
+    suggestion.set('Who signs the loan?');
+    expect(lighter()).toBe(true);
+    field.value = 'W';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(lighter()).toBe(false);
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    // Put away by typing, it stays away: the field's own placeholder shows, in its own gray.
+    expect(field.placeholder).toBe('Ask a follow-up');
+    expect(lighter()).toBe(false);
+    suggestion.set('Who holds the lien?');
+    expect(lighter()).toBe(true);
+    press(field, 'Escape');
+    expect(lighter()).toBe(false);
+    suggestion.set('When is it due?');
+    press(field, 'Tab');
+    expect(field.value).toBe('When is it due?');
+    expect(lighter()).toBe(false);
   });
 
   it('is taken into the field by Tab, which stays in the field', () => {
