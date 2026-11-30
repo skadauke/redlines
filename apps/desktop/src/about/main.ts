@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { COPYRIGHT, loadAbout, versionLine, type About } from '../about.ts';
 import { loadSettings } from '../settings.ts';
+import { installContextMenus } from '../ui/context-menu.ts';
 import { followTheme } from '../window-theme.ts';
 import { createIconCycler, markOrCaret, MARKS, type Mark } from './marks.ts';
 import changeBar from '../../src-tauri/icons/family/change-bar.png';
@@ -42,6 +43,8 @@ function element(id: string): HTMLElement {
 // took the appearance before it opened this window (src-tauri/src/appearance.rs): this one has
 // nothing to set.
 followTheme(document.documentElement, loadSettings(), {});
+// The system's own right-click menu (Reload, Look Up) never shows in a window of the app (#1575).
+installContextMenus(document);
 
 // A plain browser has no app to ask.
 const about: About = isTauri

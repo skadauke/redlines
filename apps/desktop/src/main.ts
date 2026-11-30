@@ -137,6 +137,7 @@ import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
+import { installContextMenus } from './ui/context-menu.ts';
 import {
   createDevLog,
   documentHash,
@@ -241,6 +242,17 @@ const app = element('.rl-app');
 const main = element('.rl-main');
 const scroller = element('.rl-scroller');
 const notice = createNotice(main);
+// What a right-click shows, here and in every window of the app (ui/context-menu.ts, #1575): the
+// system's menu never, a text field's Cut, Copy, Paste and Select All, and what a control offers.
+// Paste is the Mac's own where the host has it, so that what a web page put on the clipboard is
+// converted as ⌘V does it, and the clipboard's text otherwise.
+installContextMenus(document, {
+  ...(host.pasteInDocument
+    ? { paste: () => host.pasteInDocument?.() ?? Promise.resolve(false) }
+    : {}),
+  readText: () => host.readClipboardText(),
+  notice: (message) => notice.flash(message),
+});
 // The dev log, in a build that isn't a release (dev-log.ts, #1205): what the person is told, and
 // what the editor refuses, is kept in it, and so are errors and agent runs below.
 const devLog = await createDevLog(isTauri ? tauriDevLogLink() : null);

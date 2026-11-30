@@ -9,7 +9,7 @@ import type { EditorView } from '@codemirror/view';
 import { parsedField } from '@redlines/editor';
 import { type MarkRange, type Thread, rejectReason } from '@redlines/format';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
-import { deleteQuestion, editedMark, EntryMenu } from './entry-menu.ts';
+import { deleteQuestion, editedMark, EntryMenu, offerEntryMenu } from './entry-menu.ts';
 import { highlightsAt, toggleHighlight } from './highlight.ts';
 import { icon, type IconName } from './icons.ts';
 import { authorLine, byline, colorClass } from './people.ts';
@@ -139,6 +139,8 @@ export function threadBubble(
     return text;
   };
   const menus: EntryMenu[] = [];
+  /** The ⋯ of each of your entries, by the element that holds it: a reply's own, and the card for the comment's. */
+  const menuOfEntry = new Map<Element, EntryMenu>();
   /** The question before a thread that others replied to is deleted, while it is open. */
   let asking: HTMLElement | null = null;
   /** The card's ⋯ for your comment (`reply` undefined) or reply: Edit in place, Delete. */
@@ -214,7 +216,11 @@ export function threadBubble(
     const head = authorLine('rl-bubble', byline(parsed, reply.by, ctx.author), reply.at, true);
     const body = textOf(reply.text, reply.edited);
     // A reply's ⋯ ends its own first line, as in the note.
-    if (yours(reply.by)) head.append(menuOf(reply.id, body, reply.text).dom);
+    if (yours(reply.by)) {
+      const menu = menuOf(reply.id, body, reply.text);
+      menuOfEntry.set(item, menu);
+      head.append(menu.dom);
+    }
     item.append(head, body);
     card.append(item);
   }
@@ -232,8 +238,18 @@ export function threadBubble(
     host.reply(thread.id);
   });
   // The comment's ⋯ is the last of the card's actions, as it is of the note's.
-  if (yours(thread.by)) actions.append(menuOf(undefined, text, thread.text).dom);
+  if (yours(thread.by)) {
+    const menu = menuOf(undefined, text, thread.text);
+    menuOfEntry.set(card, menu);
+    actions.append(menu.dom);
+  }
   card.append(actions, error);
+  // A right-click offers the ⋯'s menu of your entry under the pointer where it is (#1575), and
+  // away from the replies, on the card, your comment's. Somebody else's has none.
+  card.addEventListener('contextmenu', (event) => {
+    const reply = event.target instanceof Element ? event.target.closest('.rl-bubble-reply') : null;
+    offerEntryMenu(event, menuOfEntry.get(reply ?? card));
+  });
   // Escape closes an open menu, with the keyboard back on its ⋯, or the question, with it on the
   // comment's ⋯, and the card stays, as in the note.
   card.addEventListener(BUBBLE_ESCAPE, (event) => {

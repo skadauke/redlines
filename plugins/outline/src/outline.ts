@@ -14,6 +14,7 @@ import { syntaxTree } from '@codemirror/language';
 import type { Text } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { type Editor, includedHeadings, includeTextsField } from '@redlines/editor';
+import { offerContextMenu } from '@redlines/plugin-api/context-menu';
 import { type Heading, headingsOf } from './headings.ts';
 import { STYLE, STYLE_ID } from './styles.ts';
 
@@ -497,6 +498,11 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
           button.dataset['level'] = String(heading.level);
           button.style.setProperty('--rl-outline-level', String(heading.level));
           button.addEventListener('click', () => this.go(i));
+          // A right-click offers its one action, where the pointer is (#1575): the system's menu
+          // (Look Up, Translate, Share) showed over an entry.
+          button.addEventListener('contextmenu', (event) =>
+            offerContextMenu(event, [{ label: 'Go to', run: () => this.go(i) }]),
+          );
           item.append(button);
           return item;
         }),
