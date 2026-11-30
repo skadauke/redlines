@@ -7,7 +7,13 @@
 
 import type { EditorView } from '@codemirror/view';
 import { parsedField } from '@redlines/editor';
-import { type MarkRange, type Thread, rejectReason } from '@redlines/format';
+import {
+  type MarkRange,
+  type Range,
+  type Segment,
+  type Thread,
+  rejectReason,
+} from '@redlines/format';
 import { type BoxOptions, CommentBox } from './comment-box.ts';
 import { deleteQuestion, editedMark, EntryMenu } from './entry-menu.ts';
 import { highlightsAt, toggleHighlight } from './highlight.ts';
@@ -292,18 +298,37 @@ export function highlightAt(view: EditorView, pos: number): MarkRange | null {
 }
 
 function markAt(marks: readonly MarkRange[], kind: 'cmt' | 'hl', pos: number): MarkRange | null {
-  let found: MarkRange | null = null;
+  return segmentAt(marks, kind, pos)?.mark ?? null;
+}
+
+/** The innermost segment of a comment or highlight that holds `pos`, with its mark. */
+function segmentAt(
+  marks: readonly MarkRange[],
+  kind: 'cmt' | 'hl',
+  pos: number,
+): { mark: MarkRange; segment: Segment } | null {
+  let found: { mark: MarkRange; segment: Segment } | null = null;
   let size = Infinity;
   for (const mark of marks) {
     if (mark.kind !== kind) continue;
     for (const segment of mark.segments) {
       const { from, to } = segmentSpan(segment);
       if (pos < from || pos > to || to - from >= size) continue;
-      found = mark;
+      found = { mark, segment };
       size = to - from;
     }
   }
   return found;
+}
+
+/**
+ * The text the comment or highlight at `pos` is anchored to, in the stretch that holds `pos` and
+ * without its markers: what a right-click on it selects (#1576). Null where there is none, or where
+ * the mark has no text (a comment on a point).
+ */
+export function markTextAt(view: EditorView, kind: 'cmt' | 'hl', pos: number): Range | null {
+  const content = segmentAt(view.state.field(parsedField).marks, kind, pos)?.segment.content;
+  return content && content.to > content.from ? { from: content.from, to: content.to } : null;
 }
 
 const STYLE_ID = 'rl-bubble-style';

@@ -1589,3 +1589,80 @@ describe('the review card of a place (#1190)', () => {
     expect(toolbar.isOpen()).toBe(false);
   });
 });
+
+describe('what a right-click selects (#1576)', () => {
+  const selected = (editor: Editor) => {
+    const { from, to } = editor.view.state.selection.main;
+    return [from, to];
+  };
+  /** A right-click where the pointer is over the offset `pos`. */
+  const clickAt = (editor: Editor, pos: number) => {
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(pos);
+    return rightClick(editor);
+  };
+  const DOC = 'The importer ships here.';
+
+  it('is the word under the pointer, as the Mac selects it, where nothing is marked', () => {
+    const { editor } = mount(DOC);
+    clickAt(editor, 6);
+    expect(selected(editor)).toEqual([4, 12]);
+  });
+
+  it('is the whole of a comment, a change or a highlight that the host finds, not the word in it', () => {
+    const rangeAt = vi.fn(() => ({ from: 4, to: 18 }));
+    const { editor } = mount(DOC, { rangeAt });
+    clickAt(editor, 6);
+    expect(rangeAt).toHaveBeenCalledWith({ pos: 6, target: editor.view.contentDOM });
+    expect(selected(editor)).toEqual([4, 18]);
+  });
+
+  it('is the word again where the host finds no mark', () => {
+    const { editor } = mount(DOC, { rangeAt: () => null });
+    clickAt(editor, 6);
+    expect(selected(editor)).toEqual([4, 12]);
+  });
+
+  it('is the misspelled word itself', async () => {
+    const { editor } = await mountChecked(['world']);
+    clickAt(editor, 8);
+    expect(selected(editor)).toEqual([6, 11]);
+  });
+
+  it('is the whole stretch of a grammar mistake, not the word under the pointer', async () => {
+    const { editor } = await mountChecked(null, { doc: 'I ate a apple today' });
+    clickAt(editor, 10);
+    expect(selected(editor)).toEqual([6, 13]);
+  });
+
+  it('is the narrowest of what marks the place: a misspelled word in a comment is the word', async () => {
+    const { editor } = await mountChecked(['world'], {
+      options: { rangeAt: () => ({ from: 0, to: 17 }) },
+    });
+    clickAt(editor, 8);
+    expect(selected(editor)).toEqual([6, 11]);
+  });
+
+  it('is a mark that is narrower than a misspelled word, where one is in the other', async () => {
+    const { editor } = await mountChecked(['world'], {
+      options: { rangeAt: () => ({ from: 7, to: 9 }) },
+    });
+    clickAt(editor, 8);
+    expect(selected(editor)).toEqual([7, 9]);
+  });
+
+  it('is a selection that the pointer is inside, kept: a mark does not take it', () => {
+    const { editor } = mount(DOC, { rangeAt: () => ({ from: 4, to: 18 }) });
+    editor.view.dispatch({ selection: { anchor: 4, head: 7 } });
+    clickAt(editor, 5);
+    expect(selected(editor)).toEqual([4, 7]);
+  });
+
+  it('is not asked of the keyboard: the toolbar at the caret leaves the selection as it is', () => {
+    const rangeAt = vi.fn(() => ({ from: 4, to: 18 }));
+    const { editor, toolbar } = mount(DOC, { rangeAt });
+    editor.view.dispatch({ selection: { anchor: 6 } });
+    toolbar.show();
+    expect(rangeAt).not.toHaveBeenCalled();
+    expect(selected(editor)).toEqual([6, 6]);
+  });
+});

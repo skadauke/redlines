@@ -387,7 +387,11 @@ The window, on the desktop:
   a click on a highlight opens its card alone, and ⇧⌘P at the caret or selection opens what a
   right-click there opens. The card is the place's at the caret, which is the selection's head
   (a right-click's is the point clicked), and the selection keeps its highlight while the bar is
-  open. With the keys, the card's first button is where the keyboard enters, and ← and → move
+  open. A right-click selects what it is on (#1576): the whole of a comment's, a highlight's, an
+  insertion's or a deletion's text, or of a misspelled word or a grammar mistake's stretch (the
+  narrowest, where one is inside another), and no word of it is highlighted besides; elsewhere the
+  word under the pointer, as the Mac selects it; and inside a selection already made, that
+  selection, which the bar and the card then act on. With the keys, the card's first button is where the keyboard enters, and ← and → move
   along its row. A docked toolbar stays
   while you write, scroll, resize the window or click in the text (Esc, with the keyboard in
   it, gives the keyboard back to the text); one at the caret or the pointer goes away on a press

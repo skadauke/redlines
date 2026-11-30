@@ -17,6 +17,7 @@ import {
   highlightAt,
   highlightBubble,
   installBubbleStyle,
+  markTextAt,
   threadAt,
   threadBubble,
 } from './bubble.ts';
@@ -160,6 +161,13 @@ export interface ReviewController {
    * decide, and send a bubbling `rl-bubble-done` event from the card, for the toolbar to go.
    */
   bubbleAt(at: { pos: number; target?: Element | null }): HTMLElement | null;
+  /**
+   * The text of the comment, change or highlight at a place, the one `bubbleAt` shows the card of,
+   * which a right-click there selects in place of the word (#1576): an insertion's text, a
+   * deletion's marker (drawn as its struck words), a comment's or highlight's anchored text. Null
+   * where nothing is marked, or the mark has no text of its own, and in the Clean view.
+   */
+  rangeAt(at: { pos: number; target?: Element | null }): { from: number; to: number } | null;
   /**
    * While the toolbar is open, hovering a change shows no card of its own over the page: the
    * toolbar's card is the one. The host holds it as the toolbar shows and lets go as it goes.
@@ -358,6 +366,19 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
     return card;
   };
 
+  const rangeAt: ReviewController['rangeAt'] = ({ pos, target = null }) => {
+    if (destroyed) return null;
+    const mode = view.state.field(viewModeField);
+    if (mode !== 'redlines' && mode !== 'simple') return null;
+    const clipped = Math.min(Math.max(pos, 0), view.state.doc.length);
+    // The mark the card is of: a change, else a comment, else a highlight.
+    if (changeCards.changeAtPlace(view, clipped, target)) {
+      return changeCards.changeTextAtPlace(view, clipped, target);
+    }
+    if (threadAt(view, clipped)) return markTextAt(view, 'cmt', clipped);
+    return markTextAt(view, 'hl', clipped);
+  };
+
   return {
     openBar() {
       openBar(view, ctx);
@@ -381,6 +402,7 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
       report();
     },
     bubbleAt,
+    rangeAt,
     holdCards(held) {
       changeCards.hold(held);
       if (held) changeCards.close(view);
