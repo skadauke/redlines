@@ -3821,7 +3821,8 @@ payload, whoever's they are.
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all
-  rejects the marks that come back with it.
+  rejects the marks that come back with it. Deleting the thread of a comment in the payload takes
+  its markers out of the old text the same way (§4, `deleteThread`, #1753).
 - Every order of these decisions reads alike: the old text is, after any decisions, what deciding
   them in the file before the edit would have left, and rejecting the replacement gives that;
   accepting it gives the new text whatever was decided.
@@ -4294,7 +4295,10 @@ A comment thread is anchored in the body and stored in the ledger under the same
   reply. An edit changes the text and `edited`, and nothing else in the file.
 - **Deleting** is its author's too, and is not tracked. A reply is deleted on its own. The author
   of a thread's first comment deletes the thread: its replies, whoever wrote them, and its anchor,
-  whose text stays.
+  whose text stays. An anchor in the old text of a pending replacement (§3.12) goes from that old
+  text, at any depth, as it would go from the file before the edit, and the new text is not
+  touched: rejecting the replacement afterwards gives the file before the edit without the
+  comment, and no marker of a thread that is gone comes back (#1753).
 - **Edits and deletions meet the same way wherever they meet.** In a session, and in a merge
   (§7.4), a comment's or a reply's `text` and `edited` are taken together, from the side whose
   `edited` is later (with no edit on one side, from the side that edited). A deletion beats an

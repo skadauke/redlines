@@ -3,12 +3,13 @@
 // text as the views show it, a mark found by its id, and the payload as a file of its own, so that a
 // decision in it is made by the code that decides in a file.
 
-import { eolOf, restoredPayload } from './changes.ts';
+import { applyChanges, eolOf, restoredPayload } from './changes.ts';
 import { CONTAINER_PREFIX } from './blocks.ts';
 import { serializeLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
+import { encodePayloadText } from './payload.ts';
 import { scanPayload } from './scan.ts';
-import type { Ledger, MarkRange, Parsed, PayloadMarks, Segment } from './types.ts';
+import type { Ledger, MarkRange, Parsed, PayloadMarks, Segment, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
 
 /** The ids of the marks that a payload holds, at every depth, and those of the payloads inside. */
@@ -183,6 +184,63 @@ export function payloadMarksOf(parsed: Parsed): PayloadFound[] {
 export function findInPayload(parsed: Parsed, id: string): PayloadFound | undefined {
   if (parsed.payloads.length === 0) return undefined;
   return payloadMarksOf(parsed).find((found) => found.mark.id === id);
+}
+
+/**
+ * The change that writes the innermost payload of `chain` again as `written` (its text without the
+ * prefix that `prefixesOf` gives it): encoded into the opener that holds it, and that opener into
+ * the payload around it, inward out, so that one change to the opener in the body writes it. The
+ * new text of each mark is not touched. Undefined where an opener of the chain isn't found.
+ */
+export function rewrittenPayload(
+  parsed: Parsed,
+  chain: readonly PayloadMarks[],
+  written: string,
+): TextChange | undefined {
+  const top = chain[0];
+  if (!top) return undefined;
+  let text = written;
+  for (let depth = chain.length - 1; depth >= 1; depth--) {
+    const site = chain[depth];
+    const outer = chain[depth - 1];
+    const owner = outer?.marks.find((held) => held.id === site?.owner);
+    const segment = owner?.segments[site?.segment ?? -1];
+    if (!outer || !owner || !segment) return undefined;
+    text = `${outer.text.slice(0, segment.open.from)}<!--${owner.kind} ${owner.id} ${encodePayloadText(
+      text,
+    )}-->${outer.text.slice(segment.open.to)}`;
+  }
+  const holder = parsed.marks.find((held) => held.id === top.owner);
+  const opener = holder?.segments[top.segment]?.open;
+  if (!holder || !opener) return undefined;
+  return {
+    from: opener.from,
+    to: opener.to,
+    insert: `<!--${holder.kind} ${holder.id} ${encodePayloadText(text)}-->`,
+  };
+}
+
+/**
+ * The innermost payload of `found` as a file of its own (`payloadFile`), with the prefix its first
+ * line has in the file (`> `, `- `) and the entries of the marks it holds, edited by `edit`; and the
+ * change that writes the edited payload back (`rewrittenPayload`). Undefined where the payload takes
+ * the ledger into itself (`intact`), or where the edit leaves the prefix or an opener isn't found.
+ */
+export function editedInPayload(
+  text: string,
+  parsed: Parsed,
+  found: PayloadFound,
+  edit: (proxy: string, read: Parsed) => TextChange[],
+): TextChange | undefined {
+  const leaf = found.chain.at(-1);
+  if (!leaf) return undefined;
+  const prefix = prefixesOf(text, parsed, found.chain).at(-1) ?? '';
+  const proxy = payloadFile(prefix + leaf.text, ledgerForSite(parsed, leaf));
+  if (!intact(proxy, prefix + leaf.text)) return undefined;
+  const made = applyChanges(proxy, edit(proxy, parse(proxy)));
+  const written = payloadOfFile(made, parse(made));
+  if (!written.startsWith(prefix)) return undefined;
+  return rewrittenPayload(parsed, found.chain, written.slice(prefix.length));
 }
 
 /** The ids of the marks in the payloads of a mark, at every depth. */
