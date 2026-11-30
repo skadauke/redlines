@@ -299,6 +299,31 @@ describe('block types grayed for their container (#1601)', () => {
     expect(wrong).toEqual([]);
   }, 60_000);
 
+  it('never throws for a selection in blank lines, an empty document or at the very end', () => {
+    // The review of #1769: a selection from a leading blank line gave the format a range outside
+    // the text it was asked about, and the menus' state threw.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const tracking of [false, true]) {
+        for (const doc of ['\n- a\n', '\n\n> q\n\n', '', '- a\n\n\n', '- a\n- b']) {
+          const { editor } = mount(doc, { tracking });
+          for (let anchor = 0; anchor <= doc.length; anchor++) {
+            for (let head = anchor; head <= doc.length; head++) {
+              select(editor, anchor, head);
+              const label = `${JSON.stringify(doc)} ${anchor}..${head} tracking ${tracking}`;
+              expect(() => editor.getUiState(), label).not.toThrow();
+              expect(() => editor.commands.run('block.ol'), label).not.toThrow();
+              if (editor.getDoc() !== doc) editor.setDoc(doc);
+            }
+          }
+        }
+      }
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  }, 60_000);
+
   it('is not grayed in a list whose items hold a tracked change of type', () => {
     const { editor } = mount('Intro.\n\n- First.\n- Second.\n', { tracking: true });
     select(editor, 'Intro.\n\n- F'.length, 'Intro.\n\n- First.\n- Sec'.length);

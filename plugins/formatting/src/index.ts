@@ -313,9 +313,10 @@ function blockContext(state: EditorState): { text: string; range: Range } | null
   const text = state.doc.toString();
   const parsed = state.field(parsedField);
   const ledger = parsed.ledgerRange;
-  let a = units[Math.max(0, first - 1)]!.from;
-  let b = units[Math.min(units.length - 1, last + 1)]!.to;
-  b = Math.max(b, to);
+  // The selection is in it whole, the blank lines around the blocks too.
+  let a = Math.min(units[Math.max(0, first - 1)]!.from, from);
+  let b = Math.max(units[Math.min(units.length - 1, last + 1)]!.to, to);
+  if (ledger && to > ledger.from) return null;
   if (ledger && b > ledger.from) b = ledger.from;
   // A mark that the edges cut goes in whole, so that its markers are read as they are.
   for (let moved = true; moved;) {
@@ -788,8 +789,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       // Nothing to change: the click would do nothing.
       if (changes.length === 0) said = '';
     } catch (error) {
-      if (!(error instanceof EditError)) throw error;
-      said = error.message;
+      // A gray never throws: what the format can't be asked about is read as before.
+      said = error instanceof EditError ? error.message : UNKNOWN;
     }
     known.set(to, said);
     return said;
