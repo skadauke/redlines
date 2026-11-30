@@ -1411,6 +1411,22 @@ export function planSelectionReturn(
   }
   const start = textStart(state, last);
   changes.push({ from: Math.min(start, to), to });
+  // Only the break between two blocks is selected (⇧← at the start of a block's text): nothing goes,
+  // and the caret is at the start of the text after it, as after any selection across blocks.
+  if (
+    changes.every(
+      (change) => (change as { from: number; to: number }).from >= (change as { to: number }).to,
+    )
+  ) {
+    return {
+      deletion: {
+        changes: [],
+        selection: EditorSelection.single(to),
+        userEvent: 'delete.selection',
+      },
+      then: null,
+    };
+  }
   return {
     deletion: {
       changes,
