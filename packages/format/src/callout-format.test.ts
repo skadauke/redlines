@@ -204,6 +204,21 @@ describe('where an alert’s type can not change (#311)', () => {
     }
   });
 
+  it('changes the type with Track Changes off where the alert ends in a fence or a rule (#1601)', () => {
+    // No closer goes at the end of the alert: the word is all that changes.
+    for (const text of [
+      '> [!NOTE]\n> Run:\n> ```bash\n> npm i\n> ```\n',
+      '> [!NOTE]\n> Run:\n>\n> ---\n',
+      '> [!NOTE]\n> Run:\n>\n> <div>x</div>\n',
+    ]) {
+      const after = applyChanges(
+        text,
+        untrackedFormat(text, inside(text, 'Run'), callout('tip'), { author: ada }),
+      );
+      expect(after, text).toBe(text.replace('[!NOTE]', '[!TIP]'));
+    }
+  });
+
   it('is refused inside code, and is made after front matter as anywhere', () => {
     expect(refusals('```\n> [!NOTE]\n> Body.\n```\n', 'Body')).toMatch(/code/);
     for (const text of [

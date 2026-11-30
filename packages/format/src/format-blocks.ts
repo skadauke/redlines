@@ -486,14 +486,18 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
 
 /** Throws unless the block's type can be read and written back: the forms Markdown has other ways
  * of writing, which a change could not give back, are refused. */
-function assertTypable(reader: BlockReader, block: Block): void {
+function assertTypable(reader: BlockReader, block: Block, tracked: boolean): void {
   const { text } = reader;
   const lead = block.indent - block.line;
   const first = lineAt(text, block.start);
   if (first.replace(/<!--.*?-->/g, '').trim() === '' && block.lines.length === 0) {
     throw refused(NOT_A_TYPE);
   }
-  if (isHeading(block.type) && /(?:^|[ \t])#+[ \t]*$/.test(first)) throw refused(NOT_A_TYPE);
+  // A heading's closing #s: with Track Changes off they go with its syntax (`closingOf`), where the
+  // heading has text before them; a change can't give them back.
+  if (isHeading(block.type) && /(?:^|[ \t])#+[ \t]*$/.test(first)) {
+    if (tracked || closingOf(text, block) === undefined) throw refused(NOT_A_TYPE);
+  }
   // A row of a table, with the rows next to it.
   const row = lineAt(text, block.line).includes('|');
   for (
@@ -516,13 +520,52 @@ function assertTypable(reader: BlockReader, block: Block): void {
     }
   }
   if (block.type === 'quote') {
-    if (lead > 0 || block.syntax !== '> ') throw refused(lead > 0 ? INSIDE : NOT_A_TYPE);
-    for (const at of block.lines) if (!text.startsWith('> ', at)) throw refused(NOT_A_TYPE);
+    // With Track Changes off, a `>` with no space after it goes as `> ` does (`quoteMarkOf`); a
+    // change can't give the missing space back, nor a lazy line its missing `>`.
+    const marked = (at: number) =>
+      text.startsWith('> ', at) || (!tracked && quoteMarkOf(text, at) !== undefined);
+    if (lead > 0 || !marked(block.line + lead)) throw refused(lead > 0 ? INSIDE : NOT_A_TYPE);
+    for (const at of block.lines) if (!marked(at)) throw refused(NOT_A_TYPE);
     const next = nextLine(reader, block.end);
     if (next !== undefined && /^ {0,3}>/.test(lineAt(text, next))) {
       throw refused(/^ {0,3}>[ \t]*$/.test(lineAt(text, next)) ? QUOTE_PARAGRAPHS : QUOTE_BLOCKS);
     }
   }
+}
+
+/** The `>` that starts the line at `at`, with the space after it where there is one: undefined where
+ * the line doesn't start with `>`, or has a tab after it. */
+function quoteMarkOf(text: string, at: number): string | undefined {
+  return /^>(?: |(?![ \t]))/.exec(lineAt(text, at))?.[0];
+}
+
+/** Whether a mark stands in the lines from `from` to `to`, or in the block after them, past the
+ * blank lines: where none does, no decision can change what the lines around the change read as. */
+function marksNear(reader: BlockReader, from: number, to: number): boolean {
+  const { text, parsed } = reader;
+  let end = to;
+  let at = nextLine(reader, to);
+  while (at !== undefined && isBlank(text, at)) at = nextLine(reader, at);
+  while (at !== undefined && !isBlank(text, at)) {
+    end = lineEnd(text, at);
+    at = nextLine(reader, at);
+  }
+  return parsed.marks.some((mark) =>
+    mark.segments.some(
+      (segment) => segment.open.from <= end && (segment.close ?? segment.open).to >= from,
+    ),
+  );
+}
+
+/** The closing #s of a heading, with the white space before them, where text comes before them on
+ * its line: what goes with Track Changes off, when the heading changes type. */
+function closingOf(text: string, block: Block): Range | undefined {
+  const end = lineEnd(text, block.start);
+  const line = text.slice(block.start, end);
+  const found = /[ \t]+#+[ \t]*$/.exec(line);
+  if (!found || line.slice(0, found.index).trim() === '') return undefined;
+  if (line.slice(0, found.index).includes('<!--')) return undefined;
+  return { from: block.start + found.index, to: end };
 }
 
 /** Whether a line indented by `lead` is in a list item: the nearest line above it that is indented
@@ -883,6 +926,8 @@ function planType(
   /** The lines that move with the text of an item that gets a wider marker, by `shift`. */
   let moved: number[] | undefined;
   let shift = 0;
+  /** A paragraph's indentation goes with the change, with Track Changes off. */
+  let outdented = false;
   if (own) {
     if (!tracked) throw refused(OWN_FIRST);
     const [old] = own.ops;
@@ -910,7 +955,7 @@ function planType(
     throw refused(NOT_A_TYPE);
   }
   if (to === block.type) return undefined;
-  assertTypable(reader, block);
+  assertTypable(reader, block, tracked);
   // A line of the block that can start a block of its own would split off in a list item or a
   // quote, or go on in one, as a lazy line no longer does; and a heading's text as the first line
   // of a paragraph or an item can start one too, as `1. Intro` does.
@@ -928,7 +973,8 @@ function planType(
     throw refused(STARTS_BLOCK);
   }
   assertNoBreakPending(reader, block, block.end);
-  assertPlace(reader, block.end);
+  // Only a tracked change has a closer to place at the end of the block (#1601, row `type-place`).
+  if (tracked) assertPlace(reader, block.end);
   if (isList(to) && !isList(block.type)) {
     // The block after the blank line, indented to the item's text or more, would be the item's.
     let next = nextLine(reader, block.end);
@@ -1025,7 +1071,20 @@ function planType(
       if (numbered && nextLead === lead) throw refused(NEXT_ITEM);
     }
   } else {
-    if (lead > 0) throw refused(inItem(reader, block.line, lead) ? INSIDE : INDENTED);
+    // With Track Changes off, a paragraph indented by one to three spaces loses them with the new
+    // syntax: they show nothing, and a change can't give them back.
+    if (lead > 0) {
+      if (inItem(reader, block.line, lead)) throw refused(INSIDE);
+      if (
+        tracked ||
+        block.type !== 'p' ||
+        /\t/.test(text.slice(block.line, block.indent)) ||
+        marksNear(reader, block.top, block.end)
+      ) {
+        throw refused(INDENTED);
+      }
+      outdented = true;
+    }
     if (isHeading(to) && block.lines.length > 0) throw refused(ONE_LINE);
     const after = nextLine(reader, block.end);
     // A blank line, the start of the body, or a heading, a thematic break or a closing fence above
@@ -1040,9 +1099,15 @@ function planType(
   }
   const quoted = block.type === 'quote';
   const extent = { from: block.top, to: end };
+  const closing = !tracked && isHeading(block.type) ? closingOf(text, block) : undefined;
   const write = (open: string, close: string): TextChange[] => {
     const changes: TextChange[] = [];
-    changes.push({ from: block.indent, to: block.prefix, insert: container });
+    changes.push({
+      from: outdented ? block.line : block.indent,
+      to: block.prefix,
+      insert: container,
+    });
+    if (closing) changes.push({ ...closing, insert: '' });
     if (own) {
       changes.push({ from: own.segment.open.from, to: block.head, insert: '' });
     }
@@ -1052,7 +1117,9 @@ function planType(
       insert: open + (isHeading(to) ? SYNTAX[to] : ''),
     });
     for (const at of block.lines) {
-      if (quoted && to !== 'quote') changes.push({ from: at, to: at + 2, insert: '' });
+      if (quoted && to !== 'quote') {
+        changes.push({ from: at, to: at + (quoteMarkOf(text, at) ?? '> ').length, insert: '' });
+      }
       if (!quoted && to === 'quote') changes.push({ from: at, to: at, insert: '> ' });
     }
     for (const at of moved ?? []) changes.push({ from: at, to: at, insert: ' '.repeat(shift) });
@@ -1540,13 +1607,16 @@ function planCallout(
     throw refused(ALERT_ON_ITS_OWN);
   }
   assertNoBreakPending(reader, block, alert.end);
-  try {
-    assertPlace(reader, alert.end);
-  } catch (error) {
-    // The closer stands at the end of the alert's last line, where the reasons are the line's, not
-    // the alert's: a fence, a rule, HTML or code.
-    if (error instanceof EditError) throw refused(ALERT_END);
-    throw error;
+  // Only a tracked change has a closer, which stands at the end of the alert's last line, where the
+  // reasons are the line's, not the alert's: a fence, a rule, HTML or code. With Track Changes off
+  // the word is all that changes (#1601, row `alert-end`).
+  if (tracked) {
+    try {
+      assertPlace(reader, alert.end);
+    } catch (error) {
+      if (error instanceof EditError) throw refused(ALERT_END);
+      throw error;
+    }
   }
   const word = calloutWord(to);
   const replaced: TextChange = { ...alert.word, insert: word };

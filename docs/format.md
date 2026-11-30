@@ -869,7 +869,15 @@ away.
   the type: `was=ol=3.\x20`, `was=ul=*\x20`, `was=task=-\x20[x]\x20`, `was=h2=##\x20\x20`. So
   rejecting gives back the bytes. A quote whose lines don't all start with `> `, a quote that holds
   a list or another quote, a heading with closing `#`s, a setext heading and a paragraph indented by
-  spaces don't change type.
+  spaces don't change type with a mark. With Track Changes off three of them do, as the person would
+  write them: a paragraph indented by one to three spaces (not a tab) loses them, a heading's
+  closing `#`s go where text comes before them, and a quote's `>` with no space after it goes as
+  `> ` does (`>One` made a paragraph is `One`). Tracked, the first two are a replacement of the
+  block (§3.12), which rejecting gives back byte for byte. A paragraph indented by spaces keeps the
+  refusal where a pending change stands in it or in the block after it, whose decisions could read
+  the lines around it otherwise. A change of type with Track Changes off has no closer, so where
+  none could go at the end of the block (a line that ends in a backslash, a fence), it is made all
+  the same.
 - Old syntax must be what its type writes: `[-+*]` and spaces for `ul`, `\d{1,9}[.)]` and spaces for
   `ol`, a list marker, spaces, `[ ]`, `[x]` or `[X]` and spaces for `task`, `#`s of its level and
   spaces for a heading, `>` and at most one space for `quote`, and nothing for `p`. `N` is at most two
@@ -1086,7 +1094,8 @@ the brackets is the new type.
 - The author's own change of the type is changed in place: turned back to the old type it goes,
   and changed again it stays one mark, with the first old type. In an alert of the author's own
   pending insertion the type is written plainly, with no mark. With Track Changes off the new type
-  is written plainly.
+  is written plainly, the word alone, also where the alert ends in a line that takes no marker at
+  its end (a fence, a rule, HTML), which refuses the tracked change.
 - A change of the type changes no words (the readings that decisions are held to leave the type
   out), so every order of decisions reads alike.
 
