@@ -2,8 +2,11 @@
 // A figure's caption in a pandoc file (#1585): an image with a `{#fig-…}` id on a line of its own is
 // drawn as its picture with the caption under it, "Figure 1: …", numbered as Quarto numbers figures
 // and in the style of a table's caption. The caption's words are the image's alt text, which stays
-// text in the line, edited in place; the syntax around it is hidden, and the attributes are the
-// chip a heading's are.
+// text in the line, edited in place; the syntax around it is hidden.
+//
+// The attributes (#1586) are a chip after the caption that says the id, or, for a picture with no id,
+// its first attribute; a press on it opens just the braces, as source at the body's size, with the
+// picture and the caption still drawn.
 
 import { forceParsing } from '@codemirror/language';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
@@ -78,12 +81,12 @@ describe('a figure with an id', () => {
         `${mode}: the label follows the picture`,
       ).toBeTruthy();
       expect(first?.textContent).toBe('Figure 1: The first sketch#fig-first');
-      expect(second?.textContent).toBe(
-        'Figure 2: A pencil sketch of the red caret#fig-sketch width=50%',
-      );
+      // The chip says the id: the other attributes (`width=50%`) are in the source it opens.
+      expect(second?.textContent).toBe('Figure 2: A pencil sketch of the red caret#fig-sketch');
+      expect(second?.querySelector('.rl-attr-chip')?.textContent).toBe('#fig-sketch');
       // Nothing of the syntax shows.
       for (const line of [first, second]) {
-        expect(line?.textContent).not.toMatch(/!\[|\]\(|\.png|\{#/);
+        expect(line?.textContent).not.toMatch(/!\[|\]\(|\.png|\{#|width/);
       }
     }
   });
@@ -118,14 +121,54 @@ describe('a figure with an id', () => {
     expect(after?.querySelector('.rl-image img')).not.toBeNull();
   });
 
-  it('shows its source while the caret is in the syntax around the words', () => {
+  it('opens just its attributes, as source, while the caret is in them', () => {
     const editor = editorOf(DOC);
-    editor.view.dispatch({ selection: { anchor: DOC.indexOf('#fig-first') } });
-    expect(figures(editor)).toHaveLength(1);
-    const shown = lines(editor).find((line) => line.textContent?.includes('first.png'));
-    expect(shown?.textContent).toBe('![The first sketch](first.png){#fig-first}');
-    expect(shown?.querySelector('.rl-image')).toBeNull();
-    expect(shown?.querySelector('.rl-figure-label')).toBeNull();
+    editor.view.dispatch({ selection: { anchor: DOC.indexOf('#fig-sketch') } });
+    const [first, second] = figures(editor);
+    // The picture and the caption stay drawn, and the chip is the braces, as they are written.
+    expect(second?.querySelector('.rl-image img')).not.toBeNull();
+    expect(second?.querySelector('.rl-figure-label')?.textContent).toBe('Figure 2: ');
+    expect(second?.querySelector('.rl-attr-chip')).toBeNull();
+    expect(second?.querySelector('.rl-attr-source')?.textContent).toBe('{#fig-sketch width=50%}');
+    expect(second?.textContent).toBe(
+      'Figure 2: A pencil sketch of the red caret{#fig-sketch width=50%}',
+    );
+    // The other figure keeps its chip, and nothing is shown as the whole image's source.
+    expect(first?.querySelector('.rl-attr-chip')?.textContent).toBe('#fig-first');
+    expect(lines(editor).some((line) => line.textContent?.includes('sketch.png'))).toBe(false);
+    // The caret leaves: the chip again.
+    editor.view.dispatch({ selection: { anchor: DOC.length } });
+    expect(figures(editor)[1]?.querySelector('.rl-attr-chip')?.textContent).toBe('#fig-sketch');
+    expect(editor.getDoc()).toBe(DOC);
+  });
+
+  it('opens its attributes on a press on the chip, with the caret after the brace', () => {
+    const editor = editorOf(DOC);
+    editor.view.focus = () => {};
+    editor.view.contentDOM.focus = () => {};
+    const chip = figures(editor)[1]!.querySelector('.rl-attr-chip')!;
+    chip.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+    expect(editor.view.state.selection.main.head).toBe(DOC.indexOf('#fig-sketch'));
+    expect(figures(editor)[1]?.querySelector('.rl-attr-source')?.textContent).toBe(
+      '{#fig-sketch width=50%}',
+    );
+    expect(figures(editor)[1]?.querySelector('.rl-image img')).not.toBeNull();
+  });
+
+  it('has its attributes edited as text, in a figure and in a change', () => {
+    for (const tracking of [false, true]) {
+      const editor = editorOf(DOC, { tracking });
+      editor.view.dispatch({ selection: { anchor: DOC.indexOf('50%}') + 1 } });
+      editor.view.dispatch(editor.view.state.replaceSelection('0'), { userEvent: 'input.type' });
+      expect(editor.getDoc(), `tracking ${tracking}`).toContain(
+        '![A pencil sketch of the red caret](sketch.png){#fig-sketch width=500%}',
+      );
+      expect(editor.getParsed().marks, `tracking ${tracking}`).toHaveLength(tracking ? 1 : 0);
+      // Still a figure, still drawn, with its attributes open under the caret.
+      const line = figures(editor).find((each) => each.textContent?.includes('A pencil'));
+      expect(line?.querySelector('.rl-image img')).not.toBeNull();
+      expect(line?.querySelector('.rl-attr-source')?.textContent).toBe('{#fig-sketch width=500%}');
+    }
   });
 
   it('has no caption where it has no id, or is not on a line of its own, or is Markdown', () => {
@@ -175,6 +218,7 @@ describe('the caret and the keys at the edges of a figure', () => {
   const start = DOC.indexOf(FIRST);
   const wordsFrom = start + 2;
   const wordsTo = wordsFrom + 'The first sketch'.length;
+  const blockFrom = DOC.indexOf('{#fig-first}');
   const end = start + FIRST.length;
 
   /** Whether one atomic range of the editor covers `from`–`to` whole: a unit the caret steps over. */
@@ -190,17 +234,19 @@ describe('the caret and the keys at the edges of a figure', () => {
   const press = (editor: Editor, key: string) =>
     runScopeHandlers(editor.view, new KeyboardEvent('keydown', { key }), 'editor');
 
-  it('steps over the picture, and over everything after the words, as one unit each', () => {
+  it('steps over the picture, over the link and over the chip as one unit each', () => {
     const editor = editorOf(DOC);
     expect(unit(editor, start, wordsFrom)).toBe(true);
-    // `](first.png)` and the chip are one unit: the caret can't stop between them, inside the image.
-    expect(unit(editor, wordsTo, end)).toBe(true);
+    expect(unit(editor, wordsTo, blockFrom)).toBe(true);
+    expect(unit(editor, blockFrom, end)).toBe(true);
+    // No unit holds the link and the chip both: the caret reaches the chip's edge, which opens it.
+    expect(unit(editor, wordsTo, end)).toBe(false);
   });
 
   it('selects the whole figure on a key that would take a piece of its syntax', () => {
     for (const [key, at] of [
       ['Backspace', wordsFrom],
-      ['Backspace', end],
+      ['Backspace', blockFrom],
       ['Delete', start],
       ['Delete', wordsTo],
     ] as const) {
@@ -215,13 +261,20 @@ describe('the caret and the keys at the edges of a figure', () => {
     }
   });
 
-  it('leaves the keys to the editor in the middle of the words, and at the other edges', () => {
+  it('leaves the keys to the editor in the middle of the words, in the open braces and elsewhere', () => {
     const editor = editorOf(DOC);
     editor.view.dispatch({ selection: { anchor: wordsFrom + 3 } });
     press(editor, 'Backspace');
     expect(editor.getDoc()).toBe(DOC.replace('The first sketch', 'Th first sketch'));
     press(editor, 'Delete');
     expect(editor.getDoc()).toBe(DOC.replace('The first sketch', 'Thfirst sketch'));
+    // At the end of the line the braces are open, and are text: Backspace takes the `}`, and the
+    // figure is no figure until it is put back, as a heading's attributes are.
+    const braces = editorOf(DOC);
+    braces.view.dispatch({ selection: { anchor: end } });
+    press(braces, 'Backspace');
+    expect(braces.getDoc()).toBe(DOC.replace('{#fig-first}', '{#fig-first'));
+    expect(braces.view.state.selection.main.empty).toBe(true);
     // Backspace at the start of the picture, and Delete at the end of the figure, take no syntax
     // of it: they join lines as they do anywhere.
     for (const [key, at] of [
@@ -231,8 +284,78 @@ describe('the caret and the keys at the edges of a figure', () => {
       const other = editorOf(DOC);
       other.view.dispatch({ selection: { anchor: at } });
       press(other, key);
-      expect(other.getDoc(), key).toContain(FIRST);
+      expect(other.getDoc(), key).toContain(key === 'Delete' ? '{#fig-first}' : FIRST);
       expect(other.view.state.selection.main.empty, key).toBe(true);
+    }
+  });
+});
+
+describe('a picture with attributes and no id', () => {
+  const PICS = [
+    '![A cat](cat.png){width=50% .wide}',
+    '',
+    '![A dog](dog.png){.wide #the-dog}',
+    '',
+    '![A bird](bird.png)',
+    '',
+    'Text ![inline](inline.png){width=20px} here.',
+    '',
+    'End.',
+    '',
+  ].join('\n');
+  const pictures = (editor: Editor) =>
+    lines(editor).filter((line) => line.classList.contains('rl-picture-attrs'));
+  const press = (editor: Editor, key: string) =>
+    runScopeHandlers(editor.view, new KeyboardEvent('keydown', { key }), 'editor');
+
+  it('shows its first attribute as a chip under it, or its id where it has one', () => {
+    const editor = editorOf(PICS);
+    const [cat, dog, more] = pictures(editor);
+    expect(more, 'the bird and the inline picture have no chip').toBeUndefined();
+    expect(cat?.querySelector('.rl-image img')).not.toBeNull();
+    expect(cat?.querySelector('.rl-attr-chip')?.textContent).toBe('width=50%');
+    expect(dog?.querySelector('.rl-attr-chip')?.textContent).toBe('#the-dog');
+    // No caption: it is no figure, and its line holds the picture and the chip.
+    expect(cat?.textContent).toBe('width=50%');
+    expect(cat?.querySelector('.rl-figure-label')).toBeNull();
+    expect(lines(editor).some((line) => line.classList.contains('rl-figure'))).toBe(false);
+    const inline = lines(editor).find((line) => line.textContent?.includes('Text '));
+    expect(inline?.querySelector('.rl-attr-chip')).toBeNull();
+  });
+
+  it('is drawn as before in a Markdown file', () => {
+    const editor = editorOf(PICS, { dialect: 'gfm' });
+    expect(editor.view.contentDOM.querySelector('.rl-attr-chip')).toBeNull();
+    expect(editor.view.contentDOM.querySelector('.rl-picture-attrs')).toBeNull();
+  });
+
+  it('opens just its attributes on a press on the chip, the picture staying drawn', () => {
+    const editor = editorOf(PICS);
+    editor.view.focus = () => {};
+    editor.view.contentDOM.focus = () => {};
+    const chip = pictures(editor)[0]!.querySelector('.rl-attr-chip')!;
+    chip.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+    expect(editor.view.state.selection.main.head).toBe(PICS.indexOf('width=50%'));
+    const [cat, dog] = pictures(editor);
+    expect(cat?.querySelector('.rl-attr-source')?.textContent).toBe('{width=50% .wide}');
+    expect(cat?.querySelector('.rl-attr-chip')).toBeNull();
+    expect(cat?.querySelector('.rl-image img')).not.toBeNull();
+    expect(dog?.querySelector('.rl-attr-chip')?.textContent).toBe('#the-dog');
+    expect(editor.getDoc()).toBe(PICS);
+  });
+
+  it('is selected whole by a key at its edge, so that no attributes are left behind', () => {
+    const blockFrom = PICS.indexOf('{width=50%');
+    for (const [key, at] of [
+      ['Backspace', blockFrom],
+      ['Delete', 0],
+    ] as const) {
+      const editor = editorOf(PICS);
+      editor.view.dispatch({ selection: { anchor: at } });
+      expect(press(editor, key), `${key} at ${at}`).toBe(true);
+      expect(editor.getDoc()).toBe(PICS);
+      const { from, to } = editor.view.state.selection.main;
+      expect(editor.view.state.sliceDoc(from, to)).toBe('![A cat](cat.png){width=50% .wide}');
     }
   });
 });

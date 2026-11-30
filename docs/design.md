@@ -612,10 +612,16 @@ Redlines covers everything in the Markdown Guide's
   and numbered as Quarto numbers figures, as the references to it print (an include's figures among
   them). The words are the image's alt text, which stays text in the line: the caret goes in them and
   typing edits them where they are, with the picture still drawn (with Track Changes on, one change
-  of the whole image, as format §3.1 rule 8 has it). The rest of the syntax is hidden and the
-  attributes are the chip a heading's are, whose press puts the caret in them, which shows the
-  image's source as a caret in any image's syntax does. A figure with no words is its label alone.
-  An image with no id, one in a line of text, and every image in a `.md` file are drawn as before.
+  of the whole image, as format §3.1 rule 8 has it). The rest of the syntax is hidden. The
+  attributes after it are a chip in the grays of a heading's (#1586): the figure's id
+  (`#fig-sketch`, the other attributes, `width=60%`, being in its source), and a press on it opens
+  just the braces, `{#fig-sketch width=60%}`, as source at the body's size, with the picture and the
+  caption still drawn; a caret in the braces or beside them keeps them open. A picture on a line of
+  its own that has attributes and no `fig-` id has no caption, and the chip says its id or else its
+  first attribute (`.lightbox`) under it, opening the same way. Backspace and Delete at the edge of
+  the picture (or of a figure's `](sketch.png)`) select the whole picture instead of taking a piece
+  of its syntax. A figure with no words is its label alone. An image with no attributes, one in a
+  line of text or in a table cell, and every image in a `.md` file are drawn as before.
 - **Quarto outputs, read-only under each chunk** (#1174): Redlines never runs code, and a reviewer
   still sees what a reader sees, from what Quarto left with the document. For a `.qmd`, beside the
   document and in the folders above it up to the project's, it looks, in this order, for the
@@ -656,6 +662,9 @@ Redlines covers everything in the Markdown Guide's
     included files.
 - **Heading attributes:** in `.qmd` and `.Rmd`, the `{#sec-intro}` after a heading's text is a small gray chip
   (the interface's small size, never the heading's), with its source shown while the caret is in it.
+  Opened, the source is the size of the body, as a column chip's source is (its fence line is a line
+  of the body), never the heading's and no longer the chip's small size (#1582); so is the source of
+  a table caption's and a picture's attributes, whose words keep their own size.
   A click on a drawn piece of source (this chip, a div's chip, a typeset formula) puts the caret at
   the start of the source's own text (inside the braces, after the fence's colons, after the
   dollars), which then shows; a drag from it selects from there (#1356).

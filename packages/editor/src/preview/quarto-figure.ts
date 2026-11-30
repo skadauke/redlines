@@ -1,15 +1,20 @@
-// A figure's caption in a pandoc file (#1585): an image with an id of its own, `{#fig-sketch}`, on a
-// line of its own is a figure, and Quarto prints its alt text as the caption under it, "Figure 1:
-// A pencil sketch". It is drawn so: the picture, then its label and its words, small and quiet as a
-// table's caption is (quarto-table-caption.ts), centered under the picture, with the attributes as
-// the chip a heading's are (#1170).
+// A picture's caption and attributes in a pandoc file (#1585, #1586). An image on a line of its own
+// that is written with an attribute block, `![A pencil sketch](sketch.png){#fig-sketch width=60%}`,
+// is drawn as its picture with the block as a chip after it, in the grays of a heading's chip
+// (#1170): the id where the block has one, else its first attribute. A press on the chip opens just
+// the braces, as source at the body's size, with the picture still drawn, and a caret in them or
+// beside them keeps them open.
 //
-// The words are the alt text, and they stay text of the document, in the line: the caret goes in
-// them and typing edits them where they are, with the picture still drawn. The picture stands for
-// `![`, the rest of the syntax (`](sketch.png)`) is hidden, and the attributes are the chip, whose
-// press puts the caret in them, which shows the whole image's source as any caret in an image's
-// syntax does. The preview draws all of this but the label (decorations.ts); the label is numbered
-// as the references to it are, so it is drawn here, again whenever the text changes.
+// An id that starts `fig-` makes the picture a figure, and Quarto prints its alt text as the caption
+// under it, "Figure 1: A pencil sketch". It is drawn so: the label and the words, small and quiet as a
+// table's caption is (quarto-table-caption.ts), centered under the picture, and the chip after them.
+// The words are the alt text, and they stay text of the document, in the line: the caret goes in them
+// and typing edits them where they are, with the picture still drawn.
+//
+// The picture stands for `![` in a figure, and for `![alt](src)` in a picture with no caption; what
+// is left of the syntax, `](sketch.png)`, is hidden. The preview draws all of this but the label
+// (decorations.ts); the label is numbered as the references to it are, so it is drawn here, again
+// whenever the text changes.
 
 import { syntaxTree } from '@codemirror/language';
 import {
@@ -29,7 +34,7 @@ import {
   WidgetType,
 } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
-import { type ImageElement, imageAt, imageOfNode } from '../image-size.ts';
+import { type ImageElement, imageAt, imageOfNode, readBlock } from '../image-size.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { aloneInItsLine, selectionInside } from './image.ts';
 import { includeTextsField } from './include-texts.ts';
@@ -41,49 +46,78 @@ type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 /** An attribute block that holds a figure's id: `{#fig-sketch width=50%}`. */
 const FIGURE_ID = /\{[^}\n]*?#(fig-[\w][\w:.-]*)(?<![:.-])[^}\n]*\}/;
 
-/** A figure: an image with an id, and the places of its caption and its attributes. */
-export interface Figure {
-  /** The id, `fig-sketch`. */
-  id: string;
-  /** The caption's words: the alt text, between `![` and `](`. */
-  words: { from: number; to: number };
-  /**
-   * What follows the words, which is hidden and stands as the chip: `](sketch.png){#fig-sketch}`,
-   * from the closing bracket to the end of the attribute block, and what the block holds
-   * (`#fig-sketch width=50%`).
-   */
-  tail: { from: number; to: number; inner: string };
+/** A picture with an attribute block, and the places of what is drawn of it. */
+export interface Picture {
+  image: ImageElement;
+  /** The attribute block, braces included, and what its chip says: the id, else the first attribute. */
+  attrs: { from: number; to: number; chip: string };
+  /** A figure's caption: its id, and its words, the alt text between `![` and `](`; null in no figure. */
+  figure: { id: string; words: { from: number; to: number } } | null;
 }
 
-/** What the source holds from the start of a figure's tail to the text of its attributes. */
-export const FIGURE_LEAD = /^\]\([^\n]*?\)\{[ \t]*/;
+/** What a chip says of an attribute block: the first id it holds, else its first attribute. */
+function chipOf(block: string): string {
+  const { tokens } = readBlock(block);
+  return tokens.find((token) => /^#[^\s#]/.test(token)) ?? tokens[0] ?? '';
+}
 
 /**
- * The figure that an `Image` node is, or null: in a pandoc file, written as Markdown, with an id of
- * its own that starts `fig-`, on a line of its own (pandoc makes a figure of an image that is alone
- * in its paragraph), and not in a table cell.
+ * The picture that an `Image` node is, or null: in a pandoc file, written as Markdown, on a line of
+ * its own (pandoc makes a figure of an image that is alone in its paragraph) with an attribute block
+ * that holds something, and not in a table cell. It is a figure when the block has an id that
+ * starts `fig-`.
  */
-export function figureOf(state: EditorState, node: SyntaxNode, image: ImageElement): Figure | null {
+export function pictureOf(
+  state: EditorState,
+  node: SyntaxNode,
+  image: ImageElement,
+): Picture | null {
   if (node.name !== 'Image' || !image.pandoc || image.form !== 'markdown' || image.inTable) {
     return null;
   }
   const { block } = image;
-  const id = block === null ? undefined : FIGURE_ID.exec(block)?.[1];
-  if (block === null || id === undefined || !aloneInItsLine(state, image)) return null;
+  if (block === null || !aloneInItsLine(state, image)) return null;
+  const chip = chipOf(block);
+  if (chip === '') return null;
+  const attrs = { from: node.to, to: node.to + block.length, chip };
+  const id = FIGURE_ID.exec(block)?.[1];
+  if (id === undefined) return { image, attrs, figure: null };
   const [open, close] = node.getChildren('LinkMark');
   if (!open || !close) return null;
+  return { image, attrs, figure: { id, words: { from: open.to, to: close.from } } };
+}
+
+/**
+ * Where a caret may be without the whole of the image's source showing (`selectionInside`): from
+ * the start of a figure's words, or of a picture's attributes, to the end of the line.
+ */
+export function drawnFrom(picture: Picture): { from: number; to: number } {
   return {
-    id,
-    words: { from: open.to, to: close.from },
-    tail: { from: close.from, to: node.to + block.length, inner: block.slice(1, -1).trim() },
+    from: picture.figure ? picture.figure.words.from : picture.attrs.from,
+    to: picture.image.to,
   };
 }
 
-/** Whether a figure is drawn as a caption now: its source isn't showing, and it isn't in the ledger. */
-export function figureDrawn(state: EditorState, image: ImageElement, figure: Figure): boolean {
-  if (selectionInside(state, image.from, image.to, figure.words)) return false;
+/** Whether a picture is drawn as it is here now: it isn't in the ledger, and no caret is in its syntax. */
+export function pictureDrawn(state: EditorState, picture: Picture): boolean {
+  const { image } = picture;
+  if (selectionInside(state, image.from, image.to, drawnFrom(picture))) return false;
   const ledger = state.field(parsedField).ledgerRange;
   return !(ledger && image.from < ledger.to && image.to > ledger.from);
+}
+
+/**
+ * Whether the attributes are open, as source: an end of the selection is in the braces or at either
+ * edge of them, which is where the caret arrives by the keys, and where a press on the chip puts it.
+ * A picture that is selected whole (a click on it) is outlined, with its handles, and stays closed.
+ */
+export function attrsOpen(state: EditorState, picture: Picture): boolean {
+  const { from, to } = picture.attrs;
+  const { image } = picture;
+  return state.selection.ranges.some((range) => {
+    if (range.from === image.from && range.to === image.to) return false;
+    return (range.from >= from && range.from <= to) || (range.to >= from && range.to <= to);
+  });
 }
 
 /** The figure's label, "Figure 1: ", drawn before its words. */
@@ -127,14 +161,15 @@ function draw(view: EditorView): DecorationSet {
         if (ref.name !== 'Image' || seen.has(ref.from)) return;
         seen.add(ref.from);
         const image = imageOfNode(state, ref.node);
-        const figure = image && figureOf(state, ref.node, image);
-        if (!image || !figure || !figureDrawn(state, image, figure)) return;
-        const label = labelOf(state, figure.id);
+        const picture = image && pictureOf(state, ref.node, image);
+        if (!picture?.figure || !pictureDrawn(state, picture)) return;
+        const label = labelOf(state, picture.figure.id);
         if (label === undefined) return;
         // A caption with no words is its label alone, with no colon after it.
-        const text = figure.words.from < figure.words.to ? `${label}: ` : label;
+        const { words } = picture.figure;
+        const text = words.from < words.to ? `${label}: ` : label;
         ranges.push(
-          Decoration.widget({ widget: new LabelWidget(text), side: -1 }).range(figure.words.from),
+          Decoration.widget({ widget: new LabelWidget(text), side: -1 }).range(words.from),
         );
       },
     });
@@ -170,12 +205,12 @@ const plugin = ViewPlugin.fromClass(
 );
 
 /**
- * The figure whose syntax a Backspace (or, `forward`, a Delete) with the caret at `pos` would take a
- * piece of, or null. The picture stands for `![` before the words and the tail stands after them,
- * each a unit that the caret steps over, so a key at the edge of one would leave the rest as broken
- * text, and a figure drawn so never loses a piece of itself.
+ * The picture whose syntax a Backspace (or, `forward`, a Delete) with the caret at `pos` would take a
+ * piece of, or null. The picture, and a figure's `](sketch.png)`, are each a unit that the caret
+ * steps over, so a key at the edge of one would leave the rest as broken text, and a picture drawn
+ * so never loses a piece of itself. (In the open braces the keys are the text's.)
  */
-function figureAtEdge(state: EditorState, pos: number, forward: boolean): ImageElement | null {
+function pictureAtEdge(state: EditorState, pos: number, forward: boolean): ImageElement | null {
   if (state.facet(dialectFacet) !== 'pandoc' || state.field(viewModeField, false) === 'raw') {
     return null;
   }
@@ -183,20 +218,21 @@ function figureAtEdge(state: EditorState, pos: number, forward: boolean): ImageE
   if (!image) return null;
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(image.from + 1, 1);
   while (node && node.name !== 'Image') node = node.parent;
-  const figure = node && figureOf(state, node, image);
-  if (!figure || !figureDrawn(state, image, figure)) return null;
-  const edge = forward
-    ? pos === image.from || pos === figure.words.to
-    : pos === figure.words.from || pos === image.to;
-  return edge ? image : null;
+  const picture = node && pictureOf(state, node, image);
+  if (!picture || !pictureDrawn(state, picture)) return null;
+  const { figure, attrs } = picture;
+  // Where a unit ends (a Backspace takes it) and where one starts (a Delete takes it).
+  const ends = figure ? [figure.words.from, attrs.from] : [attrs.from];
+  const starts = figure ? [image.from, figure.words.to] : [image.from];
+  return (forward ? starts : ends).includes(pos) ? image : null;
 }
 
-/** The key that selects the figure, which is drawn selected, instead of taking a piece of it. */
-function selectFigure(forward: boolean): (view: EditorView) => boolean {
+/** The key that selects the picture, which is drawn selected, instead of taking a piece of it. */
+function selectPicture(forward: boolean): (view: EditorView) => boolean {
   return (view) => {
     const { selection } = view.state;
     if (selection.ranges.length > 1 || !selection.main.empty) return false;
-    const image = figureAtEdge(view.state, selection.main.head, forward);
+    const image = pictureAtEdge(view.state, selection.main.head, forward);
     if (!image) return false;
     view.dispatch({
       selection: EditorSelection.range(image.from, image.to),
@@ -207,24 +243,28 @@ function selectFigure(forward: boolean): (view: EditorView) => boolean {
   };
 }
 
-/** Backspace and Delete at the edge of a figure's picture or its tail select the whole figure. */
-const figureKeys = Prec.highest(
+/** Backspace and Delete at the edge of a picture's units select the whole picture. */
+const pictureKeys = Prec.highest(
   keymap.of([
-    { key: 'Backspace', run: selectFigure(false) },
-    { key: 'Delete', run: selectFigure(true) },
+    { key: 'Backspace', run: selectPicture(false) },
+    { key: 'Delete', run: selectPicture(true) },
   ]),
 );
 
-/** The caption of a figure as a table's is: its picture's line is centered, its words small and quiet. */
+/**
+ * The caption of a figure as a table's is: its line is centered, its words small and quiet. The
+ * chip, and the braces when they are open, follow them as a table caption's do, whose source has a
+ * space before them.
+ */
 const theme = EditorView.baseTheme({
-  '.rl-figure': { textAlign: 'center' },
+  '.rl-figure, .rl-picture-attrs': { textAlign: 'center' },
   '.rl-figure-words, .rl-figure-label': CAPTION_TEXT,
   '.rl-figure-label': CAPTION_LABEL,
-  // The chip follows the words as a table caption's does, whose source has a space before it.
   '.rl-figure .rl-attr-chip': { marginLeft: '0.4em' },
+  '.rl-figure .rl-attr-source': { marginLeft: '0.5em' },
 });
 
-/** The label of a figure's caption, in a pandoc file. */
+/** The label of a figure's caption, and the keys of a picture's units, in a pandoc file. */
 export function quartoFigureCaptions(): Extension {
-  return [plugin, theme, figureKeys];
+  return [plugin, theme, pictureKeys];
 }

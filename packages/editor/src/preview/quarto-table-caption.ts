@@ -80,7 +80,8 @@ function draw(view: EditorView): { all: DecorationSet; atoms: DecorationSet } {
         const found = headingAttributes(line.text);
         const touched = state.selection.ranges.some((r) => r.from <= line.to && r.to >= line.from);
         if (touched) {
-          ranges.push(SOURCE.range(line.from, line.to));
+          // The braces open at the body's size (#1582), and the words stay the caption's.
+          if (found) ranges.push(SOURCE.range(line.from + found.from, line.from + found.to));
           return;
         }
         const id = /#(tbl-[\w:.-]*[\w])/.exec(found?.inner ?? '')?.[1];

@@ -156,7 +156,7 @@ function readAlign(value: string | null): ImageAlign {
 }
 
 /** The width and the height of an attribute block, as written, and its other tokens. */
-function readBlock(block: string): { width: string | null; tokens: string[] } {
+export function readBlock(block: string): { width: string | null; tokens: string[] } {
   const tokens = [...block.slice(1, -1).matchAll(TOKEN)].map((found) => found[0]);
   const width = tokens.find((token) => /^width=/i.test(token));
   return {

@@ -66,6 +66,14 @@ describe('a table caption', () => {
     );
   });
 
+  it('opens only its attributes, as source, so that its words keep the caption’s size (#1582)', () => {
+    const editor = editorOf(DOC);
+    editor.view.dispatch({ selection: { anchor: DOC.indexOf('{#tbl-owners}') + 3 } });
+    const caption = editor.view.contentDOM.querySelector('.rl-table-caption');
+    expect(caption?.textContent).toBe(': Who owns what {#tbl-owners}');
+    expect(caption?.querySelector('.rl-attr-source')?.textContent).toBe('{#tbl-owners}');
+  });
+
   it('is text in a Markdown file', () => {
     const editor = editorOf(DOC, 'gfm');
     expect(editor.view.contentDOM.querySelector('.rl-table-caption')).toBeNull();

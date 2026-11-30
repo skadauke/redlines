@@ -128,7 +128,7 @@ test.describe('quarto figure captions @blocks', () => {
     });
   }
 
-  test('the caption words are edited in place, and the attributes open the source', async ({
+  test('the caption words are edited in place, and the chip opens the braces', async ({
     start,
   }) => {
     const j = await start({ tracking: false, view: 'redlines' });
@@ -151,11 +151,11 @@ test.describe('quarto figure captions @blocks', () => {
       /^Figure 1: A pencil sketch .*bold.*red caret/,
     );
     await j.shot('quarto-figure-caption-editing');
-    // The chip opens the source, as a heading's does.
+    // The chip opens just the braces (#1586): the picture and the caption stay drawn.
     await figures.first().locator('.rl-attr-chip').click();
-    const { lineText } = await j.caret();
-    expect(lineText).toMatch(/^!\[A pencil sketch .*\]\(sketch\.png\)\{#fig-sketch\}$/);
-    await expect(j.page.locator('.cm-line', { hasText: '](sketch.png)' })).toHaveCount(1);
+    await expect(figures.first().locator('.rl-attr-source')).toHaveText('{#fig-sketch}');
+    await expect(figures.first().locator('.rl-image img')).toHaveCount(1);
+    expect((await j.caret()).lineText).toMatch(/\]\(sketch\.png\)\{#fig-sketch\}$/);
     await j.shot('quarto-figure-caption-source');
   });
 });

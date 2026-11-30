@@ -37,22 +37,16 @@ export function headingAttributes(
   return { from, to: from + braces.length, inner: braces.slice(1, -1).trim() };
 }
 
-/** The text before the attributes' own, from the start of what a chip replaces: the opening brace. */
-const BRACE = /^\{[ \t]*/;
-
 export class ChipWidget extends WidgetType {
   readonly text: string;
-  /** What the source holds before the attributes' own text, where the chip replaces more than the braces. */
-  readonly lead: RegExp;
 
-  constructor(text: string, lead: RegExp = BRACE) {
+  constructor(text: string) {
     super();
     this.text = text;
-    this.lead = lead;
   }
 
   override eq(other: ChipWidget): boolean {
-    return other.text === this.text && other.lead.source === this.lead.source;
+    return other.text === this.text;
   }
 
   override toDOM(): HTMLElement {
@@ -60,7 +54,7 @@ export class ChipWidget extends WidgetType {
     chip.className = 'rl-attr-chip';
     chip.textContent = this.text;
     // A click puts the caret at the start of what the braces hold.
-    pressToSource(chip, (state, from) => leadAt(state, from, this.lead));
+    pressToSource(chip, (state, from) => leadAt(state, from, /^\{[ \t]*/));
     return chip;
   }
 
@@ -150,17 +144,21 @@ const plugin = ViewPlugin.fromClass(
   },
 );
 
-/** The chip is small and quiet, as the other chips are: the grays, the interface's small size. */
+/**
+ * The chip is small and quiet, as the other chips are: the grays, the interface's small size. Opened
+ * for editing, the source is the size of the body, as a column chip's source is (its fence line is
+ * a line of the body), and never the size of the heading it stands in (#1582).
+ */
 const theme = EditorView.baseTheme({
   '.rl-attr-chip, .rl-attr-source': {
     fontFamily: 'var(--rl-font-ui)',
-    fontSize: 'var(--rl-size-ui-small)',
     fontWeight: '400',
     fontStyle: 'normal',
     letterSpacing: 'normal',
     color: 'var(--rl-ink-2)',
   },
   '.rl-attr-chip': {
+    fontSize: 'var(--rl-size-ui-small)',
     display: 'inline-block',
     verticalAlign: 'middle',
     backgroundColor: 'var(--rl-tint)',
@@ -168,6 +166,10 @@ const theme = EditorView.baseTheme({
     padding: '0 0.4em',
     lineHeight: '1.4',
     cursor: 'text',
+  },
+  '.rl-attr-source': {
+    fontFamily: 'var(--rl-font-body)',
+    fontSize: 'calc(var(--rl-size-body) * var(--rl-text-scale, 1))',
   },
 });
 
