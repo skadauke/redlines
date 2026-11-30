@@ -1519,13 +1519,34 @@ export function planSelectionReturn(
   }
   const start = textStart(state, last);
   changes.push({ from: Math.min(start, to), to });
+  // The caret after it: in front of the text after the selection, never inside the syntax in front
+  // of that text. A selection can end there (⇧⌘→ and ⇧⌥→ at the end of a paragraph select
+  // `para[⏎⏎-] item`), and a letter typed after the bullet, the `>` or the `#` would take the block's
+  // syntax apart (`-x item`).
+  const after = Math.max(to, start);
+  // Only the break between two blocks is selected (⇧← at the start of a block's text): nothing goes,
+  // and the caret is at the start of the text after it, as after any selection across blocks.
+  if (
+    changes.every(
+      (change) => (change as { from: number; to: number }).from >= (change as { to: number }).to,
+    )
+  ) {
+    return {
+      deletion: {
+        changes: [],
+        selection: EditorSelection.single(after),
+        userEvent: 'delete.selection',
+      },
+      then: null,
+    };
+  }
   return {
     deletion: {
       changes,
       selection: EditorSelection.single(from),
       userEvent: 'delete.selection',
       // In front of the text after the selection, past the deletion's markers.
-      caretAt: to,
+      caretAt: after,
     },
     then: null,
   };
