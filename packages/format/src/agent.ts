@@ -12,6 +12,7 @@ import { eolOf, inEol, paragraphBreaks } from './edit-support.ts';
 import { addComment } from './comments.ts';
 import { hunksOf, joinedHunks, runsOf } from './join.ts';
 import { tableSuggestion } from './table-diff.ts';
+import { checkTableEdits } from './table-rules.ts';
 import type { Hunk, JoinGuards } from './join.ts';
 import { parse } from './parse.ts';
 import { NO_FINE_FORM, fineEdits, trackedEdits as widenedEdits } from './track.ts';
@@ -188,7 +189,12 @@ function suggestForms(
   // text of the paragraph. Each form is written so, or is refused (#245).
   const asked = view.text.slice(0, start) + after + view.text.slice(start + before.length);
   const writtenWith = (hunks: readonly Hunk[], c: EditContext, emptied: boolean): TrackedEdits => {
-    const edits = trackedEdits(text, editsOf(hunks, emptied), c);
+    const raw = editsOf(hunks, emptied);
+    // A pipe or a line break that an agent writes in a row is a cell or a row it means to make, not
+    // text of a cell: the writer would write it as text (`cellEdits`), so it is held to rule 1 here,
+    // in the words that say how a cell holds them (format §3.7, "A cell is one line").
+    checkTableEdits(text, raw);
+    const edits = trackedEdits(text, raw, c);
     if (!hunks.some((hunk) => joinsBlock(before, hunk))) return edits;
     const reads = (result: TrackedEdits) =>
       readsAs(newestView(applyChanges(text, result.changes)).text, asked);
