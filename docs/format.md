@@ -1362,7 +1362,9 @@ spaces), takes the spaces right after it too, which would otherwise start the te
 The rule holds where nothing but the line's containers, the item's marker, white space and the
 markers of changes stand before the edit on its line, and the edit may reach on into later lines
 (a selection replaced by a space and a word). Front matter, code, an HTML block and a comment take
-every space as typed, and so does Plain; a file that already holds five spaces is read as it is.
+every space as typed, and so does Plain (with Track Changes on, a space typed on a line of an
+HTML block that holds only a list marker, `<div>⏎-    ‸⏎</div>`, is refused for now, as any change
+on a line that is only Markdown syntax: "A line that is only Markdown syntax takes no change."); a file that already holds five spaces is read as it is.
 Tested: `item-spaces.test.ts` of `packages/format` and of `packages/editor/src/blocks`, and
 `item-spaces.spec.ts` of the journeys.
 
