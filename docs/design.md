@@ -2640,8 +2640,10 @@ Agent edits are animated, like a streaming chat answer.
     else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
     well-formed one out of the answer, and leaves anything else (a line that only starts with
     "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
-    in gray, as its placeholder is, and alone ("Who holds the lien?", with no word about the key,
-    #1591; a screen reader is told that Tab takes it); Tab takes it into the field, and Esc (which
+    alone ("Who holds the lien?", with no word about the key), in the tertiary gray, lighter than
+    any other placeholder, so that it reads as a suggestion and not as typed text (#1591: the one
+    placeholder under 4.5:1, by Stephan's choice; a screen reader is told the question and that Tab
+    takes it); Tab takes it into the field, and Esc (which
     still closes the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
     no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
     before the field in the keyboard's order. The chat's field does the same with a suggestion, lets

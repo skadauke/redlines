@@ -176,6 +176,7 @@ export const ASK_STYLE = `
 .rl-qa .rl-qa-who.rl-agent-button { height: ${px(22)}; margin: 0 auto 0 ${px(-4)}; padding: 0 ${px(5)} 0 ${px(4)}; border-radius: ${px(6)}; font-size: var(--rl-size-ui-small-scaled); }
 .rl-qa .rl-qa-who[hidden] { display: none; }
 .rl-qa-composer textarea { min-height: ${px(24)}; }
+.rl-qa-composer textarea[data-suggestion]::placeholder { color: var(--rl-ink-3); }
 .rl-qa-composer-follow { margin-top: ${px(6)}; }
 @media print { .rl-qa { display: none !important; } }
 `;
