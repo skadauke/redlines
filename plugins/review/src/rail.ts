@@ -16,6 +16,7 @@ import {
   type Extension,
   StateEffect,
   StateField,
+  type Text,
   Transaction,
 } from '@codemirror/state';
 import {
@@ -33,6 +34,7 @@ import {
   pastHidden,
   refusedEditEffect,
   setViewModeEffect,
+  tintRanges,
   viewModeField,
 } from '@redlines/editor';
 import {
@@ -513,12 +515,18 @@ function selectedNote(state: EditorState, notes: readonly Note[]): Note | null {
   return found;
 }
 
-/** The selected note's anchor, tinted again in its author's color. */
-function highlight(note: Note, color: string): DecorationSet {
+/**
+ * The selected note's anchor, tinted again in its author's color: a band over the text of each of
+ * its lines, as the comment's own tint is (`tintRanges`, #1570), and not over a list item's indent
+ * and marker.
+ */
+function highlight(note: Note, color: string, doc: Text): DecorationSet {
   // A resolved thread's text isn't tinted at rest, and when selected it takes a lighter tint.
   const settled = note.thread?.resolved ? ' rl-anchor-resolved' : '';
   const mark = Decoration.mark({ class: `rl-anchor ${color}${settled}` });
-  const ranges = note.ranges.filter(({ from, to }) => from < to);
+  const ranges = note.ranges
+    .filter(({ from, to }) => from < to)
+    .flatMap(({ from, to }) => tintRanges(doc, from, to));
   return Decoration.set(
     ranges.map(({ from, to }) => mark.range(from, to)),
     true,
@@ -1030,7 +1038,7 @@ class Rail {
     const here = new Set(notes.map(({ id }) => id));
     for (const id of this.heightOf.keys()) if (!here.has(id)) this.heightOf.delete(id);
     this.decorations = selected
-      ? highlight(selected, colorClass(state, selected.by))
+      ? highlight(selected, colorClass(state, selected.by), state.doc)
       : Decoration.none;
     this.measure();
   }

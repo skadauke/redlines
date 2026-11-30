@@ -111,6 +111,50 @@ describe('the include block', () => {
     expect(editor.view.state.doc.toString()).toBe(DOC);
   });
 
+  it('opens the file in a window of its own on a ⇧-click, and its hint says so (#1587)', async () => {
+    const openFile = vi.fn();
+    const editor = editorAt(DOC, 0, { read: () => Promise.resolve(PART), open: openFile });
+    await drawn(editor);
+    const button = editor.view.contentDOM.querySelector<HTMLButtonElement>('.rl-include-open')!;
+    // A click does what it did: the file opens here, with the call as it was.
+    button.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
+    expect(openFile).toHaveBeenLastCalledWith('_part.qmd');
+    // A ⇧-click asks for a new window.
+    button.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, shiftKey: true }));
+    expect(openFile).toHaveBeenLastCalledWith('_part.qmd', { newWindow: true });
+    // The keys say the same: Return opens it here, ⇧-Return in a new window.
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(openFile).toHaveBeenLastCalledWith('_part.qmd');
+    button.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }),
+    );
+    expect(openFile).toHaveBeenLastCalledWith('_part.qmd', { newWindow: true });
+    expect(openFile).toHaveBeenCalledTimes(4);
+    // Resting on it says both, in the app's hint (a title, which the window draws as its hint).
+    expect(button.title).toBe('Open _part.qmd. ⇧-click opens it in a new window.');
+    expect(button.getAttribute('aria-label')).toBe('Open _part.qmd');
+    // Nothing went into this document.
+    expect(editor.view.state.doc.toString()).toBe(DOC);
+  });
+
+  it('draws Open as a light gray pill, in the theme’s tokens (#1587)', async () => {
+    const editor = editorAt(DOC, 0, { read: () => Promise.resolve(PART), open: vi.fn() });
+    await drawn(editor);
+    const rule = (selector: string) =>
+      Array.from(document.styleSheets)
+        .flatMap((sheet) => Array.from(sheet.cssRules as ArrayLike<CSSRule>))
+        .map((each) => each.cssText)
+        .find((text) =>
+          new RegExp(`${selector.replace('.', '\\.')}\\s*\\{`).test(text.split('{')[0] + '{'),
+        );
+    const pill = rule('.rl-include-open');
+    expect(pill, 'the rule is there').toBeDefined();
+    expect(pill).toMatch(/background-color:\s*var\(--rl-tint\)/);
+    expect(pill).toMatch(/border-radius:\s*999px/);
+    expect(pill).toMatch(/color:\s*var\(--rl-ink-2\)/);
+    expect(rule('.rl-include-open:hover')).toMatch(/background-color:\s*var\(--rl-pressed\)/);
+  });
+
   it('offers to open the file when typed in, and changes nothing', async () => {
     const editor = editorAt(DOC, 0, { read: () => Promise.resolve(PART), open: vi.fn() });
     await drawn(editor);
