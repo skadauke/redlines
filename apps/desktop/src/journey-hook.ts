@@ -18,6 +18,8 @@ interface JourneyHook {
   askAboutRefusals(kept: number, fit: number): Promise<RefusalsAnswer>;
   /** Saves `text` as the file `path` in the page's own folder, and opens it, as the sidebar would. */
   openFile(path: string, text: string): Promise<void>;
+  /** Keeps `text` as the chats of a document at `key` that is gone: the list of moved chats shows it. */
+  keepMovedChat(key: string, text: string): Promise<void>;
   /** Whether the parse covers the middle of the viewport: the text there is styled, not plain. */
   parsedAtViewport(): boolean;
 }
@@ -31,7 +33,10 @@ declare global {
 export function exposeForJourneys(
   editor: Editor,
   controller: DocumentController,
-  menu: Pick<JourneyHook, 'menuRow' | 'openFile' | 'dockToolbar' | 'askAboutRefusals'>,
+  menu: Pick<
+    JourneyHook,
+    'menuRow' | 'openFile' | 'dockToolbar' | 'askAboutRefusals' | 'keepMovedChat'
+  >,
 ): void {
   const parsedAtViewport = () => {
     const { state, viewport } = editor.view;

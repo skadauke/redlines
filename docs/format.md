@@ -120,7 +120,15 @@ by accident.
 
 A comment inside code, in a fenced code block or a code span, is part of the code: it is neither a
 marker nor a ledger, whatever it says, so a document can show examples of both. Readers do not look
-for indented code blocks, and read a marker there as a marker. A fenced code block ends where
+for indented code blocks, and read a marker there as a marker. A code span ends with its paragraph,
+and in the rows of a table with its cell, as GFM reads it (§3.7, "Cells apart"): a backtick in one
+cell never pairs with one in another cell or row, so a marker between them is a marker (#376). The
+rows of a table are, for this, the lines of a block from the first line with a pipe that a
+delimiter row (with a pipe) follows, as micromark reads them: a table's delimiter row is not a
+bullet (`- | -` starts a list item, and no table), and neither it nor the header is a lazy line
+(under a list item's line they are indented, under a quote line they have its `>`). In a row, `\|`
+is one character, in a code span too, and no marker goes between the backslash and the pipe, where
+the pipe would end the cell: a comment's or a highlight's end there goes around both. A fenced code block ends where
 CommonMark ends it: at a closing fence in the same container, indented at most three columns past
 where the container's content starts (the left edge at the top level, a list item's content
 column, the text after the quote markers in a quote); where its container ends (at a line with
@@ -3817,7 +3825,8 @@ payload, whoever's they are.
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all
-  rejects the marks that come back with it.
+  rejects the marks that come back with it. Deleting the thread of a comment in the payload takes
+  its markers out of the old text the same way (§4, `deleteThread`, #1753).
 - Every order of these decisions reads alike: the old text is, after any decisions, what deciding
   them in the file before the edit would have left, and rejecting the replacement gives that;
   accepting it gives the new text whatever was decided.
@@ -4247,7 +4256,11 @@ A comment thread is anchored in the body and stored in the ledger under the same
 - **Typing** at the end of a comment's range extends it. Typing at its start doesn't. A highlight's
   range takes typed text the same way, with Track Changes on or off. A line break is not text of
   the range: Enter at its end goes after the closer, and in front of it after the opener, so that
-  no marker starts a line (§3.10).
+  no marker starts a line (§3.10). But where the opener ends its line, a range that starts with the
+  line break (`- one<!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), Enter that makes a new item goes in front
+  of the opener: the new item stays outside the range, and the opener follows its bullet
+  (`- one`⏎`- <!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), where it starts no line (#1570). Before, the new
+  item was in the range.
 - **A comment about a change,** like Word's comment on an insertion, has `about: ID` in the
   ledger and a point anchor right after the mark, so it keeps its place when the mark is accepted
   or rejected.
@@ -4286,7 +4299,10 @@ A comment thread is anchored in the body and stored in the ledger under the same
   reply. An edit changes the text and `edited`, and nothing else in the file.
 - **Deleting** is its author's too, and is not tracked. A reply is deleted on its own. The author
   of a thread's first comment deletes the thread: its replies, whoever wrote them, and its anchor,
-  whose text stays.
+  whose text stays. An anchor in the old text of a pending replacement (§3.12) goes from that old
+  text, at any depth, as it would go from the file before the edit, and the new text is not
+  touched: rejecting the replacement afterwards gives the file before the edit without the
+  comment, and no marker of a thread that is gone comes back (#1753).
 - **Edits and deletions meet the same way wherever they meet.** In a session, and in a merge
   (§7.4), a comment's or a reply's `text` and `edited` are taken together, from the side whose
   `edited` is later (with no edit on one side, from the side that edited). A deletion beats an
