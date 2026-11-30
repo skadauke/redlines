@@ -27,6 +27,16 @@ export interface ChatRow {
   meta: string;
 }
 
+/** A document's chats whose file isn't where it was (#1592). */
+export interface MovedRow {
+  /** The key it is kept under: the path its document had. */
+  key: string;
+  /** The file's name, as it was. */
+  name: string;
+  /** What it holds, under the name. */
+  meta: string;
+}
+
 interface ChatView {
   /** What the panel shows: the document's conversations, or one of them. */
   mode: 'list' | 'chat';
@@ -36,6 +46,10 @@ interface ChatView {
   query: string;
   /** Whether the document has conversations to go back to. */
   canList: boolean;
+  /** In the list, the chats of documents that moved, which one can be attached to this document. */
+  moved: readonly MovedRow[];
+  /** Whether this document has a file the moved chats can be attached to. */
+  canAttach: boolean;
   /** In a conversation, its title and what it is, for the header; null for a new chat. */
   head: ChatRow | null;
   turns: readonly AskTurn[];
@@ -65,6 +79,10 @@ interface ChatHandlers {
   remove(id: string): void;
   /** The search field changed. */
   search(query: string): void;
+  /** The chats kept for the document that was at `key` are added to this document's (#1592). */
+  attach(key: string): void;
+  /** The chats kept for the document that was at `key` were deleted, after the person said so. */
+  forget(key: string): void;
   send(text: string): void;
   stop(): void;
   /** An agent was picked, with a model it lists (undefined: its default). */
@@ -214,8 +232,10 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
   const rowsEl = el('div', 'rl-chat-rows');
   rowsEl.setAttribute('role', 'list');
   const none = el('div', 'rl-chat-none');
+  // The chats of documents that moved: listed, and attached only when the person says so (#1592).
+  const movedEl = el('div', 'rl-chat-moved');
   const privacy = el('div', 'rl-chat-privacy', 'Kept on this Mac, for you alone.');
-  list.append(tools, rowsEl, none, privacy);
+  list.append(tools, rowsEl, none, movedEl, privacy);
   const log = el('div', 'rl-chat-log');
   log.setAttribute('role', 'log');
   log.setAttribute('aria-label', 'Messages');
@@ -253,6 +273,8 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     rows: [],
     query: '',
     canList: false,
+    moved: [],
+    canAttach: false,
     head: null,
     turns: [],
     pending: null,
@@ -413,14 +435,20 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
    * Opens Rename and Delete… under `anchor`, for the conversation `target`; `rename` puts a field in
    * the title's place. Delete… asks before it does anything.
    */
-  function openMenu(anchor: HTMLElement, target: ChatRow, rename: () => void): void {
+  function openMenu(
+    anchor: HTMLElement,
+    target: ChatRow,
+    rename: (() => void) | null,
+    remove: (id: string) => void = (id) => handlers.remove(id),
+    what = 'chat',
+  ): void {
     closeMenu();
     const box = el('div', 'rl-chat-menu');
     box.setAttribute('role', 'menu');
     const confirm = () => {
       const ask = el('div', 'rl-chat-confirm');
       ask.append(
-        el('div', 'rl-chat-confirm-text', 'Delete this chat? It can’t be undone.'),
+        el('div', 'rl-chat-confirm-text', `Delete this ${what}? It can’t be undone.`),
         el('div', 'rl-chat-confirm-title', `“${target.title}”`),
       );
       const row = el('div', 'rl-chat-confirm-row');
@@ -428,7 +456,7 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
       yes.type = 'button';
       yes.addEventListener('click', () => {
         closeMenu();
-        handlers.remove(target.id);
+        remove(target.id);
       });
       const no = el('button', 'rl-chat-confirm-no', 'Cancel');
       no.type = 'button';
@@ -438,14 +466,16 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
       box.replaceChildren(ask);
       no.focus();
     };
-    box.append(
-      menuItem('Rename', PENCIL, () => {
-        closeMenu();
-        rename();
-      }),
-      el('div', 'rl-chat-menu-rule'),
-      menuItem('Delete…', TRASH, confirm),
-    );
+    if (rename) {
+      box.append(
+        menuItem('Rename', PENCIL, () => {
+          closeMenu();
+          rename();
+        }),
+        el('div', 'rl-chat-menu-rule'),
+      );
+    }
+    box.append(menuItem('Delete…', TRASH, confirm));
     root.append(box);
     const place = root.getBoundingClientRect();
     const at = anchor.getBoundingClientRect();
@@ -538,6 +568,63 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     none.textContent = searching
       ? `No chats match “${view.query.trim()}”.`
       : 'No chats yet. Select text and choose Ask, or start a New Chat.';
+    paintMoved();
+  }
+
+  /** One chat of a document that moved: its name, what it holds, Attach, and its ⋯ with Delete…. */
+  function movedRowOf(row: MovedRow): HTMLElement {
+    const item = el('div', 'rl-chat-row rl-chat-moved-row');
+    item.setAttribute('role', 'listitem');
+    const main = el('div', 'rl-chat-row-main');
+    main.append(
+      el('span', 'rl-chat-row-title', row.name),
+      el('span', 'rl-chat-row-meta', row.meta),
+    );
+    item.append(main);
+    if (view.canAttach) {
+      const attach = el('button', 'rl-chat-attach', 'Attach');
+      attach.type = 'button';
+      attach.setAttribute('aria-label', `Attach the chats of ${row.name} to this document`);
+      attach.addEventListener('click', () => handlers.attach(row.key));
+      item.append(attach);
+    }
+    const more = el('button', 'rl-chat-row-more');
+    more.type = 'button';
+    more.setAttribute('aria-label', `More for ${row.name}`);
+    more.append(glyph(DOTS, 16));
+    more.addEventListener('click', () =>
+      openMenu(
+        more,
+        { id: row.key, title: row.name, meta: row.meta },
+        null,
+        (key) => handlers.forget(key),
+        'document’s chats',
+      ),
+    );
+    item.append(more);
+    return item;
+  }
+
+  function paintMoved(): void {
+    movedEl.hidden = view.moved.length === 0;
+    if (view.moved.length === 0) {
+      movedEl.replaceChildren();
+      return;
+    }
+    const rows = el('div', 'rl-chat-rows');
+    rows.setAttribute('role', 'list');
+    rows.append(...view.moved.map(movedRowOf));
+    movedEl.replaceChildren(
+      el('div', 'rl-chat-moved-head', 'Chats for documents that moved'),
+      el(
+        'div',
+        'rl-chat-moved-note',
+        view.canAttach
+          ? 'Their files aren’t where they were. Attach one to this document to read it here.'
+          : 'Their files aren’t where they were. Save this document to attach one to it.',
+      ),
+      rows,
+    );
   }
 
   function paintHead(): void {

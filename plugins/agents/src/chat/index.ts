@@ -19,6 +19,8 @@ import {
 import {
   type ChatRecord,
   type ChatStore,
+  CONVERSATIONS_KEPT,
+  type MovedChat,
   type Conversation,
   conversationTitle,
   newConversation,
@@ -33,7 +35,7 @@ import { type ChatRow, createChatPanel, type ChatPanel } from './panel.ts';
 import type { ChatPassages } from './sources.ts';
 
 export { memoryStore } from './history.ts';
-export type { ChatStore } from './history.ts';
+export type { ChatStore, MovedChat } from './history.ts';
 export { documentPassages } from './passages.ts';
 
 interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
@@ -89,12 +91,24 @@ interface Chat {
   destroy(): void;
 }
 
+/** The chats kept for a document that moved, read: what the list offers to attach (#1592). */
+interface MovedSet {
+  key: string;
+  /** The file's name, as it was. */
+  name: string;
+  record: ChatRecord;
+  /** When its newest conversation was last at. */
+  updated: number;
+}
+
 /** What is shown and kept for the document the window shows. */
 interface Open {
   path: string | null;
   generation: number;
   name: string;
   record: ChatRecord;
+  /** The chats of documents that can't be found, which can be attached to this one. */
+  moved: MovedSet[];
   /** The list of conversations, or one of them. */
   mode: 'list' | 'chat';
   /** The conversation shown in a chat, or null for a new one, made at its first message. */
@@ -108,6 +122,26 @@ interface Open {
   /** The message being answered, until it is answered, stopped or failed. */
   inflight: string | null;
   unsubscribe: () => void;
+}
+
+/** The file's name in a path, either kind of separator. */
+const nameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+
+/** The chats of documents that can't be found, read; those that hold nothing, and `path`'s own, are left out. */
+function setsOf(found: readonly MovedChat[], path: string): MovedSet[] {
+  const sets: MovedSet[] = [];
+  for (const chat of found) {
+    if (chat.key === path) continue;
+    const record = readRecord(chat.text);
+    if (record === null || record.conversations.length === 0) continue;
+    sets.push({
+      key: chat.key,
+      name: nameOf(chat.key),
+      record,
+      updated: Math.max(...record.conversations.map(({ updated }) => updated)),
+    });
+  }
+  return sets;
 }
 
 export function createChat(options: ChatOptions): Chat {
@@ -183,6 +217,45 @@ export function createChat(options: ChatOptions): Chat {
     search: (query) => {
       if (!current) return;
       current.query = query;
+      draw();
+    },
+    attach: (key) => {
+      const open = current;
+      const set = open?.moved.find((found) => found.key === key);
+      if (!open || !set || open.path === null) return;
+      // The conversations are added to this document's, each under an id of its own where one is
+      // taken; the other document's chats are deleted only once these are kept.
+      const taken = new Set(open.record.conversations.map(({ id }) => id));
+      const added = set.record.conversations.map((conversation) => {
+        const id = taken.has(conversation.id) ? newId() : conversation.id;
+        taken.add(id);
+        return { ...conversation, id };
+      });
+      open.record = {
+        ...open.record,
+        conversations: [...open.record.conversations, ...added].slice(-CONVERSATIONS_KEPT),
+      };
+      open.moved = open.moved.filter((found) => found.key !== key);
+      const path = open.path;
+      void options.store
+        .write(path, recordText(open.record))
+        .then(() => options.store.remove(key))
+        .catch((error: unknown) => {
+          console.error('Could not attach the chats', error);
+          options.notice('Couldn’t attach the chats.');
+        });
+      options.notice(
+        added.length === 1
+          ? `Attached 1 chat from ${set.name}.`
+          : `Attached ${added.length} chats from ${set.name}.`,
+      );
+      draw();
+    },
+    forget: (key) => {
+      const open = current;
+      if (!open) return;
+      open.moved = open.moved.filter((found) => found.key !== key);
+      void options.store.remove(key).catch(() => options.notice('Couldn’t delete the chats.'));
       draw();
     },
     send: (text) => {
@@ -309,6 +382,12 @@ export function createChat(options: ChatOptions): Chat {
     meta: `${agentNameOf(conversation)} · ${whenOf(conversation.updated)}`,
   });
 
+  const movedRowOf = (set: MovedSet) => ({
+    key: set.key,
+    name: set.name,
+    meta: `${set.record.conversations.length === 1 ? '1 chat' : `${set.record.conversations.length} chats`} · ${whenOf(set.updated)}`,
+  });
+
   /** Whether a conversation has `words` in its name or any of its turns. */
   const matches = (conversation: Conversation, words: string): boolean => {
     const wanted = words.trim().toLowerCase();
@@ -340,7 +419,9 @@ export function createChat(options: ChatOptions): Chat {
       mode: open?.mode ?? 'chat',
       rows,
       query: open?.query ?? '',
-      canList: (open?.record.conversations.length ?? 0) > 0,
+      canList: (open?.record.conversations.length ?? 0) > 0 || (open?.moved.length ?? 0) > 0,
+      moved: (open?.moved ?? []).map(movedRowOf),
+      canAttach: open?.path != null,
       head: shown ? rowOf(shown) : null,
       turns: state.turns,
       pending: state.pending,
@@ -425,7 +506,7 @@ export function createChat(options: ChatOptions): Chat {
   /** Shows the list of conversations; a document with none has a new chat instead. */
   function showList(open: Open): void {
     endSession(open);
-    if (open.record.conversations.length === 0) {
+    if (open.record.conversations.length === 0 && open.moved.length === 0) {
       openConversation(open, null);
       return;
     }
@@ -502,12 +583,40 @@ export function createChat(options: ChatOptions): Chat {
     draw(open.session?.state ?? EMPTY);
   }
 
-  function start(path: string | null, generation: number, name: string, record: ChatRecord): Open {
+  /**
+   * Shows the chats of documents that can't be found. A document with no chats of its own was opened
+   * at a new chat; with something to attach it is the list that shows, unless the person has begun
+   * a message.
+   */
+  function offer(open: Open, sets: MovedSet[]): void {
+    if (current !== open || destroyed) return;
+    open.moved = sets;
+    if (
+      sets.length > 0 &&
+      open.record.conversations.length === 0 &&
+      open.mode === 'chat' &&
+      open.openId === null &&
+      open.inflight === null &&
+      panel.draft.trim() === ''
+    ) {
+      return showList(open);
+    }
+    draw(open.session?.state ?? EMPTY);
+  }
+
+  function start(
+    path: string | null,
+    generation: number,
+    name: string,
+    record: ChatRecord,
+    moved: MovedSet[],
+  ): Open {
     const open: Open = {
       path,
       generation,
       name,
       record,
+      moved,
       mode: 'list',
       openId: null,
       query: '',
@@ -564,8 +673,18 @@ export function createChat(options: ChatOptions): Chat {
       draw(EMPTY);
       const open = (record: ChatRecord) => {
         if (mine !== epoch || destroyed) return;
-        current = start(path, generation, name, record);
+        current = start(path, generation, name, record, []);
         settle(current);
+        // The chats of documents that can't be found are looked for after, so that the chat opens
+        // at once: the list offers them when they are found. A document with no file has nothing
+        // to attach them to.
+        const found = current;
+        if (path !== null) {
+          options.store.moved().then(
+            (chats) => offer(found, setsOf(chats, path)),
+            () => {},
+          );
+        }
       };
       if (path === null) return open(parseRecord(null));
       options.store.read(path).then(

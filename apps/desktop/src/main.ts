@@ -1491,6 +1491,10 @@ function showDocument(state: DocumentState): void {
   if (session && state.path !== session.path) void endSession();
   const renamed = state.name !== doc?.name;
   const moved = state.path !== doc?.path;
+  // A save: what the chat keeps of the file's identity is renewed (#1592).
+  if (state.path !== null && !moved && doc?.dirty === true && !state.dirty) {
+    void chatStore.touch(state.path).catch(() => {});
+  }
   doc = state;
   imageDocument = state.path;
   if (renamed && isTauri) void getCurrentWindow().setTitle(state.name);
@@ -1531,6 +1535,8 @@ function reportWindow(): void {
 // What became of the changes an Ask's agent suggested, which the chat's history says (#1593): it
 // watches the editor from here on, so that a decision made anywhere is seen.
 const changeTracker = trackChanges(editor);
+const memoryChats = isTauri ? null : browserChatStore();
+const chatStore = memoryChats ?? tauriChatStore();
 const chat = createChat({
   agents,
   author,
@@ -1547,7 +1553,7 @@ const chat = createChat({
   },
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
   chosenModel: (agent) => loadSettings().agentModels[agent],
-  store: isTauri ? tauriChatStore() : browserChatStore(),
+  store: chatStore,
   changes: changeTracker,
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
@@ -3180,6 +3186,10 @@ if (isTauri) {
       openFile: async (path, text) => {
         await host.write(path, text);
         await controller.open(path);
+      },
+      keepMovedChat: async (key, text) => {
+        await chatStore.write(key, text);
+        memoryChats?.gone.add(key);
       },
       // The menu bar is the app's, and a page has none: a journey chooses a row through this, which
       // runs it only while the menu would have it enabled.
