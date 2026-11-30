@@ -508,10 +508,9 @@ describe('renderLiveLine', () => {
       const without = actions();
       delete without.askInstead;
       expect(buttons(renderLiveLine(down, without)).map(named)).toEqual(['Dismiss']);
-      const { instead: _instead, ...alone } = down;
-      expect(buttons(renderLiveLine(alone as LiveLine, actions())).map(named)).toEqual([
-        'Dismiss',
-      ]);
+      const alone: LiveLine = { ...down };
+      delete (alone as { instead?: unknown }).instead;
+      expect(buttons(renderLiveLine(alone, actions())).map(named)).toEqual(['Dismiss']);
     });
 
     it('is a control with a name a screen reader can say, in the line’s own style', () => {

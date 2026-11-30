@@ -71,6 +71,12 @@ export interface AskDeps {
    */
   defaultAgent?: () => string | undefined;
   /**
+   * The agent this document's chat was given by the person, by id (#1595): the global default is
+   * Preferences', and each document can override it by picking another in its chat's menu, which
+   * its Asks follow. Without a pick, or with one that names no agent here, the default stands.
+   */
+  documentAgent?: () => string | undefined;
+  /**
    * The model Preferences chose for an agent, by agent id (#530): what the picker shows until the
    * person picks another for this question. Without it the picker starts at Default.
    */
@@ -353,11 +359,19 @@ export function createAskSession(
     });
   };
 
-  /** The agent that answers: the one the question names, else the default, else the first ready. */
+  /**
+   * The agent that answers: the one the question names, else the one picked in the menu, else the
+   * document's own (its chat's pick), else the default, else the first ready. Each counts only
+   * where it is an agent that is there.
+   */
   const pick = (agents: readonly AgentInfo[], question: string): AgentInfo | null => {
-    const named = mentionedAgents(question, agents)[0];
-    const wanted = named ?? chosen ?? deps.defaultAgent?.();
-    const byId = agents.find((agent) => agent.id === wanted && agent.state.found);
+    const there = (id: string | undefined) =>
+      agents.find((agent) => agent.id === id && agent.state.found);
+    const byId =
+      there(mentionedAgents(question, agents)[0]) ??
+      there(chosen) ??
+      there(deps.documentAgent?.()) ??
+      there(deps.defaultAgent?.());
     if (byId) return byId;
     const ready = agents.find((agent) => agent.state.found && agent.state.signedIn);
     return ready ?? agents.find((agent) => agent.state.found) ?? null;
@@ -560,7 +574,10 @@ export function createAskSession(
       const view = await callTool(ctx, 'view', {});
       if (mine !== epoch) return;
       if (view.isError) return fail(mine, agent, `${agent.name} didn't start: ${view.text}`);
-      prompt = replyOnlyAskRequest({ document: view.text, question: askText(asked, earlier, true) });
+      prompt = replyOnlyAskRequest({
+        document: view.text,
+        question: askText(asked, earlier, true),
+      });
       systemPrompt = replyOnlyAskPrompt({
         documentName,
         ...(about.chat === true ? { chat: true as const } : { quote: about.quote }),

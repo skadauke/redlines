@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import type { AgentState } from '@redlines/plugin-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OpenClawConnection } from './openclaw/connection.ts';
+import type { GuidedDeps } from './openclaw/guided.ts';
 import {
   renderAgentsPane,
   type AgentsPaneDeps,
@@ -1883,4 +1885,128 @@ describe('Update, only when there is a newer version (#527)', () => {
     expect(asked.at(-1)).toBe(true);
     expect(buttonsOf(container)).not.toContain('Update');
   });
+});
+
+describe('the Default agent row and the OpenClaw agents (#1595)', () => {
+  /** A connection of the guided setup, as the host lists it. */
+  const moby = (over: Partial<OpenClawConnection> = {}): OpenClawConnection => ({
+    handle: 'moby-ada',
+    name: 'Moby',
+    computer: 'studio-mini',
+    url: 'wss://studio-mini.yak-bebop.ts.net',
+    level: 'suggest',
+    folders: [],
+    created: 1,
+    node_token: true,
+    operator_token: true,
+    device_key: true,
+    ...over,
+  });
+
+  function withConnections(list: OpenClawConnection[]) {
+    const base = setup({
+      claude: { found: true, signedIn: true },
+      codex: { found: true, signedIn: true },
+    });
+    let now = list;
+    const guided: GuidedDeps = {
+      connections: {
+        list: () => Promise.resolve(now),
+        change: () => Promise.resolve(now),
+        remove: () => Promise.resolve([]),
+      },
+      node: {
+        connect: () => Promise.resolve(),
+        status: () => Promise.resolve(null),
+        stop: () => Promise.resolve(),
+      },
+      chooseFolder: () => Promise.resolve(null),
+      openSetup: () => {},
+      poll: { node: 1000 },
+    };
+    base.deps.openclaw = {
+      list: () => Promise.resolve([]),
+      add: () => Promise.reject(new Error('Not here.')),
+      remove: () => Promise.resolve([]),
+      guided,
+    };
+    return { ...base, change: (next: OpenClawConnection[]) => (now = next) };
+  }
+
+  const choices = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLOptionElement>('[data-row="Default agent"] option')].map(
+      (option) => [option.value, option.textContent],
+    );
+
+  it('lists an agent connected through the guided setup, which Ask and the chat can go to', async () => {
+    const { deps, container } = withConnections([moby()]);
+    renderAgentsPane(container, deps);
+    await settle();
+    await settle();
+    expect(row(container, 'Default agent').hidden).toBe(false);
+    expect(choices(container)).toEqual([
+      ['claude', 'Claude'],
+      ['codex', 'Codex'],
+      ['moby-ada', 'Moby'],
+    ]);
+  });
+
+  it('saves its id when it is chosen, and shows it chosen when it is the default', async () => {
+    const { deps, container, update } = withConnections([moby()]);
+    renderAgentsPane(container, deps);
+    await settle();
+    await settle();
+    const select = container.querySelector<HTMLSelectElement>('[data-row="Default agent"] select')!;
+    select.value = 'moby-ada';
+    select.dispatchEvent(new Event('change'));
+    expect(update).toHaveBeenCalledWith({ defaultAgent: 'moby-ada' });
+
+    const again = withConnections([moby()]);
+    again.deps.settings = () => ({ ...again.now(), defaultAgent: 'moby-ada' });
+    const second = document.createElement('div');
+    document.body.append(second);
+    renderAgentsPane(second, again.deps);
+    await settle();
+    await settle();
+    expect(
+      second.querySelector<HTMLSelectElement>('[data-row="Default agent"] select')?.value,
+    ).toBe('moby-ada');
+  });
+
+  it('lists none that cannot chat, and none that was removed', async () => {
+    const { deps, container } = withConnections([
+      moby({ handle: 'node-only-ada', name: 'Nodey', operator_token: false }),
+      moby({ handle: 'no-key-ada', name: 'Keyless', device_key: false }),
+    ]);
+    renderAgentsPane(container, deps);
+    await settle();
+    await settle();
+    expect(choices(container)).toEqual([
+      ['claude', 'Claude'],
+      ['codex', 'Codex'],
+    ]);
+  });
+
+  it('follows a connection made while the pane is open, and leaves the list alone when nothing changed', async () => {
+    const { deps, container, change } = withConnections([]);
+    // The pane looks at the connections again every few seconds.
+    const connections = deps.openclaw!.guided!;
+    connections.poll = { node: 10 };
+    renderAgentsPane(container, deps);
+    await settle();
+    expect(choices(container)).toEqual([
+      ['claude', 'Claude'],
+      ['codex', 'Codex'],
+    ]);
+    const select = container.querySelector<HTMLSelectElement>('[data-row="Default agent"] select')!;
+    const first = select.querySelector('option');
+    change([moby()]);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(choices(container)).toContainEqual(['moby-ada', 'Moby']);
+    // The same list again changes nothing in the open select: its options are the same elements.
+    const options = [...select.querySelectorAll('option')];
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect([...select.querySelectorAll('option')]).toEqual(options);
+    expect(first).not.toBeNull();
+  }, 10_000);
 });

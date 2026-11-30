@@ -1900,7 +1900,7 @@ describe('an agent with no toolbox, such as an OpenClaw agent (#1595)', () => {
     expect(claude?.requests).toHaveLength(0);
     const request = moby?.requests[0];
     expect(request?.prompt).toContain('The Lender shall hold a first lien on the property');
-    expect(request?.prompt.endsWith('The question, which is the person\'s:\nWho holds it?')).toBe(
+    expect(request?.prompt.endsWith("The question, which is the person's:\nWho holds it?")).toBe(
       true,
     );
     expect(request?.systemPrompt).toContain('> first lien');
@@ -1935,6 +1935,8 @@ describe('an agent with no toolbox, such as an OpenClaw agent (#1595)', () => {
         'Moby couldn’t be reached',
       ),
     );
+    // The question that failed is back in the field, to ask once more, as for any failure.
+    await vi.waitFor(() => expect(field()?.value).toBe('Who holds it?'));
     // Offered, not done.
     expect(button('Ask Claude instead')).toBeDefined();
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -1951,7 +1953,31 @@ describe('an agent with no toolbox, such as an OpenClaw agent (#1595)', () => {
     expect(claude.requests[0]?.prompt).toBe('Who holds it?');
     // The failure is gone, and Claude answers the next question too.
     expect(document.querySelector('.rl-live-line-failed')).toBeNull();
+    // The question was asked, so it is not left in the field to be asked again.
+    expect(field()?.value).toBe('');
     expect(document.querySelector('.rl-qa .rl-agent-name')?.textContent).toBe('Claude');
+  });
+
+  it('leaves a question the person has changed since in the field, when Claude is asked the one that failed', async () => {
+    const { editor, claude } = mount({
+      moby: GATEWAY_DOWN,
+      defaultAgent: 'moby',
+      scope: 'folder',
+      consent: { ...consent, 'claude|/repo': 'folder' },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Who holds it?');
+    await vi.waitFor(() => expect(button('Ask Claude instead')).toBeDefined());
+    await vi.waitFor(() => expect(field()?.value).toBe('Who holds it?'));
+    const box = field()!;
+    box.value = 'Who pays it?';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    button('Ask Claude instead')?.click();
+    await answered();
+    // The question that failed was asked, and what the person wrote since is theirs.
+    expect(claude.requests[0]?.prompt).toBe('Who holds it?');
+    expect(field()?.value).toBe('Who pays it?');
   });
 
   it('offers no other agent for the failure of one that has a toolbox', async () => {

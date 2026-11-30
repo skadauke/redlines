@@ -58,6 +58,11 @@ export interface Chat {
    * chat and the agent sees it with the next message. Before the chat has been read it waits.
    */
   addTurn(turn: AskTurn): void;
+  /**
+   * The agent picked for this document's chat, by id, when the person picked one (#1595): it
+   * overrides the default agent for the document, and the document's Asks follow it.
+   */
+  pickedAgent(): string | undefined;
   /** Shows the newest message, where an Ask's answer was just kept. */
   reveal(): void;
   focus(): void;
@@ -296,6 +301,7 @@ export function createChat(options: ChatOptions): Chat {
       if (current?.session) keep(current, stamped);
       else waiting.push(stamped);
     },
+    pickedAgent: () => current?.record.agent,
     reveal: () => panel.reveal(),
     focus: () => panel.focusComposer(),
     keepDraft: (text) => panel.addDraft(text),

@@ -1655,8 +1655,10 @@ const ask = createAsk(editor, {
   },
   projectRoot: projectOf,
   settings: agentSettings,
-  // An Ask that names no agent goes to the one the person chose in Preferences (#528).
+  // An Ask that names no agent goes to the one the person chose in Preferences (#528), unless this
+  // document's chat was given another: each document can override the default (#1595).
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
+  documentAgent: () => chat.pickedAgent(),
   // The model the bubble's list starts at: Preferences' choice for the agent (#530, #507).
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.

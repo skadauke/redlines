@@ -68,8 +68,11 @@ interface BubbleHandlers {
   showLog?: (path: string) => void;
   /** Opens Preferences › Agents, for a failure they can put right. */
   openPreferences?: () => void;
-  /** Asks the question that failed again, of the built-in agent the failure offers (#1595). */
-  askInstead?: (agent: string) => void;
+  /**
+   * Asks the question that failed again, of the built-in agent the failure offers (#1595): returns
+   * the question it asked, or null when there was none.
+   */
+  askInstead?: (agent: string) => string | null;
   makeComment(): void;
   openWindow(): void;
   /** Opens the sidebar at the chat, where this exchange is. */
@@ -294,7 +297,19 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     dismiss: () => handlers.dismiss(),
     ...(handlers.showLog ? { showLog: (path) => handlers.showLog?.(path) } : {}),
     ...(handlers.openPreferences ? { openPreferences: () => handlers.openPreferences?.() } : {}),
-    ...(handlers.askInstead ? { askInstead: (agent) => handlers.askInstead?.(agent) } : {}),
+    ...(handlers.askInstead
+      ? {
+          askInstead: (agent: string) => {
+            const asked = handlers.askInstead?.(agent) ?? null;
+            // The question came back into the field when it failed, to be asked once more: it is
+            // asked, so it goes, and is not asked twice. What the person has written since stays.
+            if (asked !== null && field.value.trim() === asked.trim()) {
+              field.value = '';
+              size();
+            }
+          },
+        }
+      : {}),
     focusDocument: () => handlers.focusDocument(),
   };
 
@@ -325,8 +340,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   const modelOf = ({ agent, model }: AskTurn): string | null =>
     model === undefined
       ? null
-      : (agentsNow.find(({ id }) => id === agent.id)?.models?.find(({ id }) => id === model)?.name ??
-        model);
+      : (agentsNow.find(({ id }) => id === agent.id)?.models?.find(({ id }) => id === model)
+          ?.name ?? model);
 
   /**
    * The agent's name over its answer, with the model that wrote it, and the answer: what a question
@@ -454,6 +469,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
         live.replaceChildren(...(next ? [renderLiveLine(next, liveActions)] : []));
       }
       liveLine = next;
+      // The first-run question scrolls where it is taller than the bubble (#1595).
+      root.classList.toggle('rl-qa-asking', next?.kind === 'asking');
 
       // The agent and its model, and the menu that picks them.
       const choice = view.choice ?? null;

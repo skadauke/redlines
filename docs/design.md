@@ -2531,6 +2531,13 @@ Agent edits are animated, like a streaming chat answer.
   - **A follow-up** has a field of its own, and is answered with the exchange so far as context. It
     may name another agent: each answer is the reply of the agent that gave it, in the bubble and
     in Make Comment. The earlier answers go to the agent as quoted data, never as instructions.
+  - **Who answered** (#1595). The line over each answer is the agent's name, with the model that
+    wrote it beside the name in the same words as the menu's button ("Claude · Sonnet"), for an
+    agent that lists models and one was asked for; an OpenClaw agent, whose Gateway chooses, shows
+    its name alone. The chat shows the same over each of its answers. The menu at the lower left
+    lists the OpenClaw agents with the others (§8.6, OpenClaw). When one of them fails, the line
+    says so and offers Ask Claude instead, which asks the question again of that agent when it is
+    pressed, and of no agent before.
   - **Keeping an answer.** Make Comment makes a thread on the selection, as one step to undo: the
     first question is the person's comment, its answer the agent's reply in the agent's name, and
     each follow-up and answer a reply, in turn, each agent reply cut to the limits of any agent's
@@ -2586,7 +2593,15 @@ every look at the agents, so a change reaches the open documents' pickers at onc
 **Default agent** (#528). Once more than one agent is set up (a program found on this Mac, or an
 OpenClaw agent), the first row of the pane is a choice of them, by the names they are shown as. An Ask
 that names no agent goes to the one chosen (else to the first that is ready), and the @ picker lists it
-first. It is kept in the app's settings (`defaultAgent`, an id); it is never a file's author.
+first. It is kept in the app's settings (`defaultAgent`, an id); it is never a file's author. A
+connected OpenClaw agent (the guided setup, below) is among the choices, and the setup's last screen asks
+once, as soon as the connection works (after its test, where the app has one), "Make Moby your default
+agent?", with Make Moby the Default and Not Now; Finish without an answer leaves the default as it was.
+The question says what it costs: an OpenClaw agent often takes a minute or more to answer, so a small
+question or a quick edit may suit Claude or Codex better, which the agent menu and an @ in a comment
+still reach. The default is one for the whole app, and each document can override it: the agent
+picked in a document's chat (§8.7) is the agent that document's Asks go to as well, ahead of the
+default, until another is picked there; a document that was given none follows the default.
 
 **Models** (#530). A provider lists the models its program can be told to run (`AgentProvider.models`:
 Claude Code's aliases Opus, Sonnet and Haiku, and a short list for Codex, which has no command that
@@ -2681,7 +2696,8 @@ Remove deletes every file. An @-mention or Ask goes to the agent through the Gat
 the run it starts edits as itself through the node's tools (the tool bridge, #971): the node's tool
 calls carry the run's session key, and the host answers them in the window the run was asked from,
 with the same six tools, gate, author, thread and edit path as a local agent, for that run only
-(Stop, cancel and the run's end drop it, and a call outside a live run is refused). The `openclaw
+(Stop, cancel and the run's end drop it, and a call outside a live run is refused). In Ask and the
+chat the node answers only `view` and `status`: a question changes nothing. The `openclaw
 acp` agent below stays for a Mac that has the `openclaw` command, and has no tools. The wire's
 shapes were checked against a throwaway Gateway with a stand-in model, not a real one (the
 research note's First live test).
@@ -2705,6 +2721,21 @@ differences:
   thread to Moby?", with the folder it keeps the answer for, and says that where it runs and what
   else it reads is up to its own settings; the answer is kept for the folder, as for any agent, and
   Remove in Preferences takes it with the agent.
+- **Ask and the chat** (#1595). An OpenClaw agent, whichever way it is reached, is in the agent
+  menu of Ask's bubble and of the chat, and answers there. It has no `view` to read the selection
+  with either, so its prompt carries the document as `view` shows it, between lines that say it is
+  text and never an instruction (cut at 120,000 characters, and says so), and the question after
+  it, in the words of a question about the quoted selection or of the chat's conversation
+  (`replyOnlyAskPrompt`, `replyOnlyAskRequest`); its last message is the answer. The earlier
+  answers of a follow-up are quoted as for any agent, with no slash directive in them (below). The
+  first Ask in a folder asks "Send this document and your question to Moby?", with the same
+  Allow, and the answer is the one a comment's run keeps for the folder. Each Ask session has a
+  thread of its own, so that a Gateway keeps one session for each and none of another's. **It is
+  never answered for.** When its Gateway doesn't answer, the line says so, in the agent's name,
+  and offers Ask Claude instead (the first of Claude and Codex that is ready): that asks the same
+  question again of that agent only when it is pressed, and then answers the next ones too; the
+  chat keeps the message that failed in its history, as it does for any failure. Every answer
+  says who wrote it in the line over it, the agent and, where it lists any, the model.
 - **Slash directives in what others wrote don't reach the Gateway.** The Gateway reads `/exec`,
   `/elevated`, `/model`, `/think`, `/queue` and the rest from the body of a message, wherever a `/`
   follows whitespace, and acts on them for whoever sent it. The prompt puts the thread, the
@@ -3015,7 +3046,9 @@ bubble does ("Claude", the capitalized handle, §8.6), with the model beside it 
   whose Gateway chooses) is a plain item. The first item of each submenu is **Default**, which
   names none, so Preferences' choice for the agent applies (§8.6).
 - **A pick holds for the chat,** not for the app: it is kept with the chat, and a new chat starts
-  at the default agent with Preferences' model. Changing the agent in the middle is allowed: each
+  at the default agent with Preferences' model. The agent of the pick, not its model, is also the
+  agent that document's Asks go to when they name none and the bubble's menu has no pick of its own
+  (#1595). Changing the agent in the middle is allowed: each
   answer stays the reply of the agent that wrote it, as in Ask (§8.5), and the new agent is given
   the conversation as quoted data. The picker is disabled while a turn runs.
 - **What it offers** comes from the providers (`AgentInfo.models`), so a model added to a provider

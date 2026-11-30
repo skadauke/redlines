@@ -145,6 +145,26 @@ export const ASK_STYLE = `
 }
 .rl-qa-actions .rl-note-icon { flex: none; }
 .rl-qa-live { margin-top: ${px(2)}; }
+/*
+ * The first-run question scrolls in the bubble when its words and buttons are taller than the bubble
+ * has room for, as the exchange does (a long question at 200% text, #1595): Allow and Not Now are
+ * always in reach. The question above it keeps its room, up to a fifth of the window. No other line
+ * scrolls: a focus ring or the Stop button at its edge isn't cut.
+ */
+.rl-qa.rl-qa-asking > .rl-qa-exchange { flex: 0 0 auto; max-height: 20vh; }
+.rl-qa.rl-qa-asking > .rl-qa-live {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rl-qa.rl-qa-asking > .rl-qa-live::-webkit-scrollbar { width: 8px; }
+.rl-qa.rl-qa-asking > .rl-qa-live::-webkit-scrollbar-thumb {
+  border: 2px solid var(--rl-page);
+  border-radius: 4px;
+  background-color: var(--rl-ink-3);
+}
 .rl-qa-composer { display: flex; flex-direction: column; }
 /* The field is drawn first, over its row, which comes first in the keyboard's order. */
 .rl-qa-composer > textarea { order: -1; }

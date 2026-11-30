@@ -7,6 +7,7 @@
 // `openClawCommand`) and says no, with a line to show, to what it won't run.
 // Its classes are the Preferences window's (apps/desktop/src/preferences/preferences.css).
 
+import type { OpenClawConnection } from './openclaw/connection.ts';
 import { renderGuided, type GuidedDeps } from './openclaw/guided.ts';
 import { button, el, reasonOf, row, textField } from './pane-dom.ts';
 import { skillControls, type PaneSkill } from './skill-controls.ts';
@@ -120,6 +121,11 @@ export function renderOpenClaw(
     forgetAnswers?: (id: string) => void;
     /** The handles of the agents Redlines runs itself: an OpenClaw agent's name can't be one. */
     handles?: () => readonly string[];
+    /**
+     * The connections of the guided setup, each time they are looked at (#1595): they are agents
+     * too, which the Default agent row lists.
+     */
+    connections?: (list: readonly OpenClawConnection[]) => void;
   },
 ): HTMLElement {
   const { alive } = options;
@@ -291,7 +297,14 @@ export function renderOpenClaw(
 
   adding.append(...closed());
   control.append(
-    ...(deps.guided ? [renderGuided(deps.guided, { alive })] : []),
+    ...(deps.guided
+      ? [
+          renderGuided(deps.guided, {
+            alive,
+            ...(options.connections ? { changed: options.connections } : {}),
+          }),
+        ]
+      : []),
     items,
     adding,
     problem,

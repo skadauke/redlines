@@ -430,7 +430,8 @@ function askNote({
   // An agent with no toolbox is sent the document and the thread, and answers in a reply. What
   // Allow keeps is the folder, which it reads none of.
   if (toolbox === false) {
-    const kept = folder === '' ? 'documents that aren’t in a folder yet' : 'documents in this folder';
+    const kept =
+      folder === '' ? 'documents that aren’t in a folder yet' : 'documents in this folder';
     // A question, which is in no thread, is sent the document and the question, and answers in
     // place; a comment is sent the thread, and its answer is posted as a reply.
     if (readOnly === true) {

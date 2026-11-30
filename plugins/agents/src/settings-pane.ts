@@ -194,6 +194,12 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   // was found, or an OpenClaw agent. Each card reports what it found, and the list is drawn again.
   const found = new Map<string, boolean>();
   let openclawChoices: DefaultChoice[] = [];
+  /**
+   * The connections of the guided setup that can chat: agents too, which Ask and the chat go to
+   * (#1595). They are looked at again every few seconds, and the row is drawn again only when what
+   * it lists has changed: a list open in it is not closed by a look that found nothing new.
+   */
+  let connectionChoices: DefaultChoice[] = [];
   /** The ids of the OpenClaw agents, from the host's list (`deps.openclaw.list`). */
   let openclawIds = new Set<string>();
   const defaultRow = defaultAgentRow({
@@ -205,7 +211,18 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
     const mine = deps.agents
       .filter(({ id }) => found.get(id) === true)
       .map(({ id }) => ({ id, name: shownName(id) }));
-    defaultRow.show([...mine, ...openclawChoices]);
+    const listed = new Set([...mine, ...openclawChoices].map(({ id }) => id));
+    defaultRow.show([
+      ...mine,
+      ...openclawChoices,
+      ...connectionChoices.filter(({ id }) => !listed.has(id)),
+    ]);
+  };
+  const connectionsChanged = (list: readonly { handle: string; name: string }[]) => {
+    const next = list.map(({ handle, name }) => ({ id: handle, name }));
+    if (JSON.stringify(next) === JSON.stringify(connectionChoices)) return;
+    connectionChoices = next;
+    drawDefault();
   };
   container.append(defaultRow.row);
 
@@ -272,6 +289,11 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
           drawRemembered();
         },
         handles: () => deps.agents.map(({ id }) => handleOf(id, deps.settings().agentHandles)),
+        // Only a connection that can chat is an agent Ask goes to (agents/openclaw_nodes.rs).
+        connections: (list) =>
+          connectionsChanged(
+            list.filter(({ operator_token, device_key }) => operator_token && device_key),
+          ),
         ...(deps.showGeneral ? { showGeneral: () => deps.showGeneral?.() } : {}),
       }),
     );

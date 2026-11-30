@@ -27,6 +27,7 @@ import {
   type OpenClawConnection,
   type TailscaleStatus,
 } from '@redlines/agents';
+import { defaultAgentSetting } from '../settings.ts';
 
 const peer = (name: string, os: string, online: boolean) => ({
   name,
@@ -253,6 +254,8 @@ export function devGuided(query: URLSearchParams): GuidedDeps & SheetDeps {
       stop: () => Promise.resolve(),
     },
     chooseFolder: () => Promise.resolve('/Users/ada/Projects'),
+    // The plain page keeps the default agent in its own settings, as the app does.
+    defaultAgent: defaultAgentSetting,
     ...(query.get('test') === '1'
       ? {
           test: {

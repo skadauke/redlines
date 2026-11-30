@@ -514,3 +514,30 @@ describe('the chat with an agent that has no toolbox, such as an OpenClaw agent 
     });
   });
 });
+
+describe('the agent a document’s chat was given (#1595)', () => {
+  it('is none until the person picks one, is the pick after, and is each document’s own', async () => {
+    const { chat } = setup();
+    chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    expect(chat.pickedAgent()).toBeUndefined();
+    // The agents are known once the button names the one that answers.
+    await vi.waitFor(() =>
+      expect(chat.el.querySelector('.rl-chat-who .rl-agent-name')?.textContent).toBe('Claude'),
+    );
+    chat.el.querySelector<HTMLElement>('.rl-chat-who')!.click();
+    const lists = [...document.querySelectorAll('.rl-agent-menu:not(.rl-agent-submenu)')];
+    const row = [...lists.at(-1)!.querySelectorAll<HTMLElement>('.rl-agent-row')].find(
+      (one) => one.textContent === 'Claude',
+    )!;
+    row.click();
+    expect(chat.pickedAgent()).toBe('claude');
+    // Another document has none of its own.
+    chat.follow('/repo/other.md', 2, 'other.md');
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    expect(chat.pickedAgent()).toBeUndefined();
+    // And this one's is found again when it comes back.
+    chat.follow('/repo/plan.md', 3, 'plan.md');
+    await vi.waitFor(() => expect(chat.pickedAgent()).toBe('claude'));
+  });
+});

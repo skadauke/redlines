@@ -44,6 +44,8 @@ interface Options {
   /** Moby's tools reach it through a Gateway's node, as a connected OpenClaw agent's do. */
   mobyNodeTools?: boolean;
   defaultAgent?: string;
+  /** The agent this document's chat was given, which overrides the default for this document. */
+  documentAgent?: string;
   /** The models Claude lists, and the one Preferences chose for it. */
   claudeModels?: { id: string; name: string }[];
   chosenModel?: string;
@@ -114,6 +116,7 @@ function setup(options: Options = {}) {
         },
       },
       ...(options.defaultAgent ? { defaultAgent: () => options.defaultAgent } : {}),
+      ...(options.documentAgent ? { documentAgent: () => options.documentAgent } : {}),
       ...(options.chosenModel ? { chosenModel: () => options.chosenModel } : {}),
     },
     { quote: 'ships in April' },
@@ -817,9 +820,9 @@ describe('an agent with no toolbox, such as an OpenClaw agent, answers an Ask (#
     expect(request.prompt).toContain('----- document -----');
     expect(request.prompt).toContain('The importer ships in April.');
     expect(request.prompt).toContain('     1\t');
-    expect(request.prompt.endsWith("The question, which is the person's:\nwhat does this mean?")).toBe(
-      true,
-    );
+    expect(
+      request.prompt.endsWith("The question, which is the person's:\nwhat does this mean?"),
+    ).toBe(true);
     // And the prompt that sets the voice is the reply-only one: no tool is named, the selection is quoted.
     expect(request.systemPrompt).toContain("You have no tools of Redlines'");
     expect(request.systemPrompt).toContain('> ships in April');
@@ -1144,5 +1147,64 @@ describe('who answered (#1595)', () => {
     session.ask('What?');
     await done(session);
     expect(session.state.turns[0]).not.toHaveProperty('model');
+  });
+});
+
+describe('the default agent and a document’s own (#1595)', () => {
+  const allowed = {
+    'moby|/repo': 'folder' as const,
+    'claude|/repo': 'folder' as const,
+    'codex|/repo': 'folder' as const,
+  };
+
+  it('goes to the agent the document’s chat was given, before the default agent', async () => {
+    const { session, claude, codex, moby } = setup({
+      moby: true,
+      defaultAgent: 'moby',
+      documentAgent: 'codex',
+      scope: 'folder',
+      consent: allowed,
+    });
+    await vi.waitFor(() => expect(session.state.choice?.agent).toEqual(CODEX));
+    session.ask('What does this mean?');
+    await done(session);
+    expect(session.state.turns[0]?.agent).toEqual(CODEX);
+    expect(codex.requests).toHaveLength(1);
+    for (const provider of [claude, moby]) expect(provider.requests).toHaveLength(0);
+  });
+
+  it('is still named over it: the agent a question names, and the one picked in the bubble', async () => {
+    const { session, moby, claude } = setup({
+      moby: true,
+      defaultAgent: 'claude',
+      documentAgent: 'codex',
+      scope: 'folder',
+      consent: allowed,
+    });
+    session.ask('@moby what does this mean?');
+    await done(session);
+    expect(moby.requests).toHaveLength(1);
+    session.setAgent('claude');
+    session.ask('And you?');
+    await done(session);
+    expect(claude.requests).toHaveLength(1);
+  });
+
+  it('falls to the default agent when the document’s is not there any more, and to the first ready after', async () => {
+    const gone = setup({
+      moby: true,
+      defaultAgent: 'moby',
+      documentAgent: 'removed',
+      scope: 'folder',
+      consent: allowed,
+    });
+    gone.session.ask('What?');
+    await done(gone.session);
+    // Not the default: the document's pick names no agent, so the default's own choice stands.
+    expect(gone.session.state.turns[0]?.agent).toEqual({ id: 'moby', name: 'Moby' });
+    const none = setup({ documentAgent: 'removed', scope: 'folder', consent: allowed });
+    none.session.ask('What?');
+    await done(none.session);
+    expect(none.session.state.turns[0]?.agent).toEqual(CLAUDE);
   });
 });

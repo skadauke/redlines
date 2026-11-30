@@ -410,6 +410,18 @@ export function updateSettings(change: Partial<Settings>): Settings {
 }
 
 /**
+ * The default agent (`defaultAgent`, an agent's id) as the OpenClaw setup window asks for it
+ * (#1595): read as it is stored now, and written on top of the other windows' settings, which follow
+ * it by the `storage` event, Preferences among them.
+ */
+export const defaultAgentSetting = {
+  current: (): string | null => loadSettings().defaultAgent,
+  set: (id: string): void => {
+    updateSettings({ defaultAgent: id });
+  },
+};
+
+/**
  * Adds people met to the record of the people this machine has met, on top of what is stored now
  * (another window may have met others), each with the next color in order. Saves only when someone
  * is new. `current` is the record this window holds, which fills in what storage lost. Returns
