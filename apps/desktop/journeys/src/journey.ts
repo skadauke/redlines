@@ -92,10 +92,15 @@ interface Hook {
     setTracking(on: boolean, options?: { inFile?: boolean }): unknown;
     setViewMode(mode: string): void;
     getUiState(): Record<string, unknown>;
+    /** The marks of the document, as the journeys that decide a change read them (#1593). */
+    getParsed(): { marks: { id: string }[] };
+    accept(id: string | readonly string[]): void;
+    reject(id: string | readonly string[]): void;
   };
   controller: { createWith(text: string): Promise<void> };
   openFile(path: string, text: string): Promise<void>;
   dockToolbar(docked: boolean): void;
+  askAboutRefusals(kept: number, fit: number): Promise<string>;
   menuRow(text: string): { enabled: boolean; run(): boolean } | null;
   parsedAtViewport(): boolean;
 }

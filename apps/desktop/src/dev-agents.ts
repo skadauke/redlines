@@ -1,13 +1,19 @@
 // The agents of a plain page in development (`pnpm dev`), where there are no agent programs to run: a
 // scripted Claude, so that Ask's bubble, its citations and its actions can be seen and checked in a
 // browser, as the WebKit checks do. It answers an Ask with a canned answer that cites the first
-// sentence of the document, Alt Text's "Describe with Claude" with a canned description of the one picture
-// it is shown, and a comment's run with a canned reply. Never in a release build.
+// sentence of the document (or, for a question that says `Replace "a" with "b"`, makes that change,
+// as an agent that suggests changes would, #1593), Alt Text's "Describe with Claude" with a canned
+// description of the one picture it is shown, and a comment's run with a canned reply. Never in a
+// release build.
 //
 // With `?demo` it also has a scripted Codex, and both answer the beta demo's question
 // (docs/demo/README.md, step 4) as the real agents would: a status line, a short reply that cites
 // the file and line where the importer handles CRLF, and a tracked change to §3 of the demo
 // document (`demo-answers.ts`).
+//
+// With `?openclaw` it also has a scripted OpenClaw agent, Moby, which has no toolbox: it answers an
+// Ask and the chat from the document and the question in its prompt (#1595), after a long moment, as
+// its Gateway's turns take. `?openclaw=down` is one whose Gateway isn't answering.
 
 import { fakeProvider, fakeRelay, type FakeScript } from '@redlines/agents/fake-provider';
 import { createMacAgents, type MacAgents, type MacAgentsOptions } from '@redlines/agents';
@@ -81,6 +87,33 @@ export function createDevAgents(
         return;
       }
       const cited = firstSentence(seen.text.replace(/^ +\d+\t/gm, ''));
+      // A question that says what to replace is answered by doing it, as an agent that suggests
+      // changes would (#1593): `Replace "a" with "b"`, once for each pair it names. A change past
+      // the selection is held, and the answer says so.
+      const swaps = [
+        ...(request.prompt.split('\n').at(-1) ?? '').matchAll(/replace "([^"]+)" with "([^"]*)"/gi),
+      ];
+      if (swaps.length > 0) {
+        let made = 0;
+        let held = 0;
+        let failed = '';
+        for (const [, old_str = '', new_str = ''] of swaps) {
+          const result = await tools.call('str_replace', { old_str, new_str });
+          if (!result.isError) made++;
+          else if (/outside the selection/i.test(result.text)) held++;
+          else failed = result.text;
+        }
+        const said = [
+          made > 0 ? `I suggested ${made} ${made === 1 ? 'change' : 'changes'} in the text.` : '',
+          held > 0
+            ? `The same wording is in ${held} more ${held === 1 ? 'paragraph' : 'paragraphs'}, outside your selection; they are marked in the text.`
+            : '',
+          failed === '' ? '' : `One change failed: ${failed}`,
+          'This is a scripted answer, for development.',
+        ];
+        yield { type: 'done', finalText: said.filter((part) => part !== '').join(' ') };
+        return;
+      }
       // A question that asks for a long answer gets one, longer than the bubble, which scrolls (#1378).
       if (/\blong\b/i.test(request.prompt.split('\n').at(-1) ?? '')) {
         const paragraph =
@@ -137,6 +170,26 @@ export function createDevAgents(
       yield { type: 'done' };
     };
   const demoPage = new URLSearchParams(location.search).has('demo');
+  const openclaw = new URLSearchParams(location.search).get('openclaw');
+  // Moby has no toolbox: the document is in its prompt, between its markers, as `view` shows it.
+  const moby: FakeScript = async function* ({ request }) {
+    yield { type: 'status', text: 'Thinking…' };
+    await pause(1200);
+    if (openclaw === 'down') {
+      yield { type: 'error', message: 'Moby couldn’t be reached: the Gateway isn’t answering.' };
+      return;
+    }
+    const sent = /----- document -----\n([\s\S]*?)\n----- end of the document -----/.exec(
+      request.prompt,
+    );
+    const cited = firstSentence((sent?.[1] ?? '').replace(/^ +\d+\t/gm, ''));
+    yield {
+      type: 'done',
+      finalText: request.systemPrompt.includes('continuing conversation')
+        ? `Here is what I found in the document. This is a scripted answer from Moby, for development.\n\n- It opens with its first sentence [1]\n- I was sent the document in my prompt, and read no file\n\nSources:\n[1] "${cited}"\n\n<<next: What do the open comments ask for?>>`
+        : `This is a scripted answer from Moby, for development. It was sent the document and your question, and cites the first sentence [1].\n\nSources:\n[1] "${cited}"\n\n<<next: Who decides when it ships?>>`,
+    };
+  };
   // The handle Preferences gave it, read at every look, as the app's agents are.
   // `?models` lists Claude's models, so that the chat's picker shows its submenu; without it the
   // agent lists none, and Ask's bubble has no model list, as its checks expect.
@@ -157,6 +210,18 @@ export function createDevAgents(
       }),
       ...(demoPage
         ? [fakeProvider({ relay, id: 'codex', name: 'Codex', script: demo('codex') })]
+        : []),
+      ...(openclaw !== null
+        ? [
+            fakeProvider({
+              relay,
+              id: 'moby',
+              name: 'Moby',
+              readLimit: 'machine',
+              toolbox: false,
+              script: moby,
+            }),
+          ]
         : []),
     ],
     relay,

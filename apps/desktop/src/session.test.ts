@@ -8,6 +8,8 @@ import { createEditor, type Editor } from '@redlines/editor';
 import { parse } from '@redlines/format';
 import { peersShown } from '@redlines/sync';
 import { afterEach, describe, expect, it } from 'vitest';
+import { DocumentController, isEdited, type DocumentState } from './document.ts';
+import type { Host } from './host.ts';
 import { EVENTS, joinSession, ordinalOf, PortLog, windowNumberOf } from './session.ts';
 import type { Joined, Moved, Session, SessionPorts } from './session.ts';
 
@@ -428,6 +430,241 @@ describe('a document in two windows', () => {
     app.left.set(PATH, { base: 'Something else\n', records: [] });
     const one = await windowOn(app, 'doc-1', BASE);
     expect(one.editor.view.state.doc.toString()).toBe(BASE);
+  });
+});
+
+describe('the other windows hear what the file holds (#1596)', () => {
+  it('hears it from the leader’s own Save, which no other window asked for', async () => {
+    const app = new FakeApp();
+    const one = await windowOn(app, 'doc-1', BASE);
+    const two = await windowOn(app, 'doc-2', '');
+    const three = await windowOn(app, 'doc-3', '');
+    await settle(one, two, three);
+    type(one.editor, 'First', ' ONE');
+    await settle(one, two, three);
+    const text = one.editor.getDoc();
+    one.session.shareSaved(text);
+    await until(() => two.told.includes(text) && three.told.includes(text));
+    // Only the leader knows the windows: another window's share tells nobody.
+    const before = [one, two, three].map((w) => w.told.length);
+    two.session.shareSaved('Something else');
+    await wait(30);
+    expect([one, two, three].map((w) => w.told.length)).toEqual(before);
+  });
+
+  it('hears a save made for another window once, in the window that did not ask', async () => {
+    const app = new FakeApp();
+    const one = await windowOn(app, 'doc-1', BASE);
+    const two = await windowOn(app, 'doc-2', '');
+    const three = await windowOn(app, 'doc-3', '');
+    await settle(one, two, three);
+    type(two.editor, 'Third', ' TWO');
+    await settle(one, two, three);
+    const text = (await two.session.save())!;
+    await wait(30);
+    expect(three.told.filter((told) => told === text)).toHaveLength(1);
+    // The leader's document says it told them (`shareSaved`): they are not told again.
+    const again = (await three.session.save())!;
+    await wait(30);
+    expect(again).toBe(text);
+    expect(two.told.at(-1)).toBe(text);
+  });
+});
+
+/**
+ * A window as the app makes it (main.ts): an editor, the document's controller and the session,
+ * wired as `beginSession` wires them, over a file in memory.
+ */
+interface Shown {
+  label: string;
+  editor: Editor;
+  controller: DocumentController;
+  session: Session;
+  /** What the title bar and the close button's dot say: the one state they both read. */
+  edited(): boolean;
+}
+
+/** The file the windows share: what the leader writes is what is on disk. */
+class SharedFile {
+  disk: string;
+  writes: string[] = [];
+  constructor(text: string) {
+    this.disk = text;
+  }
+  host(): Host {
+    return {
+      read: async () => this.disk,
+      write: async (_path: string, text: string) => {
+        this.disk = text;
+        this.writes.push(text);
+      },
+      watch: async () => () => {},
+      askToSave: async () => 'cancel',
+      askToOverwrite: async () => 'cancel',
+      tellSaveFailed: async () => 'ok',
+    } as unknown as Host;
+  }
+}
+
+async function shownWindow(
+  app: FakeApp,
+  file: SharedFile,
+  label: string,
+  leads: boolean,
+): Promise<Shown> {
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  const box: { controller: DocumentController | null } = { controller: null };
+  const editor = createEditor(parent, {
+    doc: '',
+    author: { handle: 'ada', name: 'Ada' },
+    onChange: (text) => box.controller?.markEdited(text),
+  });
+  open.push(editor);
+  let state!: DocumentState;
+  const controller = new DocumentController(file.host(), editor, (next) => (state = next));
+  box.controller = controller;
+  if (leads) await controller.open(PATH);
+  else controller.followSession(PATH);
+  const session = await joinSession(app.ports(label), editor, {
+    path: PATH,
+    follow: !leads,
+    person: { handle: 'ada', name: 'Ada' },
+    diskText: () => controller.diskText,
+    save: async () => ((await controller.save()) ? controller.diskText : null),
+    onSaved: (text) => controller.savedBySession(text),
+    onLoaded: () => controller.sessionLoaded(),
+    onLead: () => controller.becameLeader(),
+    onTracking: (on) => editor.setTracking(on, { inFile: false }),
+    tracking: () => editor.getUiState().tracking,
+  });
+  controller.enterSession(session);
+  return { label, editor, controller, session, edited: () => isEdited(state) };
+}
+
+async function settled(...windows: Shown[]): Promise<void> {
+  for (let round = 0; round < 60; round++) {
+    await Promise.all(windows.map((w) => w.session.binding.settled()));
+    const versions = new Set(windows.map((w) => w.session.binding.replica.version));
+    if (versions.size === 1 && windows.every((w) => w.session.confirmed)) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+describe('what the title says after a save, in every window (#1596)', () => {
+  /** The document open in a window for each label, the first of which leads, as New Window makes them. */
+  async function open3(...labels: string[]): Promise<{ file: SharedFile; all: Shown[] }> {
+    const app = new FakeApp();
+    const file = new SharedFile(BASE);
+    const all: Shown[] = [];
+    for (const label of labels) all.push(await shownWindow(app, file, label, all.length === 0));
+    await settled(...all);
+    return { file, all };
+  }
+
+  /** `saver` types a word, and every window says Edited; it saves, and none of them says it any more. */
+  async function saveFrom(file: SharedFile, saver: Shown, all: Shown[], word: string) {
+    type(saver.editor, 'Second', ` ${word}`);
+    await settled(...all);
+    const edited = () => all.map((w) => w.edited());
+    expect(edited(), `after typing in ${saver.label}`).toEqual(all.map(() => true));
+    expect(await saver.controller.save()).toBe(true);
+    await settled(...all);
+    expect(edited(), `after saving in ${saver.label}`).toEqual(all.map(() => false));
+    // What every window shows is what the file holds.
+    for (const w of all) expect(w.editor.getDoc(), w.label).toBe(file.disk);
+  }
+
+  it('clears Edited in both windows, saved from the one that leads', async () => {
+    const { file, all } = await open3('main', 'doc-1');
+    await saveFrom(file, all[0]!, all, 'ONE');
+  });
+
+  it('clears Edited in both windows, saved from the other one', async () => {
+    const { file, all } = await open3('main', 'doc-1');
+    await saveFrom(file, all[1]!, all, 'TWO');
+  });
+
+  it('clears Edited in all three windows, from whichever one saves', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    for (const saver of [all[0]!, all[2]!, all[1]!]) await saveFrom(file, saver, all, saver.label);
+    expect(file.writes).toHaveLength(3);
+  });
+
+  /** An agent's write, as the app makes it: the whole new text, from the window that leads. */
+  async function agentWrites(w: Shown, file: SharedFile): Promise<void> {
+    const next = w.editor.getDoc().replace('Second paragraph', 'Second AGENT paragraph');
+    await w.controller.applyAgentEdit(next, { group: 'run-1', agent: 'Claude' });
+    expect(file.disk).toBe(next);
+  }
+
+  it('clears nothing to clear, but keeps every window clean, when an agent writes the document (#1625)', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    await agentWrites(all[0]!, file);
+    await settled(...all);
+    await until(() => all.every((w) => !w.edited()));
+    for (const w of all) expect(w.editor.getDoc(), w.label).toBe(file.disk);
+  });
+
+  it('keeps every window clean when the agent runs in a window that does not lead (#1625)', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    const [one, , three] = all as [Shown, Shown, Shown];
+    const next = three.editor.getDoc().replace('Second paragraph', 'Second AGENT paragraph');
+    await three.controller.applyAgentEdit(next, { group: 'run-1', agent: 'Claude' });
+    await settled(...all);
+    await until(() => all.every((w) => !w.edited()));
+    expect(file.disk).toBe(next);
+    expect(file.writes).toHaveLength(1);
+    for (const w of all) expect(w.editor.getDoc(), w.label).toBe(file.disk);
+    expect(one.controller.state.dirty).toBe(false);
+  });
+
+  it('keeps a window with its own unsaved edits as Edited after an agent writes (#1625)', async () => {
+    const { file, all } = await open3('main', 'doc-1');
+    const [one, two] = all as [Shown, Shown];
+    await agentWrites(one, file);
+    await settled(...all);
+    await until(() => !two.edited());
+    type(two.editor, 'Third', ' MINE');
+    await settled(...all);
+    expect(all.map((w) => w.edited())).toEqual([true, true]);
+    // Another agent write while the document has unsaved edits stays unsaved too: no window is told.
+    await one.controller.applyAgentEdit(one.editor.getDoc(), { group: 'run-2', agent: 'Claude' });
+    await settled(...all);
+    expect(all.map((w) => w.edited())).toEqual([true, true]);
+  });
+
+  it('clears Edited in the windows that are left after the middle one closed', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    const [one, two, three] = all as [Shown, Shown, Shown];
+    type(three.editor, 'Third', ' THREE');
+    await settled(...all);
+    // The window closes as main.ts closes it: it leaves the session, and the others go on.
+    await two.session.stop();
+    await until(() => three.session.number === 2);
+    await saveFrom(file, one, [one, three], 'ONE');
+    await saveFrom(file, three, [one, three], 'THREE');
+  });
+
+  it('clears Edited in the windows that are left after the leader closed', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    const [one, two, three] = all as [Shown, Shown, Shown];
+    type(two.editor, 'Third', ' TWO');
+    await settled(...all);
+    await one.session.stop();
+    await until(() => two.session.leading);
+    await settled(two, three);
+    await saveFrom(file, two, [two, three], 'TWO');
+    await saveFrom(file, three, [two, three], 'THREE');
+  }, 10_000);
+
+  it('clears Edited when the save writes the file’s record of Track Changes too', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    // Track Changes is the document's, which the file records when it is saved (format §5.6).
+    all[0]!.editor.setTracking(true, { inFile: true });
+    await wait(60);
+    await saveFrom(file, all[0]!, all, 'ONE');
+    expect(file.disk).toContain('tracking');
   });
 });
 

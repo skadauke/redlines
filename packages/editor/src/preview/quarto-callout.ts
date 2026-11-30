@@ -17,7 +17,8 @@ import { dialectFacet } from '../dialect.ts';
 import { trackedText } from '../tracked/decorations.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { calloutMenuEffect, calloutName, drawChevron, drawIcon } from './callout.ts';
-import { calloutsOf, divsOf, type QuartoCallout, titleHeading } from './divs.ts';
+import { allDivsOf, calloutsOf, inQuote, type QuartoCallout, titleHeading } from './divs.ts';
+import { revealsLines, selectionIn } from './reveal.ts';
 
 /** A press of a callout's chevron: the position of its opening fence. */
 const toggleFold = StateEffect.define<number>();
@@ -36,7 +37,7 @@ const turned = StateField.define<readonly number[]>({
           .filter((pos) => {
             const line = tr.state.doc.lineAt(pos);
             // (A fence in a list item is indented from its text, so as far as its item's.)
-            return line.from === pos && /^ *:{3,}/.test(line.text);
+            return line.from === pos && /^[ >]*:{3,}/.test(line.text);
           })
       : value;
     for (const effect of tr.effects) {
@@ -191,13 +192,6 @@ class QuartoTitleWidget extends WidgetType {
 
 const HIDDEN = Decoration.replace({});
 
-/** Whether a selection touches the lines `from` to `to` (1-based, inclusive). */
-function touchesLines(state: EditorState, from: number, to: number): boolean {
-  const start = state.doc.line(from).from;
-  const end = state.doc.line(to).to;
-  return state.selection.ranges.some((range) => range.from <= end && range.to >= start);
-}
-
 /** Whether any line before line `n` holds text. */
 function hasTextBefore(doc: EditorState['doc'], n: number): boolean {
   for (let i = n - 1; i >= 1; i--) if (doc.line(i).text.trim() !== '') return true;
@@ -222,14 +216,14 @@ export function quartoCalloutBoxes(state: EditorState): QuartoBox[] {
   const { doc } = state;
   const found: QuartoBox[] = [];
   const flipped = state.field(turned);
-  for (const callout of calloutsOf(doc, divsOf(doc))) {
+  for (const callout of calloutsOf(doc, allDivsOf(doc))) {
     const last = found.at(-1);
     if (last && callout.open < last.close) continue;
     const first = doc.line(callout.open);
     const asWritten = callout.collapse === true;
-    const opened = touchesLines(state, callout.open, callout.close);
+    const opened = selectionIn(state, callout.open, callout.close);
     const folded = !opened && asWritten !== flipped.includes(first.from);
-    const onClose = touchesLines(state, callout.close, callout.close);
+    const onClose = revealsLines(state, callout.close, callout.close);
     found.push({
       open: callout.open,
       close: callout.close,
@@ -244,7 +238,7 @@ export function quartoCalloutDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const { doc } = state;
-  const callouts = calloutsOf(doc, divsOf(doc));
+  const callouts = calloutsOf(doc, allDivsOf(doc));
   if (callouts.length === 0) return Decoration.none;
   const flipped = state.field(turned);
   const ranges: Range<Decoration>[] = [];
@@ -266,17 +260,17 @@ export function quartoCalloutDecorations(state: EditorState): DecorationSet {
     const first = doc.line(callout.open);
     const closer = doc.line(callout.close);
     const asWritten = callout.collapse === true;
-    const opened = touchesLines(state, callout.open, callout.close);
+    const opened = selectionIn(state, callout.open, callout.close);
     const folded = !opened && asWritten !== flipped.includes(first.from);
-    const onOpen = touchesLines(state, callout.open, callout.open);
-    const onClose = touchesLines(state, callout.close, callout.close);
+    const onOpen = revealsLines(state, callout.open, callout.open);
+    const onClose = revealsLines(state, callout.close, callout.close);
     const heading =
       callout.attributes['title'] === undefined &&
       callout.title !== '' &&
       callout.open + 1 < callout.close
         ? doc.line(callout.open + 1)
         : null;
-    const onHeading = heading !== null && touchesLines(state, heading.number, heading.number);
+    const onHeading = heading !== null && revealsLines(state, heading.number, heading.number);
 
     const visibleLast = folded ? callout.open : onClose ? callout.close : callout.close - 1;
     const visibleLines = folded ? [callout.open] : lines(callout.open, callout.close);
@@ -293,7 +287,9 @@ export function quartoCalloutDecorations(state: EditorState): DecorationSet {
     if (!onOpen) {
       const parts = heading ? headingTitle(state, callout) : null;
       // The fence's indent in a list item stays, drawn as the item's (decorations.ts).
-      const start = first.from + first.text.search(/\S/);
+      // In a quote, so is its marks'; they are drawn by the quote.
+      const inside = inQuote(first.text, callout.quote);
+      const start = first.from + (inside?.at ?? 0) + (inside?.rest ?? first.text).search(/\S/);
       const widget = new QuartoTitleWidget(callout, folded, parts, start === first.from);
       ranges.push(Decoration.replace({ widget }).range(start, first.to));
     }

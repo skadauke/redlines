@@ -36,10 +36,15 @@ for (const textSize of [1, 2]) {
       await expect(bubble.locator('.rl-qa-answer')).toBeVisible({ timeout: 6000 });
       await j.settle();
 
-      // About half the window, and the rest scrolls, with no scroll bar across.
+      // About half the window, and the rest scrolls, with no scroll bar across. A large text size
+      // leaves the exchange less than the two lines of the answer that the bubble always shows,
+      // under the agent's name (#1589): it is as high as they need, which is its least height.
       const windowHeight = await j.page.evaluate(() => innerHeight);
       const box = await bubble.boundingBox();
-      expect(box!.height).toBeLessThanOrEqual(windowHeight / 2 + 1);
+      const least = await bubble.evaluate(
+        (el) => parseFloat(/min\(([\d.]+)px/.exec(el.style.minHeight)?.[1] ?? '0') || 0,
+      );
+      expect(box!.height).toBeLessThanOrEqual(Math.max(windowHeight / 2, least) + 1);
       const scroll = await exchange.evaluate((el) => ({
         down: el.scrollHeight > el.clientHeight,
         across: el.scrollWidth > el.clientWidth,

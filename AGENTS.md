@@ -151,7 +151,17 @@ repo root.
   (`src-tauri/src/dev_log.rs`, `src/dev-log.ts`): refusals, alerts, errors, agent runs, slow
   keystrokes, and entries in `entries/` beside it: Write to Log… (Help, the sidebar's bug button,
   ⌥⇧⌘L) saves a note, screenshots, the whole document and the window's state, and each refusal and
-  "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`).
+  "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`). A
+  refusal is the editor's (`onNotice`) or a command's: a plugin says it through its `refuse` option
+  beside `notice`, which `src/dev-log-notices.ts` routes to the same entry; the notice of a widened
+  edit is a `note` line, and any other notice an `alert` line, with no entry. A release build keeps
+  the refusal and question entries and nothing else of it (#1562: the newest 200, 16 MB, no keys,
+  no lines, and no file name, length or hash of the document; `KEEPS_REFUSALS` in `dev_log.rs`,
+  `createDevLog` in `src/dev-log.ts`), on the Mac, in `~/Library/Logs/md.redlines.editor/refusals/`
+  (`entries/` in it), not in the `dev/` of a test build, whose entries its pruning would delete;
+  Report a Problem offers the newest five in a sheet (`src/ui/report-refusals.ts`, which says how
+  many fit the link) and puts them in the report only if the person says so (`dev_log_recent` gives
+  the page just what a report holds, `src/kept-refusals.ts`, `reportFor` in `src/crash-report.ts`).
   In `pnpm tauri dev`, `__simulateFailure('throw' | 'reject' | 'hang' | 'panic' | 'terminate')` in
   the page's console makes each happen
 - Recovery (`apps/desktop/src-tauri/src/recovery.rs`, `src/recovery.ts`): while a document has
@@ -178,7 +188,9 @@ repo root.
 - The `redlines` program: in `apps/desktop/redlines`, the same two commands. Its tests run the real
   program on real files (`tests/commands.rs`), and need the bundle: run `scripts/build-redlines`
   again after changing `packages/cli` or `packages/format`. `src/engine.rs` is the host that
-  `packages/cli/src/quickjs-entry.ts` describes, and `redlines mcp --relay <socket>`
+  `packages/cli/src/quickjs-entry.ts` describes, `src/app.rs` asks the running app about a file
+  open in it, whose window then takes the edit (#1351; the app's end is
+  `src-tauri/src/command_line/documents.rs`), and `redlines mcp --relay <socket>`
   (`src/relay.rs`) is the pipe from an agent to the app, with no JavaScript
 - The skill (`integrations/skill/body.md`) is one text, and `scripts/build-skills.ts` makes its copies
   for Claude Code, Codex and OpenClaw (`integrations/*/skills/redlines/SKILL.md`), the Claude Code
@@ -360,9 +372,17 @@ repo root.
   both lists and granted to the windows whose code calls it; `src/command-permissions.node.test.ts`
   fails when a window's grants and the commands its code names (its entry point and what it
   imports) differ. Code a window shouldn't call goes in a file that window doesn't import.
-- News that must not interrupt goes in a notification (`apps/desktop/src/ui/notifications.ts`):
-  small cards stacked in the lower-right corner, in the theme's grays (never red), that never take
-  the focus. Updates use them (`src/update-notifications.ts`); no dialog ever tells of an update.
+- What the app says is one of four kinds, and its kind decides where it shows (#1556,
+  `apps/desktop/src/ui/messages.ts`, [design §5.15](docs/design.md)): a **refusal** (something you
+  tried didn't happen) or a **warning** (something went wrong, or may be lost) at the top center,
+  under the title bar, where a warning stays until it has been read; **news** (worth knowing, asks
+  nothing now) or a **question** (waits for its buttons) in the lower right, where it must not
+  interrupt. It is a notification (`apps/desktop/src/ui/notifications.ts`): a small card in the
+  theme's grays (never red) that never takes the focus, and it says its kind (`kind`). What a
+  person's own action did, in a word or two ("Track Changes on"), is passing words
+  (`notice.flash`). The table of design §5.15 has a row for every kind of message each source
+  makes: a new message adds its row, and `messages.node.test.ts` fails without it. Updates use
+  notifications (`src/update-notifications.ts`); no dialog ever tells of an update.
 - Interface text is never too small to read: at least 13 px, and 12 px for a caption, a timestamp
   or a hint. Give it the theme's sizes, `var(--rl-size-ui)` and `var(--rl-size-ui-small)`, or,
   where it follows the text size as the margin notes do, `var(--rl-size-ui-scaled)` and

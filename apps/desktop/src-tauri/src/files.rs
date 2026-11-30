@@ -317,6 +317,24 @@ fn run(command: &mut std::process::Command) -> io::Result<()> {
 }
 
 /// Opens the print dialog for the window's page. The page makes itself ready first (`src/print.ts`).
+/// On the Mac the print operation is the app's own (`src/pdf.rs`), with the page's margin in its
+/// print info as Export as PDF has it: Tauri's `print` gives it none (#1598).
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn print_window(window: WebviewWindow) -> Result<(), String> {
+    let (started, outcome) = std::sync::mpsc::channel();
+    window
+        .with_webview(move |webview| {
+            let _ = started.send(crate::pdf::print_with_panel(webview.inner()));
+        })
+        .map_err(|error| error.to_string())?;
+    outcome
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .map_err(|_| "Timed out opening the print dialog".to_string())?
+}
+
+/// Opens the print dialog for the window's page. The page makes itself ready first (`src/print.ts`).
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn print_window(window: WebviewWindow) -> Result<(), String> {
     window.print().map_err(|error| error.to_string())

@@ -14,7 +14,9 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import type { KeptRefusal } from './kept-refusals.ts';
 import type { Notification, Notifications } from './ui/notifications.ts';
+import type { RefusalsAnswer } from './ui/report-refusals.ts';
 import {
   documentShape,
   problemText,
@@ -85,9 +87,25 @@ const LOGGED_PER_MINUTE = 10;
 
 const KEY = 'problem';
 
+/**
+ * The refusals the Mac kept, which a report may hold if the person says so (#1562): the app's, and
+ * the sheet that asks.
+ */
+export interface RefusalOffer {
+  /** The newest refusals and questions kept, newest first. */
+  recent(): Promise<KeptRefusal[]>;
+  /**
+   * Asks whether to put them in the report: include them, leave them out, or cancel the report.
+   * `fit` is how many of them, the newest, the report has room for.
+   */
+  ask(kept: readonly KeptRefusal[], fit: number): Promise<RefusalsAnswer>;
+}
+
 interface CrashWatchOptions {
   link: CrashLink;
   notifications: Notifications;
+  /** Where Report a Problem offers the refusals the Mac kept; without it, a report holds none. */
+  refusals?: RefusalOffer;
   /** The document's text, for its shape only. */
   getText: () => string;
   /** Where the reader is, in a few words ("87% down"). */
@@ -185,10 +203,42 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
     }
   };
 
+  /**
+   * The refusals the person chose to put in a report: none, or the newest the Mac kept that the
+   * report has room for, which they are asked about before anything is read into it; null if they
+   * cancelled it.
+   */
+  const chooseRefusals = async (
+    problem: Problem | null,
+    environment: Environment,
+    shape: Shape | null,
+  ): Promise<KeptRefusal[] | null> => {
+    const offer = options.refusals;
+    if (!offer) return [];
+    let kept: KeptRefusal[];
+    try {
+      kept = await offer.recent();
+    } catch (error) {
+      // What can't be read can't be offered: the report goes without.
+      console.error('Could not read the refusals', error);
+      return [];
+    }
+    if (kept.length === 0) return [];
+    // How many the link has room for is what the person is told: where not even the words of one
+    // fit, as with a long trace, there is nothing to offer.
+    const fit = reportFor(problem, environment, shape, kept).refusals;
+    if (fit === 0) return [];
+    const answer = await offer.ask(kept, fit);
+    return answer === 'cancel' ? null : answer === 'include' ? kept.slice(0, fit) : [];
+  };
+
   const openReport = async (problem: Problem | null) => {
     try {
       const environment = await link.environment();
-      const report = reportFor(problem, environment, problem?.shape ?? currentShape());
+      const shape = problem?.shape ?? currentShape();
+      const refusals = await chooseRefusals(problem, environment, shape);
+      if (refusals === null) return;
+      const report = reportFor(problem, environment, shape, refusals);
       await link.openLink(report.url);
     } catch (error) {
       console.error('Could not open the report', error);
@@ -214,6 +264,8 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
     cards.push(now());
     const card = notifications.show({
       key: KEY,
+      // Something went wrong: at the top center, until it is read (#1556).
+      kind: 'warning',
       text: problemText(problem),
       dismissLabel: 'Dismiss',
       secondaryAction: { label: 'Reveal Log', run: () => void revealLog() },
@@ -247,6 +299,8 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
     };
     notifications.show({
       key: KEY,
+      // A problem is a warning; the edits that came back after a crash are news.
+      kind: problem ? 'warning' : 'news',
       text: problem
         ? 'Redlines had a problem and recovered your document.'
         : 'Redlines recovered your unsaved edits.',

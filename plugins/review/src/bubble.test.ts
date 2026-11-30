@@ -30,6 +30,8 @@ describe('the review card of a place, for the toolbar', () => {
     const card = review.bubbleAt({ pos: at(editor, 'new ') + 1 });
     expect(card).not.toBeNull();
     expect(card?.querySelector('.rl-bubble-name')?.textContent).toBe('Ada Lovelace');
+    // A long name is cut with an ellipsis, so the whole of it is its hint.
+    expect(card?.querySelector<HTMLElement>('.rl-bubble-name')?.title).toBe('Ada Lovelace');
     expect(card?.querySelector('.rl-bubble-what')?.textContent).toBe('Inserted “new”');
     expect([...(card?.querySelectorAll('button') ?? [])].map((b) => b.textContent)).toEqual([
       'Accept',

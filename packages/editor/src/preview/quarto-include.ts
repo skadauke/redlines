@@ -37,6 +37,7 @@ import {
   setIncludeTexts,
 } from './include-texts.ts';
 import { citationsStamp, listMayChange } from './quarto-cites.ts';
+import { revealsSource } from './reveal.ts';
 import {
   mountReading,
   outerFacet,
@@ -255,11 +256,9 @@ export function includeDecorations(state: EditorState): DecorationSet {
   ].join(' ');
   const ranges: Range<Decoration>[] = [];
   for (const line of lines) {
-    // The source shows for a caret on the line or a selection inside it; a selection that spans
-    // the block (Select All) leaves it drawn.
-    const spans = state.selection.ranges.some((r) => r.from < line.from && r.to > line.to);
-    const touches = state.selection.ranges.some((r) => r.from <= line.to && r.to >= line.from);
-    if (touches && !spans) continue;
+    // The source shows for a caret on the line or a selection made inside it; a selection that
+    // covers the block (Select All) leaves it drawn.
+    if (revealsSource(state, line.from, line.to)) continue;
     // (The drawing follows the texts of the includes inside it too, and what their citations print
     // with, which is the whole document's.)
     const nested = nestedTexts(line.path, texts);

@@ -27,6 +27,7 @@ import {
   type OpenClawConnection,
   type TailscaleStatus,
 } from '@redlines/agents';
+import { defaultAgentSetting } from '../settings.ts';
 
 const peer = (name: string, os: string, online: boolean) => ({
   name,
@@ -167,24 +168,24 @@ export function devGuided(query: URLSearchParams): GuidedDeps & SheetDeps {
   const ts = query.get('ts') ?? 'ready';
   const probe = query.get('probe') ?? 'found';
   const node = query.get('node') ?? 'pairing';
-  let list: OpenClawConnection[] =
-    query.get('oc') === 'card'
-      ? [
-          {
-            handle: 'moby-ada',
-            name: 'Moby',
-            computer: 'studio-mini',
-            url: 'wss://studio-mini.yak-bebop.ts.net',
-            level: 'suggest',
-            folders: ['/Users/ada/Documents/Work', '/Users/ada/Notes'],
-            created: Math.round(Date.now() / 1000) - 86400,
-            last_used: Math.round(Date.now() / 1000) - 5,
-            node_token: true,
-            operator_token: true,
-            device_key: true,
-          },
-        ]
-      : [];
+  // `?oc=card` lists a connection of the guided setup, for a look at its row and its card.
+  let list: OpenClawConnection[] = (query.get('oc') ?? '').split(',').includes('card')
+    ? [
+        {
+          handle: 'moby-ada',
+          name: 'Moby',
+          computer: 'studio-mini',
+          url: 'wss://studio-mini.yak-bebop.ts.net',
+          level: 'suggest',
+          folders: ['/Users/ada/Documents/Work', '/Users/ada/Notes'],
+          created: Math.round(Date.now() / 1000) - 86400,
+          last_used: Math.round(Date.now() / 1000) - 5,
+          node_token: true,
+          operator_token: true,
+          device_key: true,
+        },
+      ]
+    : [];
   const where = (handle: string) => list.find((one) => one.handle === handle);
   return {
     owner: 'ada',
@@ -253,6 +254,8 @@ export function devGuided(query: URLSearchParams): GuidedDeps & SheetDeps {
       stop: () => Promise.resolve(),
     },
     chooseFolder: () => Promise.resolve('/Users/ada/Projects'),
+    // The plain page keeps the default agent in its own settings, as the app does.
+    defaultAgent: defaultAgentSetting,
     ...(query.get('test') === '1'
       ? {
           test: {

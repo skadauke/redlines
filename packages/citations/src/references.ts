@@ -41,7 +41,11 @@ function joined(names: string[], and: string, serial: boolean): string {
   return `${names.slice(0, -1).join(', ')}${serial ? ',' : ''} ${and} ${names.at(-1)}`;
 }
 
-const givenFirst = (name: Name) => (name.given ? `${name.given} ${name.family}` : name.family);
+/** Chicago writes the initials of "O.-J." as "O. J." (a hyphenated name, "Jean-Paul", stays whole). */
+const chicagoGiven = (given: string) => given.replace(/(\p{L}\.)-(?=\p{L}\.)/gu, '$1 ');
+
+const givenFirst = (name: Name) =>
+  name.given ? `${chicagoGiven(name.given)} ${name.family}` : name.family;
 
 /** The first `count` names of a list, which the style's `subsequent-author-substitute` replaces. */
 interface Swap {
@@ -85,7 +89,7 @@ function creators(entry: Entry, style: Context['style'], swap?: Swap): string {
   // Chicago: the first name inverted, the rest as written; more than ten, the first seven.
   const [first, ...rest] = names;
   const each = put([
-    first?.given ? `${first.family}, ${first.given}` : (first?.family ?? ''),
+    first?.given ? `${first.family}, ${chicagoGiven(first.given)}` : (first?.family ?? ''),
     ...rest.map(givenFirst),
   ]);
   // Two names take a comma too, after the first one's inverted given name.
@@ -160,7 +164,9 @@ function chicago(entry: Entry, ctx: Context, author: string): Run[] {
         entry.authors.length > 0 && entry.editors.length > 0
           ? `, edited by ${joined(entry.editors.map(givenFirst), 'and', true)}`
           : '';
-      put(`${by}${entry.pages ? `, ${entry.pages}` : ''}. `);
+      // chicago-author-date.csl of the trial (#1657), Chicago's 18th edition, leaves a chapter's pages
+      // out (the 17th prints them); citeproc-js prints none.
+      put(`${by}. `);
     }
     if (imprint) put(`${imprint}. `);
   } else if (type === 'thesis') {
@@ -263,7 +269,7 @@ function numbered(entry: Entry, author: string): Run[] {
           const names = editors.map((name) =>
             name.given ? `${initials(name.given)} ${name.family}` : name.family,
           );
-          put(`${joined(names, 'and', true)}, ${names.length === 1 ? 'Ed.' : 'Eds.'} `);
+          put(`${joined(names, 'and', true)}, ${names.length === 1 ? 'Ed.' : 'Eds.'}, `);
         }
       }
       const imprint = [entry.place, entry.publisher].filter(Boolean).join(': ');
@@ -279,8 +285,15 @@ function numbered(entry: Entry, author: string): Run[] {
     const imprint = [entry.place, entry.publisher].filter(Boolean).join(': ');
     put(`${[imprint, year].filter(Boolean).join(', ')}.`);
   }
-  if (entry.doi) put(` doi: ${entry.doi}.`);
-  else if (entry.url) put(` ${entry.url}`);
+  if (entry.doi) {
+    // In the trial's IEEE style only an article's DOI follows a comma ("1984, doi: 10.1/x.");
+    // a book, a chapter and a thesis keep the period ("1990. doi: 10.1/x.").
+    const last = runs.at(-1);
+    if (type === 'article' && last?.text.endsWith('.')) {
+      last.text = last.text.slice(0, -1);
+      put(`, doi: ${entry.doi}.`);
+    } else put(` doi: ${entry.doi}.`);
+  } else if (entry.url) put(` ${entry.url}`);
   return tidy(runs);
 }
 

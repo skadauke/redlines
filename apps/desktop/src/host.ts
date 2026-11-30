@@ -233,10 +233,24 @@ export interface Host {
    */
   readNamed(path: string): Promise<string>;
   /**
-   * Lets the page load the images in the project folder of the document at `path`, which the
-   * window must hold: true once it may, false when it may not (and no image loads).
+   * Adds a BibTeX entry to the bibliography at `path` (made when it isn't there), after a blank
+   * line: Insert Citation's write. In the app, only a `.bib` file inside a project a sidebar shows.
+   * Rejects with a line to show the person.
    */
-  allowImages(path: string): Promise<boolean>;
+  appendBibliography(path: string, text: string): Promise<void>;
+  /**
+   * The text of Crossref's answer at `url` (`https://api.crossref.org/works…`, and no other):
+   * Insert Citation's one question to the network, asked when the person asks. Rejects with a
+   * line to show the person.
+   */
+  lookupCitation(url: string): Promise<string>;
+  /**
+   * Lets the page load the images in the project folder of the document at `path`, which the
+   * window must hold, and in its reach (#1557): the folder its pictures may come from besides the
+   * project, the home folder or the document's drive. Resolves to that folder once the page may,
+   * and to null when it may not (and no image loads).
+   */
+  allowImages(path: string): Promise<string | null>;
   /** The URL the page loads the file at `path` from, once `allowImages` is true; null if none. */
   imageUrl(path: string): string | null;
   /**
@@ -688,7 +702,9 @@ function createTauriHost(): Host {
       await invoke('allow_document', { path });
     },
     readNamed: (path) => invoke<string>('read_named_file', { path }),
-    allowImages: (path) => invoke<boolean>('show_images', { path }),
+    appendBibliography: (path, text) => invoke('append_bibliography_entry', { path, text }),
+    lookupCitation: (url) => invoke<string>('lookup_citation', { url }),
+    allowImages: (path) => invoke<string | null>('show_images', { path }),
     imageUrl: (path) => convertFileSrc(path),
     imageStamps: (paths) => invoke<(string | null)[]>('image_stamps', { paths }),
     imageSizes: async (paths) =>
@@ -842,7 +858,10 @@ declare global {
   interface Window {
     __redlinesImages?: DevImages;
     /** The development page's folder in memory: puts a file beside the document (a journey's). */
-    __redlinesFiles?: { write(path: string, text: string): void };
+    __redlinesFiles?: {
+      write(path: string, text: string): void;
+      read(path: string): string | undefined;
+    };
     /** The windows the development page was asked to open, with their lines (a cited file's). */
     __redlinesWindows?: { path: string | null; line: number | null }[];
   }
@@ -871,7 +890,10 @@ function createBrowserHost(): Host {
     : null;
   if (dev) window.__redlinesImages = dev;
   if (import.meta.env.DEV)
-    window.__redlinesFiles = { write: (path, text) => void files.set(path, text) };
+    window.__redlinesFiles = {
+      write: (path, text) => void files.set(path, text),
+      read: (path) => files.get(path),
+    };
   const windows: { path: string | null; line: number | null }[] = [];
   if (import.meta.env.DEV) window.__redlinesWindows = windows;
   const read = (path: string) => {
@@ -969,8 +991,33 @@ function createBrowserHost(): Host {
     // Every file of the folder is the tab's own, and it remembers nothing.
     allowDocument: () => Promise.resolve(),
     readNamed: read,
-    // The images added in this tab are in its memory, in the folder of the document.
-    allowImages: () => Promise.resolve(true),
+    appendBibliography: (path, text) => {
+      const before = files.get(path) ?? '';
+      const gap =
+        before.trim() === '' || before.endsWith('\n\n')
+          ? ''
+          : before.endsWith('\n')
+            ? '\n'
+            : '\n\n';
+      files.set(path, `${before}${gap}${text.endsWith('\n') ? text : `${text}\n`}`);
+      return Promise.resolve();
+    },
+    // A tab asks the page's own network; only Crossref's works are asked, as the app does.
+    lookupCitation: async (url) => {
+      if (!/^https:\/\/api\.crossref\.org\/works(?:[/?]|$)/.test(url)) {
+        throw new Error('That address isn’t one citations are looked up at.');
+      }
+      const reply = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        redirect: 'error',
+      });
+      if (reply.status === 404) throw new Error('Crossref has no work with that DOI.');
+      if (!reply.ok) throw new Error('Crossref didn’t answer.');
+      return reply.text();
+    },
+    // The images added in this tab are in its memory, in the folder of the document, which is all
+    // there is to reach.
+    allowImages: () => Promise.resolve(''),
     imageUrl: (path) => {
       const image = images.get(path);
       if (!image) return null;

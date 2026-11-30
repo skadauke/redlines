@@ -110,9 +110,9 @@ async function picture(page: Page): Promise<void> {
   });
 }
 
-async function open(j: Journey): Promise<void> {
+async function open(j: Journey, doc = DOC): Promise<void> {
   await picture(j.page);
-  await j.page.evaluate((doc) => window.__redlines!.editor.setDoc(doc), DOC);
+  await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), doc);
   await expect
     .poll(() =>
       j.page.evaluate(() => document.querySelector<HTMLImageElement>('.rl-image img')?.complete),
@@ -177,15 +177,197 @@ const bandColor = (page: Page) =>
       : null;
   });
 
+/**
+ * The stretches between the first band's top and the last band's bottom that nothing selected
+ * covers: no band, and no table, whose cells are drawn selected. Empty when the selection reads as
+ * one region (#1572).
+ */
+const whiteBetween = (page: Page) =>
+  page.evaluate(() => {
+    const spans: [number, number][] = [];
+    for (const band of document.querySelectorAll('.rl-sel-band')) {
+      const box = band.getBoundingClientRect();
+      spans.push([box.top, box.bottom]);
+    }
+    const first = spans.length ? Math.min(...spans.map(([top]) => top)) : 0;
+    const last = spans.length ? Math.max(...spans.map(([, bottom]) => bottom)) : 0;
+    for (const table of document.querySelectorAll('.cm-content > .rl-tbl-scroll')) {
+      const box = table.getBoundingClientRect();
+      if (box.top >= first && box.bottom <= last) spans.push([box.top, box.bottom]);
+    }
+    spans.sort((a, b) => a[0] - b[0]);
+    const found: [number, number][] = [];
+    let reach = spans[0]?.[1] ?? 0;
+    for (const [top, bottom] of spans.slice(1)) {
+      if (top > reach + 0.5) found.push([Math.round(reach), Math.round(top)]);
+      reach = Math.max(reach, bottom);
+    }
+    return found;
+  });
+
+/** Where the text of the drawn line that holds `text` ends and starts, without its room around. */
+const textEdges = (page: Page, text: string) =>
+  page.evaluate((needle) => {
+    const line = Array.from(document.querySelectorAll<HTMLElement>('.cm-line')).find((el) =>
+      el.textContent?.includes(needle),
+    )!;
+    const box = line.getBoundingClientRect();
+    const style = getComputedStyle(line);
+    return {
+      top: box.top + (parseFloat(style.paddingTop) || 0),
+      bottom: box.bottom - (parseFloat(style.paddingBottom) || 0),
+    };
+  }, text);
+
+/**
+ * The stretches from the text of the line that holds \`first\` to the text of the line that holds
+ * \`last\` that nothing selected covers: the text of those two lines, a band, or a table (#1572).
+ */
+const whiteFrom = (page: Page, first: string, last: string) =>
+  page.evaluate(
+    ([from, to]) => {
+      const textOf = (needle: string): [number, number] => {
+        const line = Array.from(document.querySelectorAll<HTMLElement>('.cm-line')).find((el) =>
+          el.textContent?.includes(needle),
+        )!;
+        const box = line.getBoundingClientRect();
+        const style = getComputedStyle(line);
+        return [
+          box.top + (parseFloat(style.paddingTop) || 0),
+          box.bottom - (parseFloat(style.paddingBottom) || 0),
+        ];
+      };
+      const start = textOf(from!);
+      const end = textOf(to!);
+      const spans: [number, number][] = [start, end];
+      for (const el of document.querySelectorAll('.rl-sel-band, .cm-content > .rl-tbl-scroll')) {
+        const box = el.getBoundingClientRect();
+        spans.push([box.top, box.bottom]);
+      }
+      spans.sort((a, b) => a[0] - b[0]);
+      const found: [number, number][] = [];
+      let reach = spans[0]![1];
+      for (const [top, bottom] of spans.slice(1)) {
+        if (top > start[1] - 1 && top > reach + 0.5 && top < end[0] + 1) {
+          found.push([Math.round(reach), Math.round(top)]);
+        }
+        reach = Math.max(reach, bottom);
+      }
+      return found;
+    },
+    [first, last],
+  );
+
+/** The first band's top and the last band's bottom. */
+const bandEnds = (page: Page) =>
+  page.evaluate(() => {
+    const boxes = Array.from(document.querySelectorAll('.rl-sel-band'), (band) =>
+      band.getBoundingClientRect(),
+    );
+    return {
+      top: Math.min(...boxes.map((b) => b.top)),
+      bottom: Math.max(...boxes.map((b) => b.bottom)),
+    };
+  });
+
 test.describe('a selection across blocks @selection', () => {
+  test('is one region: the bands fill the space between the blocks (#1572)', async ({ start }) => {
+    const j = await start({ tracking: false, view: 'redlines' });
+    // The picture at half its size, so that the whole region is in the window.
+    await open(
+      j,
+      DOC.replace(
+        '![A picture](picture.png)',
+        '<img src="picture.png" alt="A picture" width="300">',
+      ),
+    );
+    await select(j, '## Copy out', 'After the picture');
+    await j.shot('selected-across-blocks');
+    expect(await bandColor(j.page), 'the bands are drawn').not.toBeNull();
+    expect(await whiteBetween(j.page), 'no white between the bands, or the table’s cells').toEqual(
+      [],
+    );
+    await j.baseline('selection-across-blocks');
+  });
+
+  test('reaches the blocks it starts and ends in, which keep the text’s tint (#1572)', async ({
+    start,
+  }) => {
+    const j = await start({ tracking: false, view: 'redlines' });
+    await open(j);
+    const text = await j.cmText();
+    await j.place(
+      text.indexOf('paragraph before the selection'),
+      text.indexOf('After the picture') + 6,
+    );
+    await j.page.evaluate(() =>
+      document.querySelector<HTMLElement>('.rl-scroller')!.scrollTo(0, 0),
+    );
+    await j.settle();
+    await j.shot('selected-from-mid-paragraph-to-mid-paragraph');
+    expect(await whiteBetween(j.page), 'no white between the bands, or the table’s cells').toEqual(
+      [],
+    );
+    const above = await textEdges(j.page, 'A paragraph before');
+    const below = await textEdges(j.page, 'After the picture, where');
+    const ends = await bandEnds(j.page);
+    expect(ends.top, 'the band starts where the text of the block above it ends').toBeCloseTo(
+      above.bottom,
+      0,
+    );
+    expect(ends.bottom, 'and ends where the text of the block below it starts').toBeCloseTo(
+      below.top,
+      0,
+    );
+  });
+
+  test('joins the text it starts in to a table below it, and the table to what follows (#1572)', async ({
+    start,
+  }) => {
+    const j = await start({ tracking: false, view: 'redlines' });
+    const doc = [
+      'First paragraph, where the selection starts in it.',
+      '',
+      '| One | Two |',
+      '| --- | --- |',
+      '| a | b |',
+      '',
+      'Second paragraph, covered whole.',
+      '',
+      '| Three | Four |',
+      '| --- | --- |',
+      '| c | d |',
+      '',
+      'Last paragraph, where the selection ends in it.',
+      '',
+    ].join('\n');
+    await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), doc);
+    await j.settle();
+    const text = await j.cmText();
+    await j.place(
+      text.indexOf('paragraph, where the selection starts'),
+      text.indexOf('Last paragraph') + 8,
+    );
+    await j.page.evaluate(() =>
+      document.querySelector<HTMLElement>('.rl-scroller')!.scrollTo(0, 0),
+    );
+    await j.settle();
+    await j.shot('selected-through-tables');
+    expect(
+      await whiteFrom(j.page, 'First paragraph', 'Last paragraph'),
+      'no white between the two paragraphs’ text, the bands and the tables',
+    ).toEqual([]);
+  });
+
   test('is drawn as whole blocks, a picture in it with one tint (#1368)', async ({ start }) => {
     const j = await start({ tracking: false, view: 'redlines' });
     await open(j);
     await select(j, '## Copy out', 'After the picture');
     await j.shot('copy-out-selected');
-    // A band for each block it covers whole but the table, whose cells are drawn selected.
+    // One band above the table, whose cells are drawn selected, and one below it: the blocks
+    // between are one region, with the space between them (#1572).
     const bands = await j.page.locator('.rl-sel-band').count();
-    expect(bands, 'heading, paragraph, the list (one band), quote, code, picture').toBe(6);
+    expect(bands, 'one band above the table and one below it').toBe(2);
     expect(await bandColor(j.page), 'the bands are drawn').not.toBeNull();
     expect(await stacked(j.page), 'nothing inside a whole block has a tint of its own').toEqual([]);
     const picture = await j.page.evaluate(() => {

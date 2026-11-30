@@ -787,7 +787,7 @@ describe('OpenClaw’s bridge', () => {
     expect(events.at(-1)).toMatchObject({
       type: 'error',
       message: expect.stringContaining(
-        'Name the agent in Preferences › Agents › OpenClaw.',
+        'Name the agent when you add it, in Preferences › Agents.',
       ) as string,
     });
   });

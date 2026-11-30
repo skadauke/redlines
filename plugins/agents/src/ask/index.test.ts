@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import { createEditor, type Editor, undo } from '@redlines/editor';
+import { colorsOf, createEditor, type Editor, undo } from '@redlines/editor';
 import { newestView, parse } from '@redlines/format';
 import type { AgentScope, ProjectRoot } from '@redlines/plugin-api';
 import type { PinnedElement } from '@redlines/review';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeProvider, fakeRelay, type FakeScript } from '../fake-provider.ts';
 import { createMacAgents } from '../mac-agents.ts';
+import { fakeLayout } from './fake-layout.ts';
 import { type Ask, createAsk, type AskOptions } from './index.ts';
 import type { AskTurn } from './session.ts';
 
@@ -57,11 +58,20 @@ interface Options {
   closed?: AskOptions['closed'];
   bubbleSize?: AskOptions['bubbleSize'];
   keepInChat?: AskOptions['keepInChat'];
+  /** An OpenClaw agent, Moby, with no toolbox: what it does in a run (#1595). */
+  moby?: FakeScript;
+  /** The agent Preferences name, by id. */
+  defaultAgent?: string;
+  /** The models Claude lists, and the one Preferences chose for it (#530). */
+  models?: { id: string; name: string }[];
+  chosenModel?: string;
+  /** The host writes an agent's edit, as the app does (#1593). */
+  edits?: boolean;
 }
 
 function mount(options: Options = {}) {
   const turns: AskTurn[] = [];
-  const chatOpened = { count: 0 };
+  const chatOpened: { count: number; ids: (string | undefined)[] } = { count: 0, ids: [] };
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, {
@@ -77,11 +87,25 @@ function mount(options: Options = {}) {
     relay,
     script: options.script ?? answers('A lien is a claim.'),
     ...(options.reads ? { readLimit: options.reads } : {}),
+    ...(options.models ? { models: options.models } : {}),
   });
   const codex = options.codex
     ? fakeProvider({ relay, id: 'codex', name: 'Codex', script: options.codex })
     : null;
-  const agents = createMacAgents(codex ? [claude, codex] : [claude], relay);
+  const moby = options.moby
+    ? fakeProvider({
+        relay,
+        id: 'moby',
+        name: 'Moby',
+        readLimit: 'machine',
+        toolbox: false,
+        script: options.moby,
+      })
+    : null;
+  const agents = createMacAgents(
+    [claude, ...(codex ? [codex] : []), ...(moby ? [moby] : [])],
+    relay,
+  );
   const generation = options.generation ?? { value: 0 };
   const notices: string[] = [];
   const consent: Record<string, AgentScope | 'no'> = { ...options.consent };
@@ -100,13 +124,15 @@ function mount(options: Options = {}) {
     },
     projectRoot: () => Promise.resolve(REPO),
     settings: {
-      defaultScope: () => options.scope ?? 'document',
+      access: () => (options.scope === 'folder' ? 'ask' : 'document'),
       consent: (agent, folder) => consent[`${agent}|${folder}`],
       setConsent: (agent, folder, answer) => {
         consent[`${agent}|${folder}`] = answer;
       },
     },
     notice: (message) => notices.push(message),
+    ...(options.defaultAgent ? { defaultAgent: () => options.defaultAgent } : {}),
+    ...(options.chosenModel ? { chosenModel: () => options.chosenModel } : {}),
     showThread: (thread) => {
       shown.push(thread);
       return true;
@@ -124,6 +150,15 @@ function mount(options: Options = {}) {
     },
     ...(options.pinToRail ? { pinToRail: options.pinToRail } : {}),
     ...(options.closed ? { closed: options.closed } : {}),
+    ...(options.edits
+      ? {
+          edits: {
+            apply: (next: string, step: { group: string; agent: string }, base?: string) => {
+              editor.applyAgentEdit(next, step, base);
+            },
+          },
+        }
+      : {}),
     ...(options.bubbleSize ? { bubbleSize: options.bubbleSize } : {}),
     ...(options.keepInChat ? { keepInChat: options.keepInChat } : {}),
     ...(options.chat === true
@@ -131,8 +166,9 @@ function mount(options: Options = {}) {
           onTurn: (turn: AskTurn) => {
             turns.push(turn);
           },
-          openInChat: () => {
+          openInChat: (conversation?: string) => {
             chatOpened.count++;
+            chatOpened.ids.push(conversation);
           },
         }
       : {}),
@@ -152,6 +188,7 @@ function mount(options: Options = {}) {
     ask,
     claude,
     codex,
+    moby,
     notices,
     opened,
     copied,
@@ -449,7 +486,7 @@ describe('asking', () => {
     expect(claude.requests).toHaveLength(0);
     // For an agent held to its folder, a question changes nothing.
     expect(document.querySelector('.rl-qa .rl-ask-note')?.textContent).toBe(
-      'Claude reads files here to answer, and changes nothing.',
+      'Claude reads files here to answer, and changes nothing. Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.',
     );
     button('Allow')?.click();
     await answered();
@@ -1707,6 +1744,30 @@ describe('Ask and the document’s chat (#1194)', () => {
   });
 });
 
+describe('an Ask is a conversation of its own in the chat (#1592)', () => {
+  it('gives the turns of one bubble one conversation, another bubble another, and names it to Open in Chat', async () => {
+    const { editor, turns, chatOpened } = mount({ chat: true });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('What is a lien?');
+    await answered();
+    ask('And a second lien?');
+    await vi.waitFor(() => expect(turns).toHaveLength(2), { timeout: 2000 });
+    expect(turns[0]?.conversation).toMatch(/\S/);
+    expect(turns[1]?.conversation).toBe(turns[0]?.conversation);
+    key('Escape');
+    select(editor, 'Borrower');
+    editor.commands.run('ask.start');
+    ask('Who pays?');
+    await vi.waitFor(() => expect(turns).toHaveLength(3), { timeout: 2000 });
+    expect(turns[2]?.conversation).not.toBe(turns[0]?.conversation);
+    // It is told to Open in Chat, which opens that conversation.
+    await vi.waitFor(() => expect(button('Open in Chat')).toBeDefined());
+    button('Open in Chat')!.click();
+    expect(chatOpened.ids).toEqual([turns[2]?.conversation]);
+  });
+});
+
 describe('how long the bubble stays (#1378)', () => {
   it('stays after an answer, however long it is left, until it is closed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -1789,6 +1850,33 @@ describe('the bubble’s size (#1378)', () => {
     expect(kept.at(-1)?.width).toBe(Math.min(720, window.innerWidth - 16));
   });
 
+  it('is never made lower than its field and agent row need, and two lines of its answer (#1589)', async () => {
+    const kept: { width: number; height: number | null }[] = [];
+    const { editor } = mount({
+      bubbleSize: { load: () => null, save: (size) => kept.push(size) },
+    });
+    start(editor);
+    ask('When does it ship?');
+    await answered();
+    sized(248, 300);
+    bubble()!.style.paddingBottom = '9px';
+    // What is not the exchange is 128 high, with the padding under it 137; the question over two
+    // lines and the agent's name are 62, and two lines of the answer, at the theme's own size,
+    // are 38.
+    const chrome = fakeLayout(bubble()!, {
+      all: 188,
+      shown: 120,
+      actions: 28,
+      composer: 80,
+      turn: { block: 188, answerAt: 62, answer: 126 },
+    });
+    dragEdge('corner', -500, -500);
+    expect(kept.at(-1)).toEqual({ width: 200, height: chrome + 9 + 62 + 38 });
+    // Higher than the least is the person's own.
+    dragEdge('bottom', 0, 400);
+    expect(kept.at(-1)?.height).toBe(300 + 400);
+  });
+
   it('opens at the size kept, at the text size, and at its own when none is', () => {
     const { editor } = mount({
       bubbleSize: { load: () => ({ width: 320, height: 400 }), save: () => {} },
@@ -1842,6 +1930,162 @@ describe('the bubble’s size (#1378)', () => {
     const before = heardOf(rail.pins[0]!.held).resized;
     dragEdge('bottom', 0, 80);
     expect(heardOf(rail.pins[0]!.held).resized).toBeGreaterThan(before);
+  });
+});
+
+describe('an agent with no toolbox, such as an OpenClaw agent (#1595)', () => {
+  const MOBY_SAYS: FakeScript = async function* () {
+    await Promise.resolve();
+    yield { type: 'done', finalText: 'The Lender may hold it.' } as const;
+  };
+  const GATEWAY_DOWN: FakeScript = async function* () {
+    await Promise.resolve();
+    yield {
+      type: 'error',
+      message: 'Moby couldn’t be reached: the Gateway isn’t answering.',
+    } as const;
+  };
+  /** Moby may be sent this folder's documents. */
+  const consent = { 'moby|/repo': 'folder' } as const;
+
+  it('answers in the bubble, with the document and the question sent it, and says who answered', async () => {
+    const { editor, moby, claude } = mount({
+      moby: MOBY_SAYS,
+      defaultAgent: 'moby',
+      scope: 'folder',
+      consent: { ...consent, '*|/repo': 'folder' },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Who holds it?');
+    await answered();
+    expect(answerOf()?.textContent).toBe('The Lender may hold it.');
+    expect(document.querySelector('.rl-qa .rl-note-name')?.textContent).toBe('Moby');
+    expect(claude?.requests).toHaveLength(0);
+    const request = moby?.requests[0];
+    expect(request?.prompt).toContain('The Lender shall hold a first lien on the property');
+    expect(request?.prompt.endsWith("The question, which is the person's:\nWho holds it?")).toBe(
+      true,
+    );
+    expect(request?.systemPrompt).toContain('> first lien');
+  });
+
+  it('is in the menu at the bubble’s lower left, marked Default when Preferences name it', async () => {
+    const { editor } = mount({ moby: MOBY_SAYS, defaultAgent: 'moby' });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-qa .rl-agent-name')?.textContent).toBe('Moby'),
+    );
+    document.querySelector<HTMLButtonElement>('.rl-qa .rl-agent-button')?.click();
+    const rows = [...document.querySelectorAll('.rl-agent-menu .rl-agent-row')].map(
+      (row) => row.textContent,
+    );
+    expect(rows).toEqual(['Claude', 'MobyDefault']);
+  });
+
+  it('says so when its Gateway is down, and answers with no other agent until the person asks one', async () => {
+    const { editor, claude, moby } = mount({
+      moby: GATEWAY_DOWN,
+      defaultAgent: 'moby',
+      scope: 'folder',
+      consent: { ...consent, '*|/repo': 'folder' },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Who holds it?');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-live-line-failed')?.textContent).toContain(
+        'Moby couldn’t be reached',
+      ),
+    );
+    // The question that failed is back in the field, to ask once more, as for any failure.
+    await vi.waitFor(() => expect(field()?.value).toBe('Who holds it?'));
+    // Offered, not done.
+    expect(button('Ask Claude instead')).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(claude.requests).toHaveLength(0);
+    expect(moby?.requests).toHaveLength(1);
+    expect(answerOf()).toBeNull();
+
+    button('Ask Claude instead')?.click();
+    await answered();
+    expect(answerOf()?.textContent).toBe('A lien is a claim.');
+    expect(document.querySelector('.rl-qa .rl-note-name')?.textContent).toBe('Claude');
+    expect(document.querySelector('.rl-qa-question')?.textContent).toBe('Who holds it?');
+    expect(claude.requests).toHaveLength(1);
+    expect(claude.requests[0]?.prompt).toBe('Who holds it?');
+    // The failure is gone, and Claude answers the next question too.
+    expect(document.querySelector('.rl-live-line-failed')).toBeNull();
+    // The question was asked, so it is not left in the field to be asked again.
+    expect(field()?.value).toBe('');
+    expect(document.querySelector('.rl-qa .rl-agent-name')?.textContent).toBe('Claude');
+  });
+
+  it('leaves a question the person has changed since in the field, when Claude is asked the one that failed', async () => {
+    const { editor, claude } = mount({
+      moby: GATEWAY_DOWN,
+      defaultAgent: 'moby',
+      scope: 'folder',
+      consent: { ...consent, '*|/repo': 'folder' },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Who holds it?');
+    await vi.waitFor(() => expect(button('Ask Claude instead')).toBeDefined());
+    await vi.waitFor(() => expect(field()?.value).toBe('Who holds it?'));
+    const box = field()!;
+    box.value = 'Who pays it?';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    button('Ask Claude instead')?.click();
+    await answered();
+    // The question that failed was asked, and what the person wrote since is theirs.
+    expect(claude.requests[0]?.prompt).toBe('Who holds it?');
+    expect(field()?.value).toBe('Who pays it?');
+  });
+
+  it('offers no other agent for the failure of one that has a toolbox', async () => {
+    const { editor } = mount({
+      moby: MOBY_SAYS,
+      script: async function* ({ tools }) {
+        await tools.initialize();
+        yield { type: 'error', message: 'Claude has hit its usage limit.' };
+      },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('Who holds it?');
+    await vi.waitFor(() => expect(document.querySelector('.rl-live-line-failed')).not.toBeNull());
+    expect(button('Ask Moby instead')).toBeUndefined();
+    expect(button('Ask Claude instead')).toBeUndefined();
+  });
+});
+
+describe('who answered, in the bubble (#1595)', () => {
+  const MODELS = [
+    { id: 'opus', name: 'Opus' },
+    { id: 'sonnet', name: 'Sonnet' },
+  ];
+
+  it('names the model beside the agent over every answer that was written by one', async () => {
+    const { editor } = mount({ models: MODELS, chosenModel: 'sonnet' });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-qa .rl-agent-model')?.textContent).toBe('· Sonnet'),
+    );
+    ask('What is a lien?');
+    await answered();
+    expect(document.querySelector('.rl-qa .rl-note-name')?.textContent).toBe('Claude · Sonnet');
+  });
+
+  it('names the agent alone over the answer of one that lists no model', async () => {
+    const { editor } = mount();
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('What is a lien?');
+    await answered();
+    expect(document.querySelector('.rl-qa .rl-note-name')?.textContent).toBe('Claude');
   });
 });
 
@@ -2051,5 +2295,251 @@ describe('the bubble moves by its top edge (#1590)', () => {
     key('Escape');
     start(editor);
     expect(spot()).toEqual(placedBy);
+  });
+});
+
+describe('an Ask that suggests changes (#1593)', () => {
+  /** An agent that reads the document, makes the changes, and answers. */
+  const changes = (...edits: [string, string][]): FakeScript =>
+    async function* ({ tools }) {
+      await tools.initialize();
+      await tools.call('view', {});
+      for (const [old_str, new_str] of edits) await tools.call('str_replace', { old_str, new_str });
+      yield { type: 'done', finalText: 'Done: the changes are in the text.' };
+    };
+  const SENIOR: [string, string] = ['first lien', 'senior lien'];
+  const OUTSIDE: [string, string] = [
+    'The Borrower shall pay on time.',
+    'The Borrower shall pay on time, in full.',
+  ];
+
+  const list = () => document.querySelector<HTMLElement>('.rl-qa-changes');
+  const listTitle = () => document.querySelector('.rl-qa-changes-title')?.textContent;
+  const reachCard = () => document.querySelector<HTMLElement>('.rl-qa-reach');
+  const held = (editor: Editor) =>
+    [...editor.view.dom.querySelectorAll('.rl-qa-held')].map((el) => el.textContent);
+
+  /** Opens an Ask on `text`, asks, and waits for the answer. */
+  async function asked(
+    text: string,
+    script: FakeScript,
+    options: Options = {},
+    question = 'Can you tighten this?',
+  ) {
+    const mounted = mount({ edits: true, ...options, script });
+    select(mounted.editor, text);
+    mounted.editor.commands.run('ask.start');
+    ask(question);
+    await answered();
+    return mounted;
+  }
+
+  it('leaves the agent’s change in the text as a tracked change in its name, and lists it', async () => {
+    const { editor, ask: asking } = await asked('first lien', changes(SENIOR));
+    const marks = parse(editor.getDoc()).marks;
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toMatchObject({ kind: 'sub' });
+    expect(marks[0]?.entry.by).toBe('claude-ada');
+    expect(marks[0]?.payload).toBe('first');
+    // The bubble stays, the text it is about is tinted still, and the change is listed.
+    expect(asking.isOpen()).toBe(true);
+    expect(editor.view.dom.querySelector('.rl-qa-target')).not.toBeNull();
+    expect(listTitle()).toBe('1 suggested change');
+    expect(reachCard()?.hidden).toBe(true);
+  });
+
+  it('says in the first-run question that it may suggest changes to the selection, and not that it changes nothing', async () => {
+    const { editor } = mount({ edits: true, scope: 'folder' });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('What?');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-qa .rl-ask-note')?.textContent).toBe(
+        'Claude reads files here to answer, and may suggest changes to your selection. Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.',
+      ),
+    );
+  });
+
+  it('draws the list’s dot in the color the document gives the agent', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    const color = colorsOf(editor.view.state).get('claude-ada');
+    expect(color).toBeGreaterThan(0);
+    expect(document.querySelector('.rl-qa-changes-title')?.classList).toContain(
+      `rl-author-${color}`,
+    );
+  });
+
+  it('writes nothing for a question that suggests nothing, and offers nothing to decide', async () => {
+    const { editor } = await asked('first lien', answers('A lien is a claim.'));
+    expect(parse(editor.getDoc()).marks).toEqual([]);
+    expect(list()?.hidden).toBe(true);
+  });
+
+  it('writes nothing, as before, where the host does not write', async () => {
+    const mounted = mount({ script: changes(SENIOR) });
+    select(mounted.editor, 'first lien');
+    mounted.editor.commands.run('ask.start');
+    ask('Can you tighten this?');
+    await answered();
+    expect(mounted.editor.getDoc()).toBe(DOC);
+    expect(list()?.hidden).toBe(true);
+  });
+
+  it('accepts the change from the bubble, in one step that Undo takes back, and says so', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    button('Accept')?.click();
+    expect(parse(editor.getDoc()).marks).toEqual([]);
+    expect(editor.getDoc()).toContain('senior lien');
+    expect(listTitle()).toBe('Accepted');
+    // Undo takes the decision back, and the change is there to decide again.
+    expect(undo(editor.view)).toBe(true);
+    expect(parse(editor.getDoc()).marks).toHaveLength(1);
+    expect(listTitle()).toBe('1 suggested change');
+  });
+
+  it('rejects the change from the bubble: the words are as they were', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    button('Reject')?.click();
+    expect(editor.getDoc()).toBe(DOC);
+    expect(listTitle()).toBe('Rejected');
+  });
+
+  it('has Undo take the change back whole, and the list goes with it', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    expect(undo(editor.view)).toBe(true);
+    expect(editor.getDoc()).toBe(DOC);
+    expect(list()?.hidden).toBe(true);
+  });
+
+  it('leaves the list when the change is decided elsewhere, and says nothing of it', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    editor.accept(parse(editor.getDoc()).marks.map(({ id }) => id));
+    expect(list()?.hidden).toBe(true);
+  });
+
+  it('shows the change: the caret goes to it', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    editor.view.dispatch({ selection: { anchor: 0 } });
+    button('Show')?.click();
+    const [mark] = parse(editor.getDoc()).marks;
+    const first = mark!.segments[0]!.open.from;
+    const last = mark!.segments.at(-1)!;
+    const head = editor.view.state.selection.main.head;
+    expect(head).toBeGreaterThanOrEqual(first);
+    expect(head).toBeLessThanOrEqual(last.close?.to ?? last.content.to);
+  });
+
+  it('lists the changes of a follow-up with the first, and accepts them together', async () => {
+    let turn = 0;
+    const { editor } = await asked('The Lender shall hold a first lien', async function* (run) {
+      yield* (turn++ === 0 ? changes(SENIOR) : changes(['Lender', 'Mortgagee']))(run);
+    });
+    expect(listTitle()).toBe('1 suggested change');
+    ask('And the Lender?');
+    await vi.waitFor(() => expect(listTitle()).toBe('2 suggested changes'), { timeout: 2000 });
+    button('Accept')?.click();
+    expect(parse(editor.getDoc()).marks).toEqual([]);
+    expect(editor.getDoc()).toContain('Mortgagee shall hold a senior lien');
+    expect(listTitle()).toBe('Accepted');
+  });
+
+  it('judges a change by the words that are selected now: a second edit of the words it just wrote is inside', async () => {
+    const { editor } = await asked(
+      'first lien',
+      changes(SENIOR, ['senior lien', 'senior secured lien']),
+    );
+    expect(reachCard()?.hidden).toBe(true);
+    expect(editor.getDoc()).toContain('secured');
+    for (const mark of parse(editor.getDoc()).marks) expect(mark.entry.by).toBe('claude-ada');
+  });
+
+  it('keeps the bubble when the agent changes all the words it was asked about', async () => {
+    const { ask: asking } = await asked(
+      'first lien',
+      changes(['first lien', 'senior secured lien']),
+    );
+    expect(asking.isOpen()).toBe(true);
+    expect(listTitle()).toBe('1 suggested change');
+  });
+
+  it('keeps each turn’s changes for the chat, by their marks', async () => {
+    const { editor, turns } = await asked('first lien', changes(SENIOR), { chat: true });
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.changes).toEqual([
+      expect.objectContaining({
+        kind: 'replace',
+        // The change is as the text records it, word by word.
+        old: 'first',
+        new: 'senior',
+        ids: parse(editor.getDoc()).marks.map(({ id }) => id),
+      }),
+    ]);
+  });
+
+  describe('where it reaches past the selection', () => {
+    const both = () => changes(SENIOR, OUTSIDE);
+
+    it('asks first, writes nothing outside, and marks in the text what it wants to change', async () => {
+      const { editor } = await asked('first lien', both());
+      // The change inside the selection is made; the one outside is not.
+      expect(parse(editor.getDoc()).marks).toHaveLength(1);
+      expect(editor.getDoc()).not.toContain(', in full');
+      expect(reachCard()?.hidden).toBe(false);
+      expect(reachCard()?.textContent).toContain('Claude wants to change 1 more paragraph. Allow?');
+      expect(held(editor).join('')).toContain('The Borrower shall pay on time.');
+      expect(held(editor).join('')).not.toContain('Lender');
+      // It is in the color the document gives the agent, which the card's dot has too.
+      const color = colorsOf(editor.view.state).get('claude-ada');
+      expect(editor.view.dom.querySelector('.rl-qa-held')?.classList).toContain(
+        `rl-author-${color}`,
+      );
+      expect(document.querySelector('.rl-qa-reach-title')?.classList).toContain(
+        `rl-author-${color}`,
+      );
+      expect(listTitle()).toBe('1 suggested change');
+    });
+
+    it('writes it when the person allows, joined to the question’s step, and the marking goes', async () => {
+      const { editor } = await asked('first lien', both());
+      button('Allow')?.click();
+      await vi.waitFor(() => expect(reachCard()?.hidden).toBe(true), { timeout: 2000 });
+      expect(editor.getDoc()).toContain(', in full');
+      for (const mark of parse(editor.getDoc()).marks) expect(mark.entry.by).toBe('claude-ada');
+      expect(held(editor)).toEqual([]);
+      expect(listTitle()).toBe('2 suggested changes');
+      // One Undo takes back all the question’s changes.
+      expect(undo(editor.view)).toBe(true);
+      expect(editor.getDoc()).toBe(DOC);
+    });
+
+    it('drops it when the person says Only the Selection, and the marking goes', async () => {
+      const { editor } = await asked('first lien', both());
+      button('Only the Selection')?.click();
+      expect(reachCard()?.hidden).toBe(true);
+      expect(held(editor)).toEqual([]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(editor.getDoc()).not.toContain(', in full');
+      expect(listTitle()).toBe('1 suggested change');
+    });
+
+    it('takes the marking away when the bubble goes, and with it what was held', async () => {
+      const { editor } = await asked('first lien', both());
+      key('Escape');
+      expect(held(editor)).toEqual([]);
+      expect(editor.getDoc()).not.toContain(', in full');
+    });
+
+    it('marks the whole paragraph, as many lines as it has, and follows the text as it is edited', async () => {
+      const doc = '# Loan\n\nThe Lender holds a first lien.\n\nThe Borrower shall\npay on time.\n';
+      const { editor } = await asked(
+        'first lien',
+        changes(['The Borrower shall\npay on time.', 'The Borrower shall pay on time, in full.']),
+        { doc },
+      );
+      expect(reachCard()?.hidden).toBe(false);
+      expect(held(editor)).toEqual(['The Borrower shall', 'pay on time.']);
+      editor.view.dispatch({ changes: { from: 0, insert: 'Added.\n\n' } });
+      expect(held(editor)).toEqual(['The Borrower shall', 'pay on time.']);
+    });
   });
 });

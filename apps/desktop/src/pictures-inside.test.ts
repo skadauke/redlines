@@ -84,6 +84,7 @@ describe('Save a Copy with Pictures Inside…', () => {
     expect(shown[0]!.text).toContain('with 1 picture inside');
     expect(shown[0]!.text).toContain('GitHub');
     expect(shown[0]!.text).toContain('unchanged');
+    expect(shown[0]!.kind).toBe('news');
   });
 
   it('keeps a picture it can’t read as a link and says so; a cancelled panel says nothing', async () => {
@@ -104,6 +105,8 @@ describe('Save a Copy with Pictures Inside…', () => {
     expect(saveAs.mock.calls[1]![0]).toBe(DOC);
     expect(shown[0]!.text).toContain('1 picture couldn’t be read');
     expect(shown[0]!.text).toContain('“pics/cat.png”');
+    // A picture the copy couldn't hold stays said: a warning.
+    expect(shown[0]!.kind).toBe('warning');
     expect(copySavedText('c.md', 0, [], 0)).toBe('Saved “c.md”.');
   });
 });
@@ -149,6 +152,7 @@ describe('Save as Files', () => {
     expect(editor.getDoc()).toBe(DOC);
     expect(shown[0]!.text).toContain('Too large.');
     expect(shown[0]!.timeout).toBeUndefined();
+    expect(shown[0]!.kind).toBe('warning');
   });
 });
 
@@ -192,6 +196,72 @@ describe('a CRLF file and a pending deletion', () => {
       show: (options) => shown.push(options),
     });
     expect(shown[0]!.text).toContain('1 picture in a pending change stays inside the text');
+    expect(shown[0]!.timeout).toBeUndefined();
+  });
+
+  it('counts a picture whose save failed apart from one in a pending change, and names it', async () => {
+    const uri = toDataUri(PNG, 'image/png');
+    const other = toDataUri(new Uint8Array([...PNG, 1]), 'image/png');
+    const editor = load(`A ![x](${uri}) B ![y](${other}) <!--del k3x9 ![z](${uri})-->\n`);
+    const shown: NotificationOptions[] = [];
+    const addImages = vi
+      .fn()
+      .mockResolvedValueOnce({ paths: ['images/picture-1.png'], refused: [] })
+      .mockResolvedValueOnce({ paths: [], refused: ['Too large.'] });
+    await saveEmbeddedAsFiles({
+      host: { addImages },
+      view: editor.view,
+      path: '/d/a.md',
+      folderName: () => 'images',
+      show: (options) => shown.push(options),
+    });
+    const text = shown[0]!.text;
+    expect(text).toContain('1 picture in a pending change stays inside the text');
+    expect(text).toContain(
+      '1 picture couldn’t be saved, and stays inside the text: the 2nd picture.',
+    );
+    expect(text).toContain('Too large.');
+  });
+
+  it('does not call a picture whose save failed a pending change', async () => {
+    const uri = toDataUri(PNG, 'image/png');
+    const other = toDataUri(new Uint8Array([...PNG, 1]), 'image/png');
+    const editor = load(`A ![x](${uri}) B ![y](${other})\n`);
+    const shown: NotificationOptions[] = [];
+    await saveEmbeddedAsFiles({
+      host: {
+        addImages: vi
+          .fn()
+          .mockResolvedValueOnce({ paths: ['images/picture-1.png'], refused: [] })
+          .mockRejectedValueOnce(new Error('Disk full.')),
+      },
+      view: editor.view,
+      path: '/d/a.md',
+      folderName: () => 'images',
+      show: (options) => shown.push(options),
+    });
+    expect(shown[0]!.text).not.toContain('pending change');
+    expect(shown[0]!.text).toContain('the 2nd picture');
+  });
+
+  it('keeps the card a warning when a picture wasn’t saved and no reason came', async () => {
+    const uri = toDataUri(PNG, 'image/png');
+    const other = toDataUri(new Uint8Array([...PNG, 1]), 'image/png');
+    const editor = load(`A ![x](${uri}) B ![y](${other})\n`);
+    const shown: NotificationOptions[] = [];
+    await saveEmbeddedAsFiles({
+      host: {
+        addImages: vi
+          .fn()
+          .mockResolvedValueOnce({ paths: ['images/picture-1.png'], refused: [] })
+          .mockResolvedValueOnce({ paths: [], refused: [] }),
+      },
+      view: editor.view,
+      path: '/d/a.md',
+      folderName: () => 'images',
+      show: (options) => shown.push(options),
+    });
+    expect(shown[0]!.kind).toBe('warning');
     expect(shown[0]!.timeout).toBeUndefined();
   });
 });

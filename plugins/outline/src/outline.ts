@@ -16,6 +16,7 @@ import { syntaxTree } from '@codemirror/language';
 import type { Text } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { type Editor, includedHeadings, includeTextsField } from '@redlines/editor';
+import { offerContextMenu } from '@redlines/plugin-api/context-menu';
 import { type Heading, headingsOf } from './headings.ts';
 import { STYLE, STYLE_ID } from './styles.ts';
 
@@ -47,6 +48,11 @@ export interface OutlineOptions {
   geometry?: OutlineGeometry;
   /** Says a short word to the person, as when the outline has no headings to show. */
   notice?: (message: string) => void;
+  /**
+   * Says that too, as a refusal, to a host that keeps its refusals with the text around them (the
+   * dev log, #1561). Without it `notice` says it.
+   */
+  refuse?: (message: string) => void;
   /** How long the pointer rests on a cut-off heading before its full text shows: the title bar's `TOOLTIP_MS`. */
   tooltipMs?: number;
   /**
@@ -156,6 +162,15 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
   const hoverOpenMs = options.hoverOpenMs ?? 120;
   const hoverCloseMs = options.hoverCloseMs ?? 200;
   let instance: Outline | null = null;
+  /**
+   * Says that there is no heading for an outline, where there is somewhere to say it. A command's
+   * answer is whether it said anything: a key that did nothing without a word is no answer.
+   */
+  const sayNoHeadings = (): boolean => {
+    if (options.refuse) options.refuse(NO_HEADINGS);
+    else options.notice?.(NO_HEADINGS);
+    return options.refuse !== undefined || options.notice !== undefined;
+  };
 
   class Outline {
     private readonly view: EditorView;
@@ -492,6 +507,11 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
           button.dataset['level'] = String(heading.level);
           button.style.setProperty('--rl-outline-level', String(heading.level));
           button.addEventListener('click', () => this.go(i));
+          // A right-click offers its one action, where the pointer is (#1575): the system's menu
+          // (Look Up, Translate, Share) showed over an entry.
+          button.addEventListener('contextmenu', (event) =>
+            offerContextMenu(event, [{ label: 'Go to', run: () => this.go(i) }]),
+          );
           item.append(button);
           return item;
         }),
@@ -750,8 +770,7 @@ export function createOutline(editor: Editor, options: OutlineOptions = {}): () 
         if (!instance) return false;
         if (instance.focusCurrent()) return true;
         // Nothing to show: a key that did nothing without a word would be no answer.
-        options.notice?.(NO_HEADINGS);
-        return options.notice !== undefined;
+        return sayNoHeadings();
       },
     },
   ]);

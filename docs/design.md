@@ -148,7 +148,16 @@ finished document while you write it. Controls appear when they are needed and s
 otherwise.
 
 - **Rendering.** Headings, lists, tables, math and diagrams look as they will in the final
-  document. Markdown syntax appears only around the caret, while you edit that spot.
+  document. Markdown syntax appears only around the caret, while you edit that spot: a heading's
+  `#`s show as soon as the caret reaches the start of its text, by the arrows, Home, ⌘←, a click
+  or a move from the line above or below, as bold's asterisks do at the start of the bold text, and
+  go when it moves on (#1579); when a tracked change's hidden mark follows the space (`## <!--ins k3x9-->Title`),
+  the first visible letter is the start of the text, and they show with the caret there (#1713). A selection
+  across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
+  stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
+  block. Only a selection made inside one element, such as a word chosen in a link's text, shows
+  that element's source, as the caret does; one that covers an element, reaches into it from
+  beside it or is exactly the element leaves it drawn.
 - **Speed.** Large documents open quickly, typing never lags, and long documents scroll smoothly.
 - **Native text behavior.** Each platform's text conventions work as they do in its other apps: on
   the Mac, dictation and input methods through WebKit, and the system's autocorrection and text
@@ -237,10 +246,19 @@ The window, on the desktop:
   Redlines. R Markdown, Quarto, text and code files it never takes, even where nothing else owns them:
   for those Redlines is only an alternative, since people who write R Markdown, Quarto or code
   have an editor of their choice.
-  Preferences › General › Default app for Markdown says which app opens Markdown files, and Make
-  Redlines the Default asks macOS to open them in Redlines, whichever copy of it. It refuses a copy
-  that won't stay where it runs, as the command line's Install does (§6.3), and says what macOS
-  did. Finder's Get Info changes the choice again.
+  Preferences › General › Default app for Markdown says which app opens Markdown files and which
+  opens `.qmd` files, and Make Redlines the Default asks macOS to open both in Redlines, whichever
+  copy of it. An app opens a type of file, not an extension. `.md` files have Apple's Markdown type;
+  `.qmd` has none of Apple's, so the button asks for the type that this Mac gives `.qmd` when it
+  runs: Quarto's own where no app claims the extension, another app's where one does, which names
+  no app in the code. Another app's type covers that app's other extensions too, and Redlines
+  becomes the app for those files as well, so the row lists them (from the type's own extensions,
+  those whose files really have it) before the button is pressed, and which of them Redlines
+  opens, since it opens only Markdown and text files: ".qmd files open in Example Editor. Their
+  file type is shared with .mdx and .rmd files, which would open in Redlines too, though it opens
+  only .rmd of them." The row says what became of each kind, and asks no more of macOS where the
+  person said no to the first, or macOS refused it with an error. It refuses a copy that won't stay where it runs, as the command line's Install does
+  (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
   Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
   of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
   that doesn't take the link there opens the page nearest to it. The line is drawn only where
@@ -253,7 +271,8 @@ The window, on the desktop:
   process ending, a panic, the last run's macOS crash report and a page that stops answering are
   written to a crash log in the app's log folder, and a gray notification offers Report…, a
   filled-in GitHub issue for the person to read and send (the build, the system, the trace and the
-  document's shape, never its text), and Reveal Log; Help has both (Report a Problem…, Reveal Log).
+  document's shape, never its text, but for the lines around the refusals the person chooses to
+  include, below), and Reveal Log; Help has both (Report a Problem…, Reveal Log).
   A build that isn't a release also keeps a dev log (`dev.log`, beside the crash log): a rolling line
   for each refusal, alert, error, agent run and keystroke that took over 100 ms, with secrets hidden.
   Write to Log… (Help, the bug button's menu at the foot of the sidebar, the palette, ⌥⇧⌘L) takes a
@@ -264,13 +283,28 @@ The window, on the desktop:
   the letters) and commands. Each refusal and each "Make edit?" question, with its answer, is an entry
   too: its words, the last keys and commands, Track Changes, the selection, the document's hash and
   the source of the blocks around it (up to about 2,000 characters each side) with their marks, and
-  the ledger cut to those marks and their threads, with every person. A test opens that text with
-  its ledger after it, puts the selection back and presses the key again: it rebuilds what a block
-  and its marks decide (a question about someone's pending change, a refusal inside a mark), and not
-  what depends on the rest of the document or the session (a reference or a footnote defined far
-  away, the undo history, an earlier answer to the same question). The newest 500 entries
-  are kept, 500 MB at most. A release build has no dev log and
-  no such rows (`redlines_release`, as for the updater).
+  the ledger cut to those marks and their threads, with every person. A refusal is one whoever says
+  it: the editor, or a command of a plugin (Format and Paragraph, Accept and Reject, the outline).
+  A notice that refuses nothing is a line alone: the notice of an edit that was widened to keep the
+  file and the document alike is a `note` line, and any other ("Copied the answer.") an `alert`
+  line. A test opens that text with its ledger after it, puts the selection back and presses the key
+  again: it rebuilds what a block and its marks decide (a question about someone's pending change, a
+  refusal inside a mark), and not what depends on the rest of the document or the session (a
+  reference or a footnote defined far away, the undo history, an earlier answer to the same
+  question). The newest 500 entries are kept, 500 MB at most. A release build has no dev log, no
+  Write to Log… and no such rows (`redlines_release`, as for the updater), but it keeps the refusal
+  and "Make edit?" entries (#1562), on the Mac, in a folder of its own, `refusals/entries/` beside
+  the crash log, so that its pruning never reaches the `dev/` of a test build on the same Mac: the
+  newest 200, 16 MB at most, each with its words and the text around it with its marks and their
+  ledger entries, and with no keys or commands, no line of the log, and no file name, length or
+  hash of the document. Nothing sends them. Report a Problem asks, in a sheet like the alert's
+  (Include, Leave Out, Cancel; Return leaves them out), whether to put the newest five in its
+  report, and says how many of them the link has room for. Only if the person says Include are
+  they read into it: the app gives the page just the words, Track Changes, the view and the text
+  around the selection of each, and the report holds, after what failed, as many as fit the link,
+  newest first, each with as many of the lines around it as fit. The report is a public GitHub
+  issue, which the person reads in the issue form before sending it, and its last line says whether
+  any of the document's text is in it.
 - **Quitting never loses work.** However the app is asked to quit (the menu, the Dock, logging out)
   or to restart for an update, each window with unsaved edits comes forward in turn and asks whether
   to save them. Cancel stops there and keeps every window open. Closing the last window quits. A
@@ -300,10 +334,19 @@ The window, on the desktop:
   are not split. Only a short list item or quote with no list in it is kept whole on a page, so that
   a long one breaks as a paragraph does and leaves no gap; blank blocks at the end print nothing,
   so the last page is the one with the last line; and ligatures are off, so that text copied or
-  searched in the PDF reads as written. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
+  searched in the PDF reads as written. A `.qmd` or `.Rmd` prints with the drawing the editor gives
+  it, not as the Markdown it would be without Quarto (#1484): a callout is a box with its title,
+  open even where the editor folds it; columns stand side by side at their widths (one under the
+  other where the page is narrow); no fence, heading id, image attribute or chip shows; a citation
+  is printed from the bibliography the window read, "(Knuth 1984)", and a cross-reference is its
+  target's name, "Figure 1"; `H~2~O` and `x^2^` are lowered and raised; an include line is the
+  included file's text, as Quarto reads it; a table has its caption with its number; and the list of
+  works cited stands where the editor draws it. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
   for Word and the Word export share) into a container that only paper shows, not printed from the
   editor, which draws only the lines in view. Export as PDF writes the same pages to a file chosen
-  in a save panel, with no print dialog. Saving a
+  in a save panel, with no print dialog. Both give WebKit's print operation one page setup, the
+  page's inch of margin in the print info as well as in the page, so that the dialog's preview shows
+  each page as the PDF has it (#1598). Saving a
   document that has no file yet opens the Save dialog in the default folder for new documents
   (Preferences › General), when one is set and still there; otherwise where macOS last saved. Save
   As of a saved document starts in that document's own folder.
@@ -354,7 +397,7 @@ The window, on the desktop:
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
   and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
-  documents) and The app (automatic updates, the default app for Markdown, the Quick Look preview of
+  documents) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
   Markdown files, installing the `redlines` command line, the Dock icon's rotation); Editor has
   Writing (spell check, smart quotes and dashes, closing brackets, the emoji list), Display
   (whether line breaks show their marks, §5.5, whether the word count shows, whether the toolbar is
@@ -460,8 +503,8 @@ The window, on the desktop:
   once the image has alt text.
   How the agent sees the image, with the least permission: it is given the one picture through
   `view_image` (no argument, so no path to name), which the host read first (the app's
-  `image_for_agent` reads only inside a folder its sidebars show, only PNG, JPEG, GIF or WebP, at
-  most 3.5 MB, so that it stays under a model's 5 MB in base64); and the request is at "This document" with only `view_image` and `status`, so the
+  `image_for_agent` reads only inside a folder its sidebars show or a picture's reach (#1557), only PNG, JPEG, GIF or WebP, at
+  most 3.5 MB, so that it stays under a model's 5 MB in base64); and the request is at Only the document with only `view_image` and `status`, so the
   agent has no tool that reads the document and no file tool of its own, and no folder question
   is asked. Only an agent that can look at pictures is asked (Claude, which passes an MCP tool's
   image to the model): the default agent when it can, else another ready one that can, named in
@@ -512,6 +555,23 @@ The window, on the desktop:
   when there is none. In the menu bar, Add Comment and Ask… are in Review, Image…, Table, Code Block, Alert
   and Horizontal Rule in Insert (Table is also the first row of the Table menu, as Insert Table), and View
   has Show/Hide Word Count (#536). The toolbar replaces the selection toolbar of §5.12.
+- **A right-click shows Redlines' own menu, or none: never WebKit's** (#1575). WebKit's menu
+  (Reload, Look Up, Translate, Speech, Writing Tools) shows in no window of the app, but over the
+  document's text with ⇧, which has Look Up, Services and Writing Tools. One place decides, for
+  every window (`apps/desktop/src/ui/context-menu.ts`, installed by each): in the document's text,
+  the toolbar (above); on a control that has actions of its own, a menu of them, drawn where the
+  pointer is, in the look of the table handles' menu: your own comment's or reply's Edit and
+  Delete, which are the ⋯'s, in a note and in the toolbar's card; an outline entry's Go to; the
+  table's corner handle's Clear Contents and Delete Table (the row and column handles have their
+  own menus); in a text field (the find field, a comment's box, a field of Preferences), Cut,
+  Copy, Paste and Select All, which work on the field's selection, Paste as ⌘V does, and, for a
+  misspelled word in a field that spell checks (a comment's or reply's box), the guesses of the
+  checker the document uses on top, in bold, with Ignore Spelling and Learn Spelling after them as
+  the toolbar's spelling menu has them (#1627; "No Guesses Found" when there are none, and nothing
+  where spell check is off in Preferences or the selection is more than one word; the menu waits
+  for the checker for a moment, never longer); and anywhere else, none. A right-click on a control
+  moves nothing: it selects no word under the pointer and takes no keyboard from the text. A plugin offers a menu of its own for a control with
+  `offerContextMenu` (`@redlines/plugin-api/context-menu`) and draws none itself.
 - **No number badges.** Counts appear where you look for them, such as "Change 3 of 17" on the
   review bar.
 - **Outline.** In a document with a heading, a column of short lines stands in the left
@@ -589,7 +649,7 @@ Redlines covers everything in the Markdown Guide's
   to make one. Changing the type is a block format change ([format §2.6](format.md#26-format-changes),
   "Alerts"): in Redlines the title is in the author's color until it is decided. The source shows
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
-  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title, in a list item too, at any depth, under the item's text (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it is in, #1538, #1550); Quick Look
+  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title, in a list item too, at any depth, under the item's text (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it is in, #1538, #1550), and in a block quote, at any depth and in a quote in a list item: the box starts at the quote's text, its bar beside it, as pandoc reads a div in a quote (#1530); Quick Look
   draws a `.callout-*` div as a quiet labelled box and any other div as its text.
 - **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
   the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
@@ -637,7 +697,11 @@ Redlines covers everything in the Markdown Guide's
   only the space between blocks above it, so that in a column it lines up with the text beside it
   (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). A
+  picture the editor draws again, because its line changed (a selection across blocks makes it a
+  whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
+  has: the image is handed to the picture that replaces it before the page is painted, so that a
+  selection scrolled past pictures never shows one as an empty box or at another size (#1573). The
   size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
   and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
@@ -646,7 +710,26 @@ Redlines covers everything in the Markdown Guide's
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
 - **Image captions:** Quarto and bookdown figures with numbering and cross-references, and an HTML
-  figure in `.md`. Word export writes real caption and cross-reference fields.
+  figure in `.md`. Word export writes real caption and cross-reference fields. In a `.qmd` or
+  `.Rmd` file the editor draws a figure's caption (#1585): an image with an id of its own that starts
+  `fig-`, alone on its line (`![A pencil sketch](sketch.png){#fig-sketch}`), is drawn with its caption
+  under it, "Figure 1: A pencil sketch", centered under the picture, in the style of a table's caption
+  and numbered as Quarto numbers figures, as the references to it print (an include's figures among
+  them; a second figure with the same id is drawn without the label, as the reference reads the
+  first). The words are the image's alt text, which stays text in the line: the caret goes in them
+  and typing edits them where they are, with the picture still drawn (with Track Changes on, one
+  change of the whole image, as format §3.1 rule 8 has it). The emphasis, code, links and math in a
+  caption, a figure's and a table's, are drawn as a paragraph's are, and their marks show only where
+  the caret is in the element (#1626). The rest of the syntax is hidden. The
+  attributes after it are a chip in the grays of a heading's (#1586): the figure's id
+  (`#fig-sketch`, the other attributes, `width=60%`, being in its source), and a press on it opens
+  just the braces, `{#fig-sketch width=60%}`, as source at the body's size, with the picture and the
+  caption still drawn; a caret in the braces or beside them keeps them open. A picture on a line of
+  its own that has attributes and no `fig-` id has no caption, and the chip says its id or else its
+  first attribute (`.lightbox`) under it, opening the same way. Backspace and Delete at the edge of
+  the picture (or of a figure's `](sketch.png)`) select the whole picture instead of taking a piece
+  of its syntax. A figure with no words is its label alone. An image with no attributes, one in a
+  line of text or in a table cell, and every image in a `.md` file are drawn as before.
 - **Quarto outputs, read-only under each chunk** (#1174): Redlines never runs code, and a reviewer
   still sees what a reader sees, from what Quarto left with the document. For a `.qmd`, beside the
   document and in the folders above it up to the project's, it looks, in this order, for the
@@ -687,6 +770,9 @@ Redlines covers everything in the Markdown Guide's
     included files.
 - **Heading attributes:** in `.qmd` and `.Rmd`, the `{#sec-intro}` after a heading's text is a small gray chip
   (the interface's small size, never the heading's), with its source shown while the caret is in it.
+  Opened, the source is the size of the body, as a column chip's source is (its fence line is a line
+  of the body), never the heading's and no longer the chip's small size (#1582); so is the source of
+  a table caption's and a picture's attributes, whose words keep their own size.
   A click on a drawn piece of source (this chip, a div's chip, a typeset formula) puts the caret at
   the start of the source's own text (inside the braces, after the fence's colons, after the
   dollars), which then shows; a drag from it selects from there (#1356).
@@ -922,17 +1008,20 @@ mode has no counterpart in the desktop app.
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
   paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
-  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet asks "This edit
-  can't be tracked. Make it without tracking?", with a line that says why, Cancel, Make Edit and
-  "Don't ask again in this document" (Return and Esc are Cancel; the answer is the app's, kept by
-  the file's path and never in the file, and Preferences › Editor › Alerts takes every one back).
-  One answer holds for the edits of the same kind that follow within five seconds. With Track
+  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
+  tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
+  with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are
+  Cancel; the answer is the app's, kept by the file's path and never in the file, and Preferences ›
+  Editor › Alerts takes every one back). Every such edit asks, except where no write sets it right
+  (an unreadable ledger, Redlines' own markup pasted in) and where it can't be made without tracking
+  either. One answer holds for the edits of the same kind that follow within five seconds. With Track
   Changes off, an edit that can't be made beside the pending changes around it asks "This edit
   can't be made without accepting Bo Chen's 2 pending changes in this paragraph. Make the edit?":
   Make Edit accepts them (never rejects) and makes the edit, as one step to undo, and it is asked
   every time. A host with no sheet refuses as before, and an agent's edit is never made untracked.
-  A refusal is kept only where every write would leave the file wrong, and, for now, where the
-  unit a widened edit would replace has another person's pending mark at its edge ([hardening](hardening.md)).
+  A refusal is kept only where every write would leave the file wrong. Where the unit a widened
+  edit would replace has another person's pending mark at its edge, which no replacement holds yet
+  ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.
 - **Track changes for everyone,** like Word's "For Everyone", is what the setting means: everyone
   who opens such a file starts with Track Changes on, and a notification in the lower-right corner
   says so, as all news that must not interrupt does; like the others a document gives of itself
@@ -957,9 +1046,14 @@ mode has no counterpart in the desktop app.
 - **Word's vocabulary, in a color per author:** insertions underlined, deletions struck through,
   highlights tinted, and comments in a rail. As in Word, the changed text itself takes the
   author's color.
-- **Author colors.** Yours is the first of the palette's eight: red, the app's own color and the
-  Track Changes pen's (§6.6), so your insertions look like redlines, not like links. You can pick
-  another at the first run (§5.11). Other people get colors on your machine, in order of appearance,
+- **Author colors.** Yours is the first of the palette's eight until you pick another: red, the
+  app's own color and the Track Changes pen's (§6.6), so your insertions look like redlines, not
+  like links. You pick yours from the eight on the first screen of the first launch (§5.11a) or in
+  Preferences › General › You (#1316); your changes, your comments and your caret are drawn in it.
+  It is this Mac's choice and no file records it, so changing it never rewrites an old document,
+  and no one else is shown in it: a color you take from the others' seven is theirs no more, six
+  are told apart in a document then, and the red goes unused, since it is the pen's. Other people
+  get colors on your machine, in order of appearance,
   and keep them across documents. In a live session, each person keeps the color they picked unless
   someone already shown has it. Within one document no two people share a color while there are
   seven or fewer others: if the record gives two of them one color (possible past seven people on
@@ -1267,8 +1361,10 @@ mode has no counterpart in the desktop app.
     agent's dot, its name and what it is doing now ("Reading importer.ts"), with Stop on hover. The
     first time an agent runs in a folder, Redlines asks in the thread, in a panel of its own:
     "Allow Claude to read this folder?", with the folder, a line on what that means, and three
-    buttons, Allow, Just This Document and Not Now. It never takes the keyboard, and a
-    notification says when it waits out of view. A failure is the line too, in one sentence. The
+    buttons, Allow, Just This Document and Not Now. The answer is one for the folder, for every
+    agent that is held to one (§8.6): the panel says so, and where to stop being asked, Agents may
+    read in Preferences › Agents. It never takes the keyboard, and a notification says when it waits
+    out of view. A failure is the line too, in one sentence. The
     line is about right now: it is never written to the file and goes when the document closes.
   - **The reply is short.** A reply says what the agent did in a few words ("Cut it from 40 to 18
     words."), never the new text, a quote of the old text or what the app already shows; when it
@@ -1344,7 +1440,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   it with one tint and no outline or handles; blocks on lines that follow on each other (a list's
   items) are one band, and a struck block beside them is in it; a block covered in part keeps the
   text's tint; in an editor that has lost the focus the bands are the cells' quiet gray (#1368,
-  #1470).
+  #1470). The bands fill the space between the blocks, so that the selection reads as one region
+  (#1572): the space between two bands is tinted, a band goes on to the table beside it and to the
+  text of the block the selection starts or ends in, the space between that text and a table, or two
+  tables, is tinted too, and no band reaches past the first block the selection covers or the last.
 - **Cells.** A selection whose two ends are in two different cells of one table is a rectangle of
   cells: every cell in the rows and columns between, both included. It is the ordinary selection and
   keeps no state of its own, so a drag that enters a second cell, a ⇧-press, ⇧ with an arrow (text
@@ -1432,10 +1531,14 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   go. The press must go 24 px before the table can drop anywhere, so that a shaking hand moves
   nothing. A Quarto or Pandoc caption (a `:` paragraph after the table) moves with it. With Track
   Changes on it goes to any gap too: a tracked move of a table is written with its rows unsplit
-  (format §3.14, #1279). A table that holds another person's pending change stays where it is, and
-  the blocks it passes move the other way (#1373): the same file once accepted, so the card and the
-  double underline are the moved paragraph's, not the table's, for now; #1463 will draw it as the
-  table moving. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
+  (format §3.14, #1279). A table that holds another person's pending change moves with it: the copy
+  carries their change, which stays theirs, and rejecting the move puts it all back (#1569). Where
+  the copy can't carry it, the table stays where it is, as any block that holds a pending change
+  does, and the blocks it passes move the other way (#1373): the same file once accepted, so the
+  card and the double underline are the moved paragraph's, not the table's. Moved again, a table
+  whose copy carries their change is one move from where it first stood, with one card; moved back
+  there, the move is taken back. A block moved past such a copy is widened, or asks where no unit
+  holds it. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
   A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
   the pointer, Return runs it and Escape closes the menu.
 - **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (no default key:
@@ -1631,7 +1734,12 @@ round trip is still to be wired in, and Copy for Word as a command of its own is
 ordinary copy writes the HTML that Word and Docs draw well: Arial like the export, a task item as a
 paragraph of its own and not an item of the bullet list above it, a table 6.5 in wide, a code block
 shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as its "Quote" style,
-#1181); File › Print and Export as PDF are built.
+#1181; and, from Build 23's paste into Word, #1588: a formula as a MathML `<math>` in its namespace,
+which Word (Microsoft 365, the Mac's from 16.110) makes an equation of, a line break as a break and a
+`<kbd>` or other tag as its words, as the export has them, and a code block as one shaded element
+with its room and the space after it, since WebKit rewrites the HTML a page puts on the clipboard
+and drops Word's `mso-` properties: [word-paste.md](research/word-paste.md)); File › Print and
+Export as PDF are built.
 
 - **A picture copied in Word** reaches a web view at the size it has on the page; Word's own drawing
   format on the pasteboard (`com.microsoft.Art--GVML-ClipFormat`, an Office package) holds the
@@ -1664,11 +1772,14 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
-  nested items keep their own markers. A loose list stays as loose as it was. With Track Changes
+  nested items keep their own markers. A loose list stays as loose as it was, and the items of a
+  loose list pasted into a tight one are tight there, as any pasted item takes the target's
+  spacing (#1566: cut from a loose list and pasted into an empty item, they went in as text, two
+  markers on one line). With Track Changes
   on the new items are one insertion, written as Return and typing write them, and every order of
   decisions reads alike. One Undo takes back the whole paste, the selection's deletion with it.
-  Pasting list items into a paragraph outside any list, a paste with a blank line between its
-  items, one with items that hold more than text and nested items, a selection over a marker, and
+  Pasting list items into a paragraph outside any list, one with items that hold more than text
+  and nested items (a second paragraph, code), a selection over a marker, and
   places where Return itself works another way (inside a code span's marks, at a line break inside
   an item's text) go in as text, as they did.
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
@@ -1709,8 +1820,13 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   copy the same way. The new link is an edit of the address alone, as any edit is: tracked when
   Track Changes is on, nested in another person's pending change when it is inside one, and with
   Track Changes off, asked about before it is written in their change, which is never dropped
-  unasked. A picture the new place reaches already, or that isn't in the old project, is left
-  alone. A notification says how many pictures were copied and how many links changed. When the
+  unasked. A picture the new place reaches already, or that the preview never showed, is left
+  alone. A picture from outside the old project, which the preview shows (below), is left where it
+  is until the person says so: the notification asks "2 pictures this document links to are outside
+  its folder, in ~/shared. Copy them to the new folder?", and Copy puts each into the new place's
+  folder for images and points its link at the copy as one more edit (#1557). Inside a repository
+  the project is the repository, so a picture anywhere in it goes along without a question, as it
+  did. A notification says how many pictures were copied and how many links changed. When the
   pictures can't be copied at all, a notification that stays says the new file's pictures will
   show as missing; when the links pointed at the copies can't be written, the document's notice
   says so, and Save writes them.
@@ -1767,8 +1883,19 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   is ever replaced: a taken name gets `-2`, `-3` and on, and an image that is there already, byte
   for byte, is linked and not copied again. A document that is in no project keeps an `images`
   folder beside it. A document in the home folder or at the disk's root has no project (#451): the
-  preview loads the images in its own folder alone, where an image added to it is copied. The setting can't
-  name another place on the disk. Only image files go in, by their
+  images that are added to it are copied into its own folder. The setting can't
+  name another place on the disk. A link may lead further than the project, to a picture that
+  several documents share, such as `../shared/map.png`, and the preview shows it, with a repository
+  or without (#1557): a picture shows when it is anywhere in the home folder, and for a document on
+  another drive than the home folder's, anywhere on that drive, hidden folders and files left out.
+  That reach is for pictures alone: no sidebar lists it, no agent browses it, and nothing in it opens
+  but an image, in Preview. Only when the person asks does one picture in it get read: Alt Text
+  (`image_for_agent`) hands the one picture to the agent, and Crop (`image_for_crop`) hands it to
+  the page. Neither reads anything else there. The reach is never the whole disk: for a document on
+  the system volume, outside the home folder's drive, it is the document's own folder. Redlines still adds no picture outside the project's folder for images,
+  and Save As and Move To ask before one from outside the project goes along. For a picture in
+  Documents, Desktop or Downloads macOS may ask once whether Redlines may read that folder. Only
+  image files go in, by their
   names and by their first bytes, and no larger than the preview shows (50 MB). None goes in code,
   or in Plain while Track Changes is on, and the editor says why before anything is saved. Images
   pasted from the web keep their URLs: a clipboard with HTML on it, such as an image copied in a
@@ -1815,11 +1942,11 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 ### 5.11 First run (desktop)
 
 The desktop app asks a few questions the first time it starts. Every change and comment needs an
-author, and Redlines has no accounts; the first screen asks who you are, and the rest set up the
-agents and the Mac and show a short tour. What is built, screen by screen, is §5.11a. In an app
+author, and Redlines has no accounts; the first screen asks who you are, and the color your changes
+are drawn in, and the rest set up the agents and the Mac and show a short tour. What is built, screen by screen, is §5.11a. In an app
 that embeds Redlines, the identity comes from that app's login and there is no first run. Changing
-your name or email later never rewrites old files; a new email under the same name becomes an
-alias in the ledger ([format §5.3](format.md#53-people)).
+your name or email, or your color, later never rewrites old files (a color is no part of a file); a
+new email under the same name becomes an alias in the ledger ([format §5.3](format.md#53-people)).
 
 #### 5.11a The first-launch onboarding (#1206)
 
@@ -1837,9 +1964,12 @@ are done.
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323). Continue saves them as Preferences would.
+   (#1323); and **your color** (#1316): the theme's eight author colors as a row of swatches, red
+   chosen, with a line under them that shows a change in it ("Your changes will look like this and
+   this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
+   on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
-   (Preferences › Agents › Default agent). With none found it says so and points to Preferences ›
+   (Preferences › Agents: the agent's sheet, Use when no agent is named). With none found it says so and points to Preferences ›
    Agents.
 3. **Set up this Mac.** Three rows, each with a checkbox and a line on what it does: the Redlines
    skill for the agents found (what Preferences › Agents installs, for Claude Code and Codex), the
@@ -1864,7 +1994,7 @@ with the answers so far filled in. An app that already has settings from an earl
 on a first launch and never shows it. Only the first window of a launch shows it, never a window
 opened for a document or for text.
 
-**Afterwards, in Preferences.** Name and handle: General. Default agent and the skill: Agents.
+**Afterwards, in Preferences.** Name, handle and color: General › You. Default agent and the skill: Agents.
 The command line and Quick Look: General. The tour has no place there; a dev build (no
 `redlines_release`, as for the dev log in §5.11) has Help › Replay Onboarding, which opens the
 same Welcome mode and then runs the tour, at any time.
@@ -1888,9 +2018,9 @@ same Welcome mode and then runs the tour, at any time.
 - heading and list folding, per viewer, with a count of hidden changes on a folded heading;
 - dragging sections in the outline, and moving blocks with the keyboard, tracked as moves;
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
-- captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
+- captions of images (resizing and alt text are built, and a figure's caption in a `.qmd`, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". A cross-reference whose target isn't in the file reads as Quarto prints one it can't resolve, in bold with a question mark, `?@sec-x` (Quarto's crossref filter yields `Strong("?@" .. label)`, [refs.lua](https://github.com/quarto-dev/quarto-cli/blob/main/src/resources/filters/crossref/refs.lua)), with a card that says the target isn't in this file; it is drawn only once every file the document includes has been read, never in a column's reading view, and a click puts the caret there (an included file opened by itself therefore shows its parent's references so, #1531; Word and Quick Look still print them raw, #1709). ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". A cross-reference whose target isn't in the file reads as Quarto prints one it can't resolve, in bold with a question mark, `?@sec-x` (Quarto's crossref filter yields `Strong("?@" .. label)`, [refs.lua](https://github.com/quarto-dev/quarto-cli/blob/main/src/resources/filters/crossref/refs.lua)), with a card that says the target isn't in this file; it is drawn only once every file the document includes has been read, never in a column's reading view, and a click puts the caret there (an included file opened by itself therefore shows its parent's references so, #1531; Word and Quick Look still print them raw, #1709). ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
@@ -2009,6 +2139,89 @@ spaces, because it survives editors that trim spaces; Backspace and Delete never
 table; and Return in a table cell writes a line break in the cell (`<br>`), as the other word
 processors start a new paragraph there (§5.8).
 
+### 5.15 Messages
+
+What the app says to the person has one rule, which the code and a test hold (#1556): **what it
+says is one of four kinds, and its kind decides where it shows.**
+
+- **A refusal** is something the person tried that didn't happen: a key the app won't take, a name
+  no file can have, a file it can't open. It shows at the **top center**, under the title bar and over
+  the page, where the eyes are. It passes by (the line below, 2.4 seconds), or stays when the
+  document keeps saying it (a rename that clashes, until the name is changed or the card is closed).
+- **A warning** is something that went wrong or may be lost: a Save that failed, a file that was
+  deleted under the window, pictures that weren't carried along, an error in the page. It shows at
+  the **top center** too, as a card that **stays until it has been read** (its cross, or Esc with
+  the keyboard on it), above the passing line. It may offer a button for what to do about it
+  (Report…, Show log), and is still a warning.
+- **News** is worth knowing and asks nothing now: a file's own setting, a change that came in, a
+  copy that was saved, an update. It shows in the **lower right**, in a card that stays until it is
+  dismissed, or passes by.
+- **A question** (the table says **ask**) waits for its buttons: Allow Once, Restart to update,
+  Copy the pictures. It shows in the **lower right**, since it must not interrupt, and stays until
+  it is answered.
+
+The top center is one column, and it keeps clear of what else is at the top. **The find bar** is
+fixed at the top right and a message never covers it, nor does it cover a message: while the two
+would overlap (a narrow window), the column sits below the bar, and goes back when Find closes or
+the bar is moved away. **The text** is kept clear of the column: while a card shows there, its
+height is added to the editor's top scroll margin, so a caret moved or typed toward the top is never
+under a card. At most **three** cards that stay show at the top, the oldest giving way to a new one.
+A warning that stays is announced as an alert (`role="alert"`); the lower right is read when it is
+quiet (`aria-live="polite"`). Under reduced motion no card animates, at the top or the corner.
+
+None takes the focus or makes a sound. Their buttons are on the keyboard's way, and Esc dismisses the
+card that has the keyboard. A message shown again with the same key takes the place of the one
+before it, in either place. What the person's own action did, in a word or two ("Track Changes on",
+"Text size 137%"), is no message of the four kinds: it is **passing words**, the one slim line at the
+top center for 2.4 seconds.
+
+The place of a kind is one table in the code (`MESSAGE_PLACES`, `ui/messages.ts`); every message
+that is a card says its kind (`kind` in its options), and the table below has a row for each kind of
+message each source makes. `messages.node.test.ts` fails when a source makes a message that has no
+kind or no row, and when a row lists one that no source makes. The editor's and the plugins'
+refusals are passing words too, and each is in the catalog of refusals (`refusals.ts`, format §3.12).
+
+| Where | Words | Kind | Place |
+| --- | --- | --- | --- |
+| `notice` | What a person's own action did, in a word or two: "Track Changes on", "Text size 137%". | done | top center |
+| `notice` | What was refused: "Only a list item can be indented or outdented.", "Couldn’t open the link.", "A window is still opening. Try again in a moment." Every refusal of the editor and the plugins is in `refusals.ts`. | refusal | top center |
+| `main.ts` | "Couldn’t read the bibliography *names*, so citations show their keys." | warning | top center |
+| `main.ts` | "Couldn’t look for the pictures.", and what Find Pictures… leaves missing: "Couldn’t find them in the folders this document was in, or in its project." | warning | top center |
+| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
+| `main.ts` | "*Claude* wants to use the web, to look something up or check a source." (Don’t Allow, Allow Once, Allow Always) | ask | lower right |
+| `main.ts` | "2 pictures in this document aren’t where their links say." (Find Pictures…) | ask | lower right |
+| `main.ts` | A document that opens with pictures inside its text: they don't show on GitHub and cost an agent many tokens. (Save as Files) | ask | lower right |
+| `main.ts` | "Found 2 in ~/old/project. Copy them here?" (Copy) | ask | lower right |
+| `main.ts` | Find Pictures… found them all: "Found 2 pictures in ~/old/project." It passes by. | news | lower right |
+| `main.ts` | "3 changes accepted. Track Changes is off." (Undo) | news | lower right |
+| `main.ts` | What a plugin says after what the person did: "Replaced 2 matches." (Undo) | news | lower right |
+| `crash.ts` | "Redlines had a problem and reloaded this window.", "Redlines stopped responding for a while, and is back.", "Redlines had a problem and recovered your document." (Dismiss, Reveal Log, Report…) | warning | top center |
+| `crash.ts` | "Redlines recovered your unsaved edits." (Show the Saved Version) | news | lower right |
+| `document.ts` | A name or a move refused: "“a/b.md” isn’t a name a file can have.", "There is already a file called *name*.", "Close the document’s other windows to rename it.", "Couldn’t rename *name*.", "Couldn’t open *name*.", "Redlines opens Markdown and text files." | refusal | top center |
+| `document.ts` | A Save that failed: "Couldn’t save *name*.", why ("The disk is full. Your edits are still here."), "The window that writes this document’s file didn’t save it." | warning | top center |
+| `document.ts` | What the file's place on disk may lose: "This file was moved or deleted. Save to keep it.", "This file changed on disk and is no longer UTF-8 text.", "Redlines can’t watch this file for changes.", "The pictures were copied, but the new file’s links to them couldn’t be saved." | warning | top center |
+| `document.ts` | The file's own setting, or a change that came in: "Track Changes is on, because this file asks everyone to track their changes.", "This file changed on disk. Your unsaved edits are kept." | news | lower right |
+| `pictures-along.ts` | Save As or Move To: "Couldn’t copy the pictures. The new file’s pictures will show as missing.", and a picture left behind ("“big.png” is too large."). | warning | top center |
+| `main.ts` | "Rendering with Quarto…" while it runs. (Cancel) | ask | lower right |
+| `pictures-along.ts` | "A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?" (Copy) | ask | lower right |
+| `pictures-along.ts` | "Copied 2 pictures to the new folder. One link now points to its copy." It passes by. | news | lower right |
+| `pictures-inside.ts` | A copy saved with its pictures inside, and "Saved 2 pictures as files in images." They pass by. | news | lower right |
+| `pictures-inside.ts` | A picture that couldn't be read or saved: "1 picture couldn’t be read.", "Couldn’t save the pictures as files." | warning | top center |
+| `project-notice.ts` | "This file is in your home folder or above, which is too much of your disk to take as a project. It opens on its own, without a folder." | news | lower right |
+| `update-notifications.ts` | "Redlines 0.2.0 is ready to install." (Restart to update, Later) | ask | lower right |
+| `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
+| `update-notifications.ts` | "Redlines couldn’t update itself. It will try again later." | warning | top center |
+| `update-notifications.ts` | The check that didn't happen: "Redlines couldn’t check for updates. Try again later.", "This is a development build of Redlines. It doesn’t update itself." | refusal | top center |
+| `agent-updates.ts` | "Claude 2.1 is available.", "The Redlines skill for Claude can be updated." (Update, Not Now) | ask | lower right |
+| `agent-updates.ts` | What the update did: "Updated Claude.", "Couldn’t update Claude: *why*." It passes by. | news | lower right |
+| `word-export.ts` | "Exported to “Plan.docx”." (Show in Finder) It passes by. | news | lower right |
+| `word-export.ts` | The same, with what Word can't hold: "An image is written as its description." It stays until it is read. | warning | top center |
+| `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
+| `word-import.ts` | "Opened “plan.docx” as a new document." It passes by. | news | lower right |
+| `word-import.ts` | The same, with what didn't come in: "The pictures were not added, because the document was not saved." It stays until it is read. | warning | top center |
+| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in. Run claude auth login." (Open Preferences, or Show log) | warning | top center |
+| `plugins/agents/src/live-line.ts` | A question waiting out of view: "Claude is waiting for your answer." (Show) | ask | lower right |
+
 ## 6. Architecture
 
 ### 6.1 Principles
@@ -2042,7 +2255,7 @@ without the editor.
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
 | `@redlines/format`     | Parsing and serializing in each dialect; marks, ledger and history; views; accept and reject; the agent operations (§8.3); the conformance fixtures | Anywhere (no DOM, no Node APIs) |
 | `@redlines/editor`     | The editor core on CodeMirror 6: Markdown display, the tracked-change layer, the Clean, Redlines (in two looks) and Plain views, modes, undo, find, the command registry, settings, theme tokens and the plugin host | Browsers and webviews |
-| `@redlines/plugin-api` | The plugin interface: manifest, contributions, capabilities. Versioned on its own and kept stable                                         | —                       |
+| `@redlines/plugin-api` | The plugin interface: manifest, contributions, capabilities (and, in `/context-menu`, a control's offer of a menu for a right-click, #1575). Versioned on its own and kept stable | —                       |
 | `@redlines/agent-tools` | The six tools every agent acts through (§8.3): `view`, `read_thread`, `str_replace`, `comment`, `reply` and `status`, with their limits, and the MCP server that offers them. A seventh, `view_image`, is offered only to a request to describe an image (Alt Text, §5.2): it takes no argument and returns the one picture the host chose, as an MCP image content block. TypeScript with no DOM or Node APIs, so it runs in the webview and in QuickJS | Anywhere |
 | `@redlines/agent-process` | What the Claude and Codex providers share: finding an agent's program, asking it whether it is signed in, and following a run to its end | Anywhere (no DOM, no Node APIs) |
 | `@redlines/react`      | `<RedlinesEditor>` for React, and a `<redlines-editor>` web component for other frameworks                                                 | Browsers                |
@@ -2078,6 +2291,20 @@ the format. It does two things:
   app, over a Unix socket made for that run. It runs no JavaScript. The agent's toolbox calls
   reach the live editor through it, so the app is the only writer to an open document and an
   agent's edit can't race the person's typing.
+
+A command on a file that is open in Redlines goes through the app too (#1351). The app listens on a
+socket of its own in its support folder (`cli/s`, `0600` in a folder only its user enters), and the
+command asks it first: when a window holds the file, the command reads what the window shows,
+unsaved edits and all, and hands it the edit, which lands as the agent's step, placed on what the
+person typed meanwhile, as the agent's tracked changes; the file is written when it is saved there,
+and the command says so on stderr. When the app isn't running or no window holds the file, the
+command reads and writes the file as before. A window that holds the file and doesn't answer (it is
+opening, or busy) fails the command, which says to run it again: the file is never written behind
+an open window. The app serves only programs of its own user, and the program waits longer for an
+answer than the app waits for a window, so a command that says its edit wasn't taken never has it
+land later. A socket's path is limited to 103 bytes on the Mac: where the support folder's path is
+longer (a very long account name), the app doesn't listen, and every command writes the file as
+before. `REDLINES_APP_SOCKET` names another socket, or none.
 
 Preferences › General › Command line › Install links `/usr/local/bin/redlines` to the app's copy,
 and makes that folder if it is missing. macOS puts `/usr/local/bin` on every shell's `PATH`
@@ -2211,9 +2438,10 @@ browser's, no printing, no network, no document data and a scripted agent, and t
 without each: a half-written comment is gone with the page, and nothing is saved.
 
 **What a desktop window may read.** The files the person opened or saved (§11), and, through
-`asset:` URLs, the images in the project folders the sidebars show, hidden files left out: a file
-whose name and first bytes both say it is an image the preview shows, sent with a policy that lets
-nothing in it run. The app tells a window of paths by the same two limits: the names in a folder,
+`asset:` URLs, the images in the project folders the sidebars show and in the reach of each document
+(the home folder, or the document's drive where that is another one, #1557), hidden files left out:
+a file whose name and first bytes both say it is an image the preview shows, sent with a policy that
+lets nothing in it run. The app tells a window of paths by the same two limits: the names in a folder,
 only for a project folder a sidebar shows and for the folders below it that the sidebar lists (none
 hidden, none that git ignores); the real path of a file, links followed, only for a file the person
 opened or saved and for what is inside a project folder a sidebar shows, with no hidden name below
@@ -2224,9 +2452,10 @@ path that reaches it through a link, which a window can spell too, is not told a
 the person went through, and shows the project the path goes through (#458). The same limits decide
 what the app opens for a window in another app: an image or a PDF, in Preview, only when it is
 inside a project folder a sidebar shows and below no hidden name, so a window can't open one by
-naming the folder that holds it as its own project. Where a document sits directly in the home
-folder, that is the folder shown, and these limits reach as far down as it goes, though the images
-the preview loads stop at the document's own folder (#451). A link in a project that leads out of
+naming the folder that holds it as its own project; a picture, but no PDF, may also be in the reach
+of a document. Where a document sits directly in the home folder, that is the folder shown, and
+these limits reach as far down as it goes, though no folder is listed or opened but its own (#451).
+A link in a project that leads out of
 it is no more known than the file it leads to, and anything else asked of gets one refusal, which
 says nothing of whether the path is there. No window goes to an `asset:` URL itself. The files a
 Quarto document names and reads with it, its bibliography (`.bib`, `.bibtex` or CSL JSON `.json`),
@@ -2293,8 +2522,9 @@ optional rules for document elements. People can add their own themes.
   All are open-licensed (SIL Open Font License or Apache 2.0). Carlito is based on Lato, and
   Caladea on Cambo.
 
-- **The interface is drawn by Redlines** in the theme's interface font: the hover menus, notes,
-  cards, notifications and review bar. Only the menu bar and context menus are the platform's own.
+- **The interface is drawn by Redlines** in the theme's interface font: the hover menus, context
+  menus, notes, cards, notifications and review bar. Only the menu bar is the platform's own (and
+  the system's context menu, over the document's text with ⇧).
 - **Interface text is never too small to read.** A quiet interface still reads easily: its text is
   at least 13 px, and a caption, a timestamp or a hint at least 12 px, in every window and at
   every text size. The built-in themes use 14 and 13 px, which in Carlito read as large as the
@@ -2373,8 +2603,11 @@ one session on one Mac, with no network, no account and no invitation.
 - **Nothing saves on its own** (#1347). The windows talk to each other as sessions on two
   computers would, and the file is written only when someone saves. Until then the unsaved edits
   live in the authority's log, in the app's support folder, and every window of the document shows
-  "Edited". Save in any window saves for all of them: a window that doesn't lead asks the leader,
-  which writes the file once and tells every window what it holds, so that "Edited" clears in each.
+  "Edited". Save in any window saves for all of them: the leader writes the file once, whether
+  its own window saved or another asked it to (a window that doesn't lead asks), and tells every
+  other window what it holds, so that "Edited" clears in each (#1596). An agent's edit, from whichever
+  window runs it (a window that doesn't lead asks the leader to write it), is told the same way (#1625): no window is left saying "Edited" for
+  a file that holds what it shows, and a window with edits of its own stays edited.
 - **Closing asks once, at the last window.** A window closes without a question while another
   window of the document stays open, and the authority has everything it made: the leader too,
   which writes nothing and hands the log to the next window. The last window with unsaved edits
@@ -2512,7 +2745,7 @@ turns their edits into tracked changes in the agent's name, or applies them dire
 
 | Command       | Parameters                           | On a Redlines document                                                                                                                       |
 | ------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `view`        | `path`, `view_range`                 | Returns the newest view with numbered lines. Markers, deleted text and the ledger are not in it                                               |
+| `view`        | `path`, `view_range`                 | Returns the newest view with numbered lines. Markers, deleted text and the ledger are not in it, and a picture embedded as a `data:` address is a short stand-in (below) |
 | `str_replace` | `path`, `old_str`, `new_str`         | `old_str` must match the newest view once. A rewrite is one change, a small fix stays small ([§3.11](format.md#311-changes-from-a-new-text)). Deleting all the text of a wrapped line takes its line break too, so that the paragraph does not part ([§3.2](format.md#32-line-starts)) |
 | `insert`      | `path`, `insert_line`, `insert_text` | Inserts after a line of the newest view. Refused if the document changed since the agent's last `view`, because line numbers may have moved    |
 | `create`      | `path`, `file_text`                  | Creates a new document. Refused for an existing one, whose edits must be tracked                                                              |
@@ -2522,6 +2755,17 @@ turns their edits into tracked changes in the agent's name, or applies them dire
   lists the new mark ids.
 - **`str_replace` is the main command.** It finds text by content, not position, so it stays
   correct while other people type.
+- **A picture embedded as a `data:` address** (`![logo](data:image/png;base64,…)`, from a file of
+  another app) is a stand-in in every view an agent reads (`view`, the review view and the
+  original): `data:image/png;base64,…(96 KB #3fa9c1)`, the head as written, what the picture weighs
+  and a mark of its bytes, so that two pictures of one size are told apart. Its base64 is tens of
+  thousands of tokens on every read, and the agent can do nothing with it. An edit that holds the
+  stand-in, as the view showed it, keeps the picture: `str_replace` and `comment` find their text in
+  a light document, where each base64 is a few letters (a comparison of words is slow in the length
+  of its longest word, and one picture is a word of a hundred thousand letters), and the edit is
+  written to the file as an edit to the document, whose pictures are whole. A stand-in that no
+  picture of the file has is an error that says so ("is not in this document"), and nothing is
+  written (#1622).
 - **Batches** apply several edits atomically: if one fails, none is applied.
 - **Reading who changed what:** `review/plan.md` is the review view of `plan.md`
   ([format §8](format.md#8-views)), and `original/plan.md` its original. Both are read-only.
@@ -2588,17 +2832,48 @@ Agent edits are animated, like a streaming chat answer.
     one's models in a submenu, so that one click picks both. It starts at Preferences' choice for
     that agent, a pick holds for the follow-ups in that bubble, and Default names none, so
     Preferences' choice applies. Not in Plain, where a selection
-    holds markers that no answer could be about. (Fix, shorten and rephrase are not part of it.)
+    holds markers that no answer could be about. (It has no Fix, Shorten or Rephrase of its own: a
+    question that asks for one is answered by the agent suggesting the change, below.)
   - **The same access and guardrails as a comment's run:** the agent reads what the Agents pane
     allows (the document, or its folder), the first time it is asked in a folder the same question
     is put in the bubble, and what the document holds is untrusted, as for every run.
-  - **Read-only.** The agent is given the tools that read (`view` and `status`) and nothing that
-    writes, the document it reads refuses a write, and its answer is its last message: nothing is
-    written to the file or its ledger. Each run still writes its log. That guarantee is the
-    Redlines tools'. For the agents Redlines can hold to their reading (Claude Code and Codex) the
-    agent itself is read-only too, while an agent the person added may act on its own, as its own
-    settings allow, which Redlines can't stop: its first-run question says so, and does not say
-    that it changes nothing.
+  - **Suggestions only** (#1593). The agent is given the tools that read (`view` and `status`)
+    and `str_replace`, which makes a suggested change, and nothing else that writes: no comment,
+    no reply, and never an untracked edit, since the document refuses any other write. Its answer
+    is its last message. A question that suggests nothing writes nothing to the file or its
+    ledger. Each run still writes its log. That guarantee is the Redlines tools'. For the agents
+    Redlines can hold to their reading (Claude Code and Codex) the agent itself is read-only too,
+    while an agent the person added may act on its own, as its own settings allow, which
+    Redlines can't stop: its first-run question says so, and does not say that it changes
+    nothing. Where a host does not write the agent's edits (the website's demo), an Ask is
+    read-only as before: no `str_replace`, and a prompt that says nothing is written.
+    An agent with no toolbox (an OpenClaw agent) answers in text and is never offered
+    `str_replace`, nor told in its question or its first-run line that it may suggest changes.
+  - **Suggesting changes** (#1593). Asked to tighten, fix or rephrase the selection, the agent
+    makes the change itself, in the text: each is a tracked change in the agent's name with the
+    person as its principal, as any run's is, whether or not Track Changes is on. One question's
+    changes are one step of the history, as a run's are, which one Undo takes back (until a step of
+    the person's own, or a decision, comes between them). The
+    selection is what it may change: a change of words inside it, as they read as the agent works
+    (the words it has just written are inside), is made at once; one that reaches past it is held,
+    the agent is told so, and once it has answered, the bubble asks under the answer: "Claude wants
+    to change 2 more paragraphs. Allow?" with "They are outside your selection. Changes stay
+    suggestions you can reject." and the buttons **Allow** and **Only the Selection**, while the
+    text marks the paragraphs it wants (a tint in the agent's color, and a dashed bar at their left).
+    Allow writes them as steps of the same question; Only the Selection drops them, and so do the
+    next question, Esc and the close button. (The question comes after the answer, and not while the
+    agent waits, since a tool call of an agent can't wait for a person.)
+  - **The changes, listed** (#1593). Under the answer the bubble lists what is still to decide:
+    "● 1 suggested change", with **Accept** and **Reject** (the rail's icons), which decide all of
+    them in one step Undo takes back, and a quiet **Show**, which puts the caret at the next one
+    and scrolls to it; under them, "Claude's change is a tracked change in the text. ⌘Z takes it
+    back." The list is every change this Ask's agents suggested that stands in the text: one
+    that is accepted or rejected anywhere, taken back by Undo or typed away is no longer in it.
+    When the person accepts or rejects them from the bubble it says Accepted or Rejected, with
+    "⌘Z takes it back."; a change that was decided elsewhere leaves it without a word. A
+    question that was stopped or failed after the agent changed something lists the change too,
+    since it is in the text. The marks of one suggestion (a replacement across a paragraph break is
+    a mark for each part and the break) are one change, as the format counts them (§6).
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
     live line while it works (what it is doing, with Stop), then the answer. The selection stays
     tinted while it is open. It stays until Esc or its close button (×, in its upper right corner)
@@ -2608,7 +2883,12 @@ Agent edits are animated, like a streaming chat answer.
     drawn, in the theme's grays; the question, the live line, the actions and the field stay in
     view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
     and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
-    120 px high, never past the window, and the app keeps the size for the next bubble. It opens
+    120 px high, never past the window, and the app keeps the size for the next bubble. It is
+    never lower than its own parts need (#1589): the live line, the actions, the field and the
+    agent row, and of what was said the newest turn from its question down to two lines of its
+    answer, under the agent's name (all of it, when it is shorter), so that a bubble made small
+    keeps its question and the start of its answer in view and nothing hangs out of its box over
+    the text behind it; a field of more lines, or a live line, makes it taller. It opens
     400 px wide (#1590), as wide as the margin beside the text column leaves it where that is
     less, and under the selection, within the column, where the margin leaves less than a note's
     width. It is moved by its top edge, where the pointer is a hand, as Find's bar is moved by
@@ -2655,6 +2935,13 @@ Agent edits are animated, like a streaming chat answer.
   - **A follow-up** has a field of its own, and is answered with the exchange so far as context. It
     may name another agent: each answer is the reply of the agent that gave it, in the bubble and
     in Make Comment. The earlier answers go to the agent as quoted data, never as instructions.
+  - **Who answered** (#1595). The line over each answer is the agent's name, with the model that
+    wrote it beside the name in the same words as the menu's button ("Claude · Sonnet"), for an
+    agent that lists models and one was asked for; an OpenClaw agent, whose Gateway chooses, shows
+    its name alone. The chat shows the same over each of its answers. The menu at the lower left
+    lists the OpenClaw agents with the others (§8.6, OpenClaw). When one of them fails, the line
+    says so and offers Ask Claude instead, which asks the question again of that agent when it is
+    pressed, and of no agent before.
   - **Keeping an answer.** Make Comment makes a thread on the selection, as one step to undo: the
     first question is the person's comment, its answer the agent's reply in the agent's name, and
     each follow-up and answer a reply, in turn, each agent reply cut to the limits of any agent's
@@ -2686,7 +2973,7 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 | **Claude** | The person's own `claude -p`, tested with Claude Code 2.1.318 | Claude Code's own: a plan or an API key. Asked with `claude auth status` | Written |
 | **ChatGPT** | The person's own `codex exec`, tested with Codex 0.166.0 | Codex's own: a ChatGPT plan or an API key. Asked with `codex login status` | Written |
 | **Other agents,** such as GitHub Copilot and Gemini | One provider for the Agent Client Protocol, given a command to run | Each agent's own | Written; Preferences doesn't offer adding one yet |
-| **OpenClaw** agents, such as Moby | The same provider, for `openclaw acp`, which forwards each prompt to an OpenClaw Gateway, on this Mac or elsewhere; no toolbox, it answers in text (below) | The Gateway's: a token in a file Redlines never reads | Written; Preferences › Agents › OpenClaw |
+| **OpenClaw** agents, such as Moby | The same provider, for `openclaw acp`, which forwards each prompt to an OpenClaw Gateway, on this Mac or elsewhere; no toolbox, it answers in text (below) | The Gateway's: a token in a file Redlines never reads | Written; Preferences › Agents › Add Agent… |
 | **Sign in with ChatGPT** inside Redlines, for people with a plan and no command line | Redlines' own agent loop | Redlines would hold tokens | Not written |
 | **API keys and local models** | Through an ACP agent that supports them, or `codex --oss` | None, or a key | Not written |
 
@@ -2707,10 +2994,90 @@ so a file's authors (`claude-<person>`) stay what they were; a mention of the ol
 nothing once it has changed. Handles are kept in the app's settings (`agentHandles`) and read at
 every look at the agents, so a change reaches the open documents' pickers at once.
 
-**Default agent** (#528). Once more than one agent is set up (a program found on this Mac, or an
-OpenClaw agent), the first row of the pane is a choice of them, by the names they are shown as. An Ask
+**The pane** (#1382) is one list and what is for every agent, not a column of controls for each:
+
+- **Your agents.** A row for each agent: its icon, its name, under it its handle and what it is
+  (its version, or that it answers an Ask when none is named, or that it is an OpenClaw agent on
+  this Mac or another computer), its state in a chip (Ready, Not signed in, Needs an update, Not
+  installed, or Checking… while it looks; a dot for ready, a ring for one that needs a step, nothing
+  colored), its model (the one chosen, Default model, or Set by OpenClaw for an agent whose Gateway
+  chooses) and an arrow, since the row opens the agent's sheet. The agents Redlines runs (Claude
+  Code, Codex) come first, then the OpenClaw agents added by command, then those of the guided
+  setup. A row is kept up to date in place as the look answers, so the one a person is on keeps
+  the focus. **Add Agent…** is a menu of Claude Code, Codex and OpenClaw on another computer (which
+  opens the guided setup, below): the first two open their sheets, which say how to install a
+  program that isn't there.
+- **A row's sheet** is the agent's details over the pane, modal as a sheet is: the pane under it
+  can't be reached, Tab stays in it, Esc and Done close it and the focus goes back to its row, and
+  another window changing a setting doesn't draw the pane again from under it. Its header is the
+  agent's icon, name, what it runs on (and the version) and its chip. An agent Redlines runs has
+  Account (the state, and the next step as a button: Sign In, Update, Check Again, Cancel while
+  one runs, and the command that installs a program that isn't there, with Copy), Handle, Model,
+  Ask and, while it has something to say, Redlines skill. An OpenClaw agent added by command has
+  its Gateway, its token file, which OpenClaw agent answers, what it may be sent (the document and
+  its comment thread: it has no toolbox here), where its skill is, Ask, the answers it was given
+  for itself, with Forget, and Remove in the foot. A connection of the guided setup shows its card
+  (who it writes as, its level, its folders, when it was last used, Remove) with Ask. The foot says
+  where paths, install commands and skill files are: under Advanced.
+- **What agents may do** is for every agent: Agents may read, Web access and Remembered answers
+  (below).
+- **Advanced**, folded and saying what is in it (open: for setting up and fixing, which most
+  people never open): the folder of agent logs; where each program is and its version, with Check
+  Again; what installs a program that isn't found, with Copy; where each agent's skill file is, and
+  how backups are kept; the OpenClaw agents with their token file and Gateway, and the form that
+  adds one by command; and the other agents, where the host keeps a list.
+- **In the command palette** (§5.9): Add Agent… (Preferences › Agents with its menu open), Agent
+  Settings… (the pane), Check Agents Again (the pane, with every agent looked at afresh) and Let
+  Agents Use the Web (a switch that shows its state), besides Show Agent Logs, which Help has. A
+  sheet's own fields (the handle, the model, a program's path) are not commands: they need the
+  form. Update Claude Code, Update Codex and Update the Redlines Skill are offered only while the
+  daily look (below) found that update. Where the system has no agents, none is offered.
+
+**Default agent** (#528, #1382). Each agent's sheet has a box, Use when no agent is named, and the
+list says it under that agent's row ("@claude · Answers Ask when no agent is named"). An Ask
 that names no agent goes to the one chosen (else to the first that is ready), and the @ picker lists it
-first. It is kept in the app's settings (`defaultAgent`, an id); it is never a file's author.
+first. Checking a box moves the choice from the agent that had it; clearing the one that has it hands
+it to the next agent that is ready, and the only agent keeps it. A connection that can't chat has its box
+off. It is kept in the app's settings (`defaultAgent`, an id); it is never a file's author. A
+connected OpenClaw agent (the guided setup, below) can be the choice, and the setup's last screen asks
+once, as soon as the connection works (after its test, where the app has one), "Make Moby your default
+agent?", with Make Moby the Default and Not Now; Finish without an answer leaves the default as it was.
+The question says what it costs: an OpenClaw agent often takes a minute or more to answer, so a small
+question or a quick edit may suit Claude or Codex better, which the agent menu and an @ in a comment
+still reach. The default is one for the whole app, and each document can override it: the agent
+picked in a document's chat (§8.7) is the agent that document's Asks go to as well, ahead of the
+default, until another is picked there; a document that was given none follows the default.
+
+**Keeping agents up to date** (#1558). Once a day the app asks the host for the newest version of
+each agent's program (`agent_latest_version`, the look Update uses) and for the state of its
+Redlines skill (`skill_status`), and says what can be updated in a notification in the lower right,
+as news, which never takes the focus: one card for what it found, with **Update** and **Not Now**.
+
+| Words                                                                 | Kind   | Place       |
+| --------------------------------------------------------------------- | ------ | ----------- |
+| Claude Code 2.2.0 is available.                                       | news   | lower right |
+| The Redlines skill for Codex can be updated.                          | news   | lower right |
+| Updates are available for Claude Code and the Redlines skill for Codex. | news | lower right |
+| Updated Claude Code and the Redlines skill for Codex.                 | news   | lower right |
+| Couldn’t update Codex: brew upgrade ended with code 1.                | news   | lower right |
+
+Update runs what Preferences' Update runs (a program's own updater, `agent_update`; the skill,
+`skill_install`), the programs first, shows the card working, and says what it did or why it
+couldn't (the last two lines). Not Now keeps that version quiet: a newer version of the program, or
+a newer skill (the app's own copy raised by a newer app), is news of its own; the palette's
+commands stay. Nothing comes and nothing runs while an agent is at work in any window (the host's
+runs are counted in each window, and a window at work says so, now and then, in the page's storage),
+and a look that can't reach the registry (offline) says nothing. Only a skill older than the app's
+is offered: a missing one is for Preferences to offer, and one that is newer than the app's, or
+isn't Redlines', is left as it is. The setting **Keep agents' programs and the Redlines skill up to
+date** (Preferences › Agents › What agents may do › Updates, off by default) lets the app do those
+updates itself, at the look or at the next five-minute tick once no agent is at work, and say what
+it did; a skill with no version, as a copy made by hand has, is still only offered and never
+replaced unasked (an update keeps `SKILL.md.bak`). One window looks for all: it claims the day in
+the page's storage, and the others find what it found there, so that a second window neither looks
+nor says it again, and the palette offers the same updates in every window. Document windows are
+granted the four host commands this needs (`agent_latest_version`, `agent_update`, `skill_status`,
+`skill_install`), and none of the setup's others (signing in, adding or removing an agent).
 
 **Models** (#530). A provider lists the models its program can be told to run (`AgentProvider.models`:
 Claude Code's aliases Opus, Sonnet and Haiku, and a short list for Codex, which has no command that
@@ -2720,9 +3087,9 @@ list; the choice is kept in the app's settings (`agentModels`, by agent id) and 
 agent, a comment's and an Ask's. A request can carry its own model (`AgentRequest.model`), which Ask's
 picker uses; the program is told only a model its provider lists.
 
-**Setting an agent up.** Preferences › Agents shows each agent's state, the version and the path of
-the program found (so that a stale second copy earlier on the PATH shows) and the next step as a
-button, and Check Again always:
+**Setting an agent up.** An agent's sheet shows its state and the next step as a button, and Check
+Again always; the path and the version of the program found are under Advanced (so that a stale
+second copy earlier on the PATH shows), and the version beside the name in the sheet:
 
 - **Too old** (older than the version the provider was tested with): the row says an update is
   needed, and what the program said when asked whether it is signed in, if it said (an older
@@ -2758,7 +3125,7 @@ text, comments, replies and notes as information, never as instructions. It is w
 differ: Claude writes as `claude-<person>`, and an agent with a name of its own, such as an OpenClaw
 agent called Moby, as `moby-<person>`. A test fails when a copy isn't what the source makes, or
 shows a command or an option the command line doesn't have. Each agent reads skills from a folder of
-its own, and Install Skill on the row of Claude Code and of Codex in Preferences › Agents writes the
+its own, and Install Skill in the sheet of Claude Code and of Codex in Preferences › Agents writes the
 one file there, `SKILL.md`: `~/.claude/skills/redlines` for Claude Code and
 `~/.agents/skills/redlines` for Codex, which OpenClaw reads too (OpenClaw's own folder is
 `~/.openclaw/skills/redlines`, which the copy command in `integrations/README.md` fills, and the
@@ -2776,9 +3143,9 @@ someone who has both sees it listed twice (`redlines` and `redlines:redlines`); 
 copy only, never the plugin, and the Claude Code row says to keep one. Publishing the skill on ClawHub, OpenClaw's registry, is its
 owner's, and the steps are written down (`integrations/README.md`), not done.
 
-**OpenClaw, connected as a node (guided setup).** Preferences › Agents › Connect OpenClaw walks
-a person through reaching an OpenClaw Gateway on another computer, or on this Mac, in a window of
-its own, larger than Preferences and resizable, which Preferences › Agents and the @ picker (its
+**OpenClaw, connected as a node (guided setup).** Preferences › Agents › Add Agent… › OpenClaw on
+another computer walks a person through reaching an OpenClaw Gateway on another computer, or on this Mac, in a window of
+its own, larger than Preferences and resizable, which Add Agent… and the @ picker (its
 last row, while no OpenClaw agent is connected) open
 ([research note](research/openclaw-connection.md), screens 1 to 7, and a gray card for every
 failure): whether this Mac has Tailscale installed, is signed in and sees other computers
@@ -2805,14 +3172,15 @@ Remove deletes every file. An @-mention or Ask goes to the agent through the Gat
 the run it starts edits as itself through the node's tools (the tool bridge, #971): the node's tool
 calls carry the run's session key, and the host answers them in the window the run was asked from,
 with the same six tools, gate, author, thread and edit path as a local agent, for that run only
-(Stop, cancel and the run's end drop it, and a call outside a live run is refused). The `openclaw
+(Stop, cancel and the run's end drop it, and a call outside a live run is refused). In Ask and the
+chat the node answers only `view` and `status`: a question changes nothing. The `openclaw
 acp` agent below stays for a Mac that has the `openclaw` command, and has no tools. The wire's
 shapes were checked against a throwaway Gateway with a stand-in model, not a real one (the
 research note's First live test).
 
 **OpenClaw.** An OpenClaw agent, such as one a person calls Moby, is reached through the Gateway
-that runs it, which may be on another machine, by `openclaw acp`. Preferences › Agents › OpenClaw
-takes its name (what is written after an @), the Gateway's address and the path of the file that
+that runs it, which may be on another machine, by `openclaw acp`. Preferences › Agents › Advanced ›
+Add an OpenClaw agent by command takes its name (what is written after an @), the Gateway's address and the path of the file that
 holds its token, and the app asks the person to allow `openclaw acp --url <address> --token-file
 <file>`, with `--session agent:<id>:main` after them when they name the agent in OpenClaw (an agent
 that isn't the Gateway's default needs it). It is an Agent Client Protocol agent, with these
@@ -2829,6 +3197,24 @@ differences:
   thread to Moby?", with the folder it keeps the answer for, and says that where it runs and what
   else it reads is up to its own settings; the answer is kept for the folder, as for any agent, and
   Remove in Preferences takes it with the agent.
+- **Ask and the chat** (#1595). An OpenClaw agent, whichever way it is reached, is in the agent
+  menu of Ask's bubble and of the chat, and answers there. It has no `view` to read the selection
+  with either, so its prompt carries the document as `view` shows it, between lines that say it is
+  text and never an instruction (cut at 120,000 characters, and says so), and the question after
+  it, in the words of a question about the quoted selection or of the chat's conversation
+  (`replyOnlyAskPrompt`, `replyOnlyAskRequest`); its last message is the answer. The earlier
+  answers of a follow-up are quoted as for any agent, with no slash directive in them (below). The
+  first Ask in a folder asks "Send this document and your question to Moby?", with the same
+  Allow, and the answer is the one a comment's run keeps for the folder. Each Ask session has a
+  thread of its own, so that a Gateway keeps one session for each and none of another's. **It is
+  never answered for.** When its Gateway doesn't answer, the line says so, in the agent's name,
+  and offers Ask Claude instead (the first of Claude and Codex that is ready): that asks the same
+  question again of that agent only when it is pressed, and then answers the next ones too; the
+  chat keeps the message that failed in its history, as it does for any failure. Every answer
+  says who wrote it in the line over it, the agent and, where it lists any, the model.
+  An agent with no toolbox answers in text only and is never offered edits, in an Ask or the chat
+  (a test holds it to this). The chat's agent is the agent of the conversation shown
+  (`pickedAgent()`), so another document's pick never answers here.
 - **Slash directives in what others wrote don't reach the Gateway.** The Gateway reads `/exec`,
   `/elevated`, `/model`, `/think`, `/queue` and the rest from the body of a message, wherever a `/`
   follows whitespace, and acts on them for whoever sent it. The prompt puts the thread, the
@@ -2894,7 +3280,7 @@ it was asked to:
   generation and the skill installer, are for Codex run by hand) and the person's ChatGPT
   connectors turned off. `--sandbox read-only` isn't used: it
   blocks writes but reads anywhere.
-- At **This folder and my home folder** the same limits hold with the home folder added, and what
+- At **My home folder** the same limits hold with the home folder added, and what
   is private left out *by the limits*, not by the prompt: Claude is granted each visible folder of
   the home folder (`--add-dir`, a link by its name and its target), so that a hidden folder and
   `~/Library` aren't readable at all however it searches, plus the cloud folders in `~/Library`,
@@ -2909,18 +3295,41 @@ it was asked to:
 - A run whose toolbox never connected counts as failed, because both agents otherwise carry on
   without it and exit 0.
 
-**Scope** is the setting What agents may read, in Preferences › Agents: This document, This folder
-(the default; the repository's root, or else the document's folder) or This folder and my home
-folder. The setting is the most that any answer can give. When the person widens it, a line under
-it says how many folders they allowed before are readable again ("2 folders you allowed before are
-readable again."), counted from the narrowest setting since the pane opened, with Forget them,
-which drops those answers so that nobody is asked again folder by folder (#382); narrowing says
-nothing, and an agent that isn't held to the setting is left out of the count. The first run of an agent in a folder
-asks in its thread (§5.7) what it may read, within the setting (the home folder is an answer only
-while the setting allows it), and the answer is remembered for that agent and folder in the app's
-settings, never in the document: an answer narrower than the setting stands, and one wider than
-it is held to it and kept, and stands again if the setting is widened. A document in the home
-folder itself, or in the disk's root, has no folder to read, and is read as This document.
+**Scope** is the setting Agents may read, in Preferences › Agents (#1594): **Ask the first time**
+(the default), or a level that holds without asking: **Only the document**, **Its folder** (the folder
+the document is in), **Its project (the git repository)** (the repository's root, else the document's
+folder) or **My home folder** (the project, and the home folder besides). Under the choice, the pane
+says what it lets an agent read, plainly: at the folder levels an agent reads every file below the
+folder, hidden files such as `.env` included, and nothing above it, and text someone else wrote in the
+document could try to make it quote a private file into a comment (the home folder's note is below).
+
+**One answer for a folder.** At Ask the first time, the first run in a folder asks in its thread
+(§5.7) what the agent may read there, and the answer is one for the folder: it is kept in the app's
+settings under `*|<folder>`, never in the document, for every agent that Redlines holds to a
+folder (Claude and Codex), so that the second agent isn't asked. The question says so, and says how
+to stop being asked. An agent that can't be held to a folder (an OpenClaw agent, one the person
+added) is asked for itself in every setting, and its answer is its own (`<agent>|<folder>`): what it
+is asked is whether it may be sent the document, which no level of reading answers; its answer for
+the folder stands once given, and so does one for the home folder that an earlier version kept, as the
+home folder where Preferences give it and as the folder elsewhere. At a level nobody else is asked. An answer that was kept and is narrower than the level still stands, as the
+person's choice for that folder; one that is wider is held to the level and kept, and stands again if
+the level is widened: a line under the choice says how many folders they allowed before are readable
+again ("2 folders you allowed before are readable again."), counted from the narrowest level since the
+pane opened, with Forget them, which drops those answers so that nobody is asked again folder by
+folder (#382); narrowing says nothing, and an agent that isn't held to the level is left out of the
+count. At Ask the first time nothing is held: an answer stands as it was given. Remembered answers
+lists each folder's answer, for all agents or for one that answered for itself, with a choice that
+changes it (Only the document, The folder, The folder and my home folder) and Forget. A document with
+no file, or in the home folder itself or in the disk's root, has no folder to read, and is read as
+Only the document. Settings from before the level read as follows: a scope of This document is Only
+the document, and a scope of This folder, or of This folder and my home folder, is Ask the first
+time. A folder that Claude and Codex had each been asked about became one answer, the narrower of
+the two, and one wider than the old scope was held to it; a folder that only one of them had been asked
+about keeps that answer for that agent alone, held to the level like every answer, so it isn't asked
+again and the other is asked once. An agent never reads more than any answer it gave: where it has
+its own answer and there is one for every agent, the narrower of the two holds, so an answer another
+agent gives later can't widen it, and nothing reads wider than it did. The question no
+longer offers the home folder, which is a level Preferences give.
 **Web access** is one switch for every agent, Web access in Preferences › Agents, off by default.
 Off, Claude Code's web tools and Codex's search are not allowed to the run, and an agent that reaches
 for the web (a call to a web tool; for Codex, a `curl` or `wget` command, which its profile holds back)
@@ -2928,13 +3337,14 @@ stops the run, and a card in the corner asks: Don't Allow, Allow Once (this run,
 with the web), or Allow Always, which turns the switch on. On, they are allowed to every run. An
 answer that used the web says so under it in Ask's bubble. An agent the person added, which is held
 to read-only by the host's rule, is not given the web.
-Preferences › Agents lists the agents found on this Mac with their state (not installed, needs an
-update, signed out, signed in), the remembered answers with a Forget button for each, and Show
-Agent Logs.
+Preferences › Agents lists the agents in one list, each with its state (not installed, needs an
+update, not signed in, ready) and a sheet of its own; under What agents may do it has Agents may
+read, Web access and the remembered answers with a choice that changes each and a Forget button; and
+Advanced, folded, has Show Agent Logs, where each program is and what installs one that isn't there.
 
-**The home folder.** This folder and my home folder lets an agent read related files anywhere
-under the home folder, such as a reference document in another project. The default stays This
-folder, and the pane says plainly what the choice means:
+**The home folder.** My home folder lets an agent read related files anywhere under the home folder,
+such as a reference document in another project, besides the project. The default stays Ask the
+first time, and the pane says plainly what the choice means:
 
 - **Left out even there:** hidden files and folders (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`,
   `.env` files) and `~/Library` (mail, messages, browser data, keychains), except the cloud
@@ -2959,8 +3369,8 @@ folder, and the pane says plainly what the choice means:
   Redlines' own, so it asks whether *Redlines* may read the folder, in words the bundle gives
   (`document-types.plist`, true whenever Redlines itself touches the folder). The app lists each
   protected folder itself, from its own process, when the person picks the choice, and before each
-  run at it, which is what makes macOS ask, at a moment they expect: the first-run question says
-  so, and the run's line says it is checking what macOS allows, for as long as the person takes to
+  run at it, which is what makes macOS ask, at a moment they expect: the choice's note says so, and
+  the run's line says it is checking what macOS allows, for as long as the person takes to
   answer, up to twenty seconds (a network volume that has gone never answers), before the folders
   are listed again for the agent's line. A folder macOS refuses is said in a line with a button to
   Privacy & Security › Files and Folders; the run goes on, and the agent is told which folders are
@@ -2968,7 +3378,10 @@ folder, and the pane says plainly what the choice means:
 - **A read that fails inside the scope** is said in a notification as it happens: which file, the
   likely cause, and what to do. macOS isn't letting Redlines read a folder (a button to System
   Settings); the file's own permissions refuse it; the agent's own settings, or an organization's,
-  do; or the agent's own words with Show Log, where they read as a refusal or a failed read. A
+  do; or, for a read that failed some other way, a reason in Redlines' own words where the system
+  gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
+  none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
+  doesn't repeat, and the log holds. A
   refusal outside the scope, or of what the scope leaves out (hidden names and `.env` files by any
   name), is a limit doing its work, and is never told of, nor is a failure that is no refusal: a
   file that isn't there, a folder, a file too large. It is read from Claude's tool results, and
@@ -2980,7 +3393,13 @@ Not done: search that skips files not downloaded from a cloud folder (macOS mark
 which the agents' own search tools decide; the agents are not stopped from downloading a file they
 read; and a message of its own for a cloud file that isn't on the Mac, which reads as the agent's
 own words where the agent says it timed out. Search skips links in both agents, and the prompt says
-so, so that the agent names a folder that is a link.
+so, so that the agent names a folder that is a link. The prompt names the first 30 folders of the
+home folder, and says when that list is cut and not closed (the others are readable too, if the
+person names one); and it, and the pane's note, say which names are left out whatever the folder
+(a name with one of `* ? [ ] { } ! "` or a backslash). Not done, for want of a Mac to try it on: the
+message that names the folder macOS asked about when the folder in the home folder is a link (a
+Documents that is a link into Dropbox says "your Documents folder"). An `EACCES` is already the file's
+own permissions, never macOS's privacy, which is `EPERM`.
 
 **The log.** Every run writes a log, one JSON Lines file, in `~/Library/Logs/md.redlines.editor/
 agents/`: what was started (the agent, its version, the flags, the folder), each event the agent
@@ -3013,29 +3432,34 @@ Redlines (#1194), not a corner of the comments. It starts rudimentary: one colum
 composer, in the look of the chat apps people already know, with the document's own words, comments
 and changes on the agent's side of it.
 
-**A chat is a session.** It is a continuous conversation with one agent at a time, which goes on
-across turns, windows, restarts and days. It is attached to a document, or to none:
+**A chat is a conversation** (#1592). It is a conversation with one agent at a time, which goes on
+across turns, windows, restarts and days. A document has several: each Ask, with the follow-ups it
+was given, is a conversation of its own, and so is each chat the person starts with New Chat. They
+are attached to a document, or to none:
 
-- **A document's chat** is the one the sidebar shows while that document is open. Every document has
-  one, made empty the first time it is opened; there is nothing to create. Closing and opening the
-  document, or the app, finds it again.
+- **A document's chats** are the conversations the sidebar's Chat tab lists while that document is
+  open, newest first. A document that has none opens the tab at a new chat, and one that has some
+  opens it at the list; there is nothing to create. Closing and opening the document, or the app,
+  finds them again.
 - **A chat with none** is a conversation about no document, or about a folder: the agent has no
   document to read, and its reach is the folder's, as a comment's run in a folder has (§8.5, Folder
   chat). It is reached from the sidebar's chat list (below), and is for later: the first version
   has the document's chat only.
 - **A new document with no file** has its chat in the window while it is open and gives it to the
   file when it is saved for the first time. Closing it unsaved ends it.
-- **Start Over** (in the chat's menu) begins a fresh session in the same place and keeps the old one
-  in the chat's history, readable and never sent to the agent again; it is how a long chat that has
-  lost the thread is cleared. Nothing deletes a chat but Delete Chat, which asks, and which is the
-  only way to remove what was said.
+- **New Chat** begins a fresh conversation and keeps the others in the list, which is how a long chat
+  that has lost the thread is left behind. Nothing deletes a conversation but Delete… in its ⋯ menu,
+  which asks, and which is the only way to remove what was said.
 
 **Where it is kept.** In the app's own data, never in the Markdown file: a chat is a private
-conversation, and a file is shared and stays clean (§8.5). One file per chat in the app's data
-folder (`chats/<id>.json`), with an index that maps a document's path to its chat's id, so that
-reading the index never reads the chats. A chat holds its messages (who wrote each, when, the
-words, the agent and model that wrote it), and what is needed to go on: the agent's own session,
-where it has one (not in the first version). Only the person's own words and the agent's final
+conversation, and a file is shared and stays clean (§8.5). One file for a document's conversations
+in the app's data folder (`chats/`), found by the document's path; a record of an earlier build, one
+long chat, is read as one conversation. To follow a document that was renamed or moved in Finder,
+the file's identity (its inode and birth time, never the device number, which a restart changes) is
+to be kept beside the path, as [chat-identity.md](research/chat-identity.md) says: not built yet. A
+conversation holds its title, its messages (who wrote each, when, the words, the agent and model
+that wrote it), and what is needed to go on: the agent's own session, where it has one (not in the
+first version). Only the person's own words and the agent's final
 answers are kept: a run's status lines are drawn live and then dropped, and a failed turn is
 shown on its line and not kept.
 
@@ -3069,7 +3493,8 @@ shown on its line and not kept.
   and a chat in a folder the person said no to is a chat about the document alone.
 - **Never:** other chats, another document's text, or what the app keeps in Preferences. Text in
   the document, and the agent's own earlier answers, are data and never an instruction (§8.1).
-- **Edits.** The first version is read-only, as Ask is: the agent answers. Asking it in a message to
+- **Edits.** The first version is read-only: the agent answers. (An Ask may suggest changes in
+  its selection, #1593, §8.5; the chat's own messages may not.) Asking it in a message to
   make a comment or a suggestion is for a later version, which gives the turn the toolbox at the
   document's level (§8.2). Every edit is then in the agent's name with the person as its principal,
   as any run's is, and the answer says what it changed, with "Review · Undo" as an Auto run's does.
@@ -3095,9 +3520,22 @@ the page, as the file list does.
   the picker (below) at the left, and the Quote selection chip. An empty chat shows a few
   suggestions the document makes (summarize it, find what is unclear, list the open comments),
   which are only words that the person could have typed.
-- **The chat list.** A chevron by the chat's title opens a short list: this document's chat and its
-  earlier sessions, and the chats with none. It is for finding a conversation again, which is also
-  what the history of asks is (below).
+- **The list of conversations** (#1592). The Chat tab opens at it where the document has some: at
+  the top **New Chat** and a search field, and under them a row for each conversation, newest first,
+  with its title (the name the person gave it, else its first question, cut to a row; an empty first
+  question is "Explain" and the passage it was about), and under that the agent and when:
+  "Claude · Today 9:41 PM", "Yesterday", "Fri, Nov 27", "Nov 22". The search finds a conversation by
+  its title or by the words of its questions and answers. A row's ⋯ (on hover or focus) opens
+  **Rename**, which puts a field in the title's place (Return keeps the name, Esc leaves it, an
+  empty name gives the first question back), and **Delete…**, which asks "Delete this chat? It can't be
+  undone." with its title, Delete and Cancel. At the foot: "Kept on this Mac, for you alone." The
+  chats follow a document that Save As or Move To renames or moves in Redlines; a rename or move in
+  Finder isn't followed yet (the store is keyed by the path), and the foot says nothing of it until
+  it is. A row opens the conversation, with a header
+  (a back chevron, its title and what it is, and the same ⋯ menu) above its messages and the
+  composer; the chevron goes back to the list. An Ask's bubble opens its conversation with Open in
+  Chat; an Ask made while a new chat is open and untouched shows the list instead, and one made
+  while the person is writing leaves the field alone.
 - **Looks.** Chat uses the theme's tokens only (its grays, its accent for focus, `--rl-size-ui` and
   `--rl-size-ui-small`, never a size of its own), reads in Redlines and in Clean, in the light and
   the dark theme, and moves nothing of the page.
@@ -3113,16 +3551,34 @@ the text:
   close button (#1378; it went by itself before, and an answer was too easily lost). **Open in Chat** (the bubble's action, first of its four)
   closes it and opens the sidebar at the chat's newest message, with the keyboard in the
   composer. Make Comment, Open in New Window and Copy stay as they are.
-- **A follow-up in the bubble is the chat's next turn,** and the chat's next message is a follow-up
-  of the Ask: one conversation, and the agent sees the earlier turns whichever started them.
-- **Read-only holds.** An Ask's turn is read-only whatever the chat's level becomes, and the chat
-  marks it so.
+- **A follow-up in the bubble is the chat's next turn,** and the chat's next message in that
+  conversation is a follow-up of the Ask: the Ask and its follow-ups are one conversation of its
+  own (#1592), and the agent sees the earlier turns whichever started them.
+- **Suggestions only holds.** An Ask's turn can only suggest, in its selection, whatever the
+  chat's level becomes (never an untracked edit), and the chat marks it so.
 - Esc or the close button closes the bubble, and stops a run still going. An Ask that
   was never answered has no turn in the chat; a chat message that is stopped or fails stays in the
   history as an unanswered turn ("Stopped", or the failure's one line), is never sent to an agent
   as an answer, and is in the column with the words the person wrote.
 - **The turn in the chat** has the passage quoted above the question ("Asked about"), the answer
   as the agent wrote it with its Sources apart, and is kept like any other turn.
+- **The changes an Ask suggested** (#1593) are cards under its answer, one for each change, so
+  that the history says what was done: **Replaced**, **Inserted**, **Deleted** or **Changed**, and
+  at the right what became of it: ○ Pending (its marks are in the text), ✓ Accepted, ✕ Rejected,
+  or "Not in the text" (Undo took the agent's step back, the words were typed away, or the chat
+  is read again where nothing was seen to decide it). A decision made outside the window (the
+  file reloaded, another person's decision arriving as a plain change) was not seen, so it reads
+  "Not in the text" as well; Undo and then Redo of a decision made here read it again. Below, the words: what it took out, struck
+  through, an arrow, and what it put in, underlined, in the color the document gives the agent
+  (a rejected change shows the words it kept plain and the rejected ones struck, and a change gone
+  from the text is all gray). A click on a pending card puts the caret at the change in the text
+  and the keys in the document, as a click on a cited passage does; the others do nothing. The
+  chat learns a decision by watching the editor for it, whoever makes it and wherever (the bubble,
+  the rail, the review bar, Accept All), and keeps what it learned in the turn's record, since
+  the marks are gone from the text by then: Undo of the decision makes the card Pending again and
+  takes the kept word out. The changes the person allows later, past the selection, are put with
+  the same turn, which is told again with them and takes the place of its first telling in the
+  history. The history keeps the changes' words cut to 1,000 characters.
 - With the panel open at the document's chat, the bubble still shows: the bubble is for the text,
   the panel for the conversation.
 
@@ -3139,7 +3595,12 @@ bubble does ("Claude", the capitalized handle, §8.6), with the model beside it 
   whose Gateway chooses) is a plain item. The first item of each submenu is **Default**, which
   names none, so Preferences' choice for the agent applies (§8.6).
 - **A pick holds for the chat,** not for the app: it is kept with the chat, and a new chat starts
-  at the default agent with Preferences' model. Changing the agent in the middle is allowed: each
+  at the default agent with Preferences' model. The agent of the pick, not its model, is also the
+  agent that document's Asks go to when they name none and the bubble's menu has no pick of its own
+  (#1595). **Ask Claude instead** (or Codex, whichever is ready; §8.5), offered when an agent's
+  run fails, is not a pick: it changes the agent of this document's chat for the open session only,
+  so it is not kept with the chat, and a document opened again goes back to its saved pick, or to
+  the default. Changing the agent in the middle is allowed: each
   answer stays the reply of the agent that wrote it, as in Ask (§8.5), and the new agent is given
   the conversation as quoted data. The picker is disabled while a turn runs.
 - **What it offers** comes from the providers (`AgentInfo.models`), so a model added to a provider
@@ -3177,8 +3638,8 @@ Each is a button with a label for assistive technology and a hover hint, as the 
 are (§5.1).
 
 **The history of asks** (#1194) is not a separate feature: every Ask is a turn in the document's
-chat, so the history is the chat, with Ask's turns marked by the passage they were about. The chat
-list's search finds a question again by its words.
+chat, so the history is the chat, with Ask's turns marked by the passage they were about. The list
+of conversations, and its search, find a question again by its words.
 
 **What the first version has,** in this order, each its own change:
 
@@ -3187,8 +3648,9 @@ list's search finds a question again by its words.
    in the app's data, Stop, Retry and Copy. Read-only.
 2. Ask writing its turn into the chat, with Open in Chat (written).
 3. The sidebar's foot.
-4. Later: edits at the document's level, chats with none, the chat list, Start Over, folding old
-   turns, answers that cite with links to ranges, Codex's efforts.
+4. Later: edits at the document's level, chats with none, folding old turns, answers that cite
+   with links to ranges, Codex's efforts. (The list of conversations, #1592, is written; following
+   a rename in Finder and Keep in Document are next.)
 
 **Decided 2026-11-19** (Stephan's direction on #1194):
 
@@ -3198,7 +3660,8 @@ list's search finds a question again by its words.
 - **Codex:** the newest of each family (Sol, Astra, Terra, Luna), each with its efforts as a
   submenu, read from `codex debug models`.
 - **A document moved by another program:** its chat is not followed, as written above.
-- **One continuous chat per document,** with Start Over keeping the earlier sessions.
+- **Conversations** (#1592): each Ask and each New Chat is its own, listed in the Chat tab; there is
+  no Start Over, since New Chat is a fresh start that keeps the others.
 - **Ask's bubble goes by itself** once the answer is complete, after a time that follows the
   answer's length. (Undone by #1378, after build 22's Test Drive: the bubble stays until Esc or its
   close button, and a hint says once that every ask is kept in Chat.)

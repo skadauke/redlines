@@ -301,7 +301,9 @@ describe('a copy for Word (#1181)', () => {
 
   it('shades a code block gray', () => {
     const html = office('```js\nlet a = 1;\n```\n');
-    expect(html).toMatch(/<pre style="[^"]*background:#f2f2f2;mso-shading:#f2f2f2/);
+    expect(html).toMatch(
+      /<pre style="[^"]*border:solid #f2f2f2 \.5pt;padding:[^;]*;background:#f2f2f2/,
+    );
   });
 
   it('gives each paragraph of a quote the Word "Quote" style', () => {
@@ -382,10 +384,16 @@ describe('the space of a copy for Word, the export’s (#1361)', () => {
   it('gives code room inside its shading, in a box of its own color, and the space after it', () => {
     const html = office(COPY_OUT);
     const box = `border:solid #f2f2f2 .5pt;padding:${WORD_LOOK.code.padY}pt ${WORD_LOOK.code.padX}pt;background:#f2f2f2`;
-    expect(html).toContain(
-      `<div style="mso-element:para-border-div;${box};margin:0 0 ${gap}"><pre`,
+    // One element carries all of it (#1588): WebKit rewrites the HTML a page puts on the clipboard,
+    // keeping the CSS it knows and dropping `mso-element`, so a wrapper's box was none in Word, and
+    // the space after it with it.
+    expect(html).toMatch(
+      new RegExp(
+        `<pre style="[^"]*${box.replace(/[.#]/g, '\\$&')};[^"]*margin:0 0 ${gap}"><code class="language-js">const total`,
+      ),
     );
-    expect(html).toMatch(/<pre style="[^"]*;margin:0;"><code class="language-js">const total/);
+    expect(html).not.toContain('para-border-div');
+    expect(html).not.toContain('<div style');
     // At the text's size, as the export's code is: Word's own `pre` is smaller.
     expect(html).toMatch(new RegExp(`<pre style="[^"]*font-size:${WORD_LOOK.size}pt;`));
   });
@@ -481,14 +489,104 @@ describe('a page’s formulas and inline HTML, as the Clean view draws them (#15
     expect(html).not.toMatch(/onclick|class="a"|javascript/);
   });
 
-  it('leaves a copy’s inline HTML and formulas as text, as before', () => {
+  it('writes a copy for Word’s inline HTML as the export does, and a formula as its source with no engine (#1588)', () => {
     const copy = documentHtml(
       'A <kbd>Esc</kbd> and a<br>b, $a_1 * b_1$, and <x>words</x>.\n\n| a<br>b |\n| - |\n| c |\n',
       'clean',
       { clip: true, office: true },
     );
-    expect(copy).toContain('A &lt;kbd&gt;Esc&lt;/kbd&gt; and a&lt;br&gt;b,');
-    expect(copy).toContain('$a_1 * b_1$, and &lt;x&gt;words&lt;/x&gt;.');
+    // It was text, until Build 23's paste into Word showed `<br>` and `<kbd>` as written.
+    expect(copy).toContain('A Esc and a<br>b,');
+    expect(copy).toContain('$a_1 * b_1$, and words.');
     expect(copy).toMatch(/a<br>b<\/th>/);
+    expect(copy).not.toContain('&lt;');
+  });
+});
+
+describe('inline HTML in a copy for Word (#1588)', () => {
+  const word = (source: string) => documentHtml(source, 'clean', { office: true, clip: true });
+
+  it('writes a line break as one, and a key and an unknown tag as their words, as the export does', () => {
+    const html = word(
+      'A line that breaks here<br>and goes on, a <x>made-up tag</x> around two words, and the key <kbd>Esc</kbd>.',
+    );
+    expect(html).toContain(
+      'A line that breaks here<br>and goes on, a made-up tag around two words, and the key Esc.</p>',
+    );
+    expect(html).not.toMatch(/&lt;|kbd/);
+  });
+
+  it('keeps the tags the export draws (a link, bold and italic) and drops the rest with their tags', () => {
+    const html = word(
+      '<b>Bold</b>, <i>it</i>, <a href="https://example.com/">a link</a>, <mark>marked</mark>, <u>under</u>, <span>span</span>, <small>s</small> and <abbr title="x">A</abbr>.',
+    );
+    expect(html).toContain('<b>Bold</b>, <i>it</i>, <a href="https://example.com/">a link</a>, ');
+    expect(html).toContain('marked, under, span, s and A.</p>');
+    expect(html).not.toMatch(/<(?:mark|u|span|small|abbr)\b/);
+  });
+
+  it('writes a void tag with no text of its own as nothing, and a hint to break as nothing', () => {
+    const html = word('One<wbr>two and <video src="a.mp4"></video>three.');
+    expect(html).toContain('>Onetwo and three.</p>');
+    expect(html).not.toContain('&lt;');
+  });
+
+  it('leaves a copy that is not for Word as it was: the tags are text', () => {
+    const html = documentHtml('A<br>b and <kbd>Esc</kbd>.', 'clean', { clip: true });
+    expect(html).toContain('A&lt;br&gt;b and &lt;kbd&gt;Esc&lt;/kbd&gt;.');
+  });
+});
+
+describe('formulas in a copy for Word (#1588)', () => {
+  /** An engine that writes what it was asked, as Temml does: a `class` and a `style` on a display. */
+  const math = {
+    renderToString: (tex: string, options?: { displayMode?: boolean }) =>
+      options?.displayMode
+        ? `<math display="block" class="tml-display" style="display:block math;"><mrow><mi class="tml-sml-pad">${tex}</mi></mrow><mtable><mtr><mtd class="tml-right" style="padding-left:0em;">x</mtd></mtr></mtable></math>`
+        : `<math><mrow><mi>${tex}</mi></mrow></math>`,
+  };
+  const MATHML = 'xmlns="http://www.w3.org/1998/Math/MathML"';
+  const word = (source: string, formulas = pageFormulas(math, true)) =>
+    documentHtml(source, 'clean', { office: true, clip: true, formulas });
+
+  it('writes a formula as MathML in its own namespace, which Word reads as an equation', () => {
+    const html = word(
+      'The formula $a^2 + b^2 = c^2$ sits in the line, and this one stands alone:\n\n$$ E = mc^2 $$\n',
+    );
+    expect(html).toContain(
+      `The formula <math ${MATHML}><mrow><mi>a^2 + b^2 = c^2</mi></mrow></math> sits in the line`,
+    );
+    // A display is a block of its own, with none of the engine's own class or style.
+    expect(html).toMatch(
+      new RegExp(
+        `<p style="[^"]*"><math ${MATHML} display="block"><mrow><mi>E = mc\\^2</mi></mrow><mtable><mtr><mtd>x</mtd></mtr></mtable></math></p>`,
+      ),
+    );
+    expect(html).toContain('<mtd>x</mtd>');
+    expect(html).not.toMatch(/\$|rl-math|tml-|class=|style="[^"]*(?:padding|display:block math)/);
+  });
+
+  it('never reads TeX as Markdown, and numbers none', () => {
+    const html = word('Both $a_1 * b_1$ here.\n\n$$ m = 2 $$ {#eq-mass}\n');
+    expect(html).not.toContain('<em>');
+    expect(html).toContain('<mi>a_1 * b_1</mi>');
+    expect(html).not.toContain('(1)');
+    expect(html).not.toContain('eq-mass');
+  });
+
+  it('leaves a formula as its source where there is no engine, or the engine failed', () => {
+    expect(word('Both $a_1 * b_1$ here.', pageFormulas(null, true))).toContain(
+      'Both $a_1 * b_1$ here.',
+    );
+    const failing = {
+      renderToString: () => '<math><merror><mtext>Bad</mtext></merror></math>',
+    };
+    expect(word('A $\\bad$ one.', pageFormulas(failing, true))).toContain('A $\\bad$ one.');
+  });
+
+  it('leaves the page’s formulas as they were, in their boxes', () => {
+    const html = documentHtml('A $x$ here.', 'clean', { formulas: pageFormulas(math) });
+    expect(html).toContain('rl-math');
+    expect(html).not.toContain('xmlns=');
   });
 });

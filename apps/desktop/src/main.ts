@@ -14,6 +14,7 @@ import {
   createAltText,
   createAsk,
   createChat,
+  trackChanges,
   createLiveLines,
   documentPassages,
   createMacAgents,
@@ -34,8 +35,6 @@ import {
   PLAIN_ONLY_TRACKING,
   READ_ONLY_DOCUMENT,
   setImageSrcs,
-  UNTRACKED_DETAILS,
-  UNTRACKED_TITLE,
   type Author,
   type CropRect,
   type EditorTyping,
@@ -53,7 +52,10 @@ import { createReview, manifest as reviewManifest } from '@redlines/review';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { watchAgentsChanged } from './agent-changes.ts';
+import { trackAgentRuns } from './agent-activity.ts';
+import { announceAgentsChanged, watchAgentsChanged } from './agent-changes.ts';
+import { createAgentUpdates, offersOf } from './agent-updates.ts';
+import { hostUpdates } from './agent-updates-host.ts';
 import { agentsUnavailable, noAgents } from './agents-available.ts';
 import {
   acpAgents,
@@ -74,10 +76,13 @@ import {
   type DocumentState,
 } from './document.ts';
 import { joinSession, type Session } from './session.ts';
+import { answerCommandLine, type Asked } from './command-line-documents.ts';
 import type { SyncState } from '@redlines/sync';
 import { tauriSessionPorts } from './session-tauri.ts';
 import { browserSessionPorts, tabsCanShare } from './session-browser.ts';
-import { documentKind } from './file-names.ts';
+import { documentKind, markdownDialect } from './file-names.ts';
+import { findWorks, prepareWork } from './citation-insert.ts';
+import { createCitationSheet } from './ui/citation-sheet.ts';
 import {
   createHost,
   dirname,
@@ -90,7 +95,13 @@ import { addImages, type ImageAdding } from './image-add.ts';
 import { croppedFile } from './image-crop.ts';
 import { createImageWatch } from './image-watch.ts';
 import { createImageSizes } from './image-sizes.ts';
-import { localImagePath, localImageUrl, relativeImagePath } from './images.ts';
+import {
+  localImagePath,
+  localPicturePath,
+  localPictureUrl,
+  pictureFolderOf,
+  relativeImagePath,
+} from './images.ts';
 import { exposeForJourneys } from './journey-hook.ts';
 import {
   appMenuModel,
@@ -106,15 +117,18 @@ import {
 } from './native-menu.ts';
 import { HEADINGS_EVENT, NO_HEADINGS } from '@redlines/outline';
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
-import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
+import {
+  requestPane,
+  type RequestedAction,
+  type RequestedPane,
+} from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
 import {
-  carriedText,
+  carryAlong,
   foundText,
   localPictureLinks,
   missingText,
   outsideText,
-  PICTURES_NOT_CARRIED,
   type Carried,
   type Found,
 } from './pictures-along.ts';
@@ -153,20 +167,18 @@ import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
-import {
-  createDevLog,
-  documentHash,
-  tauriDevLogLink,
-  type EventContext,
-  type MarkState,
-} from './dev-log.ts';
+import { createNoticeRoom } from './ui/notice-room.ts';
+import { installContextMenus } from './ui/context-menu.ts';
+import { fieldSpelling } from './ui/field-spelling.ts';
+import { createDevLog, tauriDevLogLink, type MarkState } from './dev-log.ts';
 import { noteCommands, showBugMenu } from './dev-log-menu.ts';
-import { textAround } from './dev-log-context.ts';
+import { eventContext, logNotices } from './dev-log-notices.ts';
 import { runTour } from './onboarding.ts';
 import { requestWelcome, watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
 import sampleDocument from './sample.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
+import { askAboutRefusals } from './ui/report-refusals.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
 import { createUntrackedSheet } from './ui/untracked-sheet.ts';
 import { createNotifications, PASSING_MS } from './ui/notifications.ts';
@@ -257,18 +269,41 @@ const app = element('.rl-app');
 const main = element('.rl-main');
 const scroller = element('.rl-scroller');
 const notice = createNotice(main);
+// Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
+// app, and the bundled dictionary where the app has none, and in a plain browser. The editor and
+// the text fields' right-click menu share it (#1627).
+const spellChecker = isTauri
+  ? systemSpellChecker(() => bundledSpellChecker())
+  : bundledSpellChecker();
+// What a right-click shows, here and in every window of the app (ui/context-menu.ts, #1575): the
+// system's menu never, a text field's Cut, Copy, Paste and Select All, and what a control offers.
+// Paste is the Mac's own where the host has it, so that what a web page put on the clipboard is
+// converted as ⌘V does it, and the clipboard's text otherwise. A misspelled word in a comment's box
+// has the checker's guesses, Ignore Spelling and Learn Spelling at the top (#1627), through the
+// document's editor, which is made below.
+installContextMenus(document, {
+  ...(host.pasteInDocument
+    ? { paste: () => host.pasteInDocument?.() ?? Promise.resolve(false) }
+    : {}),
+  readText: () => host.readClipboardText(),
+  notice: (message) => notice.flash(message),
+  spelling: fieldSpelling({
+    checker: spellChecker,
+    on: () => settings.spellCheck,
+    ignore: (word) => editor.ignoreSpelling(word),
+    learn: (word) => editor.learnSpelling(word),
+  }),
+});
 // The dev log, in a build that isn't a release (dev-log.ts, #1205): what the person is told, and
 // what the editor refuses, is kept in it, and so are errors and agent runs below.
 const devLog = await createDevLog(isTauri ? tauriDevLogLink() : null);
-if (devLog.enabled) {
-  const flash = notice.flash.bind(notice);
-  notice.flash = (text) => {
-    devLog.log('alert', text);
-    flash(text);
-  };
-  devLog.watchKeys(document);
-}
-const notifications = createNotifications(app);
+// Each notice is a line of it, and a refusal, whoever says it, is an entry too (dev-log-notices.ts,
+// #1561): the editor's own through `onNotice`, and a command's through `refuse`.
+const notices = logNotices(notice, devLog, () => eventContext(editor, controller.state.name));
+if (devLog.enabled) devLog.watchKeys(document);
+// The warnings and refusals that stay are cards at the top center, in the notice's column; news and
+// questions are in the lower right (ui/messages.ts, #1556).
+const notifications = createNotifications(app, { top: notice.column });
 const documentNotice = createDocumentNotice(notifications);
 
 let doc: DocumentState | null = null;
@@ -425,6 +460,13 @@ const openInNewWindow = (path?: string, line?: number) =>
  * has allowed the page to load from it (`showImages`). Null until then, and in a browser tab.
  */
 let imageFolder: string | null = null;
+/**
+ * The folders the preview loads the document's pictures from: its project's folder and, beside it,
+ * the folder its pictures may come from, the home folder or its drive (#1557). A picture outside the
+ * project shows when it is in the second. Includes and the files a document names stay with the
+ * project (`imageFolder`). Null until the app has allowed the page to load from them.
+ */
+let pictureFolders: readonly string[] | null = null;
 /** Settles when the project of the open document is found (`showImages`): what reads beside it waits. */
 let projectKnown: Promise<void> = Promise.resolve();
 let projectPending = false;
@@ -471,11 +513,11 @@ const SIZES_WAIT_MS = 400;
 function knowImageSizes(
   srcs: readonly string[],
   document: string | null = imageDocument,
-  root: string | null = imageFolder,
+  folders: readonly string[] | null = pictureFolders,
 ): Promise<void> {
-  if (document === null || root === null) return Promise.resolve();
+  if (document === null || folders === null) return Promise.resolve();
   const files = srcs
-    .map((src) => localImagePath(src, document, root))
+    .map((src) => localPicturePath(src, document, folders))
     .filter((file): file is string => file !== null);
   if (files.length === 0) return Promise.resolve();
   // A size known already is an answer at once.
@@ -512,8 +554,10 @@ const imageWatch = createImageWatch((paths) => host.imageStamps(paths));
  */
 function openImageInPreview(src: string): void {
   const document = imageDocument;
-  const root = imageFolder;
-  const path = document && root !== null ? localImagePath(src, document, root) : null;
+  const folders = pictureFolders;
+  const path = document && folders !== null ? localPicturePath(src, document, folders) : null;
+  // The folder that holds it: the project's, or the reach's for one outside the project (#1557).
+  const root = path !== null && folders !== null ? pictureFolderOf(path, folders) : null;
   if (path === null || root === null) {
     notice.flash('Couldn’t open the image.');
     return;
@@ -531,8 +575,8 @@ function openImageInPreview(src: string): void {
  */
 async function cropLocalImage(src: string, crop: CropRect): Promise<string> {
   const document = imageDocument;
-  const root = imageFolder;
-  const path = document && root !== null ? localImagePath(src, document, root) : null;
+  const folders = pictureFolders;
+  const path = document && folders !== null ? localPicturePath(src, document, folders) : null;
   if (document === null || path === null) {
     throw new Error('Only an image in this document’s folder can be cropped.');
   }
@@ -613,6 +657,8 @@ const shortcutBook = createShortcutBook(settings.shortcuts, (shortcuts) => {
 // Crashes (#692): an error CodeMirror catches goes to the watch, which is made below, once there
 // is a document to take the shape of.
 let crashes: CrashWatch | null = null;
+/** How many of the newest refusals Report a Problem offers to include (as many as fit go in). */
+const REFUSALS_OFFERED = 5;
 // Unsaved edits are kept in the app's support folder while there are any (recovery.ts, #693).
 let recovery: Recovery | null = null;
 const untrackedAnswers = createUntrackedAnswers();
@@ -632,36 +678,16 @@ if (isTauri) {
   window.addEventListener('focus', askPeriod);
 }
 
-/**
- * Where a refusal or a question happened, for the dev log (#1388): the text around the selection,
- * with its marks and their entries, the selection, Track Changes, the view and the document's hash.
- */
-async function eventContext(): Promise<EventContext> {
-  const { state } = editor.view;
-  const { anchor, head } = state.selection.main;
-  const source = state.doc.toString();
-  const ui = editor.getUiState();
-  return {
-    hash: await documentHash(editor.getDoc()),
-    document: { name: controller.state.name, length: source.length },
-    selection: { anchor, head },
-    tracking: ui.tracking,
-    view: ui.view,
-    around: textAround(source, { anchor, head }),
-  };
-}
-
 /** The "Make edit?" question, each asked and answered as a dev log entry (#1388). */
 function loggedQuestions(asker: UntrackedAsker): UntrackedAsker {
-  if (!devLog.enabled) return asker;
+  if (!devLog.keepsRefusals) return asker;
   return {
     skip: (reason) => asker.skip(reason),
     ask: async (reason, words) => {
       // The text as it is when the question is asked (read at once), before the answer changes it.
-      const context = eventContext();
+      const context = eventContext(editor, controller.state.name);
       const answer = await asker.ask(reason, words);
-      const detail = reason === 'accept-pending' ? '' : UNTRACKED_DETAILS[reason];
-      const question = words?.title ?? `${UNTRACKED_TITLE} ${detail}`.trim();
+      const question = words.detail ? `${words.title} ${words.detail}` : words.title;
       void context.then((read) =>
         devLog.writeQuestion(question, answer === 'make' ? 'Make Edit' : 'Cancel', {
           ...read,
@@ -712,9 +738,9 @@ const editor = createEditor(element('#editor'), {
   openLink: (address) => openAddress(address),
   resolveImage: (src) => {
     const path = imageDocument;
-    if (!path || imageFolder === null) return null;
+    if (!path || pictureFolders === null) return null;
     // The URL of an image saved again carries a version, so that it loads from the file again.
-    return localImageUrl(src, path, imageFolder, (file) => {
+    return localPictureUrl(src, path, pictureFolders, (file) => {
       const url = host.imageUrl(file);
       return url === null ? null : imageWatch.url(file, url);
     });
@@ -724,7 +750,8 @@ const editor = createEditor(element('#editor'), {
   imageData: (src) => readImageForAgent(src).catch(() => null),
   imageSize: (src) => {
     const path = imageDocument;
-    const file = path && imageFolder !== null ? localImagePath(src, path, imageFolder) : null;
+    const file =
+      path && pictureFolders !== null ? localPicturePath(src, path, pictureFolders) : null;
     return file === null ? null : imageSizes.of(file);
   },
   // The formatter of citations is loaded only when a document names a bibliography.
@@ -736,7 +763,11 @@ const editor = createEditor(element('#editor'), {
       unreadCard = null;
       return;
     }
-    unreadCard = notifications.show({ key: 'bibliography-unread', text: unreadMessage(files) });
+    unreadCard = notifications.show({
+      key: 'bibliography-unread',
+      kind: 'warning',
+      text: unreadMessage(files),
+    });
   },
   // Math is drawn as MathML by Temml, loaded when a document has a formula.
   math: () => import('temml').then((module) => module.default),
@@ -775,9 +806,7 @@ const editor = createEditor(element('#editor'), {
   // Crop… (#624): a cropped copy of the picture goes in the project's folder for images.
   cropImage: isTauri || import.meta.env.DEV ? (src, crop) => cropLocalImage(src, crop) : undefined,
   typing: typingOf(settings),
-  // Spelling and grammar, underlined by the editor itself (#1391): the system's checker through the
-  // app, and the bundled dictionary where the app has none, and in a plain browser.
-  spelling: isTauri ? systemSpellChecker(() => bundledSpellChecker()) : bundledSpellChecker(),
+  spelling: spellChecker,
   // A word ended with a space, punctuation or Return gets the system's correction (its
   // autocorrection, or a text replacement), which only the app can ask for; a plain
   // browser has none. Asked only while Preferences' spell check is on (the editor sees to that).
@@ -798,12 +827,9 @@ const editor = createEditor(element('#editor'), {
     // A run whose comment is gone, taken back with Undo or however, stops.
     runsSawChange();
   },
-  // An edit the editor refuses, such as a tracked change inside code, says why.
-  onNotice: (message) => {
-    if (devLog.enabled)
-      void eventContext().then((context) => devLog.writeRefusal(message, context));
-    notice.flash(message);
-  },
+  // An edit the editor refuses, such as a tracked change inside code, says why; so does one it
+  // widened, which refuses nothing (#1188).
+  onNotice: notices.fromEditor,
   // Image files pasted into the document, or dropped on it where the page gets the drop itself (a
   // browser tab): saved in the project’s folder for images, and linked at the place they came to.
   onImageFiles: (files, spot, pasted) =>
@@ -853,6 +879,18 @@ if (isTauri) {
   );
 }
 watchLearned((word) => editor.forgetSpelling(word));
+// An agent's `redlines` command on the document open here reads what this window shows and hands
+// it the edit, which lands as the agent's step (#1351); the file is written when it is saved.
+if (isTauri) {
+  const here = getCurrentWebviewWindow();
+  void answerCommandLine(
+    {
+      listen: (event, handler) => here.listen<Asked>(event, ({ payload }) => handler(payload)),
+      answer: (id, answer) => invoke('command_line_answer', { id, answer }),
+    },
+    editor,
+  ).catch((error: unknown) => console.error('Could not listen for the command line', error));
+}
 // The agents on this Mac, run through their own programs; a plain browser has none. Claude and
 // Codex have providers of their own, and the agents the person added, which the app keeps (Preferences
 // doesn't offer adding one for now), are each run through the Agent Client Protocol provider.
@@ -871,6 +909,7 @@ const webAccess = {
       // Its own key: another run's card doesn't take this one's place.
       const card = notifications.show({
         key: `web-access ${++webAsks}`,
+        kind: 'ask',
         text: `${name} wants to use the web, to look something up or check a source.`,
         dismissLabel: 'Don’t Allow',
         onDismiss: () => done('no')(card),
@@ -884,7 +923,7 @@ const webAccess = {
 // On Windows the app has no agents yet (agents-available.ts): nothing looks for one or runs one,
 // and Ask, the chat and the @ picker say so.
 const noAgentsHere = isTauri ? agentsUnavailable() : null;
-const agents = noAgentsHere
+const hostAgents = noAgentsHere
   ? noAgents(noAgentsHere)
   : !isTauri && import.meta.env.DEV
     ? // A plain page has no agent programs: in development a scripted one stands in, which answers
@@ -918,6 +957,10 @@ const agents = noAgentsHere
             : {}),
         },
       );
+// Every run goes through these agents, so they know whether one is under way in this window, and the
+// other windows' word of theirs: the update notices wait for none (#1558).
+const agentWork = trackAgentRuns(hostAgents);
+const agents = agentWork.agents;
 // An agent added or removed by another window, or one that Preferences has updated, signed in or
 // found changed, is looked for again at the next comment box.
 if (isTauri && !noAgentsHere) acpAgents.watch(() => agents.forget());
@@ -949,6 +992,7 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
     getParsed: () => editor.getParsed(),
     getMet: () => settings.people,
     me: author.handle,
+    getOwnColor: () => author.color,
     // The default agent comes first in the list (#528).
     agents: () => defaultFirst(knownAgents, loadSettings().defaultAgent),
     agentsOnly,
@@ -969,7 +1013,11 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
 };
 
 // The formatting commands are the Insert, Format and Paragraph menus.
-createFormatting(editor, { author, notice: (message) => notice.flash(message) });
+createFormatting(editor, {
+  author,
+  notice: (message) => notice.flash(message),
+  refuse: notices.refuse,
+});
 createTables(editor, { tooltipMs: TOOLTIP_MS });
 // Emoji shortcodes: the ones in a file are drawn as their emoji, and a colon with two letters lists
 // matching emoji, as Preferences allow (asked each time).
@@ -1023,12 +1071,89 @@ editor.commands.register([
   },
 ]);
 
+/**
+ * Insert Citation… (`citation.insert`, #1603): a work looked up by its DOI or in Crossref, added to
+ * the document's bibliography (`references.bib` beside it, named in the front matter, when it has
+ * none) and cited at the caret as `[@key]`, in one step. The lookup goes out only when the person
+ * presses Look Up (`host.lookupCitation`). The app's own command, since the sheet and the files are.
+ */
+const citationSheet = createCitationSheet({
+  container: app,
+  find: (input) => findWorks(host, input),
+  insert: async (work) => {
+    const prepared = await prepareWork(
+      { host, text: () => editor.getDoc(), resolve: includedFile },
+      work,
+    );
+    const { view } = editor;
+    const at = view.state.selection.main.to;
+    // A space apart from the word before it, as a citation is written after one.
+    const before = view.state.sliceDoc(Math.max(0, at - 1), at);
+    const cite = `${before !== '' && !/[\s([]/.test(before) ? ' ' : ''}[@${prepared.key}]`;
+    // The citation goes in first, alone, as the person's own insertion (tracked while Track Changes
+    // is on); the entry is written only once it is in, so that an edit the editor holds leaves
+    // nothing behind in the bibliography.
+    const length = view.state.doc.length;
+    view.dispatch({
+      changes: { from: at, insert: cite },
+      selection: { anchor: at + cite.length },
+      userEvent: 'input.type',
+      scrollIntoView: true,
+    });
+    if (view.state.doc.length === length) {
+      throw new Error('The citation can’t be put there.');
+    }
+    await prepared.write();
+    // The front matter's line is an edit of its own: it can't be tracked, so the editor asks as it
+    // does for any such edit, and the citation doesn't wait on the answer.
+    if (prepared.field) {
+      const front = view.state.doc.length;
+      view.dispatch({ changes: prepared.field, userEvent: 'input.type' });
+      if (view.state.doc.length === front) {
+        notice.flash(
+          `Added ${prepared.key} to ${prepared.file}. Name it in the front matter (bibliography: ${prepared.file}) to draw the citation.`,
+        );
+        return;
+      }
+    }
+    notice.flash(
+      prepared.reused
+        ? `Cited ${prepared.key}, which ${prepared.file} has already.`
+        : `Added ${prepared.key} to ${prepared.file}.`,
+    );
+  },
+  restoreFocus: () => editor.focus(),
+});
+
+editor.commands.register([
+  {
+    id: 'citation.insert',
+    title: 'Citation…',
+    menu: 'insert',
+    group: 'insert',
+    run: () => {
+      const name = controller.state.name;
+      if (markdownDialect(name) !== 'pandoc') {
+        notice.flash('Citations are for Quarto documents (.qmd).');
+        return true;
+      }
+      if (controller.state.path === null) {
+        notice.flash('Save the document first, so that its bibliography has a folder to go in.');
+        return true;
+      }
+      citationSheet.open();
+      return true;
+    },
+  },
+]);
+
 // A menu lists its commands in the order they are registered: Add Comment and Ask… come last in the Review menu, after its own rows: its
 // commands, and Ask… follows it (createAsk, below).
 const review = createReview(editor, {
   author,
   // Why the toolbar's Accept or Reject was refused: a line that doesn't interrupt.
   notice: (message) => notice.flash(message),
+  refuse: notices.refuse,
   showResolved: settings.showResolved,
   // The comments being written are kept for their document, and come back when it opens again.
   documentData: documentData.forPlugin(reviewManifest),
@@ -1148,6 +1273,7 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
     if (path === imageDocument) return;
     imageDocument = path;
     imageFolder = null;
+    pictureFolders = null;
     awaitProject();
   },
   // A change on disk that is nothing but the work of this person's agents is a step to undo.
@@ -1172,37 +1298,27 @@ for (const type of ['beforeinput', 'paste', 'cut', 'drop']) {
 /**
  * Copies the document's local pictures to where the document saved at `to` finds them, and points
  * the links that had to change at the copies (an edit, tracked as any is). A notification says what
- * was copied. Resolves to whether a link changed.
+ * was copied, and asks before a picture from outside the document's project is (#1557). Resolves to
+ * whether a link changed.
  */
-async function carryPictures(from: string, to: string): Promise<boolean> {
-  const links = localPictureLinks(imageSources(editor.view.state));
-  if (links.length === 0) return false;
-  let carried: Carried;
-  try {
-    carried = await invoke<Carried>('carry_images', {
-      from,
-      to,
-      links,
-      folder: loadSettings().imageFolderName,
-    });
-  } catch (error) {
-    // Said, and stays: the new file's pictures are missing until they are copied by hand.
-    console.error('Could not take the pictures along', error);
-    notifications.show({ text: PICTURES_NOT_CARRIED, key: 'pictures-along' });
-    return false;
-  }
-  const relink = new Map(carried.relinked.map(({ from: was, to: now }) => [was, now]));
-  const changed = relink.size > 0 ? setImageSrcs(editor.view, relink) : 0;
-  const text = carriedText(carried, changed);
-  if (text) {
-    notifications.show({
-      text,
-      key: 'pictures-along',
-      // A picture left behind stays said until it is read.
-      ...(carried.refused.length === 0 ? { timeout: PASSING_MS } : {}),
-    });
-  }
-  return changed > 0;
+function carryPictures(from: string, to: string): Promise<boolean> {
+  return carryAlong(
+    {
+      carry: (links, outside) =>
+        invoke<Carried>('carry_images', {
+          from,
+          to,
+          links,
+          folder: loadSettings().imageFolderName,
+          ...(outside ? { outside: true } : {}),
+        }),
+      relink: (links) => setImageSrcs(editor.view, links),
+      show: (options) => void notifications.show(options),
+      holds: (path) => doc?.path === path,
+    },
+    to,
+    localPictureLinks(imageSources(editor.view.state)),
+  );
 }
 
 /**
@@ -1222,6 +1338,7 @@ async function lookForMissingPictures(path: string): Promise<void> {
   notifications.show({
     text: missingText(missing),
     key: 'pictures-missing',
+    kind: 'ask',
     action: {
       label: 'Find Pictures…',
       run: (card) => {
@@ -1242,6 +1359,7 @@ function offerPicturesAsFiles(path: string): void {
   notifications.show({
     text: embeddedText(embedded),
     key: 'pictures-embedded',
+    kind: 'ask',
     action: {
       label: 'Save as Files',
       run: (card) => {
@@ -1285,7 +1403,11 @@ async function findPictures(path: string, copy = false): Promise<void> {
     });
   } catch (error) {
     console.error('Could not find the pictures', error);
-    notifications.show({ text: 'Couldn’t look for the pictures.', key: 'pictures-missing' });
+    notifications.show({
+      text: 'Couldn’t look for the pictures.',
+      key: 'pictures-missing',
+      kind: 'warning',
+    });
     return;
   }
   if (doc?.path !== path) return;
@@ -1303,6 +1425,7 @@ async function findPictures(path: string, copy = false): Promise<void> {
     notifications.show({
       text: found.found > 0 ? `${foundText(found, changed)} ${ask}` : ask,
       key: 'pictures-missing',
+      kind: 'ask',
       action: {
         label: 'Copy',
         run: (card) => {
@@ -1313,13 +1436,13 @@ async function findPictures(path: string, copy = false): Promise<void> {
     });
     return;
   }
+  // All found passes by, as news; what is left missing stays said, as a warning.
+  const all = found.found === found.missing && found.refused.length === 0 && !found.stopped;
   notifications.show({
     text: foundText(found, changed),
     key: 'pictures-missing',
-    // All found passes by; what is left missing stays said.
-    ...(found.found === found.missing && found.refused.length === 0 && !found.stopped
-      ? { timeout: PASSING_MS }
-      : {}),
+    kind: all ? 'news' : 'warning',
+    ...(all ? { timeout: PASSING_MS } : {}),
   });
 }
 
@@ -1386,7 +1509,7 @@ function showDocument(state: DocumentState): void {
   }
   recovery?.follow(state);
   // What the document says of itself is a notification in the corner, as all news is (#1325).
-  documentNotice.set(state.notice, () => controller.dismissNotice());
+  documentNotice.set(state.notice, state.noticeKind ?? 'warning', () => controller.dismissNotice());
   // The plugins' data is the document's: another document, or the same at another path.
   documentData.follow(controller.generation, state.path);
   reportWindow();
@@ -1405,6 +1528,9 @@ function reportWindow(): void {
 // The document's chat (#1194): a column in the sidebar's second view, kept per document in the
 // app's own data. It runs the agents as Ask does, and reads the same things; what it needs from
 // later in this file is looked up when it is used, so that it can be made here, for the sidebar.
+// What became of the changes an Ask's agent suggested, which the chat's history says (#1593): it
+// watches the editor from here on, so that a decision made anywhere is seen.
+const changeTracker = trackChanges(editor);
 const chat = createChat({
   agents,
   author,
@@ -1415,13 +1541,14 @@ const chat = createChat({
   },
   projectRoot: (path) => projectOf(path),
   settings: {
-    defaultScope: () => agentSettings.defaultScope(),
+    access: () => agentSettings.access(),
     consent: (agent, folder) => agentSettings.consent(agent, folder),
     setConsent: (agent, folder, answer) => agentSettings.setConsent(agent, folder, answer),
   },
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
   chosenModel: (agent) => loadSettings().agentModels[agent],
   store: isTauri ? tauriChatStore() : browserChatStore(),
+  changes: changeTracker,
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
   openPreferences: () => openAgentPreferences(),
@@ -1562,6 +1689,7 @@ const projectOf = (path: string) => host.projectRoot(path);
  */
 function showImages(path: string | null): Promise<void> {
   imageFolder = null;
+  pictureFolders = null;
   imageWatch.forget();
   imageSizes.forget();
   editor.refreshImages();
@@ -1575,17 +1703,20 @@ function showImages(path: string | null): Promise<void> {
 
 async function findProject(path: string): Promise<void> {
   try {
-    const [root, allowed] = await Promise.all([projectOf(path), host.allowImages(path)]);
+    const [root, reach] = await Promise.all([projectOf(path), host.allowImages(path)]);
     // Another file may have opened meanwhile.
-    if (!allowed || doc?.path !== path) return;
+    if (reach === null || doc?.path !== path) return;
     // The home folder and what is above it is no project: only the document's own folder loads
-    // its images, which paste and crop write there (#451).
+    // its images, which paste and crop write there (#451). Its pictures may come from further,
+    // anywhere in the reach (#1557).
     const folder = root.tooBroad ? dirname(path) : root.folder;
-    // Drawn once, each with its box: not first without a size, and again when it comes. The folder
-    // is the preview's only after the wait, so that nothing drawn meanwhile is drawn without one.
-    await knowImageSizes(editor.localImages(), path, folder);
+    const folders = reach === folder ? [folder] : [folder, reach];
+    // Drawn once, each with its box: not first without a size, and again when it comes. The folders
+    // are the preview's only after the wait, so that nothing drawn meanwhile is drawn without one.
+    await knowImageSizes(editor.localImages(), path, folders);
     if (doc?.path !== path) return;
     imageFolder = folder;
+    pictureFolders = folders;
     editor.refreshImages();
     imageWatch.settle();
     // A document moved elsewhere may have left its pictures behind (#1350).
@@ -1622,9 +1753,13 @@ async function openHere(path: string): Promise<void> {
 
 const consentKey = (agent: string, folder: string) => `${agent}|${folder}`;
 
-/** What an agent may read, as Preferences and the person's answers say: a run's and an Ask's. */
+/**
+ * What an agent may read, as Preferences and the person's answers say: a run's and an Ask's. Preferences'
+ * Agents may read is `access` (#1594); an answer is kept for a folder, under `*` for every agent held
+ * to a folder, else under the agent's own id.
+ */
 const agentSettings = {
-  defaultScope: () => settings.agentScope,
+  access: () => settings.agentAccess,
   consent: (agent: string, folder: string) => loadSettings().consent[consentKey(agent, folder)],
   setConsent: (agent: string, folder: string, answer: AgentScope | 'no') =>
     changeSettings({
@@ -1658,6 +1793,8 @@ const runs = createRuns({
     const { text, action } = blockedMessage(notice);
     notifications.show({
       key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
+      // The agent couldn't do what it was asked to: a warning, with what to do about it.
+      kind: 'warning',
       text,
       ...(action
         ? {
@@ -1703,9 +1840,10 @@ const liveLines = createLiveLines({
   openPreferences: () => openAgentPreferences(),
   showThread: (thread) => review.showThread(thread),
   focusDocument: () => editor.focus(),
-  notify: ({ key, text, action }) =>
+  notify: ({ key, kind, text, action }) =>
     notifications.show({
       key,
+      kind,
       text,
       ...(action
         ? {
@@ -1730,9 +1868,11 @@ function openFilesAndFoldersSettings(): void {
   });
 }
 
-// Ask: a question about the selection, answered in a bubble beside it, which writes nothing to the
-// file. It runs the agents as a comment's run does, with the tools that read; registered here, after
-// the review interface, it follows Add Comment and Highlight in the Format menu.
+// Ask: a question about the selection, answered in a bubble beside it. It runs the agents as a
+// comment's run does, with the tools that read, and one that suggests a change (#1593): a tracked
+// change in the agent's name, in the selection, which the bubble lists to accept or reject. Nothing
+// else is written to the file. Registered here, after the review interface, it follows Add Comment
+// and Highlight in the Format menu.
 const ask = createAsk(editor, {
   agents,
   author,
@@ -1741,15 +1881,19 @@ const ask = createAsk(editor, {
     generation: () => controller.generation,
     read: () => editor.getDoc(),
   },
+  // An agent's change goes in as a comment's run's does: a step to undo, tracked in its name.
+  edits: { apply: (next, step, base) => controller.applyAgentEdit(next, step, base) },
   projectRoot: projectOf,
   settings: agentSettings,
-  // An Ask that names no agent goes to the one the person chose in Preferences (#528).
+  // An Ask that names no agent goes to the one the person chose in Preferences (#528), unless this
+  // document's chat was given another: each document can override the default (#1595).
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
+  documentAgent: () => chat.pickedAgent(),
   // The model the bubble's list starts at: Preferences' choice for the agent (#530, #507).
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
-  openInChat: () => openChat(),
+  openInChat: (conversation) => openChat(conversation),
   // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
   keepInChat: (text) => {
     chat.keepDraft(text);
@@ -1818,15 +1962,15 @@ createAltText(editor, {
  */
 async function readImageForWord(src: string): Promise<Uint8Array | undefined> {
   const document = imageDocument;
-  const root = imageFolder ?? (isTauri ? null : '');
-  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || document === null || root === null) return undefined;
+  const folders = pictureFolders ?? (isTauri ? null : ['']);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || document === null || folders === null) return undefined;
   let relative: string;
   try {
     relative = decodeURIComponent(src.replace(/[?#].*$/s, ''));
   } catch {
     return undefined;
   }
-  const path = localImagePath(relative, document, root);
+  const path = localPicturePath(relative, document, folders);
   if (path === null) return undefined;
   try {
     if (isTauri) {
@@ -1852,8 +1996,8 @@ const AGENT_IMAGE_BYTES = 3_670_016;
  */
 async function readImageForAgent(src: string): Promise<{ mimeType: string; data: string }> {
   const document = imageDocument;
-  const root = imageFolder;
-  const path = document && root !== null ? localImagePath(src, document, root) : null;
+  const folders = pictureFolders;
+  const path = document && folders !== null ? localPicturePath(src, document, folders) : null;
   if (path === null) throw new Error('Only an image in this document’s folder can be described.');
   if (isTauri) {
     try {
@@ -1889,10 +2033,13 @@ function openAgentPreferences(): void {
   openPreferencesPane('agents');
 }
 
-/** Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above). */
-function openPreferencesPane(pane: RequestedPane): void {
+/**
+ * Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above), with
+ * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
+ */
+function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
   if (!isTauri) return notice.flash('Preferences are in the app.');
-  requestPane(pane);
+  requestPane(pane, Date.now(), action);
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
     notice.flash('Couldn’t open Preferences.');
@@ -1950,13 +2097,14 @@ const acceptAllAndStopTracking = () => {
     if (!editor.acceptAllAndStopTracking()) return;
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
-    return notice.flash(error.message);
+    return notices.refuse(error.message);
   }
   controller.dismissNotice(TRACKING_FOR_EVERYONE);
   const accepted = editor.getDoc();
   // Said with the count, and with the way back: one Undo gives the changes and Track Changes back.
   notifications.show({
     key: 'accept-all',
+    kind: 'news',
     text: `${count === 1 ? '1 change' : `${count} changes`} accepted. Track Changes is off.`,
     action: {
       label: 'Undo',
@@ -2087,6 +2235,70 @@ function toolbarCommands(): AppCommand[] {
       run: () => commands.checkForUpdates(),
       available: () => updateNotifications !== undefined,
     },
+    // The agents (#1382): the pane's own buttons, which the palette reaches by name. Updating an
+    // agent and its skill is offered where there is an update to make (#1558). Where the system
+    // has no agents, none of them is offered.
+    ...(noAgentsHere
+      ? []
+      : ([
+          {
+            id: 'app.agents.add',
+            title: 'Add Agent…',
+            synonyms: ['agent', 'claude', 'codex', 'openclaw', 'connect', 'new'],
+            run: () => openPreferencesPane('agents', 'add'),
+          },
+          {
+            id: 'app.agents.settings',
+            title: 'Agent Settings…',
+            synonyms: ['agents', 'claude', 'codex', 'openclaw', 'preferences'],
+            run: () => openPreferencesPane('agents'),
+          },
+          {
+            id: 'app.agents.check',
+            title: 'Check Agents Again',
+            synonyms: ['agents', 'claude', 'codex', 'sign in', 'update', 'version'],
+            run: () => openPreferencesPane('agents', 'check'),
+          },
+          ...(agentUpdates
+            ? ([
+                {
+                  id: 'app.agents.update-claude',
+                  title: 'Update Claude Code',
+                  synonyms: ['upgrade', 'claude', 'version', 'agent'],
+                  run: () =>
+                    void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'claude')),
+                  available: () => offersOf(agentUpdates.offers(), 'program', 'claude').length > 0,
+                },
+                {
+                  id: 'app.agents.update-codex',
+                  title: 'Update Codex',
+                  synonyms: ['upgrade', 'codex', 'version', 'agent'],
+                  run: () =>
+                    void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'codex')),
+                  available: () => offersOf(agentUpdates.offers(), 'program', 'codex').length > 0,
+                },
+                {
+                  id: 'app.agents.update-skill',
+                  title: 'Update the Redlines Skill',
+                  synonyms: ['upgrade', 'skill', 'claude', 'codex', 'agent'],
+                  run: () => void agentUpdates.apply(offersOf(agentUpdates.offers(), 'skill')),
+                  available: () => offersOf(agentUpdates.offers(), 'skill').length > 0,
+                },
+              ] satisfies AppCommand[])
+            : []),
+          {
+            id: 'app.agents.web',
+            title: 'Let Agents Use the Web',
+            synonyms: ['web', 'internet', 'search', 'online'],
+            control: {
+              kind: 'switch',
+              get: () => settings.webAccess,
+              set: (on) => {
+                if (on !== settings.webAccess) changeSettings({ webAccess: on });
+              },
+            },
+          },
+        ] satisfies AppCommand[])),
     // Each pane of Preferences, to go to it by name (the Preferences window has its own search).
     ...PREFERENCE_PANES.map(([pane, label]): AppCommand => ({
       id: `app.preferences.${pane}`,
@@ -2160,11 +2372,15 @@ const toggleSidebar = () => {
   render();
 };
 
-/** Opens the sidebar at the chat, at its newest message, with the keyboard in the composer. */
-const openChat = () => {
+/**
+ * Opens the sidebar at the chat: at the conversation `conversation` (an Ask's, #1592) and its newest
+ * message, with the keyboard in the composer.
+ */
+const openChat = (conversation?: string) => {
   sidebar.setView('chat');
   if (!settings.sidebarOpen) changeSettings({ sidebarOpen: true });
   render();
+  chat.show(conversation);
   chat.reveal();
   chat.focus();
 };
@@ -2239,6 +2455,8 @@ toolbar.setAtBottom(settings.toolbarAtBottom);
 // editor keeps what it scrolls to clear of it, as of the find bar, and the bar stops short of a
 // classic scrollbar.
 editor.addExtension(topRoom(() => titleBar.room()));
+// Text is kept clear of the cards at the top center too, and the cards of the find bar (#1556).
+editor.addExtension(createNoticeRoom(notice.column, scroller).margin);
 followScrollbar(scroller, main);
 
 // The word count in the lower right corner, counted on idle after the text or the selection last
@@ -2262,6 +2480,18 @@ if (isTauri) {
   crashes = watchCrashes({
     link: crashLink,
     notifications,
+    // Report a Problem offers the refusals the Mac kept: it asks first, and only the newest go in
+    // the report, if the person says so (#1562).
+    refusals: {
+      recent: () => devLog.recentRefusals(REFUSALS_OFFERED),
+      ask: (kept, fit) =>
+        askAboutRefusals({
+          container: app,
+          kept: kept.length,
+          fit,
+          restoreFocus: () => editor.focus(),
+        }),
+    },
     getText: () => editor.getDoc(),
     where: () => {
       const room = scroller.scrollHeight - scroller.clientHeight;
@@ -2287,6 +2517,50 @@ const updateNotifications =
         ? restartAfterAsking(windows, () => updates.install(), relaunch)
         : Promise.resolve(false),
   });
+
+// The agents' programs and the Redlines skill (#1558, agent-updates.ts): once a day a notification
+// says when one can be updated, and with Keep agents' programs and the Redlines skill up to date
+// on, the app runs the updates itself. Neither comes while an agent is at work in any window. In a
+// plain page in development, `?agent-updates` stands scripted answers in, for a look at the card.
+const devAgentUpdates =
+  !isTauri && import.meta.env.DEV && location.search.includes('agent-updates');
+const agentUpdates =
+  noAgentsHere === null && (isTauri || devAgentUpdates)
+    ? createAgentUpdates({
+        host: devAgentUpdates
+          ? await import('./dev-agent-updates.ts').then(({ devUpdateHost }) => devUpdateHost())
+          : {
+              agents: [
+                { id: 'claude', name: 'Claude Code' },
+                { id: 'codex', name: 'Codex' },
+              ].map(({ id, name }) => ({
+                id,
+                name,
+                // The program as it is now, not as it was found a minute ago.
+                installed: async () => {
+                  agents.forget?.();
+                  const found = (await agents.list()).find((one) => one.id === id);
+                  return found?.state.found ? found.state.version : undefined;
+                },
+              })),
+              latest: hostUpdates.latest,
+              update: hostUpdates.update,
+              skill: { status: hostUpdates.skillStatus, install: hostUpdates.skillInstall },
+            },
+        notifications,
+        busy: () => agentWork.busy(),
+        automatic: () => loadSettings().keepAgentsUpdated,
+        // A program that was updated is another program: the windows look at it again.
+        changed: () => {
+          agents.forget?.();
+          announceAgentsChanged();
+        },
+      })
+    : undefined;
+if (agentUpdates) {
+  agentUpdates.start();
+  if (devAgentUpdates) void agentUpdates.tick();
+}
 
 /** Whether the onboarding is under way, so that a second ask (Replay) doesn't start another. */
 let onboarding = false;
@@ -2419,6 +2693,7 @@ const commands: MenuCommands = {
         notifications.show({
           key: 'quarto-render',
           text: 'Rendering with Quarto…',
+          kind: 'ask',
           // Its one button, and Esc on it, stop Quarto and all it started.
           dismissLabel: 'Cancel',
           onDismiss: cancel,
@@ -2583,10 +2858,13 @@ function markState(): MarkState {
 activatePlugins(editor, {}, DESKTOP_PLUGINS, {
   author,
   notice: (message) => notice.flash(message),
+  refuse: notices.refuse,
   toast: ({ text, action }) =>
     notifications.show({
       text,
       key: 'plugin toast',
+      // What a plugin says after what the person did, such as Replace All's count: news.
+      kind: 'news',
       timeout: 8000,
       ...(action
         ? {
@@ -2896,6 +3174,9 @@ if (isTauri) {
   if (import.meta.env.DEV) {
     exposeForJourneys(editor, controller, {
       dockToolbar: (docked) => toolbar.setAtBottom(docked),
+      // The offer Report a Problem makes (the page has no report to make it from).
+      askAboutRefusals: (kept, fit) =>
+        askAboutRefusals({ container: app, kept, fit, restoreFocus: () => editor.focus() }),
       openFile: async (path, text) => {
         await host.write(path, text);
         await controller.open(path);
@@ -2936,7 +3217,7 @@ watchSettings((changed) => {
   editor.setMarkupView(settings.markupView);
   editor.setPeople(settings.people);
   const next = authorFrom(settings, gitAuthor);
-  if (next.handle !== author.handle || next.name !== author.name) {
+  if (next.handle !== author.handle || next.name !== author.name || next.color !== author.color) {
     setAuthor(next);
     editor.setAuthor({ ...author });
     // The sidebar's foot shows the name.

@@ -80,8 +80,7 @@ describe('a join with a block that starts with another person’s insertion', ()
         // Kept while another person's mark is in the text the replacement would hold (#808).
         on: {
           caret: 'Para.‸⏎⏎3. <ins>one</ins>⏎4. two',
-          refusal:
-            'A line break typed here would be read as a different break once the changes are made together. Make the changes one at a time.',
+          refusal: "These changes can't be tracked together.",
         },
       },
       {

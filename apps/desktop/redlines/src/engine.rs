@@ -89,6 +89,7 @@ fn host<'js>(ctx: &Ctx<'js>) -> Result<Object<'js>> {
     host.set("readBytes", Func::from(read_bytes))?;
     host.set("writeBytes", Func::from(write_bytes))?;
     host.set("loadWord", Func::from(load_word))?;
+    host.set("appCall", Func::from(app_call))?;
     Ok(host)
 }
 
@@ -265,6 +266,11 @@ fn write_bytes(ctx: Ctx<'_>, path: String, bytes: TypedArray<'_, u8>) -> Result<
         fs::write(&path, bytes)
     })();
     written.map_err(|error| thrown(&ctx, &error))
+}
+
+/// One line to the running Redlines, and its answer, or `null` when there is none (`app.rs`).
+fn app_call(line: String) -> Option<String> {
+    crate::app::call(&line)
 }
 
 /// Evaluates the Word half of the program, which sets `__redlinesWord`.

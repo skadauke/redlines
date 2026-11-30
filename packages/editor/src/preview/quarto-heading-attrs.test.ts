@@ -80,7 +80,7 @@ describe('a heading with attributes in the preview', () => {
     expect(editor.view.contentDOM.textContent).not.toContain('{#sec-intro}');
   });
 
-  it('shows the source, small, while the caret is in it', () => {
+  it('shows the source while the caret is in it', () => {
     const editor = editorOf(DOC);
     const at = editor.view.state.doc.line(1).text.indexOf('{#') + 3;
     editor.view.dispatch({ selection: { anchor: at } });
@@ -93,6 +93,22 @@ describe('a heading with attributes in the preview', () => {
   it('is text in a Markdown file', () => {
     const editor = editorOf(DOC, 'gfm');
     expect(chips(editor)).toEqual([]);
+  });
+
+  it('keeps the chip small, and opens its source at the size of the body (#1582)', () => {
+    editorOf(DOC);
+    // The sizes the theme gives each: what a chip and an open source are drawn at, in any heading.
+    const sizeOf = (className: string) =>
+      Array.from(document.styleSheets)
+        .flatMap((sheet) => Array.from(sheet.cssRules as ArrayLike<CSSRule>))
+        .filter((rule) => new RegExp(`\\.${className}\\b`).test(rule.cssText.split('{')[0] ?? ''))
+        .map((rule) => /font-size:\s*([^;}]+)/.exec(rule.cssText)?.[1]?.trim())
+        .filter((size) => size !== undefined);
+    expect(sizeOf('rl-attr-chip')).toEqual(['var(--rl-size-ui-small)']);
+    // The body's size, scaled with the text as the body is: not the heading's, not the chip's.
+    expect(sizeOf('rl-attr-source')).toEqual([
+      'calc(var(--rl-size-body) * var(--rl-text-scale, 1))',
+    ]);
   });
 });
 

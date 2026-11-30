@@ -1,7 +1,8 @@
 // The editor's look (design §5.1, §6.6), entirely through the tokens of @redlines/themes: a
 // centered column on the page, text in the theme's ink and fonts, and Markdown drawn as the
 // finished document. Syntax shown around the caret is in the quiet syntax gray. Color is kept
-// for people: the caret is yours, in your author color unless the host sets --rl-caret.
+// for people: the caret is yours, in your author color (the one you picked, `--rl-author-me`)
+// unless the host sets --rl-caret.
 
 import { EditorView } from '@codemirror/view';
 
@@ -125,7 +126,7 @@ export const baseThemeSpec: ThemeSpec = {
     // to its width and the page scroll sideways.
     minWidth: '0',
     padding: `${s(32)} var(--rl-margin, 24px) 30vh`,
-    caretColor: 'var(--rl-caret, var(--rl-author-1))',
+    caretColor: 'var(--rl-caret, var(--rl-author-me, var(--rl-author-1)))',
     // The text cursor, also in hosts whose chrome sets the default arrow.
     cursor: 'text',
   },
@@ -614,6 +615,39 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-quote.rl-box-in-item.rl-hang': {
     paddingLeft: `calc(${s(18)} + (var(--rl-hang) - var(--rl-box)) * ${MONO})`,
   },
+  // A Quarto callout in a block quote (#1530): the lines are the quote's, its bar their border, and
+  // the box starts at the quote's text, after the bar and its padding (also in a quote in a list
+  // item, whose own padding rules come before this). The tint is the line's
+  // `::before`, behind its text, so that the bar and the padding stay outside the box.
+  '.cm-line.rl-quote.rl-quarto-callout': {
+    position: 'relative',
+    isolation: 'isolate',
+    backgroundColor: 'transparent',
+    borderRadius: '0',
+    paddingLeft: `calc(${s(18)} + ${s(16)})`,
+  },
+  // The space between the box's paragraphs is inside it: the quote's clip is for the space around.
+  '.cm-line.rl-quote.rl-quarto-callout:not(.rl-callout-first):not([class*="-clip"])': {
+    clipPath: 'none',
+  },
+  '.cm-line.rl-quote.rl-quarto-callout::before': {
+    content: '""',
+    position: 'absolute',
+    zIndex: '-1',
+    top: '0',
+    bottom: '0',
+    left: s(18),
+    right: '0',
+    backgroundColor: 'var(--rl-tint)',
+  },
+  '.cm-line.rl-quote.rl-quarto-callout.rl-callout-first::before': {
+    borderTopLeftRadius: '8px',
+    borderTopRightRadius: '8px',
+  },
+  '.cm-line.rl-quote.rl-quarto-callout.rl-callout-last::before': {
+    borderBottomLeftRadius: '8px',
+    borderBottomRightRadius: '8px',
+  },
   // The marker ends a little before the item's text, so that numbers line up on their periods.
   '.rl-list-mark': {
     display: 'inline-block',
@@ -792,7 +826,7 @@ export const baseThemeSpec: ThemeSpec = {
     left: '0',
     top: '0.12em',
     bottom: '0.12em',
-    borderLeft: '1px solid var(--rl-caret, var(--rl-author-1))',
+    borderLeft: '1px solid var(--rl-caret, var(--rl-author-me, var(--rl-author-1)))',
   },
   '.cm-line:has(> .rl-tc-active)': { caretColor: 'transparent' },
   // CodeMirror's buffers beside a widget and its line-end break are inline boxes in the row, each of

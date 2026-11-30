@@ -426,8 +426,7 @@ describe('str-replace', () => {
   });
 
   it('replaces code whole (format §3.5), and refuses it in a list item, in the words of fenced code (#153)', async () => {
-    const refused =
-      "A tracked change can't go in indented code in a list item or a quote yet. Turn off Track Changes to edit it.\n";
+    const refused = "A change in indented code inside a list or a quote can't be tracked.\n";
     for (const [text, whole] of [
       ['# Plan\n\n    make all\n    make test\n', true],
       ['- Step:\n\n      make all\n      make test\n', false],
@@ -1448,4 +1447,79 @@ describe('as a script', () => {
     },
     LONG_VIEW_MS,
   );
+});
+
+describe('a picture embedded as a data: address (#1622)', () => {
+  /** About 72 KB of base64, which a model reads as tens of thousands of tokens. */
+  const picture = `data:image/png;base64,${'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'.repeat(3000)}`;
+  const file = `# Plan\n\nA ![A red caret](${picture}) in the plan.\n\nThe tests run in CI.\n`;
+  const STAND_IN = /data:image\/png;base64,…\(72 KB #[0-9a-f]{6}\)/;
+
+  /** The stand-in that `view` shows for the picture, as an agent copies it. */
+  async function standIn(): Promise<string> {
+    const shown = await redlines(['view', 'plan.md'], { 'plan.md': file });
+    return STAND_IN.exec(shown.stdout)![0];
+  }
+
+  it('is shown by view, in each of its forms, as a short stand-in and not as its base64', async () => {
+    for (const flags of [[], ['--review'], ['--original']]) {
+      const result = await redlines(['view', 'plan.md', ...flags], { 'plan.md': file });
+      expect(result.code, flags.join(' ')).toBe(0);
+      expect(result.stdout, flags.join(' ')).toMatch(STAND_IN);
+      expect(result.stdout).not.toContain('iVBORw0KGgo');
+      expect(result.stdout.length).toBeLessThan(300);
+    }
+  });
+
+  it('is kept by a str-replace made through its stand-in', async () => {
+    const stand = await standIn();
+    const result = await redlines(
+      [
+        'str-replace',
+        'plan.md',
+        ...['--old', `![A red caret](${stand})`],
+        ...['--new', `![A red caret, drawn in pen](${stand})`],
+        ...AS_CLAUDE,
+      ],
+      { 'plan.md': file },
+    );
+    expect(result.code).toBe(0);
+    expect(newestView(fileAt(result)).text).toBe(
+      file.replace('![A red caret]', '![A red caret, drawn in pen]'),
+    );
+    expect(fileAt(result)).not.toContain('…(');
+  });
+
+  it('can be the quote of a comment', async () => {
+    const stand = await standIn();
+    const result = await redlines(
+      [
+        'comment',
+        'plan.md',
+        ...['--quote', `![A red caret](${stand})`],
+        ...['--text', 'Is this the right picture?'],
+        ...AS_CLAUDE,
+      ],
+      { 'plan.md': file },
+    );
+    expect(result.code).toBe(0);
+    expect(parse(fileAt(result)).ledger.comments).toHaveLength(1);
+    expect(fileAt(result)).toContain(picture);
+  });
+
+  it('says when a stand-in is of a picture that the file does not hold, and changes nothing', async () => {
+    const result = await redlines(
+      [
+        'str-replace',
+        'plan.md',
+        ...['--old', 'The tests run in CI.'],
+        ...['--new', 'The tests run in CI. ![](data:image/png;base64,…(96 KB #000000))'],
+        ...AS_CLAUDE,
+      ],
+      { 'plan.md': file },
+    );
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain('not in this document');
+    expect(result.writes).toEqual([]);
+  });
 });

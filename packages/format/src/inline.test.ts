@@ -166,8 +166,7 @@ describe('inside a line (format §3.1)', () => {
     // emoji, as it doesn't with a letter or punctuation against it (#388).
     const refused = {
       kind: 'refuse',
-      reason:
-        'A marker between a letter, a digit or punctuation and an emoji shortcode would make it show as an emoji. Select the shortcode along with the text before it.',
+      reason: "A change between a word and the emoji shortcode after it can't be tracked.",
     };
     expect(place('a‸:tent: b')).toEqual(refused);
     expect(place('é‸:tent: b')).toEqual(refused);
