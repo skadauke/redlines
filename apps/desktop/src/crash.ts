@@ -3,12 +3,14 @@
 // filled-in GitHub issue for the person to review (crash-report.ts), Reveal Log shows the log.
 //
 // What the page catches itself: errors (`window.onerror`, unhandled rejections, CodeMirror's
-// exception sink). What it tells the app so that the app can catch the rest: a heartbeat, with the
-// shape of the document and what the page was last doing, so that a page that hangs or whose process
-// ends is logged with something to go on; and the timers that ran late, which show stalls. The app
-// tells it of what it logged (a panic, a crash of the last run, a hang that is over, the process
-// that ended and the reload that followed) through `crash-pending`, and this takes those and offers
-// them.
+// exception sink), but not the browser's notice that a ResizeObserver put its notifications off,
+// which is no error of the page's. What it tells the app so that the app can catch the rest: a
+// heartbeat, with the shape of the document and what the page was last doing, so that a page that
+// hangs or whose process ends is logged with something to go on; and the timers that ran late,
+// which show stalls, but not those of a window that is hidden or covered, whose timers WebKit runs
+// once a second (#1600). The app tells it of what it logged (a panic, a crash of the last run, a
+// hang that is over, the process that ended and the reload that followed) through `crash-pending`,
+// and this takes those and offers them.
 
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -66,6 +68,13 @@ export function tauriCrashLink(): CrashLink {
 const BEAT_MS = 2000;
 /** A timer this late is slow work, which is logged. */
 const SLOW_MS = 200;
+/**
+ * What the browser says when a ResizeObserver's callback changed what the observer watches: its
+ * notifications wait for the next frame, and the page is told by an `error` event with no error in
+ * it. WebKit's words, and Chrome's. Nothing was thrown, and there is nothing to report (#1600).
+ */
+const RESIZE_NOTICE =
+  /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)\.?$/;
 /** How often the document's shape is worked out again, when it changed. */
 const SHAPE_EVERY_MS = 10_000;
 /** The same message within this time is the same failure. */
@@ -301,7 +310,10 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
     }
   };
 
-  const onError = (event: ErrorEvent) => void failed(event.error ?? event.message);
+  const onError = (event: ErrorEvent) => {
+    if (!event.error && RESIZE_NOTICE.test(event.message)) return;
+    void failed(event.error ?? event.message);
+  };
   const onRejection = (event: PromiseRejectionEvent) => void failed(event.reason);
   target.addEventListener('error', onError);
   target.addEventListener('unhandledrejection', onRejection);
@@ -325,10 +337,22 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
   // The beat, and the timers that ran late.
   let expected = now() + 1000;
   let ticks = 0;
+  // WebKit runs the timers of a page that is hidden, minimized, on another desktop or covered once a
+  // second, so that a timer of a second is run every two: late by a second each time, by design, and
+  // no stall to log. So is the first timer after the page was shown, which was still on that
+  // schedule (#1600). Whether the page was hidden since the last one ran is what this keeps.
+  const hidden = () => target.document.visibilityState === 'hidden';
+  let wasHidden = hidden();
+  const onVisibility = () => {
+    if (hidden()) wasHidden = true;
+  };
+  target.document.addEventListener('visibilitychange', onVisibility);
   const timer = timers.setInterval(() => {
     const late = now() - expected;
     expected = now() + 1000;
-    if (late > SLOW_MS) void link.slow(late, doingText()).catch(() => {});
+    const slowed = wasHidden || hidden();
+    wasHidden = hidden();
+    if (late > SLOW_MS && !slowed) void link.slow(late, doingText()).catch(() => {});
     if (++ticks % (BEAT_MS / 1000) === 0) beat();
   }, 1000);
   // The page is awake again: the app counts its silence from now.
@@ -353,6 +377,7 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
       target.removeEventListener('error', onError);
       target.removeEventListener('unhandledrejection', onRejection);
       target.removeEventListener('focus', beat);
+      target.document.removeEventListener('visibilitychange', onVisibility);
       for (const [type, listener] of listeners) {
         target.removeEventListener(type, listener, { capture: true });
       }

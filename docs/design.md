@@ -1469,6 +1469,17 @@ over every command that works at the caret and every app command and setting the
 with its shortcut. One command registry serves the menus, shortcuts, the palette, plugins and
 agents.
 
+**One rule inserts any block** (#1580). A line of the palette that is a block (a heading, body
+text, a quote, a list, a table, a code block, a callout, a collapsible section, a rule; Insert Image isn't one, since its panel opens after the paragraph would)
+has three keys, which a line at the palette's foot names: ↩ does what the line does (Turn into, for
+a block's type, and Insert for the rest), ⌥↩ writes a new, empty block of that kind above the block
+the caret is in, and ⌘↩ below it. "The block the caret is in" is the top-level one: a caret in a
+list item or a quote goes above or below the whole list or quote, never as one more item. The block
+goes in as an empty paragraph opened there, as Return opens one (no change of the file while it is
+empty), which the command then writes its block on, so a block put at the top of the document, above
+a list, is a heading like any other, tracked like any other, and the caret is in it. There are no
+block handles.
+
 **Your own shortcuts** (#535, #551). Every command's key is in one book: the command's own, and
 over it what the person changed (`settings.shortcuts`, a command's id to a key, or "" for none),
 which every window shares. The editor's keys, the menu bar and the title bar's hints and menus all
