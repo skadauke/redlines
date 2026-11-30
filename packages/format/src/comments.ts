@@ -22,6 +22,7 @@ import { anchorRange, assertRange, checkAnchor } from './anchors.ts';
 import type { AnchorWords } from './anchors.ts';
 import { idsIn, newId } from './ids.ts';
 import { parse } from './parse.ts';
+import { editedInPayload, findInPayload } from './payload-marks.ts';
 import { scan } from './scan.ts';
 import {
   besideDelimiter,
@@ -459,6 +460,26 @@ export function deleteThread(text: string, threadId: string): TextChange[] {
   const ledger = workingLedger(parsed.ledger);
   ledger.comments = ledger.comments.filter((old) => old.id !== thread.id);
   const anchor = parsed.marks.find((mark) => mark.id === thread.id && mark.kind === 'cmt');
+  if (!anchor) {
+    // An anchor in the old text of a replacement (§3.12) goes from that old text, which is deleted
+    // as a file of its own and written back, so that rejecting the replacement brings back no marker
+    // of a thread that is gone (#1753).
+    const found = findInPayload(parsed, thread.id);
+    const rewritten =
+      found?.mark.kind === 'cmt'
+        ? editedInPayload(text, parsed, found, (proxy) => {
+            try {
+              return deleteThread(proxy, thread.id);
+            } catch (error) {
+              if (error instanceof EditError) return [];
+              throw error;
+            }
+          })
+        : undefined;
+    if (rewritten) {
+      return commitEdit(text, [rewritten], ledger, { parsed, removes: true, keeps: 'both' });
+    }
+  }
   const removals: TextChange[] = [];
   for (const segment of anchor?.segments ?? []) {
     removals.push({ ...openerRange(segment), insert: '' });
