@@ -4,6 +4,7 @@
 // Make Edit accepts it and makes the key on the text it leaves, tracked with Track Changes on, as
 // one step (design §3.4, #1601). Where accepting doesn't let the key be made, the refusal stands.
 import { forceParsing } from '@codemirror/language';
+import { acceptChoices } from '../tracked/typing.ts';
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -37,12 +38,18 @@ const BO = [
 ].join('\n');
 
 /** An editor on `body` (and Bo's ledger) whose caret is at `‸`, with a sheet that answers. */
-function load(body: string, answers: UntrackedAnswer[], tracking: boolean, ask = true) {
+function load(
+  body: string,
+  answers: UntrackedAnswer[],
+  tracking: boolean,
+  ask = true,
+  ledger = BO,
+) {
   const asked: { reason: UntrackedReason; title: string }[] = [];
   const notices: string[] = [];
   const parent = document.createElement('div');
   document.body.append(parent);
-  const doc = body.replace('‸', '') + BO;
+  const doc = body.replace('‸', '') + ledger;
   const editor = createEditor(parent, {
     doc,
     author: { handle: 'ada', name: 'Ada Lovelace' },
@@ -148,5 +155,47 @@ describe("a block key that another person's pending change is in the way of (#16
     expect(asked).toEqual([]);
     expect(notices).toHaveLength(1);
     expect(editor.getDoc()).toBe(doc);
+  });
+});
+
+/** A ledger in which Bo Chen made the mark `k3x9` and Cy Dee the mark `c7dd`. */
+const BO_CY = BO.replace(
+  '  bo: {name: Bo Chen}\n',
+  '  bo: {name: Bo Chen}\n  cy: {name: Cy Dee}\n',
+).replace('-->', '  c7dd: {by: cy, at: 2026-10-13T22:30Z}\n-->');
+
+// Only what is in the key's way is accepted: Cy's insertion in the caret's own item stays pending
+// (re-review of #1733 and #1742).
+describe('the smallest set of changes, for a key (#1601)', () => {
+  it('accepts only Bo’s deletion next to the item, and leaves Cy’s change in it pending', async () => {
+    const text = '- one <!--ins c7dd-->more<!--/c7dd--> words‸\n- <!--del k3x9 x-->\n- two';
+    const { editor, asked, doc } = load(text, ['make'], false, true, BO_CY);
+    press(editor, 'Delete');
+    await tick();
+    expect(asked).toEqual([
+      {
+        reason: 'accept-pending',
+        title:
+          "Making this edit accepts Bo Chen's 1 pending change next to this list item. Make the edit?",
+      },
+    ]);
+    expect(editor.getParsed().marks.map((mark) => mark.id)).toEqual(['c7dd']);
+    expect(editor.getDoc().split('<!-- redlines')[0]).toBe(
+      '- one <!--ins c7dd-->more<!--/c7dd--> words\n- two\n',
+    );
+    editor.undo();
+    expect(editor.getDoc()).toBe(doc);
+  });
+
+  it('offers the changes smallest first: the unit’s own, the next one alone, then both', () => {
+    // The ladder a key's question goes down until the key can be made (`planOrAsk`): it widens
+    // to the unit's own with the change next to it only where neither alone lets the key be made.
+    const text = '- one <!--ins c7dd-->more<!--/c7dd--> words‸\n- <!--del k3x9 x-->\n- two';
+    const { editor } = load(text, [], false, true, BO_CY);
+    expect(acceptChoices(editor.view.state).map((choice) => choice.words.title)).toEqual([
+      "Making this edit accepts Cy Dee's 1 pending change in this list item. Make the edit?",
+      "Making this edit accepts Bo Chen's 1 pending change next to this list item. Make the edit?",
+      "Making this edit accepts Cy Dee's and Bo Chen's 2 pending changes next to this list item. Make the edit?",
+    ]);
   });
 });
