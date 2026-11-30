@@ -206,6 +206,61 @@ describe('pasting the items of a loose list into an empty item (#1566)', () => {
   );
 });
 
+// #1652, the review of #1634: at depth 3 and 4. Items cut from that deep in a list come with the
+// indentation their lines share, which wasn't read as items: Track Changes off wrote them as text
+// after the marker (`    -     - a`), and on refused them. The shared indentation is the list's,
+// and goes; the items fill the empty item, loose or tight, in both modes.
+describe('pasting list items into an empty item at depth 3 and 4 (#1652)', () => {
+  const nest = (rows: Row[]): Script[] =>
+    both(rows).map((script) => ({ ...script, keys: ['Enter', 'Tab', ...script.keys] }));
+  scriptRows(
+    nest([
+      {
+        name: 'at depth 3, a loose paste',
+        doc: '- o⏎  - t‸⏎',
+        paste: '- a⏎⏎- b⏎⏎',
+        off: { file: '- o⏎  - t⏎    - a⏎    - b⏎' },
+        on: { newest: '- o⏎  - t⏎    - a⏎    - b⏎', original: '- o⏎  - t⏎' },
+      },
+      {
+        name: 'at depth 3, tight, cut with its indentation',
+        doc: '- o⏎  - t‸⏎',
+        paste: '    - a⏎    - b',
+        off: { file: '- o⏎  - t⏎    - a⏎    - b⏎' },
+        on: { newest: '- o⏎  - t⏎    - a⏎    - b⏎', original: '- o⏎  - t⏎' },
+      },
+      {
+        name: 'at depth 3, loose, cut with its indentation, before a sibling',
+        doc: '- o⏎  - t‸⏎- z⏎',
+        paste: '    - a⏎⏎    - b⏎',
+        off: { file: '- o⏎  - t⏎    - a⏎    - b⏎- z⏎' },
+        on: { newest: '- o⏎  - t⏎    - a⏎    - b⏎- z⏎', original: '- o⏎  - t⏎- z⏎' },
+      },
+      {
+        name: 'at depth 3, nested items cut with their indentation',
+        doc: '- o⏎  - t‸⏎',
+        paste: '      - a⏎        - b⏎      - c',
+        off: { file: '- o⏎  - t⏎    - a⏎      - b⏎    - c⏎' },
+        on: { newest: '- o⏎  - t⏎    - a⏎      - b⏎    - c⏎', original: '- o⏎  - t⏎' },
+      },
+      {
+        name: 'at depth 4, tight',
+        doc: '- o⏎  - t⏎    - u‸⏎',
+        paste: '- a⏎- b',
+        off: { file: '- o⏎  - t⏎    - u⏎      - a⏎      - b⏎' },
+        on: { newest: '- o⏎  - t⏎    - u⏎      - a⏎      - b⏎', original: '- o⏎  - t⏎    - u⏎' },
+      },
+      {
+        name: 'at depth 4, loose, cut with its indentation',
+        doc: '- o⏎  - t⏎    - u‸⏎',
+        paste: '      - a⏎⏎      - b',
+        off: { file: '- o⏎  - t⏎    - u⏎      - a⏎      - b⏎' },
+        on: { newest: '- o⏎  - t⏎    - u⏎      - a⏎      - b⏎', original: '- o⏎  - t⏎    - u⏎' },
+      },
+    ]),
+  );
+});
+
 describe('pasting list items into the empty sub-item Return and Tab just made (#1371)', () => {
   /** Return and Tab at the caret, then the paste: the keys a person nests items with. */
   const nest = (rows: Row[]): Script[] =>
