@@ -91,6 +91,16 @@ test.describe('quarto caption marks @blocks', () => {
       expect(look.code, `${name}: code is monospace`).toMatch(/cousine|mono/i);
       expect(look.link, `${name}: a link is underlined`).toContain('underline');
     }
+    // A formula in the figure's caption is the size of the one in the table's.
+    const [figureMath, tableMath] = await Promise.all(
+      [figure, table].map((line) =>
+        line.locator('.rl-math').evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+      ),
+    );
+    expect(figureMath, "a figure caption's formula is the table caption's size").toBeCloseTo(
+      tableMath!,
+      1,
+    );
     await j.shot('quarto-caption-marks');
 
     // The marks show where the caret is in the element, and only there.

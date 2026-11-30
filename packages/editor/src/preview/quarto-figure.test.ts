@@ -255,6 +255,31 @@ describe('the marks in a figure’s caption (#1626)', () => {
     expect(editor.getDoc()).toBe(MARKED);
   });
 
+  it('are no part of the picture’s alt text, which a screen reader reads as the plain words', () => {
+    const editor = editorOf(MARKED, { math });
+    const alt = () => figures(editor)[0]?.querySelector('.rl-image img')?.getAttribute('alt');
+    expect(alt()).toBe('A very bold code caption with x^2 and a link');
+    // A change in the words is read as its new text, without its markers.
+    const doc = [
+      '![A <!--ins k3x9-->new <!--/k3x9-->*very* \\*plain\\* word](a.png){#fig-a}',
+      '',
+      'End.',
+      '',
+      '<!-- redlines',
+      'version: 1',
+      'people:',
+      '  ada: {name: Ada}',
+      'marks:',
+      '  k3x9: {by: ada, at: 2026-11-30T09:00Z}',
+      '-->',
+      '',
+    ].join('\n');
+    const tracked = editorOf(doc);
+    expect(figures(tracked)[0]?.querySelector('.rl-image img')?.getAttribute('alt')).toBe(
+      'A new very *plain* word',
+    );
+  });
+
   it('show their marks only where the caret is in the element, as a paragraph’s do', () => {
     const editor = editorOf(MARKED);
     editor.view.dispatch({ selection: { anchor: MARKED.indexOf('very') + 1 } });

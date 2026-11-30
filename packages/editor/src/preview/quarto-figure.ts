@@ -259,7 +259,9 @@ const pictureKeys = Prec.highest(
  */
 const theme = EditorView.baseTheme({
   '.rl-figure, .rl-picture-attrs': { textAlign: 'center' },
-  '.rl-figure-words, .rl-figure-label': CAPTION_TEXT,
+  // The line's own size and gray, as a table caption's line has, so that a formula, a code span or
+  // a link in the words is the size it is in a table's (the picture's sizes are all in px).
+  '.rl-figure': CAPTION_TEXT,
   '.rl-figure-label': CAPTION_LABEL,
   '.rl-figure .rl-attr-chip': { marginLeft: '0.4em' },
   '.rl-figure .rl-attr-source': { marginLeft: '0.5em' },

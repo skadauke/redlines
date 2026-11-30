@@ -108,7 +108,7 @@ const ESCAPABLE = /\\([!-/:-@[-`{-~])/g;
  * An image's destination, alt text or title as the document writes it, read as text: in one pass,
  * so that what a backslash made literal (`\&amp;`) is not read as a character reference.
  */
-function readMarkdown(written: string): string {
+export function readMarkdown(written: string): string {
   let text = '';
   let last = 0;
   for (const escape of written.matchAll(ESCAPABLE)) {
