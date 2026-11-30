@@ -231,8 +231,9 @@ architecture, and 2.5 MB in the universal app.
 
 The app carries a Quick Look preview of Markdown, R Markdown and Quarto files, an app extension at
 `Redlines.app/Contents/PlugIns/RedlinesPreview.appex` (`apps/desktop/quicklook`; what it shows and
-why is design §10), and a second one, `RedlinesThumbnail.appex`, for the thumbnails Finder draws. The
-same script builds, signs and checks both, and `bundle.macOS.files` copies both. Tauri builds no app extensions, so the build does it:
+why is design §10). It carries no extension for the thumbnails that Finder draws: macOS draws those
+of text itself ([Finder thumbnails](#finder-thumbnails), #1560). Tauri builds no app extensions, so
+the build does it:
 
 - `scripts/build-quicklook` bundles the renderer (TypeScript that runs in JavaScriptCore),
   compiles the Swift extension with `swiftc` for Apple silicon and Intel, joins them with `lipo`,
@@ -284,8 +285,7 @@ same script builds, signs and checks both, and `bundle.macOS.files` copies both.
   it agrees). Quick Look walks from the file's own type up through the types it conforms to, in the
   order its declaration lists them, and takes the first type that some extension lists, matched
   exactly. So an extension is reached for a type it lists, and for one that conforms to a type it
-  lists before it conforms to plain text, whose system preview comes first. Both extensions list
-  the same types.
+  lists before it conforms to plain text, whose system preview comes first.
 - It needs macOS 13.3: the format library's patterns use regular-expression lookbehind, which the
   JavaScriptCore before it (Safari 16.3 and earlier) can't read, so that it couldn't load the
   renderer at all and every preview would be the file's text. Array methods such as `toSorted`
@@ -305,7 +305,7 @@ qlmanage -p quicklook/fixtures/redlines.md
 ```
 
 An app in `/Applications`, or in the Applications folder in the home folder (where the installer
-puts it when `/Applications` can't be written), is registered by macOS itself, and the extensions
+puts it when `/Applications` can't be written), is registered by macOS itself, and the extension
 with it; the commands above are for a build somewhere else. `qlmanage -p -c <type> file` forces a type, to see a file that
 another app owns on your Mac (`org.quarto.qmarkdown` is `.qmd`, `dyn.ah62d4rv4ge81e5pe` is `.rmd`). The preview's window is blank while it is behind other windows, since the web view
 stops drawing: bring it to the front. What the extension did is in the log (`/usr/bin/log`, since
@@ -335,13 +335,13 @@ from another. Quick Look then asks only the extension that lists that type (#135
   other Quarto tools declare it the same way, and an app that exported it would claim the extension
   from them. A Mac where nobody else declares `.qmd` gives its files that type, and Redlines'
   extensions preview them. `md.redlines.quarto`, which builds before this one exported, is only
-  listed by the extensions, for a copy that still has it.
+  listed by the extension, for a copy that still has it.
 - **Another app's type.** Where another app exports a type of its own for `.qmd`, the file has that
   type instead, which usually conforms to plain text before Markdown: the walk reaches the system's
-  plain-text preview first, so Quick Look shows plain text, and Finder's thumbnail is the text's.
+  plain-text preview first, so Quick Look shows plain text.
   Redlines can't take the extension back, and never
   touches another app's registration (unregistering an app breaks it, and macOS undoes the change
-  when it starts or updates). So both extensions list the types that can take `.qmd`: Quarto's,
+  when it starts or updates). So the extension lists the types that can take `.qmd`: Quarto's,
   `md.redlines.quarto`, the one that iMark declares (`pt.miguelsilva.imark.qmd`), and any the
   release's secret names.
 - **`QUICK_LOOK_EXTRA_TYPES`** holds the identifiers of other apps' types for `.qmd` that the
@@ -384,8 +384,50 @@ A line that names `md.redlines.editor.preview` is Redlines' preview; one that na
 `QLPreviewGenerationExtension` is the system's text preview, and Preferences then says so. After a
 change of type or of extension, `qlmanage -r` and `qlmanage -r cache` make Quick Look look again.
 To see Redlines' rendering of a file whatever its type, force the type: `qlmanage -p -c
-org.quarto.qmarkdown file.qmd`. `qlmanage -t` uses the old generators and never asks the thumbnail
-extension; Finder's picture is `QLThumbnailGenerator`'s (see #1560 for where it stands).
+org.quarto.qmarkdown file.qmd`. Finder's thumbnails are not the extension's: see below.
+
+### Finder thumbnails
+
+Redlines ships no extension for the thumbnails that Finder draws. An earlier build had one
+(`RedlinesThumbnail.appex`, #345, #422), and it was taken out because macOS never asks it (#1560):
+
+- **macOS draws the thumbnails of text itself, ahead of any app's extension.** On macOS 27 that is
+  an ExtensionKit extension, `TextThumbnailExtension.appex` in `/System/Library/ExtensionKit/Extensions`
+  (`com.apple.quicklook.thumbnail.TextExtension`), on the system's own point,
+  `com.apple.quicklook.thumbnail.secure`, which lists `public.plain-text` (and RTF, property lists,
+  XML, JSON and OpenDocument text). In every case tried the thumbnail service gave it the file whose
+  type conforms to one of those, and asked no extension on the ordinary
+  `com.apple.quicklook.thumbnail` point, which is all an app can have. Markdown's type
+  (`net.daringfireball.markdown`), Quarto's and any other app's Markdown type conform to plain
+  text, so Finder's thumbnail of such a file is macOS's: the file's text, markers and all. An
+  extension that lists the type exactly isn't asked (#345), nor does an identifier that sorts first
+  change it.
+- **Checked on 2026-11-30, macOS 27.0.1, with Redlines 0.2.0 installed and its thumbnail extension
+  registered.** `apps/desktop/scripts/thumbnail-probe.swift` asks `QLThumbnailGenerator`, the call
+  Finder makes, for a thumbnail of each file, and reads the thumbnail agent's log for the extensions
+  it launched. A `.md`, a `.txt`, a `.qmd` and an `.Rmd` file each launched
+  `com.apple.quicklook.thumbnail.TextExtension`, and Redlines' extension never. On the Mac that was
+  checked another app's Markdown type has `.qmd` and `.Rmd`; where nobody declares them, macOS reads
+  them as `public.data` (a file of an extension nobody declares gets no thumbnail at all), which is
+  no type that the extension listed.
+- **What would reach it: a type that conforms to nothing the system claims** (#345: a type of its
+  own, declared by a throwaway app, got the extension's page). The extension listed
+  `net.daringfireball.markdown`, `md.redlines.quarto` and other Markdown types for `.qmd`, which
+  conform to plain text; `public.markdown`, which conforms to nothing, but which no `.md` file has,
+  since Apple's own type wins `.md`; and the dynamic types of `.qmd` and `.Rmd`, which the thumbnail
+  service never gives a file, since it reads an extension nobody declares as `public.data`. So the
+  extension could not run for a Markdown, R Markdown or Quarto file on macOS 27.
+- **Not known: macOS 13.3 to 26**, where the system's text thumbnails may not be an extension, so
+  that an app's might be asked. Nobody has seen Redlines' thumbnails there. If someone does, the
+  extension is in git history (the code, its renderer's tests and `--check` are #422, and this
+  change took them out); bring it back only after `thumbnail-probe.swift` shows it launched for a
+  `.md` file. An Apple forum thread,
+  [QLSupportedContentTypes cannot contain system-supported types](https://developer.apple.com/forums/thread/745820),
+  reports DTS confirming, for iOS, that a type the system supports takes priority over an app's list.
+- **What `--check` and `--check-app` said of it** was only that the extension's layout, Info.plist,
+  entitlements and signature were right, and that its renderer drew a picture from the fixtures in
+  the system's JavaScriptCore. They never asked the thumbnail service, so they passed while it never
+  ran; `thumbnail-probe.swift` is the check that asks.
 
 ## A signed build on your own Mac
 

@@ -5,14 +5,13 @@
 // turn off (`quick_look_available`), with a button that opens that list (`open_quick_look_settings`).
 //
 // Quick Look picks a file's previewer by the file's type, which Launch Services gives it, and
-// matches it against each extension's list exactly. Where another app exports a type of its own for
+// matches it against an extension's list exactly. Where another app exports a type of its own for
 // `.qmd` and wins it over Redlines' (`org.quarto.qmarkdown`), and that type conforms to plain text
-// before Markdown, Quick Look would show `.qmd` files as plain text and Finder draw no thumbnail
-// (#1359). The extensions therefore list the types that can take `.qmd`, some of them from the
-// release's environment (`QUICK_LOOK_EXTRA_TYPES` in scripts/build-quicklook), so that the app asks
-// the extension it carries which types it takes (`listed_types`), and names none of them. A type it
-// doesn't list is another app's, and Preferences says so (`quarto_quick_look`), naming the app as
-// macOS names it.
+// before Markdown, Quick Look would show `.qmd` files as plain text (#1359). The extension
+// therefore lists the types that can take `.qmd`, some of them from the release's environment
+// (`QUICK_LOOK_EXTRA_TYPES` in scripts/build-quicklook), so that the app asks the extension it
+// carries which types it takes (`listed_types`), and names none of them. A type it doesn't list is
+// another app's, and Preferences says so (`quarto_quick_look`), naming the app as macOS names it.
 
 use std::path::{Path, PathBuf};
 
@@ -394,19 +393,29 @@ mod tests {
     }
 
     #[test]
-    fn the_bundle_carries_both_extensions_that_the_build_script_makes() {
-        // The preview, and the Finder thumbnails (#345): each is copied into the app by
-        // tauri.conf.json and built by scripts/build-quicklook, under the one name.
-        for name in ["RedlinesPreview", "RedlinesThumbnail"] {
-            assert!(
-                TAURI_CONF.contains(&format!("\"PlugIns/{name}.appex\"")),
-                "tauri.conf.json puts no {name} in the bundle"
-            );
-            assert!(
-                BUILD_SCRIPT.contains(&format!("name=\"{name}\"")),
-                "scripts/build-quicklook builds no {name}"
-            );
-        }
+    fn the_bundle_carries_the_preview_extension_that_the_build_script_makes_and_no_thumbnail_one() {
+        // The preview is copied into the app by tauri.conf.json and built by
+        // scripts/build-quicklook, under the one name.
+        assert!(
+            TAURI_CONF.contains("\"PlugIns/RedlinesPreview.appex\""),
+            "tauri.conf.json puts no RedlinesPreview in the bundle"
+        );
+        assert!(
+            BUILD_SCRIPT.contains("name=\"RedlinesPreview\""),
+            "scripts/build-quicklook builds no RedlinesPreview"
+        );
+        // No extension for Finder's thumbnails: on macOS 27 its own text thumbnailer takes every type
+        // that conforms to plain text before a third-party extension is asked, and the types the
+        // extension would list all do, so it would never run (#1560, docs/releasing.md, "Finder
+        // thumbnails"). Bring one back only after seeing it run.
+        assert!(
+            !TAURI_CONF.contains("Thumbnail"),
+            "tauri.conf.json puts a thumbnail extension in the bundle"
+        );
+        assert!(
+            !BUILD_SCRIPT.contains("com.apple.quicklook.thumbnail"),
+            "scripts/build-quicklook builds a thumbnail extension"
+        );
     }
 
     #[test]

@@ -3188,11 +3188,12 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     exception for files (§11), loads the images itself (`PreviewImages.swift`), and hands them to
     Quick Look as the attachments of its answer, which the page names by `cid:` and which its
     Content-Security-Policy allows and nothing else (`img-src cid:`).
-  - **Thumbnails in Finder** are a second extension, `RedlinesThumbnail.appex`
-    (`QLThumbnailProvider`, `apps/desktop/quicklook/swift/thumbnail`). It draws the first blocks of
-    the Clean view as a page, from a script of its own in JavaScriptCore, reads the one file it is
-    asked for (64 KB at most), has the sandbox and no network, and never calls the app or the
-    `redlines` program. The same script builds, signs and checks both extensions.
+  - **No thumbnails in Finder.** Redlines has no thumbnail extension, though an earlier build had
+    one (#345, #422). On macOS 27 the system's own text thumbnailer takes every file whose type
+    conforms to plain text, Markdown's and Quarto's among them, before any app's extension is
+    asked, so Finder draws such a file's text, markers and all, and an extension of Redlines'
+    could not run (#1560; docs/releasing.md, "Finder thumbnails", says what was checked, and what
+    is not known of macOS 13.3 to 26).
 
 ## 11. Security and privacy
 

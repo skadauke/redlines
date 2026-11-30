@@ -57,7 +57,6 @@ export const ENTRIES = [
   'packages/cli/src/main.ts',
   'packages/cli/src/quickjs-entry.ts',
   'apps/desktop/quicklook/src/entry.ts',
-  'apps/desktop/quicklook/src/thumbnail-entry.ts',
   'packages/cli/src/quickjs-word.ts',
   '**/rolldown*.config.mjs',
   // Programs run by hand (package scripts).
