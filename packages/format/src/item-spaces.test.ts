@@ -164,6 +164,37 @@ describe('deleting the first word of an item’s text (#1639)', () => {
     });
   }
 
+  // A deletion that ends on a later line leaves that line's indentation alone: it is the next
+  // block's, and an indented code block there stays code.
+  const blocks: [body: string, deleted: string][] = [
+    ['- one\n\n      code\n', 'one\n\n'],
+    ['1. one\n\n       code\n', 'one\n\n'],
+  ];
+  for (const [body, deleted] of blocks) {
+    it(`${JSON.stringify(body)}, ${JSON.stringify(deleted)} deleted keeps the code`, () => {
+      const edit = {
+        from: body.indexOf(deleted),
+        to: body.indexOf(deleted) + deleted.length,
+        insert: '',
+      };
+      expect(micromark(body)).toContain('<pre>');
+      const off = untracked(body, edit);
+      expect(micromark(off), off).toContain('<pre>');
+      const text = file(body);
+      const at = text.indexOf(deleted);
+      const on = tracked(text, { from: at, to: at + deleted.length, insert: '' });
+      expect(micromark(newestView(on).text), on).toContain('<pre>');
+      expectSound('on', on);
+    });
+  }
+
+  // Only the marker's own padding selected: nothing of the text goes, so no more than it goes.
+  it('a selection of only spaces after the marker takes only those', () => {
+    const body = '-    two words';
+    const edit = { from: 2, to: 3, insert: '' };
+    expect(itemStartSpaces(body, edit)).toEqual(edit);
+  });
+
   it('a word that is not the first is deleted as it is', () => {
     const body = '-    two words';
     const from = body.indexOf('words');

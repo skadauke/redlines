@@ -82,7 +82,8 @@ export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   const lead = /^ */.exec(edit.insert)![0].length;
   // A deletion (or what is only spaces in its place) leaves the spaces after it at the start of the
   // text, where they would move its column as typed ones do (#1639: the first word deleted).
-  const clears = edit.from < edit.to && edit.insert.trim() === '';
+  const clears =
+    edit.from < edit.to && edit.insert.trim() === '' && /\S/.test(text.slice(edit.from, edit.to));
   // An edit outside the text is the writer's to refuse, as it is.
   if (lead === 0 && !clears) return edit;
   if (edit.from < 0 || edit.to < edit.from || edit.to > text.length) return edit;
@@ -98,7 +99,16 @@ export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   // The spaces right after a deletion from the start of the text go with it, where the marker has
   // white space of its own: they would stand where the text starts.
   const left = /^[ \t]*/.exec(text.slice(edit.to, endOfLine(text, edit.to)))![0].length;
-  const take = clears && (before[2] ?? '').length > 0 ? left : 0;
+  // A deletion that reaches a later line leaves that line's indentation where it is when it is
+  // four or more past the text's own column: it is the next block's, indented code that stays code
+  // (`- one⏎⏎      code` without `one⏎⏎`). Less than that it is the item's own white space, and goes.
+  const lineBreak = /[\r\n]/.test(text.slice(edit.from, edit.to));
+  const indent = /^[ \t]*/.exec(
+    text.slice(startOfLine(text, edit.to), endOfLine(text, edit.to)),
+  )![0].length;
+  const column = (before[1] ?? '').length + (before[2] ?? '').length;
+  const codeBelow = lineBreak && indent - column >= 4;
+  const take = clears && !codeBelow && (before[2] ?? '').length > 0 ? left : 0;
   if (keep >= lead && take === 0) return edit;
   // Front matter, code, raw HTML and comments take every space as typed.
   if (edit.from <= frontMatterEnd(text)) return edit;
