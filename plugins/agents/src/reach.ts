@@ -150,11 +150,12 @@ export async function decideReach(input: ReachInput): Promise<Reach | null> {
 
   let answer = input.consent(ALL_AGENTS, folder);
   if (answer === 'no') answer = undefined;
-  if (answer === undefined) {
-    // What this agent alone was asked before one answer was kept for every agent (#1594): it stands
-    // for it, held to the level below like every answer, and never for another agent.
-    const own = input.consent(agent.id, folder);
-    if (own !== undefined && own !== 'no') answer = own;
+  // What this agent alone was asked before one answer was kept for every agent (#1594) stands for
+  // it, and never for another. Where both exist the narrower holds: an agent never reads more than
+  // any answer it gave, so a wider answer another agent gave later can't widen it.
+  const own = input.consent(agent.id, folder);
+  if (own !== undefined && own !== 'no') {
+    answer = answer === undefined ? own : narrower(answer, own);
   }
   if (input.access() === 'ask' && answer === undefined) {
     const given = await answeredBy(input, ALL_AGENTS, folder);

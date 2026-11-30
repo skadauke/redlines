@@ -258,13 +258,23 @@ describe('decideReach', () => {
       expect(ask).toHaveBeenCalledTimes(1);
     });
 
-    it('gives way to the answer for every agent where there is one', async () => {
-      const ask = vi.fn();
-      const i = input({ ask });
-      i.stored.set('claude:/p', 'everything');
-      i.stored.set(`${ALL_AGENTS}:/p`, 'document');
-      expect(await decideReach(i)).toEqual({ scope: 'document' });
-      expect(ask).not.toHaveBeenCalled();
+    it('is held by the narrower of its own answer and the one for every agent, in either order', async () => {
+      for (const [own, shared, scope] of [
+        // Its own answer was the document alone, then another agent allowed the folder.
+        ['document', 'folder', 'document'],
+        // Its own answer was the home folder, then the folder's answer was the document.
+        ['everything', 'document', 'document'],
+        ['everything', 'folder', 'folder'],
+        ['folder', 'everything', 'folder'],
+      ] as const) {
+        const ask = vi.fn();
+        const i = input({ ask });
+        i.stored.set('claude:/p', own);
+        i.stored.set(`${ALL_AGENTS}:/p`, shared);
+        const reach = await decideReach(i);
+        expect(reach, `${own} ${shared}`).toMatchObject({ scope });
+        expect(ask).not.toHaveBeenCalled();
+      }
     });
   });
 

@@ -2972,7 +2972,10 @@ Only the document. Settings from before the level read as follows: a scope of Th
 the document, and a scope of This folder, or of This folder and my home folder, is Ask the first
 time. A folder that Claude and Codex had each been asked about became one answer, the narrower of
 the two, and one wider than the old scope was held to it; a folder that only one of them had been asked
-about is dropped, so that the other is asked once, and nothing reads wider than it did. The question no
+about keeps that answer for that agent alone, held to the level like every answer, so it isn't asked
+again and the other is asked once. An agent never reads more than any answer it gave: where it has
+its own answer and there is one for every agent, the narrower of the two holds, so an answer another
+agent gives later can't widen it, and nothing reads wider than it did. The question no
 longer offers the home folder, which is a level Preferences give.
 **Web access** is one switch for every agent, Web access in Preferences › Agents, off by default.
 Off, Claude Code's web tools and Codex's search are not allowed to the run, and an agent that reaches
