@@ -369,13 +369,16 @@ The window, on the desktop:
   time. The pen is named Track Changes and pressed (`aria-pressed`) while Track Changes is on; its
   menu is Review.
 - **The outline button** (#1193). The first of the three icons at the right of the title bar, left
-  of the eye, opens the outline as a window under the button, over the page (pressed while it
-  shows). As the menus beside it do, the window opens when the pointer rests on the button, without
-  taking the focus from the text, and goes soon after the pointer has left both (#1392); a click
-  pins it open and puts the keyboard in it, and a second click puts it away. It lists every
-  heading, goes to one on a click and then goes away, and goes away on Esc or a press elsewhere.
-  It reaches the outline at every text size: the outline in the left margin has no room at the
-  largest sizes, and the window does not depend on the margin.
+  of the eye, shows the outline as a window under the button, over the page (pressed while it
+  shows). As the menus beside it do, the window shows when the pointer rests on the button, without
+  taking the focus from the text, and goes soon after the pointer has left both (#1392), and on
+  Esc. A click on the button changes nothing, and the window never moves (#1581). It lists every
+  heading, goes to one on a click and then goes away, and goes away on a press elsewhere. The
+  button has no hint, for resting on it is showing. A document with one heading has an outline; with
+  none the button is dimmed and says why on hover ("The outline needs a heading."), and nothing
+  else says it. Return and Space on the focused button show the outline for the keyboard, as View ›
+  Show Outline does. It reaches the outline at every text size: the outline in the left margin has
+  no room at the largest sizes, and the window does not depend on the margin.
   (It took the place of the wrench, which showed the toolbar docked: the toolbar is summoned as
   below, and Preferences keeps it docked.)
 - **A toolbar, shown only when summoned** (#504). It is summoned two ways, and Preferences can keep
@@ -387,7 +390,19 @@ The window, on the desktop:
   a click on a highlight opens its card alone, and ⇧⌘P at the caret or selection opens what a
   right-click there opens. The card is the place's at the caret, which is the selection's head
   (a right-click's is the point clicked), and the selection keeps its highlight while the bar is
-  open. With the keys, the card's first button is where the keyboard enters, and ← and → move
+  open. A right-click selects what it is on (#1576): the whole of a comment's, a highlight's, an
+  insertion's, a format change's or a deletion's text, or of a misspelled word or a grammar
+  mistake's stretch, and no word of it is highlighted besides; elsewhere the word under the
+  pointer, as the Mac selects it; and inside a selection already made, that selection, which the
+  bar and the card then act on. **Where more than one marks the place, the narrowest wins**: the
+  innermost of nested marks, and a comment against a change too. A right-click on the words of a
+  comment that stands over part of an insertion selects the comment's text and shows the
+  comment's card; one on the insertion's other words selects the insertion's and shows its card;
+  a highlight is what it is on only where no comment or change is. The card is of that same mark
+  (a misspelled word inside a comment is the narrower, so it is what is selected, with its
+  suggestions above the comment's card). A selection that holds the markers of other marks (a comment's text over an insertion) is like
+  any other: Copy puts the newest text on the clipboard, without a marker, and Bold and Italic
+  leave every mark where it was. With the keys, the card's first button is where the keyboard enters, and ← and → move
   along its row. A docked toolbar stays
   while you write, scroll, resize the window or click in the text (Esc, with the keyboard in
   it, gives the keyboard back to the text); one at the caret or the pointer goes away on a press
@@ -488,7 +503,7 @@ The window, on the desktop:
   has Show/Hide Word Count (#536). The toolbar replaces the selection toolbar of §5.12.
 - **No number badges.** Counts appear where you look for them, such as "Change 3 of 17" on the
   review bar.
-- **Outline.** In a document with two or more headings, a column of short lines stands in the left
+- **Outline.** In a document with a heading, a column of short lines stands in the left
   margin, one for each heading, longer for the higher levels, with the line of the section you are
   reading in ink as you scroll. Where the page can go no further, so that the last headings can't
   reach the top, it is the last one in view, and a heading you clicked stays the one you are
@@ -498,7 +513,7 @@ The window, on the desktop:
   the page. It stands in the pane the text scrolls in, so it moves with the file sidebar, takes no
   click but its own (the margin beside it holds the change bars), and shows its lines only where the
   margin has room for them beside the bars; where it has none, View › Show Outline (⌃⌘O) opens the
-  list, and says so when there are fewer than two headings. The list is a navigation landmark of
+  list, and says so when there is no heading. The list is a navigation landmark of
   buttons for VoiceOver: ⌃⌘O puts the focus on the heading you are reading, the arrows move between
   headings, Return goes to one and Escape gives the focus back to the text. Headings read as the
   text does with every pending change accepted, in every view: a heading deleted whole isn't listed,
@@ -575,7 +590,11 @@ Redlines covers everything in the Markdown Guide's
   triple-click the line, a drag what it passes, Shift extends, and a right-click's menu acts there.
   Nothing moves while the button is down: the div opens to its source when it comes up (a click
   waits a moment for a second), its fences as small gray chips and the columns one under the other,
-  for editing, and it is drawn again when the caret leaves. Up and Down step into it from the line
+  for editing, and it is drawn again when the caret leaves. While it is open, each column is
+  outlined faintly, from its fence to its last line, with its width on the top edge ("30%": the share
+  it gets in the drawing, whether the document gives it or it takes what the others leave), so that
+  where each starts and ends, and how wide it is drawn, can be told (#1583); the outlines are a
+  layer under the text, and each fence has a little room above it. Up and Down step into it from the line
   above or below; Select All leaves it drawn. A click on a column's change bar switches the look, as
   a bar elsewhere does. Any
   other div is a chip for its opening fence and its text. A columns div whose fence a change or a
@@ -1120,7 +1139,9 @@ mode has no counterpart in the desktop app.
 - **Your own comments and replies can be edited and deleted** (#1375), as format §4 allows their
   author alone. Each of yours has a ⋯ at the end of its first line (the comment's after Reply and
   Resolve), shown with the note's other actions; nobody else's has one. Its menu has Edit and
-  Delete.
+  Delete. The review card that the toolbar stacks above its bar has them in the same places
+  (#1577): each entry's ⋯ ends its own first line, the comment's too, and the card's last row is
+  Resolve and Reply alone.
   - **Edit** opens the text in place, in a box whose Save (⌘↩) writes the new text and the time in
     `edited`; Escape and Cancel leave it as it was, and empty text can't be saved (Save is off: to
     take a comment away is to delete it). The text then ends with "(edited)", whose hint says
@@ -1134,8 +1155,10 @@ mode has no counterpart in the desktop app.
   words is pending, the note is as it was, and the comment's tint covers the struck words. Once the
   deletion is accepted (or the insertion it was on rejected), the comment is a point, a small dot
   where the words were, and its note begins with a line in grays: "On deleted text" and the old
-  words struck through, from `quote`, cut after two lines, with all of it as the hint. Undone, or
-  with the deletion rejected, the note is as it was. A thread with no anchor at all, as a hand
+  words struck through, from `quote`, cut after two lines, with all of it as the hint. A click on
+  the dot opens and selects its note, as a click on commented text does (#1578): the caret on
+  either side of the dot's hidden marker is on the comment. Undone, or with the deletion
+  rejected, the note is as it was. A thread with no anchor at all, as a hand
   edit leaves it, sits at the end of the document, and its line says "Detached", its quote, and
   offers Attach to Selection, grayed while nothing is selected, which anchors the thread on the
   selection as one step to undo. One anchored in a pending replacement's old text is not
@@ -1655,6 +1678,17 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   While the document is open in another window too, Move To… and Rename say "Close the
   document's other windows to move it" (or rename it): the other window would go on at the old
   place.
+- **Pictures stay files; a copy can hold them inside** (#1604). A picture Redlines adds is a file
+  beside the document, never a `data:` address in the text: files show on GitHub (which removes the
+  `src` of a picture inside a file, in a file, an issue and a comment), cost an agent nothing to
+  read, and change one line of a diff. File › Save a Copy with Pictures Inside… writes one file for
+  sending, each local picture written inside it, through a save panel (`Report (Pictures Inside).md`),
+  and says that GitHub won't show them and an agent reads every byte; the document is unchanged and
+  the copy holds no tracked change of its own. When a document opens with pictures already inside
+  its text, a quiet notification says that they don't show on GitHub and cost an agent many tokens,
+  and offers **Save as Files**: each picture becomes a file in the folder for images, named
+  `picture-<n>`, and the text points at it, as one edit that one Undo takes back. Track Changes
+  doesn't mark it, since the pictures don't change, and the notification says so.
 - **Find Pictures… mends a move made elsewhere** (#1350). When a document opens with local
   pictures that aren't where its links say, as after a move in Finder, a notification says how
   many and offers Find Pictures…. It looks first at each link's own path from the folders the
@@ -2514,7 +2548,14 @@ Agent edits are animated, like a streaming chat answer.
     drawn, in the theme's grays; the question, the live line, the actions and the field stay in
     view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
     and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
-    120 px high, never past the window, and the app keeps the size for the next bubble. The first
+    120 px high, never past the window, and the app keeps the size for the next bubble. It opens
+    400 px wide (#1590), as wide as the margin beside the text column leaves it where that is
+    less, and under the selection, within the column, where the margin leaves less than a note's
+    width. It is moved by its top edge, where the pointer is a hand, as Find's bar is moved by
+    any part that is no control: it follows the pointer, stays in the window with its top edge in
+    view, and keeps its place until it is closed, whatever the text, the window or the rail
+    does; the next bubble is placed by its text again. A bubble the comment rail lays out is
+    let go of by the rail when it is moved, and the notes go back to their places. The first
     time a person closes a bubble that has an answer, the sidebar opens if it is closed and a tip
     in the onboarding tour's look points at its Chat tab: "Every ask is kept in Chat.", with OK.
     It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no

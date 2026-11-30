@@ -67,7 +67,7 @@ and when, and the comment threads, are in a block at the end of the file.
   chosen with Insert › Image… is saved in the project’s `images` folder and linked, as a tracked insertion when
   Track Changes is on. ⌘-click on a link opens it in the browser. GitHub alerts show as boxes with a
   type menu, `<sub>` and `<sup>` as subscript and superscript (⌥⌘, and ⌥⌘.), and emoji shortcodes
-  as emoji, with a list after a colon. With two or more headings, a column of lines in the left
+  as emoji, with a list after a colon. With a heading, a column of lines in the left
   margin is the outline: hover to open it, click a heading to go there, ⌃⌘O for the keyboard.
 - **The window.** The title bar is the page: the text scrolls under it, the document icon next to
   the name drags the file, a double-click on the name renames it, and the view button (a page that shows the view) and the pen switch
