@@ -163,7 +163,8 @@ function draw(view: EditorView): DecorationSet {
         const image = imageOfNode(state, ref.node);
         const picture = image && pictureOf(state, ref.node, image);
         if (!picture?.figure || !pictureDrawn(state, picture)) return;
-        const label = labelOf(state, picture.figure.id);
+        // A duplicate of an id is no label's: the first figure with it is.
+        const label = labelOf(state, picture.figure.id, picture.attrs.from);
         if (label === undefined) return;
         // A caption with no words is its label alone, with no colon after it.
         const { words } = picture.figure;
