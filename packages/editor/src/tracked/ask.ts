@@ -1,6 +1,8 @@
 // The alert (design: widen, alert or disable, §3): an edit that no mark can hold is asked about, and
-// made without tracking when the person says so, as Word does. An edit in the YAML front matter, and
-// typing in Raw while Track Changes is on, are the cases that never reach a widened replacement.
+// made without tracking when the person says so, as Word does (format §3.13). An edit in the YAML
+// front matter, and typing in Raw while Track Changes is on, never reach a widened replacement; any
+// other tracked edit is asked about when no unit holds it either, and it can be made without
+// tracking (#1601). The question says what can't be tracked, in the words of the refusal.
 //
 // The edit is held: the transaction filter swallows it and says what it was (`heldEditEffect`); the
 // host's sheet asks; Make Edit applies the same edit again with the answer on it, which the filter
@@ -22,35 +24,67 @@ import {
 import { type EditorView, ViewPlugin } from '@codemirror/view';
 
 /**
- * Why an edit is asked about: it can't be tracked (`front-matter`, `raw`), or, with Track Changes
- * off, it can't be made without accepting other changes first (`accept-pending`, design §3.4).
+ * Why an edit is asked about: it can't be tracked (`front-matter`, `raw`, and `untrackable` for any
+ * other edit that no mark and no unit holds), or, with Track Changes off, it can't be made without
+ * accepting other changes first (`accept-pending`, design §3.4).
  */
-export type UntrackedReason = 'front-matter' | 'raw' | 'accept-pending';
+export type UntrackedReason = 'front-matter' | 'raw' | 'untrackable' | 'accept-pending';
 
-/** The title and buttons of the sheet are fixed; the detail line says why (design §3.1). */
-export const UNTRACKED_TITLE = "This edit can't be tracked. Make it without tracking?";
+/** What every question about an edit that can't be tracked asks, after saying what can't be. */
+export const UNTRACKED_QUESTION = 'Make the edit without tracking?';
+
+/**
+ * The title of the question about an edit that can't be tracked: what can't be, in the words of the
+ * refusal ("Changes on a ::: line can't be tracked."), then the question (#1601).
+ */
+export const untrackedTitle = (what: string): string => `${what} ${UNTRACKED_QUESTION}`;
+
+/** The titles of the two questions whose words are fixed. */
+const FIXED_TITLES: Record<'front-matter' | 'raw', string> = {
+  'front-matter': untrackedTitle("Changes in front matter can't be tracked."),
+  raw: untrackedTitle("Changes in Plain can't be tracked."),
+};
+
+/**
+ * The line under the title (design §3.1): why front matter and Plain take no mark, and, for any
+ * other edit, whose title says why already, what making it without tracking means.
+ */
 export const UNTRACKED_DETAILS: Record<Exclude<UntrackedReason, 'accept-pending'>, string> = {
-  'front-matter':
-    "Front matter is data that other tools read, so Redlines can't mark a change in it.",
-  raw: "Plain shows the file's own text, where Redlines can't mark changes.",
+  'front-matter': "Other tools read this block as data, so Redlines can't mark a change in it.",
+  raw: "Plain shows the file's own text, so Redlines can't mark changes there.",
+  untrackable: 'Without tracking, the edit leaves no change to accept or reject.',
 };
 
 export type UntrackedAnswer = 'make' | 'cancel';
 
 /**
- * The words of a question that is not one of the fixed two: its own title, no detail line, and no
- * "Don't ask again", since it decides other people's changes and is asked every time.
+ * The words of a question: its title, and the line under it. A question of accepting
+ * (`accept-pending`) has no line and no "Don't ask again", since it decides other people's changes
+ * and is asked every time.
  */
 export interface UntrackedWords {
   title: string;
+  detail?: string;
+}
+
+/** The words the sheet shows for an edit held for `reason`, with the edit's own title if it has one. */
+export function untrackedWords(reason: UntrackedReason, words?: UntrackedWords): UntrackedWords {
+  if (reason === 'accept-pending') return { title: words?.title ?? '' };
+  const title =
+    words?.title ??
+    (reason === 'untrackable'
+      ? untrackedTitle("This edit can't be tracked.")
+      : FIXED_TITLES[reason]);
+  return { title, detail: words?.detail ?? UNTRACKED_DETAILS[reason] };
 }
 
 /**
- * What the host gives for the alert. `ask` shows the sheet and answers; the host keeps "Don't ask
- * again in this document" itself, and `skip` says it is set, so that the edit is made at once.
+ * What the host gives for the alert. `ask` shows the sheet with the words given and answers; the
+ * host keeps "Don't ask again in this document" itself, and `skip` says it is set, so that the edit
+ * is made at once.
  */
 export interface UntrackedAsker {
-  ask(reason: UntrackedReason, words?: UntrackedWords): Promise<UntrackedAnswer>;
+  ask(reason: UntrackedReason, words: UntrackedWords): Promise<UntrackedAnswer>;
   skip(reason: UntrackedReason): boolean;
 }
 
@@ -61,7 +95,7 @@ export const untrackedAskFacet = Facet.define<UntrackedAsker, UntrackedAsker | n
 /** An edit that waits for the answer: what it did, to the document it was made against. */
 interface HeldEdit {
   reason: UntrackedReason;
-  /** Its own words, for `accept-pending`. */
+  /** Its own words, for `untrackable` and `accept-pending`. */
   words?: UntrackedWords;
   doc: Text;
   changes: ChangeSet;
@@ -70,6 +104,11 @@ interface HeldEdit {
   /** Effects the edit makes with it, besides the answer's own (the open block it takes back). */
   effects?: readonly StateEffect<unknown>[];
   scrollIntoView: boolean;
+  /**
+   * What Make Edit does instead of making `changes` again: for a key whose plan with Track Changes
+   * off is another edit than the one it refused (`blocks/keys.ts`), that plan, made without tracking.
+   */
+  make?: (view: EditorView) => void;
 }
 
 export const heldEditEffect = StateEffect.define<HeldEdit>();
@@ -80,10 +119,19 @@ export const untrackedAnswerAnnotation = Annotation.define<boolean>();
 /** How long an answer of Make Edit holds for the edits that follow in the same run (design §3.1). */
 const UNTRACKED_RUN_MS = 5000;
 
-const ranEffect = StateEffect.define<{ reason: UntrackedReason; at: number }>();
+/** A run of edits made without tracking: why, when the last was, and for `untrackable`, the title
+ * that said what can't be tracked. */
+interface Run {
+  reason: UntrackedReason;
+  at: number;
+  title?: string;
+}
 
-/** The last Make Edit, so that typing a word in Raw is one alert, not one for each letter. */
-export const untrackedRunField = StateField.define<{ reason: UntrackedReason; at: number } | null>({
+const ranEffect = StateEffect.define<Run>();
+
+/** The last Make Edit, so that typing a word in Raw, or on a `:::` line, is one alert, not one for
+ * each letter. */
+export const untrackedRunField = StateField.define<Run | null>({
   create: () => null,
   update(run, tr) {
     for (const effect of tr.effects) if (effect.is(ranEffect)) return effect.value;
@@ -92,20 +140,35 @@ export const untrackedRunField = StateField.define<{ reason: UntrackedReason; at
 });
 
 /** Whether an edit of `reason` is made at once: the person chose "Don't ask again", or answered
- * Make Edit for this run not long ago. */
-export function answeredAlready(state: EditorState, reason: UntrackedReason, now: number): boolean {
+ * Make Edit for this run not long ago. An edit that can't be tracked for another reason than the
+ * run's (another title) is asked about again. */
+export function answeredAlready(
+  state: EditorState,
+  reason: UntrackedReason,
+  now: number,
+  title?: string,
+): boolean {
   const asker = state.facet(untrackedAskFacet);
   // Accepting what others proposed is asked every time: no answer stands for the next edit.
   if (!asker || reason === 'accept-pending') return false;
   if (asker.skip(reason)) return true;
   const run = state.field(untrackedRunField, false);
   return (
-    run !== null && run !== undefined && run.reason === reason && now - run.at < UNTRACKED_RUN_MS
+    run !== null &&
+    run !== undefined &&
+    run.reason === reason &&
+    run.title === title &&
+    now - run.at < UNTRACKED_RUN_MS
   );
 }
 
 /** The effect that records that an edit was made without tracking, which starts or keeps the run. */
-export const runOf = (reason: UntrackedReason, at: number) => ranEffect.of({ reason, at });
+export const runOf = (reason: UntrackedReason, at: number, title?: string) =>
+  ranEffect.of({ reason, at, ...(title === undefined ? {} : { title }) });
+
+/** The title a held edit's run is kept by: its own, for an edit that can't be tracked. */
+const runTitle = (held: HeldEdit) =>
+  held.reason === 'untrackable' ? held.words?.title : undefined;
 
 /** The held edit of a transaction, as the filter swallows it. */
 export function holdEdit(
@@ -154,22 +217,30 @@ class Resolver {
     this.waiting = true;
     try {
       const asker = this.view.state.facet(untrackedAskFacet);
-      const answer = asker ? await asker.ask(held.reason, held.words) : 'cancel';
+      const answer = asker
+        ? await asker.ask(held.reason, untrackedWords(held.reason, held.words))
+        : 'cancel';
       const { view } = this;
       if (answer === 'make' && view.dom.isConnected) {
         // The sheet is modal, so the document is the one the edit was made against; if it isn't, the
         // edit would land somewhere else, and is dropped.
         if (view.state.doc.eq(held.doc)) {
-          view.dispatch({
-            changes: held.changes,
-            selection: held.selection,
-            annotations: [...held.annotations, untrackedAnswerAnnotation.of(true)],
-            effects: [
-              ...(held.effects ?? []),
-              ...(held.reason === 'accept-pending' ? [] : [runOf(held.reason, Date.now())]),
-            ],
-            scrollIntoView: held.scrollIntoView,
-          });
+          const run =
+            held.reason === 'accept-pending'
+              ? []
+              : [runOf(held.reason, Date.now(), runTitle(held))];
+          if (held.make) {
+            held.make(view);
+            if (run.length) view.dispatch({ effects: run });
+          } else {
+            view.dispatch({
+              changes: held.changes,
+              selection: held.selection,
+              annotations: [...held.annotations, untrackedAnswerAnnotation.of(true)],
+              effects: [...(held.effects ?? []), ...run],
+              scrollIntoView: held.scrollIntoView,
+            });
+          }
         }
       }
     } finally {

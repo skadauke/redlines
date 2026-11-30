@@ -72,9 +72,14 @@ test.describe('Ask and the chat', () => {
     await expect(bubble).toBeHidden();
     const chat = j.page.locator('.rl-chat');
     await expect(chat).toBeVisible();
-    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(3);
+    // This Ask is a conversation of its own (#1592): its one turn, with the passage it was about.
+    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(1);
     await expect(j.page.locator('.rl-chat-about-label').first()).toHaveText('Asked about');
     expect(await j.page.locator('.rl-chat-log').innerText()).not.toMatch(/\*\*|##|Sources:/);
     await j.shot('chat-with-asks');
+    // The list has the three Asks, each its own conversation.
+    await j.page.locator('.rl-chat-back').click();
+    await expect(j.page.locator('.rl-chat-row')).toHaveCount(3);
+    await j.shot('chat-list-of-asks');
   });
 });

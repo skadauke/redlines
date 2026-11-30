@@ -5,7 +5,7 @@ import { applyChanges } from './changes.ts';
 import { rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import { changesBetween, commitEdit, workingLedger } from './edit-support.ts';
-import { SYNTAX_ONLY } from './inline.ts';
+import { HEADING_TAIL, SYNTAX_ONLY } from './inline.ts';
 import { parse } from './parse.ts';
 import { readTables } from './table.ts';
 import type { TableRead } from './table.ts';
@@ -115,7 +115,7 @@ function wordsNextTo(
   if (error.code === 'inside-code' && next.indentedAbove && next.indentedBelow) {
     return NEXT_TO_WORDS.codeBetween;
   }
-  if (error.message.startsWith("A heading's closing #s") && next.headingAbove) {
+  if (error.message === HEADING_TAIL && next.headingAbove) {
     return NEXT_TO_WORDS.underHeading;
   }
   if (error.message === SELF_CHECK) {

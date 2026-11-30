@@ -377,6 +377,7 @@ select:focus-visible {
 }
 
 .rl-pref-item-text {
+  flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -387,6 +388,11 @@ select:focus-visible {
 }
 
 .rl-pref-item .rl-pref-button {
+  flex: none;
+}
+
+/* A remembered answer's choice (#1594) sits between its words and Forget, and keeps its size. */
+.rl-pref-item select {
   flex: none;
 }
 
@@ -509,4 +515,374 @@ button.rl-pref-key:focus-visible {
 .rl-pref-button:disabled,
 .rl-pref-button[aria-disabled='true'] {
   opacity: 0.5;
+}
+
+/*
+ * The Agents pane (#1382): the list of agents, a row each with its icon, its name and what it is,
+ * its state, its model and an arrow, since a row opens the agent's sheet; Add Agent…, a menu; and
+ * Advanced, folded. Nothing in it is colored: a state is a dot (ready) or a ring (needs a step).
+ */
+.rl-agent-list {
+  border: 1px solid var(--rl-rule);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.rl-agent-item + .rl-agent-item {
+  border-top: 1px solid var(--rl-rule);
+}
+
+.rl-agent-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto auto 14px;
+  align-items: center;
+  column-gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--rl-ink);
+  font: inherit;
+  font-size: var(--rl-size-ui);
+  text-align: left;
+}
+
+/* In a window that is wide enough, the states and the models stand in columns. */
+@media (min-width: 720px) {
+  .rl-agent-row {
+    grid-template-columns: 36px minmax(0, 1fr) 144px 128px 14px;
+  }
+}
+
+.rl-agent-row:hover {
+  background: color-mix(in srgb, var(--rl-pressed) 55%, transparent);
+}
+
+.rl-agent-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--rl-ink-3);
+}
+
+.rl-agent-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--rl-pressed) 60%, transparent);
+  color: var(--rl-ink);
+}
+
+.rl-agent-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rl-agent-name {
+  font-weight: 600;
+}
+
+.rl-agent-sub {
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+  overflow-wrap: anywhere;
+}
+
+.rl-agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--rl-pressed);
+  color: var(--rl-ink);
+  font-size: var(--rl-size-ui-small);
+  white-space: nowrap;
+}
+
+/* A row with no state keeps the place of its chip, so that the models stand in a column. */
+.rl-agent-chip[hidden] {
+  display: inline-flex;
+  visibility: hidden;
+}
+
+.rl-agent-row .rl-agent-chip {
+  justify-self: start;
+}
+
+.rl-agent-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--rl-ink-2);
+}
+
+.rl-agent-chip[data-state='attention'] .rl-agent-dot,
+.rl-agent-chip[data-state='busy'] .rl-agent-dot {
+  border: 1.5px solid var(--rl-ink-2);
+  background: transparent;
+}
+
+.rl-agent-chip[data-state='busy'] .rl-agent-dot {
+  border-style: dotted;
+}
+
+.rl-agent-model {
+  color: var(--rl-ink-2);
+  text-align: right;
+}
+
+.rl-agent-chevron {
+  display: inline-flex;
+  color: var(--rl-ink-2);
+}
+
+.rl-agent-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 12px;
+}
+
+.rl-agent-add .rl-pref-note {
+  margin-top: 0;
+}
+
+.rl-agent-add-anchor {
+  position: relative;
+}
+
+.rl-agent-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 250px;
+  padding: 4px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 9px;
+  background: var(--rl-page, Canvas);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
+}
+
+.rl-agent-menu[hidden] {
+  display: none;
+}
+
+.rl-agent-menu-item {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rl-ink);
+  font: inherit;
+  font-size: var(--rl-size-ui);
+  text-align: left;
+}
+
+.rl-agent-menu-item:hover,
+.rl-agent-menu-item:focus-visible {
+  outline: none;
+  background: var(--rl-pressed);
+}
+
+/* An agent's sheet: its details over the pane, which waits under it. */
+.rl-pref-sheet-backdrop {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 40px 24px;
+  background: color-mix(in srgb, var(--rl-ink) 22%, transparent);
+  overflow-y: auto;
+}
+
+.rl-pref-sheet {
+  box-sizing: border-box;
+  width: min(580px, 100%);
+  padding: 20px 24px 18px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 14px;
+  background: var(--rl-page, Canvas);
+  box-shadow: 0 18px 60px rgb(0 0 0 / 0.3);
+  outline: none;
+}
+
+.rl-pref-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--rl-rule);
+}
+
+.rl-pref-sheet-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+}
+
+.rl-pref-sheet-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rl-pref-sheet-title {
+  margin: 0;
+  font-size: var(--rl-size-ui);
+  font-weight: 700;
+}
+
+.rl-pref-sheet-sub {
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+  overflow-wrap: anywhere;
+}
+
+.rl-pref-sheet-rows .rl-pref-row {
+  grid-template-columns: 112px minmax(0, 1fr);
+}
+
+.rl-pref-sheet-card {
+  margin-bottom: 14px;
+}
+
+/* A connection's card in its sheet: the sheet's header says who it is and how it is. */
+.rl-pref-sheet-card .rl-oc-card > .rl-oc-line:first-child {
+  display: none;
+}
+
+.rl-pref-sheet-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  margin-top: 6px;
+  border-top: 1px solid var(--rl-rule);
+}
+
+.rl-pref-sheet-lead {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rl-pref-sheet-lead .rl-pref-note {
+  margin-top: 0;
+}
+
+.rl-pref-sheet-done {
+  flex: none;
+}
+
+/* Advanced, folded: for setting up and fixing. */
+.rl-pref-advanced {
+  margin-top: 26px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rl-rule);
+}
+
+.rl-pref-advanced > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  list-style: none;
+  cursor: default;
+}
+
+.rl-pref-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.rl-pref-advanced > summary::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  border-style: solid;
+  border-width: 5px 0 5px 8px;
+  border-color: transparent transparent transparent var(--rl-ink-2);
+}
+
+.rl-pref-advanced[open] > summary::before {
+  border-width: 8px 5px 0;
+  border-color: var(--rl-ink-2) transparent transparent;
+}
+
+.rl-pref-advanced > summary:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--rl-ink-3);
+}
+
+.rl-pref-advanced-title {
+  font-weight: 700;
+}
+
+.rl-pref-advanced-hint {
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-pref-advanced-body {
+  padding-top: 8px;
+}
+
+.rl-pref-subsection {
+  margin: 18px 0 8px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+  font-weight: 700;
+}
+
+.rl-pref-arow {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 14px;
+  min-height: 34px;
+}
+
+.rl-pref-acode {
+  color: var(--rl-ink-2);
+  font-family: var(--rl-font-mono);
+  font-size: var(--rl-size-ui-small);
+  line-height: 16px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* A sheet's Account line: the state, and the buttons of its next step beside it. */
+.rl-pref-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.rl-pref-account .rl-pref-status {
+  padding-top: 0;
+}
+
+.rl-pref-account .rl-pref-actions {
+  margin-top: 0;
 }

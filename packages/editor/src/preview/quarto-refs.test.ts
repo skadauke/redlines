@@ -87,6 +87,24 @@ describe('the targets of a document', () => {
   });
 });
 
+describe('an escaped reference is text (#1628)', () => {
+  it('draws no chip for `\\@fig-plot`, and one after an escaped backslash', () => {
+    const text =
+      'Plain \\@fig-plot, \\\\@fig-plot and @fig-plot.\n\n![A plot](plot.png){#fig-plot}\n';
+    const editor = editorAt(text, text.length);
+    expect(chips(editor)).toEqual([
+      ['@fig-plot', 'Figure 1'],
+      ['@fig-plot', 'Figure 1'],
+    ]);
+    const first = text.indexOf('@fig-plot');
+    const drawn: number[] = [];
+    refDecorations(editor.view.state).between(0, text.length, (from, _to, value) => {
+      if ((value.spec as { widget?: unknown }).widget) drawn.push(from);
+    });
+    expect(drawn).not.toContain(first);
+  });
+});
+
 describe('what a document says of its targets', () => {
   it('numbers sections only where the file asks, and reads setext headings', () => {
     // Without the setting a section is named by its title, not numbered.

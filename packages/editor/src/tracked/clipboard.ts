@@ -27,6 +27,7 @@ import {
 } from '@redlines/format';
 import { type FontStacks, destination, fontStack } from '../clipboard/copy-html.ts';
 import { documentHtml } from '../clipboard/document-html.ts';
+import { pageFormulas } from '../clipboard/document-math.ts';
 import { imageReader, imageResolver, sourceOf } from '../preview/image.ts';
 import {
   type PictureSink,
@@ -41,6 +42,7 @@ import { place } from '../clipboard/place.ts';
 import { pasteListItems } from '../blocks/keys.ts';
 import { looksLikeItems } from '../blocks/paste.ts';
 import { emojiLookup } from '../preview/emoji.ts';
+import { loadedMathEngine } from '../preview/math.ts';
 import { heldRemoteImages } from '../preview/image.ts';
 import { headCell, rectOf } from '../table/cells.ts';
 import {
@@ -573,6 +575,9 @@ export function clipboard(): Extension {
                 altOnly,
                 resolveImage: view.state.facet(imageResolver) ?? ((path) => path),
                 embedImage: (shown) => embedded(view, shown),
+                // A formula is the MathML that Word makes an equation of, once the engine is loaded
+                // (#1588); before that, its source.
+                formulas: pageFormulas(loadedMathEngine(view.state), true),
               }),
         );
       };

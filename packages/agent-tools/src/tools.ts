@@ -8,6 +8,8 @@ import {
   applyChanges,
   commentOnQuote,
   describeEdits,
+  hideEmbedded,
+  lighten,
   newestView,
   parse,
   reply,
@@ -15,7 +17,7 @@ import {
   threadEntries,
   warningNotes,
 } from '@redlines/format';
-import type { EditContext, Handle, MarkdownDialect, Person } from '@redlines/format';
+import type { EditContext, Handle, LightDocument, MarkdownDialect, Person } from '@redlines/format';
 import { LIMITS, hasBlankLine, joinReply, normalizeBreaks, sizeOf } from './fold.ts';
 
 /** The document the tools act on. In the app it is the live editor. */
@@ -97,7 +99,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   {
     name: 'view',
     description:
-      'The newest text of this document with numbered lines. Every pending change is shown as accepted, and no markers are in it. Use this, not a file tool, to read this document.',
+      'The newest text of this document with numbered lines. Every pending change is shown as accepted, and no markers are in it. A picture embedded as a data: address is shown as a short stand-in, such as data:image/png;base64,…(96 KB #3fa9c1); use it as it is in old_str, new_str or quote, and the picture stays. Use this, not a file tool, to read this document.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -288,9 +290,24 @@ function numbered(text: string, range: unknown): string {
     .join('\n');
 }
 
+/**
+ * Text that an agent wrote from a view, as the light document has it (`lighten`): each stand-in for
+ * a picture embedded as a `data:` address is that picture's address with a short base64, so that
+ * the text is found in the light document and compared with its words, which a hundred thousand
+ * letters of base64 would take minutes to do. A stand-in of a picture the document doesn't hold is
+ * a problem the agent is told.
+ */
+function lightened(light: LightDocument, written: string): string {
+  const found = light.lightenText(written);
+  if ('error' in found) throw new ToolError(found.error);
+  return found.text;
+}
+
 function view(ctx: ToolContext, args: Record<string, unknown>): ToolResult {
   const text = ctx.doc.read();
-  const shown = numbered(newestView(text).text, args['view_range']);
+  // A picture embedded as a data: address is a stand-in: its base64 is tens of thousands of tokens
+  // to read, on every read (#1622). An edit made of the stand-in keeps the picture (`lightened`).
+  const shown = numbered(hideEmbedded(newestView(text).text), args['view_range']);
   // The newest view has no markers, but a file can hide text from people in other ways, such as
   // an HTML comment, so every view says that its text is not from the agent's person.
   return ok([shown, '', ...warningNotes(parse(text)), UNTRUSTED_NOTE].join('\n'));
@@ -338,17 +355,19 @@ async function strReplace(ctx: ToolContext, args: Record<string, unknown>): Prom
     );
   }
   const text = ctx.doc.read();
+  // The edit is made to the light document, and written to the document, which keeps its pictures.
+  const light = lighten(text);
   const { changes, markIds, extendedIds } = suggestReplaceAsOne(
-    text,
-    oldStr,
-    newStr,
+    light.text,
+    lightened(light, oldStr),
+    lightened(light, newStr),
     editContext(ctx, note),
   );
   if (changes.length === 0) return ok('Suggested 0 changes.');
   // The host may hold the change back, or wait for the person to allow it (#1593).
   const held = await ctx.beforeEdit?.({ old_str: oldStr, new_str: newStr });
   if (held) return fail(held);
-  await ctx.doc.write(applyChanges(text, changes));
+  await ctx.doc.write(applyChanges(text, light.toDocument(changes)));
   return ok(describeEdits({ markIds, extendedIds }).join('\n'));
 }
 
@@ -361,8 +380,14 @@ async function comment(ctx: ToolContext, args: Record<string, unknown>): Promise
   const quote = required(args, 'quote');
   const body = checkedReply(required(args, 'text'), 'comment', '');
   const text = ctx.doc.read();
-  const { changes, id } = commentOnQuote(text, quote, body, editContext(ctx));
-  await ctx.doc.write(applyChanges(text, changes));
+  const light = lighten(text);
+  const { changes, id } = commentOnQuote(
+    light.text,
+    lightened(light, quote),
+    body,
+    editContext(ctx),
+  );
+  await ctx.doc.write(applyChanges(text, light.toDocument(changes)));
   return ok(`Added comment ${id}`);
 }
 

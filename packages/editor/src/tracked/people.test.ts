@@ -5,7 +5,7 @@ import { EditorView } from '@codemirror/view';
 import { parse } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
 import { createEditor, type MetPerson } from '../index.ts';
-import { assignColors, meetPeople, unmetIn } from './colors.ts';
+import { assignColors, meetPeople, ownColor, unmetIn } from './colors.ts';
 
 /** A document with one insertion by each author. */
 function docBy(...authors: string[]): string {
@@ -112,6 +112,77 @@ describe('a newcomer’s color', () => {
   it('treats a color that is not 2 to 8 as invalid', () => {
     expect(colorsIn(docBy('bo'), 'me', [{ handle: 'bo', color: 2.5 }]).bo).toBe(2);
     expect(colorsIn(docBy('bo'), 'me', [{ handle: 'bo', color: 1 }]).bo).toBe(2);
+  });
+});
+
+describe('your own color (#1316)', () => {
+  const colorsPicked = (text: string, picked: number | undefined, met?: readonly MetPerson[]) =>
+    Object.fromEntries(assignColors(parse(text), 'me', met, picked));
+
+  it('is the first, red, unless you picked another, and a color that is none is the first', () => {
+    expect(ownColor(undefined)).toBe(1);
+    expect(ownColor(1)).toBe(1);
+    expect(ownColor(5)).toBe(5);
+    for (const none of [0, 9, 2.5, -3, Number.NaN]) expect(ownColor(none)).toBe(1);
+    // Picking the first is today's colors.
+    expect(colorsPicked(docBy('bo', 'ada'), 1)).toEqual(
+      colorsPicked(docBy('bo', 'ada'), undefined),
+    );
+    expect(colorsPicked(docBy('bo'), 9)).toMatchObject({ me: 1 });
+  });
+
+  it('gives you the one you picked, and the others never wear it', () => {
+    const met = meetPeople([], ['bo', 'cy', 'di']);
+    // Bo was recorded with 2, Cy with 3, Di with 4: you pick 3.
+    const colors = colorsPicked(docBy('bo', 'cy', 'di'), 3, met);
+    expect(colors.me).toBe(3);
+    expect(colors.bo).toBe(2);
+    // Cy had yours: the next free one, 4, in this document only, and Di, met later, moves on to 5.
+    expect(colors.cy).toBe(4);
+    expect(colors.di).toBe(5);
+    // The record itself is as it was.
+    expect(met.map((p) => p.color)).toEqual([2, 3, 4]);
+  });
+
+  it('is kept from everyone, without a record too', () => {
+    const people = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+    for (const picked of [2, 3, 4, 5, 6, 7, 8]) {
+      const colors = colorsPicked(docBy(...people), picked);
+      expect(colors.me).toBe(picked);
+      expect(
+        people.map((p) => colors[p]),
+        `picked ${picked}`,
+      ).not.toContain(picked);
+      // Six others are told apart; the seventh repeats one, and the first color stays unused.
+      expect(new Set(people.slice(0, 6).map((p) => colors[p])).size).toBe(6);
+      expect(people.map((p) => colors[p])).not.toContain(1);
+    }
+  });
+
+  it('leaves the colors of an unknown author and a newcomer to the rules, and yours aside', () => {
+    const met = [{ handle: 'bo', color: 2 }];
+    const colors = colorsPicked(docBy('bo', 'unknown', 'cy'), 3, met);
+    // Cy is the next the host will record, 3, which is yours: the next free one.
+    expect(colors).toEqual({ me: 3, unknown: 0, bo: 2, cy: 4 });
+  });
+
+  it('is drawn in your changes, and the caret, and redrawn when you pick another', () => {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, {
+      doc: docBy('me'),
+      author: { handle: 'me', name: 'Me', color: 5 },
+    });
+    const bar = () => editor.view.dom.querySelector('.rl-ins')?.className ?? '';
+    expect(bar()).toContain('rl-author-5');
+    expect(editor.view.dom.style.getPropertyValue('--rl-author-me')).toBe('var(--rl-author-5)');
+    editor.setAuthor({ handle: 'me', name: 'Me', color: 4 });
+    expect(bar()).toContain('rl-author-4');
+    expect(editor.view.dom.style.getPropertyValue('--rl-author-me')).toBe('var(--rl-author-4)');
+    // Back to the first: the author without a color.
+    editor.setAuthor({ handle: 'me', name: 'Me' });
+    expect(bar()).toContain('rl-author-1');
+    expect(editor.view.dom.style.getPropertyValue('--rl-author-me')).toBe('var(--rl-author-1)');
   });
 });
 
