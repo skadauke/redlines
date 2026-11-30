@@ -89,6 +89,31 @@ describe('a suggestion in the field (#1380)', () => {
     expect(changed).toHaveBeenCalled();
   });
 
+  it('is drawn lighter than a placeholder only while it shows (#1591)', () => {
+    const { field, suggestion } = setup();
+    // The attribute the styles draw the tertiary gray by (text-contrast.node.test.ts names them).
+    const lighter = () => field.hasAttribute('data-suggestion');
+    expect(lighter()).toBe(false);
+    suggestion.set('Who signs the loan?');
+    expect(lighter()).toBe(true);
+    field.value = 'W';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(lighter()).toBe(false);
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    // Put away by typing, it stays away: the field's own placeholder shows, in its own gray.
+    expect(field.placeholder).toBe('Ask a follow-up');
+    expect(lighter()).toBe(false);
+    suggestion.set('Who holds the lien?');
+    expect(lighter()).toBe(true);
+    press(field, 'Escape');
+    expect(lighter()).toBe(false);
+    suggestion.set('When is it due?');
+    press(field, 'Tab');
+    expect(field.value).toBe('When is it due?');
+    expect(lighter()).toBe(false);
+  });
+
   it('is taken into the field by Tab, which stays in the field', () => {
     const { field, suggestion, typed } = setup();
     suggestion.set('Who signs the loan?');

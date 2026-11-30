@@ -816,11 +816,17 @@ export function createAskSession(
       set({ reach: null });
       return;
     }
-    for (const edit of pending.edits) {
+    // Every passage is checked against the text as the person was asked about it, before any is
+    // written: a change made here alters its paragraph, and the next one's is the same paragraph.
+    const text = newestView(deps.document.read()).text;
+    const as = pending.edits.map(
+      (edit) =>
+        edit.paragraph === null || paragraphOf(text, edit.old_str)?.text === edit.paragraph.text,
+    );
+    for (const [i, edit] of pending.edits.entries()) {
       if (closed) return;
       // The words may be elsewhere now, or once more: not the passage the person was asked about.
-      const now = paragraphOf(newestView(deps.document.read()).text, edit.old_str);
-      if (edit.paragraph !== null && now?.text !== edit.paragraph.text) {
+      if (!as[i]) {
         failed++;
         continue;
       }
