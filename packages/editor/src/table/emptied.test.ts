@@ -203,16 +203,17 @@ describe('⌫ and ⌦ on whole columns', () => {
       },
       {
         // The column's cells are the cells the rows have: the row that lacks one has no cell there to
-        // clear. Track Changes cannot write the column's deletion while a row lacks it, and says so.
-        name: 'a column that one row lacks: deleted from the rows that have it, a replacement of the table when tracked',
+        // clear. Track Changes writes the cell the row lacks first, plain, and then the column's
+        // deletion (format §3.7, #1601).
+        name: 'a column that one row lacks: deleted from the rows that have it, a deletion of the column when tracked',
         doc: '| a | b | [c |⏎| - | - | - |⏎| 11 | 12 | 13 |⏎| 21 | 22 |⏎| 31 | 32 | 33] |',
         keys: ['Backspace', 'Backspace'],
         off: { file: '| a | b |⏎| - | - |⏎| 11 | 12 |⏎| 21 | 22 |⏎| 31 | 32 |' },
         on: {
-          // Track Changes can't write the column's deletion while a row lacks it: the second key
-          // writes the plain deletion as a replacement of the table.
-          newest: '| a | b |⏎| - | - |⏎| 11 | 12 |⏎| 21 | 22 |⏎| 31 | 32 |⏎',
-          original: '| a | b | c |⏎| - | - | - |⏎| 11 | 12 | 13 |⏎| 21 | 22 |⏎| 31 | 32 | 33 |',
+          // The second key deletes the column, at the grain of a column: no replacement of the table.
+          newest: '| a | b |⏎| - | - |⏎| 11 | 12 |⏎| 21 | 22 |⏎| 31 | 32 |',
+          // The cell written plain is in both versions, blank, as GFM reads the one the row lacked.
+          original: '| a | b | c |⏎| - | - | - |⏎| 11 | 12 | 13 |⏎| 21 | 22 |  |⏎| 31 | 32 | 33 |',
         },
       },
       {

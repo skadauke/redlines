@@ -3,8 +3,9 @@
 //
 // 1. A cell is one line. An edit inside a table keeps each of its lines and the unescaped pipes in
 //    each: text in a row never holds an unescaped `|` or a line break, so no edit adds a cell, takes
-//    one away or splits a row. The editor writes `\|` and `<br>`; the format refuses the rest, an
-//    agent's edit included.
+//    one away or splits a row. Text typed into one cell is written with `\|` and `<br>`, as the
+//    editor writes it (`cellEdits`); the format refuses the rest, and an agent's pipe or line break
+//    in a row, which means a cell or a row.
 // 6. A table that goes whole (a block deletion, §3.4) takes your own pending changes in, as rejecting
 //    them would, and is refused while it holds another person's. Its comments become point comments
 //    where it was.
@@ -102,6 +103,66 @@ export function checkTableEdits(text: string, edits: readonly TextChange[], pars
       }
     }
   }
+}
+
+/**
+ * `typed` as it goes into a cell after `before`, the cell's text in front of it: every pipe that would
+ * start a cell is written `\|` (one that a backslash escapes already is left), and a line break `<br>`.
+ * The editor's filter of what goes into a cell writes the same (`cellText`).
+ */
+function cellText(before: string, typed: string): string {
+  let slashes = /\\*$/.exec(before)?.[0].length ?? 0;
+  let out = '';
+  for (const char of typed.replaceAll('\r\n', '\n').replaceAll('\r', '\n')) {
+    if (char === '|') {
+      out += slashes % 2 === 1 ? '|' : '\\|';
+      slashes = 0;
+    } else if (char === '\n') {
+      out += '<br>';
+      slashes = 0;
+    } else {
+      slashes = char === '\\' ? slashes + 1 : 0;
+      out += char;
+    }
+  }
+  return out;
+}
+
+/**
+ * The edits with the text typed into one cell of a table written as a cell holds it (rule 1, format
+ * §3.7, "A cell is one line"): a pipe `\|`, a line break `<br>`, as the old refusal asked the person
+ * to write them. An edit counts as typed into a cell where what it replaces lies in the content of one
+ * cell of a row, the header's or a body row's, between its pipes: it takes no pipe and no line break
+ * of the row. Any other edit is left as it is, for `checkTableEdits` to hold.
+ */
+export function cellEdits(
+  text: string,
+  edits: readonly TextChange[],
+  parsed?: Parsed,
+): readonly TextChange[] {
+  if (!text.includes('|') || !edits.some((edit) => /[|\r\n]/.test(edit.insert))) return edits;
+  const tables = tablesIn(text, parsed);
+  return edits.map((edit) => {
+    if (!/[|\r\n]/.test(edit.insert)) return edit;
+    for (const table of tables) {
+      if (!inTable(table, edit) || coversTable(table, edit)) continue;
+      // A blank line written before the table or after it only moves it (`checkTableEdits`).
+      if (edit.from === edit.to && edit.from === table.from && /(?:\r?\n){2}$/.test(edit.insert)) {
+        return edit;
+      }
+      if (edit.from === edit.to && edit.from === table.to && /^(?:\r?\n){2}/.test(edit.insert)) {
+        return edit;
+      }
+      const row = table.rows.find((r) => r.from <= edit.from && edit.to <= r.to);
+      if (!row) return edit;
+      const cell = readLine(text, row.from, row.to).cells.find(
+        (c) => c.contentFrom <= edit.from && edit.to <= c.contentTo,
+      );
+      if (!cell) return edit;
+      return { ...edit, insert: cellText(text.slice(cell.contentFrom, edit.from), edit.insert) };
+    }
+    return edit;
+  });
 }
 
 export const PENDING_PIPE =
@@ -1226,6 +1287,39 @@ export function inPendingRow(table: TableRead, text: string, at: number): boolea
     table.rows.some((row) => row.insertion !== null && row.from <= at && at <= row.to) ||
     highlightAgainstRows(table, text, { from: at, to: at }) === 'hides'
   );
+}
+
+/**
+ * The parts of `wanted` that lie inside one row of `table`, each the range cut to the text of that
+ * row (between its outer pipes): the row it starts in first, then the row it ends in, then those
+ * between. A comment that no rows that are not pending can hold is anchored on one of these, inside
+ * one row, as the old refusal asked (format §3.12, #1601). An end outside the table counts as the
+ * first row or the last.
+ */
+export function rowPieces(table: TableRead, text: string, wanted: Range): Range[] {
+  const last = table.rows.length - 1;
+  const rowOf = (at: number, outside: number) => {
+    const index = table.rows.findIndex((row) => row.from <= at && at <= row.to);
+    return index === -1 ? outside : index;
+  };
+  const a = rowOf(wanted.from, wanted.from < table.from ? 0 : -1);
+  const b = rowOf(wanted.to, wanted.to > table.to ? last : -1);
+  if (a === -1 || b === -1 || b < a) return [];
+  const order = [a, b];
+  for (let i = a + 1; i < b; i++) order.push(i);
+  const pieces: Range[] = [];
+  for (const index of new Set(order)) {
+    const row = table.rows[index];
+    if (!row) continue;
+    const line = text.slice(row.from, row.to);
+    const first = line.search(/[^\s|]/);
+    const end = line.search(/[^\s|][\s|]*$/);
+    if (first === -1 || end === -1) continue;
+    const from = Math.max(wanted.from, row.from + first);
+    const to = Math.min(wanted.to, row.from + end + 1);
+    if (from < to) pieces.push({ from, to });
+  }
+  return pieces;
 }
 
 /**

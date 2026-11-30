@@ -332,6 +332,7 @@ applies its inverse:
 | `was=fence=ATTRIBUTES`     | Quarto callout's type or title changed in a `.qmd`; `ATTRIBUTES` is the old text of the opening fence's attributes, a value as above (§3.3, "Quarto callouts") |
 | `was=indent=N`             | List item indented or outdented; `N` is the number of spaces that were in front of its bullet |
 | `was=indent=N was=ol=SYNTAX` | A numbered item indented to be the first of a new sublist, which is written `1.`; `SYNTAX` is the number it had (`3.\x20`). Rejecting moves it back and writes that number |
+| `was=TYPE was=column=N`    | A list item's type changed to one with a wider marker (`- ` to `1. `), and the lines under it moved with its text; `N` is the column its text started at past its bullet's indentation. Rejecting writes the old marker and moves those lines back ("Blocks", below) |
 | `align=SPEC`               | Table column alignment changed; `SPEC` is the old delimiter row, a value as above. A point at the end of the header row's last cell (§3.7); other tools write a range around the table |
 
 - Block types: `p`, `h1`–`h6`, `ul`, `ol`, `task`, `quote`, `indent=N`, `callout-TYPE` (an alert's
@@ -428,7 +429,10 @@ Your own pending changes don't count:
     end of the line rest in front of it, #434). The block is read by its text, not by the side of a
     marker.
   - *What is all your own.* Every character of the line or lines the change reads or writes is inside
-    insertions of yours, the syntax of the block included. A paragraph you typed qualifies, and so
+    insertions of yours, or the new text of substitutions of yours (which is typed text too, as above:
+    rejecting the substitution gives back its old text, the block change with the rest, and a
+    replacement of a list that Tab or Shift-Tab wrote is edited further in place, not replaced again
+    inside itself, #1321), the syntax of the block included. A paragraph you typed qualifies, and so
     does any paragraph of a document you typed in one go, which is one insertion with your split
     between its paragraphs: the title, the first of them, as the last. A block that is only partly
     yours, such as words typed in front of or behind older text, or into a heading, an item or a quote
@@ -921,24 +925,40 @@ away.
   its text would make a bulleted or numbered item a task, and where the block after the blank line is
   indented far enough to become the new list item's.
 - A list item changes between the types of list (`ul`, `ol`, `task`) wherever it is, nested or not,
-  except where a numbered item after it and the lines under it would then be read into it, where
-  the lines under it would no longer be indented enough to be its own, or where a narrower bullet
-  would take in lines under it that stand between the two content columns (a bullet two columns in,
-  under `1. `, is a list of its own, and an item of `- [ ] `; so are a quote, a fence and a line of
-  HTML there, each read at the column it starts at, its quote markers included): "This item can't
-  get a narrower bullet: lines under it that are not part of it now would be read as part of it."
-  (the wider direction has its own words, above). The change would read a line it does not write
-  otherwise, and it is refused, not repaired, with Track Changes off as on. A line of text under a
-  line of a child's paragraph, a child's fence and what its HTML holds read the same either way
-  and are no reason. The lines of the item's own paragraph count as the lines they are, at every
-  indent of the item: a line of text there stays lazy, and one that starts a block at a column
-  between the two content columns (`  1. target` with `    - a` under it) refuses, with Track
-  Changes on as off. A child of the item (not of a child) four
-  columns or more past the content column of one type and less than four past the other's is a
-  block in one and indented code or more of the paragraph in the other: `1. target` with
-  `      - a` under it, three columns past its text, loses the child as a narrower bullet, and
-  refuses with the same words. A number other than 1 can't interrupt a paragraph, so a lazy `2. a`
-  reads alike in both and is no reason. A numbered item that doesn't
+  except where a numbered item after it and the lines under it would then be read into it. Where
+  its marker gets wider (`- ` to `1. `), its text starts a column further in, and the lines under
+  it, which would no longer be indented enough to be its own, move with the text, in the same
+  change: every line of its own paragraph after the first and every line of the item under it
+  that isn't blank gets the columns the marker gained, and the mark closes at the end of the last
+  of them. The item's lines are those CommonMark reads as its: the lines at its text's column or
+  further in, and a lazy line at any indent that goes on a paragraph of the item (its own or a
+  child's), with the lines after it at its text's column again; the item ends at a blank line
+  followed by a line short of its text, and at a line short of it that starts a block or follows no
+  paragraph. The mark is
+  `was=ul was=column=2`, where `N` of `column=N` is the column its text started at past its
+  bullet's indentation (the old marker's width). Rejecting writes the old marker and moves those
+  lines back; accepting takes the mark away. With Track Changes off the lines move the same way.
+  Where they can't move and read as they did, the change is refused, with Track Changes off as on,
+  in the old words, "This item can't get a wider bullet: the lines under it would no longer be
+  indented enough to be its own.": a lazy line that a reading could take as the underline of a
+  heading (`===`, `---`) or, starting with a number, as the next item of the numbered list; a line
+  indented with a tab; a `---` or `===` line right under the item's text at its column, which makes
+  it a heading; and, tracked, code under the item (a fence's last line takes no closer, and an
+  indented code block takes no marker). Where its marker gets narrower (`1. ` to `- `), lines under it that
+  stand between the two content columns would be read otherwise (a bullet two columns in, under
+  `1. `, is a list of its own, and an item of `- [ ] `; so are a quote, a fence and a line of HTML
+  there, each read at the column it starts at, its quote markers included; and a child three
+  columns past the text of `1. `, four past that of `- `, would be code): there the new marker
+  gets the spaces that keep its text at the old column, `-  ` for `1. `, and nothing under it
+  moves. Rejecting writes the old marker back, as for any type. More than four spaces after a
+  marker would start code, so an item whose text starts further in than that is refused, and so
+  is a numbered item that doesn't start at 1 where nothing shows it is an item (no item of its list
+  above it, and no blank line under text that isn't code): a bullet there would start a list where
+  the number is read as text. Both say: "This
+  item can't get a narrower bullet: lines under it that are not part of it now would be read as
+  part of it." A line of text under a line of a child's paragraph, a child's fence and what its
+  HTML holds read the same either way, and the marker is the one the serializer writes there. A
+  number other than 1 can't interrupt a paragraph, so a lazy `2. a` reads alike in both. A numbered item that doesn't
   start at 1 can't interrupt text: outdenting one right after text is refused, and so is outdenting
   an item that has no item under it when its old sibling, numbered otherwise than 1, would become
   its first child right under its text; and so is outdenting one whose next item at its own
@@ -2719,7 +2739,12 @@ this table first", a marker that can't follow), the operation is made as Track C
 on the table as the newest view reads it, and written as the replacement of the table (§3.12), with
 other people's pending changes in its old text. A paste that needs more rows or columns than the table has is written the same
 way, and an operation on a table in the new text of another person's pending replacement is written
-into that text (#726). The words stay for what no unit holds (a table that is the whole text, where
+into that text (#726). So is a change of a table's rows, columns or alignment that rejecting a
+pending split in front of the table would strand (#1775): a table pasted after a paragraph with
+Track Changes on is an insertion with a split in front of it, and accepting the insertion and
+rejecting the split joins the header to the paragraph, where the lines are no table and a row's or a
+column's mark could not be decided. The operation is written at the grain of a row or a column where
+rejecting the split leaves every such mark in a table, as the last row inserted below the table does. The words stay for what no unit holds (a table that is the whole text, where
 the closer would stand alone on its line; a marker inside an unclosed comment; a row with no
 leading pipe; a header alignment while the header's row change is pending), where the person is
 asked and the operation or the paste is made without tracking, as §3.13 says (the app asks; a host
@@ -2906,12 +2931,19 @@ it, one per line:
   highlight that would leave one row for another or the table (below), is first widened: its start is taken
   to the text of a row above that is not pending, its end to one below, or past the table to the
   line of text before or after it, so that no decision of a row takes a marker away (§3.12, #726).
-  Where no such place holds the markers, the comment is refused, naming its author ("Bo Chen's comment runs from one row of this table into the next.
+  Where no such place holds the markers of a comment made while rows are moved (a row moved to the
+  header's place, in a table with no text around it), the comment is anchored inside one row, as
+  the old refusal asked ("Decide the move first, or comment inside one row."): on the part of the
+  range in the row it starts in, or else in the row it ends in, or in a row between (#1601). Only a
+  range that holds no text of any row (pipes and the delimiter row alone) is still refused, naming
+  the person who moved the rows. A move of rows made over a comment already in the file that crosses
+  rows, where it can't be carried, is refused, naming the comment's author ("Bo Chen's comment runs from one row of this table into the next.
   Delete or resolve it first, or turn off Track Changes."). A comment that starts a row with no pipe
   at its start has its opener at the end of the row above, so it crosses the line break, and moving
   rows beside it could be accepted but not rejected, which is why the move is then a replacement of the
   table (above). For the same reason, adding such a comment in a
-  table with a row move pending is refused, naming the person who moved the rows. A highlight is
+  table with a row move pending is anchored inside one row where it can be (above), and else refused,
+  naming the person who moved the rows. A highlight is
   refused more widely, as deciding a row takes away or moves the markers in it and a highlight has
   no point form to be left as (a comment becomes one): in a table with a row inserted or moved and
   pending, adding a highlight whose markers are in different rows, or one in a row, or among the
@@ -2943,9 +2975,14 @@ it, one per line:
   rejecting it moves the column itself back, with what was typed in it since and its comments, and
   takes the deletion line away. Either half decides both. Another person's pending changes travel
   with a moved column; their pending insertion or move can't be moved. A column that is your own
-  pending insertion is moved plainly. A column that has no cell in some row of the table (a row
-  shorter than the header) can't be deleted (with Track Changes on) or moved ("A row of this table
-  has fewer cells than its header. Fill it in first."). **With Track Changes off, an edit in a cell
+  pending insertion is moved plainly. A column deleted or moved in a table with a row shorter than the
+  header is made after the cells the short rows lack are written, plain, as typing into a cell a
+  row lacks writes them (below): both versions have the pipes, and GFM reads a missing cell and an
+  empty one alike, so every order of decisions reads as before. Where a short row is the copy of a
+  pending row move, or ends in a marker, its cells are not written (the kept copy would not have
+  them, or they would stand outside the change the marker ends): a column it lacks can't be deleted
+  (with Track Changes on) or moved ("A row of this table has fewer cells than its header. Fill it in
+  first."), and Track Changes writes the operation as a replacement of the table (§3.12). **With Track Changes off, an edit in a cell
   of a pending move's copy (a moved column or a moved row) is written in both halves of the move:**
   the cell at its new place, and the same cell in the kept copy below the table, escaped as the
   payload is. A plain edit changes both views as it says, and the original reads the cell at the old
@@ -3006,10 +3043,16 @@ it, one per line:
   while its opener stands in another row, takes its closer to the point where the row was, as its
   opener does.
 - **A cell is one line.** Text in a row never holds an unescaped `|` or a line break: a pipe in
-  a cell is written `\|`, a line break `<br>`. An edit that changes a table's lines or the
-  unescaped pipes in them, so that it would add a cell, take one away or split a row, is refused:
-  "In a table, write a pipe as \| and a line break as <br>." An agent's `str_replace` is held to
-  the same rule. An edit over the whole table is a change of a block, not of its cells, and is not
+  a cell is written `\|`, a line break `<br>`. Text typed into one cell (an edit whose old text lies
+  between the pipes of one cell of the header or a body row, and takes none of them) is written so,
+  with Track Changes on and off, as the editor writes what goes into a cell: `a|b` typed in `Apples`
+  gives `App<!--ins k3x9-->a\|b<!--/k3x9-->les`, and a line break `<br>`. A pipe that a backslash in
+  front of it escapes already is left. Any other edit that changes a table's lines or the unescaped
+  pipes in them, so that it would add a cell, take one away or split a row (a pipe or a line break
+  deleted, a line break after a row's closing pipe), is refused: "In a table, write a pipe as \| and
+  a line break as <br>." An agent's `str_replace` is held to the rule as it asks: a pipe or a line
+  break it writes in a row is a cell or a row it means to make, and is refused in those words, not
+  written as text. An edit over the whole table is a change of a block, not of its cells, and is not
   held to this: a deletion of a whole table is the block deletion of §3.4 (rule 6 above), and the
   table is the marker's payload. A row whose cells are all dashes is a row like any
   other; with Track Changes on, only the delimiter row takes no change. With it off, a plain edit
@@ -3043,8 +3086,9 @@ it, one per line:
   - **With no text** the operation writes the pipes alone, so that the cell is there to put a caret
     in, and every row then ends in a closing pipe: `| 1 | 2` becomes `| 1 | 2 |  |`. The editor
     does this when an input method starts to compose in the cell.
-  - **Refused:** a pipe or a line break in the text, as in any cell; a cell the row has, and a
-    column the table lacks ("That cell is not one its row lacks."); the header, and a row the
+  - **Refused:** a pipe or a line break in the text, as in any cell; a column the table
+    lacks ("That part of the table is no longer there."); a cell the row has is written as nothing,
+    with no message; the header, and a row the
     table lacks ("That row is no longer there.").
   - **A row at the new place of a move that is not yet decided** (the row with the
     `<!--ins ID row-->` mark, whose old place is kept below the table) would get the pipes in that
@@ -3907,7 +3951,16 @@ not the block's, and a join onto a setext heading inside a list or a quote is st
 read otherwise: after a closing fence, a table, a bare list marker or an emphasis delimiter or
 backslash that ends the new text, it stands alone on the line after, with the container's prefix,
 and at the top level, where a blank line follows, in that blank line, with the payload ending in the
-unit's line break (§3.5).
+unit's line break (§3.5). In a `.qmd` a `:::` line is a risky line, a div's fence that no marker may
+follow (§3.1, rule 9), but for a bare `:::` that ends a unit starting a list item and closes no div
+opened in the item's lines before it: pandoc reads that line as text, and the closer ends it as it
+ends any text (`- <!--sub k3x9 one-->⏎  one⏎  :::<!--/k3x9-->`). Alone on the line after, inside a
+tight item, the closer would be a block the newest view lacks (#1777). A fence in an item opens
+and closes only divs in the item, so the item's lines tell. An opening fence that ends such a unit is
+text too where nothing of the item follows the unit (no line of the item, nor a line the paragraph
+could take lazily): no fence closes it, and pandoc reads a div that no fence closes as text
+(`  ::: {.callout-tip}<!--/k3x9-->`, #1789). Where more of the item follows, a fence there may close
+it, and the closer stays alone on the line after.
 
 **With Track Changes off** an edit that can't be made without deciding other people's pending
 changes in its unit is made after an alert (§3.13), and decides them: the unit is written as the
@@ -4304,7 +4357,14 @@ A comment thread is anchored in the body and stored in the ledger under the same
   line break (`- one<!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), Enter that makes a new item goes in front
   of the opener: the new item stays outside the range, and the opener follows its bullet
   (`- one`⏎`- <!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), where it starts no line (#1570). Before, the new
-  item was in the range.
+  item was in the range. Where the items under the opener's line are nested deeper
+  (`- one<!--cmt c3c3-->`⏎`  - two<!--/c3c3-->`), the opener after the new item's bullet would take
+  its line break (§3.3) and bring the nested item up onto the new item's line; the opener goes to
+  the first nested item instead, alone after its marker (after its box, for a task item, where GFM
+  reads the box), with that item's text on the next line
+  (`- one`⏎`- `⏎`  - <!--cmt c3c3-->`⏎`    two<!--/c3c3-->`): the new item stays outside the range,
+  which now starts where the nested items do, with Track Changes on (beside the new item's split)
+  and off. A marker of a comment or a highlight moved is no change to decide.
 - **A comment about a change,** like Word's comment on an insertion, has `about: ID` in the
   ledger and a point anchor right after the mark, so it keeps its place when the mark is accepted
   or rejected.
@@ -5111,8 +5171,17 @@ A file changes only when its content does.
   (a line of the div that leaves the item, which has no form), the person is asked before it is made
   without tracking, "A div in a list item can't be tracked here, since more of the list follows it.
   Make the edit without tracking?" (§3.13), and an agent, which can't be asked, is told the same
-  words. A div in a list in a quote
-  nested two levels deep, with more of the list after it, is not built.
+  words. In a list in a quote the item's lines have the quote's markers and the item's indentation
+  after them (`>     ` under `>   - `), and the typed div is read after all of it, so that its fence
+  starts its line's text, as outside a quote (#1300); the splits before the div still stand for the
+  quote's markers alone, as everywhere. A blank line with fewer of the quote's markers ends the quote
+  and the list in it, so the closer stands at the quote's prefix there whatever follows. A lone fence
+  line typed in an item (`- one` and `⏎  :::`) that closes no div opened above it in the item is text
+  to pandoc too, and takes the closer at its end (`- one<!--ins k3x9--><!--split m4zp-->⏎  :::<!--/k3x9-->`):
+  behind the bullet of the line the typing started on the closer would start an item nobody typed,
+  and alone behind the item's indentation it would leave a line of spaces in the newest view. One
+  that closes a div opened above it in the item stands as a typed div does, its closer outside the
+  list, or in the item after a blank line, or the list replaced (#1300).
 - knitr runs code it finds inside HTML comments, in payloads and in the ledger alike, so both
   escape every backtick (§2.5). This was verified with knitr 1.51.
 - No Redlines comment starts with `#`, which Jupytext's cell markers and Quarto's editing comments
