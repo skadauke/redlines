@@ -2,9 +2,9 @@
 // The keys on #1518's shapes, with Track Changes on and off: Return before and right after a quote
 // line's `>` (the editor's Return continues the quote, and makes an item), and Backspace or Delete
 // of the `>` of a line of an item under a blank quote line. The deletion wrote the item's
-// replacement with its closer after a line of code, which micromark reads as code; it is refused
-// now, with an existing refusal's words, and the file is as it was. The suite's invariants hold in
-// every script.
+// replacement with its closer after a line of code, which micromark reads as code; #1692 refused
+// it, and it is written now as a replacement of the quote, with the closer alone after the code
+// (#1518). The suite's invariants hold in every script.
 import { expect, it } from 'vitest';
 import { invariantProblems, runScript, type Step } from './script.ts';
 
@@ -14,6 +14,8 @@ const cases: [doc: string, keys: Step[]][] = [
   ['> - one⏎>⏎[>]   two⏎>     three', ['Backspace']],
   ['> - one⏎>⏎‸>   two⏎>     three', ['Delete']],
   ['> - one⏎>⏎>‸   two⏎>     three', ['Backspace']],
+  // #1518's comment: a quote inside an item that ends in code, and Return at its end.
+  ['- a⏎⏎  > q⏎  >     r‸', ['Enter']],
 ];
 
 for (const tc of [false, true]) {
@@ -24,7 +26,8 @@ for (const tc of [false, true]) {
         ([, found]) => found.length,
       );
       expect(problems, result.file).toEqual([]);
-      if (result.refusals.length > 0) expect(result.file).toBe(result.start);
+      // Written, as with Track Changes off (refused before, #1692).
+      expect(result.refusals).toEqual([]);
     });
   }
 }
