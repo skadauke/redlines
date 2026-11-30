@@ -75,54 +75,26 @@ async function clickAfterFirstOfSecondRow(j: Journey, wrap: number): Promise<voi
   );
 }
 
+/** A paragraph that wraps, after `pad` short words that move where it does. */
+/** The words that put the deleted character first on the second row at the text size, for the own caret and for the clicks (found by running the sizes). */
+const padFor = (project: string, own = true) => (project.endsWith('-200') ? (own ? 8 : 7) : 0);
+
+const docWith = (pad: number) => `Intro.\n\n${'ab '.repeat(pad)}${LONG}\n\nOutro.\n`;
+
 /** The steps of #1555: Backspace there, the caret at the start of the second row, a typed character there. */
-async function backspaceAtTheWrap(
-  j: Journey,
-  needle: string,
-  tracked = false,
-  view = 'redlines',
-): Promise<void> {
+async function backspaceAtTheWrap(j: Journey, needle: string): Promise<void> {
   const { wrap, second } = await wrapAfter(j, needle);
   await clickAfterFirstOfSecondRow(j, wrap);
   await j.press('Backspace');
   expect((await j.caret()).head, 'the caret is where the character was').toBe(wrap);
-  // Track Changes on: the struck character (or the text after it) is laid out again, and at some
-  // text sizes it fits the first row. The caret belongs in front of whatever is drawn there.
-  const target = tracked ? ((await drawnAfterDeletion(j)) ?? second) : second;
   const box = await j.caretBox();
-  expect(sits(box, target, target.left), 'the caret is drawn on the second row').toBe(true);
+  expect(sits(box, second, second.left), 'the caret is drawn on the second row').toBe(true);
   await j.type('X');
   const typed = await drawnBox(j, 'X');
   expect(typed, 'the typed character is drawn').not.toBeNull();
-  // In Simple the hidden character draws nothing, and where the typed character goes depends on
-  // where the row has room: a break stands on either side of it. That is the layout's, not the caret's.
-  if (tracked && view === 'simple') return;
-  expect(sits(typed, target, box!.left), 'the typed character is where the caret was drawn').toBe(
+  expect(sits(typed, second, box!.left), 'the typed character is where the caret was drawn').toBe(
     true,
   );
-}
-
-/** Where the deleted character is drawn (Redlines), or else the text that follows it (Simple and Clean). */
-function drawnAfterDeletion(j: Journey): Promise<Box | null> {
-  return j.page.evaluate(() => {
-    const { view } = window.__redlines!.editor;
-    const struck = view.contentDOM.querySelector('.rl-del')?.getBoundingClientRect();
-    if (struck && struck.width > 0) {
-      return { left: struck.left, top: struck.top, right: struck.right, bottom: struck.bottom };
-    }
-    // The hidden range is an empty widget between two buffers: the text after it is what is drawn.
-    for (const span of view.contentDOM.querySelectorAll('span[contenteditable="false"]')) {
-      if (span.textContent) continue;
-      const text = span.nextSibling?.nextSibling;
-      if (text?.nodeType !== Node.TEXT_NODE) continue;
-      const range = document.createRange();
-      range.setStart(text, 0);
-      range.setEnd(text, 1);
-      const r = range.getBoundingClientRect();
-      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-    }
-    return null;
-  });
 }
 
 test.describe('Backspace at the start of a wrapped row (#1555)', () => {
@@ -157,19 +129,41 @@ test.describe('Backspace at the start of a wrapped row (#1555)', () => {
   // zero-width buffer on each side (a struck character in Redlines, nothing in Simple and Clean). The
   // buffer in front stays at the end of the row above, and every place in front of the widget is
   // there for the browser: the editor draws its own caret at the start of the second row (#1703).
+  // Where a typed character goes is the layout's: it lands at the end of the row above when it fits
+  // there. The caret is drawn where it lands, for every length of what comes before (which moves
+  // the wrap): the own caret only where no letter fits the row above.
   for (const view of ['redlines', 'simple', 'clean'] as const) {
-    test(`does the same with Track Changes on, in ${view}`, async ({ start }) => {
-      const j = await start({ doc: `Intro.\n\n${LONG}\n\nOutro.\n`, tracking: true, view });
-      await backspaceAtTheWrap(j, 'The quick', true, view);
-    });
+    for (let pad = 0; pad < 14; pad++) {
+      test(`the caret is where the next character lands, with Track Changes on, in ${view}, after ${pad} words`, async ({
+        start,
+      }) => {
+        const j = await start({ doc: docWith(pad), tracking: true, view });
+        const { wrap } = await wrapAfter(j, 'The quick');
+        await clickAfterFirstOfSecondRow(j, wrap);
+        await j.press('Backspace');
+        expect((await j.caret()).head, 'the caret is where the character was').toBe(wrap);
+        const box = await j.caretBox();
+        expect(box, 'a caret is drawn').not.toBeNull();
+        await j.type('X');
+        const typed = await drawnBox(j, 'X');
+        expect(typed, 'the typed character is drawn').not.toBeNull();
+        const middle = (typed!.top + typed!.bottom) / 2;
+        expect(
+          middle > box!.top - 3 &&
+            middle < box!.bottom + 3 &&
+            Math.abs(typed!.left - box!.left) <= 3,
+          `the typed character is where the caret was drawn (caret ${JSON.stringify(box)}, character ${JSON.stringify(typed)})`,
+        ).toBe(true);
+      });
+    }
   }
 
   // The own caret and the clear native one go together when the caret leaves the state.
   test('the own caret goes with a key, and with the focus, and the browser draws its own again', async ({
     start,
-  }) => {
+  }, info) => {
     const j = await start({
-      doc: `Intro.\n\n${LONG}\n\nOutro.\n`,
+      doc: docWith(padFor(info.project.name)),
       tracking: true,
       view: 'redlines',
     });
@@ -178,13 +172,10 @@ test.describe('Backspace at the start of a wrapped row (#1555)', () => {
         own: document.querySelector('.rl-own-caret') !== null,
         clear: window.__redlines!.editor.view.contentDOM.classList.contains('rl-own-caret-on'),
       }));
-    const { wrap, second } = await wrapAfter(j, 'The quick');
+    const { wrap } = await wrapAfter(j, 'The quick');
     await clickAfterFirstOfSecondRow(j, wrap);
     await j.press('Backspace');
     await j.settle();
-    // At some text sizes the struck character fits the first row: the browser's caret is right there.
-    const drawn = await drawnAfterDeletion(j);
-    if (!drawn || drawn.top < second.top - 3) return;
     expect(await state(), 'the own caret stands after Backspace').toEqual({
       own: true,
       clear: true,
@@ -210,14 +201,15 @@ test.describe('Backspace at the start of a wrapped row (#1555)', () => {
   for (const view of ['redlines', 'simple'] as const) {
     test(`a click on either side of the tracked deletion lands where it was clicked, in ${view}`, async ({
       start,
-    }) => {
-      const j = await start({ doc: `Intro.\n\n${LONG}\n\nOutro.\n`, tracking: true, view });
+    }, info) => {
+      const j = await start({
+        doc: docWith(padFor(info.project.name, false)),
+        tracking: true,
+        view,
+      });
       const { wrap, first, second } = await wrapAfter(j, 'The quick');
       await clickAfterFirstOfSecondRow(j, wrap);
       await j.press('Backspace');
-      // At some text sizes the struck character fits the first row and the wrap moves: no wrap to click.
-      const drawn = await drawnAfterDeletion(j);
-      if (!drawn || drawn.top < second.top - 3) return;
       const right = await j.page.evaluate(
         () => window.__redlines!.editor.view.contentDOM.getBoundingClientRect().right,
       );

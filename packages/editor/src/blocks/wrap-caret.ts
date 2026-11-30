@@ -85,13 +85,15 @@ function lowerRow(view: EditorView, head: number, end: number): DOMRect | null {
     const above = view.coordsAtPos(head, -1);
     if (!node || !above) return null;
     // The hidden range's widget stands before `end`, between buffers: what is drawn of it is where
-    // the caret is, and when it draws nothing (Simple and Clean) the text after it.
+    // the caret is, and when it draws nothing (Simple and Clean), or fits the row above, the text
+    // after it, which starts the row below.
+    const below = (box: DOMRect) => box.height > 0 && (box.top + box.bottom) / 2 > above.bottom;
     let rect: DOMRect | null = null;
     for (let sibling = node.previousSibling; sibling; sibling = sibling.previousSibling) {
       if (sibling instanceof HTMLImageElement) continue;
       if (sibling instanceof HTMLElement) {
         const box = sibling.getBoundingClientRect();
-        if (box.width > 0) rect = box;
+        if (box.width > 0 && below(box)) rect = box;
       }
       break;
     }
@@ -104,8 +106,20 @@ function lowerRow(view: EditorView, head: number, end: number): DOMRect | null {
       } else range.selectNode(node);
       rect = range.getBoundingClientRect();
     }
-    if (!rect.height) return null;
-    return (rect.top + rect.bottom) / 2 > above.bottom ? rect : null;
+    if (!below(rect)) return null;
+    // A character typed here goes where the row has room for it: a break stands on either side of
+    // the hidden range, so a letter that fits the row above lands there, and the browser's caret, at
+    // that row's end, is the truth. The own caret is drawn only where no typical letter fits.
+    const line = (node.parentElement ?? view.contentDOM).closest('.cm-line');
+    const style = getComputedStyle(line ?? view.contentDOM);
+    const context = document.createElement('canvas').getContext('2d');
+    if (line && context) {
+      context.font = style.font;
+      const room =
+        line.getBoundingClientRect().right - parseFloat(style.paddingRight) - above.right;
+      if (room >= context.measureText('X').width) return null;
+    }
+    return rect;
   } catch {
     // No layout to ask (the view isn't shown).
     return null;
