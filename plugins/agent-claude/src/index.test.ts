@@ -813,7 +813,7 @@ describe('run', () => {
     expect(events.filter((event) => event.type === 'error')).toHaveLength(1);
   });
 
-  it('says only that it stopped when stderr’s last line is no failure it knows (#401)', async () => {
+  it('puts the end of stderr in a failure with no better reason', async () => {
     const fake = fakeProcesses({ code: 2, stderr: 'error: unknown option --restricted\n' });
     const events = await collect(
       createClaudeProvider(fake.processes, { emptyFolder }).run(
@@ -824,7 +824,7 @@ describe('run', () => {
     );
     expect(events).toEqual([
       { type: 'started', logPath: '/logs/run.jsonl' },
-      { type: 'error', message: 'Claude stopped.' },
+      { type: 'error', message: 'Claude stopped: error: unknown option --restricted' },
     ]);
   });
 

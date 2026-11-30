@@ -637,6 +637,7 @@ export function createAcpProvider(
           newState: () => state,
           parse: parseAcpLine,
           failure: (state) => state.failure,
+          allowlistStderr: true,
           cancel: (state) => {
             if (state.sessionId !== undefined) state.send(cancelMessage(state.sessionId));
           },
