@@ -1,4 +1,4 @@
-import { parse } from '@redlines/format';
+import { newestView, parse } from '@redlines/format';
 import type { AgentScope, AgentState, ProjectRoot } from '@redlines/plugin-api';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -60,6 +60,8 @@ interface Options {
   selection?: () => string;
   /** Hears each turn the session reports as answered (#1194). */
   onTurn?: (turn: AskTurn) => void;
+  /** The words the selection starts with, in the text; it follows the agent's own changes. */
+  selected?: string;
 }
 
 function setup(options: Options = {}) {
@@ -92,6 +94,22 @@ function setup(options: Options = {}) {
   const found = createMacAgents(options.moby ? [...withToolbox, moby] : withToolbox, relay);
   const agents = options.unavailable ? { ...found, unavailable: options.unavailable } : found;
   const doc = { text: options.doc ?? PLAN, reads: 0 };
+  // The selection, in the text the agent reads: it follows the changes the agent makes, as the
+  // editor's does, and a change inside it grows or shrinks it.
+  const first = newestView(doc.text).text;
+  const start = first.indexOf(options.selected ?? 'ships in April');
+  const range = { from: start, to: start + (options.selected ?? 'ships in April').length };
+  const follow = (from: string, to: string) => {
+    let p = 0;
+    while (p < from.length && p < to.length && from[p] === to[p]) p++;
+    let q = 0;
+    while (q < from.length - p && q < to.length - p && from.at(-1 - q) === to.at(-1 - q)) q++;
+    const delta = to.length - from.length;
+    const map = (at: number, end: boolean) =>
+      at <= p ? at : at >= from.length - q ? at + delta : end ? to.length - q : p;
+    range.from = map(range.from, false);
+    range.to = map(range.to, true);
+  };
   const generation = options.generation ?? { value: 0 };
   const consent: Record<string, AgentScope | 'no'> = { ...options.consent };
   const asked: string[] = [];
@@ -128,13 +146,14 @@ function setup(options: Options = {}) {
             edits: {
               apply: (next: string, step: { group: string; agent: string }, base?: string) => {
                 options.edits?.push({ step, base });
+                follow(newestView(doc.text).text, newestView(next).text);
                 doc.text = next;
               },
             },
           }
         : {}),
     },
-    { quote: 'ships in April', selection: options.selection ?? 'ships in April' },
+    { quote: 'ships in April', selection: () => ({ ...range }) },
   );
   const states: AskState[] = [];
   session.subscribe((state) => states.push(state));
@@ -1019,20 +1038,10 @@ describe('an Ask that may suggest changes (#1593)', () => {
     );
   });
 
-  it('judges a change by the selection as the host reads it now, so the words the agent just wrote are inside', async () => {
-    let selected = 'ships in April';
+  it('judges a change by where its words are, so the words the agent just wrote are inside', async () => {
     const { session } = setup({
       edits: [],
-      selection: () => selected,
-      claude: async function* ({ tools }) {
-        await tools.initialize();
-        await tools.call('view', {});
-        await tools.call('str_replace', { old_str: 'ships in April', new_str: 'sails in May' });
-        selected = 'sails in May';
-        // The words it wrote a moment ago are the selection's now.
-        await tools.call('str_replace', { old_str: 'sails in May', new_str: 'sails in June' });
-        yield { type: 'done', finalText: 'Done.' };
-      },
+      claude: changes(['ships in April', 'sails in May'], ['sails in May', 'sails in June']),
     });
     session.ask('Tighten this.');
     await done(session);
@@ -1106,6 +1115,37 @@ describe('an Ask that may suggest changes (#1593)', () => {
     ]);
   });
 
+  it('asks about words that are the selection’s, but in another place, even after the agent changed the selected ones', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      doc: 'The importer ships in April.\n\nThe release is in April or later.\n',
+      claude: changes(['ships in April', 'ships in May'], ['April', 'WRONG']),
+    });
+    session.ask('Tighten this.');
+    await done(session);
+    // Only the first change was written, and the second is asked about.
+    expect(steps).toHaveLength(1);
+    expect(doc.text).not.toContain('WRONG');
+    expect(session.state.reach).toMatchObject({ count: 1, quotes: ['April'] });
+  });
+
+  it('counts the paragraphs it asks about, not the changes', async () => {
+    const { session } = setup({
+      edits: [],
+      doc: 'The importer ships in April.\n\nThe tests run in CI, and CD too.\n\nThe docs are done.\n',
+      claude: changes(
+        ['The tests run', 'The checks run'],
+        ['CD too', 'CD as well'],
+        ['docs', 'pages'],
+      ),
+    });
+    session.ask('Reword.');
+    await done(session);
+    expect(session.state.reach?.quotes).toHaveLength(3);
+    expect(session.state.reach?.count).toBe(2);
+  });
+
   it('drops them when the person says Only the Selection, and writes nothing more', async () => {
     const steps: NonNullable<Options['edits']> = [];
     const { session, doc } = setup({
@@ -1158,5 +1198,21 @@ describe('an Ask that may suggest changes (#1593)', () => {
     const { line } = session.state;
     expect(line?.kind).toBe('failed');
     expect(line?.kind === 'failed' ? line.message : '').toMatch(/no longer/i);
+  });
+
+  it('does not write a held change whose passage changed after the answer, though its words are still there once', async () => {
+    const steps: NonNullable<Options['edits']> = [];
+    const { session, doc } = setup({
+      edits: steps,
+      claude: changes(['The tests run in CI', 'x']),
+    });
+    session.ask('Use the same wording everywhere.');
+    await done(session);
+    // The words are still there, once, but the paragraph around them is another.
+    doc.text = 'The importer ships in April.\n\nThe tests run in CI, then in CD.\n';
+    session.answerReach('allow');
+    await vi.waitFor(() => expect(session.state.reach).toBeNull());
+    expect(steps).toHaveLength(0);
+    expect(session.state.line?.kind).toBe('failed');
   });
 });

@@ -42,6 +42,11 @@ export function trackChanges(editor: Editor): ChangeTracker {
   const { view } = editor;
   /** The decisions seen, by mark id. A decision that Undo took back is forgotten. */
   const decided = new Map<string, 'accepted' | 'rejected'>();
+  /**
+   * The decisions that Undo took back, which Redo makes again: Undo and Redo carry no decision, so
+   * the tracker remembers what it saw undone and gives it back when a redo takes the marks out.
+   */
+  const undone = new Map<string, 'accepted' | 'rejected'>();
   /** The color each change's marks were drawn in while they stood. */
   const colors = new Map<string, number>();
   const listeners = new Set<() => void>();
@@ -53,17 +58,32 @@ export function trackChanges(editor: Editor): ChangeTracker {
       if (!update.docChanged) return;
       const now = new Set(editor.getParsed().marks.map(({ id }) => id));
       for (const tr of update.transactions) {
+        if (tr.isUserEvent('redo')) {
+          for (const id of known) {
+            const back = undone.get(id);
+            if (back !== undefined && !now.has(id)) {
+              decided.set(id, back);
+              undone.delete(id);
+            }
+          }
+          continue;
+        }
         const intent = intentOf(tr);
         if (intent?.kind !== 'review' || intent.op.op !== 'decide') continue;
         // Only the marks it decided: those it was asked about that it left alone are not its own.
         for (const id of intent.op.ids) {
           if (known.has(id) && !now.has(id)) {
             decided.set(id, intent.op.decision === 'accept' ? 'accepted' : 'rejected');
+            undone.delete(id);
           }
         }
       }
       // A decision taken back by Undo puts its marks back: they are undecided again.
-      for (const id of [...decided.keys()]) if (now.has(id)) decided.delete(id);
+      for (const [id, decision] of [...decided]) {
+        if (!now.has(id)) continue;
+        decided.delete(id);
+        undone.set(id, decision);
+      }
       known = now;
       for (const listener of [...listeners]) listener();
     }),

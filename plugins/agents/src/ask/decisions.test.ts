@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createEditor, type Editor, undo } from '@redlines/editor';
+import { createEditor, type Editor, redo, undo } from '@redlines/editor';
 import { applyChanges, suggestReplaceAsOne } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addedChanges, type AskChange } from './changes.ts';
@@ -67,6 +67,39 @@ describe('what became of a change the agent suggested (#1593)', () => {
     expect(tracker.stateOf(first).state).toBe('accepted');
     undo(editor.view);
     expect(tracker.stateOf(first).state).toBe('pending');
+  });
+
+  it('reads Accepted again when Redo makes an accept that Undo took back', () => {
+    const { editor, tracker, changes } = open([
+      ['after the security review', 'once security signs off'],
+    ]);
+    const [change] = changes as [AskChange];
+    editor.accept(change.ids);
+    undo(editor.view);
+    expect(tracker.stateOf(change).state).toBe('pending');
+    redo(editor.view);
+    expect(tracker.stateOf(change).state).toBe('accepted');
+  });
+
+  it('reads Rejected again when Redo makes a reject that Undo took back', () => {
+    const { editor, tracker, changes } = open([['The tests run', 'The checks run']]);
+    const [change] = changes as [AskChange];
+    editor.reject(change.ids);
+    undo(editor.view);
+    expect(tracker.stateOf(change).state).toBe('pending');
+    redo(editor.view);
+    expect(tracker.stateOf(change).state).toBe('rejected');
+  });
+
+  it('is gone, not accepted, when Undo takes back the decision and then the agent’s step', () => {
+    const { editor, tracker, changes } = open([
+      ['after the security review', 'once security signs off'],
+    ]);
+    const [change] = changes as [AskChange];
+    editor.accept(change.ids);
+    undo(editor.view);
+    undo(editor.view);
+    expect(tracker.stateOf(change).state).toBe('gone');
   });
 
   it('keeps the color it had while it was pending, once it is decided', () => {

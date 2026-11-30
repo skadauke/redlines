@@ -11,7 +11,7 @@
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { colorsOf, type Editor, pastHidden, viewModeField } from '@redlines/editor';
-import { EditError } from '@redlines/format';
+import { EditError, newestView } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
 import { type PinnedElement, visibleSpace } from '@redlines/review';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
@@ -572,7 +572,9 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
         // The words that are selected as the agent works: a change it made is in them now.
         selection: () => {
           const range = targetOf(view.state);
-          return range ? selectionText(view.state.doc.toString(), range).trim() : quote;
+          if (!range) return null;
+          const newest = newestView(view.state.doc.toString());
+          return { from: newest.map.fromSource(range.from), to: newest.map.fromSource(range.to) };
         },
       },
     );
