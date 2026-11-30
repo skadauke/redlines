@@ -188,4 +188,55 @@ describe('a format change in a moved block’s copy is a mark of its own there (
     expect(parse(after).marks.map((mark) => `${mark.kind} ${mark.entry.by}`)).toEqual(['sub bo']);
     expectEveryOrderAlike('cy', after, exactly);
   }, 60_000);
+
+  // A range that runs in from the item before a moved item's copy, whose opener stands at the end of
+  // that item: written in two pieces, one in the copy and one outside it, accepting both and rejecting
+  // the move read `**ee****beta**` (the review of #1794). It is written as before: the replacement.
+  for (const who of [bo, ada]) {
+    for (const crlf of [false, true]) {
+      it(`${who.handle} bolds from the item before a moved item into its copy${crlf ? ', CRLF' : ''}`, () => {
+        const { after: move } = moved(
+          ['Intro.', '- alpha one\n- beta old two\n- gamma three', 'Last.'],
+          'beta',
+          'down',
+          crlf,
+        );
+        const view = newestView(move);
+        const from = view.text.lastIndexOf('three') + 3;
+        const to = view.text.lastIndexOf('beta') + 4;
+        const range = { from: view.map.toSource(from, 1), to: view.map.toSource(to, -1) };
+        const after = applyChanges(
+          move,
+          trackedFormat(move, range, BOLD, { ...context(who), random: source(12) }).changes,
+        );
+        expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+        expectEveryOrderRead('into the copy', after);
+        expectEveryOrderAlike('into the copy', after, exactly);
+      }, 60_000);
+    }
+  }
+
+  // The mover's format change in her moved table, which another person has moved again: the copy's
+  // own form is refused (their move's marks are in the way), and it is written as before, which the
+  // base wrote soundly (the review of #1794).
+  it('Ada bolds a span of her moved table that Bo moved again', () => {
+    const { after: move } = moved(['## Roadmap', TABLE, 'A paragraph.', 'Last.'], '| A', 'down');
+    const view = newestView(move);
+    const at = view.map.toSource(view.text.lastIndexOf('| A'), 1);
+    const run = blockRunAt(move, { from: at, to: at })!;
+    const gap = run.gaps.find((g) => g.index === run.first - 1)!;
+    const both = applyChanges(
+      move,
+      trackedBlockMove(move, run, gap, { ...context(bo), random: source(9) })!.changes,
+    );
+    const words = newestView(both);
+    const i = words.text.lastIndexOf('Ada');
+    const range = { from: words.map.toSource(i - 4, 1), to: words.map.toSource(i + 3, -1) };
+    const after = applyChanges(
+      both,
+      trackedFormat(both, range, BOLD, { ...context(ada), random: source(12) }).changes,
+    );
+    expect(newestView(after).text).toContain('**');
+    expectEveryOrderAlike('again', after, exactly);
+  }, 60_000);
 });

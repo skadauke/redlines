@@ -409,7 +409,12 @@ syntax with it, to the one place or the other, so an inline format change of tex
 a mark of its own there, whoever makes it, the mover too, and rejecting the move takes it back with
 the copy (#1517). A block format change in a copy is written as before (another person's as a
 replacement of the whole move, the mover's in her copy as typed text), and so is an inline one where
-another person's change is in the paragraph as well: a replacement of the whole move.
+another person's change is in the paragraph as well: a replacement of the whole move. So is a range
+that runs into the copy from outside it, as from the item above a moved item, whose first opener
+stands at the end of that item: its pieces outside and inside the copy would read otherwise once the
+move is rejected. Wherever the copy's own form is refused, the change is written as it was before
+it, so that the copy refuses nothing that was written before (the mover's change in a copy that
+another person has moved again is typed text in it, as before).
 
 Your own pending changes don't count:
 
@@ -4122,10 +4127,10 @@ deletion.
   of hers to extend or take text out of, or to take an inline format's syntax as typed text (§2.6), and nor
   are the move's splits, so that what she types there is not taken back by rejecting the move, and
   the kept copy stays the copy as the original view reads it. A format change of text in the copy is
-  written so where no other person's change is in its paragraph (#1517): the move's insertion and
-  splits around the block are not in its way (§2.6), and the walk of its decisions leaves the move
-  pending, since either half decides the whole move and takes the block, syntax and all, to one
-  place or the other. Where the copy
+  written so where the copy holds the whole range and no other person's change is in its paragraph
+  (#1517): the move's insertion and splits around the block are not in its way (§2.6), and the walk
+  of its decisions leaves the move pending, since either half decides the whole move and takes the
+  block, syntax and all, to one place or the other. Elsewhere it is written as before (§2.6). Where the copy
   holds such marks, and the kept copy (the deletion's old text) is the copy as the original view
   reads it, with the break that set it apart before or after it (and, for a list item, the bullet of
   the next item), the move is decided as a moved row is:
@@ -4183,7 +4188,7 @@ deletion.
     the kept copy. While the replacement is pending, its new text is what the newest view reads,
     whatever is decided in the old: rejecting the move there doesn't take the block back to the old
     place until the replacement is rejected too. An edit written inside the copy, as in a moved row,
-    which the move would carry back, is left in #1517: a block format change, a whole-copy deletion, the
+    which the move would carry back, is left in #1517: another person's block format change (heading, quote, list; the mover's is typed text in her copy), a whole-copy deletion, the
     table operations of a moved table (moving a row or a column of one, and inserting a row in one
     moved up, are written at their own grain today, and rejecting the move after them is refused),
     and a mark across the copy's edge.
