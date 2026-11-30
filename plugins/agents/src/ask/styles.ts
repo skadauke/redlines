@@ -181,7 +181,8 @@ export const ASK_STYLE = `
 .rl-qa-reach-title .rl-dot { flex: none; margin-top: ${px(6)}; }
 .rl-qa-reach-note { margin-top: ${px(4)}; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small-scaled); overflow-wrap: anywhere; }
 .rl-qa-reach-answers { display: flex; flex-wrap: wrap; gap: ${px(6)}; margin-top: ${px(8)}; }
-.rl-qa-reach-answers button {
+.rl-qa-reach-answers button,
+.rl-qa-changes-row .rl-qa-decide {
   min-height: ${px(26)};
   padding: ${px(3)} ${px(12)};
   border: 1px solid var(--rl-ink-3);
@@ -194,7 +195,32 @@ export const ASK_STYLE = `
   cursor: default;
 }
 .rl-qa-reach-answers .rl-qa-reach-allow { border-color: var(--rl-ink-2); font-weight: 700; }
-.rl-qa-reach-answers button:hover, .rl-qa-reach-answers button:focus-visible { background: color-mix(in srgb, var(--rl-pressed) 55%, transparent); outline: none; }
+.rl-qa-reach-answers button:hover, .rl-qa-reach-answers button:focus-visible,
+.rl-qa-changes-row button:hover, .rl-qa-changes-row button:focus-visible { background: color-mix(in srgb, var(--rl-pressed) 55%, transparent); outline: none; }
+/* The changes the agent suggested, under the answer, to accept or reject (#1593). */
+.rl-qa-changes {
+  margin-top: ${px(8)};
+  padding-top: ${px(8)};
+  border-top: 1px solid var(--rl-rule);
+}
+.rl-qa-changes[hidden] { display: none; }
+.rl-qa-changes-title { display: flex; align-items: center; gap: ${px(6)}; font-weight: 700; color: var(--rl-ink); overflow-wrap: anywhere; }
+.rl-qa-changes-title .rl-dot { flex: none; }
+.rl-qa-changes-title svg { flex: none; }
+.rl-qa-changes-row { display: flex; flex-wrap: wrap; align-items: center; gap: ${px(6)}; margin-top: ${px(6)}; }
+.rl-qa-changes-row .rl-qa-decide { display: inline-flex; align-items: center; gap: ${px(5)}; padding: ${px(3)} ${px(10)}; }
+.rl-qa-changes-row .rl-qa-changes-show {
+  margin-left: auto;
+  padding: ${px(3)} ${px(6)};
+  border: 0;
+  border-radius: ${px(6)};
+  background: none;
+  color: var(--rl-ink-2);
+  font: inherit;
+  font-size: var(--rl-size-ui-scaled);
+  cursor: default;
+}
+.rl-qa-changes-note { margin-top: ${px(6)}; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small-scaled); overflow-wrap: anywhere; }
 .rl-qa-composer { display: flex; flex-direction: column; }
 /* The field is drawn first, over its row, which comes first in the keyboard's order. */
 .rl-qa-composer > textarea { order: -1; }

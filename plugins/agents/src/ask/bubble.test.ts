@@ -526,3 +526,122 @@ describe('the bubble’s top edge takes hold of it (#1590)', () => {
     expect(down.defaultPrevented).toBe(true);
   });
 });
+
+describe('the bubble’s list of the changes the agent suggested (#1593)', () => {
+  const listed = view({
+    turns: [turn('Can you tighten this?', 'Shorter, and it keeps the date.')],
+    changes: { agentName: 'Claude', pending: 1, decided: null },
+  });
+
+  /** A bubble that says what the buttons of the list did. */
+  function listing() {
+    const calls: string[] = [];
+    const bubble = createBubble({
+      submit: noop,
+      close: noop,
+      stop: noop,
+      consent: noop,
+      dismiss: noop,
+      makeComment: noop,
+      openWindow: noop,
+      copy: noop,
+      has: () => true,
+      show: noop,
+      resized: noop,
+      focusDocument: noop,
+      decideChanges: (decision) => calls.push(decision),
+      showChange: () => calls.push('show'),
+    });
+    document.body.append(bubble.el);
+    return { bubble, calls };
+  }
+  const section = (bubble: Bubble) => bubble.el.querySelector<HTMLElement>('.rl-qa-changes');
+  const title = (bubble: Bubble) =>
+    section(bubble)?.querySelector('.rl-qa-changes-title')?.textContent;
+
+  it('says how many changes there are, offers Accept, Reject and Show, and says that Undo takes them back', () => {
+    const { bubble, calls } = listing();
+    bubble.render(listed);
+    expect(section(bubble)?.hidden).toBe(false);
+    expect(title(bubble)).toBe('1 suggested change');
+    const buttons = [...section(bubble)!.querySelectorAll('button')];
+    expect(buttons.map((found) => found.textContent)).toEqual(['Accept', 'Reject', 'Show']);
+    for (const found of buttons) found.click();
+    expect(calls).toEqual(['accept', 'reject', 'show']);
+    expect(section(bubble)?.textContent).toMatch(
+      /Claude’s change is a tracked change in the text\. (⌘Z|Ctrl\+Z) takes it back\./,
+    );
+  });
+
+  it('says them for several, and for another agent', () => {
+    const { bubble } = listing();
+    bubble.render({ ...listed, changes: { agentName: 'Codex', pending: 3, decided: null } });
+    expect(title(bubble)).toBe('3 suggested changes');
+    expect(section(bubble)?.textContent).toMatch(
+      /Codex’s changes are tracked changes in the text\. (⌘Z|Ctrl\+Z) takes them back\./,
+    );
+  });
+
+  it('draws Accept and Reject with their icons, as the rail does, and Show quietly', () => {
+    const { bubble } = listing();
+    bubble.render(listed);
+    const [accept, reject, show] = [...section(bubble)!.querySelectorAll('button')];
+    expect(accept?.querySelector('svg')).not.toBeNull();
+    expect(reject?.querySelector('svg')).not.toBeNull();
+    expect(show?.querySelector('svg')).toBeNull();
+    expect(show?.classList).toContain('rl-qa-changes-show');
+  });
+
+  it('comes after the answer and before the follow-up field, and is not there without changes', () => {
+    const { bubble } = listing();
+    bubble.render(view({ turns: listed.turns }));
+    expect(section(bubble)?.hidden).toBe(true);
+    bubble.render(listed);
+    const at = (name: string) =>
+      [...bubble.el.children].findIndex((child) => child.classList.contains(name));
+    expect(at('rl-qa-exchange')).toBeLessThan(at('rl-qa-changes'));
+    expect(at('rl-qa-changes')).toBeLessThan(at('rl-qa-composer'));
+    bubble.render({ ...listed, changes: null });
+    expect(section(bubble)?.hidden).toBe(true);
+  });
+
+  it('says what was done once none is left to decide, and that Undo takes it back', () => {
+    const { bubble } = listing();
+    bubble.render({
+      ...listed,
+      changes: { agentName: 'Claude', pending: 0, decided: 'accepted' },
+    });
+    expect(title(bubble)).toBe('Accepted');
+    expect(section(bubble)?.querySelectorAll('button')).toHaveLength(0);
+    expect(section(bubble)?.textContent).toMatch(/(⌘Z|Ctrl\+Z) takes it back\./);
+    bubble.render({
+      ...listed,
+      changes: { agentName: 'Claude', pending: 0, decided: 'rejected' },
+    });
+    expect(title(bubble)).toBe('Rejected');
+    // Nothing left and nothing done (decided elsewhere, or taken back): nothing is shown.
+    bubble.render({ ...listed, changes: { agentName: 'Claude', pending: 0, decided: null } });
+    expect(section(bubble)?.hidden).toBe(true);
+  });
+
+  it('is drawn again only when it changes, and never takes the keyboard from the field', () => {
+    const { bubble } = listing();
+    bubble.render(listed);
+    bubble.focusField();
+    const field = bubble.el.querySelector('textarea')!;
+    expect(document.activeElement).toBe(field);
+    const first = section(bubble)?.querySelector('button');
+    bubble.render(listed);
+    expect(section(bubble)?.querySelector('button')).toBe(first);
+    first?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('is a named group for a screen reader, which reads it when it changes', () => {
+    const { bubble } = listing();
+    bubble.render(listed);
+    expect(section(bubble)?.getAttribute('role')).toBe('group');
+    expect(section(bubble)?.getAttribute('aria-label')).toBe('Suggested changes');
+    expect(section(bubble)?.getAttribute('aria-live')).toBe('polite');
+  });
+});

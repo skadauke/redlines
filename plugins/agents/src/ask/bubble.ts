@@ -51,6 +51,18 @@ export interface BubbleView {
   canOpenChat?: boolean;
   /** The question of changes outside the selection, while it waits for the person (#1593). */
   reach?: AskReach | null;
+  /** The changes the agent suggested, for the person to decide (#1593); null shows none. */
+  changes?: AskChangesView | null;
+}
+
+/** What the bubble says of the changes its agents suggested: those undecided, or what was done. */
+export interface AskChangesView {
+  /** Whose changes they are, for the note under them. */
+  agentName: string;
+  /** How many are left to decide. */
+  pending: number;
+  /** With none left, what the person did with them, or null when that is not known to Ask. */
+  decided: 'accepted' | 'rejected' | null;
 }
 
 interface BubbleHandlers {
@@ -60,6 +72,10 @@ interface BubbleHandlers {
   close(): void;
   /** The answer to the question of changes outside the selection (#1593). */
   answerReach?: (answer: 'allow' | 'selection') => void;
+  /** Accept or Reject on the changes listed, all of them (#1593). */
+  decideChanges?: (decision: 'accept' | 'reject') => void;
+  /** Show on the changes listed: the text where the next one is. */
+  showChange?: () => void;
   stop(): void;
   /** An agent and its model were picked in the menu; undefined is the agent's default model. */
   pick?: (agent: string, model: string | undefined | null) => void;
@@ -116,6 +132,9 @@ let count = 0;
 /** The lines the question field grows to before it scrolls. */
 const FIELD_LINES = 8;
 
+/** What takes back the agent's changes, as the person's keyboard names it. */
+const UNDO_KEY = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘Z' : 'Ctrl+Z';
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
@@ -145,6 +164,12 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   reachCard.setAttribute('role', 'group');
   reachCard.hidden = true;
   const actions = el('div', 'rl-qa-actions');
+  // The changes the agent suggested, which the person decides here (#1593).
+  const changesBox = el('div', 'rl-qa-changes');
+  changesBox.setAttribute('role', 'group');
+  changesBox.setAttribute('aria-label', 'Suggested changes');
+  changesBox.setAttribute('aria-live', 'polite');
+  changesBox.hidden = true;
   const composer = el('div', 'rl-note-box rl-qa-composer');
   const field = el('textarea');
   field.rows = 1;
@@ -192,7 +217,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   const grip = el('div', 'rl-qa-grip');
   grip.setAttribute('aria-hidden', 'true');
   grip.addEventListener('pointerdown', (event) => grab(event, grip));
-  root.append(closeButton, exchange, live, reachCard, actions, composer, ...edges(), grip);
+  root.append(closeButton, exchange, live, reachCard, actions, changesBox, composer, ...edges(), grip);
 
   /** The size the person gave the bubble, or null for its own. */
   let chosen: BubbleSize | null = null;
@@ -390,6 +415,49 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     reachCard.replaceChildren(title, note, answers);
   };
 
+  /** What the list shows now, to draw it again only when it changes. */
+  let changesShown = '';
+  /** The changes the agent suggested: how many are left, with Accept, Reject and Show (#1593). */
+  const drawChanges = (changes: AskChangesView | null) => {
+    const shown = changes !== null && (changes.pending > 0 || changes.decided !== null);
+    changesBox.hidden = !shown;
+    const wanted = !shown ? '' : `${changes.agentName}\n${changes.pending}\n${changes.decided}`;
+    if (wanted === changesShown) return;
+    changesShown = wanted;
+    if (!shown) return changesBox.replaceChildren();
+    const title = el('div', 'rl-qa-changes-title');
+    const note = el('div', 'rl-qa-changes-note');
+    if (changes.pending === 0) {
+      title.append(
+        icon(changes.decided === 'rejected' ? 'reject' : 'accept', 14),
+        document.createTextNode(changes.decided === 'rejected' ? 'Rejected' : 'Accepted'),
+      );
+      note.textContent = `${UNDO_KEY} takes it back.`;
+      return changesBox.replaceChildren(title, note);
+    }
+    const many = changes.pending !== 1;
+    title.classList.add('rl-author-0');
+    title.append(
+      el('span', 'rl-dot'),
+      document.createTextNode(`${changes.pending} suggested ${many ? 'changes' : 'change'}`),
+    );
+    const row = el('div', 'rl-qa-changes-row');
+    const decide = (label: string, name: 'accept' | 'reject') => {
+      const made = button('', () => handlers.decideChanges?.(name), 'rl-qa-decide');
+      made.append(icon(name, 14), document.createTextNode(label));
+      return made;
+    };
+    row.append(
+      decide('Accept', 'accept'),
+      decide('Reject', 'reject'),
+      button('Show', () => handlers.showChange?.(), 'rl-qa-changes-show'),
+    );
+    note.textContent = many
+      ? `${changes.agentName}’s changes are tracked changes in the text. ${UNDO_KEY} takes them back.`
+      : `${changes.agentName}’s change is a tracked change in the text. ${UNDO_KEY} takes it back.`;
+    changesBox.replaceChildren(title, row, note);
+  };
+
   /** The agent's name over its answer, and the answer: what a question is answered with. */
   const answerOf = ({ answer, agent, web }: AskTurn): Node[] => {
     const head = el('div', 'rl-note-head rl-author-0');
@@ -524,6 +592,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       // The question of changes outside the selection, once the answer is there (#1593).
       const reach = view.reach ?? null;
       drawReach(reach);
+
+      // The changes it suggested, under the answer, for the person to decide (#1593).
+      drawChanges(view.changes ?? null);
 
       // The actions, once there is an answer to keep and nothing is going on (and no question).
       actions.replaceChildren();
