@@ -943,7 +943,11 @@ function updatePreview(value: Preview, tr: Transaction): Preview {
       tr.changes.mapPos(was.to, -1) === ledger.to
     : !was;
   if (!sameLedger) {
-    for (const range of [ledger, was]) if (range) extra.push([range.from, range.to]);
+    if (ledger) extra.push([ledger.from, ledger.to]);
+    // Where the ledger was is a place in the text before the edit, the windows' places are in the
+    // text after it: mapped, or an edit that shortens the text names a window past its end, which
+    // past a tree cut short is kept as a stretch that the next edit can't map.
+    if (was) extra.push([tr.changes.mapPos(was.from, -1), tr.changes.mapPos(was.to, 1)]);
   }
   if (everything || replaced) return wholePreview(state);
   // Up to where the preview is drawn from a current tree, and how it was drawn past it: by the old
