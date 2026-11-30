@@ -122,13 +122,27 @@ A comment inside code, in a fenced code block or a code span, is part of the cod
 marker nor a ledger, whatever it says, so a document can show examples of both. Readers do not look
 for indented code blocks, and read a marker there as a marker. A code span ends with its paragraph,
 and in the rows of a table with its cell, as GFM reads it (§3.7, "Cells apart"): a backtick in one
-cell never pairs with one in another cell or row, so a marker between them is a marker (#376). The
-rows of a table are, for this, the lines of a block from the first line with a pipe that a
-delimiter row (with a pipe) follows, as micromark reads them: a table's delimiter row is not a
-bullet (`- | -` starts a list item, and no table), and neither it nor the header is a lazy line
-(under a list item's line they are indented, under a quote line they have its `>`). In a row, `\|`
-is one character, in a code span too, and no marker goes between the backslash and the pipe, where
-the pipe would end the cell: a comment's or a highlight's end there goes around both. A fenced code block ends where
+cell never pairs with one in another cell or row, so a marker between them is a marker (#376). A
+paragraph, and a table's rows, end where micromark ends them: at a blank line, at a line that starts
+another block (a table's header among them), at a line that opens a deeper quote, and at a line that
+starts with a comment that is no marker, after its container's markers and up to three spaces, which
+starts an HTML block (CommonMark's second kind: it ends with the line that holds the comment's
+`-->`, and its lines hold no code span, nor do those of an indented code block right after it). No
+line starts with a marker (§3.2): a line that a write would start with one is read as the line of
+its paragraph or row, so that a marker a code span would hold there is read as in code, and the
+write is refused. A line of three backticks or more is no fence, and ends no paragraph, when a
+backtick follows them on the line (#1766). The rows of a table are, for this, the lines of a block
+from the first line with a pipe that a delimiter row (with a pipe) with as many cells follows, as
+micromark reads them: GFM makes no table where the counts differ, nor where either is four columns
+further in than the block's first line. A row's cells are split at the pipes that no backslash
+escapes, a pipe at either end ends no cell, and white space alone between two pipes is one; the
+marker of a split or the closer of a mark that ends the header is white space, as the reader takes
+it (§3.7). A table's delimiter row is not a bullet (`- | -` starts a list item, and no table), and
+neither it nor the header, nor a row, is a lazy line (under a list item's line they are indented as
+far as its content, under a quote line they have its `>`): a lazy line under the rows ends the
+table, and starts a paragraph. In a row, `\|` is one character, in a code span too, and no marker
+goes between the backslash and the pipe, where the pipe would end the cell: a comment's or a
+highlight's end there goes around both. A fenced code block ends where
 CommonMark ends it: at a closing fence in the same container, indented at most three columns past
 where the container's content starts (the left edge at the top level, a list item's content
 column, the text after the quote markers in a quote); where its container ends (at a line with
