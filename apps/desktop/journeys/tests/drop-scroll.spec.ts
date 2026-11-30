@@ -99,12 +99,18 @@ async function dropAbove(
 }
 
 test.describe('a picture dropped into the document @selection', () => {
-  for (const place of ['at the end of the page', 'in the middle'] as const) {
-    test(`leaves the text above the drop where it is, ${place} (#1574)`, async ({ start }) => {
+  for (const [place, tracking] of [
+    ['at the end of the page', false],
+    ['in the middle', false],
+    ['at the end of the page', true],
+  ] as const) {
+    test(`leaves the text above the drop where it is, ${place}, Track Changes ${tracking ? 'on' : 'off'} (#1574)`, async ({
+      start,
+    }) => {
       const j = await start({
         doc: PARAGRAPHS.join('\n\n') + '\n',
-        tracking: false,
-        view: 'clean',
+        tracking,
+        view: tracking ? 'redlines' : 'clean',
       });
       await withPicture(j);
       await j.page.evaluate((end) => {
@@ -118,9 +124,13 @@ test.describe('a picture dropped into the document @selection', () => {
       const below = place === 'in the middle' ? 'Paragraph 28' : 'Paragraph 39';
       const before = (await topOf(j, above))!;
       expect(before, 'the paragraph above the drop is on the screen').not.toBeNull();
-      await j.shot(`before-the-drop-${place === 'in the middle' ? 'middle' : 'end'}`);
+      await j.shot(
+        `before-the-drop-${place === 'in the middle' ? 'middle' : 'end'}${tracking ? '-tracked' : ''}`,
+      );
       const { tops, scrolls } = await dropAbove(j, below, above);
-      await j.shot(`after-the-drop-${place === 'in the middle' ? 'middle' : 'end'}`);
+      await j.shot(
+        `after-the-drop-${place === 'in the middle' ? 'middle' : 'end'}${tracking ? '-tracked' : ''}`,
+      );
       expect(await j.text()).toContain('![](sketch.png)');
       const moved = tops.filter((top) => !(Math.abs(top - before) <= 1));
       expect(
