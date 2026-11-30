@@ -1,12 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  type Along,
   carriedText,
+  carryAlong,
+  type Carried,
   foundText,
   localPictureLinks,
   missingText,
+  outsideCarryText,
   outsideText,
+  PICTURES_NOT_CARRIED,
   type Found,
 } from './pictures-along.ts';
+import type { Notification, NotificationOptions } from './ui/notifications.ts';
 
 describe('Find Pictures… after a move made elsewhere (#1350)', () => {
   const found = (over: Partial<Found>): Found => ({
@@ -70,18 +76,173 @@ describe('the pictures that go along with Save As (#1350)', () => {
   });
 
   it('says how many were copied and how many links changed, and nothing when nothing was', () => {
-    expect(carriedText({ relinked: [], copied: 1, refused: [] }, 0)).toBe(
+    expect(carriedText({ relinked: [], copied: 1, refused: [], outside: [] }, 0)).toBe(
       'Copied 1 picture to the new folder.',
     );
     expect(
       carriedText(
-        { relinked: [{ from: '../a.png', to: 'images/a.png' }], copied: 3, refused: [] },
+        {
+          relinked: [{ from: '../a.png', to: 'images/a.png' }],
+          copied: 3,
+          refused: [],
+          outside: [],
+        },
         2,
       ),
     ).toBe('Copied 3 pictures to the new folder. 2 links now point to their copies.');
-    expect(carriedText({ relinked: [], copied: 0, refused: ['“x.png” is too large.'] }, 0)).toBe(
-      '“x.png” is too large.',
+    expect(
+      carriedText({ relinked: [], copied: 0, refused: ['“x.png” is too large.'], outside: [] }, 0),
+    ).toBe('“x.png” is too large.');
+    expect(carriedText({ relinked: [], copied: 0, refused: [], outside: [] }, 0)).toBeNull();
+  });
+});
+
+describe('the question before pictures from outside the folder go along (#1557)', () => {
+  it('names the folder, and says how many, and asks', () => {
+    expect(outsideCarryText([{ folder: '~/shared', links: ['../shared/map.png'] }])).toBe(
+      'A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?',
     );
-    expect(carriedText({ relinked: [], copied: 0, refused: [] }, 0)).toBeNull();
+    expect(
+      outsideCarryText([{ folder: '~/shared', links: ['../shared/a.png', '../shared/b.png'] }]),
+    ).toBe(
+      '2 pictures this document links to are outside its folder, in ~/shared. Copy them to the new folder?',
+    );
+    expect(
+      outsideCarryText([
+        { folder: '~/shared', links: ['../shared/a.png', '../shared/b.png'] },
+        { folder: '~/figures', links: ['../figures/c.png'] },
+      ]),
+    ).toBe(
+      '3 pictures this document links to are outside its folder: 2 in ~/shared and 1 in ~/figures. Copy them to the new folder?',
+    );
+  });
+
+  it('asks nothing when no picture is outside', () => {
+    expect(outsideCarryText([])).toBeNull();
+    expect(outsideCarryText([{ folder: '~/shared', links: [] }])).toBeNull();
+  });
+});
+
+describe('carrying the pictures along with Save As and Move To (#1350, #1557)', () => {
+  const none: Carried = { relinked: [], copied: 0, refused: [], outside: [] };
+
+  /** The page, as a test stands in for it: what the app answers, in turn, and what was shown. */
+  function page(answers: Carried[], holds = true) {
+    const shown: NotificationOptions[] = [];
+    const asked: { links: string[]; outside: boolean }[] = [];
+    const relinked: Map<string, string>[] = [];
+    const along: Along = {
+      carry: (links, outside) => {
+        asked.push({ links, outside });
+        const answer = answers.shift();
+        return answer ? Promise.resolve(answer) : Promise.reject(new Error('no answer'));
+      },
+      relink: (links) => {
+        relinked.push(new Map(links));
+        return links.size;
+      },
+      show: (options) => shown.push(options),
+      holds: () => holds,
+    };
+    return { along, shown, asked, relinked };
+  }
+  /** A notification that remembers what it was told. */
+  function card() {
+    const setBusy = vi.fn();
+    const close = vi.fn();
+    return { card: { setBusy, close } as unknown as Notification, setBusy, close };
+  }
+
+  it('says what was copied and relinked, and passes by', async () => {
+    const { along, shown, relinked } = page([
+      {
+        ...none,
+        copied: 1,
+        relinked: [{ from: '../images/a.png', to: 'images/a.png' }],
+      },
+    ]);
+    expect(await carryAlong(along, '/new/plan.md', ['../images/a.png'])).toBe(true);
+    expect(relinked).toEqual([new Map([['../images/a.png', 'images/a.png']])]);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({
+      text: 'Copied 1 picture to the new folder. One link now points to its copy.',
+      key: 'pictures-along',
+    });
+    expect(shown[0]?.timeout).toBeGreaterThan(0);
+    expect(shown[0]?.action).toBeUndefined();
+  });
+
+  it('asks before it copies pictures from outside, with a button, and leaves them where they are', async () => {
+    const { along, shown, asked, relinked } = page([
+      { ...none, outside: [{ folder: '~/shared', links: ['../shared/map.png'] }] },
+    ]);
+    expect(await carryAlong(along, '/new/plan.md', ['../shared/map.png', 'a.png'])).toBe(false);
+    // Asked of the app once, for every link; nothing was copied or linked anew.
+    expect(asked).toEqual([{ links: ['../shared/map.png', 'a.png'], outside: false }]);
+    expect(relinked).toEqual([]);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({
+      text: 'A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?',
+      key: 'pictures-along',
+      action: { label: 'Copy' },
+    });
+    // It stays until it is answered.
+    expect(shown[0]?.timeout).toBeUndefined();
+  });
+
+  it('says what it copied before it asks about the rest, in one card', async () => {
+    const { along, shown } = page([
+      {
+        ...none,
+        copied: 2,
+        outside: [{ folder: '~/shared', links: ['../shared/map.png'] }],
+      },
+    ]);
+    await carryAlong(along, '/new/plan.md', ['a.png', 'b.png', '../shared/map.png']);
+    expect(shown[0]?.text).toBe(
+      'Copied 2 pictures to the new folder. A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?',
+    );
+  });
+
+  it('copies them when the button is pressed, and links the copies', async () => {
+    const { along, shown, asked, relinked } = page([
+      { ...none, outside: [{ folder: '~/shared', links: ['../shared/map.png'] }] },
+      { ...none, copied: 1, relinked: [{ from: '../shared/map.png', to: 'images/map.png' }] },
+    ]);
+    await carryAlong(along, '/new/plan.md', ['../shared/map.png']);
+    const { card: button, setBusy, close } = card();
+    await vi.waitFor(() => expect(shown).toHaveLength(1));
+    shown[0]!.action!.run(button);
+    // Busy while the app copies, and then gone.
+    expect(setBusy).toHaveBeenCalledWith(true);
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+    // The second ask names only what the person was asked about, and says it may be copied.
+    expect(asked[1]).toEqual({ links: ['../shared/map.png'], outside: true });
+    expect(relinked).toEqual([new Map([['../shared/map.png', 'images/map.png']])]);
+    expect(shown[1]).toMatchObject({
+      text: 'Copied 1 picture to the new folder. One link now points to its copy.',
+    });
+    // Not asked a second time.
+    expect(shown[1]?.action).toBeUndefined();
+  });
+
+  it('does nothing to a document that another has taken the place of', async () => {
+    const { along, shown, relinked } = page(
+      [{ ...none, copied: 1, relinked: [{ from: '../a.png', to: 'images/a.png' }] }],
+      false,
+    );
+    expect(await carryAlong(along, '/new/plan.md', ['../a.png'])).toBe(false);
+    expect(relinked).toEqual([]);
+    expect(shown).toEqual([]);
+  });
+
+  it('says when the pictures couldn’t be copied at all, and has nothing to do with no links', async () => {
+    const { along, shown } = page([]);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await carryAlong(along, '/new/plan.md', ['a.png'])).toBe(false);
+    expect(shown).toEqual([{ text: PICTURES_NOT_CARRIED, key: 'pictures-along' }]);
+    shown.length = 0;
+    expect(await carryAlong(along, '/new/plan.md', [])).toBe(false);
+    expect(shown).toEqual([]);
   });
 });

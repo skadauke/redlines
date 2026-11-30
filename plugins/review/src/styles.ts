@@ -15,6 +15,8 @@ export const RAIL_GAP = 44;
 export const RAIL_SPACE = RAIL_GAP + RAIL_WIDTH;
 /** The least space between two notes. */
 export const NOTE_GAP = 8;
+/** A badge's height: what a block of cards that folded takes in the rail (#1377). */
+export const BADGE_HEIGHT = 24;
 /** The column's least margin at 100% (`--rl-margin`); it grows above that. The rail stays inside it. */
 export const MARGIN = 24;
 
@@ -388,6 +390,83 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   '.rl-note-dot-selected': { boxShadow: '0 0 0 3px var(--rl-color-tint)' },
   '.rl-note-dot:focus-visible': { outline: '2px solid var(--rl-ink-3)', outlineOffset: '2px' },
 
+  // A block whose cards can't sit near their text folds into a badge (#1377): its cards are hidden,
+  // and shown again, stacked from the badge, while it is open (the pointer on it, a click on it, or
+  // the selected note in it). The badge is a pill in the first author's color with how many it holds.
+  '.rl-rail:not(.rl-rail-compact) .rl-note-folded': {
+    visibility: 'hidden',
+    pointerEvents: 'none',
+  },
+  '.rl-rail:not(.rl-rail-compact) .rl-note-folded.rl-note-open': {
+    visibility: 'visible',
+    pointerEvents: 'auto',
+    zIndex: '2',
+    backgroundColor: 'var(--rl-card)',
+  },
+  // The panel the cards of an open badge stand on: what is under them doesn't show in the gaps.
+  '.rl-badge-panel': {
+    position: 'absolute',
+    left: notePx(-8),
+    zIndex: '1',
+    boxSizing: 'border-box',
+    width: `calc(${notePx(RAIL_WIDTH)} + ${notePx(16)})`,
+    border: '1px solid var(--rl-rule)',
+    borderRadius: 'calc(var(--rl-radius-card) * var(--rl-note-scale, 1))',
+    backgroundColor: 'var(--rl-card)',
+    boxShadow: 'var(--rl-shadow)',
+  },
+  '.rl-badge': {
+    position: 'absolute',
+    left: '0',
+    display: 'flex',
+    alignItems: 'center',
+    gap: notePx(6),
+    boxSizing: 'border-box',
+    height: notePx(BADGE_HEIGHT),
+    padding: `0 ${notePx(10)} 0 ${notePx(8)}`,
+    border: '1px solid var(--rl-rule)',
+    borderRadius: '999px',
+    backgroundColor: 'var(--rl-card)',
+    color: 'var(--rl-ink)',
+    font: 'inherit',
+    fontSize: 'var(--rl-size-ui-scaled)',
+    lineHeight: '1',
+    cursor: 'default',
+    transition: 'border-color 120ms ease',
+  },
+  '.rl-rail-sliding .rl-badge': { transition: 'border-color 120ms ease, top 180ms ease' },
+  '.rl-badge-dot': {
+    flex: 'none',
+    width: notePx(8),
+    height: notePx(8),
+    borderRadius: '50%',
+    backgroundColor: 'var(--rl-color)',
+  },
+  '.rl-badge:hover, .rl-badge[aria-expanded="true"]': { borderColor: 'var(--rl-color)' },
+  '.rl-badge-selected': {
+    borderColor: 'var(--rl-color)',
+    boxShadow: '0 0 0 3px var(--rl-color-tint)',
+  },
+  '.rl-badge:focus-visible': { outline: '2px solid var(--rl-ink-3)', outlineOffset: '2px' },
+  // The line of a card that had to move back to its text (#1377): faint, in its author's color, and
+  // gone while the notes slide, which would leave it behind them.
+  '.rl-rail-links': {
+    position: 'absolute',
+    left: '0',
+    top: '0',
+    width: notePx(1),
+    height: notePx(1),
+    overflow: 'visible',
+    pointerEvents: 'none',
+  },
+  '.rl-link': {
+    fill: 'none',
+    stroke: 'color-mix(in srgb, var(--rl-color) 45%, transparent)',
+    strokeWidth: '1px',
+    transition: 'opacity 120ms ease',
+  },
+  '.rl-rail-sliding .rl-link': { opacity: '0' },
+
   // A resolved thread's dot is a hollow ring in gray, apart from the open ones.
   '.rl-rail-compact .rl-note-dot-resolved': {
     backgroundColor: 'transparent',
@@ -687,7 +766,7 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
 
   '@media (prefers-reduced-motion: reduce)': {
     // Every selector above that moves something by a transition is here, with its own specificity.
-    '.rl-note, .rl-rail-sliding .rl-note, .rl-note-dot, .rl-rail-sliding.rl-rail-compact .rl-note-dot, .rl-hint, .rl-bar-icon:hover .rl-hint, .rl-note-icon:hover .rl-hint':
+    '.rl-note, .rl-rail-sliding .rl-note, .rl-note-dot, .rl-rail-sliding.rl-rail-compact .rl-note-dot, .rl-badge, .rl-rail-sliding .rl-badge, .rl-link, .rl-hint, .rl-bar-icon:hover .rl-hint, .rl-note-icon:hover .rl-hint':
       {
         transition: 'none',
       },

@@ -5815,6 +5815,10 @@ function editsWidening(
       }
       try {
         const written = editsOnce(text, edits, mode === 0 ? first : again(), mode);
+        // A deletion of whole lines written so that the newest view reads a line's prefix otherwise
+        // than the edit asked (the list of the block after the deleted ones taken by the block
+        // before them, #438): no fine write, and the unit is replaced.
+        if (prefixesReadOtherwise(text, asked, written.changes)) throw new ReadsOtherwise();
         // A hard break typed near another person's pending deletion of a block break or a
         // backslash, which reads otherwise in some order of decisions: the fine write is no write
         // (#265), and the unit is replaced.
@@ -5840,6 +5844,15 @@ function editsWidening(
             // no unit holds it: the fine write stays
           }
           if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
+          // The whole text of an item's first block, beside another person's change of the block
+          // after it, that no unit holds (#1519): that change is decided first.
+          const next = itemFirstBeside(text, edits, true);
+          if (next)
+            throw decideFirst(
+              parse(text),
+              next,
+              next.segments[0]!.open.from > lineEnd(text, edits[0]!.to),
+            );
         }
         return noUnderliningSplit(text, written);
       } catch (error) {
@@ -5900,6 +5913,61 @@ function editsWidening(
   throw error;
 }
 
+/**
+ * Whether `changes`, a write of `edits` that delete whole lines of words of the newest view (from
+ * a line's start to the start of a later line), change the prefix of a line that the edits leave
+ * as it was: a bullet where a number was. The letters are the same (`selfCheck` reads no more), but
+ * the block after the deleted lines is not (#438, seed 1357 of `REDLINES_FUZZ=3000`: the deletion
+ * of a bullet list and the first item of a numbered list after it was written from the bullet's
+ * text to the next item's, and that item came out a bullet).
+ */
+function prefixesReadOtherwise(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (!edits.every((edit) => edit.insert === '' && edit.from < edit.to)) return false;
+  const view = newestView(text);
+  const edited = edits.map((edit) => ({
+    from: view.map.fromSource(edit.from),
+    to: view.map.fromSource(edit.to),
+    insert: '',
+  }));
+  const startsLine = (pos: number) => pos === 0 || view.text[pos - 1] === '\n';
+  // Lines that hold words: a line break or an empty item alone is the Backspace that undoes an
+  // Enter, which takes the line it was split from back as it was (#129).
+  if (
+    !edited.every(
+      (edit) =>
+        edit.from < edit.to &&
+        startsLine(edit.from) &&
+        startsLine(edit.to) &&
+        /\p{L}/u.test(view.text.slice(edit.from, edit.to)),
+    )
+  ) {
+    return false;
+  }
+  const prefixes = (shown: string) =>
+    shown
+      .split('\n')
+      .filter((line) => /\S/.test(line))
+      .map((line) =>
+        (LINE_PREFIX.exec(line)?.[0] ?? '').replace(/\d+/g, '1').replace(/[ \t]+/g, ' '),
+      );
+  const intended = prefixes(
+    applyChanges(
+      view.text,
+      edited.sort((a, b) => a.from - b.from),
+    ),
+  );
+  const got = prefixes(newestView(applyChanges(text, changes)).text);
+  // At the first line that reads otherwise: a prefix the edit asked to keep that the write changed.
+  // Not one the write brought back where the edit left none: deleting the empty item of the
+  // author's own Enter undoes the Enter, and the line it was split from keeps its prefix (#129).
+  const at = intended.findIndex((prefix, i) => prefix !== got[i]);
+  return at >= 0 && intended[at]!.trim() !== '';
+}
+
 /** A marker's closer alone on its line, and an ordered item that doesn't start at 1 on the next. */
 const CLOSER_BEFORE_ITEM = /<!--\/\w+-->[ \t]*\r?\n[ \t]*(?!0*1[.)])\d{1,9}[.)](?:[ \t]|\r?\n|$)/;
 
@@ -5939,6 +6007,48 @@ function delimiterOrdersDiffer(
   );
 }
 
+/** Another person's mark that starts after an edit taking the whole text of an item's first line
+ * (`takesItemFirstLine`), in the item's next block: the change in the way of a write that reads
+ * otherwise. Undefined for any other edit. */
+function itemFirstBeside(
+  text: string,
+  edits: readonly TextChange[],
+  onLine = false,
+): MarkRange | undefined {
+  const edit = edits.find((candidate) => takesItemFirstLine(text, candidate));
+  if (!edit) return undefined;
+  const parsed = parse(text);
+  const author = parsed.marks.find((mark) =>
+    mark.segments.some((s) => s.open.from <= edit.from && edit.to <= (s.close?.to ?? s.open.to)),
+  )?.entry.by;
+  const end = lineEnd(text, edit.to);
+  return parsed.marks.find(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some(
+        (s) =>
+          (s.open.from > end && s.open.from - end < 8) ||
+          (onLine && s.open.from >= edit.to && s.open.from <= end),
+      ),
+  );
+}
+
+/** Whether `edit` deletes all the text of a list item's first line, from after its marker (a box or
+ * a heading's marks with it) to the line's end. */
+function takesItemFirstLine(text: string, edit: TextChange): boolean {
+  if (edit.insert !== '' || edit.from >= edit.to) return false;
+  const start = lineStart(text, edit.from);
+  const lead = withoutMarkers(text.slice(start, edit.from));
+  if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+|#{1,6}[ \t]+)?$/.test(lead))
+    return false;
+  // What stays on the line is markers, and insertions of other people's at most (one typed at the
+  // end of the text, #1519): the item's own text is all taken.
+  const rest = text
+    .slice(edit.to, lineEnd(text, edit.to))
+    .replace(/<!--ins (\w+)-->[^]*?<!--\/\1-->/g, '');
+  return withoutMarkers(rest).trim() === '';
+}
+
 /**
  * Whether `changes`, a fine write of `edits`, are at a block's boundary (`atBlockBoundary`) and
  * make a file that micromark reads otherwise than its newest view (#597, #601, #588), or whether
@@ -5967,6 +6077,21 @@ export function readsOtherAtBoundary(
     readsOtherMicromark(text, changes, true)
   ) {
     return true;
+  }
+  // The deletion of the whole text of a list item's first block (#1519): beside another person's
+  // deletion of the block after it, a box, a rule or a heading after the marker, or an insertion at
+  // its end, the fine write can read otherwise than the newest view, and the unit is replaced.
+  if (edits.some((edit) => takesItemFirstLine(text, edit))) {
+    if (readsOtherMicromark(text, changes, true)) return true;
+    // Beside another person's change on the line or under it, every order of deciding is read.
+    const first = Math.min(...changes.map((change) => change.from));
+    const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+    if (
+      itemFirstBeside(text, edits, true) &&
+      ordersReadOtherwiseNear(applyChanges(text, changes), first, last)
+    ) {
+      return true;
+    }
   }
   return (
     ((atBlockBoundary(text, edits) || atDelimiter(text, edits)) &&

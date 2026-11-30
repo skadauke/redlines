@@ -45,6 +45,14 @@ export interface ToolContext {
   /** The dialect of the document by its name (format §9.1); GitHub's when absent. */
   dialect?(): MarkdownDialect;
   /**
+   * Asked before `str_replace` writes a change that stands (one that matched once and differs), with
+   * the words it replaces and the words that take their place. It returns null to go on, or the
+   * words the agent is told, as the tool's error, and then nothing is written. It may take as long
+   * as a person does to answer. A host that holds an edit to a selection uses it (Ask, #1593).
+   * Default: go on.
+   */
+  beforeEdit?(edit: { old_str: string; new_str: string }): string | null | Promise<string | null>;
+  /**
    * The one picture this run may be shown, for `view_image`: only a request to describe an image
    * (Alt Text) gives it, and the tool has no argument that names another file. Without it, there
    * is no such tool.
@@ -181,6 +189,14 @@ export const DESCRIBE_TOOLS: readonly string[] = ['view_image', 'status'];
  * no thread to read.
  */
 export const ASK_TOOLS: readonly string[] = ['view', 'status'];
+
+/**
+ * The tools a question that may suggest changes is answered with (#1593): those of `ASK_TOOLS`, and
+ * `str_replace`, which writes a tracked change in the agent's name and never an untracked one. The
+ * host holds it to the selection with `ToolContext.beforeEdit`. `comment` and `reply` write a
+ * thread, which a question has none of.
+ */
+export const ASK_EDIT_TOOLS: readonly string[] = ['view', 'status', 'str_replace'];
 
 /** A problem with what the agent passed, said to it as the tool's error. */
 class ToolError extends Error {}
@@ -329,6 +345,9 @@ async function strReplace(ctx: ToolContext, args: Record<string, unknown>): Prom
     editContext(ctx, note),
   );
   if (changes.length === 0) return ok('Suggested 0 changes.');
+  // The host may hold the change back, or wait for the person to allow it (#1593).
+  const held = await ctx.beforeEdit?.({ old_str: oldStr, new_str: newStr });
+  if (held) return fail(held);
   await ctx.doc.write(applyChanges(text, changes));
   return ok(describeEdits({ markIds, extendedIds }).join('\n'));
 }
