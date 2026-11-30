@@ -34,7 +34,7 @@ import type { FolderOptions } from '@redlines/agent-process';
 import { TOOLBOX_STATUS, clip, isRecord, reasonOf, runAgent } from '@redlines/agent-process';
 
 /** What the host knows of an agent that is OpenClaw's bridge: the agent it forwards to. */
-export interface Bridge {
+interface Bridge {
   /**
    * The OpenClaw agent's id, when the person gave one (`--session agent:<id>:main`). Without it,
    * a session key belongs to the Gateway's default agent.
@@ -43,7 +43,7 @@ export interface Bridge {
 }
 
 /** An agent the person added: what the host's list says of it. */
-export interface AcpConfig {
+interface AcpConfig {
   /** What its handles start with, such as `gemini`. */
   id: string;
   /** What people see, such as `Gemini`. */
@@ -61,7 +61,7 @@ export interface AcpConfig {
 }
 
 /** The version of the protocol this speaks. */
-export const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 1;
 
 /** The ids of this side's requests, one of each per run. */
 const INITIALIZE = 0;
@@ -333,7 +333,7 @@ function toolStatus(call: Record<string, unknown>): string | null {
 }
 
 /** What a run remembers between lines. */
-export interface AcpState {
+interface AcpState {
   name: string;
   /** The folder the run is in, which reads are held to. */
   folder: string;
@@ -539,7 +539,7 @@ function fromUpdate(params: unknown, state: AcpState): AgentEvent | null {
  * comes, and gives an event, or null for what isn't news. Lines that aren't JSON-RPC are ignored,
  * and never throw.
  */
-export function parseAcpLine(line: string, state: AcpState): AgentEvent | null {
+function parseAcpLine(line: string, state: AcpState): AgentEvent | null {
   let message: unknown;
   try {
     message = JSON.parse(line);

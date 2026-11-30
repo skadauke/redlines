@@ -387,7 +387,19 @@ The window, on the desktop:
   a click on a highlight opens its card alone, and ⇧⌘P at the caret or selection opens what a
   right-click there opens. The card is the place's at the caret, which is the selection's head
   (a right-click's is the point clicked), and the selection keeps its highlight while the bar is
-  open. With the keys, the card's first button is where the keyboard enters, and ← and → move
+  open. A right-click selects what it is on (#1576): the whole of a comment's, a highlight's, an
+  insertion's, a format change's or a deletion's text, or of a misspelled word or a grammar
+  mistake's stretch, and no word of it is highlighted besides; elsewhere the word under the
+  pointer, as the Mac selects it; and inside a selection already made, that selection, which the
+  bar and the card then act on. **Where more than one marks the place, the narrowest wins**: the
+  innermost of nested marks, and a comment against a change too. A right-click on the words of a
+  comment that stands over part of an insertion selects the comment's text and shows the
+  comment's card; one on the insertion's other words selects the insertion's and shows its card;
+  a highlight is what it is on only where no comment or change is. The card is of that same mark
+  (a misspelled word inside a comment is the narrower, so it is what is selected, with its
+  suggestions above the comment's card). A selection that holds the markers of other marks (a comment's text over an insertion) is like
+  any other: Copy puts the newest text on the clipboard, without a marker, and Bold and Italic
+  leave every mark where it was. With the keys, the card's first button is where the keyboard enters, and ← and → move
   along its row. A docked toolbar stays
   while you write, scroll, resize the window or click in the text (Esc, with the keyboard in
   it, gives the keyboard back to the text); one at the caret or the pointer goes away on a press
@@ -516,7 +528,14 @@ The window, on the desktop:
   as the system's panel has them. It opens once, and Esc and ⌘W close it. A click on its icon
   changes it to the next mark of the family, the old mark fading out and the new one coming in from
   below, with no line drawn across either, in about half a second (a plain crossfade under
-  Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch.
+  Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch. Its
+  Acknowledgements link opens the notices of the software and word lists the app includes, which
+  their licenses ask to be shown, in a window of the app that shows them as a Markdown document: a
+  heading for each package, with what it is and its license, word for word. The window is a
+  document window that is read-only: the person reads, selects, finds and copies, and no key,
+  command or paste edits it (each says why), and "Read only" stands beside its name. It has no file
+  and nothing unsaved, so closing it asks nothing; Save As… writes a copy, which is an ordinary
+  document. It opens once (#1597).
 - **Updates never interrupt.** The app checks for a new release soon after it starts and every few
   hours, and downloads it in the background, once however many windows are open; offline, it says
   nothing and tries again later. The app holds the download, not a window, so closing a window loses
@@ -1650,6 +1669,17 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   While the document is open in another window too, Move To… and Rename say "Close the
   document's other windows to move it" (or rename it): the other window would go on at the old
   place.
+- **Pictures stay files; a copy can hold them inside** (#1604). A picture Redlines adds is a file
+  beside the document, never a `data:` address in the text: files show on GitHub (which removes the
+  `src` of a picture inside a file, in a file, an issue and a comment), cost an agent nothing to
+  read, and change one line of a diff. File › Save a Copy with Pictures Inside… writes one file for
+  sending, each local picture written inside it, through a save panel (`Report (Pictures Inside).md`),
+  and says that GitHub won't show them and an agent reads every byte; the document is unchanged and
+  the copy holds no tracked change of its own. When a document opens with pictures already inside
+  its text, a quiet notification says that they don't show on GitHub and cost an agent many tokens,
+  and offers **Save as Files**: each picture becomes a file in the folder for images, named
+  `picture-<n>`, and the text points at it, as one edit that one Undo takes back. Track Changes
+  doesn't mark it, since the pictures don't change, and the notification says so.
 - **Find Pictures… mends a move made elsewhere** (#1350). When a document opens with local
   pictures that aren't where its links say, as after a move in Finder, a notification says how
   many and offers Find Pictures…. It looks first at each link's own path from the folders the
@@ -2509,7 +2539,14 @@ Agent edits are animated, like a streaming chat answer.
     drawn, in the theme's grays; the question, the live line, the actions and the field stay in
     view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
     and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
-    120 px high, never past the window, and the app keeps the size for the next bubble. The first
+    120 px high, never past the window, and the app keeps the size for the next bubble. It opens
+    400 px wide (#1590), as wide as the margin beside the text column leaves it where that is
+    less, and under the selection, within the column, where the margin leaves less than a note's
+    width. It is moved by its top edge, where the pointer is a hand, as Find's bar is moved by
+    any part that is no control: it follows the pointer, stays in the window with its top edge in
+    view, and keeps its place until it is closed, whatever the text, the window or the rail
+    does; the next bubble is placed by its text again. A bubble the comment rail lays out is
+    let go of by the rail when it is moved, and the notes go back to their places. The first
     time a person closes a bubble that has an answer, the sidebar opens if it is closed and a tip
     in the onboarding tour's look points at its Chat tab: "Every ask is kept in Chat.", with OK.
     It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no
@@ -2534,8 +2571,9 @@ Agent edits are animated, like a streaming chat answer.
     else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
     well-formed one out of the answer, and leaves anything else (a line that only starts with
     "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
-    in gray ("Who holds the lien? — Tab"); Tab takes it into the field, and Esc (which still closes
-    the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
+    in gray, as its placeholder is, and alone ("Who holds the lien?", with no word about the key,
+    #1591; a screen reader is told that Tab takes it); Tab takes it into the field, and Esc (which
+    still closes the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
     no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
     before the field in the keyboard's order. The chat's field does the same with a suggestion, lets
     Tab move on without one, and before any answer offers the first of its own three suggestions.

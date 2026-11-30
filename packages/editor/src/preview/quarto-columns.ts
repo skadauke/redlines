@@ -47,7 +47,7 @@ interface Column {
 }
 
 /** A `.columns` div that is drawn: its lines, from its opening fence to its closing one. */
-export interface DrawnColumns {
+interface DrawnColumns {
   div: Div;
   from: number;
   to: number;
@@ -250,7 +250,7 @@ function onBar(box: HTMLElement, x: number, y: number): boolean {
 
 // ---- The widget -----------------------------------------------------------------------------
 
-export class ColumnsWidget extends WidgetType {
+class ColumnsWidget extends WidgetType {
   readonly texts: readonly string[];
   readonly shares: readonly number[];
   /** Where each column's text starts, from the start of the div. */

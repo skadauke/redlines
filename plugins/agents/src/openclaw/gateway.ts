@@ -12,7 +12,7 @@ export type GatewayProbe =
   | { kind: 'no-gateway'; url: string; host: string; detail: string }
   | { kind: 'bad-address'; message: string };
 
-export interface GatewayView {
+interface GatewayView {
   /** A Gateway was found: Continue is open. */
   found: boolean;
   /** The bold line, and the sentence after it. */
