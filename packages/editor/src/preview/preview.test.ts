@@ -141,6 +141,39 @@ describe('markdownPreview', () => {
     }
   });
 
+  it('shows the #s with the caret before the first visible letter, after a tracked mark (#1713)', () => {
+    const ledger = (id: string) => `\n\n<!-- redlines\n[${id}]\n-->\n`;
+    const cases = [
+      ['## <!--ins k3x9-->Title<!--/k3x9-->', 'ins'],
+      ['## <!--del k3x9-->Title<!--/k3x9-->', 'del'],
+    ] as const;
+    for (const [text, kind] of cases) {
+      const doc = `${text}\n\nText${ledger('k3x9')}`;
+      const start = text.indexOf('>') + 1;
+      // At the end of the hidden mark, before the first letter, as at the start of the text in a
+      // heading with no mark; at its start (after the space) it showed already.
+      for (const at of [0, 2, 3, start]) {
+        const shown = editorAt(doc, at);
+        expect(classed(shown, 'rl-syntax'), `${kind}, caret at ${at}`).toEqual([[0, 2]]);
+        expect(replaced(shown), `${kind}, caret at ${at}`).toEqual([]);
+      }
+      // One letter on, they are hidden again, as at the end.
+      for (const at of [start + 1, start + 3, text.length]) {
+        expect(replaced(editorAt(doc, at)), `${kind}, caret at ${at}`).toContainEqual([0, 3]);
+        expect(classed(editorAt(doc, at), 'rl-syntax'), `${kind}, caret at ${at}`).toEqual([]);
+      }
+    }
+    // A mark one letter in: the caret before that letter is at the start of the text already.
+    const inner = `## T<!--ins k3x9-->itle<!--/k3x9-->\n\nText${ledger('k3x9')}`;
+    expect(classed(editorAt(inner, 3), 'rl-syntax')).toEqual([[0, 2]]);
+    expect(replaced(editorAt(inner, 4))).toContainEqual([0, 3]);
+    expect(classed(editorAt(inner, 4), 'rl-syntax')).toEqual([]);
+    // A selection that ends at the text's start is no caret: it shows them as before.
+    const selected = editorAt(`${cases[0][0]}\n\nText${ledger('k3x9')}`, 0);
+    selected.view.dispatch({ selection: { anchor: 4, head: 18 } });
+    expect(classed(selected, 'rl-syntax')).toEqual([]);
+  });
+
   it('shows the #s of every level at the first letter, and the closing ones where the caret is', () => {
     for (const [doc, marks, text] of [
       ['## Part\n\nText', 2, 3],

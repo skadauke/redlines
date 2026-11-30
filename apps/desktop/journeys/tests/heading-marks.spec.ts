@@ -99,4 +99,42 @@ test.describe('a heading’s # marks @blocks', () => {
     await j.press('Delete');
     expect((await j.text()).split('\n')[2]).toBe('## Heading text');
   });
+
+  test('show with the caret before the first visible letter after a tracked change (#1713)', async ({
+    start,
+  }) => {
+    const ledger = [
+      '<!-- redlines',
+      'version: 1',
+      'people:',
+      '  ada: {name: Ada Lovelace}',
+      'marks:',
+      '  k3x9: {by: ada, at: 2026-10-13T22:30Z}',
+      '-->',
+      '',
+    ].join('\n');
+    const doc = `Intro text.\n\n## <!--ins k3x9-->Title<!--/k3x9--> here\n\nText below.\n\n${ledger}`;
+    const j = await start({ doc, tracking: false, view: 'redlines' });
+    const text = await j.cmText();
+    const start3 = text.indexOf('## <!--ins') + 3;
+    const first = start3 + '<!--ins k3x9-->'.length;
+    const line = 'Title';
+    await j.place(first + 4);
+    await shows(j, false, 'in the middle of the text', line);
+    // ← along the text: the marks show before the first visible letter, not a press later.
+    await j.press('ArrowLeft', 'ArrowLeft', 'ArrowLeft');
+    await shows(j, false, 'a letter from the start', line);
+    await j.press('ArrowLeft');
+    expect((await j.caret()).head, 'the caret is before the T').toBe(first);
+    await j.shotWithCaret('heading-tracked-caret-at-start');
+    await shows(j, true, 'before the first letter, by ←', line);
+    // One letter on, they go.
+    await j.press('ArrowRight');
+    await shows(j, false, 'a letter on', line);
+    // A click at the left edge of the text.
+    await j.place(text.indexOf('Intro'));
+    const point = await j.pointAt(first);
+    await j.page.mouse.click(point.x, point.y);
+    await shows(j, true, 'before the first letter, by a click', line);
+  });
 });
