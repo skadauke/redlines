@@ -173,10 +173,6 @@ interface Container {
   close: Range;
   /** Made by the author of the edit. */
   own: boolean;
-  /** The copy of the author's own move of blocks (format §3.14): no insertion of hers inside, but
-   * text typed at its very start or end joins it, as typed text at the edge of an insertion of hers
-   * does, until the move can carry text written beside it (#1517). */
-  edges?: boolean;
 }
 
 /** A `split` of the file with the break it stands for (format §3.4). */
@@ -285,7 +281,6 @@ function createPlan(text: string, ctx: EditContext, mode = 0): Plan {
         content: text,
         close,
         own: isOwn(mark),
-        ...(mark.kind === 'ins' && mark.entry.by === me && !isOwn(mark) ? { edges: true } : {}),
       });
     }
   }
@@ -421,17 +416,9 @@ function ownContainerAt(plan: Plan, position: number): Container | undefined {
   for (const container of plan.containers) {
     if (position < container.open.from || position > container.close.to) continue;
     const { content } = container;
-    // A move's copy is joined only by text typed at its very start or end: the first piece's start
-    // or the last piece's end, not at another person's insertion that splits it (#1512 review).
-    const segments = container.mark.segments;
-    const first = segments[0];
-    const last = segments.at(-1);
-    const atEdge =
-      (first !== undefined &&
-        position <= (first.carrier?.to ?? first.content.from) &&
-        content.from === (first.carrier?.to ?? first.content.from)) ||
-      (last?.close !== undefined && position >= last.close.from && content.to === last.close.from);
-    if (!container.own && !(container.edges && atEdge)) continue;
+    // A move's copy is joined by nothing the mover types, at its edges either: text typed at its
+    // very start or end stands beside it, and is the copy's all the same (format §3.14, #1517).
+    if (!container.own) continue;
     const rank =
       position >= content.from && position <= content.to
         ? 0
