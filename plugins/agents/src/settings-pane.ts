@@ -67,7 +67,7 @@ export interface SetupUnderWay {
 }
 
 /** An agent of the pane, and what the host can do about it. */
-export interface PaneAgent {
+interface PaneAgent {
   id: string;
   name: string;
   /** The models the agent can be told to run (#530); without any, the card has no Model field. */

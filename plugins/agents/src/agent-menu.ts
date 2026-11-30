@@ -22,7 +22,7 @@ export interface AgentMenuView {
   disabled?: boolean;
 }
 
-export interface AgentMenuHandlers {
+interface AgentMenuHandlers {
   /**
    * An agent was picked: with a model it lists, with its own default (undefined, the submenu's
    * Default), or with Preferences' model for it (null, a click on the agent itself).

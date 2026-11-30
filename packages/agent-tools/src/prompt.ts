@@ -151,7 +151,7 @@ export function agentPrompt(args: {
  * marker the agent writes for nothing else, which the field offers in gray and Tab takes. Redlines
  * takes the marker out of the answer it shows.
  */
-export const NEXT_LINE =
+const NEXT_LINE =
   '- Last of all, on a line of its own, write one short question the person might ask you next about this, in their words, at most 12 words, inside the marker <<next: and >>, as in <<next: Who signs the loan?>>. Write that marker for nothing else. Redlines offers the question in the question field, and does not show it with your answer.';
 
 /**

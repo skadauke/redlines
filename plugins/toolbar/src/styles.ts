@@ -210,6 +210,20 @@ export const TOOLBAR_STYLE = `
 .rl-toolbar-result-state { display: flex; flex: none; align-items: center; }
 /* The keys have a column of their own, whether the line has any or not. */
 .rl-toolbar-result-keys { min-width: 56px; text-align: right; }
+.rl-toolbar-foot {
+  display: flex;
+  gap: 16px;
+  margin-top: 4px;
+  padding: 8px 10px 3px;
+  border-top: 1px solid var(--rl-rule);
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.rl-toolbar-foot-off { opacity: 0.45; }
+.rl-toolbar-foot[hidden] { display: none; }
+.rl-toolbar-foot-keys { font-weight: 400; color: var(--rl-ink); margin-right: 4px; }
 .rl-toolbar-none-found { padding: 8px 10px; color: var(--rl-ink-2); }
 
 /* A switch, as the app's others: a mid gray when on and a pale one when off, never black. */
