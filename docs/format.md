@@ -3585,6 +3585,16 @@ content after both), but for a thematic break (`- * * *` is one item that holds 
 line or none, follows the tightness that the new text gives what is left of the container, which
 the outdent may change: the gate reads it both ways and keeps the one that reads as intended.
 
+The same holds where the new text ends the quote or the item its first line stands in (#1518): a
+line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the
+new text's last line, `>     two`, stands in a new quote with no item around it, where its
+indentation is code. The new text is read with the unit's prefix in front of its first line, as
+CommonMark and micromark read code in their containers, and a closer at the end of a line of code
+is no place at that rung either. No rung in the quote has a place for one, so such an edit is
+written by a finer form where one reads alike (with CRLF line breaks, the line break right after a
+`>`), and refused otherwise, in the words of the refusal its fine form meets; before, the closer
+was written after the code, which micromark showed as text.
+
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of
 three things holds: the fine write reads otherwise in some order (a run pasted with an HTML tag beside
