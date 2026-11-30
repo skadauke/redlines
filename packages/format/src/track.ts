@@ -6118,8 +6118,15 @@ function editsWidening(
   // A deletion of whole lines that no form writes as asked (the selection starts on the blank line
   // above a block, #1675) leaves the text that the same deletion a line break later or earlier
   // leaves: that one is written, where it makes the newest view asked for and reads alike in every
-  // order of decisions. Otherwise the unit is replaced, as before.
-  if (!written && error instanceof EditError && error.message === NO_FINE_FORM) {
+  // order of decisions. Otherwise the unit is replaced, as before. Not where another person's change
+  // is in the lines: the deletion would be written in pieces around their mark, which no check near
+  // the write reads in every order (the review of #1808); the unit's replacement holds it whole.
+  if (
+    !written &&
+    error instanceof EditError &&
+    error.message === NO_FINE_FORM &&
+    !othersInLines(text, edits, ctx.author.handle)
+  ) {
     for (const turned of sameDeletions(text, edits)) {
       ownNextForm = { allowed: outer.allowed, used: false };
       try {
@@ -6151,6 +6158,25 @@ function editsWidening(
   }
   if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
   throw error;
+}
+
+/** Whether another person's pending change (not a comment or a highlight) lies whole in the lines
+ * `edits` take, with the line breaks beside them that `sameDeletions` may move the ends over: the
+ * deletion is written around it, in pieces. A change of theirs that the lines are part of (a
+ * deletion inside their insertion) is no such change. */
+function othersInLines(text: string, edits: readonly TextChange[], author: string): boolean {
+  const from = Math.min(...edits.map((edit) => edit.from)) - 4;
+  const to = Math.max(...edits.map((edit) => edit.to)) + 4;
+  return parse(text).marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.kind !== 'cmt' &&
+      mark.kind !== 'hl' &&
+      mark.segments.every(
+        (segment) =>
+          segment.open.from >= from && (segment.close ?? segment.carrier ?? segment.open).to <= to,
+      ),
+  );
 }
 
 /**
