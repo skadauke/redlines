@@ -206,7 +206,9 @@ describe('styles.css', () => {
     expect(declared('.rl-icon-button')).toContain('height: calc(28 * var(--rl-frame))');
     expect(declared('.rl-title')).toContain('font-size: var(--rl-size-ui-frame)');
     expect(declared('.rl-sidebar-head')).toContain('height: calc(52 * var(--rl-pt))');
-    expect(declared('.rl-notices')).toContain('top: calc(56 * var(--rl-pt))');
+    expect(declared('.rl-notices')).toContain(
+      'top: calc(56 * var(--rl-pt) + var(--rl-notices-shift, 0px))',
+    );
     expect(declared('.rl-menu')).toContain('max-width: calc(100vw - 32px)');
     const preferences = rules(
       readFileSync(new URL('./preferences/preferences.css', import.meta.url), 'utf8'),
@@ -215,5 +217,18 @@ describe('styles.css', () => {
     expect(declared('.rl-pref-tab', preferences)).toContain(
       'min-width: calc(72 * var(--rl-frame))',
     );
+  });
+
+  it('stops every notification’s animation under reduced motion, the top cards’ too (#1556)', () => {
+    // The top cards name their own animation, so the reduced-motion rule must name them as well.
+    const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+    const rule = reduced.slice(0, reduced.indexOf('}'));
+    expect(
+      all.find(({ selector }) => selector === '.rl-notifications-top .rl-notification')
+        ?.declarations,
+    ).toContain('animation-name: rl-appear');
+    expect(rule).toContain('.rl-notifications-top .rl-notification');
+    expect(rule).toContain('animation: none');
   });
 });

@@ -315,7 +315,20 @@ describe('where a message shows (#1556)', () => {
       'rl-notice',
     ]);
     expect(top().getAttribute('aria-label')).toBe('Warnings');
-    expect(top().getAttribute('aria-live')).toBe('polite');
+    // A warning that stays is an alert; the corner's cards are read when it is quiet.
+    expect(top().getAttribute('role')).toBe('alert');
+    expect(top().getAttribute('aria-live')).toBeNull();
+  });
+
+  it('keeps at most three cards that stay at the top, the oldest giving way', () => {
+    const { notifications, top, texts } = setupTop();
+    for (const n of [1, 2, 3, 4]) notifications.show({ text: `warning ${n}`, kind: 'warning' });
+    expect(texts(top())).toEqual(['warning 2', 'warning 3', 'warning 4']);
+    // One that passes by is no part of the count.
+    notifications.show({ text: 'passes', kind: 'refusal', timeout: PASSING_MS });
+    expect(texts(top())).toEqual(['warning 2', 'warning 3', 'warning 4', 'passes']);
+    notifications.show({ text: 'warning 5', kind: 'warning' });
+    expect(texts(top())).toEqual(['warning 3', 'warning 4', 'passes', 'warning 5']);
   });
 
   it('keeps a warning until it is dismissed, and lets one with a timeout pass by', () => {

@@ -69,6 +69,9 @@ export interface Notification {
   setBusy(busy: boolean): void;
 }
 
+/** The most cards that stay at the top center: a fourth takes the oldest one's place. */
+export const TOP_CARDS = 3;
+
 /** The kind of a notification that doesn't say: a question when it has buttons to answer with. */
 export function kindOf(options: NotificationOptions): MessageKind {
   return (
@@ -110,12 +113,13 @@ export function createNotifications(
     top = document.createElement('section');
     top.className = 'rl-notifications rl-notifications-top';
     top.setAttribute('aria-label', 'Warnings');
-    top.setAttribute('aria-live', 'polite');
+    // A warning that stays is an alert; the cards at the corner are read when it is quiet.
+    top.setAttribute('role', 'alert');
     options.top.prepend(top);
   }
   const stackOf = (kind: MessageKind) => (top && isTopKind(kind) ? top : corner);
 
-  const open = new Set<{ notification: Notification; key?: string }>();
+  const open = new Set<{ notification: Notification; key?: string; passes: boolean }>();
   // Where the keyboard was before it came to a notification, to give it back there.
   let returnTo: HTMLElement | null = null;
   const onFocus = (event: FocusEvent) => {
@@ -183,7 +187,7 @@ export function createNotifications(
         for (const b of buttons.querySelectorAll('button')) b.disabled = busy;
       },
     };
-    const entry = { notification, key: options.key };
+    const entry = { notification, key: options.key, passes: options.timeout !== undefined };
     const dismiss = () => {
       notification.close();
       options.onDismiss?.();
@@ -231,7 +235,17 @@ export function createNotifications(
     });
 
     open.add(entry);
-    stackOf(kind).append(card);
+    const stack = stackOf(kind);
+    // At the top the cards cover the page: past the cap, the oldest that stays gives way.
+    if (stack === top && options.timeout === undefined) {
+      const staying = [...open].filter(
+        (e) => e !== entry && e.notification.element.parentElement === top && !e.passes,
+      );
+      for (const old of staying.slice(0, Math.max(0, staying.length - (TOP_CARDS - 1)))) {
+        old.notification.close();
+      }
+    }
+    stack.append(card);
     wait();
     return notification;
   }

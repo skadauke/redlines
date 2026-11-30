@@ -3,6 +3,7 @@
 // stays until it is read. The kinds, the places and the table of every message are in
 // docs/design.md §5.15, and `messages.node.test.ts` holds the sources to them.
 
+import type { Page } from '@playwright/test';
 import { expect, test } from '../src/journey.ts';
 
 const ASKING = [
@@ -14,6 +15,25 @@ const ASKING = [
   '-->',
   '',
 ].join('\n');
+
+const LONG = Array.from(
+  { length: 60 },
+  (_, i) => `Line ${i + 1} of the page, which says something long enough to run under a card.`,
+).join('\n\n');
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Where the line of the caret starts, in page pixels from the top. */
+const headTop = (page: Page) =>
+  page.evaluate(() => {
+    const { view } = window.__redlines!.editor;
+    return view.coordsAtPos(view.state.selection.main.head)!.top;
+  });
 
 const TOP = '.rl-notifications-top .rl-notification';
 const CORNER = '.rl-notifications:not(.rl-notifications-top) .rl-notification';
@@ -116,5 +136,81 @@ test.describe('where a message shows @views', () => {
     expect(await kinds(TOP)).toEqual(['warning', 'refusal']);
     expect(await kinds(CORNER)).toEqual(['news', 'ask', 'ask']);
     await j.shot('messages-one-of-each-kind');
+  });
+
+  for (const width of [640, 900, 1400]) {
+    test(`the find bar and a warning that stays never cover each other, at ${width} wide`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: LONG, file: 'long.md' });
+      await j.page.setViewportSize({ width, height: 700 });
+      await j.caretAtEnd();
+      await j.page.locator('.rl-title-name').dblclick();
+      await j.page.locator('.rl-title-field').fill('a/b.md');
+      await j.page.keyboard.press('Enter');
+      const top = j.page.locator(TOP);
+      await expect(top).toHaveCount(1);
+      const bar = j.page.locator('.rl-find-bar');
+      const box = (l: typeof top) => l.first().boundingBox();
+      const overlap = (a: Box, b: Box) =>
+        a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+      const before = (await box(top))!;
+
+      await j.caretAtStart();
+      await j.press('ControlOrMeta+f');
+      await expect(bar).toBeVisible();
+      await j.page.waitForTimeout(300);
+      const [card, find, cross] = await Promise.all([
+        box(top),
+        bar.boundingBox(),
+        top.first().getByRole('button', { name: 'Dismiss' }).boundingBox(),
+      ]);
+      expect(overlap(card!, find!)).toBe(false);
+      expect(overlap(cross!, find!)).toBe(false);
+      await j.shot(`messages-find-bar-${width}`);
+      // The cross is the topmost thing where it is drawn: it can be pressed.
+      expect(
+        await j.page.evaluate(
+          ([x, y]) =>
+            !!document.elementFromPoint(x!, y!)?.closest('.rl-notifications-top .rl-notification'),
+          [cross!.x + cross!.width / 2, cross!.y + cross!.height / 2],
+        ),
+      ).toBe(true);
+
+      // Find closes: the column goes back where it was.
+      await j.page.keyboard.press('Escape');
+      await expect(bar).toHaveCount(0);
+      await j.page.waitForTimeout(300);
+      const after = (await box(top))!;
+      expect(after.y).toBeCloseTo(before.y, 0);
+    });
+  }
+
+  test('the caret is never under a card at the top, and the room goes with the card', async ({
+    start,
+  }) => {
+    const j = await start({ doc: LONG, file: 'long.md' });
+    // A warning that stays, and a line as long as the window, so a card could cover its text.
+    await j.caretAtEnd();
+    await j.page.locator('.rl-title-name').dblclick();
+    await j.page.locator('.rl-title-field').fill('a/b.md');
+    await j.page.keyboard.press('Enter');
+    const top = j.page.locator(TOP);
+    await expect(top).toHaveCount(1);
+    await j.caretAtEnd();
+    // Up the page until it scrolls: the caret's line stays below the card, not under it.
+    for (let i = 0; i < 50; i++) await j.page.keyboard.press('ArrowUp');
+    await j.page.waitForTimeout(300);
+    const [card, caret] = await Promise.all([top.first().boundingBox(), headTop(j.page)]);
+    expect(caret).toBeGreaterThanOrEqual(card!.y + card!.height - 1);
+    await j.shot('messages-caret-below-card');
+
+    // The card goes: the room goes with it, and the caret can be as near the title bar as before.
+    await top.first().getByRole('button', { name: 'Dismiss' }).click();
+    await expect(top).toHaveCount(0);
+    for (let i = 0; i < 4; i++) await j.page.keyboard.press('ArrowUp');
+    await j.page.waitForTimeout(300);
+    const free = await headTop(j.page);
+    expect(free).toBeLessThan(caret);
   });
 });

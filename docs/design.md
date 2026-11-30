@@ -2043,6 +2043,15 @@ says is one of four kinds, and its kind decides where it shows.**
   Copy the pictures. It shows in the **lower right**, since it must not interrupt, and stays until
   it is answered.
 
+The top center is one column, and it keeps clear of what else is at the top. **The find bar** is
+fixed at the top right and a message never covers it, nor does it cover a message: while the two
+would overlap (a narrow window), the column sits below the bar, and goes back when Find closes or
+the bar is moved away. **The text** is kept clear of the column: while a card shows there, its
+height is added to the editor's top scroll margin, so a caret moved or typed toward the top is never
+under a card. At most **three** cards that stay show at the top, the oldest giving way to a new one.
+A warning that stays is announced as an alert (`role="alert"`); the lower right is read when it is
+quiet (`aria-live="polite"`). Under reduced motion no card animates, at the top or the corner.
+
 None takes the focus or makes a sound. Their buttons are on the keyboard's way, and Esc dismisses the
 card that has the keyboard. A message shown again with the same key takes the place of the one
 before it, in either place. What the person's own action did, in a word or two ("Track Changes on",
@@ -2076,6 +2085,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `document.ts` | What the file's place on disk may lose: "This file was moved or deleted. Save to keep it.", "This file changed on disk and is no longer UTF-8 text.", "Redlines can’t watch this file for changes.", "The pictures were copied, but the new file’s links to them couldn’t be saved." | warning | top center |
 | `document.ts` | The file's own setting, or a change that came in: "Track Changes is on, because this file asks everyone to track their changes.", "This file changed on disk. Your unsaved edits are kept." | news | lower right |
 | `pictures-along.ts` | Save As or Move To: "Couldn’t copy the pictures. The new file’s pictures will show as missing.", and a picture left behind ("“big.png” is too large."). | warning | top center |
+| `main.ts` | "Rendering with Quarto…" while it runs. (Cancel) | ask | lower right |
 | `pictures-along.ts` | "A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?" (Copy) | ask | lower right |
 | `pictures-along.ts` | "Copied 2 pictures to the new folder. One link now points to its copy." It passes by. | news | lower right |
 | `pictures-inside.ts` | A copy saved with its pictures inside, and "Saved 2 pictures as files in images." They pass by. | news | lower right |

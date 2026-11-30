@@ -158,6 +158,7 @@ import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
+import { createNoticeRoom } from './ui/notice-room.ts';
 import {
   createDevLog,
   documentHash,
@@ -2267,6 +2268,8 @@ toolbar.setAtBottom(settings.toolbarAtBottom);
 // editor keeps what it scrolls to clear of it, as of the find bar, and the bar stops short of a
 // classic scrollbar.
 editor.addExtension(topRoom(() => titleBar.room()));
+// Text is kept clear of the cards at the top center too, and the cards of the find bar (#1556).
+editor.addExtension(createNoticeRoom(notice.column, scroller).margin);
 followScrollbar(scroller, main);
 
 // The word count in the lower right corner, counted on idle after the text or the selection last
@@ -2447,6 +2450,7 @@ const commands: MenuCommands = {
         notifications.show({
           key: 'quarto-render',
           text: 'Rendering with Quarto…',
+          kind: 'ask',
           // Its one button, and Esc on it, stop Quarto and all it started.
           dismissLabel: 'Cancel',
           onDismiss: cancel,
