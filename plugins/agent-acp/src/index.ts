@@ -31,7 +31,7 @@ import type {
 } from '@redlines/plugin-api';
 import { definePlugin } from '@redlines/plugin-api';
 import type { FolderOptions } from '@redlines/agent-process';
-import { TOOLBOX_STATUS, clip, isRecord, reasonOf, runAgent } from '@redlines/agent-process';
+import { TOOLBOX_STATUS, isRecord, reasonOf, runAgent } from '@redlines/agent-process';
 
 /** What the host knows of an agent that is OpenClaw's bridge: the agent it forwards to. */
 interface Bridge {
@@ -365,77 +365,93 @@ interface AcpState {
 const INTERRUPTION = '[OpenClaw interruption]';
 
 /**
- * What an agent's words may not carry into a line the window shows and logs (#401): where a
- * Gateway is (an address, with or without a scheme, an IPv4 or IPv6 host or a name with a port), a
- * credential (a Bearer or Basic value, a `token=…` or `"password": "…"`, a run that is written as a
- * token) and nothing else: ordinary words, names and paths stay as they are. The words are the
- * agent's, and a Gateway that echoes what it was given must not make Redlines show it.
+ * Why a request failed, in Redlines' own words (#401). What the agent or its Gateway wrote is never
+ * shown, logged as the failure or put in a notification: it can carry an address, a token, a
+ * password or a cookie in a shape no list of patterns holds. The text is only read, to tell which of
+ * the failures Redlines knows it is; for any other the line says that the agent failed, with the
+ * error's code when it gave a number, and nothing it said.
  */
-const SECRET_KEY =
-  '(?:\\w*(?:token|secret|password|passwd|passphrase|api[-_]?key|apikey|credential)\\w*|key)';
-const ADDRESS_FORMS: [RegExp, string][] = [
-  [/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, 'an address'],
-  [/\[[0-9a-f:.]*:[0-9a-f:.]*\](?::\d{1,5})?/gi, 'an address'],
-  [/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b/g, 'an address'],
-  [/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*:\d{2,5}\b/gi, 'an address'],
-  [/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net\b/gi, 'an address'],
-  [/\b(Bearer|Basic)\s+[A-Za-z0-9+/_=.~-]{4,}/gi, '$1 …'],
+const KNOWN_FAILURES: [RegExp, string][] = [
   [
-    new RegExp(`(["']?${SECRET_KEY}["']?\\s*[:=]\\s*)(?:"[^"]*"|'[^']*'|[^\\s"',}&]+)`, 'gi'),
-    '$1…',
+    /agent-prefixed session key|select an agent explicitly/i,
+    'more than one agent is at the Gateway and none was named',
   ],
+  [
+    /per-session mcp servers/i,
+    'it doesn’t take tools from Redlines for a session; set them up at the Gateway',
+  ],
+  [
+    /not paired|pairing required|device .*(?:pair|approv)|requires? pairing/i,
+    'this Mac isn’t paired with it yet',
+  ],
+  [
+    /disconnected before|outcome is unknown/i,
+    'the Gateway disconnected before it could confirm the message was accepted; check the session before retrying',
+  ],
+  [
+    /unauthori[sz]ed|forbidden|invalid (?:or expired )?token|token (?:was )?(?:rejected|invalid|expired|mismatch)|auth(?:entication)? (?:failed|required|error)|bad credentials|\b40[13]\b/i,
+    'it didn’t accept the token',
+  ],
+  [/ECONNREFUSED|connection refused/i, 'the connection was refused'],
+  [
+    /ENOTFOUND|EAI_AGAIN|getaddrinfo|dns|could not resolve|name or service not known/i,
+    'its address couldn’t be found',
+  ],
+  [
+    /certificate|\bTLS\b|\bSSL\b|CERT_|self[- ]signed|handshake/i,
+    'the secure connection couldn’t be made',
+  ],
+  [/ETIMEDOUT|timed? ?out|timeout|deadline/i, 'it took too long'],
+  [
+    /ECONNRESET|EPIPE|socket hang up|disconnect|connection (?:closed|lost|reset)|closed unexpectedly/i,
+    'the connection was lost',
+  ],
+  [
+    /quota|rate[- ]?limit|too many requests|\b429\b|overloaded/i,
+    'its quota or rate limit was reached',
+  ],
+  [/no session found/i, 'no session has that name'],
 ];
 
-/** A word that is written as a token: long, with a digit and a letter, and no sentence in it. */
-const tokenLike = (word: string, least: number) =>
-  word.length >= least &&
-  /\d/.test(word) &&
-  /[A-Za-z]/.test(word) &&
-  /^[A-Za-z0-9+_=-]+$/.test(word);
-
-function scrubbed(text: string): string {
-  let scrubbedText = text;
-  for (const [form, instead] of ADDRESS_FORMS) scrubbedText = scrubbedText.replace(form, instead);
-  return scrubbedText
-    .split(/(\s+)/)
-    .map((word) => (tokenLike(word, 20) ? '…' : word))
-    .join('');
-}
-
-/**
- * The first line of an agent's message, as plain words, and no longer than stderr's are kept. All of
- * the message is scrubbed first, so that a token the agent broke across lines is not left in the
- * first line's part of it.
- */
-function firstLine(text: unknown): string {
-  if (typeof text !== 'string') return '';
-  const lines = text
-    .trim()
-    .split('\n')
-    .map((line) => plain(line));
-  const clean = scrubbed(lines.join('\n')).split('\n');
-  let first = clean[0] ?? '';
-  // A token that goes on in the next line may be short here: its last word is not shown if the
-  // next line starts like the rest of a token.
-  if (lines.length > 1 && tokenLike((lines[1] ?? '').trim().split(/\s/)[0] ?? '', 8)) {
-    first = first.replace(/\S+$/, (word) => (tokenLike(word, 8) ? '…' : word));
-  }
-  return clip(first, 200);
-}
-
-function errorMessage(error: unknown): string {
-  if (!isRecord(error)) return '';
-  // An agent that fails inside a request may say why only in `data`, as OpenClaw's bridge does
-  // (`-32603 Internal error`, with the words in `data.details`): the words are the better ones.
+/** The texts of an error that say what it is, which are read and never shown. */
+function errorTexts(error: unknown): string[] {
+  if (!isRecord(error)) return [];
   const data = error['data'];
-  const details = isRecord(data) ? firstLine(data['details']) : '';
-  return details || firstLine(error['message']);
+  const found: unknown[] = [error['message']];
+  if (isRecord(data))
+    found.push(
+      data['details'],
+      data['message'],
+      data['kind'],
+      data['type'],
+      data['code'],
+      data['error'],
+    );
+  else found.push(data);
+  return found
+    .filter((text): text is string => typeof text === 'string')
+    .map((text) => text.slice(0, 2000));
+}
+
+/** The known failure these words are, in Redlines' words, or undefined. */
+function knownFailure(texts: readonly string[]): string | undefined {
+  const all = texts.join('\n');
+  return KNOWN_FAILURES.find(([form]) => form.test(all))?.[1];
+}
+
+/** What a failed request says: the known failure after `lead`, else that it failed, with its code. */
+function failureLine(name: string, lead: string, error: unknown): { text: string; known?: string } {
+  const known = knownFailure(errorTexts(error));
+  if (known !== undefined) return { text: `${name} ${lead}: ${known}.`, known };
+  const code = isRecord(error) && typeof error['code'] === 'number' ? error['code'] : undefined;
+  return { text: code === undefined ? `${name} failed.` : `${name} failed (code ${code}).` };
 }
 
 function isAuthRequired(error: unknown): boolean {
   return (
     isRecord(error) &&
-    (error['code'] === AUTH_REQUIRED || /auth/i.test(firstLine(error['message'])))
+    (error['code'] === AUTH_REQUIRED ||
+      (typeof error['message'] === 'string' && /auth/i.test(error['message'].slice(0, 2000))))
   );
 }
 
@@ -447,7 +463,7 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
   switch (message['id']) {
     case INITIALIZE:
       if (error !== undefined) {
-        return { type: 'error', message: `${name} couldn’t start: ${errorMessage(error)}` };
+        return { type: 'error', message: failureLine(name, 'couldn’t start', error).text };
       }
       if (result['protocolVersion'] !== PROTOCOL_VERSION) {
         return {
@@ -474,18 +490,12 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
       }
       const sessionId = result['sessionId'];
       if (error !== undefined || typeof sessionId !== 'string') {
-        const why = errorMessage(error);
+        const { text, known } = failureLine(name, 'couldn’t open a session', error);
         // More than one agent at the Gateway, and none named: say where to name one (#401).
-        const hint =
-          why && /agent-prefixed session key|select an agent explicitly/i.test(why)
-            ? ' Name the agent when you add it, in Preferences › Agents.'
-            : '';
-        return {
-          type: 'error',
-          message: why
-            ? `${name} couldn’t open a session: ${why}${hint}`
-            : `${name} couldn’t open a session.`,
-        };
+        const hint = known?.startsWith('more than one agent')
+          ? ' Name the agent when you add it, in Preferences › Agents.'
+          : '';
+        return { type: 'error', message: `${text}${hint}` };
       }
       state.sessionId = sessionId;
       state.send(
@@ -498,8 +508,7 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
     }
     case PROMPT: {
       if (error !== undefined) {
-        const why = errorMessage(error);
-        return { type: 'error', message: why ? `${name} stopped: ${why}` : `${name} stopped.` };
+        return { type: 'error', message: failureLine(name, 'stopped', error).text };
       }
       switch (result['stopReason']) {
         case 'end_turn': {
@@ -508,7 +517,7 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
             return {
               type: 'error',
               message: state.interruption
-                ? `${name} stopped: ${state.interruption}`
+                ? `${name} stopped: ${state.interruption}.`
                 : `${name} stopped.`,
             };
           }
@@ -570,7 +579,7 @@ function fromUpdate(params: unknown, state: AcpState): AgentEvent | null {
       if (isRecord(content) && content['type'] === 'text' && typeof content['text'] === 'string') {
         const text = content['text'];
         if (state.bridge && text.startsWith(INTERRUPTION)) {
-          state.interruption = firstLine(text.slice(INTERRUPTION.length));
+          state.interruption = knownFailure([text.slice(INTERRUPTION.length, 2000)]) ?? '';
         } else {
           state.message += text;
         }

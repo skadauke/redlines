@@ -472,48 +472,73 @@ describe('the Agent Client Protocol provider', () => {
       type: 'error',
       message: 'Stopped.',
     });
-    expect(await endsWith(undefined, { code: -32603, message: 'Quota exceeded\nmore' })).toEqual({
-      type: 'error',
-      message: 'Gemini stopped: Quota exceeded',
-    });
-    // As long as stderr's last line may be, and only as it shows.
-    const long = await endsWith(undefined, { code: 1, message: `\u202E${'ab '.repeat(100)}` });
-    expect(long).toEqual({ type: 'error', message: `Gemini stopped: ${'ab '.repeat(66)}a…` });
-    // Never a place or a credential that the agent says in a failure (#401); words and paths stay.
-    const said = async (message: string) =>
-      ((await endsWith(undefined, { code: -32603, message })) as { message: string }).message;
-    const hides = async (message: string, secret: string) => {
-      const line = await said(message);
-      expect(line, message).not.toContain(secret);
-      expect(line, message).toMatch(/^Gemini stopped: /);
-    };
-    await hides('connect failed: wss://gw.example.ts.net/s3cr3t?token=abc123 refused', 's3cr3t');
-    await hides('connect ECONNREFUSED [::1]:18789', '18789');
-    await hides('connect ECONNREFUSED ::1', 'zzz-none');
-    await hides('connect to gateway.local:443 failed', 'gateway.local');
-    await hides('connect ECONNREFUSED 192.168.1.20:18789', '192.168');
-    await hides('refused by mini.tail1234.ts.net', 'tail1234');
-    await hides('unauthorized: Bearer abc123def456', 'abc123def456');
-    await hides('unauthorized: Basic dXNlcjpwYXNz', 'dXNlcjpwYXNz');
-    await hides('bad request {"token":"sk-abc123"}', 'sk-abc123');
-    await hides('bad request {"password": "hunter2 x"}', 'hunter2');
-    await hides('rejected token=abcd1234 here', 'abcd1234');
-    await hides('rejected api_key: K9x8y7', 'K9x8y7');
-    await hides(
-      'unauthorized, token k3J9sdfhwe83hf9283hfsdkjfh23498sdf was not accepted',
-      'k3J9sdf',
-    );
-    // A token broken across lines: neither part is in the line that is kept.
-    await hides('token rejected: k3J9sdfh83hf\n92kdjfh23498sdf', 'k3J9sdfh83hf');
-    // Plain words, names and paths stay as they are, even long ones.
-    for (const plainWords of [
-      'No session found with label: plan-review',
-      'Quota exceeded for the security-review-of-the-importer-section-and-more',
-      'No such file /Users/ada/code/notes-on-the-importer-rollout.md',
-      'Gateway timed out after 30 seconds',
-    ]) {
-      expect(await said(plainWords)).toBe(`Gemini stopped: ${plainWords}`);
+    const said = async (message: string, data?: unknown) =>
+      (
+        (await endsWith(undefined, {
+          code: -32603,
+          message,
+          ...(data === undefined ? {} : { data }),
+        })) as { message: string }
+      ).message;
+    // Each failure Redlines knows reads as its own words, whatever the agent wrote (#401).
+    const KNOWN: [string, string][] = [
+      ['connect ECONNREFUSED 127.0.0.1:18789', 'the connection was refused'],
+      ['Connection refused', 'the connection was refused'],
+      ['request ETIMEDOUT', 'it took too long'],
+      ['Gateway timeout after 30 seconds', 'it took too long'],
+      ['getaddrinfo ENOTFOUND gw.example.net', 'its address couldn’t be found'],
+      ['DNS lookup failed', 'its address couldn’t be found'],
+      ['unable to verify the first certificate', 'the secure connection couldn’t be made'],
+      ['TLS handshake failed', 'the secure connection couldn’t be made'],
+      ['Unauthorized', 'it didn’t accept the token'],
+      ['invalid token', 'it didn’t accept the token'],
+      ['authentication failed', 'it didn’t accept the token'],
+      ['device not paired', 'this Mac isn’t paired with it yet'],
+      ['pairing required', 'this Mac isn’t paired with it yet'],
+      ['socket hang up', 'the connection was lost'],
+      ['Quota exceeded', 'its quota or rate limit was reached'],
+      ['429 Too Many Requests', 'its quota or rate limit was reached'],
+      ['No session found with label: plan-review', 'no session has that name'],
+    ];
+    for (const [raw, words] of KNOWN) {
+      expect(await said(raw), raw).toBe(`Gemini stopped: ${words}.`);
     }
+    // The words are found in the error's data too, and its JSON kinds.
+    expect(await said('Internal error', { details: 'connect ECONNREFUSED' })).toBe(
+      'Gemini stopped: the connection was refused.',
+    );
+    expect(await said('Internal error', { kind: 'auth_failed' })).toBe(
+      'Gemini failed (code -32603).',
+    );
+    // Anything else says that it failed, with the code, and none of what was said.
+    const SECRETS = [
+      'wss://gw.example.ts.net/s3cr3t?token=abc123',
+      'connect to [::1]:18789 failed',
+      '::1 refused',
+      'gateway.local:443',
+      '192.168.1.20:18789',
+      'mini.tail1234.ts.net',
+      'Bearer abc123def456',
+      'Basic dXNlcjpwYXNz',
+      'Authorization: Token x9y8z7',
+      '{"token":"sk-abc123"}',
+      'sk-proj-abcdefghijklmnopqrstuvwx',
+      'token abc123def',
+      'password hunter2',
+      'pwd=hunter2',
+      'Cookie: session=abcdef; theme=dark',
+      'ada:pw@gw.example.net',
+      'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N',
+      'k3J9sdfhwe83hf9283hfsdkjfh23498sdf',
+      'abcdefghijklmnopqrstuvwxyz\nabcdefghijklmnopqrstuvwxyz',
+      'claude-opus-4-1-20250805 at 0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0',
+      'No such file /Users/ada/code/notes-on-the-importer-rollout.md',
+    ];
+    for (const raw of SECRETS) {
+      expect(await said(raw), raw).toBe('Gemini failed (code -32603).');
+    }
+    const odd = await endsWith(undefined, { message: 'Something went wrong: wss://x/secret' });
+    expect(odd).toEqual({ type: 'error', message: 'Gemini failed.' });
   });
 
   it('says plainly when the agent needs signing in, or speaks another version', async () => {
@@ -760,7 +785,7 @@ describe('OpenClaw’s bridge', () => {
     expect(events.at(-1)).toEqual({
       type: 'error',
       message:
-        'Moby stopped: The Gateway disconnected before OpenClaw could confirm whether this message was accepted, so its final outcome is unknown. Check the session before retrying.',
+        'Moby stopped: the Gateway disconnected before it could confirm the message was accepted; check the session before retrying.',
     });
     expect(events.some((event) => event.type === 'done')).toBe(false);
   });
@@ -838,7 +863,7 @@ describe('OpenClaw’s bridge', () => {
     expect(events.at(-1)).toEqual({
       type: 'error',
       message:
-        'Moby couldn’t open a session: ACP bridge mode does not support per-session MCP servers. Configure MCP on the OpenClaw gateway or agent instead.',
+        'Moby couldn’t open a session: it doesn’t take tools from Redlines for a session; set them up at the Gateway.',
     });
   });
 
