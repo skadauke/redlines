@@ -17,7 +17,7 @@ import {
 } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import { joinsNewestStep, trackingField } from '@redlines/editor';
-import { newestView, parse } from '@redlines/format';
+import { embeddedPictures, newestView, parse } from '@redlines/format';
 
 /** A match, as positions in the document (CodeMirror's), which may span hidden markers. */
 export interface Match {
@@ -129,8 +129,30 @@ export function searchDoc(
   const tracked = options.skipTracked ? trackedRanges(doc) : [];
   const { scope } = options;
   const matches: Match[] = [];
-  for (const found of text.matchAll(expression)) {
-    if (!found[0]) continue;
+  // A picture embedded as a data: address is one thing, not the letters it is written in (#1622):
+  // no match is made in it or across it, and the search steps over its letters in one jump. A
+  // search that stepped through them would use up its matches (`MAX_MATCHES`) before the text
+  // that follows, and Replace All would damage the picture.
+  const pictures = embeddedPictures(text);
+  let skip = 0;
+  const advance = (index: number): number => {
+    const code = text.charCodeAt(index);
+    const pair = expression.unicode && code >= 0xd800 && code <= 0xdbff && index + 1 < text.length;
+    return pair ? index + 2 : index + 1;
+  };
+  expression.lastIndex = 0;
+  for (let found = expression.exec(text); found; found = expression.exec(text)) {
+    if (!found[0]) {
+      expression.lastIndex = advance(found.index);
+      continue;
+    }
+    const end = found.index + found[0].length;
+    while (skip < pictures.length && pictures[skip]!.to <= found.index) skip++;
+    const picture = pictures[skip];
+    if (picture && found.index < picture.to && end > picture.from) {
+      expression.lastIndex = picture.to;
+      continue;
+    }
     // From after the markers that sit before the match, to before those after it.
     const from = map.toSource(found.index, 1);
     const to = map.toSource(found.index + found[0].length, -1);

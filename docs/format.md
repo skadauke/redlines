@@ -1529,6 +1529,14 @@ Alpha one <!--del k3x9 two three.\n\n## Middle heading\n\nGamma four -->five six
 
 The merged block keeps the first block's type, as in Word. Rejecting puts the exact bytes back.
 
+A deletion of whole lines, from the start of a block's line to the start of a later block's, merges
+nothing: the lines go, and the block after them keeps its own type, as in Word when whole paragraphs
+are deleted with their marks. A write of it that the newest view reads with other line prefixes
+than the edit asked for (the deletion of a bullet list and the first item of a numbered list after
+it, written from the bullet's text to the next item's, which keeps the bullet and takes the number)
+is no write: the unit is replaced (§3.12), or, where no unit can be, the change is refused with words
+(#438).
+
 **A join** is a deletion of the break and the second block's prefix:
 `Para<!--del j7mm \n\n## -->Heading text`. A change that starts at the first column of a line with
 a prefix (`- `, `> `, `## `) and goes on past it changes the text after the prefix, and the prefix
