@@ -17,13 +17,23 @@ test.describe('acknowledgements @views', () => {
     // A heading for each package; the licenses are the document's text, word for word.
     const text = await j.text();
     const headings = text.split('\n').filter((line) => line.startsWith('## '));
-    expect(headings).toEqual(['## nspell 2.1.5', '## is-buffer 2.0.5', '## dictionary-en 4.0.0']);
+    // Every package the app ships (#1656): the page's npm packages, then the Rust crates.
+    expect(headings.length).toBeGreaterThan(300);
+    for (const heading of ['## nspell 2.1.5', '## is-buffer 2.0.5', '## dictionary-en 4.0.0']) {
+      expect(headings).toContain(heading);
+    }
+    expect(headings.some((heading) => heading.startsWith('## @codemirror/view '))).toBe(true);
+    expect(headings.some((heading) => heading.startsWith('## tauri '))).toBe(true);
     // Drawn as Markdown: no banner of the text file, no fence or `#` shown as typed.
     const drawn = await j.drawn();
     expect(drawn).toContain('Acknowledgements');
     expect(drawn).not.toContain('=====');
     // An address in angle brackets is drawn with them, not read as a link or a tag.
-    expect(drawn).toContain('Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>');
+    await j.caretAfter('Copyright (c) 2016 Titus Wormer');
+    expect(await j.drawn()).toContain('Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>');
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('.rl-scroller')!.scrollTop = 0;
+    });
     await expect(page.locator('.cm-content .rl-h1')).toHaveCount(1);
     await expect(page.locator('.cm-content .rl-h2').first()).toBeVisible();
     await j.shot('acknowledgements-top');

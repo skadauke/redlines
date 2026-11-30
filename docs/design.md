@@ -605,7 +605,12 @@ The window, on the desktop:
   Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch. Its
   Acknowledgements link opens the notices of the software and word lists the app includes, which
   their licenses ask to be shown, in a window of the app that shows them as a Markdown document: a
-  heading for each package, with what it is and its license, word for word. The window is a
+  heading for each package, with its license and its kind, and its license text word for word. It lists every
+  third-party package the app ships: the npm packages of the page and of the Quick Look preview (the fonts
+  among them), and the Rust crates of the app and of its command line, then the works that are no package.
+  `apps/desktop/scripts/make-notices.ts` writes the file from the packages (`--write`), CI's desktop job
+  fails when it is not what they make (`--check`), and `src/notices.node.test.ts` fails when a shipped
+  package has no notice (#1656). The window is a
   document window that is read-only: the person reads, selects, finds and copies, and no key,
   command or paste edits it (each says why), and "Read only" stands beside its name. It has no file
   and nothing unsaved, so closing it asks nothing; Save As… writes a copy, which is an ordinary
@@ -3807,7 +3812,8 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     it and draws its page: measured for `.qmd` and `.Rmd` where another app's type is theirs, with
     the type listed, and not for a type it doesn't list, where macOS's own text thumbnailer draws the
     text (docs/releasing.md, "Finder thumbnails", #1560). A Markdown file's own type is Apple's, and
-    which extension Finder asks for it is not settled there.
+    there too the system asks Redlines' extension and draws its page (measured with the installed
+    build; `PROBE_EXPECT=md.redlines.editor.thumbnail` makes the probe fail where it doesn't).
 
 ## 11. Security and privacy
 
