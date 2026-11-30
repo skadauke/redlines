@@ -76,8 +76,12 @@ interface Hook {
         selection: { main: { anchor: number; head: number } };
       };
       contentDOM: HTMLElement;
+      scrollDOM: HTMLElement;
       viewport: { from: number; to: number };
-      coordsAtPos(pos: number): { left: number; right: number; top: number; bottom: number } | null;
+      coordsAtPos(
+        pos: number,
+        side?: -1 | 1,
+      ): { left: number; right: number; top: number; bottom: number } | null;
       domAtPos(pos: number): { node: Node; offset: number };
       focus(): void;
       requestMeasure(): void;
@@ -194,8 +198,8 @@ export class Journey {
             context.drawImage(bitmap, 0, 0);
             return context.getImageData(0, 0, bitmap.width, bitmap.height);
           };
-          const [a, b] = await Promise.all([read(one as string), read(two as string)]);
-          const scale = a.width / (width as number);
+          const [a, b] = await Promise.all([read(one), read(two)]);
+          const scale = a.width / width;
           let left = Infinity;
           let top = Infinity;
           let right = -1;
@@ -217,10 +221,10 @@ export class Journey {
           }
           if (right < 0) return null;
           return {
-            left: (x as number) + left / scale,
-            top: (y as number) + top / scale,
-            right: (x as number) + (right + 1) / scale,
-            bottom: (y as number) + (bottom + 1) / scale,
+            left: x + left / scale,
+            top: y + top / scale,
+            right: x + (right + 1) / scale,
+            bottom: y + (bottom + 1) / scale,
           };
         },
         [hidden.toString('base64'), shown.toString('base64'), clip.x, clip.y, clip.width] as const,
