@@ -189,7 +189,13 @@ stands beside the move's insertion and is read as the copy's (`edgeInsertions` i
 another at the edge is in the copy before either is decided and after, and accepting one makes its
 markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
 when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
-alone at the edge). What another person writes in the copy that the move can't carry back yet (an
+alone at the edge). In a moved table, the move's closer and split end the last row's line; they are
+the table's end (`tableTail` in `table-rows.ts`), so that a row inserted below the last one goes in
+front of them, in the copy, and moving rows leaves them at the end. Moving the last row used to take
+them along, and write the row's old text from the original view, which has no copy (another line of
+the file came out). A row or a column moved there would be kept below the table, outside the copy,
+and is widened (`keepsBelowTail` in `table-ops.ts`); `block-move-table-ops.test.ts` holds both,
+every order alike, exactly. What another person writes in the copy that the move can't carry back yet (an
 edit that would be written inside the copy, which is widened over the whole move instead, and a mark
 across its edge) is listed in #1517.
 

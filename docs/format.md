@@ -2636,6 +2636,17 @@ that the text of a cell a mark ends is the text in front of the closer.
 - A new header row has the marker in its first header cell. The old header becomes body row 1, and
   rejecting the insertion makes it the header again. Making an existing row the header is a move
   to the top.
+- **The table's end.** Closers and splits after the closing pipe of the last row, and nothing else,
+  end marks that the whole table stands in: the insertion of a moved table's copy and its split
+  (§3.14), or someone's insertion of the table. They are the table's end, not the last row's. A row
+  inserted below the last one goes in front of them, in those marks, so that rejecting the move or
+  the insertion takes it with the table; a row moved there, or the last row moved up, leaves them
+  at the end of the table's last line; and a row's old text (a moved or deleted row's payload) is
+  the row without them, read on its own where the table is in no original view (#1517). Rows and
+  columns kept as deletions below such a table would stand outside those marks: deleting or
+  moving a row or a column of another person's moved or inserted table is written as a
+  replacement (§3.12), which takes in a moved table's whole move (§3.14), and in a table that is
+  your own pending insertion the operation is made in your text, as Track Changes off makes it.
 
 **An inserted column** carries `<!--ins ID col-->` and one space at the start of its header cell.
 Its body cells and delimiter cell carry no marks. Rejecting it removes every cell of the column and
@@ -4122,11 +4133,14 @@ deletion.
     two are an insertion and a deletion from then on, since no decision in the old text could reach
     the kept copy. While the replacement is pending, its new text is what the newest view reads,
     whatever is decided in the old: rejecting the move there doesn't take the block back to the old
-    place until the replacement is rejected too. An edit written inside the copy, as in a moved row,
-    which the move would carry back, is left in #1517: a format change, a whole-copy deletion, the
-    table operations of a moved table (moving a row or a column of one, and inserting a row in one
-    moved up, are written at their own grain today, and rejecting the move after them is refused),
-    and a mark across the copy's edge.
+    place until the replacement is rejected too. Moving a row or a column of a moved table is
+    written so too: its old place would be kept below the table, after the move's closer and split,
+    outside the copy (§3.7, "The table's end"). A row inserted in a moved table, below its last row
+    too, and a column inserted in it are written in the copy, and the move carries them back. An
+    edit written inside the copy, as in a moved row, which the move would carry back, is left in
+    #1517: a format change, a whole-copy deletion, a moved table's row and column deletions and
+    moves (each needs the move's decisions to take the deletions kept below the table with the
+    copy), and a mark across the copy's edge.
 
   Tested: `block-move-carried.test.ts`
   (another person's insertion, deletion and substitution in a moved table, up and down; their
@@ -4139,7 +4153,9 @@ deletion.
   by a third, judged by micromark), and `block-move-widened.test.ts` (the whole copy deleted, a word
   of a paragraph and of a moved table's cell made bold, a row and a column of a moved table deleted,
   a deletion across the copy's end, and a move past more blocks than a replacement holds; in every
-  order, exactly).
+  order, exactly), and `block-move-table-ops.test.ts` (rows inserted below a moved table's last row,
+  moved up and down, in a CRLF file too; a row and a column of a moved table moved; the same with
+  Track Changes off; in every order, exactly).
 - **What the move must not break.** A fine write that puts a marker right after a tag alone on its
   line (CommonMark's seventh kind of HTML block, a picture given a size) or a thematic break is not
   used: the line would read as a paragraph, and a closer there goes on the next line (§3.5). The next way is tried, then

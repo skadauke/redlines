@@ -31,14 +31,47 @@ export function rowTextOf(text: string, row: TableRowRead): string {
   return text.slice(row.from, row.to);
 }
 
-function patched(text: string, row: TableRowRead, patch: readonly TextChange[]): string {
+/** Closers and splits after the closing pipe of a line, and nothing else. */
+const TAIL = /(?:^|[^\\])(?:\\\\)*\|((?:<!--\/\w+-->|<!--split \w+-->)+)$/;
+
+/**
+ * The markers after the closing pipe of a table's last row, where they are closers and splits and
+ * nothing else: the ends of the marks that the whole table stands in, the insertion of a moved
+ * table's copy and its split (format §3.14), or someone's insertion of the table. They are the
+ * table's end, not its last row's: whatever row comes last, they stay at the end of the table's last
+ * line, and a row written below the last one goes in front of them, inside those marks (#1517).
+ */
+export function tableTail(text: string, table: TableRead): Range | null {
+  const last = table.rows.at(-1);
+  if (!last || table.rows.length < 2) return null;
+  const length = rowTail(text, last);
+  return length > 0 ? { from: last.to - length, to: last.to } : null;
+}
+
+/** The length of the closers and splits after a row's closing pipe (`tableTail`), or 0. */
+export function rowTail(text: string, row: TableRowRead): number {
+  return TAIL.exec(text.slice(row.from, row.to))?.[1]?.length ?? 0;
+}
+
+/** Where a row's own text ends: before the table's tail, for the last row (`tableTail`). */
+function rowEnd(table: TableRead, tail: Range | null, src: number): number {
+  const row = table.rows[src] as TableRowRead;
+  return tail && src === table.rows.length - 1 ? tail.from : row.to;
+}
+
+function patched(
+  text: string,
+  row: TableRowRead,
+  patch: readonly TextChange[],
+  to: number = row.to,
+): string {
   let out = '';
   let at = row.from;
   for (const change of patch.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
     out += text.slice(at, change.from) + change.insert;
     at = change.to;
   }
-  return out + text.slice(at, row.to);
+  return out + text.slice(at, to);
 }
 
 /** The indexes of a longest strictly increasing run of `values` (undefined ones left out). */
@@ -110,11 +143,14 @@ export function arrangeRows(
   const delimiterStays = first !== undefined && 'src' in first && first.src === 0 && keptAt.has(0);
 
   const rows = table.rows;
+  // The markers that end the table stay at the end of its last line, whichever row that is.
+  const tail = tableTail(text, table);
+  const end = (src: number) => rowEnd(table, tail, src);
   // The original lines: row 0, the delimiter row, rows 1…
   const lines: (Range & { row: number | 'delimiter' })[] = [
     { from: rows[0]?.from ?? table.from, to: rows[0]?.to ?? table.from, row: 0 },
     { ...table.delimiter, row: 'delimiter' },
-    ...rows.slice(1).map((row, i) => ({ from: row.from, to: row.to, row: i + 1 })),
+    ...rows.slice(1).map((row, i) => ({ from: row.from, to: end(i + 1), row: i + 1 })),
   ];
   const gone = lines.map((line) =>
     line.row === 'delimiter' ? !delimiterStays : !keepsSrc.has(line.row),
@@ -146,13 +182,13 @@ export function arrangeRows(
   const delimiterText = text.slice(table.delimiter.from, table.delimiter.to);
   final.forEach((item, i) => {
     if (keptAt.has(i) && 'src' in item) {
-      const row = rows[item.src] as TableRowRead;
       if (item.patch) changes.push(...item.patch);
-      anchor = row.to;
+      anchor = end(item.src);
       atStart = false;
     } else if ('src' in item) {
       const row = rows[item.src] as TableRowRead;
-      write(item.patch ? patched(text, row, item.patch) : rowTextOf(text, row));
+      const to = end(item.src);
+      write(item.patch ? patched(text, row, item.patch, to) : text.slice(row.from, to));
     } else write(item.text);
     if (i === 0 && !delimiterStays) write(delimiterText);
     else if (i === 0) {
@@ -160,6 +196,24 @@ export function arrangeRows(
       atStart = false;
     }
   });
+  // The tail goes to the end of the table's last line, where another row than the last ends it.
+  const last = final.at(-1);
+  const stays =
+    last !== undefined &&
+    'src' in last &&
+    last.src === rows.length - 1 &&
+    keptAt.has(final.length - 1);
+  if (tail && !stays) {
+    const markers = text.slice(tail.from, tail.to);
+    const written = writes.get(anchor) ?? '';
+    changes.push({ from: tail.from, to: tail.to, insert: '' });
+    writes.set(
+      anchor,
+      atStart && written.endsWith(eol)
+        ? written.slice(0, -eol.length) + markers + eol
+        : written + markers,
+    );
+  }
   for (const [at, insert] of writes) changes.push({ from: at, to: at, insert });
   return changes.toSorted((a, b) => a.from - b.from || a.to - b.to);
 }
