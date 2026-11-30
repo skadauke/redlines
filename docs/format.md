@@ -3994,16 +3994,27 @@ deletion.
     it and its opener after it, so that no marker of the move is left where its opener stood (at
     the start of an item's text, say). Every order of the decisions reads alike, in a file with LF
     or CRLF line breaks.
+  - **The copy's edges (#1517).** Typing at the copy's very first or last character, by anyone, the
+    mover included, is written beside the move's insertion, as at the edge of any insertion that
+    isn't the typist's own (§3.6), and is the copy's all the same: an insertion of no group whose
+    pieces stand right against the move's insertion, one after another, on the copy's lines (back
+    from a first opener that has no carrier of its own, and on from the last closer) is in the copy,
+    with what stands between its pieces, so that the copy is the same whichever of them is decided
+    first. Only typing at the copy's own start or end is its edge: the run back from the first opener
+    starts the copy's block (its first opener has a carrier, or nothing but a container's prefix
+    stands before it on its line), and the run on from the last closer ends it (nothing but markers
+    after it on its line). Text typed at the end of a list item next to a moved item's copy (whose
+    first opener stands at the end of the item above, before the move's split) is that item's, and
+    so is text at the start of the block after the copy, whatever is decided first (the review of
+    #1647). Rejecting the move takes it back with the block, pending. Accepting it, the move pending,
+    makes its markers the move's insertion's, joined to the pieces they meet, so that its text is the
+    copy's text and the kept copy is written again with it.
 
   A copy with no marks in it is decided as an insertion and a deletion, which reads the same. So is a
   copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
-  builds wrote it, and as typing at the copy's very start or end still joins it until #1517), and one
-  whose marks can't stand at the old place as they are (the decision would change the original view):
-  there the marks in the copy go with its insertion, as in any insertion. That is the cost of the
-  joining at the edges for now: once the mover has typed at the copy's first or last character,
-  another person's change in the copy is decided as before, and rejecting the move takes it away
-  with the copy, or leaves their insertion at the new place (#1517). Typing right before or after
-  their insertion, inside the copy, is no edge of it, and the move stays carried. A copy that holds a mark
+  builds wrote it, at its edges too), and one whose marks can't stand at the old place as they are
+  (the decision would change the original view): there the marks in the copy go with its insertion,
+  as in any insertion. A copy that holds a mark
   reaching out of it (a comment or a deletion across its edge) is decided as an insertion and a
   deletion too. Where the mark runs out across the copy's end, either half still decides the whole
   move, and accepting a change in the copy still writes the kept copy again, so that every order
@@ -4011,13 +4022,13 @@ deletion.
   half is decided alone, as in any move with no marks in its copy. A replacement whose old text takes
   in one half of a move and not the other (§3.12) drops the move's link: the two are an insertion and
   a deletion from then on, since no decision in the old text could reach the kept copy. What another
-  person writes so is not carried back by rejecting the move, and is listed in #1517: an insertion at
-  the copy's first or last character, which stands beside the move's insertion and not in it; an edit
+  person writes so is not carried back by rejecting the move, and is listed in #1517: an edit
   widened over the copy (deleting the whole copy, a format change in it, deleting or moving a row or a
   column of a moved table); a mark across the copy's edge. Tested: `block-move-carried.test.ts`
   (another person's insertion, deletion and substitution in a moved table, up and down; their
   insertion, deletion, substitution and comment in a moved paragraph, and the mover's own, inside the
-  copy and at its edges; a comment, a highlight, a third person's insertion and deletion on and in their
+  copy and at its edges; another person's typing at the edges of a paragraph, a table and an item,
+  and a third person's insertion in it; a comment, a highlight, a third person's insertion and deletion on and in their
   insertion; a list item; the file's last block, moved up; a paragraph and a table in a CRLF file; in
   every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
   tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,

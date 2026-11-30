@@ -156,9 +156,14 @@ marks on and in their insertion, a list item, the file's last block and CRLF fil
 with an edit in the copy by another person or by the mover, whose edits there are changes of their
 own (`track.ts`), and now and then a third person's comment, deletion or insertion nested in it: no
 warnings, the original view unchanged by the edits and by rejecting the move, their marks kept by
-it, and every order alike where the marks are few. What another person writes in the copy that the
-move can't carry back (an insertion at the copy's edge, an edit widened over the copy, a mark across
-its edge) is decided as before it, and is listed in #1517.
+it, and every order alike where the marks are few. Text typed at the copy's first or last character
+stands beside the move's insertion and is read as the copy's (`edgeInsertions` in `moved-blocks.ts`,
+#1517); what holds it is that the copy is read piece by piece, so that an insertion split around
+another at the edge is in the copy before either is decided and after, and accepting one makes its
+markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
+when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
+alone at the edge). What another person writes in the copy that the move can't carry back yet (an
+edit widened over the copy, a mark across its edge) is decided as before it, and is listed in #1517.
 
 ### The session harness: `packages/collab-sim`
 

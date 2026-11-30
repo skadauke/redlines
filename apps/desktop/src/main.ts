@@ -79,7 +79,9 @@ import { joinSession, type Session } from './session.ts';
 import type { SyncState } from '@redlines/sync';
 import { tauriSessionPorts } from './session-tauri.ts';
 import { browserSessionPorts, tabsCanShare } from './session-browser.ts';
-import { documentKind } from './file-names.ts';
+import { documentKind, markdownDialect } from './file-names.ts';
+import { findWorks, prepareWork } from './citation-insert.ts';
+import { createCitationSheet } from './ui/citation-sheet.ts';
 import {
   createHost,
   dirname,
@@ -1076,6 +1078,82 @@ editor.commands.register([
       const spot = editor.imageSpot();
       if (!spot) return false;
       void insertChosenImages(spot);
+      return true;
+    },
+  },
+]);
+
+/**
+ * Insert Citation… (`citation.insert`, #1603): a work looked up by its DOI or in Crossref, added to
+ * the document's bibliography (`references.bib` beside it, named in the front matter, when it has
+ * none) and cited at the caret as `[@key]`, in one step. The lookup goes out only when the person
+ * presses Look Up (`host.lookupCitation`). The app's own command, since the sheet and the files are.
+ */
+const citationSheet = createCitationSheet({
+  container: app,
+  find: (input) => findWorks(host, input),
+  insert: async (work) => {
+    const prepared = await prepareWork(
+      { host, text: () => editor.getDoc(), resolve: includedFile },
+      work,
+    );
+    const { view } = editor;
+    const at = view.state.selection.main.to;
+    // A space apart from the word before it, as a citation is written after one.
+    const before = view.state.sliceDoc(Math.max(0, at - 1), at);
+    const cite = `${before !== '' && !/[\s([]/.test(before) ? ' ' : ''}[@${prepared.key}]`;
+    // The citation goes in first, alone, as the person's own insertion (tracked while Track Changes
+    // is on); the entry is written only once it is in, so that an edit the editor holds leaves
+    // nothing behind in the bibliography.
+    const length = view.state.doc.length;
+    view.dispatch({
+      changes: { from: at, insert: cite },
+      selection: { anchor: at + cite.length },
+      userEvent: 'input.type',
+      scrollIntoView: true,
+    });
+    if (view.state.doc.length === length) {
+      throw new Error('The citation can’t be put there.');
+    }
+    await prepared.write();
+    // The front matter's line is an edit of its own: it can't be tracked, so the editor asks as it
+    // does for any such edit, and the citation doesn't wait on the answer.
+    if (prepared.field) {
+      const front = view.state.doc.length;
+      view.dispatch({ changes: prepared.field, userEvent: 'input.type' });
+      if (view.state.doc.length === front) {
+        notice.flash(
+          `Added ${prepared.key} to ${prepared.file}. Name it in the front matter (bibliography: ${prepared.file}) to draw the citation.`,
+        );
+        return;
+      }
+    }
+    notice.flash(
+      prepared.reused
+        ? `Cited ${prepared.key}, which ${prepared.file} has already.`
+        : `Added ${prepared.key} to ${prepared.file}.`,
+    );
+  },
+  restoreFocus: () => editor.focus(),
+});
+
+editor.commands.register([
+  {
+    id: 'citation.insert',
+    title: 'Citation…',
+    menu: 'insert',
+    group: 'insert',
+    run: () => {
+      const name = controller.state.name;
+      if (markdownDialect(name) !== 'pandoc') {
+        notice.flash('Citations are for Quarto documents (.qmd).');
+        return true;
+      }
+      if (controller.state.path === null) {
+        notice.flash('Save the document first, so that its bibliography has a folder to go in.');
+        return true;
+      }
+      citationSheet.open();
       return true;
     },
   },

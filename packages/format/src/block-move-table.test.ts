@@ -6,8 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { blockRunAt, trackedBlockMove } from './block-move.ts';
 import { applyChanges } from './changes.ts';
 import { fineEdits } from './track.ts';
-import { expectEveryOrderRead } from './oracle.ts';
-import { ada, context, file } from './test-helpers.ts';
+import { expectEveryOrderRead, readAs } from './oracle.ts';
+import { accept, reject } from './decide.ts';
+import { EditError } from './errors.ts';
+import { parse } from './parse.ts';
+import { ada, bodyOf, context, file } from './test-helpers.ts';
 import { newestView, originalView } from './views.ts';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -111,6 +114,34 @@ describe('a tracked move of a table to every gap (#1279)', () => {
     });
   }
 
+  // Each file that some order of decisions reaches reads as its newest view, judged by micromark, as
+  // `expectEveryOrderRead` checks, with each file read once: two moves of a table, each a card of its
+  // own (#1517), are six marks, whose orders are too many to walk one by one.
+  const everyFileRead = (label: string, text: string) => {
+    const seen = new Set<string>();
+    const walk = (t: string, path: string) => {
+      if (seen.has(t)) return;
+      seen.add(t);
+      expect(readAs(bodyOf(t)), `${label}${path}`).toBe(readAs(newestView(t).text));
+      for (const { id } of parse(t).marks) {
+        for (const [step, decide] of [
+          [`${path} a${id}`, accept],
+          [`${path} r${id}`, reject],
+        ] as const) {
+          let next: string;
+          try {
+            next = applyChanges(t, decide(t, id));
+          } catch (error) {
+            if (!(error instanceof EditError)) throw error;
+            continue;
+          }
+          walk(next, step);
+        }
+      }
+    };
+    walk(text, '');
+  };
+
   it('several moves to the top of the file in a row read as tables in every order', () => {
     let text = file(`One.\n\n${TABLE}\n\nTwo.\n\n| C | D |\n| - | - |\n| 3 | 4 |\n\nThree.\n`);
     const top = (needle: string, last: string, seed: number) => {
@@ -125,10 +156,12 @@ describe('a tracked move of a table to every gap (#1279)', () => {
       const done = trackedBlockMove(text, run, gap, { ...context(ada), random: source(seed) });
       expect(done).toBeDefined();
       text = applyChanges(text, done!.changes);
-      expectEveryOrderRead(`to the top: ${needle}`, text);
+      everyFileRead(`to the top: ${needle}`, text);
     };
     top('| C | D |', '| 3 | 4 |', 11);
     top('| A | B |', '| 1 | 2 |', 29);
+    // Two moves, two cards: the second is no part of the first one's copy.
+    expect(new Set(parse(text).marks.map((mark) => mark.entry.group)).size).toBe(2);
     const newest = newestView(text).text;
     expect(newest.indexOf('| A | B |')).toBeLessThan(newest.indexOf('| C | D |'));
     expect(newest.indexOf('| C | D |')).toBeLessThan(newest.indexOf('One.'));
