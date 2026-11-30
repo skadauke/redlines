@@ -2259,8 +2259,9 @@ one session on one Mac, with no network, no account and no invitation.
 - **Nothing saves on its own** (#1347). The windows talk to each other as sessions on two
   computers would, and the file is written only when someone saves. Until then the unsaved edits
   live in the authority's log, in the app's support folder, and every window of the document shows
-  "Edited". Save in any window saves for all of them: a window that doesn't lead asks the leader,
-  which writes the file once and tells every window what it holds, so that "Edited" clears in each.
+  "Edited". Save in any window saves for all of them: the leader writes the file once, whether
+  its own window saved or another asked it to (a window that doesn't lead asks), and tells every
+  other window what it holds, so that "Edited" clears in each (#1596).
 - **Closing asks once, at the last window.** A window closes without a question while another
   window of the document stays open, and the authority has everything it made: the leader too,
   which writes nothing and hands the log to the next window. The last window with unsaved edits
