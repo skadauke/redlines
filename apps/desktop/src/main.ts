@@ -998,6 +998,7 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
     getParsed: () => editor.getParsed(),
     getMet: () => settings.people,
     me: author.handle,
+    getOwnColor: () => author.color,
     // The default agent comes first in the list (#528).
     agents: () => defaultFirst(knownAgents, loadSettings().defaultAgent),
     agentsOnly,
@@ -3109,7 +3110,7 @@ watchSettings((changed) => {
   editor.setMarkupView(settings.markupView);
   editor.setPeople(settings.people);
   const next = authorFrom(settings, gitAuthor);
-  if (next.handle !== author.handle || next.name !== author.name) {
+  if (next.handle !== author.handle || next.name !== author.name || next.color !== author.color) {
     setAuthor(next);
     editor.setAuthor({ ...author });
     // The sidebar's foot shows the name.

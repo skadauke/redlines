@@ -989,9 +989,14 @@ mode has no counterpart in the desktop app.
 - **Word's vocabulary, in a color per author:** insertions underlined, deletions struck through,
   highlights tinted, and comments in a rail. As in Word, the changed text itself takes the
   author's color.
-- **Author colors.** Yours is the first of the palette's eight: red, the app's own color and the
-  Track Changes pen's (§6.6), so your insertions look like redlines, not like links. You can pick
-  another at the first run (§5.11). Other people get colors on your machine, in order of appearance,
+- **Author colors.** Yours is the first of the palette's eight until you pick another: red, the
+  app's own color and the Track Changes pen's (§6.6), so your insertions look like redlines, not
+  like links. You pick yours from the eight on the first screen of the first launch (§5.11a) or in
+  Preferences › General › You (#1316); your changes, your comments and your caret are drawn in it.
+  It is this Mac's choice and no file records it, so changing it never rewrites an old document,
+  and no one else is shown in it: a color you take from the others' seven is theirs no more, six
+  are told apart in a document then, and the red goes unused, since it is the pen's. Other people
+  get colors on your machine, in order of appearance,
   and keep them across documents. In a live session, each person keeps the color they picked unless
   someone already shown has it. Within one document no two people share a color while there are
   seven or fewer others: if the record gives two of them one color (possible past seven people on
@@ -1865,11 +1870,11 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
 ### 5.11 First run (desktop)
 
 The desktop app asks a few questions the first time it starts. Every change and comment needs an
-author, and Redlines has no accounts; the first screen asks who you are, and the rest set up the
-agents and the Mac and show a short tour. What is built, screen by screen, is §5.11a. In an app
+author, and Redlines has no accounts; the first screen asks who you are, and the color your changes
+are drawn in, and the rest set up the agents and the Mac and show a short tour. What is built, screen by screen, is §5.11a. In an app
 that embeds Redlines, the identity comes from that app's login and there is no first run. Changing
-your name or email later never rewrites old files; a new email under the same name becomes an
-alias in the ledger ([format §5.3](format.md#53-people)).
+your name or email, or your color, later never rewrites old files (a color is no part of a file); a
+new email under the same name becomes an alias in the ledger ([format §5.3](format.md#53-people)).
 
 #### 5.11a The first-launch onboarding (#1206)
 
@@ -1887,7 +1892,10 @@ are done.
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323). Continue saves them as Preferences would.
+   (#1323); and **your color** (#1316): the theme's eight author colors as a row of swatches, red
+   chosen, with a line under them that shows a change in it ("Your changes will look like this and
+   this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
+   on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
    (Preferences › Agents: the agent's sheet, Use when no agent is named). With none found it says so and points to Preferences ›
    Agents.
@@ -1914,7 +1922,7 @@ with the answers so far filled in. An app that already has settings from an earl
 on a first launch and never shows it. Only the first window of a launch shows it, never a window
 opened for a document or for text.
 
-**Afterwards, in Preferences.** Name and handle: General. Default agent and the skill: Agents.
+**Afterwards, in Preferences.** Name, handle and color: General › You. Default agent and the skill: Agents.
 The command line and Quick Look: General. The tour has no place there; a dev build (no
 `redlines_release`, as for the dev log in §5.11) has Help › Replay Onboarding, which opens the
 same Welcome mode and then runs the tour, at any time.
