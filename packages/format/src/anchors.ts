@@ -16,6 +16,9 @@ import {
   nextLineStart,
   prefixLength,
 } from './blocks.ts';
+import { micromark } from 'micromark';
+import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough';
+import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { readBlocks } from './block-read.ts';
 import { EditError } from './errors.ts';
 import { plainPayload, snapOut } from './edit-support.ts';
@@ -55,6 +58,25 @@ export function checkAnchor(after: string, id: string, range: boolean, inCode: s
   const opens = markers.some((marker) => marker.type === 'open');
   const closes = !range || markers.some((marker) => marker.type === 'close');
   if (!opens || !closes) throw new EditError(inCode, 'inside-code');
+  // Where backticks are, the reader of the file has the last word: an anchor taken out of a code
+  // span (#1601) by the editor's reading of backtick runs must not be in code to micromark either,
+  // which would show its markers as text, and no marker may stand between two backticks, which
+  // would part their run and pair the spans otherwise.
+  const parts = new RegExp(`\`<!--/?[a-z]* ?${id}[^>]*-->\``);
+  if (after.includes('`') && (parts.test(after) || readMarkers(after, id) < markers.length)) {
+    throw new EditError(inCode, 'inside-code');
+  }
+}
+
+/** How many markers of the mark `id` micromark, with GFM, reads as HTML comments in `text`: one in
+ * code is escaped, and read as text. */
+function readMarkers(text: string, id: string): number {
+  const html = micromark(text, {
+    allowDangerousHtml: true,
+    extensions: [gfmStrikethrough(), gfmTable()],
+    htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
+  });
+  return html.match(new RegExp(`<!--/?[a-z]* ?${id}\\b`, 'g'))?.length ?? 0;
 }
 
 /** Where the text of the line that holds `position` starts: after the prefix of its block (`- `,
@@ -229,14 +251,18 @@ function placeAnchor(
   for (let attempt = 0; attempt < 24; attempt++) {
     const state = `${from} ${to}`;
     // Not inside a code span, where its markers would be code: the anchor takes the whole span in,
-    // as the refusal of it told the person to do (#1601); a point goes in front of it.
+    // as the refusal of it told the person to do (#1601); a point goes in front of it. Only a span
+    // with no backtick or emphasis delimiter right outside it, whose edges every reader agrees on
+    // and where a marker changes no emphasis; elsewhere the place is refused, as before.
     const point = from === to;
+    const clean = (span: Range | undefined): span is Range =>
+      span !== undefined && !/[`*_~]/.test((text[span.from - 1] ?? '') + (text[span.to] ?? ''));
     const openSpan = codeSpanAt(text, markers, from);
-    if (openSpan) from = openSpan.from;
+    if (clean(openSpan)) from = openSpan.from;
     if (point) to = from;
     else {
       const closeSpan = codeSpanAt(text, markers, to);
-      if (closeSpan) to = closeSpan.to;
+      if (clean(closeSpan)) to = closeSpan.to;
     }
     // Not inside an entity, a tag or a link that rejecting pending deletions puts together (#467).
     from = outOfRejected(text, markers, from, end) ?? from;

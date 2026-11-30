@@ -384,7 +384,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
-  ['packages/format/src/comments.ts', 'IN_CODE', 'widen', 'inventory #123'],
+  [
+    'packages/format/src/comments.ts',
+    'IN_CODE',
+    'widen',
+    'inventory #123: an end in a code span takes the whole span in (#1601); in an HTML comment, a code block, or a span whose edges readers differ on, refused (an HTML block is widened)',
+  ],
   [
     'packages/format/src/comments.ts',
     'There is no comment thread with the id ${id}.',
