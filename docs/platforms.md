@@ -40,6 +40,7 @@ Linux do today.
 | The Dock icon | `dock_icon.rs` | AppKit | The window's icon, from a PNG; the setting says "Rotate the Window Icon" (`src/dock-icon.ts`) |
 | Showing a file, opening a link or an image | `files.rs` (`reveal`), `links.rs` (`opener`), `project.rs` (`viewer`) | `open -R`, `open`, Preview | `explorer`, `rundll32`; `xdg-open` |
 | What Finder keeps beside a name | `project.rs` (`finder`) | Aliases and Open With, refused before opening | Not checked yet (#1452) |
+| Which drive a folder is on, for the pictures a document may show beyond its project (#1557) | `project.rs` (`Drives`, `Disk`) | The folder's device, which differs from its parent's where a volume is mounted; Linux: the same | Windows: the path's prefix, a drive letter or a share; not checked yet (#1452) |
 | A rename that never replaces | `files.rs` (`exclusive_rename`) | `renamex_np` | The system's own |
 | Where a dropped file landed | `image_files.rs` (`drop_points`) | wry gives points already | Physical pixels, which the window's scale turns into points |
 | Agents' processes | `agents/` | Process groups, Unix sockets, Homebrew's paths, Terminal sign-in, Tailscale's install through `osascript`, this Mac's name through `scutil` (`openclaw_this_mac`) | Linux: the same, though Terminal sign-in and Tailscale's install call the Mac's programs; Windows: left out, and the page says "Agents aren't available on Windows yet." (`src/agents-available.ts`, #1451) |

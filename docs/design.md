@@ -1636,8 +1636,13 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   copy the same way. The new link is an edit of the address alone, as any edit is: tracked when
   Track Changes is on, nested in another person's pending change when it is inside one, and with
   Track Changes off, asked about before it is written in their change, which is never dropped
-  unasked. A picture the new place reaches already, or that isn't in the old project, is left
-  alone. A notification says how many pictures were copied and how many links changed. When the
+  unasked. A picture the new place reaches already, or that the preview never showed, is left
+  alone. A picture from outside the old project, which the preview shows (below), is left where it
+  is until the person says so: the notification asks "2 pictures this document links to are outside
+  its folder, in ~/shared. Copy them to the new folder?", and Copy puts each into the new place's
+  folder for images and points its link at the copy as one more edit (#1557). Inside a repository
+  the project is the repository, so a picture anywhere in it goes along without a question, as it
+  did. A notification says how many pictures were copied and how many links changed. When the
   pictures can't be copied at all, a notification that stays says the new file's pictures will
   show as missing; when the links pointed at the copies can't be written, the document's notice
   says so, and Save writes them.
@@ -1694,8 +1699,16 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   is ever replaced: a taken name gets `-2`, `-3` and on, and an image that is there already, byte
   for byte, is linked and not copied again. A document that is in no project keeps an `images`
   folder beside it. A document in the home folder or at the disk's root has no project (#451): the
-  preview loads the images in its own folder alone, where an image added to it is copied. The setting can't
-  name another place on the disk. Only image files go in, by their
+  images that are added to it are copied into its own folder. The setting can't
+  name another place on the disk. A link may lead further than the project, to a picture that
+  several documents share, such as `../shared/map.png`, and the preview shows it, with a repository
+  or without (#1557): a picture shows when it is anywhere in the home folder, and for a document on
+  another drive than the home folder's, anywhere on that drive, hidden folders and files left out.
+  That reach is for pictures alone: no sidebar lists it, no agent reads it, and nothing in it opens
+  but an image, in Preview. Redlines still adds no picture outside the project's folder for images,
+  and Save As and Move To ask before one from outside the project goes along. For a picture in
+  Documents, Desktop or Downloads macOS may ask once whether Redlines may read that folder. Only
+  image files go in, by their
   names and by their first bytes, and no larger than the preview shows (50 MB). None goes in code,
   or in Plain while Track Changes is on, and the editor says why before anything is saved. Images
   pasted from the web keep their URLs: a clipboard with HTML on it, such as an image copied in a
@@ -2126,9 +2139,10 @@ browser's, no printing, no network, no document data and a scripted agent, and t
 without each: a half-written comment is gone with the page, and nothing is saved.
 
 **What a desktop window may read.** The files the person opened or saved (§11), and, through
-`asset:` URLs, the images in the project folders the sidebars show, hidden files left out: a file
-whose name and first bytes both say it is an image the preview shows, sent with a policy that lets
-nothing in it run. The app tells a window of paths by the same two limits: the names in a folder,
+`asset:` URLs, the images in the project folders the sidebars show and in the reach of each document
+(the home folder, or the document's drive where that is another one, #1557), hidden files left out:
+a file whose name and first bytes both say it is an image the preview shows, sent with a policy that
+lets nothing in it run. The app tells a window of paths by the same two limits: the names in a folder,
 only for a project folder a sidebar shows and for the folders below it that the sidebar lists (none
 hidden, none that git ignores); the real path of a file, links followed, only for a file the person
 opened or saved and for what is inside a project folder a sidebar shows, with no hidden name below
@@ -2139,9 +2153,10 @@ path that reaches it through a link, which a window can spell too, is not told a
 the person went through, and shows the project the path goes through (#458). The same limits decide
 what the app opens for a window in another app: an image or a PDF, in Preview, only when it is
 inside a project folder a sidebar shows and below no hidden name, so a window can't open one by
-naming the folder that holds it as its own project. Where a document sits directly in the home
-folder, that is the folder shown, and these limits reach as far down as it goes, though the images
-the preview loads stop at the document's own folder (#451). A link in a project that leads out of
+naming the folder that holds it as its own project; a picture, but no PDF, may also be in the reach
+of a document. Where a document sits directly in the home folder, that is the folder shown, and
+these limits reach as far down as it goes, though no folder is listed or opened but its own (#451).
+A link in a project that leads out of
 it is no more known than the file it leads to, and anything else asked of gets one refusal, which
 says nothing of whether the path is there. No window goes to an `asset:` URL itself. The files a
 Quarto document names and reads with it, its bibliography (`.bib`, `.bibtex` or CSL JSON `.json`),
