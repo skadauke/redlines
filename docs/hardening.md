@@ -189,9 +189,15 @@ stands beside the move's insertion and is read as the copy's (`edgeInsertions` i
 another at the edge is in the copy before either is decided and after, and accepting one makes its
 markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
 when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
-alone at the edge). What another person writes in the copy that the move can't carry back yet (an
-edit that would be written inside the copy, which is widened over the whole move instead, and a mark
-across its edge) is listed in #1517.
+alone at the edge). A comment or a highlight across the copy's edge is no part of the copy
+(`carriedMoves` leaves it out of `live`, and the decision leaves its marker where it stands, as for
+any annotation on text a decision takes away), so the move still carries the rest; a deletion across
+the copy's start is widened over the whole move (`joinsIntoCopy` in `track.ts`, read by
+`readsOtherAtBoundary`, which both the library and the keys ask). `block-move-copy-edges.test.ts`
+holds them, and their differentials found no write sound before and wrong after (the comments' found
+128 that read two ways before: a comment across the copy's end beside an insertion in it). What
+another person writes in the copy that the move can't carry back yet (an edit that would be written
+inside the copy, which is widened over the whole move instead) is listed in #1517.
 
 ### The session harness: `packages/collab-sim`
 

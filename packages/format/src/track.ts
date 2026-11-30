@@ -6115,6 +6115,9 @@ export function readsOtherAtBoundary(
   // stands and otherwise once the deletion is rejected: the unit is replaced (#1104).
   if (edits.some((edit) => afterBareDeletion(text, edit.from))) return true;
   if (hardBreakBesideDeletionReadsOtherwise(text, edits, changes)) return true;
+  // A deletion from the block before a moved block's copy into it (#1517): the unit that holds the
+  // whole move is replaced, as for one across the copy's end.
+  if (joinsIntoCopy(text, edits)) return true;
   // A deletion that leaves a decision emptying a list item right under a line of text, which the
   // file reads as an item and its newest view as the underline or more of that text (#1509).
   if (emptiesItemInDecisions(text, edits, changes)) return true;
@@ -6152,6 +6155,43 @@ export function readsOtherAtBoundary(
     // asks here, as `trackedEdits` does, so that both replace the unit.
     delimiterOrdersDiffer(text, edits, changes)
   );
+}
+
+/**
+ * Whether an edit takes text out from before the copy of a move of blocks into the copy, across the
+ * move's first opener (format §3.14, #1517): it joins the block before the copy to the copy's first
+ * block. The half of it in the copy can't go back with the copy, and the half before it would join
+ * that block to whatever followed it once the move is rejected, so that rejecting the move would take
+ * the other person's change away with the copy. Like a deletion across the copy's end, which no fine
+ * form writes, it is a replacement of the unit that holds the whole move (§3.12).
+ */
+function joinsIntoCopy(text: string, edits: readonly TextChange[]): boolean {
+  // Cheap first: a deletion, and a move of blocks in the ledger.
+  if (!edits.some((edit) => edit.from < edit.to) || !/\bmove: /.test(text)) return false;
+  const parsed = parse(text);
+  return parsed.marks.some((mark) => {
+    if (mark.kind !== 'ins' || mark.payload !== undefined) return false;
+    if (mark.entry.move === undefined || mark.entry.group === undefined) return false;
+    const first = mark.segments[0];
+    if (!first) return false;
+    const start = openerRange(first).to;
+    return edits.some((edit) => {
+      if (edit.from >= first.open.from) return false;
+      if (edit.to > start) return true;
+      // Up to the copy's first text, with only white space and markers left between: the break
+      // before the copy taken out from the end of a line's text (⌫ at the copy's start), which
+      // joins the two. A deletion of whole lines before the copy joins nothing.
+      const line = text.lastIndexOf('\n', edit.from - 1) + 1;
+      return (
+        /^(?:\s|<!--[\s\S]*?-->)*$/.test(text.slice(edit.to, start)) &&
+        /[\r\n]/.test(text.slice(edit.from, edit.to)) &&
+        text
+          .slice(line, edit.from)
+          .replace(/<!--[\s\S]*?-->/g, '')
+          .trim() !== ''
+      );
+    });
+  });
 }
 
 /**

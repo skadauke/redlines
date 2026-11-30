@@ -39,6 +39,9 @@ export interface CarriedMove {
   tail: string;
 }
 
+/** A comment or a highlight: an annotation, which no decision of the text under it decides. */
+const isNote = (mark: MarkRange) => mark.kind === 'cmt' || mark.kind === 'hl';
+
 /** Where a mark is: from its first marker to the end of its last. */
 function extent(text: string, mark: MarkRange): Range {
   const segments = mark.segments;
@@ -278,13 +281,18 @@ export function carriedMoves(
     if (content.from > content.to) continue;
     const inside = (range: Range) => range.from >= content.from && range.to <= content.to;
     const others = parsed.marks.filter((mark) => mark.entry.group !== group);
-    const inner = others.filter((mark) => {
+    const touching = others.filter((mark) => {
       const where = extent(text, mark);
       return where.from < span.to && where.to > span.from;
     });
-    // A mark that reaches out of the copy can't go back with it.
+    // A comment or a highlight that reaches out of the copy stays where it is, and keeps the end
+    // outside it (#1517): the copy goes back without its marker, as text that a decision takes away
+    // leaves an annotation's marker.
+    const notes = touching.filter((mark) => isNote(mark) && !inside(extent(text, mark)));
+    const inner = touching.filter((mark) => !notes.includes(mark));
+    // A change that reaches out of the copy can't go back with it.
     if (!reaching && inner.some((mark) => !inside(extent(text, mark)))) continue;
-    const { live, prefix } = copyOf(text, content, members);
+    const { live, prefix } = copyOf(text, content, [...members, ...notes]);
     // A copy with no marks in it is rejected as an insertion and a deletion are, which reads the same.
     // What the mover writes in it is a mark of its own too (`track.ts`), and goes back with it.
     if (inner.length === 0) continue;
@@ -346,12 +354,18 @@ export function resyncCarried(
   const group = insertion.entry.group;
   const members = parsed.marks.filter((mark) => group !== undefined && mark.entry.group === group);
   const { span, content } = copyBounds(text, insertion, edgeInsertions(text, parsed, insertion));
-  const inner = parsed.marks.filter((mark) => {
+  const touching = parsed.marks.filter((mark) => {
     if (mark.entry.group === group && group !== undefined) return false;
     const where = extent(text, mark);
     return where.from < span.to && where.to > span.from;
   });
-  const { live, prefix } = copyOf(text, content, members);
+  // A comment or a highlight that reaches out of the copy is no part of it (`carriedMoves`).
+  const notes = touching.filter((mark) => {
+    const where = extent(text, mark);
+    return isNote(mark) && (where.from < content.from || where.to > content.to);
+  });
+  const inner = touching.filter((mark) => !notes.includes(mark));
+  const { live, prefix } = copyOf(text, content, [...members, ...notes]);
   const read = inner.length === 0 ? live : originalOfCopy(parsed, live, prefix, inner);
   if (read === undefined) return [];
   const changes: TextChange[] = [];
