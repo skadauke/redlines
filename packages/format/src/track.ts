@@ -57,6 +57,7 @@ import {
   openerRange,
   prefixLength,
   scaffold,
+  siblingAfter,
   underlineOfBreak,
   viewBreaks,
   withoutMarkers,
@@ -524,12 +525,52 @@ function pastMarkers(plan: Plan, position: number): number {
   return at;
 }
 
+/**
+ * Where a new item's line break goes in front of a comment's or a highlight's opener that ends its
+ * line, whose range starts with the line break (format §4, #1570): in front of it, so that the new
+ * item stays outside the range and the opener follows the new item's bullet, where it starts no
+ * line. Undefined for any other break, which goes past the markers.
+ */
+function beforeRangeOpener(plan: Plan, position: number, trail: string): number | undefined {
+  if (!/\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(trail)) return undefined;
+  let at = position;
+  for (let step = 0; step < plan.markers.length; step++) {
+    const marker = plan.markers.find((m) => m.from === at && m.role !== 'ledger');
+    if (
+      !marker ||
+      marker.mark?.kind === 'split' ||
+      plan.text.slice(marker.from, marker.to).includes('\n')
+    ) {
+      return undefined;
+    }
+    if (
+      (marker.mark?.kind === 'cmt' || marker.mark?.kind === 'hl') &&
+      marker.role === 'open' &&
+      marker.segment?.close &&
+      !marker.segment.carrier &&
+      siblingAfter(
+        plan.text.slice(marker.to, marker.to + 400),
+        trail.slice(trail.lastIndexOf('\n') + 1),
+      )
+    ) {
+      // (Only openers and their kind before it on the line: a closer there ends a mark the break
+      // follows.)
+      return position === at ||
+        /^(?:<!--(?:cmt|hl) [a-z0-9]+(?: [^]*?)?-->)+$/.test(plan.text.slice(position, at))
+        ? position
+        : undefined;
+    }
+    at = marker.to;
+  }
+  return undefined;
+}
+
 /** The place for breaks that are typed with no text: after the markers that stand there, so that
  * none of them starts the new line, where a renderer would read the rest of it as raw HTML
  * (format §3.2). A marker after spaces would start it as well: it gets a line of its own when the
  * break has a blank line (a new block), and otherwise the break is refused. */
 function breakPosition(plan: Plan, position: number, trail: string, insertion = false): number {
-  const at = pastMarkers(plan, position);
+  const at = beforeRangeOpener(plan, position, trail) ?? pastMarkers(plan, position);
   // At the start of a line that goes on a paragraph's text, the split would stand alone there, an
   // HTML block that ends the paragraph, or the list it is in, which the file reads and the newest
   // view doesn't (#598: Return at the start of a lazy line that a pending change put there).
@@ -6039,7 +6080,15 @@ function itemFirstBeside(
 function takesItemFirstLine(text: string, edit: TextChange): boolean {
   if (edit.insert !== '' || edit.from >= edit.to) return false;
   const start = lineStart(text, edit.from);
-  const lead = withoutMarkers(text.slice(start, edit.from));
+  let lead = withoutMarkers(text.slice(start, edit.from));
+  // The line after an item's marker whose text starts with a mark's opener, alone after a task's
+  // box (format §3.3, `- [ ] <!--del k3x9 Tw-->⏎  o`): its text is the item's first line (the last
+  // Delete of a task item's text a key at a time, #1715).
+  if (/^[ \t>]*$/.test(lead) && start > 0) {
+    const above = lineStart(text, start - 1);
+    const line = text.slice(above, lineEnd(text, above));
+    if (/<!--(?:ins|del|sub) /.test(line) && /-->[ \t]*$/.test(line)) lead = withoutMarkers(line);
+  }
   if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+|#{1,6}[ \t]+)?$/.test(lead))
     return false;
   // What stays on the line is markers, and insertions of other people's at most (one typed at the
