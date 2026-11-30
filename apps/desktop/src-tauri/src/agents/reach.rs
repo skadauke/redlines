@@ -211,7 +211,21 @@ pub fn protected(home: &Path, roots: &[String]) -> Vec<Protected> {
         if let Ok(below) = root.strip_prefix(home) {
             let parts: Vec<&str> = below.iter().filter_map(|part| part.to_str()).collect();
             match parts.as_slice() {
-                [name @ ("Desktop" | "Documents" | "Downloads"), ..] => add(name, &home.join(name)),
+                [name @ ("Desktop" | "Documents" | "Downloads"), ..] => {
+                    // `~/Documents` that is a link into Dropbox, or a volume, is not the folder
+                    // macOS asks about: the folder it leads to is, and its own root names that
+                    // (#382). A link to somewhere macOS asks about nothing is no protected folder.
+                    let link = home.join(name);
+                    let leads_elsewhere = fs::canonicalize(&link).is_ok_and(|real| {
+                        real != link
+                            && ["Desktop", "Documents", "Downloads"]
+                                .iter()
+                                .all(|own| !real.starts_with(home.join(own)))
+                    });
+                    if !leads_elsewhere {
+                        add(name, &link);
+                    }
+                }
                 ["Library", "Mobile Documents", ..] => {
                     add("iCloud Drive", &home.join("Library/Mobile Documents"));
                 }
@@ -655,6 +669,41 @@ mod tests {
                 folder: "/Volumes/Backup".to_owned()
             }]
         );
+    }
+
+    #[test]
+    fn a_documents_folder_that_is_a_link_is_protected_by_where_it_leads() {
+        let temp = TempFolder::new("reach-documents-link");
+        let home = folder(&real(&temp), "home");
+        folder(&home, "Library/CloudStorage/Dropbox/Documents");
+        symlink(
+            home.join("Library/CloudStorage/Dropbox/Documents"),
+            home.join("Documents"),
+        )
+        .unwrap();
+        folder(&home, "Downloads");
+        let roots = roots(&home);
+        // macOS asks about Dropbox, not about a folder called Documents.
+        assert_eq!(
+            names(&protected(&home, &roots), &home),
+            [
+                ("Downloads".to_owned(), "~/Downloads".to_owned()),
+                (
+                    "Dropbox".to_owned(),
+                    "~/Library/CloudStorage/Dropbox".to_owned()
+                )
+            ]
+        );
+        // A link to a folder that macOS asks about nothing is no protected folder at all.
+        let temp = TempFolder::new("reach-documents-elsewhere");
+        let home = folder(&real(&temp), "home");
+        let elsewhere = folder(&real(&temp), "elsewhere");
+        symlink(&elsewhere, home.join("Documents")).unwrap();
+        let by_hand = vec![
+            home.join("Documents").to_str().unwrap().to_owned(),
+            elsewhere.to_str().unwrap().to_owned(),
+        ];
+        assert!(protected(&home, &by_hand).is_empty());
     }
 
     #[test]
