@@ -22,6 +22,7 @@ import type { AgentStep, Author } from '@redlines/editor';
 import { dialectOfName, parse } from '@redlines/format';
 import type { Parsed, Person } from '@redlines/format';
 import type {
+  AgentAccess,
   AgentEvent,
   AgentInfo,
   AgentRequest,
@@ -33,7 +34,7 @@ import type {
 } from '@redlines/plugin-api';
 import type { PostedComment } from '@redlines/review';
 import { mentionedAgents } from './mentions.ts';
-import { decideReach, type Reach } from './reach.ts';
+import { decideReach, folderOf, type Reach } from './reach.ts';
 
 /** What a thread shows of its run, for now: never written to the file. */
 export type LiveLine =
@@ -51,8 +52,6 @@ export type LiveLine =
        * the whole machine (`readLimit` 'machine') can't be held to it, and the panel says so.
        */
       readOnly?: boolean;
-      /** The home folder is among the answers: Preferences allow it, and the agent can be held to it. */
-      home?: true;
     }
   | { kind: 'running'; agent: string; agentName: string; status: string }
   | {
@@ -141,8 +140,12 @@ export interface RunDeps {
    */
   homeAccess?: () => Promise<readonly { name: string; folder: string }[]>;
   settings: {
-    /** What Preferences allow agents to read: the most any answer can give. */
-    defaultScope(): AgentScope;
+    /** What Preferences' Agents may read says: asks the first time, or a level (#1594). */
+    access(): AgentAccess;
+    /**
+     * What the person answered for an agent and a folder: for an agent that can be held to a
+     * folder, the agent is `ALL_AGENTS`, one answer for every such agent.
+     */
     consent(agent: string, folder: string): AgentScope | 'no' | undefined;
     setConsent(agent: string, folder: string, answer: AgentScope | 'no'): void;
   };
@@ -477,13 +480,11 @@ export function createRuns(deps: RunDeps): RunController {
   }
 
   /**
-   * What the run may read: This document for a document with no file, a folder that is too broad
-   * or Preferences saying so; otherwise what the person allowed for this agent and folder, asked
-   * until they allow something, and held to what Preferences allow now (an answer is kept, and
-   * stands again if Preferences allow more later). The home folder is offered only where
-   * Preferences allow it. An agent that can't be held to less than the machine is always asked,
-   * and has no This document and no home folder. Null when the person said Not now, which isn't
-   * remembered, or the run stopped meanwhile.
+   * What the run may read (`decideReach`): This document for a document with no file or a folder
+   * that is too broad; otherwise what Preferences' Agents may read says, which is a level, or asks
+   * the first time in a folder, once for every agent that can be held to one. An agent that can't
+   * be held to less than the machine is always asked, for itself, and has no This document. Null
+   * when the person said Not now, which isn't remembered, or the run stopped meanwhile.
    */
   async function reachOf(run: Run, path: string | null): Promise<Reach | null> {
     const { agent } = run.job;
@@ -492,21 +493,19 @@ export function createRuns(deps: RunDeps): RunController {
     return decideReach({
       agent,
       root,
-      defaultScope: () => deps.settings.defaultScope(),
+      documentFolder: path === null ? null : folderOf(path),
+      access: () => deps.settings.access(),
       consent: (id, folder) => deps.settings.consent(id, folder),
       setConsent: (id, folder, answer) => deps.settings.setConsent(id, folder, answer),
-      ask: (folder, home) => ask(run, folder, home),
+      ask: (folder) => ask(run, folder),
       over: () => stopIfGone(run),
       // The question is answered: the line says the run goes on, and not the question.
       answered: () => running(run, STARTING),
     });
   }
 
-  /**
-   * Puts the first-run question on the line, and waits for the answer: null if the run stops. The
-   * home folder is among the answers if `home`.
-   */
-  function ask(run: Run, folder: string, home: boolean): Promise<AgentScope | 'no' | null> {
+  /** Puts the first-run question on the line, and waits for the answer: null if the run stops. */
+  function ask(run: Run, folder: string): Promise<AgentScope | 'no' | null> {
     return new Promise((resolve) => {
       if (run.over) return resolve(null);
       run.answer = (answer) => {
@@ -521,7 +520,6 @@ export function createRuns(deps: RunDeps): RunController {
           folder,
           readLimit: run.job.agent.readLimit,
           ...(run.job.agent.toolbox === false ? { toolbox: false as const } : {}),
-          ...(home ? { home: true as const } : {}),
         },
         run.job.generation,
       );
@@ -768,9 +766,8 @@ export function createRuns(deps: RunDeps): RunController {
       if (!run?.answer) return;
       // An agent that reads the whole machine can't be held to this document.
       if (answer === 'document' && run.job.agent.readLimit === 'machine') return;
-      // The home folder is an answer only where the question offered it.
-      const offered = state?.line?.kind === 'asking' && state.line.home === true;
-      if (answer === 'everything' && !offered) return;
+      // The home folder is no answer to a question: it is a level only Preferences give (#1594).
+      if (answer === 'everything') return;
       run.answer(answer);
     },
 

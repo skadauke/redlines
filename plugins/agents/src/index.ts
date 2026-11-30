@@ -4,6 +4,7 @@ export { DEFAULT_HANDLES, displayName, handleOf, handleProblem, isHandle } from 
 export { mentionedAgents } from './mentions.ts';
 export { attachPicker, defaultFirst, pickerEntries } from './picker.ts';
 export type { PickerDeps, PickerEntry } from './picker.ts';
+export { ALL_AGENTS } from './reach.ts';
 export { agentHandle, createRuns } from './runs.ts';
 export type { BlockedNotice, LiveLine, RunController, RunDeps } from './runs.ts';
 export { blockedMessage, privacyMessage } from './blocked-message.ts';

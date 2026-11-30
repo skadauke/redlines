@@ -435,7 +435,7 @@ The window, on the desktop:
   How the agent sees the image, with the least permission: it is given the one picture through
   `view_image` (no argument, so no path to name), which the host read first (the app's
   `image_for_agent` reads only inside a folder its sidebars show, only PNG, JPEG, GIF or WebP, at
-  most 3.5 MB, so that it stays under a model's 5 MB in base64); and the request is at "This document" with only `view_image` and `status`, so the
+  most 3.5 MB, so that it stays under a model's 5 MB in base64); and the request is at Only the document with only `view_image` and `status`, so the
   agent has no tool that reads the document and no file tool of its own, and no folder question
   is asked. Only an agent that can look at pictures is asked (Claude, which passes an MCP tool's
   image to the model): the default agent when it can, else another ready one that can, named in
@@ -1191,8 +1191,10 @@ mode has no counterpart in the desktop app.
     agent's dot, its name and what it is doing now ("Reading importer.ts"), with Stop on hover. The
     first time an agent runs in a folder, Redlines asks in the thread, in a panel of its own:
     "Allow Claude to read this folder?", with the folder, a line on what that means, and three
-    buttons, Allow, Just This Document and Not Now. It never takes the keyboard, and a
-    notification says when it waits out of view. A failure is the line too, in one sentence. The
+    buttons, Allow, Just This Document and Not Now. The answer is one for the folder, for every
+    agent that is held to one (§8.6): the panel says so, and where to stop being asked, Agents may
+    read in Preferences › Agents. It never takes the keyboard, and a notification says when it waits
+    out of view. A failure is the line too, in one sentence. The
     line is about right now: it is never written to the file and goes when the document closes.
   - **The reply is short.** A reply says what the agent did in a few words ("Cut it from 40 to 18
     words."), never the new text, a quote of the old text or what the app already shows; when it
@@ -2801,7 +2803,7 @@ it was asked to:
   generation and the skill installer, are for Codex run by hand) and the person's ChatGPT
   connectors turned off. `--sandbox read-only` isn't used: it
   blocks writes but reads anywhere.
-- At **This folder and my home folder** the same limits hold with the home folder added, and what
+- At **My home folder** the same limits hold with the home folder added, and what
   is private left out *by the limits*, not by the prompt: Claude is granted each visible folder of
   the home folder (`--add-dir`, a link by its name and its target), so that a hidden folder and
   `~/Library` aren't readable at all however it searches, plus the cloud folders in `~/Library`,
@@ -2816,18 +2818,36 @@ it was asked to:
 - A run whose toolbox never connected counts as failed, because both agents otherwise carry on
   without it and exit 0.
 
-**Scope** is the setting What agents may read, in Preferences › Agents: This document, This folder
-(the default; the repository's root, or else the document's folder) or This folder and my home
-folder. The setting is the most that any answer can give. When the person widens it, a line under
-it says how many folders they allowed before are readable again ("2 folders you allowed before are
-readable again."), counted from the narrowest setting since the pane opened, with Forget them,
-which drops those answers so that nobody is asked again folder by folder (#382); narrowing says
-nothing, and an agent that isn't held to the setting is left out of the count. The first run of an agent in a folder
-asks in its thread (§5.7) what it may read, within the setting (the home folder is an answer only
-while the setting allows it), and the answer is remembered for that agent and folder in the app's
-settings, never in the document: an answer narrower than the setting stands, and one wider than
-it is held to it and kept, and stands again if the setting is widened. A document in the home
-folder itself, or in the disk's root, has no folder to read, and is read as This document.
+**Scope** is the setting Agents may read, in Preferences › Agents (#1594): **Ask the first time**
+(the default), or a level that holds without asking: **Only the document**, **Its folder** (the folder
+the document is in), **Its project (the git repository)** (the repository's root, else the document's
+folder) or **My home folder** (the project, and the home folder besides). Under the choice, the pane
+says what it lets an agent read, plainly: at the folder levels an agent reads every file below the
+folder, hidden files such as `.env` included, and nothing above it, and text someone else wrote in the
+document could try to make it quote a private file into a comment (the home folder's note is below).
+
+**One answer for a folder.** At Ask the first time, the first run in a folder asks in its thread
+(§5.7) what the agent may read there, and the answer is one for the folder: it is kept in the app's
+settings under `*|<folder>`, never in the document, for every agent that Redlines holds to a
+folder (Claude and Codex), so that the second agent isn't asked. The question says so, and says how
+to stop being asked. An agent that can't be held to a folder (an OpenClaw agent, one the person
+added) is asked for itself in every setting, and its answer is its own (`<agent>|<folder>`): what it
+is asked is whether it may be sent the document, which no level of reading answers. At a level
+nobody is asked. An answer that was kept and is narrower than the level still stands, as the
+person's choice for that folder; one that is wider is held to the level and kept, and stands again if
+the level is widened: a line under the choice says how many folders they allowed before are readable
+again ("2 folders you allowed before are readable again."), counted from the narrowest level since the
+pane opened, with Forget them, which drops those answers so that nobody is asked again folder by
+folder (#382); narrowing says nothing, and an agent that isn't held to the level is left out of the
+count. At Ask the first time nothing is held: an answer stands as it was given. Remembered answers
+lists each folder's answer, for all agents or for one that answered for itself, with a choice that
+changes it (Only the document, The folder, The folder and my home folder) and Forget. A document with
+no file, or in the home folder itself or in the disk's root, has no folder to read, and is read as
+Only the document. Settings from before the level (a scope of This document, This folder, or This
+folder and my home folder) read as Only the document and Ask the first time twice: the answers that
+Claude and Codex had each been asked for became one for the folder, the narrower of them, and an answer
+wider than the old scope was held to it, so that nothing reads wider than it did. The question no
+longer offers the home folder, which is a level Preferences give.
 **Web access** is one switch for every agent, Web access in Preferences › Agents, off by default.
 Off, Claude Code's web tools and Codex's search are not allowed to the run, and an agent that reaches
 for the web (a call to a web tool; for Codex, a `curl` or `wget` command, which its profile holds back)
@@ -2836,12 +2856,12 @@ with the web), or Allow Always, which turns the switch on. On, they are allowed 
 answer that used the web says so under it in Ask's bubble. An agent the person added, which is held
 to read-only by the host's rule, is not given the web.
 Preferences › Agents lists the agents found on this Mac with their state (not installed, needs an
-update, signed out, signed in), the remembered answers with a Forget button for each, and Show
-Agent Logs.
+update, signed out, signed in), Agents may read, the remembered answers with a choice that changes
+each and a Forget button, and Show Agent Logs.
 
-**The home folder.** This folder and my home folder lets an agent read related files anywhere
-under the home folder, such as a reference document in another project. The default stays This
-folder, and the pane says plainly what the choice means:
+**The home folder.** My home folder lets an agent read related files anywhere under the home folder,
+such as a reference document in another project, besides the project. The default stays Ask the
+first time, and the pane says plainly what the choice means:
 
 - **Left out even there:** hidden files and folders (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`,
   `.env` files) and `~/Library` (mail, messages, browser data, keychains), except the cloud
@@ -2866,8 +2886,8 @@ folder, and the pane says plainly what the choice means:
   Redlines' own, so it asks whether *Redlines* may read the folder, in words the bundle gives
   (`document-types.plist`, true whenever Redlines itself touches the folder). The app lists each
   protected folder itself, from its own process, when the person picks the choice, and before each
-  run at it, which is what makes macOS ask, at a moment they expect: the first-run question says
-  so, and the run's line says it is checking what macOS allows, for as long as the person takes to
+  run at it, which is what makes macOS ask, at a moment they expect: the choice's note says so, and
+  the run's line says it is checking what macOS allows, for as long as the person takes to
   answer, up to twenty seconds (a network volume that has gone never answers), before the folders
   are listed again for the agent's line. A folder macOS refuses is said in a line with a button to
   Privacy & Security › Files and Folders; the run goes on, and the agent is told which folders are

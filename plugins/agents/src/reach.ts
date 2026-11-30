@@ -1,15 +1,34 @@
 // What an agent may read, decided once (issue #352): a comment's run (`runs.ts`) and an Ask
 // (`ask/session.ts`) both call `decideReach`, so that a change to the scope, or to what an agent
-// is told, reaches both. This document for a document with no file, a folder that is too broad or
-// Preferences saying so; otherwise what the person allowed for this agent and folder, asked until
-// they allow something, and held to what Preferences allow now (an answer is kept, and stands
-// again if Preferences allow more later). An agent that can't be held to less than the machine is
-// always asked, and has no This document and no home folder.
+// is told, reaches both.
+//
+// Preferences' Agents may read (#1594) is `ask`, or a level that holds without asking: the document,
+// its folder, its project (the git repository) or the home folder besides. At `ask`, the first run
+// in a folder asks, and the answer is one for the folder, kept for every agent that can be held to
+// a folder, not one for each: Claude's answer serves Codex. At a level, nobody is asked; an answer
+// that was kept and is narrower still stands, one that is wider is held to the level, and stands
+// again if the level is widened. A document with no file, or in the home folder itself or in the
+// disk's root, has no folder to read, and is read as the document. An agent that can't be held to
+// less than the machine is always asked, for itself, whatever Preferences say: what it is asked is
+// whether to send it the document, which no level of reading answers, and it has no document alone.
 
-import type { AgentScope, ProjectRoot } from '@redlines/plugin-api';
+import type { AgentAccess, AgentScope, ProjectRoot } from '@redlines/plugin-api';
 
 /** Said on the line when the folder is the home folder or the disk's root. */
 export const TOO_BROAD = 'Folder too broad: this document only';
+
+/**
+ * What a folder's answer is kept under for every agent that can be held to a folder (#1594), where
+ * an agent's own id keeps an answer for it alone. It is no agent's id, which is lowercase letters,
+ * digits and hyphens.
+ */
+export const ALL_AGENTS = '*';
+
+/** The folder a document is in, from its path (a host's paths are absolute, and use `/`). */
+export function folderOf(path: string): string {
+  const at = path.lastIndexOf('/');
+  return at <= 0 ? '/' : path.slice(0, at);
+}
 
 /** How wide each scope reads, for holding an answer to what Preferences allow. */
 const WIDTH: Record<AgentScope, number> = { document: 0, folder: 1, everything: 2 };
@@ -17,6 +36,26 @@ const WIDTH: Record<AgentScope, number> = { document: 0, folder: 1, everything: 
 /** The narrower of two scopes. */
 export function narrower(one: AgentScope, other: AgentScope): AgentScope {
   return WIDTH[one] <= WIDTH[other] ? one : other;
+}
+
+/**
+ * What agents read at, in order of how much: the document, the folder it is in, its project (the
+ * repository, or the folder where there is none), and the home folder besides.
+ */
+type Level = 'document' | 'folder' | 'project' | 'everything';
+
+const RANK: Record<Level, number> = { document: 0, folder: 1, project: 2, everything: 3 };
+
+/**
+ * What an answer allows, as a level. The folder an answer allows is the one the question showed,
+ * the project's: it is wider than the document's folder.
+ */
+function levelOf(answer: AgentScope): Level {
+  return answer === 'document' ? 'document' : answer === 'folder' ? 'project' : 'everything';
+}
+
+function lower(one: Level, other: Level): Level {
+  return RANK[one] <= RANK[other] ? one : other;
 }
 
 /** Where an agent may read, once that is settled. */
@@ -31,22 +70,46 @@ export interface ReachInput {
   agent: { id: string; readLimit?: string };
   /** The project root of the document, or null for a document with no file. */
   root: ProjectRoot | null;
-  /** The scope Preferences allow now. */
-  defaultScope(): AgentScope;
-  /** What the person answered for this agent and folder before. */
+  /**
+   * The folder the document is in, which is the project, or inside it. Without it, a caller that
+   * has no such folder is given the project at Its folder.
+   */
+  documentFolder?: string | null | undefined;
+  /** What Preferences' Agents may read says now. */
+  access(): AgentAccess;
+  /**
+   * What the person answered for `agent` and `folder` before. For an agent that can be held to a
+   * folder `agent` is `ALL_AGENTS`: one answer for the folder, for every such agent.
+   */
   consent(agent: string, folder: string): AgentScope | 'no' | undefined;
   setConsent(agent: string, folder: string, answer: AgentScope): void;
   /**
-   * Puts the first-run question up and waits: the answer, or null if the question went away.
-   * `home` is true where the home folder is among the answers.
+   * Puts the first-run question up and waits: the answer, or null if the question went away. The
+   * home folder is never among the answers: it is a level only Preferences give.
    */
-  ask(folder: string, home: boolean): Promise<AgentScope | 'no' | null>;
+  ask(folder: string): Promise<AgentScope | 'no' | null>;
   /** True once the caller has stopped waiting (the run or the Ask is over). */
   over(): boolean;
   /** Called once the question has been answered with something that allows a read. */
   answered?(): void;
-  /** Whether the caller can offer, and use, the home folder. Default true. */
+  /** Whether the caller can use the home folder. Default true. */
   home?: boolean;
+}
+
+/**
+ * Puts the question, and keeps what was answered under `who`. Null when the person said Not now,
+ * which isn't remembered, or the caller stopped meanwhile.
+ */
+async function answeredBy(
+  input: ReachInput,
+  who: string,
+  folder: string,
+): Promise<AgentScope | null> {
+  const given = await input.ask(folder);
+  if (given === null || given === 'no' || input.over()) return null;
+  input.setConsent(who, folder, given);
+  input.answered?.();
+  return given;
 }
 
 /** Null when the person said Not now, which isn't remembered, or the caller stopped meanwhile. */
@@ -56,25 +119,50 @@ export async function decideReach(input: ReachInput): Promise<Reach | null> {
   const atDocument: Reach = root?.tooBroad
     ? { scope: 'document', note: TOO_BROAD }
     : { scope: 'document' };
-  const machine = agent.readLimit === 'machine';
-  const allowed = input.defaultScope();
-  if (!machine && (folder === undefined || allowed === 'document')) return atDocument;
-  const asked = folder ?? root?.folder ?? '';
-  let answer = input.consent(agent.id, asked);
-  // Only the answers that allow something are remembered; a no an earlier version stored asks
-  // again. A machine-wide agent has no This document, and no home folder to hold it to.
-  if (answer === 'no' || (machine && answer !== 'folder')) answer = undefined;
-  if (answer === undefined) {
-    const home = input.home !== false && !machine && allowed === 'everything';
-    const given = await input.ask(asked, home);
-    if (given === null || given === 'no' || input.over()) return null;
-    input.setConsent(agent.id, asked, given);
-    answer = given;
-    input.answered?.();
+
+  if (agent.readLimit === 'machine') {
+    // Asked for itself, and always: Preferences' level is what it may read, which it isn't held
+    // to. Only the folder is an answer it can keep; it has no document alone.
+    const asked = folder ?? root?.folder ?? '';
+    let answer: AgentScope | undefined =
+      input.consent(agent.id, asked) === 'folder' ? 'folder' : undefined;
+    if (answer === undefined) {
+      const given = await answeredBy(input, agent.id, asked);
+      if (given === null) return null;
+      answer = given;
+    }
+    const scope = input.home === false && answer === 'everything' ? 'folder' : answer;
+    if (scope === 'document' || folder === undefined) return atDocument;
+    return { scope, folder };
   }
-  // Preferences may have been narrowed while the question was up: the setting as it is now holds.
-  let scope = machine ? answer : narrower(answer, input.defaultScope());
-  if (input.home === false && scope === 'everything') scope = 'folder';
-  if (scope === 'document' || folder === undefined) return atDocument;
-  return { scope, folder };
+
+  if (folder === undefined) return atDocument;
+  if (input.access() === 'document') return atDocument;
+
+  let answer = input.consent(ALL_AGENTS, folder);
+  if (answer === 'no') answer = undefined;
+  if (input.access() === 'ask' && answer === undefined) {
+    const given = await answeredBy(input, ALL_AGENTS, folder);
+    if (given === null) return null;
+    answer = given;
+  }
+
+  // What Preferences give as they are now, which may not be what they gave when the question was
+  // put, held by an answer that is narrower. At "ask" they hold nothing: the answer stands as it
+  // was given (the question offers the document and the folder; an earlier version offered the
+  // home folder too, and an answer for it stands).
+  const access = input.access();
+  if (access === 'document') return atDocument;
+  const ceiling: Level = access === 'ask' ? 'everything' : access;
+  const level = answer === undefined ? ceiling : lower(levelOf(answer), ceiling);
+  switch (level) {
+    case 'document':
+      return atDocument;
+    case 'folder':
+      return { scope: 'folder', folder: input.documentFolder ?? folder };
+    case 'project':
+      return { scope: 'folder', folder };
+    case 'everything':
+      return { scope: input.home === false ? 'folder' : 'everything', folder };
+  }
 }

@@ -20,6 +20,13 @@ import { SIDEBAR_DEFAULT, sidebarWidthOf } from './ui/sidebar-resize.ts';
  */
 type AgentScope = 'document' | 'folder' | 'everything';
 
+/**
+ * What agents may read, Preferences › Agents › Agents may read (#1594; `AgentAccess` in the plugin
+ * API): the first run in a folder asks, once for every agent, or a level holds without asking: the
+ * document alone, its folder, its project (the git repository) or the home folder besides.
+ */
+export type AgentAccess = 'ask' | 'document' | 'folder' | 'project' | 'everything';
+
 /** Light or dark: as the system is (Match System), or always the one chosen (design §6.6). */
 export type AppearanceChoice = 'system' | Appearance;
 
@@ -113,9 +120,12 @@ export interface Settings {
   showPlainOnlyFiles: boolean;
   /** Whether the toolbar is shown at the bottom of the window, not only when it is summoned (#504). */
   toolbarAtBottom: boolean;
-  /** What agents may read when nothing says otherwise. */
-  agentScope: AgentScope;
-  /** What the person allowed each agent, keyed `agent|folder`. */
+  /** What agents may read when nothing says otherwise (#1594). */
+  agentAccess: AgentAccess;
+  /**
+   * What the person allowed in each folder, keyed `agent|folder`: `*|folder` for every agent that
+   * Redlines holds to a folder (one answer for the folder), the agent's own id for one it can't.
+   */
   consent: Record<string, AgentScope | 'no'>;
   /**
    * The handle the person gave an agent, by its id (Preferences › Agents, #558): what is written
@@ -186,7 +196,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   showWordCount: true,
   showPlainOnlyFiles: true,
   toolbarAtBottom: false,
-  agentScope: 'folder',
+  agentAccess: 'ask',
   consent: {},
   agentHandles: {},
   defaultAgent: null,
@@ -209,6 +219,7 @@ export function loadSettings(): Settings {
     stored = null;
   }
   const value = (stored ?? {}) as Record<string, unknown>;
+  const access = accessOf(value);
   const flag = (
     key:
       | 'sidebarOpen'
@@ -250,10 +261,8 @@ export function loadSettings(): Settings {
     showWordCount: flag('showWordCount'),
     showPlainOnlyFiles: flag('showPlainOnlyFiles'),
     toolbarAtBottom: flag('toolbarAtBottom'),
-    agentScope: isAgentScope(value['agentScope'])
-      ? value['agentScope']
-      : DEFAULT_SETTINGS.agentScope,
-    consent: consentOf(value['consent']),
+    agentAccess: access.level,
+    consent: consentOf(value['consent'], access.held),
     agentHandles: agentHandlesOf(value['agentHandles']),
     defaultAgent:
       typeof value['defaultAgent'] === 'string' && value['defaultAgent']
@@ -359,11 +368,62 @@ function peopleOf(value: unknown): readonly MetPerson[] {
   return people;
 }
 
-function consentOf(value: unknown): Settings['consent'] {
+/**
+ * What agents may read, from what is stored. A build before #1594 kept a scope, the most an answer
+ * could give: Only the document is that scope, and This folder and the home folder asked at the
+ * first run as This folder did, which is Ask the first time (an answer for the home folder stands).
+ * Its answers are then held to that scope, so that nothing reads wider than it did (`held`); once
+ * the level is stored, they are the person's own as they stand.
+ */
+function accessOf(value: Record<string, unknown>): { level: AgentAccess; held: AgentScope } {
+  if (isAgentAccess(value['agentAccess']))
+    return { level: value['agentAccess'], held: 'everything' };
+  const scope = isAgentScope(value['agentScope']) ? value['agentScope'] : 'folder';
+  return { level: scope === 'document' ? 'document' : 'ask', held: scope };
+}
+
+/** The scope an earlier build reads of what agents may read: never wider than the level gives. */
+function scopeOfAccess(access: AgentAccess): AgentScope {
+  return access === 'document' ? 'document' : access === 'everything' ? 'everything' : 'folder';
+}
+
+/**
+ * What an answer for a folder is kept under, for every agent held to one (`ALL_AGENTS` in the agents
+ * plugin, which a test holds this to).
+ */
+export const ALL_AGENTS = '*';
+
+/** The agents Redlines holds to a folder, which were each asked for themselves before #1594. */
+const ASKED_APART = new Set(['claude', 'codex']);
+
+const WIDTH: Record<AgentScope, number> = { document: 0, folder: 1, everything: 2 };
+
+function narrowerOf(one: AgentScope, other: AgentScope): AgentScope {
+  return WIDTH[one] <= WIDTH[other] ? one : other;
+}
+
+/**
+ * The answers as stored, and one for each folder where Claude and Codex were each asked (#1594): the
+ * narrower of what they were told, for both, held to `held`; a no, which was never kept as one, is
+ * dropped. An agent that isn't held to a folder keeps its own, as it was.
+ */
+function consentOf(value: unknown, held: AgentScope = 'everything'): Settings['consent'] {
   const consent: Settings['consent'] = {};
   if (typeof value !== 'object' || value === null) return consent;
   for (const [key, answer] of Object.entries(value as Record<string, unknown>)) {
-    if (isAgentScope(answer) || answer === 'no') consent[key] = answer;
+    if (!isAgentScope(answer) && answer !== 'no') continue;
+    const split = key.indexOf('|');
+    const agent = split < 0 ? key : key.slice(0, split);
+    // An agent that isn't held to a folder was never held to a scope either: its answer stands.
+    if (!ASKED_APART.has(agent)) {
+      consent[key] = answer;
+      continue;
+    }
+    if (answer === 'no') continue;
+    const shared = `${ALL_AGENTS}|${key.slice(split + 1)}`;
+    const kept = narrowerOf(answer, held);
+    const was = consent[shared];
+    consent[shared] = was === undefined || was === 'no' ? kept : narrowerOf(was, kept);
   }
   return consent;
 }
@@ -371,7 +431,12 @@ function consentOf(value: unknown): Settings['consent'] {
 export function saveSettings(settings: Settings): void {
   // For earlier builds, which read a theme for each appearance and nothing of `theme`: they show
   // the one theme in both. These two can go after 0.3.
-  const forEarlierBuilds = { lightTheme: settings.theme, darkTheme: settings.theme };
+  const forEarlierBuilds = {
+    lightTheme: settings.theme,
+    darkTheme: settings.theme,
+    // What agents may read, as the scope an earlier build knows (#1594).
+    agentScope: scopeOfAccess(settings.agentAccess),
+  };
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...settings, ...forEarlierBuilds }));
   } catch {
@@ -510,6 +575,16 @@ export function watchAppearance(onChange: (appearance: Appearance) => void): () 
 
 function isTheme(value: unknown): value is ThemeName {
   return THEMES.some((theme) => theme.name === value);
+}
+
+function isAgentAccess(value: unknown): value is AgentAccess {
+  return (
+    value === 'ask' ||
+    value === 'document' ||
+    value === 'folder' ||
+    value === 'project' ||
+    value === 'everything'
+  );
 }
 
 function isAgentScope(value: unknown): value is AgentScope {

@@ -377,6 +377,7 @@ select:focus-visible {
 }
 
 .rl-pref-item-text {
+  flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -387,6 +388,11 @@ select:focus-visible {
 }
 
 .rl-pref-item .rl-pref-button {
+  flex: none;
+}
+
+/* A remembered answer's choice (#1594) sits between its words and Forget, and keeps its size. */
+.rl-pref-item select {
   flex: none;
 }
 

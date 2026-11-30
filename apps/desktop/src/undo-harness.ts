@@ -231,7 +231,7 @@ export async function openWindow(doc: string): Promise<Window> {
       applyAgentEdit: (next, step, base) => controller.applyAgentEdit(next, step, base),
     },
     projectRoot: (path) => host.projectRoot(path),
-    settings: { defaultScope: () => 'folder', consent: () => 'folder', setConsent: () => {} },
+    settings: { access: () => 'ask', consent: () => 'folder', setConsent: () => {} },
     onEnded: () => {},
   });
   // eslint-disable-next-line prefer-const

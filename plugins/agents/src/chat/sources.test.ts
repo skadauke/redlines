@@ -176,7 +176,7 @@ describe('a citation in the chat', () => {
       author: { handle: 'ada', name: 'Ada' },
       document: { path: () => '/repo/plan.md', generation: () => 1, read: () => DOC },
       projectRoot: () => Promise.resolve({ folder: '/repo', isRepo: true, tooBroad: false }),
-      settings: { defaultScope: () => 'document', consent: () => undefined, setConsent: () => {} },
+      settings: { access: () => 'document', consent: () => undefined, setConsent: () => {} },
       store,
       notice: () => {},
       passages: documentPassages(() => editor.view),

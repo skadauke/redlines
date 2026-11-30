@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { AgentState } from '@redlines/plugin-api';
+import type { AgentAccess, AgentState } from '@redlines/plugin-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OpenClawConnection } from './openclaw/connection.ts';
 import type { GuidedDeps } from './openclaw/guided.ts';
@@ -28,7 +28,7 @@ function setup(
   skills: Record<string, PaneSkill> = {},
 ) {
   let settings: AgentsPaneSettings = {
-    agentScope: 'folder',
+    agentAccess: 'ask',
     consent: {},
     agentHandles: {},
     ...start,
@@ -718,86 +718,105 @@ describe('the Agents pane', () => {
     expect(container.textContent).not.toContain('Signed in');
   });
 
-  it('sets what agents may read, to one of three, and keeps This folder as the default', () => {
+  it('sets what agents may read: Ask the first time, which is the default, or one of four levels (#1594)', () => {
     const { deps, container, update, now } = setup({});
     renderAgentsPane(container, deps);
-    const select = row(container, 'What agents may read').querySelector('select')!;
+    const select = row(container, 'Agents may read').querySelector('select')!;
     expect([...select.options].map((option) => [option.value, option.textContent])).toEqual([
-      ['document', 'This document'],
-      ['folder', 'This folder'],
-      ['everything', 'This folder and my home folder'],
+      ['ask', 'Ask the first time'],
+      ['document', 'Only the document'],
+      ['folder', 'Its folder'],
+      ['project', 'Its project (the git repository)'],
+      ['everything', 'My home folder'],
     ]);
-    expect(select.value).toBe('folder');
-    select.value = 'document';
-    select.dispatchEvent(new Event('change'));
-    expect(update).toHaveBeenCalledWith({ agentScope: 'document' });
-    expect(now().agentScope).toBe('document');
-    select.value = 'everything';
-    select.dispatchEvent(new Event('change'));
-    expect(update).toHaveBeenLastCalledWith({ agentScope: 'everything' });
-    expect(now().agentScope).toBe('everything');
+    expect(select.value).toBe('ask');
+    for (const level of ['document', 'folder', 'project', 'everything', 'ask']) {
+      select.value = level;
+      select.dispatchEvent(new Event('change'));
+      expect(update).toHaveBeenLastCalledWith({ agentAccess: level });
+      expect(now().agentAccess).toBe(level);
+    }
+  });
+
+  it('shows the level that is set', () => {
+    for (const level of ['ask', 'document', 'folder', 'project', 'everything'] as const) {
+      const { deps, container } = setup({}, { agentAccess: level });
+      renderAgentsPane(container, deps);
+      expect(row(container, 'Agents may read').querySelector('select')!.value).toBe(level);
+    }
   });
 
   describe('answers that stand again when the setting is widened (#382)', () => {
     const widen = (container: HTMLElement, to: string) => {
-      const select = row(container, 'What agents may read').querySelector('select')!;
+      const select = row(container, 'Agents may read').querySelector('select')!;
       select.value = to;
       select.dispatchEvent(new Event('change'));
     };
+    // One answer for each folder, for every agent that is held to one (#1594).
     const consent = {
-      'claude|/a': 'everything',
-      'claude|/b': 'folder',
-      'codex|/c': 'no',
+      '*|/a': 'everything',
+      '*|/b': 'folder',
+      '*|/c': 'no',
     } as const;
 
     it('says how many right under the setting, and offers Forget them', () => {
-      const { deps, container } = setup({}, { agentScope: 'document', consent: { ...consent } });
+      const { deps, container } = setup({}, { agentAccess: 'document', consent: { ...consent } });
       renderAgentsPane(container, deps);
       widen(container, 'folder');
-      const text = row(container, 'What agents may read').textContent;
+      const text = row(container, 'Agents may read').textContent;
       expect(text).toContain('2 folders you allowed before are readable again.');
-      expect(buttons(container, 'What agents may read')).toContain('Forget them');
+      expect(buttons(container, 'Agents may read')).toContain('Forget them');
     });
 
     it('says nothing when narrowed, or when nothing was answered wider', () => {
-      const { deps, container } = setup({}, { agentScope: 'folder', consent: { ...consent } });
+      const { deps, container } = setup({}, { agentAccess: 'folder', consent: { ...consent } });
       renderAgentsPane(container, deps);
       widen(container, 'document');
-      expect(row(container, 'What agents may read').textContent).not.toContain('allowed before');
-      const bare = setup({}, { agentScope: 'document' });
+      expect(row(container, 'Agents may read').textContent).not.toContain('allowed before');
+      const bare = setup({}, { agentAccess: 'document' });
       renderAgentsPane(bare.container, bare.deps);
       widen(bare.container, 'everything');
-      expect(row(bare.container, 'What agents may read').textContent).not.toContain(
-        'allowed before',
-      );
+      expect(row(bare.container, 'Agents may read').textContent).not.toContain('allowed before');
     });
 
     it('counts every answer that stands again when widened in two steps, and none after narrowing back', () => {
       const { deps, container, now } = setup(
         {},
-        { agentScope: 'document', consent: { ...consent } },
+        { agentAccess: 'document', consent: { ...consent } },
       );
       renderAgentsPane(container, deps);
-      const line = () => row(container, 'What agents may read').textContent;
+      const line = () => row(container, 'Agents may read').textContent;
       widen(container, 'folder');
       widen(container, 'everything');
       expect(line()).toContain('2 folders you allowed before are readable again.');
-      buttonOf(container, 'What agents may read', 'Forget them').click();
-      expect(now().consent).toEqual({ 'codex|/c': 'no' });
+      buttonOf(container, 'Agents may read', 'Forget them').click();
+      expect(now().consent).toEqual({ '*|/c': 'no' });
       widen(container, 'document');
       expect(line()).not.toContain('allowed before');
     });
 
     it('forgets those answers and no others, and the line goes', () => {
-      const { deps, container, now } = setup({}, { agentScope: 'folder', consent: { ...consent } });
+      const { deps, container, now } = setup(
+        {},
+        { agentAccess: 'project', consent: { ...consent } },
+      );
       renderAgentsPane(container, deps);
       widen(container, 'everything');
-      expect(row(container, 'What agents may read').textContent).toContain(
+      expect(row(container, 'Agents may read').textContent).toContain(
         '1 folder you allowed before is readable again.',
       );
-      buttonOf(container, 'What agents may read', 'Forget them').click();
-      expect(now().consent).toEqual({ 'claude|/b': 'folder', 'codex|/c': 'no' });
-      expect(row(container, 'What agents may read').textContent).not.toContain('allowed before');
+      buttonOf(container, 'Agents may read', 'Forget them').click();
+      expect(now().consent).toEqual({ '*|/b': 'folder', '*|/c': 'no' });
+      expect(row(container, 'Agents may read').textContent).not.toContain('allowed before');
+    });
+
+    it('counts what Ask the first time gives back, where an answer is held by nothing', () => {
+      const { deps, container } = setup({}, { agentAccess: 'project', consent: { ...consent } });
+      renderAgentsPane(container, deps);
+      widen(container, 'ask');
+      expect(row(container, 'Agents may read').textContent).toContain(
+        '1 folder you allowed before is readable again.',
+      );
     });
   });
 
@@ -817,23 +836,72 @@ describe('the Agents pane', () => {
     expect(now().webAccess).toBe(false);
   });
 
-  describe('the note under What agents may read', () => {
+  describe('the note under Agents may read', () => {
     const noteOf = (container: HTMLElement) =>
-      row(container, 'What agents may read').querySelector('.rl-pref-note')?.textContent ?? '';
+      row(container, 'Agents may read').querySelector('.rl-pref-note')?.textContent ?? '';
 
-    it('says nothing for the narrower choices', () => {
-      for (const agentScope of ['document', 'folder'] as const) {
-        const { deps, container } = setup({}, { agentScope });
+    it('says what each choice lets an agent read (#1594)', () => {
+      const says: [AgentAccess, string[]][] = [
+        [
+          'ask',
+          [
+            'asks what it may read there',
+            'the document alone, or the folder',
+            'holds for every agent',
+          ],
+        ],
+        ['document', ['only the document', 'with its comments and changes', 'no other file']],
+        [
+          'folder',
+          [
+            'every file in the folder the document is in',
+            'folders inside it',
+            'hidden files such as .env included',
+            'nothing above it',
+          ],
+        ],
+        [
+          'project',
+          [
+            'every file in the git repository the document is in',
+            'A document that is in no repository has its folder instead',
+            'hidden files such as .env included',
+            'nothing above it',
+          ],
+        ],
+        ['everything', ['anywhere in your home folder', 'Hidden files and folders and ~/Library']],
+      ];
+      for (const [agentAccess, phrases] of says) {
+        const { deps, container } = setup({}, { agentAccess });
         renderAgentsPane(container, deps);
-        expect(noteOf(container)).toBe('');
+        for (const phrase of phrases) {
+          expect(noteOf(container), `${agentAccess}: ${phrase}`).toContain(phrase);
+        }
+      }
+    });
+
+    it('says the risk of a document that someone else wrote wherever an agent reads files, and not where it reads none', () => {
+      for (const agentAccess of ['folder', 'project', 'everything'] as const) {
+        const { deps, container } = setup({}, { agentAccess });
+        renderAgentsPane(container, deps);
+        const note = noteOf(container);
+        expect(note, agentAccess).toContain('change only the document');
+        expect(note, agentAccess).toContain('someone else wrote');
+        expect(note, agentAccess).toContain('private file');
+        expect(note, agentAccess).toContain('travels with the document');
+      }
+      for (const agentAccess of ['ask', 'document'] as const) {
+        const { deps, container } = setup({}, { agentAccess });
+        renderAgentsPane(container, deps);
+        expect(noteOf(container), agentAccess).not.toContain('someone else wrote');
       }
     });
 
     it('is what a screen reader says with the choice, and says again when the choice changes', async () => {
-      const { deps, container } = setup({}, { agentScope: 'folder' });
+      const { deps, container } = setup({}, { agentAccess: 'folder' });
       renderAgentsPane(container, deps);
-      const select = row(container, 'What agents may read').querySelector('select')!;
-      const note = row(container, 'What agents may read').querySelector('.rl-pref-note')!;
+      const select = row(container, 'Agents may read').querySelector('select')!;
+      const note = row(container, 'Agents may read').querySelector('.rl-pref-note')!;
       // The note is the select's description, and a live region, which a change is heard from.
       expect(note.id).not.toBe('');
       expect(select.getAttribute('aria-describedby')).toBe(note.id);
@@ -845,7 +913,7 @@ describe('the Agents pane', () => {
     });
 
     it('says plainly what the home folder choice opens, leaves out, risks and asks of macOS', () => {
-      const { deps, container } = setup({}, { agentScope: 'everything' });
+      const { deps, container } = setup({}, { agentAccess: 'everything' });
       renderAgentsPane(container, deps);
       const note = noteOf(container);
       // What it opens.
@@ -866,12 +934,11 @@ describe('the Agents pane', () => {
 
     describe('what macOS is holding back', () => {
       const choose = (container: HTMLElement, value: string) => {
-        const select = row(container, 'What agents may read').querySelector('select')!;
+        const select = row(container, 'Agents may read').querySelector('select')!;
         select.value = value;
         select.dispatchEvent(new Event('change'));
       };
-      const accessOf = (container: HTMLElement) =>
-        row(container, 'What agents may read').textContent;
+      const accessOf = (container: HTMLElement) => row(container, 'Agents may read').textContent;
 
       it('is looked for when the person picks the home folder, and said with a way to System Settings', async () => {
         const { deps, container, homeAccess, openSettings } = setup({});
@@ -889,7 +956,7 @@ describe('the Agents pane', () => {
           'macOS isn’t letting Redlines read your Documents folder.',
         );
         expect(accessOf(container)).toContain('macOS isn’t letting Redlines read iCloud Drive.');
-        const open = [...row(container, 'What agents may read').querySelectorAll('button')].find(
+        const open = [...row(container, 'Agents may read').querySelectorAll('button')].find(
           (button) => button.textContent === 'Open System Settings',
         )!;
         open.click();
@@ -946,18 +1013,18 @@ describe('the Agents pane', () => {
       });
     });
 
-    it('comes and goes as the choice changes, without drawing the pane again', () => {
+    it('changes with the choice, without drawing the pane again', () => {
       const { deps, container } = setup({});
       renderAgentsPane(container, deps);
-      const select = row(container, 'What agents may read').querySelector('select')!;
-      expect(noteOf(container)).toBe('');
+      const select = row(container, 'Agents may read').querySelector('select')!;
+      expect(noteOf(container)).toContain('asks what it may read there');
       select.value = 'everything';
       select.dispatchEvent(new Event('change'));
       expect(noteOf(container)).toContain('anywhere in your home folder');
-      expect(row(container, 'What agents may read').querySelector('select')).toBe(select);
+      expect(row(container, 'Agents may read').querySelector('select')).toBe(select);
       select.value = 'folder';
       select.dispatchEvent(new Event('change'));
-      expect(noteOf(container)).toBe('');
+      expect(noteOf(container)).toContain('the folder the document is in');
     });
   });
 
@@ -966,9 +1033,9 @@ describe('the Agents pane', () => {
       {},
       {
         consent: {
-          'claude|/Users/me/notes': 'folder',
-          'codex|/Users/me/notes': 'no',
-          'claude|/Users/me/a|b': 'document',
+          '*|/Users/me/notes': 'folder',
+          'gemini|/Users/me/notes': 'no',
+          '*|/Users/me/a|b': 'document',
         },
       },
     );
@@ -977,36 +1044,64 @@ describe('the Agents pane', () => {
     expect(remembered.textContent).toContain('/Users/me/notes');
     expect(remembered.textContent).toContain('/Users/me/a|b');
     const forget = [...remembered.querySelectorAll('button')].find((button) =>
-      button.closest('[data-key="claude|/Users/me/notes"]'),
+      button.closest('[data-key="*|/Users/me/notes"]'),
     )!;
     forget.click();
     expect(update).toHaveBeenCalledWith({
-      consent: { 'codex|/Users/me/notes': 'no', 'claude|/Users/me/a|b': 'document' },
+      consent: { 'gemini|/Users/me/notes': 'no', '*|/Users/me/a|b': 'document' },
     });
-    expect(now().consent['claude|/Users/me/notes']).toBeUndefined();
-    expect(container.querySelector('[data-key="claude|/Users/me/notes"]')).toBeNull();
-    expect(container.querySelector('[data-key="codex|/Users/me/notes"]')).not.toBeNull();
+    expect(now().consent['*|/Users/me/notes']).toBeUndefined();
+    expect(container.querySelector('[data-key="*|/Users/me/notes"]')).toBeNull();
+    expect(container.querySelector('[data-key="gemini|/Users/me/notes"]')).not.toBeNull();
   });
 
-  it('names each remembered answer, the home folder one too', () => {
+  it('names each remembered answer, the home folder one too, and an answer for every agent as that (#1594)', () => {
     const { deps, container } = setup(
       {},
       {
         consent: {
-          'claude|/Users/me/a': 'folder',
-          'claude|/Users/me/b': 'document',
-          'codex|/Users/me/c': 'everything',
-          'codex|/Users/me/d': 'no',
+          '*|/Users/me/a': 'folder',
+          '*|/Users/me/b': 'document',
+          '*|/Users/me/c': 'everything',
+          'gemini|/Users/me/d': 'no',
         },
       },
     );
     renderAgentsPane(container, deps);
     const said = (key: string) =>
       row(container, 'Remembered answers').querySelector(`[data-key="${key}"]`)?.textContent;
-    expect(said('claude|/Users/me/a')).toContain('Claude · May read the folder');
-    expect(said('claude|/Users/me/b')).toContain('Claude · This document only');
-    expect(said('codex|/Users/me/c')).toContain('Codex · May read the folder and the home folder');
-    expect(said('codex|/Users/me/d')).toContain('Codex · Not allowed');
+    expect(said('*|/Users/me/a')).toContain('All agents · May read the folder');
+    expect(said('*|/Users/me/b')).toContain('All agents · This document only');
+    expect(said('*|/Users/me/c')).toContain('All agents · May read the folder and the home folder');
+    expect(said('gemini|/Users/me/d')).toContain('gemini · Not allowed');
+  });
+
+  it('changes what was answered for a folder, for every agent, and leaves what an agent answered for itself (#1594)', () => {
+    const { deps, container, update, now } = setup(
+      {},
+      { consent: { '*|/Users/me/a': 'folder', 'gemini|/Users/me/a': 'folder' } },
+    );
+    renderAgentsPane(container, deps);
+    const item = (key: string) =>
+      row(container, 'Remembered answers').querySelector<HTMLElement>(`[data-key="${key}"]`)!;
+    const select = item('*|/Users/me/a').querySelector('select')!;
+    expect([...select.options].map((option) => [option.value, option.textContent])).toEqual([
+      ['document', 'This document only'],
+      ['folder', 'May read the folder'],
+      ['everything', 'May read the folder and the home folder'],
+    ]);
+    expect(select.value).toBe('folder');
+    expect(select.getAttribute('aria-label')).toBe('What agents may read in /Users/me/a');
+    select.value = 'document';
+    select.dispatchEvent(new Event('change'));
+    expect(update).toHaveBeenCalledWith({
+      consent: { '*|/Users/me/a': 'document', 'gemini|/Users/me/a': 'folder' },
+    });
+    expect(now().consent['*|/Users/me/a']).toBe('document');
+    expect(item('*|/Users/me/a').textContent).toContain('All agents · This document only');
+    // An agent that answered for itself has nothing to change here: it has Forget.
+    expect(item('gemini|/Users/me/a').querySelector('select')).toBeNull();
+    expect(item('gemini|/Users/me/a').querySelector('button')).not.toBeNull();
   });
 
   it('says of an OpenClaw agent, which has no toolbox, that it may be sent the document, and of no other agent', async () => {
@@ -1111,7 +1206,7 @@ describe('the Agents pane', () => {
       'Default agent',
       'Claude',
       'Codex',
-      'What agents may read',
+      'Agents may read',
       'Web access',
       'Remembered answers',
       'Agent logs',
@@ -1178,7 +1273,7 @@ describe('the Agents pane', () => {
         'Claude',
         'Codex',
         'Other agents',
-        'What agents may read',
+        'Agents may read',
         'Web access',
         'Agent logs',
       ]);

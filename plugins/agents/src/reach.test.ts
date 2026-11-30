@@ -1,8 +1,10 @@
-import type { AgentScope, ProjectRoot } from '@redlines/plugin-api';
+import type { AgentAccess, AgentScope, ProjectRoot } from '@redlines/plugin-api';
 import { describe, expect, it, vi } from 'vitest';
-import { decideReach, narrower, TOO_BROAD, type ReachInput } from './reach.ts';
+import { ALL_AGENTS, decideReach, narrower, TOO_BROAD, type ReachInput } from './reach.ts';
 
+/** A document in `/p/docs`, in the repository `/p`. */
 const root: ProjectRoot = { folder: '/p', isRepo: true, tooBroad: false };
+const documentFolder = '/p/docs';
 
 function input(over: Partial<ReachInput> = {}): ReachInput & {
   stored: Map<string, AgentScope | 'no'>;
@@ -12,7 +14,8 @@ function input(over: Partial<ReachInput> = {}): ReachInput & {
     stored,
     agent: { id: 'claude' },
     root,
-    defaultScope: () => 'folder',
+    documentFolder,
+    access: () => 'ask',
     consent: (agent, folder) => stored.get(`${agent}:${folder}`),
     setConsent: (agent, folder, answer) => stored.set(`${agent}:${folder}`, answer),
     ask: () => Promise.resolve('folder' as const),
@@ -29,112 +32,249 @@ describe('narrower', () => {
 });
 
 describe('decideReach', () => {
-  it('is this document for a document with no file', async () => {
-    const ask = vi.fn();
-    expect(await decideReach(input({ root: null, ask }))).toEqual({ scope: 'document' });
-    expect(ask).not.toHaveBeenCalled();
+  it('is this document for a document with no file, whatever Preferences say', async () => {
+    for (const access of ['ask', 'document', 'folder', 'project', 'everything'] as const) {
+      const ask = vi.fn();
+      const reach = await decideReach(
+        input({ root: null, documentFolder: null, access: () => access, ask }),
+      );
+      expect(reach, access).toEqual({ scope: 'document' });
+      expect(ask).not.toHaveBeenCalled();
+    }
   });
 
-  it('is this document, with a note, for a folder that is too broad', async () => {
-    const reach = await decideReach(
-      input({ root: { folder: '/Users/a', isRepo: false, tooBroad: true } }),
-    );
-    expect(reach).toEqual({ scope: 'document', note: TOO_BROAD });
+  it('is this document, with a note, for a folder that is too broad, whatever Preferences say', async () => {
+    for (const access of ['ask', 'folder', 'project', 'everything'] as const) {
+      const ask = vi.fn();
+      const reach = await decideReach(
+        input({
+          root: { folder: '/Users/a', isRepo: false, tooBroad: true },
+          access: () => access,
+          ask,
+        }),
+      );
+      expect(reach, access).toEqual({ scope: 'document', note: TOO_BROAD });
+      expect(ask).not.toHaveBeenCalled();
+    }
   });
 
-  it('is this document where Preferences say so, without asking', async () => {
-    const ask = vi.fn();
-    expect(await decideReach(input({ defaultScope: () => 'document', ask }))).toEqual({
-      scope: 'document',
+  describe('Preferences that never ask (#1594)', () => {
+    it('Only the document is this document, with no question', async () => {
+      const ask = vi.fn();
+      expect(await decideReach(input({ access: () => 'document', ask }))).toEqual({
+        scope: 'document',
+      });
+      expect(ask).not.toHaveBeenCalled();
     });
-    expect(ask).not.toHaveBeenCalled();
-  });
 
-  it('asks until the person allows something, and remembers it', async () => {
-    const i = input();
-    const ask = vi.spyOn(i, 'ask');
-    expect(await decideReach(i)).toEqual({ scope: 'folder', folder: '/p' });
-    expect(i.stored.get('claude:/p')).toBe('folder');
-    await decideReach(i);
-    expect(ask).toHaveBeenCalledTimes(1);
-  });
+    it('Its folder is the folder the document is in, with no question and nothing remembered', async () => {
+      const ask = vi.fn();
+      const i = input({ access: () => 'folder', ask });
+      expect(await decideReach(i)).toEqual({ scope: 'folder', folder: '/p/docs' });
+      expect(ask).not.toHaveBeenCalled();
+      expect(i.stored.size).toBe(0);
+    });
 
-  it('asks again over a stored no, and does not remember a not now', async () => {
-    const i = input({ ask: () => Promise.resolve(null) });
-    i.stored.set('claude:/p', 'no');
-    expect(await decideReach(i)).toBeNull();
-    expect(i.stored.get('claude:/p')).toBe('no');
-  });
+    it('Its folder is the project, for a caller that has no folder of the document apart from it', async () => {
+      const reach = await decideReach(input({ access: () => 'folder', documentFolder: undefined }));
+      expect(reach).toEqual({ scope: 'folder', folder: '/p' });
+    });
 
-  it('offers the home folder only where Preferences allow it and the caller can use it', async () => {
-    const homes: boolean[] = [];
-    const ask = async (_folder: string, home: boolean) => {
-      homes.push(home);
-      return Promise.resolve('folder' as const);
-    };
-    await decideReach(input({ defaultScope: () => 'everything', ask }));
-    await decideReach(input({ defaultScope: () => 'everything', ask, home: false }));
-    await decideReach(input({ defaultScope: () => 'folder', ask }));
-    expect(homes).toEqual([true, false, false]);
-  });
+    it('Its project is the repository’s root, the document’s folder where there is no repository', async () => {
+      const ask = vi.fn();
+      expect(await decideReach(input({ access: () => 'project', ask }))).toEqual({
+        scope: 'folder',
+        folder: '/p',
+      });
+      const loose: ProjectRoot = { folder: '/p/docs', isRepo: false, tooBroad: false };
+      expect(await decideReach(input({ access: () => 'project', root: loose, ask }))).toEqual({
+        scope: 'folder',
+        folder: '/p/docs',
+      });
+      expect(ask).not.toHaveBeenCalled();
+    });
 
-  it('holds a stored answer to what Preferences allow now', async () => {
-    const i = input();
-    i.stored.set('claude:/p', 'everything');
-    expect(await decideReach(i)).toEqual({ scope: 'folder', folder: '/p' });
-    i.stored.set('claude:/p', 'everything');
-    expect(await decideReach({ ...i, defaultScope: () => 'everything' })).toEqual({
-      scope: 'everything',
-      folder: '/p',
+    it('My home folder is the home folder besides the project, with no question', async () => {
+      const ask = vi.fn();
+      expect(await decideReach(input({ access: () => 'everything', ask }))).toEqual({
+        scope: 'everything',
+        folder: '/p',
+      });
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it('My home folder is the project alone for a caller that has no home folder to give', async () => {
+      const reach = await decideReach(input({ access: () => 'everything', home: false }));
+      expect(reach).toEqual({ scope: 'folder', folder: '/p' });
+    });
+
+    it('is held by an answer that is narrower, and an answer that is wider is held to the level', async () => {
+      const cases: [AgentAccess, AgentScope | 'no', unknown][] = [
+        ['everything', 'document', { scope: 'document' }],
+        ['everything', 'folder', { scope: 'folder', folder: '/p' }],
+        ['project', 'document', { scope: 'document' }],
+        ['project', 'everything', { scope: 'folder', folder: '/p' }],
+        // Its folder is narrower than the project an answer of "the folder" is for.
+        ['folder', 'folder', { scope: 'folder', folder: '/p/docs' }],
+        ['folder', 'everything', { scope: 'folder', folder: '/p/docs' }],
+        ['folder', 'document', { scope: 'document' }],
+        // Only the document holds whatever was answered.
+        ['document', 'everything', { scope: 'document' }],
+        // A no was never kept as one: Preferences' level stands.
+        ['project', 'no', { scope: 'folder', folder: '/p' }],
+      ];
+      for (const [access, answer, wanted] of cases) {
+        const i = input({ access: () => access });
+        i.stored.set(`${ALL_AGENTS}:/p`, answer);
+        expect(await decideReach(i), `${access} with ${answer}`).toEqual(wanted);
+      }
     });
   });
 
-  it('keeps an everything answer to the folder where the caller has no home folder', async () => {
-    const i = input({ defaultScope: () => 'everything', home: false });
-    i.stored.set('claude:/p', 'everything');
-    expect(await decideReach(i)).toEqual({ scope: 'folder', folder: '/p' });
-  });
-
-  it('holds the answer to the setting as it is once the question is answered', async () => {
-    let allowed: AgentScope = 'everything';
-    const i = input({
-      defaultScope: () => allowed,
-      ask: () => {
-        allowed = 'document';
-        return Promise.resolve('everything' as const);
-      },
+  describe('Ask the first time', () => {
+    it('asks until the person allows something, and remembers it for every agent', async () => {
+      const i = input();
+      const ask = vi.spyOn(i, 'ask');
+      expect(await decideReach(i)).toEqual({ scope: 'folder', folder: '/p' });
+      expect(i.stored.get(`${ALL_AGENTS}:/p`)).toBe('folder');
+      // Not for the agent that was asked: one answer for the folder.
+      expect(i.stored.has('claude:/p')).toBe(false);
+      await decideReach(i);
+      expect(ask).toHaveBeenCalledTimes(1);
     });
-    expect(await decideReach(i)).toEqual({ scope: 'document' });
-  });
 
-  it('always asks a machine-wide agent, which has no this document', async () => {
-    const ask = vi.fn(() => Promise.resolve('document' as const));
-    const i = input({
-      agent: { id: 'x', readLimit: 'machine' },
-      defaultScope: () => 'document',
-      ask,
+    it('serves another agent held to a folder from the same answer, without asking it', async () => {
+      const i = input();
+      const ask = vi.spyOn(i, 'ask');
+      await decideReach(i);
+      const codex = await decideReach({ ...i, agent: { id: 'codex', readLimit: 'folder' } });
+      expect(codex).toEqual({ scope: 'folder', folder: '/p' });
+      expect(ask).toHaveBeenCalledTimes(1);
     });
-    i.stored.set('x:/p', 'document');
-    await decideReach(i);
-    expect(ask).toHaveBeenCalledWith('/p', false);
-  });
 
-  it('is null when the caller is over once the question is answered', async () => {
-    let over = false;
-    const i = input({
-      over: () => over,
-      ask: () => {
-        over = true;
-        return Promise.resolve('folder' as const);
-      },
+    it('asks of the folder, and offers no home folder: that is a level Preferences give', async () => {
+      const ask = vi.fn<(folder: string) => Promise<'folder'>>(() => Promise.resolve('folder'));
+      await decideReach(input({ ask }));
+      expect(ask).toHaveBeenCalledWith('/p');
+      expect(ask.mock.calls[0]).toHaveLength(1);
     });
-    expect(await decideReach(i)).toBeNull();
-    expect(i.stored.size).toBe(0);
+
+    it('is this document alone when the person says so, for every agent', async () => {
+      const i = input({ ask: () => Promise.resolve('document' as const) });
+      expect(await decideReach(i)).toEqual({ scope: 'document' });
+      expect(i.stored.get(`${ALL_AGENTS}:/p`)).toBe('document');
+      const ask = vi.fn();
+      expect(await decideReach({ ...i, agent: { id: 'codex' }, ask })).toEqual({
+        scope: 'document',
+      });
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it('asks again over a stored no, and does not remember a not now', async () => {
+      const i = input({ ask: () => Promise.resolve(null) });
+      i.stored.set(`${ALL_AGENTS}:/p`, 'no');
+      expect(await decideReach(i)).toBeNull();
+      expect(i.stored.get(`${ALL_AGENTS}:/p`)).toBe('no');
+    });
+
+    it('lets an answer stand as it was given, one for the home folder too, which an earlier version offered', async () => {
+      const i = input();
+      i.stored.set(`${ALL_AGENTS}:/p`, 'everything');
+      expect(await decideReach(i)).toEqual({ scope: 'everything', folder: '/p' });
+      // An Ask reads the folder at most.
+      expect(await decideReach({ ...i, home: false })).toEqual({ scope: 'folder', folder: '/p' });
+      i.stored.set(`${ALL_AGENTS}:/p`, 'document');
+      expect(await decideReach(i)).toEqual({ scope: 'document' });
+    });
+
+    it('holds the answer to Preferences as they are once the question is answered', async () => {
+      let access: AgentAccess = 'ask';
+      const i = input({
+        access: () => access,
+        ask: () => {
+          // Narrowed to the document while the question was up.
+          access = 'document';
+          return Promise.resolve('folder' as const);
+        },
+      });
+      expect(await decideReach(i)).toEqual({ scope: 'document' });
+      // Whatever was answered is kept: it stands again when Preferences ask again.
+      expect(i.stored.get(`${ALL_AGENTS}:/p`)).toBe('folder');
+
+      // Given a level meanwhile: the answer is held by it, and the narrower stands.
+      access = 'ask';
+      const given = input({
+        access: () => access,
+        ask: () => {
+          access = 'everything';
+          return Promise.resolve('document' as const);
+        },
+      });
+      expect(await decideReach(given)).toEqual({ scope: 'document' });
+    });
+
+    it('is null when the caller is over once the question is answered', async () => {
+      let over = false;
+      const i = input({
+        over: () => over,
+        ask: () => {
+          over = true;
+          return Promise.resolve('folder' as const);
+        },
+      });
+      expect(await decideReach(i)).toBeNull();
+      expect(i.stored.size).toBe(0);
+    });
+
+    it('tells the caller when the question is answered', async () => {
+      const answered = vi.fn();
+      await decideReach(input({ answered }));
+      expect(answered).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it('tells the caller when the question is answered', async () => {
-    const answered = vi.fn();
-    await decideReach(input({ answered }));
-    expect(answered).toHaveBeenCalledTimes(1);
+  describe('an agent that can only be held to the machine', () => {
+    const machine = { id: 'moby', readLimit: 'machine' };
+
+    it('is asked for itself, with its own answer, whatever Preferences say', async () => {
+      for (const access of ['ask', 'document', 'folder', 'project', 'everything'] as const) {
+        const ask = vi.fn(() => Promise.resolve('folder' as const));
+        const i = input({ agent: machine, access: () => access, ask });
+        expect(await decideReach(i), access).toEqual({ scope: 'folder', folder: '/p' });
+        expect(ask, access).toHaveBeenCalledWith('/p');
+        expect(i.stored.get('moby:/p'), access).toBe('folder');
+        expect(i.stored.has(`${ALL_AGENTS}:/p`), access).toBe(false);
+      }
+    });
+
+    it('is not served by the answer for the other agents, nor does its answer serve them', async () => {
+      const i = input({ agent: machine });
+      i.stored.set(`${ALL_AGENTS}:/p`, 'folder');
+      const ask = vi.spyOn(i, 'ask');
+      await decideReach(i);
+      expect(ask).toHaveBeenCalledTimes(1);
+      const claude = input();
+      claude.stored.set('moby:/p', 'folder');
+      const asked = vi.spyOn(claude, 'ask');
+      await decideReach(claude);
+      expect(asked).toHaveBeenCalledTimes(1);
+    });
+
+    it('has no this document: an answer that is not the folder is asked again', async () => {
+      const ask = vi.fn(() => Promise.resolve('folder' as const));
+      const i = input({ agent: machine, ask });
+      i.stored.set('moby:/p', 'document');
+      await decideReach(i);
+      expect(ask).toHaveBeenCalledWith('/p');
+    });
+
+    it('is this document for a folder with none to keep the answer for, once asked', async () => {
+      const ask = vi.fn(() => Promise.resolve('folder' as const));
+      const reach = await decideReach(
+        input({ agent: machine, root: null, documentFolder: null, ask }),
+      );
+      expect(reach).toEqual({ scope: 'document' });
+      expect(ask).toHaveBeenCalledWith('');
+    });
   });
 });

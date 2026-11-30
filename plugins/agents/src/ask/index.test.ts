@@ -121,7 +121,7 @@ function mount(options: Options = {}) {
     },
     projectRoot: () => Promise.resolve(REPO),
     settings: {
-      defaultScope: () => options.scope ?? 'document',
+      access: () => (options.scope === 'folder' ? 'ask' : 'document'),
       consent: (agent, folder) => consent[`${agent}|${folder}`],
       setConsent: (agent, folder, answer) => {
         consent[`${agent}|${folder}`] = answer;
@@ -473,7 +473,7 @@ describe('asking', () => {
     expect(claude.requests).toHaveLength(0);
     // For an agent held to its folder, a question changes nothing.
     expect(document.querySelector('.rl-qa .rl-ask-note')?.textContent).toBe(
-      'Claude reads files here to answer, and changes nothing.',
+      'Claude reads files here to answer, and changes nothing. Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.',
     );
     button('Allow')?.click();
     await answered();
@@ -1889,7 +1889,7 @@ describe('an agent with no toolbox, such as an OpenClaw agent (#1595)', () => {
       moby: MOBY_SAYS,
       defaultAgent: 'moby',
       scope: 'folder',
-      consent: { ...consent, 'claude|/repo': 'folder' },
+      consent: { ...consent, '*|/repo': 'folder' },
     });
     select(editor, 'first lien');
     editor.commands.run('ask.start');
@@ -1925,7 +1925,7 @@ describe('an agent with no toolbox, such as an OpenClaw agent (#1595)', () => {
       moby: GATEWAY_DOWN,
       defaultAgent: 'moby',
       scope: 'folder',
-      consent: { ...consent, 'claude|/repo': 'folder' },
+      consent: { ...consent, '*|/repo': 'folder' },
     });
     select(editor, 'first lien');
     editor.commands.run('ask.start');
@@ -1963,7 +1963,7 @@ describe('an agent with no toolbox, such as an OpenClaw agent (#1595)', () => {
       moby: GATEWAY_DOWN,
       defaultAgent: 'moby',
       scope: 'folder',
-      consent: { ...consent, 'claude|/repo': 'folder' },
+      consent: { ...consent, '*|/repo': 'folder' },
     });
     select(editor, 'first lien');
     editor.commands.run('ask.start');

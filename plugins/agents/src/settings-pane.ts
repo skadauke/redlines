@@ -7,12 +7,12 @@
 // `deps`.
 // Its classes are the Preferences window's (apps/desktop/src/preferences/preferences.css).
 
-import type { AgentModel, AgentScope, AgentState } from '@redlines/plugin-api';
-import { narrower } from './reach.ts';
+import type { AgentAccess, AgentModel, AgentState } from '@redlines/plugin-api';
 import { privacyMessage } from './blocked-message.ts';
 import { button, el, reasonOf, row, textField, uniqueId } from './pane-dom.ts';
 import { defaultAgentRow, type DefaultChoice } from './default-agent-field.ts';
-import { forgetting, readableAgain, readableAgainText } from './widened.ts';
+import { ALL_AGENTS } from './reach.ts';
+import { forgetting, narrowerAccess, readableAgain, readableAgainText } from './widened.ts';
 import { modelField } from './model-field.ts';
 import { isNewer } from './versions.ts';
 import { handleField } from './handle-field.ts';
@@ -24,8 +24,12 @@ export type { PaneSkill, SkillInstalled, SkillState } from './skill-controls.ts'
 
 /** The part of the app's settings this pane reads and changes. */
 export interface AgentsPaneSettings {
-  agentScope: 'document' | 'folder' | 'everything';
-  /** What the person allowed each agent, keyed `agent|folder`. */
+  /** What agents may read (#1594): asks the first time, or a level that holds without asking. */
+  agentAccess: AgentAccess;
+  /**
+   * What the person allowed in each folder, keyed `agent|folder`: `*|folder` for every agent that
+   * is held to a folder, the agent's own id for one that isn't.
+   */
   consent: Record<string, 'document' | 'folder' | 'everything' | 'no'>;
   /** The handle the person gave each agent, by id (#558). */
   agentHandles: Record<string, string>;
@@ -133,6 +137,15 @@ export interface AgentsPaneDeps {
   openLogs(): Promise<void>;
 }
 
+/** What Agents may read offers, in order: the first time asks, and the others hold without asking. */
+const ACCESS: readonly [AgentAccess, string][] = [
+  ['ask', 'Ask the first time'],
+  ['document', 'Only the document'],
+  ['folder', 'Its folder'],
+  ['project', 'Its project (the git repository)'],
+  ['everything', 'My home folder'],
+];
+
 const ANSWERS = {
   folder: 'May read the folder',
   everything: 'May read the folder and the home folder',
@@ -159,6 +172,40 @@ const HOME_NOTE =
   'Redlines: say yes there to let them.';
 
 /**
+ * What agents may do besides read, and the risk that comes with reading a document that someone else
+ * wrote, said wherever a choice lets an agent read files (#1594, #382).
+ */
+const READS =
+  'Agents change only the document. Text in a document that someone else wrote, such as a comment, ' +
+  'a reply or deleted text, could try to make an agent read a private file and quote it into a ' +
+  'comment or a suggestion, which then travels with the document.';
+
+/**
+ * What each choice lets an agent read, said where it is made (#1594): the files it reaches, what is
+ * not left out inside them (the folder levels hold nothing back: hidden files such as .env are in
+ * them), and nothing above.
+ */
+const ACCESS_NOTES: Record<AgentAccess, string> = {
+  ask:
+    'The first time an agent works in a folder, Redlines asks what it may read there: the document ' +
+    'alone, or the folder. Your answer holds for every agent, and you can change it under ' +
+    'Remembered answers.',
+  document:
+    'Agents read only the document they are working on, with its comments and changes, and no ' +
+    'other file.',
+  folder:
+    'Agents can read every file in the folder the document is in, and in the folders inside it, ' +
+    'hidden files such as .env included, and nothing above it. ' +
+    READS,
+  project:
+    'Agents can read every file in the git repository the document is in, and in the folders ' +
+    'inside it, hidden files such as .env included, and nothing above it. A document that is in ' +
+    'no repository has its folder instead. ' +
+    READS,
+  everything: HOME_NOTE,
+};
+
+/**
  * Draws the pane in `container`, after what it holds. Returns a function that stops late answers
  * from being drawn once the pane is gone.
  */
@@ -167,7 +214,11 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   const names = new Map(deps.agents.map(({ id, name }) => [id, name]));
   /** What an agent is shown as: its handle, capitalized; an agent that isn't listed, as it is. */
   const shownName = (id: string) =>
-    names.has(id) ? displayName(handleOf(id, deps.settings().agentHandles)) : id;
+    id === ALL_AGENTS
+      ? 'All agents'
+      : names.has(id)
+        ? displayName(handleOf(id, deps.settings().agentHandles))
+        : id;
 
   // A login that needed a terminal ends where the person finishes it, outside this window: coming
   // back to it, the pane looks again, once, for each agent that waits on that and has nothing
@@ -301,31 +352,29 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   if (deps.others) container.append(otherAgents(deps.others, () => alive));
 
   const scope = el('select');
-  for (const [value, label] of [
-    ['document', 'This document'],
-    ['folder', 'This folder'],
-    ['everything', 'This folder and my home folder'],
-  ] as const) {
+  for (const [value, label] of ACCESS) {
     const option = el('option', undefined, label);
     option.value = value;
     scope.append(option);
   }
-  scope.value = deps.settings().agentScope;
+  scope.value = deps.settings().agentAccess;
+  const chosenAccess = (): AgentAccess =>
+    ACCESS.find(([value]) => value === scope.value)?.[0] ?? 'ask';
   /**
-   * The narrowest setting since the pane opened: what a widening brings back is counted from it, so
+   * The narrowest level since the pane opened: what a widening brings back is counted from it, so
    * that widening in two steps (document, folder, everything) still counts every answer that stands
    * again, and narrowing back to it counts none.
    */
-  let scopeBase = deps.settings().agentScope;
-  // The note comes with the widest choice, where the risk is, and goes with it.
-  // The risk is said where the choice is made, and a screen reader says it with the choice and
-  // again when the choice changes it.
+  let scopeBase = deps.settings().agentAccess;
+  // The note says what the choice lets an agent read, where it is made (#1594): the risk, where
+  // there is one, with the choice. A screen reader says it with the choice and again when the
+  // choice changes it.
   const scopeNote = el('div', 'rl-pref-note');
   scopeNote.id = uniqueId();
   scopeNote.setAttribute('role', 'status');
   scope.setAttribute('aria-describedby', scopeNote.id);
   const showScopeNote = () => {
-    scopeNote.textContent = scope.value === 'everything' ? HOME_NOTE : '';
+    scopeNote.textContent = ACCESS_NOTES[chosenAccess()];
   };
   showScopeNote();
   // What macOS holds back from Redlines, found when the choice is made: the folders, and a way to
@@ -366,23 +415,27 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
     );
   };
   scope.addEventListener('change', () => {
-    const chosen = scope.value;
-    const next = chosen === 'document' || chosen === 'everything' ? chosen : 'folder';
+    const next = chosenAccess();
     showAgain(next);
-    scopeBase = narrower(scopeBase, next);
-    deps.update({
-      agentScope: chosen === 'document' || chosen === 'everything' ? chosen : 'folder',
-    });
+    scopeBase = narrowerAccess(scopeBase, next);
+    deps.update({ agentAccess: next });
     showScopeNote();
     lookForRefusals();
   });
   // Answers that stand again when the setting is widened (#382): said right under it, with a way to
-  // forget them, rather than asking again folder by folder.
+  // forget them, rather than asking again folder by folder. An answer for the folders (`*`) is held
+  // to the level as any agent's is, and so is an agent that was asked for itself, if it is one that
+  // is held to it.
   const again = el('div', 'rl-pref-note');
   again.setAttribute('role', 'status');
-  const showAgain = (next: AgentScope) => {
+  const showAgain = (next: AgentAccess) => {
     const standing = () =>
-      readableAgain(deps.settings().consent, scopeBase, next, (agent) => names.has(agent));
+      readableAgain(
+        deps.settings().consent,
+        scopeBase,
+        next,
+        (agent) => agent === ALL_AGENTS || names.has(agent),
+      );
     const keys = standing();
     again.replaceChildren();
     if (keys.length === 0) return;
@@ -396,7 +449,7 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   };
   const scopeExtras = el('div');
   scopeExtras.append(scopeNote, again, holdingBack);
-  container.append(row('What agents may read', scope, scopeExtras));
+  container.append(row('Agents may read', scope, scopeExtras));
 
   // Web access (#529): one switch for every agent, off by default. Off, an agent that wants the web
   // asks, and Allow Always turns this on.
@@ -446,6 +499,10 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
         el('span', undefined, `${shownName(agent)} · ${sent ? ANSWER_SENT : ANSWERS[answer]}`),
         el('span', 'rl-pref-note', folder),
       );
+      // What was answered for a folder serves every agent held to one: it can be changed here
+      // (#1594), as well as forgotten. An agent that answered for itself has nothing to change.
+      const change =
+        agent === ALL_AGENTS && answer !== 'no' ? [answerChoice(key, folder, answer)] : [];
       const forget = el('button', 'rl-pref-button', 'Forget');
       forget.type = 'button';
       forget.setAttribute('aria-label', `Forget ${shownName(agent)} for ${folder}`);
@@ -455,10 +512,33 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
         deps.update({ consent: rest });
         drawRemembered();
       });
-      item.append(what, forget);
+      item.append(what, ...change, forget);
       items.append(item);
     }
     return items;
+  };
+
+  /** The choice of what one folder's answer lets agents read, which changes the answer. */
+  const answerChoice = (
+    key: string,
+    folder: string,
+    answer: 'document' | 'folder' | 'everything',
+  ): HTMLSelectElement => {
+    const choice = el('select');
+    choice.setAttribute('aria-label', `What agents may read in ${folder}`);
+    for (const value of ['document', 'folder', 'everything'] as const) {
+      const option = el('option', undefined, ANSWERS[value]);
+      option.value = value;
+      choice.append(option);
+    }
+    choice.value = answer;
+    choice.addEventListener('change', () => {
+      const next = choice.value;
+      if (next !== 'document' && next !== 'folder' && next !== 'everything') return;
+      deps.update({ consent: { ...deps.settings().consent, [key]: next } });
+      drawRemembered();
+    });
+    return choice;
   };
 
   const logsButton = el('button', 'rl-pref-button', 'Show Agent Logs');

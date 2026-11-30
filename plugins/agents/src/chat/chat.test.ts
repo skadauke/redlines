@@ -43,7 +43,7 @@ function setup(
       read: () => 'Plan',
     },
     projectRoot: () => Promise.resolve(REPO),
-    settings: { defaultScope: () => 'document', consent: () => undefined, setConsent: () => {} },
+    settings: { access: () => 'document', consent: () => undefined, setConsent: () => {} },
     store,
     notice: (message) => notices.push(message),
   });
@@ -424,7 +424,7 @@ describe('the chat with an agent that has no toolbox, such as an OpenClaw agent 
       document: { path: () => '/repo/plan.md', generation: () => 1, read: () => 'Plan' },
       projectRoot: () => Promise.resolve(REPO),
       settings: {
-        defaultScope: () => 'folder',
+        access: () => 'ask',
         // Each agent was allowed this folder before.
         consent: () => 'folder',
         setConsent: () => {},

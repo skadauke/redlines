@@ -1330,7 +1330,7 @@ const chat = createChat({
   },
   projectRoot: (path) => projectOf(path),
   settings: {
-    defaultScope: () => agentSettings.defaultScope(),
+    access: () => agentSettings.access(),
     consent: (agent, folder) => agentSettings.consent(agent, folder),
     setConsent: (agent, folder, answer) => agentSettings.setConsent(agent, folder, answer),
   },
@@ -1534,9 +1534,13 @@ async function openHere(path: string): Promise<void> {
 
 const consentKey = (agent: string, folder: string) => `${agent}|${folder}`;
 
-/** What an agent may read, as Preferences and the person's answers say: a run's and an Ask's. */
+/**
+ * What an agent may read, as Preferences and the person's answers say: a run's and an Ask's. Preferences'
+ * Agents may read is `access` (#1594); an answer is kept for a folder, under `*` for every agent held
+ * to a folder, else under the agent's own id.
+ */
 const agentSettings = {
-  defaultScope: () => settings.agentScope,
+  access: () => settings.agentAccess,
   consent: (agent: string, folder: string) => loadSettings().consent[consentKey(agent, folder)],
   setConsent: (agent: string, folder: string, answer: AgentScope | 'no') =>
     changeSettings({
