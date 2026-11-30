@@ -812,3 +812,61 @@ describe('a selection that reaches out of verbatim text is still formatted (revi
     expect(editor.getUiState().disabledReasons['block.indent']).toBeUndefined();
   });
 });
+
+describe('a refusal said through `refuse`, where the host keeps its refusals (#1561)', () => {
+  /** The plugin on an editor, with the host's ways to say something; `keeps` false is a host with no `refuse`. */
+  function mountHost(doc: string, { tracking = false, keeps = true } = {}) {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const notices: string[] = [];
+    const refusals: string[] = [];
+    const editor = createEditor(parent, { doc, author, tracking });
+    const remove = createFormatting(editor, {
+      author,
+      notice: (message) => notices.push(message),
+      ...(keeps ? { refuse: (message: string) => refusals.push(message) } : {}),
+    });
+    mounted.push({ editor, notices, refused: [], remove });
+    return { editor, notices, refusals };
+  }
+
+  const HEADING = 'Intro.\n\n# Head\n\nEnd.\n';
+  const NO_HEADING_CODE =
+    "A heading can't become a code block while Track Changes is on. Make it body text first.";
+
+  it('is where a command that did nothing says why, and `notice` is not told', () => {
+    const { editor, notices, refusals } = mountHost(HEADING, { tracking: true });
+    select(editor, 10, 14);
+    expect(editor.commands.run('block.code')).toBe(false);
+    expect(refusals).toEqual([NO_HEADING_CODE]);
+    expect(notices).toEqual([]);
+    expect(editor.getDoc()).toBe(HEADING);
+  });
+
+  it('says it through `notice` where the host has no `refuse`, as it always did', () => {
+    const { editor, notices, refusals } = mountHost(HEADING, { tracking: true, keeps: false });
+    select(editor, 10, 14);
+    expect(editor.commands.run('block.code')).toBe(false);
+    expect(notices).toEqual([NO_HEADING_CODE]);
+    expect(refusals).toEqual([]);
+  });
+
+  it('is not where a command says what it did instead, which refuses nothing', () => {
+    const doc = 'Intro.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nEnd.\n';
+    const { editor, notices, refusals } = mountHost(doc, { tracking: true });
+    select(editor, 2, doc.indexOf('| 1') + 4);
+    // Quote over a table goes below it: said, not refused.
+    expect(editor.commands.run('insert.quote')).toBe(true);
+    expect(notices).toEqual([expect.stringMatching(/put below it/)]);
+    expect(refusals).toEqual([]);
+  });
+
+  it('counts for whether a command said something: tags that are no pair are said once', () => {
+    const doc = 'Plain <sub>a *b</sub> c* here.\n';
+    const { editor, refusals, notices } = mountHost(doc);
+    select(editor, doc.indexOf('a *b') + 1);
+    expect(editor.commands.run('format.sub')).toBe(false);
+    expect(refusals).toEqual([expect.stringMatching(/tags/)]);
+    expect(notices).toEqual([]);
+  });
+});

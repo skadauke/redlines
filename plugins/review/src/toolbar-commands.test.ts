@@ -66,6 +66,24 @@ describe('Accept, Reject and Review Changes', () => {
     expect(decided).toEqual([]);
   });
 
+  it('say a refusal through refuse where the host keeps its refusals (#1561), and not as a notice', () => {
+    const notes: string[] = [];
+    const refused: string[] = [];
+    const { editor, decided } = mount(changed, {
+      refuse: true,
+      review: {
+        notice: (message) => notes.push(message),
+        refuse: (message) => refused.push(message),
+      },
+    });
+    caretIn(editor, 'ship');
+    expect(editor.commands.run('change.accept')).toBe(false);
+    expect(editor.commands.run('change.reject')).toBe(false);
+    expect(refused).toEqual([REFUSAL, REFUSAL]);
+    expect(notes).toEqual([]);
+    expect(decided).toEqual([]);
+  });
+
   it('start the review on the first change, and are grayed with none to review', () => {
     const { editor, review, opened } = mount(changed);
     expect(editor.commands.run('review.start')).toBe(true);
