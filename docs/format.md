@@ -2696,7 +2696,13 @@ that the text of a cell a mark ends is the text in front of the closer.
 - The row's own text carries no marks. Every character outside other people's marks belongs to
   the row's insertion, including text its author types later. Other people's typing, deletions
   and format changes in the row are marked as usual, and accepting one leaves its text in the row,
-  still pending with the row. Typing at the start of the first cell goes after the marker.
+  still pending with the row. Typing at the start of the first cell goes after the marker and the
+  one space after it, where the cell's text starts, whether it is typed right after the marker or
+  in front of it: accepting the row takes the marker and that space, and a mark between the two
+  would leave that space to decide otherwise in some order (#1787). Text typed right after the
+  marker, in front of the cell's text, keeps a space after it, so that it reads as typed; a
+  deletion or a replacement from the marker leaves the marker's space out, and that space alone
+  deleted writes nothing. The same holds for a column's marker in its header cell.
 - Accepting the row removes the marker; other pending marks inside stay pending. Rejecting the row
   removes it with everything in it, and a highlight with a marker in it and the other outside the
   row would be left with one: while a row is pending, a highlight is not made across rows or out
