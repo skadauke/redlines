@@ -345,11 +345,15 @@ describe('the host in the app', () => {
     );
   });
 
-  it('lets the page load the images of a project, once the app allows it', async () => {
-    vi.mocked(invoke).mockResolvedValue(true);
-    expect(await createHost().allowImages('/repo/docs/plan.md')).toBe(true);
+  it('lets the page load the images of a project and its reach, once the app allows it (#1557)', async () => {
+    vi.mocked(invoke).mockResolvedValue('/Users/ada');
+    // The folder the pictures may come from besides the project: the home folder here.
+    expect(await createHost().allowImages('/repo/docs/plan.md')).toBe('/Users/ada');
     // src-tauri/src/project.rs: show_images.
     expect(invoke).toHaveBeenCalledWith('show_images', { path: '/repo/docs/plan.md' });
+    // A document the window may not use has no images, and no reach.
+    vi.mocked(invoke).mockResolvedValue(null);
+    expect(await createHost().allowImages('/elsewhere/x.md')).toBeNull();
   });
 
   describe('watching the document', () => {
@@ -894,7 +898,7 @@ describe('adding images in a browser tab', () => {
     });
     // A name that is taken gets a number, as in the app.
     expect(added).toEqual({ paths: ['images/shot.png', 'images/shot-2.png'], refused: [] });
-    expect(await host.allowImages('sample.md')).toBe(true);
+    expect(await host.allowImages('sample.md')).toBe('');
     const first = host.imageUrl('images/shot.png');
     expect(first).toMatch(/^blob:/);
     // The same address each time, or the preview would draw the image again at each look.

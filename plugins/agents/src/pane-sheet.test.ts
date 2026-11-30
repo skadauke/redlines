@@ -106,10 +106,32 @@ describe('a sheet of the Agents pane', () => {
     const back = press(first, 'Tab', true);
     expect(back.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(done);
-    // In the middle, Tab goes where it goes.
+    // In the middle it goes to the next control itself, buttons included.
     const middle = sheet.element.querySelector<HTMLButtonElement>('button')!;
     middle.focus();
-    expect(press(middle, 'Tab').defaultPrevented).toBe(false);
+    expect(press(middle, 'Tab').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(done);
+  });
+
+  it('takes the focus back when it lands outside, and keeps Esc and Tab when it is on the page', () => {
+    const { sheet, first, opener, onClose } = setup();
+    // Focus that goes to the page (the tab strip, outside the inert pane) comes back.
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    expect(sheet.element.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(first);
+    // With the focus on the page itself, Tab goes into the sheet, and Esc closes it.
+    (document.activeElement as HTMLElement).blur();
+    expect(press(document.body, 'Tab').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(first);
+    (document.activeElement as HTMLElement).blur();
+    press(document.body, 'Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(opener);
+    // Closed, it no longer pulls the focus.
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
   });
 
   it('puts buttons and a line in its foot, before Done', () => {

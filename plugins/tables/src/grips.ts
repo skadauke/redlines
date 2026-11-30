@@ -43,6 +43,7 @@ import {
   type Table,
   type TableCell,
 } from '@redlines/editor';
+import { offerContextMenu } from '@redlines/plugin-api/context-menu';
 import { beginDrag, DRAG_SLOP, type Drag } from './drag.ts';
 import { boundariesOf, colBoundariesOf, PLUS_REACH, plusBoundary } from './plus.ts';
 
@@ -660,6 +661,7 @@ class Grips {
         el.className = 'rl-table-select';
         el.append(moveIcon());
         this.hint(el, 'Select the table, or drag it');
+        el.addEventListener('contextmenu', (event) => this.tableMenu(event));
       } else {
         el.className = `rl-edge-add ${which === 'addCol' ? 'rl-edge-col' : 'rl-edge-row'}`;
         el.textContent = '+';
@@ -675,12 +677,7 @@ class Grips {
         if (which === 'addCol') insertColsAt(this.view, table, table.columns);
         else if (which === 'addRow') insertRowsAt(this.view, table, table.rows.length);
         else {
-          const selection = rectSelection(
-            table,
-            { row: 0, col: 0 },
-            { row: table.rows.length - 1, col: table.columns - 1 },
-          );
-          if (selection) this.view.dispatch({ selection, userEvent: 'select' });
+          this.selectTable(table);
           // A drag from the handle moves the whole table, with its caption, as blocks are moved
           // (#1199). The press already selected the cells, which is all a click does: nothing to run.
           dragBlockAt(
@@ -714,6 +711,37 @@ class Grips {
       el.style.left = `${Math.max(4, drawn.left - GRIP_GAP - CORNER_SIZE) - base.left}px`;
       el.style.top = `${Math.max(visibleTop(this.view), drawn.top - GRIP_GAP - CORNER_SIZE) - base.top}px`;
     }
+  }
+
+  /** Selects every cell of `table`: what a press on the corner widget does first. */
+  private selectTable(table: Table): void {
+    const selection = rectSelection(
+      table,
+      { row: 0, col: 0 },
+      { row: table.rows.length - 1, col: table.columns - 1 },
+    );
+    if (selection) this.view.dispatch({ selection, userEvent: 'select' });
+  }
+
+  /**
+   * A right-click on the corner widget (#1575; WebKit's own menu, Writing Tools and Speech, showed
+   * there): the whole table is selected, as a press does, and its menu is offered to the app, which
+   * draws it at the pointer in the row and column handles' look.
+   */
+  private tableMenu(event: MouseEvent): void {
+    const at = this.edgeOf;
+    if (!at) return;
+    const table = tablesOf(this.view.state).find((t) => t.id === at.table.id) ?? at.table;
+    // A Control-click is a press and a right-click: the press is no drag or click now.
+    this.press = null;
+    const view = this.view;
+    // The rows are a command each, run when one is chosen, on the selection as it is then.
+    const offered = offerContextMenu(event, [
+      { label: 'Clear Contents', run: () => clearCells(view, cellsToClear(view.state)) },
+      { label: 'Delete Table', run: () => deleteTable(view) },
+    ]);
+    this.selectTable(table);
+    if (offered) this.hide();
   }
 
   private hideColPlus(): void {

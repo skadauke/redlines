@@ -58,6 +58,27 @@ test.describe('the list of agents @views', () => {
     await shot('agents-sheet-codex');
     await prefs.getByRole('button', { name: 'Done' }).click();
 
+    // A sheet is modal (#1382): a letter does not open the filter under it, and Tab (five times,
+    // where WebKit skips buttons) never leaves it; Esc still closes it, from wherever the focus is.
+    await rows.nth(0).click();
+    await expect(sheet).toBeVisible();
+    await prefs.keyboard.press('d');
+    await expect(sheet).toBeVisible();
+    await expect(prefs.locator('.rl-pref-filter')).toBeHidden();
+    for (let i = 0; i < 5; i++) {
+      await prefs.keyboard.press('Tab');
+      await expect(sheet).toBeVisible();
+      expect(await prefs.evaluate(() => !!document.activeElement?.closest('.rl-pref-sheet'))).toBe(
+        true,
+      );
+    }
+    await prefs.keyboard.press('x');
+    await expect(sheet).toBeVisible();
+    await expect(prefs.locator('.rl-pref-filter')).toBeHidden();
+    await prefs.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(rows.nth(0)).toBeFocused();
+
     // An OpenClaw agent added by command: its Gateway, its token file and what it is sent.
     await rows.nth(2).click();
     await expect(sheet).toContainText('wss://gateway.example.org');

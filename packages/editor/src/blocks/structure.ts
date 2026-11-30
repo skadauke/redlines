@@ -312,11 +312,14 @@ function containersOf(state: EditorState, node: SyntaxNode, line: Line): Contain
       const end = task ? task.to : mark.to;
       entry.prefix = { from: mark.from, to: spaceAfter(state, end, line.to) };
     } else if (mark) {
-      // A later line of the item: its indentation, up to the column of the item's text.
+      // A later line of the item: its indentation, up to the column of the item's text, counted
+      // from where its parent's text starts on the item's first line: the spaces in front of the
+      // marker are the item's too (`  1. ` puts the text at the fifth column, walk seed 405 of
+      // `REDLINES_FUZZ=600`).
       const first = state.doc.lineAt(mark.from);
       const column = spaceAfter(state, mark.to, first.to) - first.from;
-      const markColumn = mark.from - first.from;
-      const width = Math.max(0, column - markColumn);
+      const parentEnd = containersOf(state, container, first).at(-2)?.prefix.to ?? first.from;
+      const width = Math.max(0, column - (parentEnd - first.from));
       entry.prefix = { from: pos, to: Math.min(spaceAfter(state, pos, line.to), pos + width) };
     }
     pos = entry.prefix.to;
@@ -516,6 +519,24 @@ export function blockAt(state: EditorState, pos: number): Block | null {
     prefix: { from: line.from, to: from },
     containers,
   };
+}
+
+/**
+ * Where the block that holds `pos` starts: the start of its first line, the same for every position
+ * in the block (#1377). The review rail tells the notes of one paragraph from those of the next by
+ * it. It reads the parse as it stands and never asks the parser for more, so that asking for every
+ * note of a long document costs a lookup each: a position the parse hasn't reached is in a block of
+ * its own line.
+ */
+export function blockStartAt(state: EditorState, pos: number): number {
+  const line = state.doc.lineAt(pos);
+  const tree = syntaxTree(state);
+  if (tree.length >= line.to) {
+    for (let node: SyntaxNode | null = tree.resolveInner(pos, 1); node; node = node.parent) {
+      if (leafKind(node.name)) return state.doc.lineAt(node.from).from;
+    }
+  }
+  return line.from;
 }
 
 const kind = (node: SyntaxNode) => leafKind(node.name);
