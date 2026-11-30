@@ -9,7 +9,8 @@
 // The entry points a reader of imports can't see are declared in ENTRIES below: the pages' HTML,
 // the bundles' entries (the website's embed, the command line's QuickJS bundle, the Quick Look
 // renderer), configs, scripts, tests and journeys. A dynamic `import('…')` with a literal path is
-// followed. Exports of `@redlines/plugin-api` are its public API, and are never reported.
+// followed, and so is a file named by `new URL('…', import.meta.url)`, which is how a worker is
+// started. Exports of `@redlines/plugin-api` are its public API, and are never reported.
 //
 // It exits 0 always: what it prints is a list to read, since a name can be used in ways an import
 // graph doesn't see (a Tauri command named from the page, a string looked up at run time).
@@ -60,7 +61,9 @@ export const ENTRIES = [
   'apps/desktop/quicklook/src/thumbnail-entry.ts',
   'packages/cli/src/quickjs-word.ts',
   '**/rolldown*.config.mjs',
-  // Programs run by hand (package scripts).
+  // Programs run by hand (package scripts), and the simulation harness's own entry (research
+  // tooling, not shipped: nothing imports it).
+  'packages/collab-sim/src/index.ts',
   'packages/collab-sim/src/cli.ts',
   'packages/collab-sim/src/yjs-*.ts',
   'docs/**/*.mjs',
@@ -159,6 +162,31 @@ function packages() {
   return out;
 }
 
+/** Whether a node is `import.meta.url`. @param {import('typescript').Node | undefined} node */
+function isImportMetaUrl(node) {
+  return (
+    node !== undefined &&
+    ts.isPropertyAccessExpression(node) &&
+    ts.isMetaProperty(node.expression) &&
+    node.name.text === 'url'
+  );
+}
+
+/**
+ * Whether a file's text names a dependency: by its specifier, or by a path into its folder in
+ * `node_modules`, which is how a `?raw` import reads one of its files.
+ * @param {string} text @param {string} dep
+ */
+export function namesDependency(text, dep) {
+  return (
+    text.includes(`'${dep}'`) ||
+    text.includes(`'${dep}/`) ||
+    text.includes(`"${dep}"`) ||
+    text.includes(`"${dep}/`) ||
+    text.includes(`node_modules/${dep}/`)
+  );
+}
+
 /**
  * What a file imports and exports, from its parse.
  * @param {string} text @param {string} file
@@ -167,7 +195,8 @@ export function readModule(text, file) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false);
   /** @type {{ from: string, names: string[] | '*' }[]} */
   const imports = [];
-  /** @type {{ from: string, names: string[] | '*' }[]} */
+  /** `names` are those of the file the re-export points at, `exported` the ones it gives them. */
+  /** @type {{ from: string, names: string[] | '*', exported?: string[] }[]} */
   const reexports = [];
   /** @type {Set<string>} */
   const exports = new Set();
@@ -192,6 +221,7 @@ export function readModule(text, file) {
           reexports.push({
             from: node.moduleSpecifier.text,
             names: clause.elements.map((el) => (el.propertyName ?? el.name).text),
+            exported: clause.elements.map((el) => el.name.text),
           });
           for (const el of clause.elements) exports.add(el.name.text);
         } else {
@@ -208,6 +238,17 @@ export function readModule(text, file) {
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
       node.arguments[0] &&
       ts.isStringLiteralLike(node.arguments[0])
+    ) {
+      imports.push({ from: node.arguments[0].text, names: '*' });
+    } else if (
+      // `new Worker(new URL('./worker.ts', import.meta.url))`: how a bundler finds a worker.
+      ts.isNewExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'URL' &&
+      node.arguments?.[0] &&
+      ts.isStringLiteralLike(node.arguments[0]) &&
+      node.arguments[0].text.startsWith('.') &&
+      isImportMetaUrl(node.arguments[1])
     ) {
       imports.push({ from: node.arguments[0].text, names: '*' });
     } else if (
@@ -238,6 +279,19 @@ export function readModule(text, file) {
   };
   visit(source);
   return { imports, reexports, exports };
+}
+
+/**
+ * The names of the file a re-export points at that a request for `names` of the re-exporting file
+ * reaches: `export { Step as SheetStep } from './sheet.ts'` passes a request for `SheetStep` on as
+ * `Step`.
+ * @param {{ names: string[] | '*', exported?: string[] }} re @param {string[]} names
+ * @returns {string[]}
+ */
+export function throughReexport(re, names) {
+  if (re.names === '*') return names;
+  const exported = re.exported ?? re.names;
+  return re.names.filter((_, i) => names.includes(exported[i] ?? ''));
 }
 
 /** @param {string} from @param {string} spec @param {Set<string>} files */
@@ -341,11 +395,8 @@ function main() {
     for (const re of mod?.reexports ?? []) {
       const t = target(file, re.from);
       if (!t) continue;
-      if (re.names === '*') use(t, names, seen);
-      else {
-        const wanted = names.filter((n) => /** @type {string[]} */ (re.names).includes(n));
-        if (wanted.length) use(t, wanted, seen);
-      }
+      const wanted = throughReexport(re, names);
+      if (wanted.length) use(t, wanted, seen);
     }
   };
   for (const file of reached) {
@@ -392,15 +443,7 @@ function main() {
         if (texts.some((t) => t.includes(`'${base}`) || t.includes(`"${base}`))) continue;
         if (texts.some((t) => t.includes(`"${dep.slice(7)}"`))) continue;
       }
-      const named = texts
-        .slice(0, own.length)
-        .some(
-          (t) =>
-            t.includes(`'${dep}'`) ||
-            t.includes(`'${dep}/`) ||
-            t.includes(`"${dep}"`) ||
-            t.includes(`"${dep}/`),
-        );
+      const named = texts.slice(0, own.length).some((t) => namesDependency(t, dep));
       const inConfig = extra.some((t) => t.includes(dep));
       const bin = BINS[dep] ?? dep.replace(/^@[^/]+\//, '');
       if (named || inConfig || scripts.includes(bin)) continue;

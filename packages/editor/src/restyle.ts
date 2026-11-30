@@ -10,7 +10,7 @@
 // the reading of what lies above.
 
 import { syntaxTree } from '@codemirror/language';
-import { type ChangeSet, type EditorState, type Transaction } from '@codemirror/state';
+import { type ChangeSet, type Transaction } from '@codemirror/state';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import { type DecorationSet, Decoration } from '@codemirror/view';
 import type { Range } from '@codemirror/state';
@@ -166,5 +166,3 @@ export function selectionPlaces(tr: Transaction): [number, number][] {
   for (const range of tr.state.selection.ranges) places.push([range.from, range.to]);
   return places;
 }
-
-export type { EditorState };

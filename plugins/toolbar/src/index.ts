@@ -33,12 +33,9 @@ import { type AppCommand, entriesOf, type Entry } from './palette.ts';
 import { drawSearch, type Search } from './search.ts';
 import { installStyle } from './styles.ts';
 
-export type { ToolbarClipboard } from './edit.ts';
 export { pageClipboard } from './edit.ts';
-export type { AppCommand, Control } from './palette.ts';
-export { formatShortcut } from './shortcuts.ts';
+export type { AppCommand } from './palette.ts';
 export { MENUS, shownBar } from './items.ts';
-export type { MenuSpec } from './items.ts';
 
 export interface ToolbarOptions {
   /**

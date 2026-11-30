@@ -26,14 +26,14 @@ export type SyncState =
   /** The session ended, or this window may not edit in it. */
   | 'ended';
 
-export interface Rederived<T> {
+interface Rederived<T> {
   /** The edits on the confirmed text, in order; ones that could not be placed are left out. */
   pending: Pending<T>[];
   /** What the person is told: where text was kept, what was left out. */
   notices: string[];
 }
 
-export interface SyncOptions<T> {
+interface SyncOptions<T> {
   transport: Transport;
   replica: Replica<T>;
   credential: Credential;
