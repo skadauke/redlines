@@ -374,10 +374,10 @@ describe('suggestReplace', () => {
 
   it('refuses text that is markup, and leaves a ledger that can not be read alone', () => {
     expect(() => suggest(fixture, 'new importer', 'new <!--ins k3x9-->x', ['w8nn'])).toThrow(
-      'holds Redlines markup',
+      "Redlines' own marks",
     );
     const broken = 'a b\n\n<!-- redlines\nversion: 1\npeople: {ada: {name: Ada\n-->\n';
-    expect(() => suggest(broken, 'a b', 'a c', ['w8nn'])).toThrow("can't be read");
+    expect(() => suggest(broken, 'a b', 'a c', ['w8nn'])).toThrow('is damaged');
   });
 
   it('follows the line breaks of the file', () => {

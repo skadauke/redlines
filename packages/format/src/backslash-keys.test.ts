@@ -681,7 +681,7 @@ function prefixOf(view: string, caret: number): string {
 /** The words of the refusals that are meant: no place for the closer of a change that takes in the
  * text after a backslash. */
 const MEANT =
-  /backslash at the end of a paragraph|backslash here can't|closing # signs|between a line's hard break and its end|start of this line|made only of formatting symbols|opening or closing line of a code block|record this edit exactly|inside code|backslash right before|ends in a backslash|hide other changes|inside a code block|in this code block|line break at the end of this text|without changing other text|line break here can't|right after a backslash in a list|someone else's line break|in front of a line's bullet|next to a backslash|tracked (?:beside|inside)|would change how|Decide/i;
+  /backslash at the end of a paragraph|backslash here can't|closing # signs|between a line's hard break and its end|start of this line|made only of formatting symbols|opening or closing line of a code block|record this edit exactly|inside code|backslash right before|ends in a backslash|hide other changes|inside a code block|in this code block|line break at the end of this text|without changing other text|line break here can't|right after a backslash in a list|someone else's line break|in front of a line's bullet|next to a backslash|tracked (?:beside|inside)|would change how|Decide|unclosed code block or comment/i;
 
 describe('random keys next to backslashes read as micromark reads them (#223, #235)', () => {
   it(

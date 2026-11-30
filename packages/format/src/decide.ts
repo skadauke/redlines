@@ -66,13 +66,13 @@ import { newestView, originalView, syntaxOnly } from './views.ts';
 
 type Action = 'accept' | 'reject';
 
-const NOT_SUPPORTED = 'not supported in v0.1';
+const NOT_SUPPORTED = "Redlines can't decide this kind of change yet. Edit it in Plain.";
 
 const FENCE_LEFT_OPEN =
   'This decision would leave a code block open to the end of the file. Decide the changes next to it first.';
 
 const UNFINISHED =
-  "The comments and highlights on this text can't be worked out, so nothing is changed.";
+  "This change can't be decided because of the comments on it. Resolve or delete the comments, then try again.";
 
 /** A deletion whose payload starts with `row=` or `col=` belongs to a table (format §3.7). */
 const TABLE_DELETION = /^(?:row|col)=/;
@@ -138,15 +138,15 @@ export function rejectReason(parsed: Parsed, mark: MarkRange): string | undefine
 
 /** What is lost, in the words of the hint, from what the format said when it could not restore. */
 function whyLost(message: string): string {
-  if (/alert no longer has a type/.test(message)) {
+  if (/alert's type change can't be rejected:/.test(message)) {
     return 'its alert no longer has a type on its first line.';
   }
-  if (/table no longer has the columns/.test(message)) {
+  if (/alignment change can't be rejected:/.test(message)) {
     return 'the table no longer has the columns it had.';
   }
-  if (/block no longer has that syntax/.test(message))
+  if (/^This type change can't be rejected:/.test(message))
     return 'its block no longer has that syntax.';
-  if (/text no longer has that formatting/.test(message)) {
+  if (/^This format change can't be rejected: the text/.test(message)) {
     return 'its text no longer has that formatting.';
   }
   return "its old text can't be restored.";
@@ -1026,7 +1026,7 @@ function decideInPayload(
   // An old text that ends inside a comment or a fence that it never closes takes the ledger into it.
   if (!intact(proxy, prefix + leaf.text)) {
     throw new EditError(
-      "This change is in text that ends inside a comment or a code block that is never closed, so it can't be decided there. Decide the change that holds it first.",
+      'This change is inside a code block or comment that never closes. Close it first.',
       'no-legal-placement',
     );
   }

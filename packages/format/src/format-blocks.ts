@@ -70,9 +70,9 @@ const BREAK_PENDING = 'A pending change to a line break is in the way. Decide it
 const STARTS_BLOCK =
   "This block can't change type: a line of it would start a block of its own in the new one, as a list item or a heading.";
 const PULLS_IN =
-  "This block can't become a list item: the indented block after it would become part of the item.";
+  "This can't become a list item: the indented block after it would become part of the item.";
 const NUMBERED_UNDER =
-  "This numbered item can't move there: right after the text above it, Markdown would read it as part of that text. Put a blank line before it, or number it 1.";
+  "This item can't go right under a line of text. Put a blank line before it, or number it 1.";
 export const QUOTE_BLOCKS = "A quote that holds a list or another quote can't change type.";
 export const QUOTE_PARAGRAPHS = "A quote of more than one paragraph can't change type.";
 const INDENTED =
@@ -95,18 +95,18 @@ const NO_PARENT = "This item can't be outdented: it isn't under another item.";
 /** Why an item can't be outdented: the numbered item after it would become text of its own. The
  * editor's Backspace says it in the same words (it reads the refusal, not its text). */
 export const NUMBERED_CHILD =
-  "This item can't be outdented: the numbered item after it would become its first child, and right under its text Markdown would read that item as part of the text. Put a blank line between them, or number it 1.";
+  "This item can't be outdented here: the next item would join its text. Put a blank line between them, or number it 1.";
 /** Why an item can't be outdented: the item after it is empty in one reading of the file and not in another. */
 const EMPTIED_CHILD =
   "This item can't be outdented while the item after it is changed: a pending change empties that item in some readings, and right under this text it would turn the text into a heading. Accept or reject that change first.";
 const QUOTE_TIGHT =
   "A list in a quote written with no space after the `>` can't be indented or outdented, because the lines would need a space the quote doesn't have. Add the space after each `>` first.";
 const TABS = "Lines indented with tabs can't be moved. Indent them with spaces first.";
-const NO_ROOM = "This item can't be outdented: a line under it isn't indented far enough.";
+const NO_ROOM = "This item can't be outdented: a line under it isn't indented as far as the item.";
 const STACKED =
   "This change of a block's type can't be rejected while another change starts the block. Decide that one first.";
 const LOST =
-  "This format change can't be rejected, because its block no longer has that syntax. Accept it, or change the text in Plain with Track Changes off.";
+  "This type change can't be rejected: the block was edited since. Accept it, or fix the block in Plain.";
 const NOT_AN_ALERT =
   'This is not an alert: an alert is a quote at the left edge whose first line is a type in brackets, such as [!NOTE].';
 const ALERT_ON_ITS_OWN =
@@ -114,7 +114,7 @@ const ALERT_ON_ITS_OWN =
 const ALERT_END =
   "This alert ends in a line that takes no marker at its end, such as a code block's fence, a rule or HTML, so its type can't change here. Change it in Plain, or add a line of text at the end of the alert.";
 const ALERT_LOST =
-  "This format change can't be rejected, because its alert no longer has a type in brackets on its first line. Accept it, or change the text in Plain with Track Changes off.";
+  "This alert's type change can't be rejected: its first line was edited. Accept it, or fix it in Plain.";
 
 /** The syntax that the serializer writes for each type. */
 const SYNTAX: Record<BlockType, string> = {
@@ -248,6 +248,23 @@ interface Block {
 
 /** The text of a line, without its line break. */
 const lineAt = (text: string, at: number) => text.slice(at, lineEnd(text, at));
+
+/** Whether indented code stands in the lines right above `top`, up to a blank line or the body's
+ * start: a line of four spaces or a tab that starts them, or that comes right after a heading, a
+ * thematic break or a closing fence (anywhere else, such a line goes on the block above it). */
+function indentedAbove(text: string, top: number): boolean {
+  for (let at = top; !isBodyStart(text, at);) {
+    at = lineStart(text, at - 1);
+    if (isBlank(text, at)) return false;
+    if (
+      /^(?: {4}| {0,3}\t)/.test(lineAt(text, at)) &&
+      (standsAfterBlank(text, at) || endsBlockAbove(text, at))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 const isBlank = (text: string, at: number) => lineAt(text, at).trim() === '';
 
 /** The quote markers a line starts with, and the one space after each: what stands in front of a
@@ -1028,15 +1045,43 @@ function planType(
     if (lead > 0) throw refused(inItem(reader, block.line, lead) ? INSIDE : INDENTED);
     if (isHeading(to) && block.lines.length > 0) throw refused(ONE_LINE);
     const after = nextLine(reader, block.end);
+    if (isList(block.type) && subtreeEnd(reader, block) > block.end) throw refused(ON_ITS_OWN);
+    // With Track Changes off, an item of a list at the left edge is taken out of its list to be a
+    // heading, which starts a block of its own after any line (#1601), or a quote, after a blank
+    // line (a quote line above would take it in): the items after it start a list again. Not a
+    // number other than 1 after a quote, which would go on its text; nor a number other than 1 right
+    // under a line that is no item, which is more of that line's text and no item at all.
+    const above = isBodyStart(text, block.top) ? '' : lineAt(text, lineStart(text, block.top - 1));
+    const outOfList =
+      !tracked &&
+      isList(block.type) &&
+      // Nor where a line above it, with no blank line between, is indented as code is: after
+      // indented code, a number other than 1 starts no list, and the items under it are more of
+      // that text, which a heading among them would part (#1813 review).
+      !indentedAbove(text, block.top) &&
+      (isHeading(to) || (to === 'quote' && above.trim() === '')) &&
+      !(
+        numberedFromTwo(block.syntax) &&
+        above.trim() !== '' &&
+        !/^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(above)
+      ) &&
+      [after === undefined ? undefined : lineAt(text, after), before?.next].every(
+        (line) =>
+          line === undefined ||
+          line.trim() === '' ||
+          (/^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line) &&
+            !(to === 'quote' && /^ {0,3}(?!0*1[.)])\d{1,9}[.)]/.test(line))),
+      );
     // A blank line, the start of the body, or a heading, a thematic break or a closing fence above
     // it, which take no lazy line (the same in every view).
     const stands = standsAfterBlank(text, block.top) || endsBlockAbove(text, block.top);
-    if (!stands || (after !== undefined && !isBlank(text, after))) throw refused(ON_ITS_OWN);
-    const blankOr = (line: string | undefined) => line === undefined || line.trim() === '';
-    if (before && !((blankOr(before.previous) || before.ends) && blankOr(before.next))) {
-      throw refused(ON_ITS_OWN);
+    if (!outOfList) {
+      if (!stands || (after !== undefined && !isBlank(text, after))) throw refused(ON_ITS_OWN);
+      const blankOr = (line: string | undefined) => line === undefined || line.trim() === '';
+      if (before && !((blankOr(before.previous) || before.ends) && blankOr(before.next))) {
+        throw refused(ON_ITS_OWN);
+      }
     }
-    if (isList(block.type) && subtreeEnd(reader, block) > block.end) throw refused(ON_ITS_OWN);
   }
   const quoted = block.type === 'quote';
   const extent = { from: block.top, to: end };
@@ -1419,7 +1464,7 @@ interface Alert {
 export function assertCalloutType(type: string): void {
   if (!CALLOUT_TYPE.test(type)) {
     throw new EditError(
-      `"${type}" is not a type of alert: a type is a word of lowercase letters, digits and hyphens.`,
+      'An alert type can use lowercase letters, digits and hyphens.',
       'not-supported',
     );
   }

@@ -301,7 +301,7 @@ describe('addComment', () => {
   it('leaves a ledger that can not be read alone, with an error', () => {
     const broken = 'a b\n\n<!-- redlines\nversion: 1\npeople: {ada: {name: Ada\n-->\n';
     expect(() => addComment(broken, { from: 0, to: 1 }, 'Hm', context(ada, ['c9qf']))).toThrow(
-      "can't be read",
+      'is damaged',
     );
   });
 });
@@ -425,10 +425,10 @@ describe('resolve and reopen', () => {
   it('say the ledger can not be read, rather than that the thread is missing', () => {
     const broken =
       'a <!--cmt c8d2-->b<!--/c8d2-->\n\n<!-- redlines\nversion: 1\npeople: {ada: {name: Ada\n-->\n';
-    expect(() => resolve(broken, 'c8d2', context(ada))).toThrow("can't be read");
-    expect(() => reopen(broken, 'c8d2')).toThrow("can't be read");
-    expect(() => reply(broken, 'c8d2', 'Hm', context(ada, ['r5tw']))).toThrow("can't be read");
-    expect(() => deleteThread(broken, 'c8d2')).toThrow("can't be read");
+    expect(() => resolve(broken, 'c8d2', context(ada))).toThrow('is damaged');
+    expect(() => reopen(broken, 'c8d2')).toThrow('is damaged');
+    expect(() => reply(broken, 'c8d2', 'Hm', context(ada, ['r5tw']))).toThrow('is damaged');
+    expect(() => deleteThread(broken, 'c8d2')).toThrow('is damaged');
   });
 });
 
