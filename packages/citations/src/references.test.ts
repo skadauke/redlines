@@ -363,6 +363,31 @@ describe('where the small engine differed from citeproc-js (#1603)', () => {
     );
   });
 
+  it('IEEE keeps the period before the DOI of a book, a chapter and a thesis', () => {
+    const more = parseBibtex(`
+@book{atlas,
+  author = {Mira Voss}, title = {Atlas}, publisher = {Orchard Press}, year = {1990},
+  doi = {10.1000/atlas}
+}
+@incollection{reef,
+  author = {Mira Voss}, title = {The Reef}, booktitle = {Collected Geometry},
+  publisher = {Orchard Press}, pages = {1--9}, year = {1972}, doi = {10.1000/reef}
+}
+@phdthesis{moss,
+  author = {Mira Voss}, title = {On Moss}, school = {Fern University}, year = {1985},
+  doi = {10.1000/moss}
+}
+`);
+    const out = referenceList(makeContext(more, 'numeric', ['atlas', 'reef', 'moss']), [
+      'atlas',
+      'reef',
+      'moss',
+    ]).map((each) => said(each.runs));
+    expect(out[0]).toMatch(/1990\. doi: 10\.1000\/atlas\.$/);
+    expect(out[1]).toMatch(/1972, pp\. 1–9\. doi: 10\.1000\/reef\.$/);
+    expect(out[2]).toMatch(/1985\. doi: 10\.1000\/moss\.$/);
+  });
+
   it('APA is unchanged', () => {
     expect(print(['shapes'], 'apa')[0]).toBe(
       'Voss, M. (1972). Notes on Shapes. In J.-P. Quill, E. W. Marsh, & C. A. R. Hale (Eds.), *Collected Geometry* (pp. 83–174). Orchard Press.',

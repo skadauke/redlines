@@ -164,7 +164,8 @@ function chicago(entry: Entry, ctx: Context, author: string): Run[] {
         entry.authors.length > 0 && entry.editors.length > 0
           ? `, edited by ${joined(entry.editors.map(givenFirst), 'and', true)}`
           : '';
-      // The style's own rules leave a chapter's pages out (citeproc-js prints none).
+      // chicago-author-date.csl of the trial (#1657), Chicago's 18th edition, leaves a chapter's pages
+      // out (the 17th prints them); citeproc-js prints none.
       put(`${by}. `);
     }
     if (imprint) put(`${imprint}. `);
@@ -285,10 +286,13 @@ function numbered(entry: Entry, author: string): Run[] {
     put(`${[imprint, year].filter(Boolean).join(', ')}.`);
   }
   if (entry.doi) {
-    // The DOI follows a comma, where the entry's period would be: "1984, doi: 10.1/x."
+    // In the trial's IEEE style only an article's DOI follows a comma ("1984, doi: 10.1/x.");
+    // a book, a chapter and a thesis keep the period ("1990. doi: 10.1/x.").
     const last = runs.at(-1);
-    if (last?.text.endsWith('.')) last.text = last.text.slice(0, -1);
-    put(`, doi: ${entry.doi}.`);
+    if (type === 'article' && last?.text.endsWith('.')) {
+      last.text = last.text.slice(0, -1);
+      put(`, doi: ${entry.doi}.`);
+    } else put(` doi: ${entry.doi}.`);
   } else if (entry.url) put(` ${entry.url}`);
   return tidy(runs);
 }
