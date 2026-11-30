@@ -1,7 +1,8 @@
 // The question fields of Ask's bubble and the chat (#1380): no scroll bar around one line at any
-// window zoom or text size, and the next question the agent suggests, which Tab takes.
+// window zoom or text size, and the next question the agent suggests, which Tab takes. It shows
+// alone, in the placeholder's gray, with no word about the key (#1591).
 
-import { expect, test } from '../src/journey.ts';
+import { expect, test, type Journey } from '../src/journey.ts';
 
 const DOC = 'The importer ships in April.\n\nThe tests run in CI.\n';
 
@@ -51,6 +52,27 @@ for (const textSize of [1, 2]) {
   });
 }
 
+/** A picture of `locator` and the window around it, for a look at the pixels. */
+async function shotAround(
+  j: Journey,
+  locator: ReturnType<Journey['page']['locator']>,
+  name: string,
+  pad = 60,
+): Promise<void> {
+  const box = (await locator.boundingBox())!;
+  const window = j.page.viewportSize()!;
+  const x = Math.max(0, Math.floor(box.x - pad));
+  const y = Math.max(0, Math.floor(box.y - pad));
+  await j.shot(name, {
+    clip: {
+      x,
+      y,
+      width: Math.min(window.width - x, Math.ceil(box.width + 2 * pad)),
+      height: Math.min(window.height - y, Math.ceil(box.height + 2 * pad)),
+    },
+  });
+}
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`the bubble suggests the next question, and Tab takes it (${scheme})`, async ({ start }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'clean', scheme });
@@ -65,8 +87,10 @@ for (const scheme of ['light', 'dark'] as const) {
     // The suggestion is the field's, never the answer's.
     await expect(bubble.locator('.rl-qa-answer')).not.toContainText('<<next');
     const field = bubble.locator('textarea');
-    await expect(field).toHaveAttribute('placeholder', /^Who decides when it ships\?/);
     await j.shot(`ask-suggestion-${scheme}`);
+    await shotAround(j, bubble, `ask-suggestion-bubble-${scheme}`);
+    const inBubble = await field.getAttribute('placeholder');
+    await expect(field).toHaveAttribute('aria-description', /Press Tab to use it/);
     await j.press('Tab');
     await expect(field).toHaveValue('Who decides when it ships?');
     await expect(field).toBeFocused();
@@ -74,7 +98,12 @@ for (const scheme of ['light', 'dark'] as const) {
     // The chat holds the Ask as its last turn, and suggests the same.
     await j.press('Control+Meta+c');
     const chat = j.page.locator('.rl-chat-field');
-    await expect(chat).toHaveAttribute('placeholder', /^Who decides when it ships\?/);
     await j.shot(`chat-suggestion-${scheme}`);
+    await shotAround(j, chat, `chat-suggestion-field-${scheme}`);
+    const inChat = await chat.getAttribute('placeholder');
+    // The suggestion alone, in the placeholder's gray, with no word about the key (#1591): a
+    // screen reader is told that Tab takes it, as it was.
+    expect(inBubble, "the bubble's suggestion").toBe('Who decides when it ships?');
+    expect(inChat, "the chat's suggestion").toBe('Who decides when it ships?');
   });
 }

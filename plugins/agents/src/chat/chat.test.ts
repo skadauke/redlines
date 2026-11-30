@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeProvider, fakeRelay, type FakeScript } from '../fake-provider.ts';
 import { createMacAgents } from '../mac-agents.ts';
 import { createChat } from './index.ts';
-import { TAB_HINT } from '../field.ts';
 import { memoryStore, parseRecord, recordText } from './history.ts';
 import { renderMarkdown } from './markdown.ts';
 
@@ -179,7 +178,7 @@ describe('the chat of a document', () => {
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
     const box = field(chat);
-    expect(box.placeholder).toBe(`Summarize this document in a few lines${TAB_HINT}`);
+    expect(box.placeholder).toBe('Summarize this document in a few lines');
     box.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
     );
@@ -188,7 +187,7 @@ describe('the chat of a document', () => {
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     // The suggestion is the field's, never the answer's, and it is kept with the chat.
     expect(theirs(chat)[0]?.textContent).not.toContain('<<next');
-    expect(box.placeholder).toBe(`Who signs off on it?${TAB_HINT}`);
+    expect(box.placeholder).toBe('Who signs off on it?');
     expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns[0]?.next).toBe(
       'Who signs off on it?',
     );
