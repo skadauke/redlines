@@ -18,6 +18,7 @@ import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
 import { type AskChangesView, type Bubble, type BubbleSize, createBubble } from './bubble.ts';
 import { agentHandle } from '../runs.ts';
+import { placeCaret } from './decisions.ts';
 import { askHeld, setHeld } from './held.ts';
 import { EDGE, GRIP_REACH, holdToMargin, placeBubble } from './place.ts';
 import {
@@ -64,10 +65,11 @@ export interface AskOptions extends AskDeps {
   /** Puts text on the clipboard. Default: the page's own. */
   copy?: (text: string) => Promise<void> | void;
   /**
-   * Opens the sidebar at the document's chat, where every Ask's turn is kept (#1194). Without it,
-   * Open in Chat is not offered. The bubble goes once it is called.
+   * Opens the sidebar at the document's chat, where every Ask's turn is kept (#1194), at this
+   * Ask's own conversation, which `conversation` names (#1592). Without it, Open in Chat is not
+   * offered. The bubble goes once it is called.
    */
-  openInChat?: () => void;
+  openInChat?: (conversation: string) => void;
   /** Shows a failed run's log. */
   showLog?: (path: string) => void;
   /**
@@ -120,6 +122,9 @@ function capped(quote: string): string {
   return `${(space > QUOTE_LIMIT / 2 ? cut.slice(0, space) : cut).trimEnd()} …`;
 }
 
+/** Counts the bubbles opened, for the ids of their conversations. */
+let asks = 0;
+
 /** One open question. */
 interface Open {
   session: AskSession;
@@ -143,6 +148,8 @@ interface Open {
   moved: { left: number; top: number } | null;
   /** Where the text it is about starts, following the edits: what a question kept is found by. */
   at: number;
+  /** The conversation this Ask is in the chat (#1592): its turns carry it. */
+  id: string;
   /** What the person did with the changes the bubble lists, until they are decided again. */
   decided: 'accepted' | 'rejected' | null;
   /** The change Show went to last, so that the next press goes on to the one after it. */
@@ -342,12 +349,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       return first?.segments[0] ? [first.segments[0].open.from] : [];
     });
     if (wanted.length === 0) return;
-    const at = wanted.sort((a, b) => a - b)[mine.shown++ % wanted.length]!;
-    view.dispatch({
-      selection: EditorSelection.cursor(at),
-      effects: EditorView.scrollIntoView(at, { y: 'center' }),
-      userEvent: 'select.citation',
-    });
+    placeCaret(view, wanted.sort((a, b) => a - b)[mine.shown++ % wanted.length]!);
   };
 
   /**
@@ -552,12 +554,17 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       return false;
     }
     close();
+    // This Ask is a conversation of its own in the chat, whatever it is asked and followed up.
+    const conversationId = `ask-${Date.now().toString(36)}-${(asks++).toString(36)}`;
     const session = createAskSession(
       {
         ...options,
         // Every answered turn goes into the document's chat too, with the passage it was about.
         ...(options.onTurn
-          ? { onTurn: (turn: AskTurn) => options.onTurn?.({ ...turn, about: quote }) }
+          ? {
+              onTurn: (turn: AskTurn) =>
+                options.onTurn?.({ ...turn, about: quote, conversation: conversationId }),
+            }
           : {}),
       },
       {
@@ -600,7 +607,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
         const turns = session.state.turns;
         if (!open || turns.length === 0) return;
         close();
-        options.openInChat?.();
+        options.openInChat?.(conversationId);
       },
       openWindow: () => {
         const turns = session.state.turns;
@@ -658,6 +665,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       // A question typed in an earlier bubble on this text, and not sent, is in the field again.
       lastQuestion: { text: drafts[draftAt(quote, range.from)]?.text ?? '', answers: 0 },
       at: range.from,
+      id: conversationId,
       decided: null,
       shown: 0,
       heldKey: '',
