@@ -489,7 +489,7 @@ The window, on the desktop:
   once the image has alt text.
   How the agent sees the image, with the least permission: it is given the one picture through
   `view_image` (no argument, so no path to name), which the host read first (the app's
-  `image_for_agent` reads only inside a folder its sidebars show, only PNG, JPEG, GIF or WebP, at
+  `image_for_agent` reads only inside a folder its sidebars show or a picture's reach (#1557), only PNG, JPEG, GIF or WebP, at
   most 3.5 MB, so that it stays under a model's 5 MB in base64); and the request is at Only the document with only `view_image` and `status`, so the
   agent has no tool that reads the document and no file tool of its own, and no folder question
   is asked. Only an agent that can look at pictures is asked (Claude, which passes an MCP tool's
@@ -1874,8 +1874,11 @@ Export as PDF are built.
   several documents share, such as `../shared/map.png`, and the preview shows it, with a repository
   or without (#1557): a picture shows when it is anywhere in the home folder, and for a document on
   another drive than the home folder's, anywhere on that drive, hidden folders and files left out.
-  That reach is for pictures alone: no sidebar lists it, no agent reads it, and nothing in it opens
-  but an image, in Preview. Redlines still adds no picture outside the project's folder for images,
+  That reach is for pictures alone: no sidebar lists it, no agent browses it, and nothing in it opens
+  but an image, in Preview. Only when the person asks does one picture in it get read: Alt Text
+  (`image_for_agent`) hands the one picture to the agent, and Crop (`image_for_crop`) hands it to
+  the page. Neither reads anything else there. The reach is never the whole disk: for a document on
+  the system volume, outside the home folder's drive, it is the document's own folder. Redlines still adds no picture outside the project's folder for images,
   and Save As and Move To ask before one from outside the project goes along. For a picture in
   Documents, Desktop or Downloads macOS may ask once whether Redlines may read that folder. Only
   image files go in, by their

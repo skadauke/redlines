@@ -841,7 +841,7 @@ fn carry(
                 .strip_prefix(reach)
                 .is_ok_and(|below| !file_scope::is_hidden_below(below))
         });
-        if !in_project && !(in_reach && has_image_name(&real_source)) {
+        if !in_project && !(in_reach && is_picture(&real_source)) {
             continue;
         }
         if link_target(new_folder, link).is_some_and(|there| same_file(&there, &source)) {
@@ -2424,6 +2424,19 @@ mod tests {
         assert_eq!((carried.copied, carried.relinked.len()), (0, 0));
         assert!(!new.join("images").exists());
         assert!(base.join("shared/map.png").is_file());
+    }
+
+    #[test]
+    fn save_as_does_not_copy_a_file_named_like_a_picture_that_is_not_one() {
+        let (base, from) = plain_home("carry-fake");
+        std::fs::write(base.join("shared/x.png"), b"not an image at all").unwrap();
+        let (new, _) = document("carry-fake-to");
+        let to = new.join("plan.md");
+        for copy in [false, true] {
+            let carried = carry_outside(&base, &from, &to, &["../shared/x.png"], copy);
+            assert_eq!(carried, Carried::default(), "copy {copy}");
+        }
+        assert!(!new.join("images/x.png").exists());
     }
 
     #[test]
