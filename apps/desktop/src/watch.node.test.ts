@@ -28,7 +28,7 @@ import { createEditor, type Editor } from '@redlines/editor';
 import { parse } from '@redlines/format';
 import { nodeIo, run, type CliIo } from 'redlines';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CHANGED_ON_DISK, DocumentController, type DocumentState } from './document.ts';
+import { DocumentController, mergedFromDisk, type DocumentState } from './document.ts';
 import { BROWSER_IDENTITY, decodeText, type Host } from './host.ts';
 import sample from './sample.md?raw';
 
@@ -252,7 +252,7 @@ describe('the open file, changed by the command line', () => {
     expect(state).toMatchObject({ dirty: false, notice: null });
   });
 
-  it('keeps unsaved edits, and takes the new file once they are undone', async () => {
+  it('brings the command line’s change in under unsaved edits, and saves both without asking (#1352)', async () => {
     const path = await open('sample.md', sample);
     // An edit of yours, with Track Changes off, not saved.
     const at = editor.view.state.doc.toString().indexOf('Welcome to Redlines') + 'Welcome'.length;
@@ -273,23 +273,28 @@ describe('the open file, changed by the command line', () => {
       'ada',
     );
     expect(replied.code).toBe(0);
-    await until(() => state?.notice === CHANGED_ON_DISK);
-    // Neither side is overwritten: the edit stays here, the reply on disk.
+    await until(() => state?.notice === mergedFromDisk('Claude', 0));
+    // Neither side is lost: the edit stays here, with the reply under it.
     expect(editor.getDoc()).toContain('Welcome, friend, to Redlines');
-    expect(editor.getDoc()).not.toContain('I can also accept changes');
+    const thread = editor.getParsed().ledger.comments.find(({ id }) => id === 'c8d2');
+    expect(thread?.replies.at(-1)?.text).toBe('I can also accept changes from the command line.');
+    expect(state?.dirty).toBe(true);
     const onDisk = await readFile(path, 'utf8');
-    expect(onDisk).toContain('I can also accept changes from the command line.');
     expect(onDisk).not.toContain('friend');
 
-    // Undone, there are no edits left to keep: the new file is the text.
+    // Undone, there are no edits left: the file is the text.
     editor.view.dispatch({
       changes: { from: at, to: at + ', friend,'.length },
       userEvent: 'delete',
     });
     expect(editor.getDoc()).toBe(onDisk);
-    expect(state).toMatchObject({ dirty: false, notice: null });
-    const thread = editor.getParsed().ledger.comments.find(({ id }) => id === 'c8d2');
-    expect(thread?.replies.at(-1)?.text).toBe('I can also accept changes from the command line.');
+    expect(state?.dirty).toBe(false);
+    // Typed again and saved: nothing asks, and the file has both.
+    editor.view.dispatch({ changes: { from: at, insert: ', friend,' }, userEvent: 'input.type' });
+    expect(await controller.save()).toBe(true);
+    const saved = await readFile(path, 'utf8');
+    expect(saved).toContain('Welcome, friend, to Redlines');
+    expect(saved).toContain('I can also accept changes from the command line.');
   });
 
   it('accepts and rejects inserted line breaks from the command line', async () => {
