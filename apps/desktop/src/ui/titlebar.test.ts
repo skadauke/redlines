@@ -38,7 +38,7 @@ function setup(state: Partial<TitleBarState> = {}, keyOf?: (id: string) => strin
     setView: vi.fn(),
     switchLook: vi.fn(),
     toggleTracking: vi.fn(),
-    toggleOutline: vi.fn(),
+    showOutline: vi.fn(),
     openReview: vi.fn(),
     toggleResolved: vi.fn(),
     toggleSidebar: vi.fn(),
@@ -1431,13 +1431,20 @@ describe('the outline button', () => {
     expect(labels).toEqual(['Outline', 'View', 'Track Changes']);
   });
 
-  it('asks for the outline on a click, and keeps the text’s focus on the press', () => {
+  it('keeps the text’s focus on the press, and a click of the pointer asks for nothing (#1581)', () => {
     const { actions, button } = setup();
     const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
     button('Outline').dispatchEvent(press);
     expect(press.defaultPrevented).toBe(true);
+    // The outline opens when the pointer rests on the button, and that is all it does.
+    button('Outline').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(actions.showOutline).not.toHaveBeenCalled();
+  });
+
+  it('shows the outline for Return and Space, which arrive as a click with no pointer', () => {
+    const { actions, button } = setup();
     button('Outline').click();
-    expect(actions.toggleOutline).toHaveBeenCalledTimes(1);
+    expect(actions.showOutline).toHaveBeenCalledTimes(1);
   });
 
   it('is marked as the outline’s own control, which a press elsewhere puts the window away for', () => {
@@ -1452,12 +1459,37 @@ describe('the outline button', () => {
     expect(button('Outline').getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('says what a click does after the pointer rests', () => {
-    const { button, root } = setup();
+  it('has no hint while there is an outline: not "Show Outline", nor anything (#1581)', () => {
+    const { bar, button, root } = setup();
+    enter(button('Outline'));
+    vi.advanceTimersByTime(1000);
+    const tip = root.querySelector<HTMLElement>('#rl-outline-tip');
+    expect(tip?.hidden).toBe(true);
+    expect(tip?.textContent).toBe('');
+    expect(button('Outline').getAttribute('aria-disabled')).toBe('false');
+    // Nor when it is pressed, as the window shows.
+    bar.update({ ...BASE, outlineShown: true });
+    vi.advanceTimersByTime(1000);
+    expect(tip?.hidden).toBe(true);
+  });
+
+  it('is dimmed while the document has no headings, and says why on hover (#1581)', () => {
+    const { actions, bar, button, root } = setup();
+    bar.update({ ...BASE, outlineWhy: 'The outline needs a heading.' });
+    expect(button('Outline').getAttribute('aria-disabled')).toBe('true');
     enter(button('Outline'));
     vi.advanceTimersByTime(400);
     const tip = root.querySelector<HTMLElement>('#rl-outline-tip');
-    expect(tip?.hidden).toBe(false);
-    expect(tip?.textContent).toBe('Show Outline');
+    expect([tip?.hidden, tip?.textContent]).toEqual([false, 'The outline needs a heading.']);
+    // Nothing for a click either way, and no notice: the hint is the answer.
+    button('Outline').click();
+    button('Outline').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(actions.showOutline).not.toHaveBeenCalled();
+    // A heading is written: the button is itself again, and the hint goes.
+    bar.update({ ...BASE });
+    expect(button('Outline').getAttribute('aria-disabled')).toBe('false');
+    expect([tip?.hidden, tip?.textContent]).toEqual([true, '']);
+    button('Outline').click();
+    expect(actions.showOutline).toHaveBeenCalledTimes(1);
   });
 });
