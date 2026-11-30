@@ -72,6 +72,7 @@ test.describe('a selection across blocks shows no marks @selection', () => {
     const apart = await shown(j);
     expect(apart.syntax, 'no mark shows with the caret apart').toBe(0);
     for (const mark of MARKS) expect(apart.text, mark).not.toContain(mark);
+    await j.shot('caret-apart');
 
     await select(j, 'paragraph before the selection', 'After the quote');
     await j.shot('selected-across-marks');
