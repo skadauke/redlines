@@ -1,16 +1,17 @@
-// Insert Citation's sheet (#1603): a field for a DOI or words, Look Up, the works found, and Insert.
-// Nothing is asked of Crossref until the person presses Look Up (Return in the field does too), and
-// the sheet says so. It is the alert's sheet (untracked-sheet.ts) with a field and a list: modal to
+// Insert Citation's sheet (#1603): a field for a DOI or words, the service to ask (Crossref,
+// DataCite or PubMed), Look Up, the works found, and Insert. Nothing is asked of any service until
+// the person presses Look Up (Return in the field does too), only the one chosen is asked, and the
+// sheet says so. It is the alert's sheet (untracked-sheet.ts) with a field and a list: modal to
 // its window, Escape closes it, Tab stays inside it.
 
-import { describeWork } from '@redlines/citations';
-import type { Work } from '@redlines/citations';
+import { describeWork, SOURCES } from '@redlines/citations';
+import type { Source, Work } from '@redlines/citations';
 
 interface CitationSheetOptions {
   /** The window the sheet is attached to. */
   container: HTMLElement;
-  /** Looks `input` up: one work for a DOI, several for words. Rejects with a line to show. */
-  find: (input: string) => Promise<Work[]>;
+  /** Looks `input` up in `source`: one work for a DOI, several for words. Rejects with a line to show. */
+  find: (input: string, source: Source) => Promise<Work[]>;
   /** Adds the work to the bibliography and cites it at the caret. Rejects with a line to show. */
   insert: (work: Work) => Promise<void>;
   /** Gives the keyboard back to the editor when the sheet closes. */
@@ -43,7 +44,22 @@ export function createCitationSheet(options: CitationSheetOptions): CitationShee
     const detail = document.createElement('div');
     detail.className = 'rl-sheet-detail';
     detail.textContent =
-      'Look up a work by its DOI, or search Crossref by title and author. Nothing is sent until you press Look Up.';
+      'Look up a work by its DOI, or search by title and author, in the service you choose. Nothing is sent until you press Look Up, and only to that service.';
+    const choice = document.createElement('div');
+    choice.className = 'rl-cite-sources';
+    choice.setAttribute('role', 'radiogroup');
+    choice.setAttribute('aria-label', 'Look up in');
+    let source: Source = 'crossref';
+    const sourceButtons = SOURCES.map(({ id, name }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'rl-cite-source';
+      button.setAttribute('role', 'radio');
+      button.textContent = name;
+      button.dataset['source'] = id;
+      return button;
+    });
+    choice.append(...sourceButtons);
     const field = document.createElement('input');
     field.type = 'text';
     field.className = 'rl-sheet-field';
@@ -75,7 +91,7 @@ export function createCitationSheet(options: CitationSheetOptions): CitationShee
     insert.textContent = 'Insert';
     insert.hidden = true;
     buttons.append(cancel, lookUp, insert);
-    sheet.append(title, detail, field, results, status, buttons);
+    sheet.append(title, detail, choice, field, results, status, buttons);
     backdrop.append(sheet);
     options.container.append(backdrop);
     field.focus();
@@ -87,6 +103,29 @@ export function createCitationSheet(options: CitationSheetOptions): CitationShee
     const say = (text: string) => {
       status.textContent = text;
     };
+    const nameOf = () => SOURCES.find((each) => each.id === source)?.name ?? source;
+    const choose = (next: Source) => {
+      source = next;
+      for (const button of sourceButtons) {
+        const on = button.dataset['source'] === next;
+        button.setAttribute('aria-checked', String(on));
+        button.classList.toggle('rl-cite-source-on', on);
+      }
+      field.placeholder =
+        next === 'pubmed'
+          ? 'A DOI, a PubMed number, or words from the title and author'
+          : 'A DOI, or words from the title and author';
+    };
+    for (const button of sourceButtons) {
+      button.addEventListener('click', () => {
+        const next = button.dataset['source'] as Source;
+        if (next === source) return;
+        choose(next);
+        // The works shown answered the other service.
+        show([]);
+        say('');
+      });
+    }
     const pick = (at: number) => {
       picked = at;
       [...results.children].forEach((row, i) => {
@@ -131,10 +170,10 @@ export function createCitationSheet(options: CitationSheetOptions): CitationShee
       busy = true;
       lookUp.disabled = true;
       show([]);
-      say('Asking Crossref…');
+      say(`Asking ${nameOf()}…`);
       try {
-        const works = await options.find(field.value);
-        say(works.length === 0 ? 'Crossref found no work for that.' : '');
+        const works = await options.find(field.value, source);
+        say(works.length === 0 ? `${nameOf()} found no work for that.` : '');
         show(works);
         if (works.length > 1) say('Choose the work to cite.');
       } catch (error) {
@@ -160,6 +199,7 @@ export function createCitationSheet(options: CitationSheetOptions): CitationShee
       }
     };
 
+    choose('crossref');
     cancel.addEventListener('click', close);
     lookUp.addEventListener('click', () => void look());
     insert.addEventListener('click', () => void add());
@@ -180,6 +220,7 @@ export function createCitationSheet(options: CitationSheetOptions): CitationShee
       } else if (event.key === 'Tab') {
         event.preventDefault();
         const focusable = [
+          ...sourceButtons,
           field,
           ...(results.hidden ? [] : ([...results.children] as HTMLElement[])),
           cancel,

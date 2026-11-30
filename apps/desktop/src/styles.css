@@ -1166,6 +1166,38 @@ body.rl-image-dragging * {
   width: min(520px, calc(100% - 32px));
 }
 
+.rl-cite-sources {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.rl-cite-source {
+  padding: 3px 10px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--rl-ink-2);
+  font: inherit;
+  font-size: var(--rl-size-ui-small);
+  cursor: default;
+}
+
+.rl-cite-source:hover {
+  background: var(--rl-pressed);
+}
+
+.rl-cite-source.rl-cite-source-on {
+  background: var(--rl-pressed);
+  color: var(--rl-ink);
+  font-weight: 600;
+}
+
+.rl-cite-source:focus-visible {
+  outline: 2px solid var(--rl-ink-2);
+  outline-offset: 1px;
+}
+
 .rl-cite-results {
   display: flex;
   flex-direction: column;

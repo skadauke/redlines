@@ -1,6 +1,7 @@
-// Insert Citation's facts: a DOI or a Crossref search turned into a BibTeX entry for the document's
-// bibliography. Nothing here touches the network or a file: it builds the addresses to ask
-// (`api.crossref.org` only), reads the answers, and writes the entry and its key. The app asks the
+// Insert Citation's facts: a DOI or a search, in Crossref, DataCite or PubMed, turned into a BibTeX
+// entry for the document's bibliography. Nothing here touches the network or a file: it builds the
+// addresses to ask (those three services' hosts only), reads the answers, and writes the entry and
+// its key. The app asks the
 // address, after the person does, and appends the text to the `.bib` file.
 //
 // The design follows the Quarto visual editor's (https://github.com/quarto-dev/quarto, MIT,
@@ -28,7 +29,18 @@ export interface Work {
   publisher?: string;
   doi?: string;
   url?: string;
+  /** The work's number in PubMed, for a work found there. */
+  pmid?: string;
 }
+
+/** Where a work is looked up: each is one service, asked only when the person chooses it. */
+export type Source = 'crossref' | 'datacite' | 'pubmed';
+
+export const SOURCES: readonly { id: Source; name: string }[] = [
+  { id: 'crossref', name: 'Crossref' },
+  { id: 'datacite', name: 'DataCite' },
+  { id: 'pubmed', name: 'PubMed' },
+];
 
 /** The DOI a person typed or pasted: bare, as `doi:…`, or as an address; undefined for anything else. */
 export function doiOf(text: string): string | undefined {
@@ -56,6 +68,41 @@ export const crossrefWorkUrl = (doi: string): string =>
 /** The address of a search for works by words (a title, an author, a year), `rows` at most. */
 export const crossrefSearchUrl = (query: string, rows = 6): string =>
   `${CROSSREF}/works?query.bibliographic=${encodeURIComponent(query.trim())}&rows=${rows}&select=${SELECT}`;
+
+/** The host of DataCite's API, which registers the DOIs of datasets, software and many repositories. */
+export const DATACITE = 'https://api.datacite.org';
+
+/** The address of one work by its DOI at DataCite. */
+export const dataciteWorkUrl = (doi: string): string =>
+  `${DATACITE}/dois/${encodeURIComponent(doi)}`;
+
+/** The address of a search of DataCite for works by words, `rows` at most. */
+export const dataciteSearchUrl = (query: string, rows = 6): string =>
+  `${DATACITE}/dois?query=${encodeURIComponent(query.trim())}&page%5Bsize%5D=${rows}`;
+
+/** The host and folder of NCBI's E-utilities, which answer for PubMed. */
+export const PUBMED = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+
+/** The PubMed number a person typed: bare, as `PMID: …`, or as the address of a PubMed page. */
+export function pmidOf(text: string): string | undefined {
+  const given = text.trim();
+  const found =
+    /^(?:pmid\s*:?\s*)?(\d{1,9})$/i.exec(given) ??
+    /^https?:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/(\d{1,9})\/?(?:[?#].*)?$/i.exec(given) ??
+    /^https?:\/\/(?:www\.)?ncbi\.nlm\.nih\.gov\/pubmed\/(\d{1,9})\/?(?:[?#].*)?$/i.exec(given);
+  return found?.[1];
+}
+
+/** The address of a search of PubMed for the numbers of works, `rows` at most. */
+export const pubmedSearchUrl = (term: string, rows = 6): string =>
+  `${PUBMED}/esearch.fcgi?db=pubmed&retmode=json&retmax=${rows}&term=${encodeURIComponent(term.trim())}`;
+
+/** What PubMed is asked to find the work of a DOI by: its article identifier. */
+export const pubmedDoiTerm = (doi: string): string => `"${doi}"[AID]`;
+
+/** The address of the summaries of works by their PubMed numbers (digits only; others are left out). */
+export const pubmedSummaryUrl = (ids: readonly string[]): string =>
+  `${PUBMED}/esummary.fcgi?db=pubmed&retmode=json&id=${ids.filter((id) => /^\d{1,9}$/.test(id)).join(',')}`;
 
 const entities: Record<string, string> = {
   amp: '&',
@@ -146,6 +193,178 @@ export function parseCrossrefSearch(json: string): Work[] {
   }
 }
 
+/** A person of DataCite's `creators` or `contributors`: its family and given names, else its one name. */
+function dataciteName(raw: unknown): Work['authors'][number] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { familyName, givenName, name, nameType } = raw as Record<string, unknown>;
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? plain(value) : '');
+  if (text(familyName)) {
+    return { family: text(familyName), ...(text(givenName) ? { given: text(givenName) } : {}) };
+  }
+  const whole = text(name);
+  if (!whole) return undefined;
+  if (nameType === 'Organizational') return { family: whole };
+  // `Family, Given`; or, for a person written the other way round, the last word is the family.
+  const comma = whole.indexOf(',');
+  if (comma > 0) {
+    return { family: whole.slice(0, comma).trim(), given: whole.slice(comma + 1).trim() };
+  }
+  const words = whole.split(' ');
+  return nameType === 'Personal' && words.length > 1
+    ? { family: words.at(-1) as string, given: words.slice(0, -1).join(' ') }
+    : { family: whole };
+}
+
+/** DataCite's kinds of BibTeX entry, as Crossref's kinds of work. */
+const DATACITE_KINDS: Record<string, string> = {
+  article: 'journal-article',
+  book: 'book',
+  inbook: 'book-chapter',
+  incollection: 'book-chapter',
+  inproceedings: 'proceedings-article',
+  conference: 'proceedings-article',
+  phdthesis: 'dissertation',
+  mastersthesis: 'dissertation',
+  techreport: 'report',
+};
+
+/** A work from one item of DataCite's answer (its `data`, or one of a search's `data` list). */
+function dataciteWork(item: unknown): Work | undefined {
+  const attributes = (item as { attributes?: unknown } | null)?.attributes;
+  if (!attributes || typeof attributes !== 'object') return undefined;
+  const raw = attributes as Record<string, unknown>;
+  const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : []);
+  const title = list(raw['titles'])
+    .map((each) => first((each as { title?: unknown } | null)?.title))
+    .find((one) => one !== undefined);
+  if (!title) return undefined;
+  const authors = list(raw['creators'])
+    .map(dataciteName)
+    .filter((p) => p !== undefined);
+  const editors = list(raw['contributors'])
+    .filter((c) => (c as { contributorType?: unknown } | null)?.contributorType === 'Editor')
+    .map(dataciteName)
+    .filter((p) => p !== undefined);
+  const types = (raw['types'] ?? {}) as Record<string, unknown>;
+  const container = (raw['container'] ?? {}) as Record<string, unknown>;
+  const text = (value: unknown) =>
+    typeof value === 'string' || typeof value === 'number' ? first(String(value)) : undefined;
+  const publisher =
+    typeof raw['publisher'] === 'object' && raw['publisher']
+      ? text((raw['publisher'] as { name?: unknown }).name)
+      : text(raw['publisher']);
+  const year = text(raw['publicationYear']);
+  const pages = [text(container['firstPage']), text(container['lastPage'])]
+    .filter(Boolean)
+    .join('--');
+  return {
+    type: DATACITE_KINDS[typeof types['bibtex'] === 'string' ? types['bibtex'] : ''] ?? 'misc',
+    title,
+    authors,
+    editors,
+    ...(year ? { year } : {}),
+    ...(text(container['title']) ? { container: text(container['title']) as string } : {}),
+    ...(text(container['volume']) ? { volume: text(container['volume']) as string } : {}),
+    ...(text(container['issue']) ? { issue: text(container['issue']) as string } : {}),
+    ...(pages ? { pages } : {}),
+    ...(publisher ? { publisher } : {}),
+    ...(text(raw['doi']) ? { doi: text(raw['doi']) as string } : {}),
+    ...(text(raw['url']) ? { url: text(raw['url']) as string } : {}),
+  };
+}
+
+/** The work a DataCite DOI's answer holds, or undefined where it holds none. */
+export function parseDataciteWork(json: string): Work | undefined {
+  try {
+    return dataciteWork((JSON.parse(json) as { data?: unknown }).data);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The works a DataCite search's answer lists, in its order. */
+export function parseDataciteSearch(json: string): Work[] {
+  try {
+    const items = (JSON.parse(json) as { data?: unknown }).data;
+    return Array.isArray(items) ? items.map(dataciteWork).filter((work) => work !== undefined) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The numbers of the works a PubMed search's answer lists, in its order. */
+export function parsePubmedSearch(json: string): string[] {
+  try {
+    const found = (JSON.parse(json) as { esearchresult?: { idlist?: unknown } }).esearchresult;
+    const ids = found?.idlist;
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+const NAME_SUFFIX = /^(?:jr|sr|ii|iii|iv)\.?$/i;
+
+/** A PubMed author as `Family Initials` (`de Azevedo WF Jr`): the initials are the last capitals-only word. */
+function pubmedName(name: string): Work['authors'][number] {
+  const words = name.trim().split(/\s+/);
+  while (words.length > 1 && NAME_SUFFIX.test(words.at(-1) as string)) words.pop();
+  const last = words.at(-1) ?? '';
+  if (words.length > 1 && /^\p{Lu}{1,4}$/u.test(last)) {
+    return { family: words.slice(0, -1).join(' '), given: last.split('').join('. ') + '.' };
+  }
+  return { family: words.join(' ') };
+}
+
+/** The works a PubMed summary's answer holds, in its order. */
+export function parsePubmedSummary(json: string): Work[] {
+  try {
+    const result = (JSON.parse(json) as { result?: Record<string, unknown> }).result;
+    const uids = result?.['uids'];
+    if (!result || !Array.isArray(uids)) return [];
+    const works: Work[] = [];
+    for (const uid of uids) {
+      if (typeof uid !== 'string') continue;
+      const raw = result[uid] as Record<string, unknown> | undefined;
+      if (!raw || typeof raw !== 'object') continue;
+      const text = (key: string) => first(raw[key]);
+      const title = text('title')?.replace(/\.$/, '');
+      if (!title) continue;
+      const ids = Array.isArray(raw['articleids'])
+        ? (raw['articleids'] as { idtype?: unknown; value?: unknown }[])
+        : [];
+      const doi =
+        first(ids.find((id) => id?.idtype === 'doi')?.value) ??
+        /^doi:\s*(\S+)/i.exec(text('elocationid') ?? '')?.[1];
+      const listed = Array.isArray(raw['authors'])
+        ? (raw['authors'] as { name?: unknown; authtype?: unknown }[])
+        : [];
+      const authors = listed
+        .filter((a) => typeof a?.name === 'string' && (a.authtype ?? 'Author') === 'Author')
+        .map((a) => pubmedName(plain(a.name as string)));
+      const year = /\d{4}/.exec(text('pubdate') ?? '')?.[0];
+      // NLM adds a place to a journal's name to tell two of one name apart: `Methods Mol Biol (Clifton, N.J.)`.
+      const journal = (text('fulljournalname') ?? text('source'))?.replace(/\s*\([^)]*\)\s*$/, '');
+      works.push({
+        type: 'journal-article',
+        title,
+        authors,
+        editors: [],
+        ...(year ? { year } : {}),
+        ...(journal ? { container: journal } : {}),
+        ...(text('volume') ? { volume: text('volume') } : {}),
+        ...(text('issue') ? { issue: text('issue') } : {}),
+        ...(text('pages') ? { pages: text('pages') } : {}),
+        ...(doi ? { doi } : { url: `https://pubmed.ncbi.nlm.nih.gov/${uid}/` }),
+        pmid: uid,
+      });
+    }
+    return works;
+  } catch {
+    return [];
+  }
+}
+
 /** How a work reads in the list of results: its title, and then who, when and where. */
 export function describeWork(work: Work): { title: string; detail: string } {
   const who = work.authors.length > 0 ? work.authors : work.editors;
@@ -195,6 +414,7 @@ export function bibtexOf(key: string, work: Work): string {
     ['publisher', work.publisher],
     ['year', work.year],
     ['doi', work.doi],
+    ['pmid', work.pmid],
     ['url', work.doi ? undefined : work.url],
   ];
   const body = rows
@@ -203,7 +423,7 @@ export function bibtexOf(key: string, work: Work): string {
       // A DOI and an address are as they are; a title keeps its capitals, which BibTeX styles must
       // not lower, in braces of their own.
       // (A name list is escaped by `names`, which braces an organization's.)
-      const as = ['doi', 'url', 'author', 'editor'].includes(name);
+      const as = ['doi', 'url', 'pmid', 'author', 'editor'].includes(name);
       const text = as ? value : field(value);
       return `  ${name} = {${name === 'title' ? `{${text}}` : text}}`;
     })

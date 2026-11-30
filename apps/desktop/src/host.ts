@@ -367,6 +367,21 @@ export class FileExistsError extends Error {
  */
 export const NOT_A_DOCUMENT = 'Redlines opens Markdown and text files.';
 
+/**
+ * The service whose lookup `url` is, for Insert Citation: Crossref's works, DataCite's DOIs or
+ * PubMed's search and summaries, as `src-tauri/src/citation_lookup.rs` allows them; null for any
+ * other address.
+ */
+export function citationService(url: string): 'Crossref' | 'DataCite' | 'PubMed' | null {
+  if (/^https:\/\/api\.crossref\.org\/works(?:[/?]|$)/.test(url)) return 'Crossref';
+  if (/^https:\/\/api\.datacite\.org\/dois(?:[/?]|$)/.test(url)) return 'DataCite';
+  if (
+    /^https:\/\/eutils\.ncbi\.nlm\.nih\.gov\/entrez\/eutils\/(?:esearch|esummary)\.fcgi\?/.test(url)
+  )
+    return 'PubMed';
+  return null;
+}
+
 /** What the window says when Save As was given a name that isn't a document's. */
 export const SAVES_DOCUMENTS_ONLY = 'Redlines saves Markdown and text files.';
 
@@ -1002,17 +1017,16 @@ function createBrowserHost(): Host {
       files.set(path, `${before}${gap}${text.endsWith('\n') ? text : `${text}\n`}`);
       return Promise.resolve();
     },
-    // A tab asks the page's own network; only Crossref's works are asked, as the app does.
+    // A tab asks the page's own network; only the three services' lookups are asked, as the app does.
     lookupCitation: async (url) => {
-      if (!/^https:\/\/api\.crossref\.org\/works(?:[/?]|$)/.test(url)) {
-        throw new Error('That address isn’t one citations are looked up at.');
-      }
+      const service = citationService(url);
+      if (!service) throw new Error('That address isn’t one citations are looked up at.');
       const reply = await fetch(url, {
         headers: { Accept: 'application/json' },
         redirect: 'error',
       });
-      if (reply.status === 404) throw new Error('Crossref has no work with that DOI.');
-      if (!reply.ok) throw new Error('Crossref didn’t answer.');
+      if (reply.status === 404) throw new Error(`${service} has no work with that DOI.`);
+      if (!reply.ok) throw new Error(`${service} didn’t answer.`);
       return reply.text();
     },
     // The images added in this tab are in its memory, in the folder of the document, which is all
