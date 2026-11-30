@@ -35,7 +35,7 @@ import { parsedField, viewModeField } from '../tracked/field.ts';
  * between blocks and the room a heading keeps above itself), the space under a heading, between
  * the items of a tight list, and between any other blocks.
  */
-export type SpaceKind =
+type SpaceKind =
   'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'after-h1' | 'after-heading' | 'item' | 'block';
 
 const KINDS: readonly SpaceKind[] = [

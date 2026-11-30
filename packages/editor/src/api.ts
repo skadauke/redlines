@@ -28,8 +28,11 @@ export type DocumentKind = 'markdown' | 'plain-only';
 export interface IncludeHost {
   /** The text of the included file, or null where it can't be read. */
   read(path: string): Promise<string | null>;
-  /** Opens the included file, as a document of its own. */
-  open(path: string): void;
+  /**
+   * Opens the included file, as a document of its own. With `newWindow` (a ⇧-click on Open, #1587)
+   * in a window of its own, where the host has windows.
+   */
+  open(path: string, options?: { newWindow?: boolean }): void;
   /**
    * The path of the open document, as the host has it, for what Quarto leaves beside a document and
    * above it (`_freeze/`, `keep-md`, `keep-ipynb`; read through `read`, which stays inside the
@@ -710,6 +713,14 @@ export interface Editor {
    * Switching views never calls it: only a save does.
    */
   recordView(): void;
+  /**
+   * Makes the document the person reads and can't edit, or editable again (#1597). No change goes
+   * into the text then, whoever makes it, and the commands that would make one are off, each with
+   * the reason `READ_ONLY_DOCUMENT`. The commands that only read it (find, the outline, copy) work
+   * as ever. The editor says nothing of a key that does nothing: the host, which chose to show the
+   * document so, does. It belongs to this document: opening another (`setDoc`) is editable.
+   */
+  setReadOnly(on: boolean): void;
   /** Changes how typing helps, in this document and the ones opened later. */
   setTyping(typing: EditorTyping): void;
   /**

@@ -47,7 +47,7 @@ export function bubbleSizeIn(store: Store): {
   };
 }
 
-export interface ChatHintDeps {
+interface ChatHintDeps {
   store: Store;
   /** Shows the hint, pointing at the Chat tab. */
   show(text: string): void;

@@ -8,6 +8,7 @@ import { syntaxTree } from '@codemirror/language';
 import { Facet, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { ImageSpot } from './api.ts';
+import { pageScroller } from './edge-scroll.ts';
 import { dropLine, nearestGap, PROJECT_IMAGE_TYPE } from './image-drop.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
@@ -284,6 +285,42 @@ function blockSpot(
   return holdSpot(view, { from: pos, to: pos }, notice, wrap);
 }
 
+/**
+ * Keeps what is above a block written at `pos` where it is on the screen (#1574), for the next few
+ * frames. CodeMirror keeps a page that is scrolled to its end at its end as the document grows, so
+ * a picture dropped in the last screen scrolled the page, and the text above the drop moved up it;
+ * and the picture's height is counted before it draws and corrected as it arrives. The block above
+ * `pos` is put back where it was, unless the person scrolls meanwhile. The block's place is read
+ * now; the function it returns is called once the block is written, so that the first putting back
+ * runs after CodeMirror's own measure, in the same frame, and the page is never painted moved.
+ */
+function keepAbove(view: EditorView, pos: number): () => void {
+  const scroller = pageScroller(view);
+  const win = view.dom.ownerDocument.defaultView;
+  const place = Math.max(0, pos - 1);
+  const was = view.coordsAtPos(place)?.top;
+  if (!scroller || !win || was === undefined) return () => {};
+  // The person scrolls, or presses a key, or the pointer goes down: nothing of theirs is undone.
+  let theirs = false;
+  const doc = view.dom.ownerDocument;
+  const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+  const mine = () => void (theirs = true);
+  for (const type of events) doc.addEventListener(type, mine, { capture: true, passive: true });
+  let frames = 0;
+  const settle = () => {
+    let now: number | undefined;
+    try {
+      now = theirs ? undefined : view.coordsAtPos(place)?.top;
+    } catch {
+      now = undefined;
+    }
+    if (now !== undefined && Math.abs(now - was) > 0.5) scroller.scrollTop += now - was;
+    if (!theirs && now !== undefined && ++frames < 15) win.requestAnimationFrame(settle);
+    else for (const type of events) doc.removeEventListener(type, mine, { capture: true });
+  };
+  return () => void win.requestAnimationFrame(settle);
+}
+
 function holdSpot(
   view: EditorView,
   range: { from: number; to: number },
@@ -331,6 +368,8 @@ function holdSpot(
       // Where the links end, once Track Changes has put its markers around them.
       const end: Spot = { from: spot.to, to: spot.to, text: '', after: true };
       held.add(end);
+      // A block of its own, dropped between blocks, leaves what is above it where it is.
+      const kept = wrap ? keepAbove(view, from) : null;
       try {
         view.dispatch({
           changes: {
@@ -346,6 +385,7 @@ function holdSpot(
         letGo();
         held.delete(end);
       }
+      kept?.();
       // The editing rules refused it, and said why through `onNotice`: nothing was written.
       if (view.state.doc === before) return false;
       // A block of its own leaves the caret where it was: the links are above or below it.

@@ -49,7 +49,11 @@ function viewWith(layout: Layout = {}): EditorView {
 function placed(view: EditorView) {
   const bubble = document.createElement('div');
   placeBubble(view, bubble, { from: 10, to: 20 });
-  return { left: parseFloat(bubble.style.left), top: parseFloat(bubble.style.top) };
+  return {
+    left: parseFloat(bubble.style.left),
+    top: parseFloat(bubble.style.top),
+    maxWidth: bubble.style.maxWidth,
+  };
 }
 
 describe('placeBubble', () => {
@@ -86,13 +90,58 @@ describe('placeBubble', () => {
       padding: { left: 24, right: 24 },
     });
     const { left } = placed(view);
-    // 600 wide, a bubble of 248 and 16 of margin: the most left is 336.
-    expect(left).toBe(600 - 248 - 16);
+    // 600 wide, a bubble of 400 and 16 of margin: the most left is 184.
+    expect(left).toBe(600 - 400 - 16);
   });
 
   it('finds the line by its block when the selection is not drawn', () => {
     const { top } = placed(viewWith({ coords: null }));
     // The block's top in the window is the document's top (52) plus 700.
     expect(top).toBe(52 + 700 - 52);
+  });
+});
+
+describe('placeBubble, in a window that leaves the margin less than the bubble’s width (#1590)', () => {
+  // The bubble opens 400 wide, and 400 is more than the margin leaves in a window of a laptop's
+  // size. It hangs beside the column all the same, as wide as the margin is, unless that is less
+  // than a note's width, 248: then it goes under the selection, at its width.
+
+  it('is 400 wide at the theme’s size: a margin of 394 holds it to 394, and one of 404 holds it whole', () => {
+    // The column ends at 916, so the bubble starts at 960, with 16 left to the window's edge.
+    expect(placed(viewWith({ scroller: box(0, 52, 1370, 652) })).maxWidth).toBe('394px');
+    expect(placed(viewWith({ scroller: box(0, 52, 1380, 652) })).maxWidth).toBe('');
+    expect(placed(viewWith()).left).toBe(960);
+  });
+
+  it('hangs beside the column as wide as the margin leaves it, where that is less than its width', () => {
+    // The margin from 960 to 1300, less 16 for the window's edge, is 324.
+    const { left, top, maxWidth } = placed(viewWith({ scroller: box(0, 52, 1300, 652) }));
+    expect([left, top]).toEqual([960, 300 - 52]);
+    expect(maxWidth).toBe('324px');
+  });
+
+  it('goes under the selection, at its width, where the margin is less than a note’s width', () => {
+    // From 960 to 1230, less 16, is 254: a note's width, and enough. From 960 to 1220 is 244.
+    expect(placed(viewWith({ scroller: box(0, 52, 1230, 652) })).maxWidth).toBe('254px');
+    const under = placed(viewWith({ scroller: box(0, 52, 1220, 652) }));
+    expect(under.left).toBe(260 + 24);
+    expect(under.top).toBe(320 + 8 - 52);
+    expect(under.maxWidth).toBe('');
+  });
+
+  it('measures the margin again for the width it has been given, as the window changes', () => {
+    // A cap from an earlier place is taken away before the width is read: the room is worked out
+    // for the width the bubble wants, not the one it was held to.
+    const bubble = document.createElement('div');
+    bubble.style.maxWidth = '300px';
+    placeBubble(viewWith(), bubble, { from: 10, to: 20 });
+    expect(bubble.style.maxWidth).toBe('');
+  });
+
+  it('keeps the least width of the margin at the text size', () => {
+    // At 150% text a note is 372 wide, and the margin from 982 to 1300, less 16, is 302: less.
+    const { left, maxWidth } = placed(viewWith({ scroller: box(0, 52, 1300, 652), scale: 1.5 }));
+    expect(maxWidth).toBe('');
+    expect(left).toBe(260 + 24);
   });
 });

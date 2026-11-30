@@ -37,6 +37,9 @@ const DOC = [
 ].join('\n');
 
 const bubble = (j: Journey) => j.page.locator('.rl-toolbar .rl-toolbar-bubble');
+/** The comment's ⋯, at the end of its own header row; each reply's is in its own. */
+const commentMore = (j: Journey) =>
+  bubble(j).locator('.rl-bubble > .rl-bubble-head .rl-bubble-more');
 
 test.describe('your own comment in the toolbar’s card @views', () => {
   test('has a ⋯ on yours, says edited, edits in place and deletes', async ({ start }) => {
@@ -48,11 +51,15 @@ test.describe('your own comment in the toolbar’s card @views', () => {
     await expect(bubble(j).locator('.rl-bubble-more')).toHaveCount(2);
     await j.shot('card-own-comment');
 
-    // The arrow keys reach the comment's ⋯ along the actions row.
+    // The arrow keys walk the card from the top: Home reaches the comment's ⋯, at the end of its
+    // own header row (#1577), and Resolve and Reply, the last row, are walked along with ← and →.
+    await bubble(j).getByRole('button', { name: 'Resolve' }).focus();
+    await j.press('Home');
+    await expect(commentMore(j)).toBeFocused();
     await bubble(j).getByRole('button', { name: 'Resolve' }).focus();
     await j.press('ArrowRight');
-    await j.press('ArrowRight');
-    await expect(bubble(j).locator('.rl-bubble-actions .rl-bubble-more')).toBeFocused();
+    await expect(bubble(j).getByRole('button', { name: 'Reply' })).toBeFocused();
+    await commentMore(j).focus();
 
     // Each reply's dot is its author's color: Bo's is not Ada's.
     const dots = await bubble(j)
@@ -63,9 +70,9 @@ test.describe('your own comment in the toolbar’s card @views', () => {
 
     // Its menu, above it inside the card; Escape puts the menu away, with the keyboard back on
     // the ⋯, and the card stays.
-    const more = bubble(j).locator('.rl-bubble-actions .rl-bubble-more');
+    const more = commentMore(j);
     await j.press('Enter');
-    const menu = bubble(j).locator('.rl-bubble-actions .rl-note-menu');
+    const menu = bubble(j).locator('.rl-bubble > .rl-bubble-head .rl-note-menu');
     await expect(menu).toBeVisible();
     await j.press('Escape');
     await expect(menu).toBeHidden();
@@ -110,5 +117,113 @@ test.describe('your own comment in the toolbar’s card @views', () => {
       .click();
     expect(await j.text()).not.toContain('Then May it is.');
     expect(await j.text()).toContain('May is safer.');
+  });
+
+  test('has each ⋯ at the right of the header of its own entry, a comment and a reply both yours (#1577)', async ({
+    start,
+  }) => {
+    const both = [
+      '<!-- redlines',
+      'version: 1',
+      'people:',
+      '  ada: {name: Ada Lovelace}',
+      'comments:',
+      '  c2dk:',
+      '    by: ada',
+      '    at: 2026-11-27T09:41Z',
+      '    replies:',
+      '      - id: r6tw',
+      '        by: ada',
+      '        at: 2026-11-27T09:45Z',
+      '        text: |-',
+      '          And a reply of my own, to edit or delete.',
+      '    text: |-',
+      '      My own comment: edit it, then delete it.',
+      '-->',
+    ].join('\n');
+    const j = await start({
+      doc: `The <!--cmt c2dk-->importer<!--/c2dk--> ships in April.\n\n${both}\n`,
+      view: 'redlines',
+    });
+    await j.click('importer', { button: 'right' });
+    await expect(bubble(j)).toContainText('My own comment');
+    // Each ⋯ is on its entry's header row: level with the row, its right edge at the row's.
+    const heads = bubble(j).locator('.rl-bubble-head');
+    await expect(heads).toHaveCount(2);
+    for (const n of [0, 1]) {
+      const head = (await heads.nth(n).boundingBox())!;
+      const more = (await heads.nth(n).locator('.rl-bubble-more').boundingBox())!;
+      expect(more.y, `entry ${n + 1}'s ⋯ is on its header row`).toBeGreaterThanOrEqual(head.y - 1);
+      expect(more.y + more.height).toBeLessThanOrEqual(head.y + head.height + 1);
+      expect(
+        head.x + head.width - (more.x + more.width),
+        `entry ${n + 1}'s ⋯ is at its right`,
+      ).toBeLessThan(8);
+    }
+    // The card's last row is Resolve and Reply alone.
+    await expect(bubble(j).locator('.rl-bubble-actions .rl-bubble-more')).toHaveCount(0);
+    await j.shot('card-comment-and-reply-yours', {
+      clip: (await j.page.locator('.rl-toolbar').boundingBox())!,
+    });
+  });
+
+  test('keeps every ⋯ and time inside its header when the author’s name is long (#1577)', async ({
+    start,
+  }) => {
+    const longName = 'Ada Augusta Byron King-Noel Countess of Lovelace the Enchantress of Number';
+    const both = [
+      '<!-- redlines',
+      'version: 1',
+      'people:',
+      `  ada: {name: ${longName}}`,
+      'comments:',
+      '  c2dk:',
+      '    by: ada',
+      '    at: 2026-11-27T09:41Z',
+      '    replies:',
+      '      - id: r6tw',
+      '        by: ada',
+      '        at: 2026-11-27T09:45Z',
+      '        text: |-',
+      '          And a reply of my own, to edit or delete.',
+      '    text: |-',
+      '      My own comment: edit it, then delete it.',
+      '-->',
+    ].join('\n');
+    const j = await start({
+      doc: `The <!--cmt c2dk-->importer<!--/c2dk--> ships in April.\n\n${both}\n`,
+      view: 'redlines',
+    });
+    await j.click('importer', { button: 'right' });
+    await expect(bubble(j)).toContainText('My own comment');
+    // The name gives way, with its ellipsis: the time and the ⋯ stay inside the header, which stays
+    // inside the card, where nothing clips them.
+    const card = (await bubble(j).locator('.rl-bubble').boundingBox())!;
+    const heads = bubble(j).locator('.rl-bubble-head');
+    await expect(heads).toHaveCount(2);
+    for (const n of [0, 1]) {
+      const head = (await heads.nth(n).boundingBox())!;
+      const more = (await heads.nth(n).locator('.rl-bubble-more').boundingBox())!;
+      const time = (await heads.nth(n).locator('.rl-bubble-time').boundingBox())!;
+      const inside = (box: { x: number; width: number }) =>
+        box.x + box.width <= head.x + head.width + 1;
+      expect(inside(more), `entry ${n + 1}'s ⋯ is inside its header`).toBe(true);
+      expect(inside(time), `entry ${n + 1}'s time is inside its header`).toBe(true);
+      expect(more.x + more.width, `entry ${n + 1}'s ⋯ is inside the card`).toBeLessThanOrEqual(
+        card.x + card.width,
+      );
+      const name = heads.nth(n).locator('.rl-bubble-name');
+      expect(
+        await name.evaluate((el) => el.scrollWidth > el.clientWidth),
+        `entry ${n + 1}'s name is cut short with an ellipsis`,
+      ).toBe(true);
+    }
+    // And the ⋯ works by mouse: its menu opens.
+    await commentMore(j).click();
+    await expect(
+      bubble(j).locator('.rl-bubble > .rl-bubble-head .rl-note-menu').getByRole('menuitem'),
+    ).toHaveText(['Edit', 'Delete']);
+    await j.press('Escape');
+    await j.shot('card-long-name', { clip: (await j.page.locator('.rl-toolbar').boundingBox())! });
   });
 });
