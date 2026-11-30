@@ -56,6 +56,21 @@ describe('Return and typing at the ends of a comment over list items (#1570)', (
         newest: '- one⏎⏎- ⏎⏎- x⏎⏎- two⏎',
       },
     },
+    // The same in a loose task list, where the item's text after its box is a paragraph, not an
+    // HTML block.
+    ...[false, true].flatMap((tc) =>
+      ['[ ]', '[x]'].map((box) => ({
+        name: `Return twice before a comment in a loose task list ${box}, then typing, Track Changes ${tc ? 'on' : 'off'}`,
+        doc: doc(`- ${box} one‸<!--cmt c3c3-->⏎⏎- ${box} two<!--/c3c3-->`),
+        keys: ['Enter' as const, 'Enter' as const, { type: 'x' }],
+        tc,
+        expect: {
+          caret: tc
+            ? `- ${box} one<split>⏎⏎- [ ] <ins><split>⏎⏎- [ ] x‸</ins><!--cmt c3c3-->⏎⏎- ${box} two<!--/c3c3-->`
+            : `- ${box} one⏎⏎- [ ] ⏎⏎- [ ] x‸<!--cmt c3c3-->⏎⏎- ${box} two<!--/c3c3-->`,
+        },
+      })),
+    ),
     {
       name: 'Return twice before a comment in a tight list, then typing, Track Changes on',
       doc: doc('- one‸<!--cmt c3c3-->⏎- two<!--/c3c3-->'),

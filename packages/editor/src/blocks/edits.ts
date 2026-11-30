@@ -597,11 +597,12 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
   }
   // An item whose text is only the opener of a comment or a highlight whose range starts with the
   // line break after it (the item that Return in front of such an opener made, #1570): its text
-  // starts in front of the opener, where text typed goes outside the range. Past the opener, the
-  // hidden text of a loose list goes on over the blank line to the next item's bullet, where Return
-  // put the caret and the next key typed in front of that bullet.
+  // starts in front of the opener, where text typed goes outside the range (an HTML block, or, after
+  // a task item's box, a paragraph). Past the opener, the hidden text of a loose list goes on over
+  // the blank line to the next item's bullet, where Return put the caret and the next key typed in
+  // front of that bullet.
   const openerOnly =
-    block.kind === 'html' &&
+    (block.kind === 'html' || block.kind === 'paragraph') &&
     /^(?:<!--(?:cmt|hl) [a-z0-9]+(?: [^]*?)?-->)+[ \t]*$/.test(
       state.sliceDoc(block.text.from, block.text.to),
     );
