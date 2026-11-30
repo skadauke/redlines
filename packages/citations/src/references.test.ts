@@ -106,7 +106,7 @@ describe('the list of works cited, Chicago author-date', () => {
       'Knuth, Donald E. 1984. “Literate Programming.” *The Computer Journal* 27 (2): 97–111. https://doi.org/10.1093/comjnl/27.2.97.',
     ]);
     expect(list(['notes'])).toEqual([
-      'Lovelace, Ada. 1843. “Notes on the Engine.” In *Scientific Memoirs*, edited by Richard Taylor, 666–731. London: Richard and John E. Taylor.',
+      'Lovelace, Ada. 1843. “Notes on the Engine.” In *Scientific Memoirs*, edited by Richard Taylor. London: Richard and John E. Taylor.',
     ]);
     expect(list(['lamport1994'])).toEqual([
       'Lamport, Leslie. 1994. *LaTeX: A Document Preparation System*. Reading, MA: Addison-Wesley.',
@@ -136,7 +136,7 @@ describe('the list of works cited, Chicago author-date', () => {
       'Knuth, Donald E. 1984a. “Literate Programming.” *The Computer Journal* 27 (2): 97–111. https://doi.org/10.1093/comjnl/27.2.97.',
       'Knuth, Donald E. 1984b. *The TeXbook*. Addison-Wesley.',
       'Lamport, Leslie. 1994. *LaTeX: A Document Preparation System*. Reading, MA: Addison-Wesley.',
-      'Lovelace, Ada. 1843. “Notes on the Engine.” In *Scientific Memoirs*, edited by Richard Taylor, 666–731. London: Richard and John E. Taylor.',
+      'Lovelace, Ada. 1843. “Notes on the Engine.” In *Scientific Memoirs*, edited by Richard Taylor. London: Richard and John E. Taylor.',
     ]);
   });
 
@@ -149,7 +149,7 @@ describe('the list of works cited, Chicago author-date', () => {
       'Knuth, Donald E. 1984a. “Literate Programming.” *The Computer Journal* 27 (2): 97–111. https://doi.org/10.1093/comjnl/27.2.97.',
       '———. 1984b. *The TeXbook*. Addison-Wesley.',
       'Lamport, Leslie. 1994. *LaTeX: A Document Preparation System*. Reading, MA: Addison-Wesley.',
-      'Lovelace, Ada. 1843. “Notes on the Engine.” In *Scientific Memoirs*, edited by Richard Taylor, 666–731. London: Richard and John E. Taylor.',
+      'Lovelace, Ada. 1843. “Notes on the Engine.” In *Scientific Memoirs*, edited by Richard Taylor. London: Richard and John E. Taylor.',
     ]);
     const each = substituteOfCsl(
       csl('subsequent-author-substitute="--" subsequent-author-substitute-rule="complete-each"'),
@@ -238,11 +238,11 @@ describe('the list of works cited, APA and numbers', () => {
 
   it('numbers the works in the order they are first cited', () => {
     expect(list(['literate', 'knuth1984'], 'numeric')).toEqual([
-      '[1] D. E. Knuth, “Literate Programming,” *The Computer Journal*, vol. 27, no. 2, pp. 97–111, 1984. doi: 10.1093/comjnl/27.2.97.',
+      '[1] D. E. Knuth, “Literate Programming,” *The Computer Journal*, vol. 27, no. 2, pp. 97–111, 1984, doi: 10.1093/comjnl/27.2.97.',
       '[2] D. E. Knuth, *The TeXbook*. Addison-Wesley, 1984.',
     ]);
     expect(list(['notes'], 'numeric')).toEqual([
-      '[1] A. Lovelace, “Notes on the Engine,” in *Scientific Memoirs*, R. Taylor, Ed. London: Richard and John E. Taylor, 1843, pp. 666–731.',
+      '[1] A. Lovelace, “Notes on the Engine,” in *Scientific Memoirs*, R. Taylor, Ed., London: Richard and John E. Taylor, 1843, pp. 666–731.',
     ]);
   });
 });
@@ -304,5 +304,93 @@ describe('what the front matter says of the list', () => {
       ),
     ).toEqual({ nocite: ['item1', 'item2'], suppress: true, title: 'Works Cited' });
     expect(listOptions("---\nnocite: '@*'\n---\n").nocite).toEqual(['*']);
+  });
+});
+
+describe('where the small engine differed from citeproc-js (#1603)', () => {
+  const made = parseBibtex(`
+@incollection{shapes,
+  author    = {Mira Voss},
+  title     = {Notes on Shapes},
+  booktitle = {Collected Geometry},
+  editor    = {Quill, J.-P. and Marsh, E. W. and Hale, C. A. R.},
+  publisher = {Orchard Press},
+  pages     = {83--174},
+  year      = {1972}
+}
+@article{tides,
+  author  = {Mira Voss},
+  title   = {Reading the Tides},
+  journal = {The Harbor Review},
+  volume  = {27},
+  number  = {2},
+  pages   = {97--111},
+  year    = {1984},
+  doi     = {10.1000/tides.97}
+}
+@book{lanterns,
+  author    = {Quill, Jean-Paul},
+  title     = {Lanterns},
+  publisher = {Orchard Press},
+  year      = {1990}
+}
+`);
+  const print = (keys: string[], style: StyleName) =>
+    referenceList(makeContext(made, style, keys), keys).map((each) =>
+      each.label ? `[${each.label}] ${said(each.runs)}` : said(each.runs),
+    );
+
+  it('Chicago leaves out the pages of a chapter', () => {
+    expect(print(['shapes'], 'chicago-author-date')[0]).toBe(
+      'Voss, Mira. 1972. “Notes on Shapes.” In *Collected Geometry*, edited by J. P. Quill, E. W. Marsh, and C. A. R. Hale. Orchard Press.',
+    );
+  });
+
+  it('Chicago prints hyphenated initials as separate initials, and a hyphenated name whole', () => {
+    expect(print(['shapes'], 'chicago-author-date')[0]).toContain('edited by J. P. Quill');
+    expect(print(['lanterns'], 'chicago-author-date')[0]).toBe(
+      'Quill, Jean-Paul. 1990. *Lanterns*. Orchard Press.',
+    );
+  });
+
+  it('IEEE puts a comma before a DOI, and after "Eds."', () => {
+    const [first] = print(['tides'], 'numeric');
+    expect(first).toBe(
+      '[1] M. Voss, “Reading the Tides,” *The Harbor Review*, vol. 27, no. 2, pp. 97–111, 1984, doi: 10.1000/tides.97.',
+    );
+    expect(print(['shapes'], 'numeric')[0]).toBe(
+      '[1] M. Voss, “Notes on Shapes,” in *Collected Geometry*, J.-P. Quill, E. W. Marsh, and C. A. R. Hale, Eds., Orchard Press, 1972, pp. 83–174.',
+    );
+  });
+
+  it('IEEE keeps the period before the DOI of a book, a chapter and a thesis', () => {
+    const more = parseBibtex(`
+@book{atlas,
+  author = {Mira Voss}, title = {Atlas}, publisher = {Orchard Press}, year = {1990},
+  doi = {10.1000/atlas}
+}
+@incollection{reef,
+  author = {Mira Voss}, title = {The Reef}, booktitle = {Collected Geometry},
+  publisher = {Orchard Press}, pages = {1--9}, year = {1972}, doi = {10.1000/reef}
+}
+@phdthesis{moss,
+  author = {Mira Voss}, title = {On Moss}, school = {Fern University}, year = {1985},
+  doi = {10.1000/moss}
+}
+`);
+    const out = referenceList(makeContext(more, 'numeric', ['atlas', 'reef', 'moss']), [
+      'atlas',
+      'reef',
+      'moss',
+    ]).map((each) => said(each.runs));
+    expect(out[0]).toMatch(/1990\. doi: 10\.1000\/atlas\.$/);
+    expect(out[1]).toMatch(/1972, pp\. 1–9\. doi: 10\.1000\/reef\.$/);
+    expect(out[2]).toMatch(/1985\. doi: 10\.1000\/moss\.$/);
+  });
+
+  it('APA is unchanged', () => {
+    expect(print(['shapes'], 'apa')[0]).toBe(
+      'Voss, M. (1972). Notes on Shapes. In J.-P. Quill, E. W. Marsh, & C. A. R. Hale (Eds.), *Collected Geometry* (pp. 83–174). Orchard Press.',
+    );
   });
 });
