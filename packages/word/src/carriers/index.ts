@@ -10,9 +10,9 @@ import type { Source } from './source.ts';
 
 export type { CommentCarrier } from './comments.ts';
 export { bookmarkName, readSource, readSourceXml, sourceXml, survivingBlocks } from './source.ts';
-export type { Source, SourceBlock } from './source.ts';
+export type { SourceBlock } from './source.ts';
 
-export interface Carriers extends Source {
+interface Carriers extends Source {
   comments: CommentCarrier[];
 }
 

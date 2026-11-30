@@ -221,13 +221,122 @@ describe('a callout in a list item (#1538)', () => {
     const boxed = [...editor.view.contentDOM.querySelectorAll<HTMLElement>('.rl-callout')];
     expect(boxed.length).toBeGreaterThan(0);
     for (const line of boxed) {
-      expect(line.classList.contains('rl-callout-in-item')).toBe(true);
+      expect(line.classList.contains('rl-box-in-item')).toBe(true);
       // A bullet's text and a number's start three columns in.
       expect(line.style.getPropertyValue('--rl-box')).toBe('3');
     }
     // A callout outside a list is not in one.
     const outside = editorAt(DOC, DOC.length);
-    expect(outside.view.contentDOM.querySelector('.rl-callout-in-item')).toBeNull();
+    expect(outside.view.contentDOM.querySelector('.rl-box-in-item')).toBeNull();
+  });
+});
+
+describe('a callout in a nested list item (#1550)', () => {
+  const NESTED = [
+    '- An item',
+    '  - A nested item that holds a callout:', // 2
+    '',
+    '    ::: {.callout-note}', // 4
+    '    ## Nested',
+    '',
+    '    Its body.',
+    '    :::', // 8
+    '',
+    '  - A second nested item:', // 10
+    '',
+    '    1. A deeper one', // 12
+    '',
+    '       ::: {.callout-warning title="Deep"}', // 14
+    '       Its body.',
+    '       :::', // 16
+    '',
+    'After.',
+    '',
+  ].join('\n');
+
+  it('reads a fence that is indented four columns or more, as far as its item’s text', () => {
+    const editor = editorAt(NESTED, NESTED.length);
+    const { doc } = editor.view.state;
+    expect(divsOf(doc).map((div) => [div.open, div.close, div.depth])).toEqual([
+      [4, 8, 0],
+      [14, 16, 0],
+    ]);
+    expect(calloutsOf(doc, divsOf(doc)).map((c) => [c.type, c.title])).toEqual([
+      ['note', 'Nested'],
+      ['warning', 'Deep'],
+    ]);
+  });
+
+  it('draws each as a callout, titled in its header row, and hides the heading', () => {
+    const editor = editorAt(NESTED, NESTED.length);
+    const heads = [...editor.view.contentDOM.querySelectorAll('.rl-quarto-head')];
+    expect(heads.map((head) => head.querySelector('.rl-callout-name')?.textContent)).toEqual([
+      'Nested',
+      'Deep',
+    ]);
+    expect(editor.view.contentDOM.querySelector('.rl-h2')).toBeNull();
+    // The fences and the heading are no text of the page: nothing of their source is drawn.
+    expect(editor.view.contentDOM.textContent).not.toContain(':::');
+    expect(editor.view.contentDOM.textContent).not.toContain('## Nested');
+  });
+
+  it('starts each box where its item’s text does, as deep as the item is', () => {
+    const editor = editorAt(NESTED, NESTED.length);
+    const { view } = editor;
+    const boxes = new Map<number, string>();
+    for (const line of view.contentDOM.querySelectorAll<HTMLElement>('.cm-line.rl-callout')) {
+      boxes.set(
+        view.state.doc.lineAt(view.posAtDOM(line)).number,
+        line.style.getPropertyValue('--rl-box'),
+      );
+    }
+    // A nested bullet's text starts six columns in, and the text of an item inside it, nine. (A
+    // line the box hides, the heading and the closing fence, is part of the line before it.)
+    const at = (from: number, to: number) => [
+      ...new Set([...boxes].filter(([n]) => n >= from && n <= to).map(([, box]) => box)),
+    ];
+    expect(boxes.size).toBeGreaterThan(3);
+    expect(at(4, 8)).toEqual(['6']);
+    expect(at(14, 16)).toEqual(['9']);
+    expect(at(1, 3)).toEqual([]);
+  });
+
+  it('reads no fence four columns past its item’s text, which is code, nor one past a list', () => {
+    for (const doc of [
+      '- An item\n\n      ::: {.callout-note}\n      Code.\n      :::\n',
+      '- An item\n  - A nested one\n\n        ::: {.callout-note}\n        Code.\n        :::\n',
+      '- An item\n\nA paragraph\n\n    ::: {.callout-note}\n    Code.\n    :::\n',
+      '1. An item\n\n       ::: {.callout-note}\n       Code.\n       :::\n',
+    ]) {
+      const editor = editorAt(doc, doc.length);
+      expect(divsOf(editor.view.state.doc), JSON.stringify(doc)).toHaveLength(0);
+    }
+  });
+
+  it('keeps a fold that was turned, through an edit elsewhere', () => {
+    const doc = [
+      '- Item',
+      '  - Nested:',
+      '',
+      '    ::: {.callout-note collapse="true"}', // 4
+      '    ## Folded',
+      '',
+      '    Its body.', // 7
+      '    :::',
+      '',
+      'After.',
+      '',
+    ].join('\n');
+    const editor = editorAt(doc, doc.length);
+    const { view } = editor;
+    const press = view.contentDOM.querySelector<HTMLElement>('.rl-callout-fold');
+    expect(press, 'a folded callout has a chevron').not.toBeNull();
+    press?.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
+    // Open now: its body is a line of the box. A letter typed under it leaves it open.
+    const bodyDrawn = () => classes(editor).has(view.state.doc.line(7).from);
+    expect(bodyDrawn()).toBe(true);
+    view.dispatch({ changes: { from: view.state.doc.length - 1, insert: 'x' } });
+    expect(bodyDrawn(), 'still open after an edit elsewhere').toBe(true);
   });
 });
 

@@ -246,3 +246,37 @@ describe('a picture in a column (#1539)', () => {
     expect(handles).toHaveLength(2);
   });
 });
+
+describe('columns in a list item (#1550)', () => {
+  const inItem = (indent: string, lead: string[]) =>
+    [
+      ...lead,
+      '',
+      ...[
+        '::: {.columns}',
+        '::: {.column width="50%"}',
+        'Left.',
+        ':::',
+        '',
+        '::: {.column width="50%"}',
+        'Right.',
+        ':::',
+        ':::',
+      ].map((line) => (line === '' ? line : indent + line)),
+      '',
+      'After.',
+      '',
+    ].join('\n');
+
+  it('are read, and drawn, in a nested item as in a top-level one, whose fence is indented less', () => {
+    const top = editorOf(inItem('  ', ['- An item:']));
+    const nested = editorOf(inItem('    ', ['- An item', '  - A nested item:']));
+    expect(columns(top)).toHaveLength(2);
+    expect(columns(nested)).toHaveLength(2);
+    expect(divsOf(nested.view.state.doc).map((div) => [div.depth, div.classes[0]])).toEqual([
+      [0, 'columns'],
+      [1, 'column'],
+      [1, 'column'],
+    ]);
+  });
+});

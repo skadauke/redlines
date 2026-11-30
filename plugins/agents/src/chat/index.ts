@@ -24,14 +24,11 @@ import {
 import { createChatPanel, type ChatPanel } from './panel.ts';
 import type { ChatPassages } from './sources.ts';
 
-export { memoryStore, parseRecord, recordText } from './history.ts';
-export type { ChatRecord, ChatStore } from './history.ts';
-export { renderMarkdown } from './markdown.ts';
-export type { ChatPanel, ChatView } from './panel.ts';
+export { memoryStore } from './history.ts';
+export type { ChatStore } from './history.ts';
 export { documentPassages } from './passages.ts';
-export type { ChatPassages } from './sources.ts';
 
-export interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
+interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
   store: ChatStore;
   /** Shows a one-line message that doesn't interrupt. */
   notice(message: string): void;
@@ -45,7 +42,7 @@ export interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
   passages?: ChatPassages;
 }
 
-export interface Chat {
+interface Chat {
   readonly el: HTMLElement;
   /**
    * The window shows the document at `path` (null for one with no file), `name` for its title, and
@@ -137,7 +134,14 @@ export function createChat(options: ChatOptions): Chat {
     },
   });
 
-  const EMPTY: AskState = { turns: [], pending: null, line: null, choice: null };
+  const EMPTY: AskState = {
+    turns: [],
+    pending: null,
+    line: null,
+    choice: null,
+    reach: null,
+    changes: [],
+  };
 
   function draw(state: AskState = current?.session?.state ?? EMPTY): void {
     if (destroyed) return;

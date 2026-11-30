@@ -16,7 +16,7 @@ export const BROWSER_IDENTITY: Author = {
 };
 
 /** What the app's `identity` command answers (lib.rs). */
-export interface AppIdentity {
+interface AppIdentity {
   name: string;
   email: string | null;
   /** The account's short name, when the name is the account's full name and not Git's. */

@@ -1,12 +1,14 @@
 // The About Redlines window: the app's icon, its name, its version and build, and the copyright. A
 // click on the icon changes it to the next mark of the icon family, drawn as a tracked change
-// (marks.ts), and the Dock icon follows until the next launch. The app opens the window hidden; it
-// shows itself once it is styled. Escape closes it, as ⌘W does (the menu's Close).
+// (marks.ts), and the Dock icon follows until the next launch. A link opens the acknowledgements in
+// a window of their own. The app opens the window hidden; it shows itself once it is styled. Escape
+// closes it, as ⌘W does (the menu's Close).
 
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { COPYRIGHT, loadAbout, versionLine, type About } from '../about.ts';
 import { loadSettings } from '../settings.ts';
+import { installContextMenus } from '../ui/context-menu.ts';
 import { followTheme } from '../window-theme.ts';
 import { createIconCycler, markOrCaret, MARKS, type Mark } from './marks.ts';
 import changeBar from '../../src-tauri/icons/family/change-bar.png';
@@ -18,7 +20,6 @@ import redline from '../../src-tauri/icons/family/redline.png';
 import '@redlines/themes/fonts.css';
 import '@redlines/themes/tokens.css';
 import './about.css';
-import notices from '../../src-tauri/notices/third-party-notices.txt?raw';
 
 const isTauri = '__TAURI_INTERNALS__' in window;
 
@@ -42,6 +43,8 @@ function element(id: string): HTMLElement {
 // took the appearance before it opened this window (src-tauri/src/appearance.rs): this one has
 // nothing to set.
 followTheme(document.documentElement, loadSettings(), {});
+// The system's own right-click menu (Reload, Look Up) never shows in a window of the app (#1575).
+installContextMenus(document);
 
 // A plain browser has no app to ask.
 const about: About = isTauri
@@ -54,15 +57,17 @@ element('name').textContent = about.name;
 element('version').textContent = about.version ? versionLine(about) : '';
 element('copyright').textContent = COPYRIGHT;
 
-// Acknowledgements: the notices of what the app includes, in place of the About panel, until Done.
-element('notices-text').textContent = notices;
-const showNotices = (shown: boolean) => {
-  element('notices').hidden = !shown;
-  document.querySelector<HTMLElement>('.rl-about')!.hidden = shown;
-  element(shown ? 'notices-text' : 'acknowledgements').focus();
-};
-element('acknowledgements').addEventListener('click', () => showNotices(true));
-element('notices-done').addEventListener('click', () => showNotices(false));
+// Acknowledgements: the notices of what the app includes, in a window of their own that shows them as
+// a document to read (#1597). A plain browser has no app to open one: the dev page that shows them.
+element('acknowledgements').addEventListener('click', () => {
+  if (!isTauri) {
+    window.open('/?acknowledgements');
+    return;
+  }
+  invoke('open_acknowledgements').catch((error: unknown) => {
+    console.error('Could not open the acknowledgements', error);
+  });
+});
 
 /** The mark the app's icon shows now, which this one starts on. */
 const start = isTauri

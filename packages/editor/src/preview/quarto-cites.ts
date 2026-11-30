@@ -45,6 +45,7 @@ import { type Div, divsOf } from './divs.ts';
 import { blanked, pressLink } from './quarto-refs.ts';
 import { includeFacet, includeTextsField } from './include-texts.ts';
 import { outerDoc, outerFacet, rootState } from './reading.ts';
+import { revealsLines, revealsSource } from './reveal.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
 
 /** The kinds of label that Quarto numbers: a key that starts with one is a cross-reference. */
@@ -484,7 +485,7 @@ function citeDecorations(state: EditorState): DecorationSet {
   for (const citation of citations) {
     const { from, to } = citation;
     if (ledger && from >= ledger.from) break;
-    if (state.selection.ranges.some((range) => range.from <= to && range.to >= from)) {
+    if (revealsSource(state, from, to)) {
       // Its source, under the caret, is no word to check the spelling of either.
       ranges.push(UNCHECKED.range(from, to));
       continue;
@@ -657,13 +658,6 @@ function emptyRefsDiv(doc: Text): Div | null {
   return null;
 }
 
-/** Whether a selection touches the lines `from` to `to` (1-based, inclusive). */
-function touchesLines(state: EditorState, from: number, to: number): boolean {
-  const start = state.doc.line(from).from;
-  const end = state.doc.line(to).to;
-  return state.selection.ranges.some((range) => range.from <= end && range.to >= start);
-}
-
 /** Whether the list of works cited is drawn in `state`: a pandoc file in a preview, its
  * bibliography read, and no `suppress-bibliography`. */
 function listDrawn(state: EditorState): Loaded | null {
@@ -680,7 +674,7 @@ function listDrawn(state: EditorState): Loaded | null {
 export function refsDivDrawn(state: EditorState): Div | null {
   if (!listDrawn(state)) return null;
   const div = emptyRefsDiv(state.doc);
-  return div && !touchesLines(state, div.open, div.close) ? div : null;
+  return div && !revealsLines(state, div.open, div.close) ? div : null;
 }
 
 /** Whether a transaction may change where or whether the list is drawn, or what the citations
@@ -768,7 +762,7 @@ const NO_LIST: ListState = {
 /** Whether the caret is on the empty refs div of `state`. */
 function caretOnRefs(state: EditorState): boolean {
   const div = emptyRefsDiv(state.doc);
-  return div !== null && touchesLines(state, div.open, div.close);
+  return div !== null && revealsLines(state, div.open, div.close);
 }
 
 /** The text of the last heading of `doc` before line `before`, without its attributes, or ''. */
