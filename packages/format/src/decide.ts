@@ -66,13 +66,13 @@ import { newestView, originalView, syntaxOnly } from './views.ts';
 
 type Action = 'accept' | 'reject';
 
-const NOT_SUPPORTED = 'not supported in v0.1';
+const NOT_SUPPORTED = "Redlines can't decide this kind of change yet. Edit it in Plain.";
 
 const FENCE_LEFT_OPEN =
   'This decision would leave a code block open to the end of the file. Decide the changes next to it first.';
 
 const UNFINISHED =
-  "The comments and highlights on this text can't be worked out, so nothing is changed.";
+  "This change can't be decided because of the comments on it. Resolve or delete the comments, then try again.";
 
 /** A deletion whose payload starts with `row=` or `col=` belongs to a table (format §3.7). */
 const TABLE_DELETION = /^(?:row|col)=/;
@@ -1026,7 +1026,7 @@ function decideInPayload(
   // An old text that ends inside a comment or a fence that it never closes takes the ledger into it.
   if (!intact(proxy, prefix + leaf.text)) {
     throw new EditError(
-      "This change is in text that ends inside a comment or a code block that is never closed, so it can't be decided there. Decide the change that holds it first.",
+      'This change is inside a code block or comment that never closes. Close it first.',
       'no-legal-placement',
     );
   }

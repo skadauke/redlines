@@ -18,7 +18,7 @@ import { trackedEdits } from './track.ts';
 import type { EditContext } from './types.ts';
 
 const ledgers = (text: string) => text.split('<!-- redlines').length - 1;
-const WORDS = /Close or remove the `<!--` first\./;
+const WORDS = /Close it, then try again\./;
 
 /** The tracked edit's refusal, or undefined when it is written. */
 function refusal(run: () => unknown): EditError | undefined {
