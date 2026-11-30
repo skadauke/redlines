@@ -5,7 +5,13 @@
 // window that changes a setting tells the others through the `storage` event (`watchSettings`).
 
 import { DEFAULT_HANDLES, isHandle } from '@redlines/agents';
-import { meetPeople, type Author, type MarkupView, type MetPerson } from '@redlines/editor';
+import {
+  meetPeople,
+  ownColor,
+  type Author,
+  type MarkupView,
+  type MetPerson,
+} from '@redlines/editor';
 import { THEMES, type Appearance, type ThemeName } from '@redlines/themes';
 import { toHandle } from './handle.ts';
 import { isDocument } from './file-names.ts';
@@ -88,6 +94,12 @@ export interface Settings {
   checkForUpdates: boolean;
   /** The name and handle on the person's changes; null uses git's until they are set. */
   identity: { name: string; handle: string } | null;
+  /**
+   * The author color the person picked for their own changes, comments and caret, 1 to 8 (design
+   * §5.5, #1316): the first, red, until they pick another, at the first run or in Preferences ›
+   * General. It is this Mac's, and never written to a file.
+   */
+  authorColor: number;
   /** What a launch shows: the document that was open last, or a new one. */
   onLaunch: 'reopen' | 'new';
   /** The file the app last had open, for `onLaunch: 'reopen'`. */
@@ -183,6 +195,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   rotateIcon: true,
   checkForUpdates: true,
   identity: null,
+  authorColor: 1,
   onLaunch: 'new',
   lastDocument: null,
   recent: [],
@@ -245,6 +258,7 @@ export function loadSettings(): Settings {
     rotateIcon: flag('rotateIcon'),
     checkForUpdates: flag('checkForUpdates'),
     identity: identityOf(value['identity']),
+    authorColor: ownColor(typeof value['authorColor'] === 'number' ? value['authorColor'] : 1),
     onLaunch: value['onLaunch'] === 'reopen' ? 'reopen' : DEFAULT_SETTINGS.onLaunch,
     lastDocument:
       typeof value['lastDocument'] === 'string' && value['lastDocument']
@@ -545,9 +559,13 @@ export function watchSettings(onChange: (settings: Settings) => void): () => voi
   return () => window.removeEventListener('storage', listener);
 }
 
-/** Who is making changes: the name and handle from Preferences, or else the one given (git's). */
+/**
+ * Who is making changes: the name and handle from Preferences, or else the one given (git's), and
+ * the color they picked, when it isn't the first.
+ */
 export function authorFrom(settings: Settings, fallback: Author): Author {
-  return settings.identity ? { ...settings.identity } : fallback;
+  const who = settings.identity ? { ...settings.identity } : fallback;
+  return settings.authorColor === 1 ? who : { ...who, color: settings.authorColor };
 }
 
 /**

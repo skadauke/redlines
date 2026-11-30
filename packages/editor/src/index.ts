@@ -96,6 +96,7 @@ import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
 import { quartoDivs } from './preview/quarto-div.ts';
 import { bibliographyUnreadFacet, citationsFacet, quartoCites } from './preview/quarto-cites.ts';
+import { quartoFigureCaptions } from './preview/quarto-figure.ts';
 import { quartoHeadingAttributes } from './preview/quarto-heading-attrs.ts';
 import { quartoRefs } from './preview/quarto-refs.ts';
 import { quartoScripts } from './preview/quarto-script.ts';
@@ -145,7 +146,7 @@ import { barLayer } from './tracked/bar-layer.ts';
 import { barSwitch, lookedAt, switchLookAt } from './tracked/bar-switch.ts';
 import { caretKeys } from './tracked/caret.ts';
 import { clipboard, plainPastes } from './tracked/clipboard.ts';
-import { unmetIn } from './tracked/colors.ts';
+import { ownColor, unmetIn } from './tracked/colors.ts';
 import { trackedChanges, visibleSelection } from './tracked/decorations.ts';
 import { breakCorrection, doubleSpacePeriod } from './tracked/break-correction.ts';
 import { correctText } from './tracked/corrections.ts';
@@ -219,7 +220,7 @@ export {
   undoDepth,
 } from './history/index.ts';
 export { lineChanges } from './diff.ts';
-export { assignColors, colorsOf, meetPeople } from './tracked/colors.ts';
+export { assignColors, colorsOf, meetPeople, ownColor } from './tracked/colors.ts';
 export {
   calloutMenuEffect,
   calloutName,
@@ -500,6 +501,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     quartoScripts(),
     quartoHeadingAttributes(),
     quartoTableCaptions(),
+    quartoFigureCaptions(),
     quartoCites(),
     math(),
     imageFetcherFacet.of(options.onFetchImage),
@@ -570,6 +572,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     quartoScripts(),
     quartoHeadingAttributes(),
     quartoTableCaptions(),
+    quartoFigureCaptions(),
     quartoCites(),
     math(),
     options.resolveImage ? imageResolver.of(options.resolveImage) : [],
@@ -744,6 +747,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     },
   });
   shownLook = lookOf(view.state);
+  /** The caret is in your color, the one you picked, through the editor's own variable. */
+  const showOwnColor = () =>
+    view.dom.style.setProperty('--rl-author-me', `var(--rl-author-${ownColor(author.color)})`);
+  showOwnColor();
   /** Asks the host to record the people of the document that its record lacks. */
   function tellNewPeople(): void {
     if (destroyed || !people || !options.onNewPeople) return;
@@ -1110,6 +1117,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     },
     setAuthor: (next: Author) => {
       author = next;
+      showOwnColor();
       view.dispatch({ effects: authorCompartment.reconfigure(authorFacet.of(author)) });
     },
     setPeople: (next) => {

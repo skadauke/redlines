@@ -1,9 +1,9 @@
 // Author colors (design §5.5, §6.6). Color means a person, and people keep their colors: you take
-// the first of the theme's eight author colors, and everyone else the color that their handle
-// leads to, which stays theirs when changes are decided and is the same in every document. Two
-// people whose handles lead to the same color are told apart: the one later in the order of
-// handles takes the next color that nobody has. Past seven other people, colors repeat. An author
-// nobody recorded is gray.
+// the first of the theme's eight author colors, or the one you picked (`Author.color`, #1316), and
+// everyone else the color that their handle leads to, which stays theirs when changes are decided
+// and is the same in every document. Two people whose handles lead to the same color are told
+// apart: the one later in the order of handles takes the next color that nobody has. Past seven
+// other people, colors repeat. An author nobody recorded is gray.
 //
 // A host that keeps a record of the people this machine has met (`MetPerson`, in the order they
 // were met) gives each person the color they were given when first met, in every document. The
@@ -17,6 +17,16 @@ import type { MetPerson } from '../api.ts';
 
 /** Colors 2 to 8 go to other people. */
 const OTHERS = 7;
+
+/** The palette's first color, red, which you have until you pick another. */
+const FIRST = 1;
+
+/** The color of the person's own changes: the one they picked, 1 to 8, else the first. */
+export function ownColor(picked: number | undefined): number {
+  return picked !== undefined && Number.isInteger(picked) && picked >= FIRST && picked <= 8
+    ? picked
+    : FIRST;
+}
 
 /** The color a handle leads to, 2 to 8, from its FNV-1a hash. */
 function colorOfHandle(handle: Handle): number {
@@ -78,8 +88,10 @@ export function unmetIn(parsed: Parsed, me: Handle, met: readonly MetPerson[]): 
 }
 
 /**
- * Each person's author color: 1 for `me`, 0, gray, for `unknown`, and 2 to 8 for everyone else in
- * the document.
+ * Each person's author color: `picked` (1 by default) for `me`, 0, gray, for `unknown`, and 2 to 8,
+ * but not yours, for everyone else in the document. Where you picked one of the others' colors, six
+ * are left for them and the first goes unused (it is the app's own, the pen's), so that no one else
+ * is shown in the color you wear.
  *
  * Without a record of people, in the order of their handles, each takes the color their handle
  * leads to, or when someone took that, the next color nobody has; once all seven are taken, they
@@ -95,12 +107,16 @@ export function assignColors(
   parsed: Parsed,
   me: Handle,
   met?: readonly MetPerson[] | null,
+  picked?: number,
 ): Map<Handle, number> {
   const people = peopleOf(parsed);
-  const colors = new Map<Handle, number>([[me, 1]]);
-  let taken = new Set<number>();
+  const mine = ownColor(picked);
+  const colors = new Map<Handle, number>([[me, mine]]);
+  // The color you wear is taken from the start, and is no room of the others'.
+  const wearing = mine > FIRST ? [mine] : [];
+  let taken = new Set<number>(wearing);
   const give = (handle: Handle, wanted: number) => {
-    if (taken.size === OTHERS) taken = new Set();
+    if (taken.size === OTHERS) taken = new Set(wearing);
     let color = wanted;
     while (taken.has(color)) color = 2 + ((color - 1) % OTHERS);
     taken.add(color);
@@ -130,17 +146,19 @@ export function assignColors(
 
 const assigned = new WeakMap<
   Parsed,
-  { me: Handle; met: readonly MetPerson[] | null; colors: Map<Handle, number> }
+  { me: Handle; mine: number; met: readonly MetPerson[] | null; colors: Map<Handle, number> }
 >();
 
 /** The author colors of a state's document, for its editing author. */
 export function colorsOf(state: EditorState): Map<Handle, number> {
   const parsed = state.field(parsedField);
-  const me = state.facet(authorFacet)?.handle ?? '';
+  const author = state.facet(authorFacet);
+  const me = author?.handle ?? '';
+  const mine = ownColor(author?.color);
   const met = state.facet(peopleFacet);
   let found = assigned.get(parsed);
-  if (found?.me !== me || found.met !== met) {
-    assigned.set(parsed, (found = { me, met, colors: assignColors(parsed, me, met) }));
+  if (found?.me !== me || found.mine !== mine || found.met !== met) {
+    assigned.set(parsed, (found = { me, mine, met, colors: assignColors(parsed, me, met, mine) }));
   }
   return found.colors;
 }

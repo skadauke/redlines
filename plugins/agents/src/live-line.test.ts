@@ -752,6 +752,8 @@ describe('createLiveLines', () => {
       "Claude isn't signed in. Run claude auth login.",
     ]);
     const [shown] = s.notices;
+    // A run that failed is a warning, which the window shows at the top center (#1556).
+    expect(shown?.notice.kind).toBe('warning');
     // The notification offers the log, too.
     expect(shown?.notice.action?.label).toBe('Show log');
     shown?.notice.action?.run();
@@ -817,6 +819,8 @@ describe('createLiveLines', () => {
       expect(s.notices).toHaveLength(1);
       const [shown] = s.notices;
       expect(shown?.notice.text).toBe('Claude is waiting for your answer.');
+      // A question that waits out of view is a question, in the corner (#1556).
+      expect(shown?.notice.kind).toBe('ask');
       expect(shown?.notice.action?.label).toBe('Show');
       shown?.notice.action?.run();
       expect(showThread).toHaveBeenCalledWith('c2dk');

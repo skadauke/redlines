@@ -12,9 +12,11 @@
 
 import { GFM, parser } from '@lezer/markdown';
 import { headingBefore, headingSize, WORD_LOOK } from '@redlines/word/look';
-import { readTag } from '../image-size.ts';
+import { attributeBlockOf, readTag } from '../image-size.ts';
 import { emojiCodes, type EmojiLookup } from '../preview/emoji.ts';
+import { headingAttributes } from '../preview/heading-attributes.ts';
 import { htmlInline, keptAttributes, readTag as readHtmlTag } from '../preview/html-inline.ts';
+import { pandocScripts } from '../preview/pandoc-scripts.ts';
 import { scriptTags } from '../preview/script.ts';
 
 /** The font stacks of a copy. */
@@ -52,6 +54,8 @@ export const DEFAULT_FONTS: FontStacks = {
 // other inline tags as the editor reads them (html-inline.ts), which a page draws as the editor does
 // and a copy leaves as text.
 const markdown = parser.configure([GFM, scriptTags, htmlInline, emojiCodes]);
+// A pandoc file's page also reads `~sub~` and `^sup^` (pandoc-scripts.ts).
+const pandocMarkdown = parser.configure([GFM, scriptTags, pandocScripts, htmlInline, emojiCodes]);
 
 /** A reference label as definitions and uses agree on it. */
 const key = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -119,6 +123,12 @@ export interface DocumentParts {
   clip?: boolean;
   /** Which images (by destination) come out as their alt text. */
   altOnly?: (href: string) => boolean;
+  /**
+   * The file is pandoc's (a `.qmd`): `~sub~` and `^sup^` are read, a heading's attributes and an
+   * image's attribute block are left out of the page, and a table's caption (`: Who owns what
+   * {#tbl-owners}`) is drawn as one, with the label of its target (`targets`: "Table 1").
+   */
+  pandoc?: { targets: ReadonlyMap<string, { text: string }> };
 }
 
 /** The widest a picture goes on a page of Word or Docs: 6.5 in at 96 dpi. */
@@ -219,16 +229,21 @@ const OFFICE_TEXT = `font-size:${pt(LOOK.size)};line-height:${Math.round(LOOK.li
 /** The text width of a new document in Word: 6.5 in on Letter with 1 in margins. */
 const OFFICE_TABLE = 'border-collapse:collapse;width:6.5in';
 const CODE_FILL = hex(LOOK.code.fill);
-/** A code block's shading, with room inside it: Word's own form, a box of borders in the
- * shading's color around the paragraphs, whose padding is the room. */
-const OFFICE_CODE_BOX = `mso-element:para-border-div;border:solid ${CODE_FILL} .5pt;padding:${pt(LOOK.code.padY)} ${pt(LOOK.code.padX)};background:${CODE_FILL}`;
+/** A code block's shading, with room inside it: a box of borders in the shading's color, whose
+ * padding is the room, on the one element that holds the code (#1588). WebKit rewrites the HTML a page
+ * puts on the clipboard, keeping the CSS it knows and dropping Word's `mso-element:para-border-div`,
+ * so that a box on a wrapper was no box in Word, and the space after it no space. */
+const OFFICE_CODE_BOX = `border:solid ${CODE_FILL} .5pt;padding:${pt(LOOK.code.padY)} ${pt(LOOK.code.padX)};background:${CODE_FILL}`;
 /** Code at the text's size, as the export writes it: Word gives a `pre` a smaller one of its own. */
-const OFFICE_PRE = `font-size:${pt(LOOK.size)};background:${CODE_FILL};mso-shading:${CODE_FILL};color:#24292f;margin:0;`;
+const OFFICE_PRE = `font-size:${pt(LOOK.size)};${OFFICE_CODE_BOX};color:#24292f;`;
 const OFFICE_CODE = `background:${CODE_FILL};color:#24292f;`;
 const OFFICE_CELL = `border:${pt(LOOK.table.lineWidth)} solid ${hex(LOOK.table.line)};padding:${pt(LOOK.table.padY)} ${pt(LOOK.table.padX)};`;
 /** A quote: its text starts at the export's indent, past the rule and the space before it. */
 const OFFICE_QUOTE = `padding:0 0 0 ${pt(LOOK.quote.ruleSpace)};border-left:${pt(LOOK.quote.ruleWidth)} solid ${hex(LOOK.quote.rule)};color:${hex(LOOK.quote.color)}`;
 const QUOTE_MARGIN = LOOK.quote.indent - LOOK.quote.ruleSpace - LOOK.quote.ruleWidth;
+
+/** The inline tags that stay elements in a copy for Word: what the export draws (`blocks.ts`). */
+const OFFICE_TAGS = new Set(['a', 'b', 'strong', 'i', 'em']);
 
 /** A footnote's mark in prose: `[^1]`, not followed by the colon of its definition. */
 const FOOTNOTE_MARK = /\[\^([^\]\s&]+)\](?!:)/g;
@@ -256,7 +271,7 @@ function render(
     const also = doc.altOnly;
     keepAsText = (href) => first(href) || also(href);
   }
-  const tree = markdown.parse(src);
+  const tree = (page?.pandoc ? pandocMarkdown : markdown).parse(src);
   // Reference links take the address of their definition, when the copy has it.
   const definitions = new Map<string, string>();
   tree.iterate({
@@ -321,15 +336,31 @@ function render(
   const prose = (from: number, to: number) =>
     page ? text(from, to).replace(FOOTNOTE_MARK, '<sup>$1</sup>') : text(from, to);
 
+  /**
+   * The attribute block that follows an image in a pandoc file (`{#fig-x width=50%}`), which the
+   * page leaves out, and the width it gives; null for any other node, and where none follows.
+   */
+  function attributesAfter(
+    child: SyntaxNode,
+    to: number,
+  ): { length: number; width: string | null } | null {
+    return page?.pandoc && child.name === 'Image' ? attributeBlockOf(slice(child.to, to)) : null;
+  }
+
   /** The children of `node` between `from` and `to`, with the text between them. */
   function inlines(node: SyntaxNode, from = node.from, to = node.to): string {
     let pos = from;
     let out = '';
+    /** Where the attribute block of the last image, which is left out, ends. */
+    let left = 0;
     for (let child = node.firstChild; child; child = child.nextSibling) {
-      if (child.to <= from || child.from >= to) continue;
+      // (A child inside an image's attribute block is no child of the text.)
+      if (child.to <= from || child.from >= to || child.from < left) continue;
       out += prose(pos, child.from);
-      out += inline(child);
-      pos = child.to;
+      const block = attributesAfter(child, to);
+      out += inline(child, block);
+      pos = child.to + (block?.length ?? 0);
+      if (block) left = pos;
     }
     return out + prose(pos, to);
   }
@@ -338,10 +369,14 @@ function render(
   function inner(node: SyntaxNode, marks: ReadonlySet<string>): string {
     let pos = node.from;
     let out = '';
+    let left = 0;
     for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (child.from < left) continue;
       out += prose(pos, child.from);
-      if (!marks.has(child.name)) out += inline(child);
-      pos = child.to;
+      const block = attributesAfter(child, node.to);
+      if (!marks.has(child.name)) out += inline(child, block);
+      pos = child.to + (block?.length ?? 0);
+      if (block) left = pos;
     }
     return out + prose(pos, node.to);
   }
@@ -387,7 +422,30 @@ function render(
     return `<${tag.name}${attributes}>${inner(node, new Set(['HtmlTagMark']))}</${tag.name}>`;
   }
 
-  function inline(node: SyntaxNode): string {
+  /** The `width` that an image's attribute block gives, as an attribute of the `<img>`. */
+  function blockWidth(block: { width: string | null } | null): string {
+    const width = block?.width?.trim();
+    if (!width) return '';
+    const pixels = /^(\d+(?:\.\d+)?)\s*(?:px)?$/i.exec(width)?.[1];
+    if (pixels && Number(pixels) > 0) return ` width="${Math.round(Number(pixels))}"`;
+    const percent = /^(\d+(?:\.\d+)?)\s*%$/.exec(width)?.[1];
+    return percent && Number(percent) > 0 ? ` style="width:${Number(percent)}%"` : '';
+  }
+
+  /**
+   * A pair of inline tags in a copy for Word and Docs: the ones the export draws (a link, bold and
+   * italic) as the element, and any other, `<kbd>`, `<mark>`, `<span>`…, as its words alone, as the
+   * export leaves them.
+   */
+  function officeElement(node: SyntaxNode): string {
+    const open = node.getChildren('HtmlTagMark')[0];
+    const name = open ? readHtmlTag(slice(open.from, open.to))?.name : undefined;
+    return name && OFFICE_TAGS.has(name)
+      ? htmlElement(node)
+      : inner(node, new Set(['HtmlTagMark']));
+  }
+
+  function inline(node: SyntaxNode, block: { width: string | null } | null = null): string {
     switch (node.name) {
       case 'Emphasis':
         return wrap('em', node, 'EmphasisMark');
@@ -416,7 +474,7 @@ function render(
         // An image the preview doesn't fetch is not one a target should: its alt text only.
         const shown = doc?.imageUrl ? doc.imageUrl(href) : href;
         return pictureOk(href) && !keepAsText(href) && shown !== null
-          ? `<img src="${escape(shown)}" alt="${escape(alt)}"${office ? pictureSize(shown, null) : ''}>`
+          ? `<img src="${escape(shown)}" alt="${escape(alt)}"${office ? pictureSize(shown, null) : blockWidth(block)}>`
           : escape(alt);
       }
       case 'Autolink':
@@ -445,22 +503,26 @@ function render(
         if (picture !== null) return picture;
         return text(node.from, node.to);
       }
-      // Inline HTML (html-inline.ts): a page draws it as the editor does (html-draw.ts), and a copy
-      // leaves it as text, but for a table cell's line break.
+      // Inline HTML (html-inline.ts): a page draws it as the editor does (html-draw.ts), a copy for
+      // Word and Docs as the export does (#1588: a break is one, the tags it keeps are elements, and
+      // any other goes with its tag and its words stay), and any other copy leaves it as text, but
+      // for a table cell's line break.
       case 'HtmlElement':
-        return page ? htmlElement(node) : inlines(node);
+        return page ? htmlElement(node) : office ? officeElement(node) : inlines(node);
       case 'HtmlBreak':
-        return page || (inCell && /^<br\s*\/?>$/i.test(slice(node.from, node.to)))
+        return page || office || (inCell && /^<br\s*\/?>$/i.test(slice(node.from, node.to)))
           ? '<br>'
           : text(node.from, node.to);
       case 'HtmlWbr':
-        return page ? '<wbr>' : text(node.from, node.to);
+        return page ? '<wbr>' : office ? '' : text(node.from, node.to);
       case 'HtmlDropped':
         // An unknown tag, or `<u>`: its words stay, without it.
-        return page ? '' : text(node.from, node.to);
+        return page || office ? '' : text(node.from, node.to);
       case 'HtmlChip': {
-        // An element with no text of its own, as the editor's chip (a print doesn't show it).
+        // An element with no text of its own, as the editor's chip (a print doesn't show it, and
+        // there is nothing in it for a program that pastes).
         const name = readHtmlTag(slice(node.from, node.to))?.name;
+        if (office) return '';
         return page && name
           ? `<span class="rl-html-chip">${escape(name)}</span>`
           : text(node.from, node.to);
@@ -640,20 +702,29 @@ function render(
     const lang = info ? slice(info.from, info.to).trim().split(/\s+/)[0] : '';
     const className = lang && /^[\w+#.-]+$/.test(lang) ? ` class="language-${escape(lang)}"` : '';
     if (office) {
-      const pre = `<pre style="font-family:${escape(fonts.mono)};${OFFICE_PRE}"><code${className}>${escape(body)}</code></pre>`;
-      return `<div style="${OFFICE_CODE_BOX};${margins(0, LOOK.gap)}">${pre}</div>`;
+      return `<pre style="font-family:${escape(fonts.mono)};${OFFICE_PRE}${margins(0, LOOK.gap)}"><code${className}>${escape(body)}</code></pre>`;
     }
     return `<pre${style(fonts.mono)}><code${className}>${escape(body)}</code></pre>`;
+  }
+
+  /** Where the text of a heading, from `from` to `to`, ends: before the attributes that a pandoc
+   * file's heading has at its end (`{#sec-intro}`), which a page does not show. */
+  function textEnd(from: number, to: number): number {
+    // (A setext heading's text line ends at its line break, before the underline.)
+    const found = page?.pandoc ? headingAttributes(slice(from, to).trimEnd()) : null;
+    return found ? from + found.from : to;
   }
 
   function heading(node: SyntaxNode, level: number): string {
     const marks = node.getChildren('HeaderMark');
     let body: string;
     if (node.name.startsWith('Setext')) {
-      body = inlines(node, node.from, marks[0]?.from ?? node.to).trim();
+      const end = marks[0]?.from ?? node.to;
+      body = inlines(node, node.from, textEnd(node.from, end)).trim();
     } else {
       const trailing = marks.length > 1 ? marks[marks.length - 1]!.from : node.to;
-      body = inlines(node, marks[0]?.to ?? node.from, trailing).trim();
+      const start = marks[0]?.to ?? node.from;
+      body = inlines(node, start, textEnd(start, trailing)).trim();
     }
     const face = fonts.heading === fonts.body ? '' : `font-family:${escape(fonts.heading)}`;
     const css = office
@@ -671,11 +742,37 @@ function render(
       : `<p style="${css}">`;
   }
 
+  /**
+   * A table's caption in a pandoc file: a paragraph of one line that starts with a colon, beside a
+   * table. It is a line of its own, small, with the label of its target in front ("Table 1: ") where
+   * its attributes name one; the colon and the attributes are not shown. Null for any other paragraph.
+   */
+  function tableCaption(node: SyntaxNode): string | null {
+    const targets = page?.pandoc?.targets;
+    if (!targets) return null;
+    const written = slice(node.from, node.to);
+    const colon = /^:[ \t]+/.exec(written)?.[0];
+    if (!colon || /\n/.test(written.trimEnd())) return null;
+    if (node.prevSibling?.name !== 'Table' && node.nextSibling?.name !== 'Table') return null;
+    const attributes = headingAttributes(written);
+    const body = inlines(
+      node,
+      node.from + colon.length,
+      node.from + (attributes?.from ?? written.length),
+    );
+    const id = /#(tbl-[\w:.-]*[\w])/.exec(attributes?.inner ?? '')?.[1];
+    const label = id ? targets.get(id)?.text : undefined;
+    const named = label ? `<span class="rl-table-caption-label">${escape(label)}: </span>` : '';
+    return `<p class="rl-table-caption">${named}${body.trim()}</p>`;
+  }
+
   function block(node: SyntaxNode): string {
     const level = /^(?:ATX|Setext)Heading([1-6])$/.exec(node.name)?.[1];
     if (level) return heading(node, Number(level));
     switch (node.name) {
       case 'Paragraph': {
+        const caption = tableCaption(node);
+        if (caption !== null) return caption;
         const note = page ? /^\[\^([^\]\s]+)\]:[ \t]*/.exec(slice(node.from, node.to)) : null;
         if (note) {
           const body = inlines(node, node.from + note[0].length);

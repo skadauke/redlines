@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { itemStartSpaces } from './item-spaces.ts';
 import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import type { BlockType, FormatOp } from './format-ops.ts';
@@ -1320,7 +1321,14 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
           };
           const label = JSON.stringify([base, op, side, insert]);
           const refusal = message(() => trackedEdit(made, edit, bos()));
-          if (refused) expect(refusal, label).toBe(DECIDE);
+          // Right after the marker (`1. ‸<!--fmt …-->`, before Ada's opener), typed spaces are left
+          // out (format §3.2, #1565): they show in no view, and four would make code. Nothing is
+          // written, so there is nothing to refuse. After her opener the text's own line starts,
+          // and her change is in the way as before.
+          if (insert === '    ' && base.includes('- Title') && side === -1) {
+            expect(refusal, label).toBe('no error');
+            expect(trackedEdit(made, edit, bos()), label).toEqual([]);
+          } else if (refused) expect(refusal, label).toBe(DECIDE);
           else expect(refusal, label).not.toBe(DECIDE);
         }
       }
@@ -1396,10 +1404,14 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
           to: view.map.toSource(at + word.length, -1),
           insert: '',
         };
+        // Where the word starts the item's text in the file (Ada's change took the box out), the
+        // deletion takes the space after it too (format §3.2, #1639): it is the word with its space,
+        // which can go (below).
+        const takes = itemStartSpaces(made, edit).to > edit.to;
         expect(
           message(() => trackedEdit(made, edit, bos())),
           `${base} ${side}`,
-        ).toBe(DECIDE);
+        ).toBe(takes ? 'no error' : DECIDE);
       }
       const both = {
         from: view.map.toSource(at, 1),
