@@ -153,6 +153,7 @@ import {
   readsOtherExactly,
   readsOtherMicromark,
 } from './widen.ts';
+import { openerPastNewItem } from './opener-nested.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -6024,7 +6025,10 @@ function editsWidening(
         throw new EditError(NO_FINE_FORM, 'no-legal-placement');
       }
       try {
-        const written = editsOnce(text, list, mode === 0 ? start : again(), mode);
+        const once = editsOnce(text, list, mode === 0 ? start : again(), mode);
+        // A new item between a range's opener and items nested deeper: the opener goes to them
+        // (#1570).
+        const written = { ...once, changes: openerPastNewItem(text, once.changes) };
         // A deletion of whole lines written so that the newest view reads a line's prefix otherwise
         // than the edit asked (the list of the block after the deleted ones taken by the block
         // before them, #438): no fine write, and the unit is replaced.
