@@ -885,15 +885,39 @@ function planType(
     if (lead > 0) throw refused(inItem(reader, block.line, lead) ? INSIDE : INDENTED);
     if (isHeading(to) && block.lines.length > 0) throw refused(ONE_LINE);
     const after = nextLine(reader, block.end);
+    if (isList(block.type) && subtreeEnd(reader, block) > block.end) throw refused(ON_ITS_OWN);
+    // With Track Changes off, an item of a list at the left edge is taken out of its list to be a
+    // heading, which starts a block of its own after any line (#1601), or a quote, after a blank
+    // line (a quote line above would take it in): the items after it start a list again. Not a
+    // number other than 1 after a quote, which would go on its text; nor a number other than 1 right
+    // under a line that is no item, which is more of that line's text and no item at all.
+    const above = isBodyStart(text, block.top) ? '' : lineAt(text, lineStart(text, block.top - 1));
+    const outOfList =
+      !tracked &&
+      isList(block.type) &&
+      (isHeading(to) || (to === 'quote' && above.trim() === '')) &&
+      !(
+        numberedFromTwo(block.syntax) &&
+        above.trim() !== '' &&
+        !/^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(above)
+      ) &&
+      [after === undefined ? undefined : lineAt(text, after), before?.next].every(
+        (line) =>
+          line === undefined ||
+          line.trim() === '' ||
+          (/^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line) &&
+            !(to === 'quote' && /^ {0,3}(?!0*1[.)])\d{1,9}[.)]/.test(line))),
+      );
     // A blank line, the start of the body, or a heading, a thematic break or a closing fence above
     // it, which take no lazy line (the same in every view).
     const stands = standsAfterBlank(text, block.top) || endsBlockAbove(text, block.top);
-    if (!stands || (after !== undefined && !isBlank(text, after))) throw refused(ON_ITS_OWN);
-    const blankOr = (line: string | undefined) => line === undefined || line.trim() === '';
-    if (before && !((blankOr(before.previous) || before.ends) && blankOr(before.next))) {
-      throw refused(ON_ITS_OWN);
+    if (!outOfList) {
+      if (!stands || (after !== undefined && !isBlank(text, after))) throw refused(ON_ITS_OWN);
+      const blankOr = (line: string | undefined) => line === undefined || line.trim() === '';
+      if (before && !((blankOr(before.previous) || before.ends) && blankOr(before.next))) {
+        throw refused(ON_ITS_OWN);
+      }
     }
-    if (isList(block.type) && subtreeEnd(reader, block) > block.end) throw refused(ON_ITS_OWN);
   }
   const quoted = block.type === 'quote';
   const write = (open: string, close: string): TextChange[] => {
