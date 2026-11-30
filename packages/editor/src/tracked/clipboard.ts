@@ -40,7 +40,7 @@ import { noticeFacet } from '../image-size.ts';
 import { destination as pathDestination, imageFetcherFacet, imageSaverFacet } from '../images.ts';
 import { place } from '../clipboard/place.ts';
 import { pasteListItems } from '../blocks/keys.ts';
-import { LOOKS_LIKE_ITEMS } from '../blocks/paste.ts';
+import { looksLikeItems } from '../blocks/paste.ts';
 import { emojiLookup } from '../preview/emoji.ts';
 import { loadedMathEngine } from '../preview/math.ts';
 import { heldRemoteImages } from '../preview/image.ts';
@@ -375,7 +375,7 @@ function pasteInCells(view: EditorView, event: ClipboardEvent, ownText: string |
 
 /** A paste of list items into a list item, made; false for any other paste. */
 function listPaste(view: EditorView, text: string): boolean {
-  if (!LOOKS_LIKE_ITEMS.test(text)) return false;
+  if (!looksLikeItems(text)) return false;
   const plain = plainText(text);
   return plain !== '' && pasteListItems(view, plain);
 }
