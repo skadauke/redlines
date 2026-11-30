@@ -102,7 +102,7 @@ function visible(
   };
 }
 
-export interface EdgeScrollOptions {
+interface EdgeScrollOptions {
   /** Told after each step the scroller took, so that what the drag shows follows. */
   onScroll: () => void;
   /** The axis: up and down (the default), or sideways. */

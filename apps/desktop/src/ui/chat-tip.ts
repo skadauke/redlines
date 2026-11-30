@@ -5,11 +5,11 @@
 
 import './onboarding.css';
 
-export interface ChatTip {
+interface ChatTip {
   close(): void;
 }
 
-export interface ChatTipOptions {
+interface ChatTipOptions {
   /** The Chat tab, where the tip points; null when the sidebar has none. */
   anchor: () => HTMLElement | null;
   /** Where the card is put: the window's own layer, as the tour's cards are. */
