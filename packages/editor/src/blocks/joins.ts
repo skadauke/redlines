@@ -1076,17 +1076,19 @@ function outOfList(
   ) {
     return { ...nothing(state), refusal: FIRST_NUMBERED };
   }
-  if (!prev && bodyFirst && !blankBelow && state.field(trackingField, false)) {
+  if (!prev && !blankBelow && state.field(trackingField, false)) {
     for (let n = line.number + 1; n <= doc.lines; n++) {
       const row = doc.line(n).text;
       if (/^[ \t>]*$/.test(row)) break;
-      if (readsAsText(row)) {
+      if (bodyFirst && readsAsText(row)) {
         return { ...nothing(state), refusal: FIRST_NUMBERED };
       }
       // A line of the author's own pending marks and nothing else (their insertion of a line
-      // break, `- a⏎<ins>⏎</ins>2. b`): the list's replacement would fold it in and lose the
-      // break, so that the item below read as text of this one. The key keeps the item, as
-      // before; beside another person's mark the format refuses it in its own words (#1759).
+      // break, `- a⏎<ins>⏎</ins>2. b`), or with them in front of text that would join this one:
+      // the list's replacement would fold it in and lose the break, so that the item below read
+      // as text of this one. The key keeps the item, as before, at the file's first line and
+      // under front matter, with a blank line after it or not; beside another person's mark the
+      // format refuses it in its own words (#1759).
       const plain = row.replace(MARKER, '');
       if (
         plain !== row &&

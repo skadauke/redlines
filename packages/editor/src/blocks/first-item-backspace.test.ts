@@ -107,6 +107,10 @@ describe('#291: beside the author’s own insertion in the list’s lines, the i
     '- ‸a⏎<ins>⏎</ins>2. b',
     '1. ‸a⏎<ins>⏎</ins>2. b',
     '---⏎title: T⏎---⏎- ‸a⏎<ins>⏎</ins>2. b',
+    '- ‸a⏎<ins>x⏎</ins>2. b',
+    // Under front matter with a blank line after it (the re-review of #1759).
+    '---⏎title: T⏎---⏎⏎- ‸a⏎<ins>⏎</ins>2. b',
+    '---⏎title: T⏎---⏎⏎- ‸a⏎<ins>x⏎</ins>2. b',
   ]) {
     it(JSON.stringify(doc), () => {
       const result = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
