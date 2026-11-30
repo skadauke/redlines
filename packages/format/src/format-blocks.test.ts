@@ -5,7 +5,11 @@ import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import type { BlockType, FormatOp } from './format-ops.ts';
 import { formatChange } from './format-blocks.ts';
-import { fineFormat as trackedFormat, untrackedFormat } from './formatting.ts';
+import {
+  fineFormat as trackedFormat,
+  trackedFormat as trackedFormatOne,
+  untrackedFormat,
+} from './formatting.ts';
 import { parse } from './parse.ts';
 import { fineEdit as trackedEdit, fineEdits as trackedEdits } from './track.ts';
 import {
@@ -537,6 +541,47 @@ describe('block types (format §2.6)', () => {
     }
   });
 
+  it('takes an item at the left edge out of its list to be a heading or a quote (#1601)', () => {
+    // With Track Changes off the item's bullet goes and the heading's #s or the quote's > take its
+    // place: a heading starts a block of its own after any line, and the items after it start a
+    // list again. Tracked, the list is replaced where a unit holds it.
+    for (const [text, word, to, out] of [
+      ['- One\n- Two\n', 'One', 'h2', '## One\n- Two\n'],
+      ['- One\n- Two\n', 'Two', 'h2', '- One\n## Two\n'],
+      ['1. One\n2. Two\n3. Three\n', 'Two', 'h3', '1. One\n### Two\n3. Three\n'],
+      ['- [ ] One\n- [x] Two\n', 'Two', 'h1', '- [ ] One\n# Two\n'],
+      ['Intro.\n\n- One\n- Two\n', 'One', 'quote', 'Intro.\n\n> One\n- Two\n'],
+      ['- One\r\n- Two\r\n', 'Two', 'h2', '- One\r\n## Two\r\n'],
+    ] as const) {
+      expect(untypedAt(text, word, to), JSON.stringify(text)).toBe(out);
+    }
+    const first = '- One\n- Two\n';
+    const { changes, markIds } = trackedFormatOne(first, rangeOf(first, 'One'), block('h2'), ctx());
+    const after = applyChanges(first, changes);
+    expectEveryDecision('h2', first, after, markIds, { structure: block('h2') });
+    expect(rejected(after, markIds[0]!)).toBe(first);
+    // Not an item with lines under it, nor one nested in another; not a quote right under a line,
+    // which a quote above would take in; nor a number from 2 right under text, which is that text.
+    for (const [text, word, to] of [
+      ['- One\n  - sub\n- Two\n', 'One', 'h2'],
+      ['- One\n  - Two\n', 'Two', 'h2'],
+      ['* eff\n > q\n* see\n', 'see', 'quote'],
+      ['- One\n- Two\n', 'Two', 'quote'],
+      ['text a\n10. bee\n', 'bee', 'h2'],
+      ['- One\n\n- Two\n2. Three\n', 'Two', 'quote'],
+      // Nor under indented code, after which a number from 2 starts no list, and the lines are text
+      // (#1813 review).
+      ['    - w0\n10. w1\n3) w2\n3) w3\n', 'w3', 'h2'],
+      ['    - w0\n10. w1\n3) w2\n', 'w2', 'h2'],
+      ['## Title\n    code\n10. w1\n3) w2\n', 'w2', 'h2'],
+    ] as const) {
+      expect(
+        message(() => untypedAt(text, word, to)),
+        JSON.stringify(text),
+      ).not.toBe('no error');
+    }
+  });
+
   it('refuses what it cannot give back the bytes of, or a heading of more than one line', () => {
     expect(
       message(() => changed('Line one\nline two\n', rangeOf('Line one', 'one'), block('h2'))),
@@ -634,7 +679,7 @@ describe('deciding a block change that stands where none can', () => {
       expect(
         message(() => reject(text, 'm2bd')),
         payload,
-      ).toMatch(/no longer has that syntax/);
+      ).toMatch(/type change can't be rejected/);
     }
   });
 });
@@ -1894,7 +1939,7 @@ describe('indent (format §2.6)', () => {
       expect(
         message(() => changed(text, rangeOf(text, word), indent(by))),
         text,
-      ).toMatch(/Markdown would read it as part of that text/);
+      ).toMatch(/can.t go right under a line of text/);
     }
   });
 
@@ -2070,7 +2115,7 @@ describe('outdenting an item whose numbered sibling would become its child', () 
       expect(
         message(() => changed(text, rangeOf(text, 'a'), indent(-1))),
         text,
-      ).toMatch(/would become its first child/);
+      ).toMatch(/the next item would join its text/);
     }
     // Numbered 1, after a blank line, a bullet, or its own child item: an item or a sibling.
     for (const text of [
@@ -2089,10 +2134,10 @@ describe('outdenting where a child is text already', () => {
   it('refuses, and never turns the sibling into text', () => {
     const text = '1. one\n   1. a\n      2. x\n   2. b\n';
     expect(message(() => changed(text, rangeOf(text, 'a'), indent(-1)))).toMatch(
-      /would become its first child/,
+      /the next item would join its text/,
     );
     expect(message(() => typed(text, rangeOf(text, 'a'), indent(-1)))).toMatch(
-      /would become its first child/,
+      /the next item would join its text/,
     );
   });
 });

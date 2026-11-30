@@ -468,7 +468,7 @@ describe('addHighlight', () => {
     }
     expect(error).toBeInstanceOf(EditError);
     expect((error as EditError).code).toBe('unreadable-ledger');
-    expect((error as EditError).message).toContain("can't be read");
+    expect((error as EditError).message).toContain('is damaged');
   });
 });
 

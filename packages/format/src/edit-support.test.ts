@@ -139,7 +139,7 @@ describe('commitEdit', () => {
       'a <!--ins k3x9-->b<!--/k3x9-->\n\n<!-- redlines\nversion: 1\npeople: {ada: {name: Ada\n-->\n';
     const ledger = parse(broken).ledger;
     expect(() => commitEdit(broken, [{ from: 0, to: 0, insert: 'x' }], ledger)).toThrow(EditError);
-    expect(() => commitEdit(broken, [], ledger)).toThrow("can't be read");
+    expect(() => commitEdit(broken, [], ledger)).toThrow('is damaged');
   });
 
   it('lets the caller check the new body before the ledger is written', () => {
