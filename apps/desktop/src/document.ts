@@ -713,6 +713,10 @@ export class DocumentController {
       this.#applyToEditor(next, step, base);
       return Promise.resolve();
     }
+    // A window that doesn't lead never writes the file: the leader does, once, for all of them, as
+    // for a Save, and every window hears it (#1625).
+    const session = this.#session;
+    if (session && !session.leading) return this.#applyThroughLeader(session, next, step, base);
     // Set first: the edit reports an edit, which compares against it, and must find a write
     // pending.
     const before = this.#base;
@@ -728,6 +732,34 @@ export class DocumentController {
     }
     const written = this.#agentWrites.then(() => this.#writeAgentEdit(path, next));
     // A write that went wrong doesn't hold up the next, or Save.
+    this.#agentWrites = written.catch(() => {});
+    return written;
+  }
+
+  /** An agent's edit in a window that doesn't lead: shown here, then written by the leader. */
+  #applyThroughLeader(
+    session: DocumentSession,
+    next: string,
+    step: AgentStep,
+    base?: string,
+  ): Promise<void> {
+    this.#pending(1);
+    try {
+      this.#applyToEditor(next, step, base);
+    } catch (error) {
+      this.#pending(-1);
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+    const written = this.#agentWrites.then(async () => {
+      try {
+        const text = await session.save();
+        if (text === null)
+          this.#say({ kind: 'warning', text: `Couldn’t save ${this.#state.name}.` });
+        else this.savedBySession(text);
+      } finally {
+        this.#pending(-1);
+      }
+    });
     this.#agentWrites = written.catch(() => {});
     return written;
   }
@@ -764,6 +796,9 @@ export class DocumentController {
     } finally {
       this.#pending(-1);
     }
+    // After the try, as Save does: a throw here is no failed write. The other windows didn't ask for
+    // it: they hear what the file holds (#1625), and one with edits of its own stays edited.
+    if (this.#disk === next) this.#session?.shareSaved(next);
   }
 
   /** Counts an agent edit waiting to be written, or one that no longer is, and says when it's busy. */

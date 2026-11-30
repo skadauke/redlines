@@ -151,7 +151,8 @@ otherwise.
   document. Markdown syntax appears only around the caret, while you edit that spot: a heading's
   `#`s show as soon as the caret reaches the start of its text, by the arrows, Home, ⌘←, a click
   or a move from the line above or below, as bold's asterisks do at the start of the bold text, and
-  go when it moves on (#1579). A selection
+  go when it moves on (#1579); when a tracked change's hidden mark follows the space (`## <!--ins k3x9-->Title`),
+  the first visible letter is the start of the text, and they show with the caret there (#1713). A selection
   across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
   stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
   block. Only a selection made inside one element, such as a word chosen in a link's text, shows
@@ -489,7 +490,7 @@ The window, on the desktop:
   once the image has alt text.
   How the agent sees the image, with the least permission: it is given the one picture through
   `view_image` (no argument, so no path to name), which the host read first (the app's
-  `image_for_agent` reads only inside a folder its sidebars show, only PNG, JPEG, GIF or WebP, at
+  `image_for_agent` reads only inside a folder its sidebars show or a picture's reach (#1557), only PNG, JPEG, GIF or WebP, at
   most 3.5 MB, so that it stays under a model's 5 MB in base64); and the request is at Only the document with only `view_image` and `status`, so the
   agent has no tool that reads the document and no file tool of its own, and no folder question
   is asked. Only an agent that can look at pictures is asked (Claude, which passes an MCP tool's
@@ -635,7 +636,7 @@ Redlines covers everything in the Markdown Guide's
   to make one. Changing the type is a block format change ([format §2.6](format.md#26-format-changes),
   "Alerts"): in Redlines the title is in the author's color until it is decided. The source shows
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
-  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title, in a list item too, at any depth, under the item's text (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it is in, #1538, #1550); Quick Look
+  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title, in a list item too, at any depth, under the item's text (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it is in, #1538, #1550), and in a block quote, at any depth and in a quote in a list item: the box starts at the quote's text, its bar beside it, as pandoc reads a div in a quote (#1530); Quick Look
   draws a `.callout-*` div as a quiet labelled box and any other div as its text.
 - **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
   the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
@@ -1875,8 +1876,11 @@ Export as PDF are built.
   several documents share, such as `../shared/map.png`, and the preview shows it, with a repository
   or without (#1557): a picture shows when it is anywhere in the home folder, and for a document on
   another drive than the home folder's, anywhere on that drive, hidden folders and files left out.
-  That reach is for pictures alone: no sidebar lists it, no agent reads it, and nothing in it opens
-  but an image, in Preview. Redlines still adds no picture outside the project's folder for images,
+  That reach is for pictures alone: no sidebar lists it, no agent browses it, and nothing in it opens
+  but an image, in Preview. Only when the person asks does one picture in it get read: Alt Text
+  (`image_for_agent`) hands the one picture to the agent, and Crop (`image_for_crop`) hands it to
+  the page. Neither reads anything else there. The reach is never the whole disk: for a document on
+  the system volume, outside the home folder's drive, it is the document's own folder. Redlines still adds no picture outside the project's folder for images,
   and Save As and Move To ask before one from outside the project goes along. For a picture in
   Documents, Desktop or Downloads macOS may ask once whether Redlines may read that folder. Only
   image files go in, by their
@@ -2575,7 +2579,9 @@ one session on one Mac, with no network, no account and no invitation.
   live in the authority's log, in the app's support folder, and every window of the document shows
   "Edited". Save in any window saves for all of them: the leader writes the file once, whether
   its own window saved or another asked it to (a window that doesn't lead asks), and tells every
-  other window what it holds, so that "Edited" clears in each (#1596).
+  other window what it holds, so that "Edited" clears in each (#1596). An agent's edit, from whichever
+  window runs it (a window that doesn't lead asks the leader to write it), is told the same way (#1625): no window is left saying "Edited" for
+  a file that holds what it shows, and a window with edits of its own stays edited.
 - **Closing asks once, at the last window.** A window closes without a question while another
   window of the document stays open, and the authority has everything it made: the leader too,
   which writes nothing and hands the log to the next window. The last window with unsaved edits
@@ -2815,6 +2821,8 @@ Agent edits are animated, like a streaming chat answer.
     Redlines can't stop: its first-run question says so, and does not say that it changes
     nothing. Where a host does not write the agent's edits (the website's demo), an Ask is
     read-only as before: no `str_replace`, and a prompt that says nothing is written.
+    An agent with no toolbox (an OpenClaw agent) answers in text and is never offered
+    `str_replace`, nor told in its question or its first-run line that it may suggest changes.
   - **Suggesting changes** (#1593). Asked to tighten, fix or rephrase the selection, the agent
     makes the change itself, in the text: each is a tracked change in the agent's name with the
     person as its principal, as any run's is, whether or not Track Changes is on. One question's
@@ -2934,7 +2942,7 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 | **Claude** | The person's own `claude -p`, tested with Claude Code 2.1.318 | Claude Code's own: a plan or an API key. Asked with `claude auth status` | Written |
 | **ChatGPT** | The person's own `codex exec`, tested with Codex 0.166.0 | Codex's own: a ChatGPT plan or an API key. Asked with `codex login status` | Written |
 | **Other agents,** such as GitHub Copilot and Gemini | One provider for the Agent Client Protocol, given a command to run | Each agent's own | Written; Preferences doesn't offer adding one yet |
-| **OpenClaw** agents, such as Moby | The same provider, for `openclaw acp`, which forwards each prompt to an OpenClaw Gateway, on this Mac or elsewhere; no toolbox, it answers in text (below) | The Gateway's: a token in a file Redlines never reads | Written; Preferences › Agents › OpenClaw |
+| **OpenClaw** agents, such as Moby | The same provider, for `openclaw acp`, which forwards each prompt to an OpenClaw Gateway, on this Mac or elsewhere; no toolbox, it answers in text (below) | The Gateway's: a token in a file Redlines never reads | Written; Preferences › Agents › Add Agent… |
 | **Sign in with ChatGPT** inside Redlines, for people with a plan and no command line | Redlines' own agent loop | Redlines would hold tokens | Not written |
 | **API keys and local models** | Through an ACP agent that supports them, or `codex --oss` | None, or a key | Not written |
 
@@ -3173,6 +3181,9 @@ differences:
   question again of that agent only when it is pressed, and then answers the next ones too; the
   chat keeps the message that failed in its history, as it does for any failure. Every answer
   says who wrote it in the line over it, the agent and, where it lists any, the model.
+  An agent with no toolbox answers in text only and is never offered edits, in an Ask or the chat
+  (a test holds it to this). The chat's agent is the agent of the conversation shown
+  (`pickedAgent()`), so another document's pick never answers here.
 - **Slash directives in what others wrote don't reach the Gateway.** The Gateway reads `/exec`,
   `/elevated`, `/model`, `/think`, `/queue` and the rest from the body of a message, wherever a `/`
   follows whitespace, and acts on them for whoever sent it. The prompt puts the thread, the

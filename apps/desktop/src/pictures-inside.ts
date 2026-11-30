@@ -138,12 +138,21 @@ export function embeddedText(n: number): string {
     : `This document has ${n} pictures inside its text. They don’t show on GitHub, and they cost an agent many tokens to read. Files beside the document don’t.`;
 }
 
+/** Where a picture is, in words: its place among the document's pictures. */
+function placeText(place: number): string {
+  const n = place + 1;
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `the ${n}${n % 10 > 3 ? 'th' : suffix} picture`;
+}
+
 /** What the notification says of pictures that were saved as files. */
 export function savedAsFilesText(
   saved: number,
   folder: string,
   refused: readonly string[],
   pending = 0,
+  /** The names of the pictures whose save failed, which stay inside the text. */
+  unsaved: readonly string[] = [],
 ): string {
   const parts = [
     `Saved ${count(saved, 'picture', 'pictures')} as ${saved === 1 ? 'a file' : 'files'} in “${folder}”, and the text points at ${saved === 1 ? 'it' : 'them'}.`,
@@ -151,6 +160,11 @@ export function savedAsFilesText(
     ...(pending > 0
       ? [
           `${count(pending, 'picture', 'pictures')} in a pending change stay${pending === 1 ? 's' : ''} inside the text: decide the change first.`,
+        ]
+      : []),
+    ...(unsaved.length > 0
+      ? [
+          `${count(unsaved.length, 'picture', 'pictures')} couldn’t be saved, and ${unsaved.length === 1 ? 'stays' : 'stay'} inside the text: ${unsaved.join(', ')}.`,
         ]
       : []),
     ...refused,
@@ -225,11 +239,14 @@ export async function saveEmbeddedAsFiles(parts: FilesParts): Promise<number> {
   const embedded = embeddedSources(imageSources(parts.view.state));
   const links = new Map<string, string>();
   const refused: string[] = [];
+  // The pictures whose save failed (by name, or by the data that stays) and those that couldn't be read.
+  const unsaved: { name: string | null; uri: string }[] = [];
   let number = 0;
-  for (const uri of embedded) {
+  for (const [place, uri] of embedded.entries()) {
     const picture = fromDataUri(uri);
     if (!picture) {
       refused.push('One picture’s data couldn’t be read, and stays inside the text.');
+      unsaved.push({ name: null, uri });
       continue;
     }
     number++;
@@ -241,24 +258,30 @@ export async function saveEmbeddedAsFiles(parts: FilesParts): Promise<number> {
         pasted: false,
       });
       const path = added.paths[0];
-      if (path === undefined) refused.push(...added.refused);
-      else links.set(uri, path);
+      if (path === undefined) {
+        refused.push(...added.refused);
+        unsaved.push({ name: placeText(place), uri });
+      } else links.set(uri, path);
     } catch (error) {
       refused.push(error instanceof Error ? error.message : String(error));
+      unsaved.push({ name: placeText(place), uri });
     }
   }
   const changed = links.size > 0 ? setImageSrcs(parts.view, links, { tracked: false }) : 0;
   const saved = changed > 0 ? links.size : 0;
   // A picture inside another person's pending change isn't seen as one: it stays, and is said.
-  const pending =
-    saved > 0 ? (parts.view.state.doc.toString().match(/data:image\//g) ?? []).length : 0;
-  const clean = refused.length === 0 && pending === 0 && saved > 0;
+  // The pictures whose save failed stay too, and are said apart, by name.
+  const left = saved > 0 ? parts.view.state.doc.toString() : '';
+  const failed = unsaved.reduce((n, { uri }) => n + left.split(uri).length - 1, 0);
+  const pending = saved > 0 ? Math.max(0, (left.match(/data:image\//g) ?? []).length - failed) : 0;
+  const unsavedNames = unsaved.flatMap(({ name }) => (name === null ? [] : [name]));
+  const clean = refused.length === 0 && unsaved.length === 0 && pending === 0 && saved > 0;
   parts.show({
     key: 'pictures-embedded',
     kind: clean ? 'news' : 'warning',
     text:
       saved > 0
-        ? savedAsFilesText(saved, parts.folderName(), refused, pending)
+        ? savedAsFilesText(saved, parts.folderName(), refused, pending, unsavedNames)
         : ['Couldn’t save the pictures as files.', ...refused].join(' '),
     ...(clean ? { timeout: PASSING_MS } : {}),
   });

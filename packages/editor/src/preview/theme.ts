@@ -615,6 +615,39 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-quote.rl-box-in-item.rl-hang': {
     paddingLeft: `calc(${s(18)} + (var(--rl-hang) - var(--rl-box)) * ${MONO})`,
   },
+  // A Quarto callout in a block quote (#1530): the lines are the quote's, its bar their border, and
+  // the box starts at the quote's text, after the bar and its padding (also in a quote in a list
+  // item, whose own padding rules come before this). The tint is the line's
+  // `::before`, behind its text, so that the bar and the padding stay outside the box.
+  '.cm-line.rl-quote.rl-quarto-callout': {
+    position: 'relative',
+    isolation: 'isolate',
+    backgroundColor: 'transparent',
+    borderRadius: '0',
+    paddingLeft: `calc(${s(18)} + ${s(16)})`,
+  },
+  // The space between the box's paragraphs is inside it: the quote's clip is for the space around.
+  '.cm-line.rl-quote.rl-quarto-callout:not(.rl-callout-first):not([class*="-clip"])': {
+    clipPath: 'none',
+  },
+  '.cm-line.rl-quote.rl-quarto-callout::before': {
+    content: '""',
+    position: 'absolute',
+    zIndex: '-1',
+    top: '0',
+    bottom: '0',
+    left: s(18),
+    right: '0',
+    backgroundColor: 'var(--rl-tint)',
+  },
+  '.cm-line.rl-quote.rl-quarto-callout.rl-callout-first::before': {
+    borderTopLeftRadius: '8px',
+    borderTopRightRadius: '8px',
+  },
+  '.cm-line.rl-quote.rl-quarto-callout.rl-callout-last::before': {
+    borderBottomLeftRadius: '8px',
+    borderBottomRightRadius: '8px',
+  },
   // The marker ends a little before the item's text, so that numbers line up on their periods.
   '.rl-list-mark': {
     display: 'inline-block',

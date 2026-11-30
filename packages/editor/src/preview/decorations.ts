@@ -27,7 +27,7 @@ import { dialectFacet, imageOfNode } from '../image-size.ts';
 import { htmlBreak, htmlChip, htmlElement, htmlHeading, htmlWbr } from './html-draw.ts';
 import { htmlBlock, htmlBlocks, openedField } from './html-block.ts';
 import { imageDecoration, refreshImagesEffect, selectionInside } from './image.ts';
-import { revealsSource } from './reveal.ts';
+import { revealsSource, showsSource } from './reveal.ts';
 import { quartoCalloutBoxes, quartoCallouts } from './quarto-callout.ts';
 import { attrsOpen, drawnFrom, pictureOf } from './quarto-figure.ts';
 import { ChipWidget } from './quarto-heading-attrs.ts';
@@ -112,6 +112,12 @@ function spaceAfter(line: Line, pos: number): number {
   let i = pos - line.from;
   while (line.text[i] === ' ' || line.text[i] === '\t') i++;
   return line.from + i;
+}
+
+/** The end of the comments (the marks of tracked changes) that start at `pos`, or `pos`. */
+function markersAfter(line: Line, pos: number): number {
+  const comment = /^(?:<!--[^]*?-->)+/.exec(line.text.slice(pos - line.from));
+  return comment ? pos + comment[0].length : pos;
 }
 
 /** The start of the spaces and tabs that end at `pos`. */
@@ -395,7 +401,13 @@ function atxHeading(b: Builder, node: SyntaxNode, level: string): void {
   const marks = node.getChildren('HeaderMark');
   const shown = marks.some((mark) => {
     const end = mark.from === node.from ? spaceAfter(line, mark.to) : mark.to;
-    return revealsSource(b.state, mark.from, end, end);
+    // A caret past the hidden marks of tracked changes that follow the space (`## <!--ins k3x9-->`)
+    // is before the first visible letter: it shows them as a caret at the start of the text does
+    // (#1713). A selection reaches only the space, as before.
+    const start = mark.from === node.from ? markersAfter(line, end) : end;
+    return b.state.selection.ranges.some((range) =>
+      range.empty ? showsSource(range, mark.from, start) : showsSource(range, mark.from, end, end),
+    );
   });
   let hiddenTo = node.from;
   for (const mark of marks) {

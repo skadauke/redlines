@@ -299,7 +299,9 @@ export function altTextPrompt(args: { documentName: string; current?: string }):
  */
 export function replyOnlyPrompt(args: { documentName: string; quote?: string }): string {
   const lines = [
-    `You are working in a comment thread on the document ${oneLine(args.documentName)}, for the person who wrote the request.`,
+    // The Gateway reads a slash directive wherever a `/` starts a word: a file's name is no one's
+    // to give it one (#401).
+    `You are working in a comment thread on the document ${withoutDirectives(oneLine(args.documentName))}, for the person who wrote the request.`,
     '',
     'What you can do',
     "- You have no tools of Redlines'. The thread and the document are in the message that follows, and you cannot change the document from here.",
@@ -387,7 +389,7 @@ export function replyOnlyAskPrompt(args: {
  */
 export function nodeToolsPrompt(args: { documentName: string; quote?: string }): string {
   const lines = [
-    `You are working in a comment thread on the document ${oneLine(args.documentName)}, for the person who wrote the request.`,
+    `You are working in a comment thread on the document ${withoutDirectives(oneLine(args.documentName))}, for the person who wrote the request.`,
     '',
     'How you write',
     '- You are writing a margin comment. Fragments are welcome, and a paragraph is a bug.',
