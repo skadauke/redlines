@@ -144,6 +144,8 @@ export interface AskChoice {
  */
 export interface AskReach {
   agentName: string;
+  /** The agent's handle as an author of the changes, which the text colors its marking by. */
+  handle: string;
   /** How many passages. */
   count: number;
   quotes: readonly string[];
@@ -282,9 +284,11 @@ export function createAskSession(
     quote: string;
     /**
      * The selected text whole, as it reads (`quote` is cut for the prompt): a change of words inside
-     * it is the selection's, and one that reaches past it asks first (#1593). Default: `quote`.
+     * it is the selection's, and one that reaches past it asks first (#1593). Given as a function,
+     * it is asked each time the agent makes a change, for the words that are selected then: they
+     * are not those it was asked about once it has changed them. Default: `quote`.
      */
-    selection?: string;
+    selection?: string | (() => string);
     /**
      * A document's chat (#1194), not one question: the prompt is a conversation's, the picked
      * agent and model stay for every turn, and only the last turns go with a new one.
@@ -566,7 +570,11 @@ export function createAskSession(
     /** The changes this question made, by their marks, and those the questions before it made. */
     const made: AskChange[] = [];
     const before = state.changes;
-    const selection = about.selection ?? about.quote;
+    /** Whether `words` are in the selection: the words it was asked about, or those it holds now. */
+    const inside = (words: string): boolean => {
+      const now = typeof about.selection === 'function' ? about.selection() : about.selection;
+      return (now ?? about.quote).includes(words) || about.quote.includes(words);
+    };
     const ctx: ToolContext = {
       doc: {
         read() {
@@ -603,7 +611,7 @@ export function createAskSession(
       // The selection's words may change as they are; a change that reaches past them is held, and
       // the person is asked once the question is answered (#1593).
       beforeEdit: ({ old_str, new_str }) => {
-        if (selection.includes(old_str)) return null;
+        if (inside(old_str)) return null;
         const same = outside.findIndex((edit) => edit.old_str === old_str);
         if (same >= 0) outside[same] = { old_str, new_str };
         else outside.push({ old_str, new_str });
@@ -702,6 +710,7 @@ export function createAskSession(
                 ? null
                 : {
                     agentName: agent.name,
+                    handle: author.handle,
                     count: outside.length,
                     quotes: outside.map(({ old_str }) => old_str),
                   },

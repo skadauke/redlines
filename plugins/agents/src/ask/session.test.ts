@@ -49,6 +49,8 @@ interface Options {
   generation?: { value: number };
   /** The host writes an agent's edit (#1593): the steps it was told of, in order. */
   edits?: { step: { group: string; agent: string }; base: string | undefined }[];
+  /** The selection the host reports, as it reads now: the words a change may be made in. */
+  selection?: () => string;
 }
 
 function setup(options: Options = {}) {
@@ -122,7 +124,7 @@ function setup(options: Options = {}) {
           }
         : {}),
     },
-    { quote: 'ships in April', selection: 'ships in April' },
+    { quote: 'ships in April', selection: options.selection ?? 'ships in April' },
   );
   const states: AskState[] = [];
   session.subscribe((state) => states.push(state));
@@ -915,6 +917,7 @@ describe('an Ask that may suggest changes (#1593)', () => {
     expect(session.state.turns[0]?.answer).toBe('The same phrase is in another paragraph.');
     expect(session.state.reach).toEqual({
       agentName: 'Claude',
+      handle: 'claude-ada',
       count: 1,
       quotes: ['The tests run in CI'],
     });
@@ -1004,6 +1007,27 @@ describe('an Ask that may suggest changes (#1593)', () => {
     expect(parse(stopped.doc.text).marks.map(({ id }) => id)).toEqual(
       stopped.session.state.changes[0]?.ids,
     );
+  });
+
+  it('judges a change by the selection as the host reads it now, so the words the agent just wrote are inside', async () => {
+    let selected = 'ships in April';
+    const { session } = setup({
+      edits: [],
+      selection: () => selected,
+      claude: async function* ({ tools }) {
+        await tools.initialize();
+        await tools.call('view', {});
+        await tools.call('str_replace', { old_str: 'ships in April', new_str: 'sails in May' });
+        selected = 'sails in May';
+        // The words it wrote a moment ago are the selection's now.
+        await tools.call('str_replace', { old_str: 'sails in May', new_str: 'sails in June' });
+        yield { type: 'done', finalText: 'Done.' };
+      },
+    });
+    session.ask('Tighten this.');
+    await done(session);
+    expect(session.state.reach).toBeNull();
+    expect(session.state.changes.length).toBeGreaterThan(0);
   });
 
   it('drops them when the person says Only the Selection, and writes nothing more', async () => {

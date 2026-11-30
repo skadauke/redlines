@@ -355,7 +355,12 @@ describe('the bubble’s agent menu (#507, #1379)', () => {
 describe('the bubble’s question of changes outside the selection (#1593)', () => {
   const asked = view({
     turns: [turn('Use the same wording everywhere.', 'The same phrase is in two more paragraphs.')],
-    reach: { agentName: 'Claude', count: 2, quotes: ['first passage', 'second passage'] },
+    reach: {
+      agentName: 'Claude',
+      handle: 'claude-ada',
+      count: 2,
+      quotes: ['first passage', 'second passage'],
+    },
   });
 
   /** A bubble that says what was answered to the question. */
@@ -403,7 +408,10 @@ describe('the bubble’s question of changes outside the selection (#1593)', () 
 
   it('says one paragraph for one, and goes when there is no question', () => {
     const { bubble } = asking();
-    bubble.render({ ...asked, reach: { agentName: 'Codex', count: 1, quotes: ['passage'] } });
+    bubble.render({
+      ...asked,
+      reach: { agentName: 'Codex', handle: 'codex-ada', count: 1, quotes: ['passage'] },
+    });
     expect(card(bubble)?.textContent).toContain('Codex wants to change 1 more paragraph. Allow?');
     bubble.render({ ...asked, reach: null });
     expect(card(bubble)?.hidden).toBe(true);

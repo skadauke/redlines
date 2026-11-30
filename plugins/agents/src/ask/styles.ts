@@ -244,4 +244,14 @@ export function addStyle(): void {
 /** The tint of the text the question is about, while the bubble is open. */
 export const askTheme = EditorView.baseTheme({
   '.rl-qa-target': { backgroundColor: 'color-mix(in srgb, var(--rl-ink) 14%, transparent)' },
+  // The paragraphs the agent wants to change past the selection (#1593): a tint in its color, and
+  // a dashed bar at the left.
+  '.cm-line.rl-qa-held': {
+    backgroundColor: 'color-mix(in srgb, var(--rl-color, var(--rl-ink-2)) 9%, transparent)',
+    backgroundImage:
+      'repeating-linear-gradient(to bottom, var(--rl-color, var(--rl-ink-2)) 0 6px, transparent 6px 10px)',
+    backgroundSize: '2px 100%',
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: 'left top',
+  },
 });
