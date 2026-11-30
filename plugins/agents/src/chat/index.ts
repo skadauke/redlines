@@ -71,6 +71,11 @@ interface Chat {
    * been read it waits.
    */
   addTurn(turn: AskTurn): void;
+  /**
+   * The agent picked in the chat shown, by id, when the person picked one (#1595): it overrides the
+   * default agent for the document, and the document's Asks follow it.
+   */
+  pickedAgent(): string | undefined;
   /** Opens the conversation `id`, an Ask's: where Open in Chat goes. Without one, the list. */
   show(id?: string): void;
   /** Shows the newest message, where an Ask's answer was just kept. */
@@ -213,6 +218,15 @@ export function createChat(options: ChatOptions): Chat {
     },
     consent: (answer) => current?.session?.answerConsent(answer),
     dismiss: () => current?.session?.dismiss(),
+    // The agent that failed is never answered for: the failure offers the built-in agent, and the
+    // message is asked again of it only when the person presses (#1595). The message is in flight
+    // again, to be kept in the history if this one fails too.
+    askInstead: (agent) => {
+      const open = current;
+      if (!open?.session) return;
+      const question = open.session.askInstead(agent);
+      if (question !== null) open.inflight = question;
+    },
     ...(options.showLog ? { showLog: options.showLog } : {}),
     ...(options.openPreferences ? { openPreferences: options.openPreferences } : {}),
     ...(options.openLink ? { openLink: options.openLink } : {}),
@@ -589,6 +603,12 @@ export function createChat(options: ChatOptions): Chat {
       }
       if (id !== undefined && conversationOf(open, id)) openConversation(open, id);
       else showList(open);
+    },
+    pickedAgent: () => {
+      const open = current;
+      if (!open) return undefined;
+      // The conversation shown has its own agent; a new chat has what was picked in it so far.
+      return conversationOf(open, open.openId)?.agent ?? open.pick.agent;
     },
     reveal: () => panel.reveal(),
     focus: () => panel.focusComposer(),

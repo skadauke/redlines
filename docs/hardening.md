@@ -129,17 +129,41 @@ alignment change, one mark at the end of the header row, is among the operations
 marks, rows and columns around it: every order of deciding it reads alike, and the pair model,
 `table-cols-random` and `table-rows-random` fail on a decision of it that is refused.
 
-A table that holds another person's pending change is moved by moving the blocks it passes the
-other way, and is never itself deleted and written again (format §3.14, #1373): the fine write of
-the table's own move left their change in the deleted text and its newest text in the copy, so that
-accepting the move decided it. `block-move-table-held.test.ts` moves such a table, with their
+A move of blocks that hold marks writes the copy carrying them (format §3.14, #1569): the move of
+the blocks as the original view reads them, then the marks put live in the copy, which is the shape
+`moved-blocks.ts` decides as a moved row. What holds it is that the writer keeps the write only
+where it is decided so (`carriesAsAMove` in `block-move.ts`: the copy is read as carried, rejecting
+the move gives the body back byte for byte, accepting it the file's own text moved, the original
+view the file's), and otherwise writes the move as before. `block-move-carry.test.ts` holds every
+order alike, exactly, for another person's insertion, deletion, replacement, comment and highlight
+in a moved paragraph, table, list item and heading, up and down, with either half rejecting the
+whole move and his decision kept by rejecting it, and his deletion of a block's last words, whose
+marker stands after its last text. A widened move that reaches a carried copy asks instead, since
+its old text would hold the copy in no form. A second move among the mover's own pending move is
+one move from the old place (`moveAgain`: the first taken back, the order reached from there by one
+move or none, kept only where every other mark stays a mark). Every fine write of a move is kept only
+where its card decides it as one change (`decidesAsAMove`), and none that touches a carried copy
+(`touchesCarried`): the review of #1617 found a second move written into the first one's insertion,
+whose rejection glued a heading to the paragraph, and its differential probes (1,073 single moves,
+344 sequences, 414 random documents, against epic/1563) hold that no move sound there is written
+wrong here; `block-move-carry.test.ts` holds the sequences it found, decided by cards in every order.
+
+Where the copy can't carry them, a block that holds a pending change (a table another person's) is
+moved by moving the blocks it passes the other way, and is never itself deleted and written again
+(format §3.14, #1373): the fine write of the block's own move left their change in the deleted text
+and its newest text in the copy, so that accepting the move decided it. `block-move-table-held.test.ts` moves such a table, with their
 insertion, deletion or substitution in a cell, up and down past one and two blocks, and holds every
-order of the two changes alike, their row as they left it, and the body back byte for byte on
-rejecting the move from its card (`rejectMarks` of its group), and the moves that still ask; the
+order of the two changes alike, their row as they left it once the move is accepted, and the body
+back byte for byte on rejecting the move from its card (`rejectMarks` of its group), the cases #1463
+listed (blocks passed with pending changes, a rule or an HTML block passed, the table first or last,
+moved up to a heading) and the one that still asks (a fence passed); the
 writer keeps a move only where its card decides it as one change (`decidesAsAMove`), which is what
 found two moves in a row tangling (the review of #1459). `block-move-random.test.ts` draws such
-tables among paragraphs, headings, lists, other people's changes and the mover's own, moves the
-table to any gap and then again, and holds each card to give its file back byte for byte.
+tables among paragraphs, headings, lists, HTML blocks, other people's changes and the mover's own,
+moves the table to any gap and then again, and holds each card to give its file back byte for byte.
+It found the fine write putting the move's markers after a picture's tag at the end of the file,
+which made it a paragraph in every move, marks or not: a fine write that marks a tag's line is not
+used (`marksHtmlLine`).
 
 A move of blocks whose copy another person then edits is decided as a moved row is (format §3.14,
 #1463): rejecting the move takes the copy back with their marks in it, and accepting a change in the
@@ -156,9 +180,14 @@ marks on and in their insertion, a list item, the file's last block and CRLF fil
 with an edit in the copy by another person or by the mover, whose edits there are changes of their
 own (`track.ts`), and now and then a third person's comment, deletion or insertion nested in it: no
 warnings, the original view unchanged by the edits and by rejecting the move, their marks kept by
-it, and every order alike where the marks are few. What another person writes in the copy that the
-move can't carry back (an insertion at the copy's edge, an edit widened over the copy, a mark across
-its edge) is decided as before it, and is listed in #1517.
+it, and every order alike where the marks are few. Text typed at the copy's first or last character
+stands beside the move's insertion and is read as the copy's (`edgeInsertions` in `moved-blocks.ts`,
+#1517); what holds it is that the copy is read piece by piece, so that an insertion split around
+another at the edge is in the copy before either is decided and after, and accepting one makes its
+markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
+when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
+alone at the edge). What another person writes in the copy that the move can't carry back yet (an
+edit widened over the copy, a mark across its edge) is decided as before it, and is listed in #1517.
 
 ### The session harness: `packages/collab-sim`
 

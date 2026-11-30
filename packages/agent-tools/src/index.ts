@@ -9,6 +9,8 @@ export {
   chatPrompt,
   nodeToolsPrompt,
   quoteBlock,
+  replyOnlyAskPrompt,
+  replyOnlyAskRequest,
   replyOnlyPrompt,
   replyOnlyRequest,
   withoutDirectives,

@@ -6,6 +6,7 @@
 import type { SettingContribution } from '@redlines/plugin-api';
 import { THEMES, type ThemeName } from '@redlines/themes';
 import { iconRotationLabel } from '../dock-icon.ts';
+import { isDocument } from '../file-names.ts';
 import { deriveHandle, toHandle } from '../handle.ts';
 import {
   imageFolderNameOf,
@@ -52,11 +53,22 @@ export type CommandLineInstall =
   | { outcome: 'failed'; why: string };
 
 /**
- * Which app opens Markdown files, as macOS says: Redlines (whichever copy), another app by its
- * name, or none; or nobody can tell, on an older macOS, Windows or Linux.
+ * Which app opens `.qmd` files, as macOS says (default_app.rs): Redlines (whichever copy), or
+ * another app by its name, or none. An app opens a type of file, and the type macOS gives `.qmd`
+ * may be another app's, which has other extensions too: `also` lists them, in lower case, and
+ * making Redlines the default takes them with it.
  */
-export type DefaultApp =
-  { status: 'redlines' } | { status: 'other'; app: string | null } | { status: 'unknown' };
+export type QmdOpens =
+  { status: 'redlines' } | { status: 'other'; app: string | null; also: string[] };
+
+/**
+ * Which app opens Markdown files, as macOS says: Redlines (whichever copy), another app by its
+ * name, or none; or nobody can tell, on an older macOS, Windows or Linux. Where macOS says what
+ * opens `.qmd` files too, `qmd` has it.
+ */
+export type DefaultApp = (
+  { status: 'redlines' } | { status: 'other'; app: string | null } | { status: 'unknown' }
+) & { qmd?: QmdOpens };
 
 /**
  * Whether Quick Look previews `.qmd` files with Redlines on this Mac (quick_look.rs): another app's
@@ -69,10 +81,17 @@ export type QuartoQuickLook =
   | { status: 'unknown' };
 
 /**
- * What asking macOS to open Markdown files in Redlines did: it does now, or macOS kept the app that
- * opens them (by its name, if any), as when the person said no.
+ * What asking macOS to open files in Redlines did: it does now, or macOS kept the app that opens
+ * them (by its name, if any), as when the person said no.
  */
-export type DefaultAppChange = { outcome: 'made' } | { outcome: 'kept'; app: string | null };
+export type Opened = { outcome: 'made' } | { outcome: 'kept'; app: string | null };
+
+/**
+ * What asking macOS to open Markdown files in Redlines did, and `.qmd` files too, in `qmd`, where
+ * they were asked for: not where Redlines opened them already, or the person said no to Markdown
+ * first.
+ */
+export type DefaultAppChange = Opened & { qmd?: Opened };
 
 export interface PaneDeps {
   /** Takes back every "Don't ask again" of the alert for an edit that can't be tracked. */
@@ -94,8 +113,8 @@ export interface PaneDeps {
   /** Which app opens Markdown files now; rejects where the app can't be asked. */
   defaultApp: () => Promise<DefaultApp>;
   /**
-   * Asks macOS to open Markdown files in Redlines; rejects with a sentence that says why it wasn't
-   * asked or couldn't, as for a copy of the app on its disk image.
+   * Asks macOS to open Markdown files, and `.qmd` files, in Redlines; rejects with a sentence that
+   * says why it wasn't asked or couldn't, as for a copy of the app on its disk image.
    */
   makeDefaultApp: () => Promise<DefaultAppChange>;
   /**
@@ -565,38 +584,95 @@ function opensMarkdown(app: DefaultApp): string {
   }
 }
 
+/** Extensions as a list in words: `.a`, `.a and .b`, `.a, .b and .c`. */
+function extensionList(extensions: string[]): string {
+  const dotted = extensions.map((extension) => `.${extension}`);
+  const last = dotted.pop();
+  return dotted.length ? `${dotted.join(', ')} and ${last}` : String(last);
+}
+
+/**
+ * What the second line under the button says of the app that opens `.qmd` files (#1559). Another
+ * app's type for them may have other extensions, which that app opens, and which macOS would hand
+ * to Redlines once it is the default: the line says which, before the button is pressed, and which
+ * of them Redlines opens, since it opens nothing else (`isDocument`).
+ */
+function opensQmd(qmd: QmdOpens): string {
+  if (qmd.status === 'redlines') return '.qmd files open in Redlines.';
+  const opens = qmd.app ? `.qmd files open in ${qmd.app}.` : 'No app opens .qmd files yet.';
+  if (!qmd.also.length) return opens;
+  const documents = qmd.also.filter((extension) => isDocument(`file.${extension}`));
+  const though =
+    documents.length === qmd.also.length
+      ? ''
+      : documents.length === 0
+        ? ', though it doesn’t open them'
+        : `, though it opens only ${extensionList(documents)} of them`;
+  return `${opens} Their file type is shared with ${extensionList(qmd.also)} files, which would open in Redlines too${though}.`;
+}
+
+/** What the second line says of `.qmd` files once macOS has been asked, and whether it is a failure. */
+function madeQmd(change: Opened): { text: string; failed: boolean } {
+  if (change.outcome === 'made') return { text: '.qmd files now open in Redlines.', failed: false };
+  return {
+    text: change.app
+      ? `.qmd files still open in ${change.app}.`
+      : '.qmd files still don’t open in Redlines.',
+    failed: true,
+  };
+}
+
 /**
  * Default app for Markdown: Make Redlines the Default asks macOS to open Markdown files in
- * Redlines. The line under it says which app opens them, from when the pane opens, and then what
- * became of the request. Once Redlines opens them, the button has nothing left to do.
+ * Redlines, and `.qmd` files too, which macOS gives a type of its own choosing (#1559). The lines
+ * under it say which app opens each, from when the pane opens, and then what became of the
+ * request. Once Redlines opens them all, the button has nothing left to do.
  */
 function defaultAppRow(deps: PaneDeps): HTMLElement {
   const status = el('div', 'rl-pref-note');
   status.setAttribute('role', 'status');
+  // The `.qmd` line is there only while it has something to say.
+  const qmdNote = el('div', 'rl-pref-note');
+  qmdNote.setAttribute('role', 'status');
+  qmdNote.dataset['note'] = 'qmd';
+  const notes = el('div');
+  notes.append(status);
   const make = el('button', 'rl-pref-button', 'Make Redlines the Default');
   make.type = 'button';
   const say = (text: string, failed: boolean) => {
     status.classList.toggle('rl-pref-failure', failed);
     status.textContent = text;
   };
+  /** What the `.qmd` line said when the pane was drawn, for where a press leaves it as it was. */
+  let qmdBefore = '';
+  /** Whether another app opened `.qmd` files then: if the press left them be, they are still to do. */
+  let qmdOther = false;
+  const sayQmd = (text: string, failed: boolean) => {
+    qmdNote.classList.toggle('rl-pref-failure', failed);
+    qmdNote.textContent = text;
+    if (text && !qmdNote.isConnected) notes.append(qmdNote);
+    if (!text) qmdNote.remove();
+  };
   let pressed = false;
   void deps.defaultApp().then(
     (app) => {
       // The button's answer is newer than this one.
       if (pressed) return;
-      make.disabled = app.status === 'redlines';
+      make.disabled = app.status === 'redlines' && app.qmd?.status !== 'other';
       say(opensMarkdown(app), false);
+      qmdBefore = app.qmd ? opensQmd(app.qmd) : '';
+      qmdOther = app.qmd?.status === 'other';
+      sayQmd(qmdBefore, false);
     },
     // Where the app can't be asked, the line says nothing until the button is pressed.
     () => {},
   );
   /**
-   * The wait is over and the button is back: so is the focus, which it lost while it was disabled,
-   * unless the person put it somewhere else meanwhile.
+   * The wait is over and the button is back, unless everything was made: so is the focus, which it
+   * lost while it was disabled, unless the person put it somewhere else meanwhile.
    */
-  const failed = (text: string) => {
+  const back = () => {
     make.disabled = false;
-    say(text, true);
     const active = document.activeElement;
     if (active && active !== document.body && active !== make) return;
     make.focus();
@@ -605,21 +681,34 @@ function defaultAppRow(deps: PaneDeps): HTMLElement {
     pressed = true;
     make.disabled = true;
     say('', false);
+    sayQmd('', false);
     void deps.makeDefaultApp().then(
       (change) => {
-        if (change.outcome === 'made') return say('Markdown files now open in Redlines.', false);
-        failed(
-          change.app
-            ? `Markdown files still open in ${change.app}.`
-            : 'Markdown files still don’t open in Redlines.',
+        const markdownKept = change.outcome === 'kept';
+        say(
+          markdownKept
+            ? change.app
+              ? `Markdown files still open in ${change.app}.`
+              : 'Markdown files still don’t open in Redlines.'
+            : 'Markdown files now open in Redlines.',
+          markdownKept,
         );
+        const qmd = change.qmd && madeQmd(change.qmd);
+        // Where `.qmd` files weren't asked for, the line is what it was.
+        if (qmd) sayQmd(qmd.text, qmd.failed);
+        else sayQmd(qmdBefore, false);
+        if (markdownKept || (qmd ? qmd.failed : qmdOther)) back();
       },
-      (error: unknown) => failed(error instanceof Error ? error.message : String(error)),
+      (error: unknown) => {
+        say(error instanceof Error ? error.message : String(error), true);
+        sayQmd(qmdBefore, false);
+        back();
+      },
     );
   });
   const control = el('div', 'rl-pref-inline');
   control.append(make);
-  return row('Default app for Markdown', control, status);
+  return row('Default app for Markdown', control, notes);
 }
 
 function appearance(deps: PaneDeps): Section[] {

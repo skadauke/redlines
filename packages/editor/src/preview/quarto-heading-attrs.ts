@@ -129,17 +129,21 @@ const plugin = ViewPlugin.fromClass(
   },
 );
 
-/** The chip is small and quiet, as the other chips are: the grays, the interface's small size. */
+/**
+ * The chip is small and quiet, as the other chips are: the grays, the interface's small size. Opened
+ * for editing, the source is the size of the body, as a column chip's source is (its fence line is
+ * a line of the body), and never the size of the heading it stands in (#1582).
+ */
 const theme = EditorView.baseTheme({
   '.rl-attr-chip, .rl-attr-source': {
     fontFamily: 'var(--rl-font-ui)',
-    fontSize: 'var(--rl-size-ui-small)',
     fontWeight: '400',
     fontStyle: 'normal',
     letterSpacing: 'normal',
     color: 'var(--rl-ink-2)',
   },
   '.rl-attr-chip': {
+    fontSize: 'var(--rl-size-ui-small)',
     display: 'inline-block',
     verticalAlign: 'middle',
     backgroundColor: 'var(--rl-tint)',
@@ -147,6 +151,10 @@ const theme = EditorView.baseTheme({
     padding: '0 0.4em',
     lineHeight: '1.4',
     cursor: 'text',
+  },
+  '.rl-attr-source': {
+    fontFamily: 'var(--rl-font-body)',
+    fontSize: 'calc(var(--rl-size-body) * var(--rl-text-scale, 1))',
   },
 });
 

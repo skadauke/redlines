@@ -96,6 +96,8 @@ const COMMANDS: &[&str] = &[
     "quarto_result_taken",
     "quit_all",
     "read_named_file",
+    "append_bibliography_entry",
+    "lookup_citation",
     "read_office_picture",
     "real_path",
     "relaunch",

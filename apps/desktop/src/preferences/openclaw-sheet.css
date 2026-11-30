@@ -343,6 +343,18 @@
   border-top: 1px solid var(--rl-rule);
 }
 
+/* A question under the rows, spaced as the body's own children are: the words, then the buttons. */
+.rl-oc-question {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.rl-oc-question h2 {
+  margin: 0;
+}
+
 .rl-oc-problem {
   color: var(--rl-ink-2);
   font-size: var(--rl-size-ui-small);

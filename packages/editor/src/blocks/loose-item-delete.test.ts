@@ -44,14 +44,17 @@ for (const doc of [
 
 // #1519: beside Bo's pending deletion of the block after it, with a sibling after that, no fine
 // write and no replacement reads alike (the replacement would take in Bo's change): the keys say
-// to decide Bo's change first, the format library's words, and the file is as it was. A rule
+// the edit can't be tracked beside Bo's change, in the words #1601 gave the format library's
+// reason, and the file is as it was. A rule
 // under the item and a heading as its first block are written, and read alike (task items, whose
 // box the harness's selection notation can't hold, are the format's tests).
 it('beside another person’s deletion of the next block: decided first (#1519)', () => {
   const doc =
     '- One⏎⏎- [Two]⏎⏎<!--del bbbb   Three.\\n\\n-->⏎⏎- Four⏎⏎<!-- redlines⏎version: 1⏎people:⏎  bo: {name: Bo Chen}⏎marks:⏎  bbbb: {by: bo, at: 2026-10-13T22:30Z}⏎-->⏎';
   const result = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
-  expect(result.refusals).toEqual(["Decide Bo Chen's change to the block next to this one first."]);
+  expect(result.refusals).toEqual([
+    "This edit can't be tracked beside Bo Chen's change to the block next to it.",
+  ]);
   expect(result.file).toBe(result.start);
 });
 

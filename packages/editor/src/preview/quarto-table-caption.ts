@@ -81,7 +81,8 @@ function draw(view: EditorView): { all: DecorationSet; atoms: DecorationSet } {
         const found = headingAttributes(line.text);
         const touched = revealsSource(state, line.from, line.to);
         if (touched) {
-          ranges.push(SOURCE.range(line.from, line.to));
+          // The braces open at the body's size (#1582), and the words stay the caption's.
+          if (found) ranges.push(SOURCE.range(line.from + found.from, line.from + found.to));
           return;
         }
         const id = /#(tbl-[\w:.-]*[\w])/.exec(found?.inner ?? '')?.[1];
@@ -143,12 +144,13 @@ const plugin = ViewPlugin.fromClass(
   },
 );
 
+/** A caption's text, small and quiet, and its label ("Table 1:"), which a figure's caption shares. */
+export const CAPTION_TEXT = { fontSize: '0.9em', color: 'var(--rl-ink-2)' } as const;
+export const CAPTION_LABEL = { fontWeight: '600', color: 'var(--rl-ink)' } as const;
+
 const theme = EditorView.baseTheme({
-  '.rl-table-caption': {
-    fontSize: '0.9em',
-    color: 'var(--rl-ink-2)',
-  },
-  '.rl-table-caption-label': { fontWeight: '600', color: 'var(--rl-ink)' },
+  '.rl-table-caption': CAPTION_TEXT,
+  '.rl-table-caption-label': CAPTION_LABEL,
 });
 
 /** A table's caption, drawn as one in a pandoc file. */

@@ -4,9 +4,12 @@
 // to the file: the agent gets the tools that read (`ASK_TOOLS`), and the document it is handed
 // refuses to be written to besides. That is the guarantee of Redlines' tools. An agent that can be
 // held to what it reads (Claude and Codex) is read-only itself; one the person added can't be, and
-// may act on its own, which its first-run question says. The session holds the exchange, and says
-// what it is doing as its state changes; the bubble draws it. Each answer is kept with the agent
-// that gave it: a follow-up may name another.
+// may act on its own, which its first-run question says. An agent with no toolbox (an OpenClaw agent
+// at its Gateway, #1595) has no `view` to read the selection with: it is sent the document and the
+// question in its prompt, and answers there, as a comment's run sends it the thread. The session
+// holds the exchange, and says what it is doing as its state changes; the bubble draws it. Each
+// answer is kept with the agent that gave it: a follow-up may name another. An agent that fails is
+// never answered for: the line says so, and offers the built-in agent, which the person may ask.
 //
 // The reach (what the agent may read) is decided by the function a comment's run calls too
 // (`decideReach`, reach.ts), so that the two can't differ.
@@ -14,11 +17,14 @@
 import {
   answerMcp,
   ASK_EDIT_TOOLS,
-  callTool,
   ASK_TOOLS,
   askPrompt,
+  callTool,
   chatPrompt,
   quoteBlock,
+  replyOnlyAskPrompt,
+  replyOnlyAskRequest,
+  withoutDirectives,
 } from '@redlines/agent-tools';
 import type { ToolContext } from '@redlines/agent-tools';
 import type { Author } from '@redlines/editor';
@@ -33,8 +39,9 @@ import type {
   ProjectRoot,
   ToolLines,
 } from '@redlines/plugin-api';
+import { DEFAULT_HANDLES } from '../handles.ts';
 import { mentionedAgents } from '../mentions.ts';
-import { decideReach } from '../reach.ts';
+import { decideReach, folderOf } from '../reach.ts';
 import { agentHandle, type LiveLine, type RunDeps } from '../runs.ts';
 import { splitNext } from './answer.ts';
 import { addedChanges, type AskChange } from './changes.ts';
@@ -47,6 +54,8 @@ export const EXPLAIN = 'Explain this in the context of the document.';
 /** The line a run starts with, until the agent says what it is doing. */
 const STARTING = 'Starting…';
 
+/** How many sessions were made, to tell their threads apart. */
+let sessions = 0;
 /** Counts the turns made in this page, for their ids. */
 let turnCount = 0;
 
@@ -88,6 +97,12 @@ export interface AskDeps {
    * choice, where there is one. Default: the first agent found on this Mac that is signed in.
    */
   defaultAgent?: () => string | undefined;
+  /**
+   * The agent this document's chat was given by the person, by id (#1595): the global default is
+   * Preferences', and each document can override it by picking another in its chat's menu, which
+   * its Asks follow. Without a pick, or with one that names no agent here, the default stands.
+   */
+  documentAgent?: () => string | undefined;
   /**
    * The model Preferences chose for an agent, by agent id (#530): what the picker shows until the
    * person picks another for this question. Without it the picker starts at Default.
@@ -232,6 +247,12 @@ export interface AskSession {
   /** The answer to the first-run question: read the folder, just this document, or not at all. */
   answerConsent(answer: AgentScope | 'no'): void;
   /**
+   * Asks again, of `agent`, the question whose run just failed, which the failure's line offers
+   * (`instead`); the agent then answers the next questions too. Returns the question, or null when
+   * there is none to ask again: nothing failed, the failure was put away, or a question is going.
+   */
+  askInstead(agent: string): string | null;
+  /**
    * The answer to the question of a change outside the selection (#1593): allow it, and any more
    * that this question makes, or only the selection, which refuses it and the rest.
    */
@@ -278,18 +299,22 @@ const EARLIER_ANSWERS =
 /**
  * The text a question goes to the agent as: the question, with the exchange before it. The earlier
  * answers are an agent's, which read a document that may say anything, so each is quoted with > on
- * every line, as the selected text is (`quoteBlock`), and said to be data.
+ * every line, as the selected text is (`quoteBlock`), and said to be data. `directives` is for an
+ * agent whose Gateway reads slash directives in a message.
  */
-export function askText(question: string, all: readonly AskTurn[]): string {
+export function askText(question: string, all: readonly AskTurn[], directives = false): string {
   // A message that got no answer has nothing to be quoted as.
   const turns = all.filter((turn) => turn.ended === undefined);
   const asked = question.trim() === '' ? EXPLAIN : question.trim();
   if (turns.length === 0) return asked;
+  // For an agent whose Gateway reads slash directives in a message (`withoutDirectives`), the
+  // earlier answers, an agent's words about a document that may say anything, are written so that
+  // it reads none; the questions are the person's own.
   const earlier = turns
     .flatMap(({ question: q, answer }) => [
       `Question: ${q.trim() === '' ? EXPLAIN : q.trim()}`,
       'Answer:',
-      quoteBlock(answer),
+      directives ? withoutDirectives(quoteBlock(answer)) : quoteBlock(answer),
       '',
     ])
     .join('\n');
@@ -359,6 +384,14 @@ export function createAskSession(
   let closed = false;
   /** Counts the questions, so that a stopped one's late events are not taken for the next's. */
   let epoch = 0;
+  /**
+   * What tells this session's questions' threads from another session's, which a Gateway keeps one
+   * session for each of: two bubbles at one document never share an agent's memory of the other.
+   */
+  const tag = `${(++sessions).toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  /** The question being answered, and the one whose run failed, which `askInstead` asks again. */
+  let asking: string | null = null;
+  let failedQuestion: string | null = null;
   let run: {
     abort: AbortController;
     /** The agent that was asked, once there is one. */
@@ -401,6 +434,23 @@ export function createAskSession(
     set({ pending: null, ...next });
   };
 
+  /**
+   * The agent Redlines runs itself that can answer in place of `failed`, an agent with no toolbox
+   * (an OpenClaw agent) whose Gateway may be down (#1595): the first of Claude and Codex that is
+   * ready. Nothing is answered with it until the person asks: the line only offers it.
+   */
+  const builtInFor = (failed: AgentInfo | null): { id: string; name: string } | undefined => {
+    if (failed?.toolbox !== false) return undefined;
+    const other = known.find(
+      (agent) =>
+        DEFAULT_HANDLES[agent.id] !== undefined &&
+        agent.toolbox !== false &&
+        agent.state.found &&
+        agent.state.signedIn,
+    );
+    return other ? { id: other.id, name: other.name } : undefined;
+  };
+
   /** `setup` says Preferences › Agents can put it right (signed out, too old): the line offers them. */
   const fail = (
     mine: number,
@@ -408,7 +458,9 @@ export function createAskSession(
     message: string,
     logPath?: string,
     setup = false,
-  ) =>
+  ) => {
+    if (mine === epoch) failedQuestion = asking;
+    const instead = builtInFor(agent);
     finish(mine, {
       line: {
         kind: 'failed',
@@ -417,14 +469,24 @@ export function createAskSession(
         message,
         ...(logPath === undefined ? {} : { logPath }),
         ...(setup ? { setup: true as const } : {}),
+        ...(instead === undefined ? {} : { instead }),
       },
     });
+  };
 
-  /** The agent that answers: the one the question names, else the default, else the first ready. */
+  /**
+   * The agent that answers: the one the question names, else the one picked in the menu, else the
+   * document's own (its chat's pick), else the default, else the first ready. Each counts only
+   * where it is an agent that is there.
+   */
   const pick = (agents: readonly AgentInfo[], question: string): AgentInfo | null => {
-    const named = mentionedAgents(question, agents)[0];
-    const wanted = named ?? chosen ?? deps.defaultAgent?.();
-    const byId = agents.find((agent) => agent.id === wanted && agent.state.found);
+    const there = (id: string | undefined) =>
+      agents.find((agent) => agent.id === id && agent.state.found);
+    const byId =
+      there(mentionedAgents(question, agents)[0]) ??
+      there(chosen) ??
+      there(deps.documentAgent?.()) ??
+      there(deps.defaultAgent?.());
     if (byId) return byId;
     const ready = agents.find((agent) => agent.state.found && agent.state.signedIn);
     return ready ?? agents.find((agent) => agent.state.found) ?? null;
@@ -444,10 +506,11 @@ export function createAskSession(
   });
 
   /**
-   * What the agent may read, as a run decides it: This document for a document with no file, a
-   * folder that is too broad or Preferences saying so; otherwise what the person allowed for this
-   * agent and folder, asked until they allow something. An agent that can't be held to less than the
-   * machine is always asked, and has no This document. Null when the person said Not now.
+   * What the agent may read, as a run decides it (`decideReach`): This document for a document with
+   * no file or a folder that is too broad; otherwise what Preferences' Agents may read says, which
+   * is a level, or asks the first time in a folder, once for every agent that can be held to one.
+   * An agent that can't be held to less than the machine is always asked, for itself, and has no
+   * This document. Null when the person said Not now.
    */
   async function reachOf(
     mine: number,
@@ -459,7 +522,8 @@ export function createAskSession(
     const reach = await decideReach({
       agent,
       root,
-      defaultScope: () => deps.settings.defaultScope(),
+      documentFolder: path === null ? null : folderOf(path),
+      access: () => deps.settings.access(),
       consent: (id, folder) => deps.settings.consent(id, folder),
       setConsent: (id, folder, answer) => deps.settings.setConsent(id, folder, answer),
       ask: (folder) => consent(mine, agent, folder),
@@ -491,8 +555,12 @@ export function createAskSession(
           folder,
           readLimit: agent.readLimit,
           readOnly: true,
+          // An agent with no toolbox is sent the document and the question, and reads nothing.
+          ...(agent.toolbox === false ? { toolbox: false as const } : {}),
           // What the question says it may do: suggest, and no more (#1593).
-          ...(deps.edits !== undefined && about.chat !== true ? { suggests: true as const } : {}),
+          ...(deps.edits !== undefined && about.chat !== true && agent.toolbox !== false
+            ? { suggests: true as const }
+            : {}),
         },
       });
     });
@@ -503,6 +571,8 @@ export function createAskSession(
     const abort = new AbortController();
     run = { abort, over: false };
     const generation = deps.document.generation();
+    asking = question;
+    failedQuestion = null;
     held = null;
     set({ pending: question, line: null, reach: null });
     let agent: AgentInfo | null = null;
@@ -511,22 +581,7 @@ export function createAskSession(
       const agents = await deps.agents.list();
       known = agents;
       if (mine !== epoch) return;
-      // An agent with no toolbox (an OpenClaw agent) has no `view` to read the selection with: it
-      // is sent the document and the thread of a comment, and answers there. Ask never picks one,
-      // and says so when the question names one, rather than answering it with another agent.
-      const named = mentionedAgents(question, agents)[0];
-      const without = agents.find((other) => other.id === named && other.toolbox === false);
-      if (without) {
-        return fail(
-          mine,
-          without,
-          `${without.name} answers in a comment’s thread, not in Ask: write the question as a comment.`,
-        );
-      }
-      agent = pick(
-        agents.filter((other) => other.toolbox !== false),
-        question,
-      );
+      agent = pick(agents, question);
       if (!agent) {
         return fail(
           mine,
@@ -599,7 +654,8 @@ export function createAskSession(
       }
     };
     // A question may suggest changes where the host writes an edit, and a chat never does (#1593).
-    const edits = deps.edits !== undefined && about.chat !== true;
+    // An agent with no toolbox answers in text and has no tool to change anything with (#1595).
+    const edits = deps.edits !== undefined && about.chat !== true && agent.toolbox !== false;
     /** The text the agent's tool last read, which an edit it makes is worked out from. */
     let lastRead: string | undefined;
     /** The changes outside the selection that this question held back. */
@@ -672,28 +728,44 @@ export function createAskSession(
       }
       return answer(line);
     };
-    const request: AgentRequest = {
-      prompt: askText(
-        asked,
+    const documentName = path === null ? 'Untitled' : basename(path);
+    const earlier =
+      about.chat === true
+        ? state.turns.filter((turn) => turn.ended === undefined).slice(-CHAT_CONTEXT)
+        : state.turns;
+    let prompt: string;
+    let systemPrompt: string;
+    if (agent.toolbox === false) {
+      // It has no `view` to read the selection or the document with: they are in its prompt, as
+      // `view` shows them, and it answers in text.
+      const view = await callTool(ctx, 'view', {});
+      if (mine !== epoch) return;
+      if (view.isError) return fail(mine, agent, `${agent.name} didn't start: ${view.text}`);
+      prompt = replyOnlyAskRequest({
+        document: view.text,
+        question: askText(asked, earlier, true),
+      });
+      systemPrompt = replyOnlyAskPrompt({
+        documentName,
+        ...(about.chat === true ? { chat: true as const } : { quote: about.quote }),
+      });
+    } else {
+      prompt = askText(asked, earlier);
+      systemPrompt =
         about.chat === true
-          ? state.turns.filter((turn) => turn.ended === undefined).slice(-CHAT_CONTEXT)
-          : state.turns,
-      ),
-      systemPrompt:
-        about.chat === true
-          ? chatPrompt({
-              documentName: path === null ? 'Untitled' : basename(path),
-              scope: reach.scope,
-              folder: reach.folder,
-            })
+          ? chatPrompt({ documentName, scope: reach.scope, folder: reach.folder })
           : askPrompt({
-              documentName: path === null ? 'Untitled' : basename(path),
+              documentName,
               quote: about.quote,
               scope: reach.scope,
               folder: reach.folder,
               ...(edits ? { edits: true as const } : {}),
-            }),
-      thread: `ask-${mine}`,
+            });
+    }
+    const request: AgentRequest = {
+      prompt,
+      systemPrompt,
+      thread: `ask-${tag}-${mine}`,
       ...(modelFor(agent) === undefined ? {} : { model: modelFor(agent) }),
       ...(path === null ? {} : { documentPath: path }),
       ...(reach.folder === undefined ? {} : { folder: reach.folder }),
@@ -732,11 +804,9 @@ export function createAskSession(
             ...(next === undefined ? {} : { next }),
             ...(made.length === 0 ? {} : { changes: [...made] }),
             ...(event.web === true ? { web: true as const } : {}),
-            // A chat's history is dated and says which model wrote each answer.
+            // A chat's history is dated; every answer says which model wrote it (#1595).
             ...(about.chat === true ? { at: Date.now() } : {}),
-            ...(about.chat === true && modelFor(agent) !== undefined
-              ? { model: modelFor(agent) }
-              : {}),
+            ...(modelFor(agent) !== undefined ? { model: modelFor(agent) } : {}),
           };
           // Told first, so that what listens to the state knows this message was answered.
           try {
@@ -878,10 +948,7 @@ export function createAskSession(
     .then((agents) => {
       known = agents;
       if (closed || lastAgent) return;
-      const first = pick(
-        agents.filter((other) => other.toolbox !== false),
-        '',
-      );
+      const first = pick(agents, '');
       if (!first || state.choice) return;
       lastAgent = first;
       set({ choice: choiceOf(first) });
@@ -901,10 +968,7 @@ export function createAskSession(
     },
     draft(text) {
       if (closed || state.pending !== null || known.length === 0) return;
-      const agent = pick(
-        known.filter((other) => other.toolbox !== false),
-        text,
-      );
+      const agent = pick(known, text);
       if (!agent) return;
       lastAgent = agent;
       const was = state.choice;
@@ -934,13 +998,21 @@ export function createAskSession(
       chosen = id;
       picked = null;
       if (state.pending !== null || known.length === 0) return;
-      const agent = pick(
-        known.filter((other) => other.toolbox !== false),
-        '',
-      );
+      const agent = pick(known, '');
       if (!agent) return;
       lastAgent = agent;
       set({ choice: choiceOf(agent) });
+    },
+    askInstead(id) {
+      if (closed || state.pending !== null || state.line?.kind !== 'failed') return null;
+      const question = failedQuestion;
+      if (question === null) return null;
+      failedQuestion = null;
+      // The agent chosen answers the next questions too, with Preferences' model for it.
+      chosen = id;
+      picked = null;
+      void turn(question);
+      return question;
     },
     answerReach(answer) {
       const mine = held;
@@ -972,7 +1044,9 @@ export function createAskSession(
       epoch++;
     },
     dismiss() {
-      if (state.line?.kind === 'failed') set({ line: null });
+      if (state.line?.kind !== 'failed') return;
+      failedQuestion = null;
+      set({ line: null });
     },
     subscribe(listener) {
       listeners.add(listener);

@@ -123,7 +123,7 @@ installed on this Mac.
 1. Put the Gateway's token in a file that only you can read, such as `~/.openclaw/gateway-token`
    (`chmod 600`). Redlines never reads it: it gives `openclaw` the file's path, which has to be a
    file, not a link, since OpenClaw refuses a link.
-2. In Redlines › Preferences › Agents › OpenClaw, press Add OpenClaw Agent…, and give the name (what
+2. In Redlines › Preferences › Agents › Advanced, press Add OpenClaw Agent…, and give the name (what
    follows the @), the Gateway's address (`wss://…`, or `ws://127.0.0.1:18789` for one on this Mac)
    and the token file's whole path. If the agent isn't the Gateway's default, give its id in
    OpenClaw too. The app asks you to allow exactly what it will run, and says where the document

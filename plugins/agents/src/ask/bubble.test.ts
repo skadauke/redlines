@@ -352,6 +352,29 @@ describe('the bubble’s agent menu (#507, #1379)', () => {
   });
 });
 
+describe('the bubble’s first-run question at a large text size (#1595)', () => {
+  const asking: LiveLine = {
+    kind: 'asking',
+    agent: 'moby',
+    agentName: 'Moby',
+    folder: '/Users/ada/code/redlines',
+    readLimit: 'machine',
+    readOnly: true,
+    toolbox: false,
+  };
+
+  it('holds its class while the question is up, which lets the question scroll, and for no other line', () => {
+    const bubble = make();
+    bubble.render(view({ pending: 'What?', line: asking }));
+    expect(bubble.el.classList.contains('rl-qa-asking')).toBe(true);
+    expect(bubble.el.querySelector('.rl-qa-live .rl-ask')).not.toBeNull();
+    bubble.render(view({ pending: 'What?', line: running('Thinking…') }));
+    expect(bubble.el.classList.contains('rl-qa-asking')).toBe(false);
+    bubble.render(view({ turns: [turn('What?', 'It is.')] }));
+    expect(bubble.el.classList.contains('rl-qa-asking')).toBe(false);
+  });
+});
+
 describe('the bubble’s question of changes outside the selection (#1593)', () => {
   const asked = view({
     turns: [turn('Use the same wording everywhere.', 'The same phrase is in two more paragraphs.')],
