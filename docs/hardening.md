@@ -172,8 +172,11 @@ reads it: `moved-blocks.ts` decides a move so only where that is so, and where t
 without changing the original view (`commitEdit`'s check of the view a decision keeps), the move is
 decided as an insertion and a deletion. Either half decides the whole move wherever a change in the
 copy can write the kept copy again, so that no half is decided before it apart from the other. A
-replacement that takes one half of a move into its old text and not the other drops their link
-(`widen.ts`). `block-move-carried.test.ts` holds every order alike, exactly, for another person's
+replacement that takes in a half of a move takes in the whole move, its splits and the text after
+their breaks (`movesOf` in `widen.ts`, #1517): a split decided in an old text that ends at its marker
+kept the break that the same decision in the file took away, so that one order read otherwise than
+another. Only where no unit holds the whole move is the unit that holds the edit written, and the
+move's link dropped (`unlinkTakenMoves`). `block-move-carried.test.ts` holds every order alike, exactly, for another person's
 insertion, deletion, substitution and comment in a moved table and paragraph, the mover's own,
 marks on and in their insertion, a list item, the file's last block and CRLF files, and
 `block-move-carried-random.test.ts` draws moves of paragraphs, headings, tables, lists and quotes
@@ -187,7 +190,8 @@ another at the edge is in the copy before either is decided and after, and accep
 markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
 when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
 alone at the edge). What another person writes in the copy that the move can't carry back yet (an
-edit widened over the copy, a mark across its edge) is decided as before it, and is listed in #1517.
+edit that would be written inside the copy, which is widened over the whole move instead, and a mark
+across its edge) is listed in #1517.
 
 ### The session harness: `packages/collab-sim`
 

@@ -1080,7 +1080,7 @@ editor.commands.register([
  */
 const citationSheet = createCitationSheet({
   container: app,
-  find: (input) => findWorks(host, input),
+  find: (input, source) => findWorks(host, input, source),
   insert: async (work) => {
     const prepared = await prepareWork(
       { host, text: () => editor.getDoc(), resolve: includedFile },
