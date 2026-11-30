@@ -376,9 +376,6 @@ its case; each is a bug. The list is what has been found, not a count of what is
   reads alike; files that already hold another person's widened replacement with an empty item
   under the text, which new edits no longer write, are not checked.
 - A tracked edit that ends a quote around a list item writes its closer into indented code (#1518).
-- A lone fence line typed with a line break after it at the end of a list's last item, in a `.qmd`
-  (`- one` and `⏎  :::⏎`), replaces the item with its closer alone on a line inside it, an HTML
-  block that the tight item reads with a line break the newest view lacks (#1777).
 - A line break typed in front of the text of a line of code in a quote in a list item (`- a⏎⏎  > q⏎  >     ‸r`)
   is written by its fine form, which reads otherwise than its newest view (found with #1518).
 - A line break and a quote's prefix typed in front of a paragraph after a blank line, under a quote in
