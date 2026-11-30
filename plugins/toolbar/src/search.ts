@@ -4,15 +4,17 @@
 // and the palette stays open as it is used.
 
 import { toolbarIcon } from './icons.ts';
-import { type Control, type Entry, search } from './palette.ts';
+import { type Control, type Entry, search, type Where } from './palette.ts';
 
 interface SearchDeps {
   /** The index, as it is now. */
   entries(): Entry[];
   /** What the last line says and does for a query, or null when the host can't ask. */
   ask: ((query: string) => Entry) | null;
-  /** A line was chosen: a command or an app command with no control. */
-  choose(entry: Entry): void;
+  /** A line was chosen: a command or an app command with no control; `where` for ⌥↩ and ⌘↩. */
+  choose(entry: Entry, where?: Where): void;
+  /** Whether a block can be written above or below the caret's: not above front matter. */
+  canInsert(where: Where): boolean;
   /** Esc: back to the bar. */
   leave(): void;
 }
@@ -113,7 +115,22 @@ export function drawSearch(initial: string, deps: SearchDeps): Search {
   const list = element('div', 'rl-toolbar-results');
   list.id = 'rl-toolbar-results';
   list.setAttribute('role', 'listbox');
-  root.append(field, list);
+  // The keys' line at the foot (#1580): what Return, ⌥↩ and ⌘↩ do with the chosen block.
+  const foot = element('div', 'rl-toolbar-foot');
+  const footPart = (keys: string, label: string): [HTMLElement, HTMLElement] => {
+    const part = element('span', 'rl-toolbar-foot-part');
+    const key = element('b', 'rl-toolbar-foot-keys');
+    key.textContent = keys;
+    const text = element('span', 'rl-toolbar-foot-label');
+    text.textContent = label;
+    part.append(key, text);
+    return [part, text];
+  };
+  const [returnPart, returnLabel] = footPart('↩', 'Run');
+  const [abovePart] = footPart('⌥↩', 'Insert above');
+  const [belowPart] = footPart('⌘↩', 'Insert below');
+  foot.append(returnPart, abovePart, belowPart);
+  root.append(field, list, foot);
 
   let shown: Entry[] = [];
   let active = 0;
@@ -154,7 +171,22 @@ export function drawSearch(initial: string, deps: SearchDeps): Search {
     return line;
   };
 
+  /** The foot says what each key does with the chosen line, and is there while a block is among them. */
+  const markFoot = () => {
+    const chosen = shown[active];
+    foot.hidden = !shown.some((entry) => entry.block);
+    returnLabel.textContent =
+      chosen?.block === 'turn' ? 'Turn into' : chosen?.block ? 'Insert' : 'Run';
+    // The two keys that write a block are for a block's line only; the foot keeps its size.
+    for (const part of [abovePart, belowPart])
+      part.style.visibility = chosen?.block ? '' : 'hidden';
+    // Where a block can't go above (front matter), its key is grayed.
+    abovePart.classList.toggle('rl-toolbar-foot-off', !deps.canInsert('above'));
+    belowPart.classList.toggle('rl-toolbar-foot-off', !deps.canInsert('below'));
+  };
+
   const mark = () => {
+    markFoot();
     [...list.children].forEach((line, index) => {
       line.setAttribute('aria-selected', String(index === active));
       if (index === active) {
@@ -181,7 +213,7 @@ export function drawSearch(initial: string, deps: SearchDeps): Search {
   }
 
   /** Return, or a click: a control is used in its line, and anything else is run. */
-  function activate(entry: Entry): void {
+  function activate(entry: Entry, where?: Where): void {
     const control = entry.control;
     if (control?.kind === 'switch') {
       control.set(!control.get());
@@ -193,7 +225,7 @@ export function drawSearch(initial: string, deps: SearchDeps): Search {
       draw(false);
     } else if (control) {
       // A slider has nothing to run: its arrows change it.
-    } else deps.choose(entry);
+    } else deps.choose(entry, where);
   }
 
   /** ← and → change a choice or a slider in the chosen line. */
@@ -233,7 +265,14 @@ export function drawSearch(initial: string, deps: SearchDeps): Search {
         // A held Return would flip a switch over and over.
         if (event.repeat) break;
         const entry = shown[active];
-        if (entry) activate(entry);
+        // ⌥↩ and ⌘↩ write a block above or below the caret's, on a block's line only.
+        const where = event.altKey ? 'above' : event.metaKey ? 'below' : undefined;
+        // On a line that is no block's they are Return. Above front matter nothing can be opened,
+        // and the palette stays as it is.
+        if (entry) {
+          if (where && entry.block && !deps.canInsert(where)) break;
+          activate(entry, entry.block ? where : undefined);
+        }
         break;
       }
       case 'ArrowLeft':
