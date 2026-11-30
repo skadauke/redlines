@@ -133,7 +133,25 @@ function planEmptyItem(state: EditorState, item: Item, outdent: boolean): KeyEdi
     const changes: ChangeSpec[] = [{ from: line.from, to: mark.from, insert: parent.indent }];
     // An open item that moves out is an ordinary item again, and Backspace right after puts it
     // back, open.
-    return planned(state, changes, openBlock(state)?.item ? { record: true } : {}, item);
+    const open = openBlock(state)?.item === true;
+    const more = open ? { record: true } : {};
+    // (An open item is out of the file, where no substitution can start at its line's end.)
+    const under =
+      open && state.field(trackingField, false)
+        ? null
+        : nestedMove(state, item, parent.indent.length - (mark.from - line.from));
+    if (under?.replace) {
+      const all = [changes[0]!, under.replace];
+      return {
+        changes: all,
+        selection: EditorSelection.single(state.changes(all).mapPos(head, 1)),
+        userEvent: 'indent',
+        caretAt: head,
+        ...more,
+      };
+    }
+    changes.push(...(under?.changes ?? []));
+    return planned(state, changes, more, item);
   }
   let before = item.node.prevSibling;
   while (before && before.name !== 'ListItem') before = before.prevSibling;
@@ -165,6 +183,64 @@ function planEmptyItem(state: EditorState, item: Item, outdent: boolean): KeyEdi
     return planned(state, changes, { open: { at: head, assoc: 1, item: true } }, item);
   }
   return planned(state, changes, {}, item);
+}
+
+/**
+ * What Shift-Tab in an empty item does to its nested items, whose text column moves left by `-by`
+ * columns with its marker: where one of them would else stand four columns or more past that
+ * column, indented code and no list (walk seed 483, #1321), they all move left with it, as the
+ * format moves an item's nested items when it has text, which keeps their depth among themselves;
+ * otherwise they stay, as Backspace leaves what is under an item that leaves its list (design:
+ * block editing, "What is nested under an item stays a list"). Track Changes off, each line's
+ * indentation; on, the item's line is the break of the author's own split, written as it stands,
+ * and its nested lines are one substitution that holds the old lines, from the end of the item's
+ * line to the end of its last, as Backspace writes them. Null where nothing moves.
+ */
+function nestedMove(
+  state: EditorState,
+  item: Item,
+  by: number,
+): { changes: ChangeSpec[]; replace: ChangeSpec | null } | null {
+  const lines = nestedLines(state, item);
+  if (by >= 0 || !lines.some((row) => row.lead - (row.column + by) >= 4)) return null;
+  const changes = lines.map(({ at }): ChangeSpec => ({ from: at, to: at - by }));
+  if (!state.field(trackingField, false)) return { changes, replace: null };
+  const { doc } = state;
+  const from = item.line.to;
+  const to = doc.lineAt(item.node.to).to;
+  const moved = state.changes(changes);
+  const insert = state
+    .update({ changes })
+    .state.doc.sliceString(moved.mapPos(from, -1), moved.mapPos(to, 1));
+  return { changes: [], replace: { from, to, insert } };
+}
+
+/**
+ * The lines of an empty item's nested items, each with where its indentation starts (after its
+ * quote markers), how far its text stands in and the item's text column, both counted from the
+ * line's start. Blank lines, and lazy lines not indented as far as the item's text, are left out.
+ */
+function nestedLines(
+  state: EditorState,
+  item: Item,
+): { at: number; lead: number; column: number }[] {
+  const { doc } = state;
+  const mark = item.node.getChild('ListMark');
+  if (!mark) return [];
+  // The item's text column on a later line of it: its quote markers, its indentation, its marker
+  // and a space.
+  const column = item.indent.length + (mark.to - mark.from) + 1;
+  const quotes = /^(?:[ \t]*>[ ]?)*/.exec(item.indent)?.[0].length ?? 0;
+  const last = doc.lineAt(item.node.to).number;
+  const lines: { at: number; lead: number; column: number }[] = [];
+  for (let n = item.line.number + 1; n <= last; n++) {
+    const row = doc.line(n);
+    if (/^[ \t>]*$/.test(row.text)) continue;
+    const lead = /^[ \t>]*/.exec(row.text)![0];
+    if (lead.length < column || /[>\t]/.test(lead.slice(quotes))) continue;
+    lines.push({ at: row.from + quotes, lead: lead.length, column });
+  }
+  return lines;
 }
 
 /** A mark's opener alone on the rest of a line: the marker that starts a block, with the block's

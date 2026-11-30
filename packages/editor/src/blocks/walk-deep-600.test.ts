@@ -163,3 +163,60 @@ describe('walk seed 483: a numbered line that is text, with a deeper numbered li
     },
   ]);
 });
+
+describe('walk seed 483: Shift-Tab in an empty item with nested items', () => {
+  scriptRows([
+    {
+      // Return at the end of an item with a sublist opens the new item above that sublist, which is
+      // then the new item's. Shift-Tab moved the item's marker and left the sublist where it was,
+      // four columns or more past the item's new text column: indented code, no list.
+      name: 'its nested items go with it',
+      doc: '* note⏎    1. text⏎        1. beta⏎        beta‸⏎            1. alpha',
+      keys: ['Enter', 'Shift-Tab'],
+      tc: false,
+      expect: { file: '* note⏎    1. text⏎        1. beta⏎        beta⏎    2. ⏎        1. alpha' },
+    },
+    {
+      // Tracked, the item's line is the break of the author's own split, and the nested lines are
+      // one substitution that holds the old lines, as Backspace writes them.
+      name: 'with Track Changes on',
+      doc: '* note⏎    1. text⏎        1. beta⏎        beta‸⏎            1. alpha',
+      keys: ['Enter', 'Shift-Tab'],
+      tc: true,
+      expect: {
+        file: '* note⏎    1. text⏎        1. beta⏎        beta<split>⏎    2. <sub ⏎            1. alpha><split>⏎        1. alpha</sub>',
+      },
+    },
+    {
+      name: 'in a quote',
+      doc: '> * note⏎>     - text⏎>         - beta‸⏎>             - alpha',
+      keys: ['Enter', 'Shift-Tab'],
+      tc: false,
+      expect: { file: '> * note⏎>     - text⏎>         - beta⏎>     - ⏎>         - alpha' },
+    },
+    {
+      name: 'in a quote, with Track Changes on',
+      doc: '> * note⏎>     - text⏎>         - beta‸⏎>             - alpha',
+      keys: ['Enter', 'Shift-Tab'],
+      tc: true,
+      expect: {},
+    },
+    {
+      // Where the nested items still stand under the item's text, as a list, they stay.
+      name: 'nothing moves where the sublist stays a list',
+      doc: '- text⏎  - beta‸⏎    - alpha',
+      keys: ['Enter', 'Shift-Tab'],
+      tc: false,
+      expect: { file: '- text⏎  - beta⏎- ⏎    - alpha' },
+    },
+    {
+      name: 'the walk: then →, and Tab',
+      doc: '* note⏎    1. text⏎        1. beta⏎        beta‸⏎            1. alpha',
+      keys: ['Enter', 'Shift-Tab', 'ArrowRight', 'Tab'],
+      tc: false,
+      expect: {
+        refusal: "The first item of a list can't be indented: there is no item to put it under.",
+      },
+    },
+  ]);
+});
