@@ -97,3 +97,21 @@ describe('#291: beside another person’s change in the list’s lines, the item
     });
   }
 });
+
+// The author's own insertion of a line break in the lines the list's replacement would take in: the
+// replacement folded it in and lost the break, so that the item below read as text of this one (the
+// re-review of #1759). The key keeps the item, as before #1754 and as beside another person's (above).
+describe('#291: beside the author’s own insertion in the list’s lines, the item stays', () => {
+  const NUMBERED = "Taking this item out of its list can't be tracked.";
+  for (const doc of [
+    '- ‸a⏎<ins>⏎</ins>2. b',
+    '1. ‸a⏎<ins>⏎</ins>2. b',
+    '---⏎title: T⏎---⏎- ‸a⏎<ins>⏎</ins>2. b',
+  ]) {
+    it(JSON.stringify(doc), () => {
+      const result = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
+      expect(result.refusals).toEqual([NUMBERED]);
+      expect(result.file).toBe(result.start);
+    });
+  }
+});

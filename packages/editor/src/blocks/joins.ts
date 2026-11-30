@@ -574,6 +574,20 @@ function holdsOthersChange(state: EditorState, from: number, to: number): string
   return `This line holds a tracked change by ${names.join(' and ')}, which the join would have to write again. Decide that change first, or edit it in the Plain view.`;
 }
 
+/** Whether every mark with a marker in `from`–`to` is the author's own (and there is one). */
+function onlyOwnMarks(state: EditorState, from: number, to: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  if (!parsed || !me) return false;
+  const marks = parsed.marks.filter((mark) =>
+    mark.segments.some(
+      ({ open, close }) =>
+        (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+    ),
+  );
+  return marks.length > 0 && marks.every((mark) => mark.entry.by === me);
+}
+
 /** The names of the people whose marks have a marker in `from`–`to`. */
 function markNames(state: EditorState, from: number, to: number): string[] {
   const parsed = state.field(parsedField, false);
@@ -1067,6 +1081,18 @@ function outOfList(
       const row = doc.line(n).text;
       if (/^[ \t>]*$/.test(row)) break;
       if (readsAsText(row)) {
+        return { ...nothing(state), refusal: FIRST_NUMBERED };
+      }
+      // A line of the author's own pending marks and nothing else (their insertion of a line
+      // break, `- a⏎<ins>⏎</ins>2. b`): the list's replacement would fold it in and lose the
+      // break, so that the item below read as text of this one. The key keeps the item, as
+      // before; beside another person's mark the format refuses it in its own words (#1759).
+      const plain = row.replace(MARKER, '');
+      if (
+        plain !== row &&
+        (/^[ \t>]*$/.test(plain) || readsAsText(plain)) &&
+        onlyOwnMarks(state, doc.line(n).from, doc.line(n).to)
+      ) {
         return { ...nothing(state), refusal: FIRST_NUMBERED };
       }
     }
