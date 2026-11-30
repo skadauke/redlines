@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
+import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { undoSayingWhy } from '../history/guard.ts';
 import {
@@ -261,7 +263,7 @@ describe('the question for an edit that no mark and no unit holds', () => {
     expect(notices).toEqual([]);
   });
 
-  it("asks about a ::: line that no unit holds, Stephan's case", async () => {
+  it("asks about a ::: line that no unit holds, Stephan's case", async () => {
     const { editor, asked } = loadWords(COLUMNS, ['make'], { dialect: 'pandoc' });
     caret(editor, COLUMNS.indexOf('width="3') + 'width="3'.length);
     type(editor, '5');
@@ -269,7 +271,7 @@ describe('the question for an edit that no mark and no unit holds', () => {
     expect(asked).toEqual([
       {
         reason: 'untrackable',
-        title: "Changes on a ::: line can't be tracked. Make the edit without tracking?",
+        title: "Changes on a ::: line can't be tracked. Make the edit without tracking?",
         detail: DETAIL,
       },
     ]);
@@ -292,7 +294,7 @@ describe('the question for an edit that no mark and no unit holds', () => {
     type(editor, 'c');
     await tick();
     expect(asked.map((a) => a.title)).toEqual([
-      "Changes on a :::\u00a0line can't be tracked. Make the edit without tracking?",
+      "Changes on a ::: line can't be tracked. Make the edit without tracking?",
       "Changes on a line made only of formatting symbols can't be tracked. Make the edit without tracking?",
     ]);
     expect(editor.getDoc()).toBe(typed);
@@ -358,5 +360,62 @@ describe('the question for an edit that no mark and no unit holds', () => {
       "Changes in front of a line's bullet, quote mark or heading # can't be tracked.",
     ]);
     expect(editor.getDoc()).toBe(LIST);
+  });
+});
+
+// Another person's pending change in the edit's way is for the person to accept: the audit asks
+// "accept it and make the edit?" there (#1601, step 2). Until that question is built these stay
+// refusals, and are never asked about to be made without tracking.
+const BO = (ids: string[]) =>
+  `\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n${ids.map((id) => `  ${id}: {by: bo, at: 2026-11-29T09:02Z}\n`).join('')}-->\n`;
+
+/** Presses a key through the editor's keymaps, as a keyboard would. */
+function press(editor: Editor, key: string): void {
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  runScopeHandlers(editor.view, event, 'editor');
+}
+
+describe("another person's pending change in the edit's way", () => {
+  it("keeps the refusal of a deletion that takes in Bo's line break", async () => {
+    const doc = `- one<!--split k3x9-->\n  - x${BO(['k3x9'])}`;
+    const { editor, asked, notices } = loadWords(doc, ['make']);
+    caret(editor, doc.indexOf('- x') + 3);
+    press(editor, 'Backspace');
+    await tick();
+    expect(asked).toEqual([]);
+    expect(notices).toEqual([
+      'This edit takes in a line break that someone else inserted. Accept or reject that line break first.',
+    ]);
+    expect(editor.getDoc()).toBe(doc);
+  });
+
+  // Where the unit that holds them is written as a replacement, which keeps Bo's changes in its old
+  // text (format §3.12), nothing is refused or asked.
+  it("writes an edit that changes Bo's line break with other text as a replacement, unasked", async () => {
+    const doc = `one<!--split k3x9-->\ntwo${BO(['k3x9'])}`;
+    const { editor, asked } = loadWords(doc, ['make']);
+    editor.view.dispatch({
+      selection: { anchor: doc.indexOf('ne'), head: doc.indexOf('wo') },
+    });
+    type(editor, 'X');
+    await tick();
+    expect(asked).toEqual([]);
+    expect(editor.getDoc()).toContain('<!--sub ');
+    expect(editor.getParsed().marks.map((mark) => mark.kind)).toContain('sub');
+  });
+
+  it("writes an edit that would hide Bo's change in code as a replacement, unasked", async () => {
+    const doc = `Use \`foo\` and <!--ins k3x9-->more<!--/k3x9--> here \`bar\` end.${BO(['k3x9'])}`;
+    const { editor, asked } = loadWords(doc, ['make']);
+    const tick1 = doc.indexOf('`foo`');
+    editor.view.dispatch({
+      changes: { from: tick1, to: tick1 + 1 },
+      userEvent: 'delete.backward',
+    });
+    await tick();
+    expect(asked).toEqual([]);
+    expect(editor.getDoc()).toContain('<!--sub ');
+    expect(editor.getParsed().marks.map((mark) => mark.kind)).toContain('sub');
   });
 });

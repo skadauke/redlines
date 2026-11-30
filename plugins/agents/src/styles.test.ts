@@ -22,6 +22,9 @@ function bare(style: string): string {
       // out over the border), which are for the pointer, whatever the text size.
       .replace(/\.rl-qa-exchange::-webkit-scrollbar[\w-]*\s*\{[^}]*\}/g, '')
       .replace(/\.rl-qa-edge-(right|bottom|corner)\s*\{[^}]*\}/g, '')
+      // And the band along its top edge that takes hold of it to move it (#1590), 3 px out over the
+      // border as they are.
+      .replace(/\.rl-qa-grip\s*\{[^}]*\}/g, '')
       .replaceAll(NOTE, '')
   );
 }

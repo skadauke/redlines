@@ -65,6 +65,7 @@ import {
   readsOtherAtBoundary,
   widenedFirstEdits,
   newestView,
+  pendingInTheWay,
   standsWhole,
   tierOfCode,
 } from '@redlines/format';
@@ -1164,9 +1165,12 @@ function trackedSpec(
  * Whether an edit that the tracked layer refused with `error` is asked about, to be made without
  * tracking: any refusal that a replacement of a unit is tried for (a mark that can't stand there,
  * code, a pending change that a mark would change), and none that no write sets right (an unreadable
- * ledger, Redlines' own markup in the text, an author nobody named), which stay refusals.
+ * ledger, Redlines' own markup in the text, an author nobody named), which stay refusals. Another
+ * person's pending change in the edit's way is for the person to accept, not to edit around without
+ * tracking (`pendingInTheWay`): it stays a refusal until that question is built (#1601).
  */
-const asksFirst = (error: EditError): boolean => tierOfCode(error.code) === 'widen';
+const asksFirst = (error: EditError): boolean =>
+  tierOfCode(error.code) === 'widen' && !pendingInTheWay(error);
 
 /**
  * An edit that can't be tracked, and that no unit holds (format §3.13): held for the sheet, whose

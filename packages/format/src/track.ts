@@ -922,6 +922,30 @@ function replaceRange(plan: Plan, from: number, to: number, typing: Typing): voi
 
 const FRONT_MATTER = "Changes in front matter can't be tracked.";
 
+/** Why an edit that takes in a line break another person inserted, with other text, is refused while
+ * that line break is pending. */
+const THEIR_BREAK_TAKEN =
+  'This edit takes in a line break that someone else inserted. Accept or reject that line break first.';
+
+/** Why an edit that changes a line break another person inserted, with other text, is refused while
+ * that line break is pending. */
+const THEIR_BREAK_CHANGED =
+  'This edit changes a line break that someone else inserted. Accept or reject that line break first.';
+
+/**
+ * Whether a tracked edit's refusal is another person's pending change in its way, which the person is
+ * asked to accept (#1601, the audit's accept question), never asked to make without tracking: their
+ * line break taken in or changed with other text, or changes of theirs that the edit would hide in
+ * code.
+ */
+export function pendingInTheWay(error: EditError): boolean {
+  return (
+    error.code === 'would-hide-marks' ||
+    error.message === THEIR_BREAK_TAKEN ||
+    error.message === THEIR_BREAK_CHANGED
+  );
+}
+
 /** `commitEdit` for a tracked change: a refusal of placement that writers share says what can't be
  * tracked, in the words the editor asks in (#1601). */
 function commitTracked(...args: Parameters<typeof commitEdit>): TextChange[] {
@@ -4657,10 +4681,7 @@ function planEdit(plan: Plan, edit: TextChange): void {
           to = unit.end;
           plan.units.push({ ...unit, how: 'join' });
         } else {
-          throw new EditError(
-            "This edit takes in a line break that someone else inserted, so it can't be tracked.",
-            'no-legal-placement',
-          );
+          throw new EditError(THEIR_BREAK_TAKEN, 'no-legal-placement');
         }
       }
     }
@@ -4737,10 +4758,7 @@ function planEdit(plan: Plan, edit: TextChange): void {
       if (unit.own && placed.from <= unit.marker.from && unit.end <= placed.to) {
         plan.units.push({ ...unit, how: 'cancel' });
       } else {
-        throw new EditError(
-          "This edit changes a line break that someone else inserted, so it can't be tracked.",
-          'no-legal-placement',
-        );
+        throw new EditError(THEIR_BREAK_CHANGED, 'no-legal-placement');
       }
     }
   }

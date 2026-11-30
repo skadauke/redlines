@@ -63,7 +63,7 @@ export const SYNTAX_ONLY = "Changes on a line made only of formatting symbols ca
  * takes a fence only when nothing else is on its line. A writer widens it to the unit that holds the
  * fence, which is the div or the paragraph its fence starts or ends (§3.12).
  */
-const DIV_FENCE = "Changes on a :::\u00a0line can't be tracked.";
+const DIV_FENCE = "Changes on a ::: line can't be tracked.";
 
 /**
  * Why a div typed in a list item has no tracked write (format §9.4, #1234): its closer stands at the
