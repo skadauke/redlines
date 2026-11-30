@@ -31,7 +31,7 @@ import type {
 } from '@redlines/plugin-api';
 import { definePlugin } from '@redlines/plugin-api';
 import type { FolderOptions } from '@redlines/agent-process';
-import { TOOLBOX_STATUS, isRecord, reasonOf, runAgent } from '@redlines/agent-process';
+import { TOOLBOX_STATUS, isRecord, knownFailure, runAgent } from '@redlines/agent-process';
 
 /** What the host knows of an agent that is OpenClaw's bridge: the agent it forwards to. */
 interface Bridge {
@@ -371,48 +371,6 @@ const INTERRUPTION = '[OpenClaw interruption]';
  * the failures Redlines knows it is; for any other the line says that the agent failed, with the
  * error's code when it gave a number, and nothing it said.
  */
-const KNOWN_FAILURES: [RegExp, string][] = [
-  [
-    /agent-prefixed session key|select an agent explicitly/i,
-    'more than one agent is at the Gateway and none was named',
-  ],
-  [
-    /per-session mcp servers/i,
-    'it doesn’t take tools from Redlines for a session; set them up at the Gateway',
-  ],
-  [
-    /not paired|pairing required|device .*(?:pair|approv)|requires? pairing/i,
-    'this Mac isn’t paired with it yet',
-  ],
-  [
-    /disconnected before|outcome is unknown/i,
-    'the Gateway disconnected before it could confirm the message was accepted; check the session before retrying',
-  ],
-  [
-    /unauthori[sz]ed|forbidden|invalid (?:or expired )?token|token (?:was )?(?:rejected|invalid|expired|mismatch)|auth(?:entication)? (?:failed|required|error)|bad credentials|\b40[13]\b/i,
-    'it didn’t accept the token',
-  ],
-  [/ECONNREFUSED|connection refused/i, 'the connection was refused'],
-  [
-    /ENOTFOUND|EAI_AGAIN|getaddrinfo|dns|could not resolve|name or service not known/i,
-    'its address couldn’t be found',
-  ],
-  [
-    /certificate|\bTLS\b|\bSSL\b|CERT_|self[- ]signed|handshake/i,
-    'the secure connection couldn’t be made',
-  ],
-  [/ETIMEDOUT|timed? ?out|timeout|deadline/i, 'it took too long'],
-  [
-    /ECONNRESET|EPIPE|socket hang up|disconnect|connection (?:closed|lost|reset)|closed unexpectedly/i,
-    'the connection was lost',
-  ],
-  [
-    /quota|rate[- ]?limit|too many requests|\b429\b|overloaded/i,
-    'its quota or rate limit was reached',
-  ],
-  [/no session found/i, 'no session has that name'],
-];
-
 /** The texts of an error that say what it is, which are read and never shown. */
 function errorTexts(error: unknown): string[] {
   if (!isRecord(error)) return [];
@@ -431,12 +389,6 @@ function errorTexts(error: unknown): string[] {
   return found
     .filter((text): text is string => typeof text === 'string')
     .map((text) => text.slice(0, 2000));
-}
-
-/** The known failure these words are, in Redlines' words, or undefined. */
-function knownFailure(texts: readonly string[]): string | undefined {
-  const all = texts.join('\n');
-  return KNOWN_FAILURES.find(([form]) => form.test(all))?.[1];
 }
 
 /** What a failed request says: the known failure after `lead`, else that it failed, with its code. */
@@ -668,7 +620,14 @@ export function createAcpProvider(
             state.send = (message, instead) => {
               handle.send(JSON.stringify(message)).catch((error: unknown) => {
                 if (instead !== undefined) return state.send(instead);
-                state.failure ??= `${name} couldn’t be reached: ${reasonOf(error)}`;
+                // A transport error's words are the system's, and can name the host and port: only the
+                // failure they are is said.
+                const known = knownFailure([
+                  error instanceof Error ? error.message : String(error),
+                ]);
+                state.failure ??= known
+                  ? `${name} couldn’t be reached: ${known}.`
+                  : `${name} couldn’t be reached.`;
                 handle.stop();
               });
             };

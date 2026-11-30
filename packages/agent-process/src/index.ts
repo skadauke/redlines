@@ -1,6 +1,7 @@
 // What the agent providers share: checking a program, and following a run of it to one ending
 // event. Nothing here knows an agent's flags or events; the providers pass those in.
 
+import { knownFailure } from './failures.ts';
 import type {
   AgentEvent,
   AgentRequest,
@@ -377,11 +378,16 @@ async function* follow<S>(
         .map((text) => text.trim())
         .filter((text) => text && !text.startsWith('Reading additional input'))
         .at(-1);
+      // The process's last line is its own words, which can carry an address or a token: only the
+      // failure Redlines knows it is is said (#401).
+      const known = last ? knownFailure([last]) : undefined;
       yield {
         type: 'error',
-        message: last
-          ? `${spec.name} stopped: ${clip(last, 200)}`
-          : `${spec.name} ended without an answer.`,
+        message: known
+          ? `${spec.name} stopped: ${known}.`
+          : last
+            ? `${spec.name} stopped.`
+            : `${spec.name} ended without an answer.`,
       };
     }
   } catch (error) {
@@ -393,4 +399,5 @@ async function* follow<S>(
   }
 }
 
+export { knownFailure } from './failures.ts';
 export { blockedRead, blockedStatus, homeScope, type RunReach } from './blocked.ts';

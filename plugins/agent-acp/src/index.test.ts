@@ -98,6 +98,7 @@ function agentThat(onPrompt: (message: Message, agent: Agent) => void) {
 function fakeHost(
   script: (message: Message, agent: Agent) => void,
   refuse?: (m: Message) => boolean,
+  reason = 'Redlines won’t send that.',
 ) {
   const sent: Message[] = [];
   const specs: AcpSpec[] = [];
@@ -138,7 +139,7 @@ function fakeHost(
         logPath: '/logs/gemini.jsonl',
         send(line: string) {
           const message = JSON.parse(line) as Message;
-          if (refuse?.(message)) return Promise.reject(new Error('Redlines won’t send that.'));
+          if (refuse?.(message)) return Promise.reject(new Error(reason));
           sent.push(message);
           // As a real agent, later: never inside the call that sent it.
           queueMicrotask(() => script(message, agent));
@@ -572,7 +573,26 @@ describe('the Agent Client Protocol provider', () => {
     const events = await eventsOf(host.processes);
     expect(events.at(-1)).toEqual({
       type: 'error',
-      message: 'Gemini couldn’t be reached: Redlines won’t send that.',
+      message: 'Gemini couldn’t be reached.',
+    });
+  });
+
+  it('says only which failure a transport error is, never its words (#401)', async () => {
+    const reach = async (reason: string) => {
+      const host = fakeHost(
+        agentThat((message, agent) => agent.say(answer(message.id, { stopReason: 'end_turn' }))),
+        (message) => message.method === 'session/new',
+        reason,
+      );
+      return (await eventsOf(host.processes)).at(-1);
+    };
+    expect(await reach('connect ECONNREFUSED 10.0.0.5:18789')).toEqual({
+      type: 'error',
+      message: 'Gemini couldn’t be reached: the connection was refused.',
+    });
+    expect(await reach('Bearer abc123def456 at [::1]:443')).toEqual({
+      type: 'error',
+      message: 'Gemini couldn’t be reached.',
     });
   });
 
@@ -580,7 +600,20 @@ describe('the Agent Client Protocol provider', () => {
     const host = fakeHost((_message, agent) => agent.end(1, 'Error: no such flag\n'));
     expect((await eventsOf(host.processes)).at(-1)).toEqual({
       type: 'error',
-      message: 'Gemini stopped: Error: no such flag',
+      message: 'Gemini stopped.',
+    });
+    // The process's last line is its own words: never shown, only the failure it is (#401).
+    const refused = fakeHost((_message, agent) =>
+      agent.end(1, 'Error: connect ECONNREFUSED 10.0.0.5:18789 token=abcd1234\n'),
+    );
+    expect((await eventsOf(refused.processes)).at(-1)).toEqual({
+      type: 'error',
+      message: 'Gemini stopped: the connection was refused.',
+    });
+    const quiet = fakeHost((_message, agent) => agent.end(1, 'wss://gw.example.net/s3cr3t\n'));
+    expect((await eventsOf(quiet.processes)).at(-1)).toEqual({
+      type: 'error',
+      message: 'Gemini stopped.',
     });
   });
 
