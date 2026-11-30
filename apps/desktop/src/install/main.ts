@@ -4,6 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { loadSettings } from '../settings.ts';
+import { installContextMenus } from '../ui/context-menu.ts';
 import { followTheme } from '../window-theme.ts';
 import { askQuestion } from './question.ts';
 import '@redlines/themes/fonts.css';
@@ -16,6 +17,8 @@ const isTauri = '__TAURI_INTERNALS__' in window;
 // took the appearance before it opened this window (src-tauri/src/appearance.rs): this one has
 // nothing to set.
 followTheme(document.documentElement, loadSettings(), {});
+// The system's own right-click menu (Reload, Look Up) never shows in a window of the app (#1575).
+installContextMenus(document);
 
 if (isTauri) {
   askQuestion(document, (install) => void invoke('answer_install', { install }));

@@ -18,6 +18,7 @@ import { trackedText } from '../tracked/decorations.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { calloutMenuEffect, calloutName, drawChevron, drawIcon } from './callout.ts';
 import { calloutsOf, divsOf, type QuartoCallout, titleHeading } from './divs.ts';
+import { revealsLines, selectionIn } from './reveal.ts';
 
 /** A press of a callout's chevron: the position of its opening fence. */
 const toggleFold = StateEffect.define<number>();
@@ -191,13 +192,6 @@ class QuartoTitleWidget extends WidgetType {
 
 const HIDDEN = Decoration.replace({});
 
-/** Whether a selection touches the lines `from` to `to` (1-based, inclusive). */
-function touchesLines(state: EditorState, from: number, to: number): boolean {
-  const start = state.doc.line(from).from;
-  const end = state.doc.line(to).to;
-  return state.selection.ranges.some((range) => range.from <= end && range.to >= start);
-}
-
 /** Whether any line before line `n` holds text. */
 function hasTextBefore(doc: EditorState['doc'], n: number): boolean {
   for (let i = n - 1; i >= 1; i--) if (doc.line(i).text.trim() !== '') return true;
@@ -227,9 +221,9 @@ export function quartoCalloutBoxes(state: EditorState): QuartoBox[] {
     if (last && callout.open < last.close) continue;
     const first = doc.line(callout.open);
     const asWritten = callout.collapse === true;
-    const opened = touchesLines(state, callout.open, callout.close);
+    const opened = selectionIn(state, callout.open, callout.close);
     const folded = !opened && asWritten !== flipped.includes(first.from);
-    const onClose = touchesLines(state, callout.close, callout.close);
+    const onClose = revealsLines(state, callout.close, callout.close);
     found.push({
       open: callout.open,
       close: callout.close,
@@ -266,17 +260,17 @@ export function quartoCalloutDecorations(state: EditorState): DecorationSet {
     const first = doc.line(callout.open);
     const closer = doc.line(callout.close);
     const asWritten = callout.collapse === true;
-    const opened = touchesLines(state, callout.open, callout.close);
+    const opened = selectionIn(state, callout.open, callout.close);
     const folded = !opened && asWritten !== flipped.includes(first.from);
-    const onOpen = touchesLines(state, callout.open, callout.open);
-    const onClose = touchesLines(state, callout.close, callout.close);
+    const onOpen = revealsLines(state, callout.open, callout.open);
+    const onClose = revealsLines(state, callout.close, callout.close);
     const heading =
       callout.attributes['title'] === undefined &&
       callout.title !== '' &&
       callout.open + 1 < callout.close
         ? doc.line(callout.open + 1)
         : null;
-    const onHeading = heading !== null && touchesLines(state, heading.number, heading.number);
+    const onHeading = heading !== null && revealsLines(state, heading.number, heading.number);
 
     const visibleLast = folded ? callout.open : onClose ? callout.close : callout.close - 1;
     const visibleLines = folded ? [callout.open] : lines(callout.open, callout.close);

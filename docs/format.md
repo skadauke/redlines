@@ -2082,6 +2082,16 @@ with it, where:
 - no fine form of the change is written that way: it is written as before, and where that reads
   otherwise than its newest view (micromark), the change is widened (§3.12).
 
+Where the form above isn't taken, the write as before is read too, as any deletion of the whole
+text of an item's first line is (#1519): with all its changes pending in micromark, and beside
+another person's change on that line or in the block after it, in every order of deciding. A task
+item, a rule under the item, or a heading as its first block, which read otherwise that way, are
+widened to a replacement of their unit (§3.12). Where the unit holds another person's change, as
+their deletion of the block after it with a sibling after that, or their insertion at the end of
+the text, no replacement is written either: the deletion is refused, in the words that name whose
+change to decide first ("Decide Bo Chen's change to the block next to this one first."), with
+Track Changes on in the editor as in the library.
+
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
 in the file) is written after the marker, never before it: the newest view has nothing there, so
 both places read alike, and after the marker the text is a paragraph of its own, below the deleted
@@ -3624,6 +3634,16 @@ included), and after every marker of a line of items (`- - x` is two items, the 
 content after both), but for a thematic break (`- * * *` is one item that holds a rule). The opener's scaffold, a blank
 line or none, follows the tightness that the new text gives what is left of the container, which
 the outdent may change: the gate reads it both ways and keeps the one that reads as intended.
+
+The same holds where the new text ends the quote or the item its first line stands in (#1518): a
+line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the
+new text's last line, `>     two`, stands in a new quote with no item around it, where its
+indentation is code. The new text is read with the unit's prefix in front of its first line, as
+CommonMark and micromark read code in their containers, and a closer at the end of a line of code
+is no place at that rung either. No rung in the quote has a place for one, so such an edit is
+written by a finer form where one reads alike (with CRLF line breaks, the line break right after a
+`>`), and refused otherwise, in the words of the refusal its fine form meets; before, the closer
+was written after the code, which micromark showed as text.
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of
