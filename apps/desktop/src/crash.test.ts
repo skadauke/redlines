@@ -299,7 +299,8 @@ describe('Report a Problem and the refusals the Mac kept (#1562)', () => {
     const t = setup([], refusals);
     current = t.watch;
     await t.watch.reportProblem();
-    expect(refusals.ask).toHaveBeenCalledWith(found);
+    // It is asked with how many of them fit the link: both do.
+    expect(refusals.ask).toHaveBeenCalledWith(found, 2);
     expect(t.link.openLink).toHaveBeenCalledOnce();
     const body = opened(t);
     expect(body).toContain('Recent refusals');
@@ -317,6 +318,38 @@ describe('Report a Problem and the refusals the Mac kept (#1562)', () => {
     expect(body).not.toContain('Recent refusals');
     expect(body).not.toContain('A marker');
     expect(body).toContain('Redlines left the document’s text out of this. Please read it over');
+  });
+
+  it('offers as many as fit the link, says how many, and puts in just those', async () => {
+    const lines = Array.from({ length: 70 }, (_, i) => `Line ${i} of the notes, with words in it.`);
+    const text = lines.join('\n');
+    const anchor = text.indexOf('Line 35 ');
+    const found = Array.from({ length: 30 }, (_, i) => ({
+      ...kept(`Refusal number ${i}.`),
+      around: { text, anchor, head: anchor },
+    }));
+    const refusals = offer(found, 'include');
+    const t = setup([], refusals);
+    current = t.watch;
+    await t.watch.reportProblem();
+    const [offered, fit] = refusals.ask.mock.calls[0] as unknown as [KeptRefusal[], number];
+    expect(offered).toEqual(found);
+    expect(fit).toBeGreaterThan(0);
+    expect(fit).toBeLessThan(30);
+    const body = opened(t);
+    expect([...body.matchAll(/Refusal number (\d+)\./g)]).toHaveLength(fit);
+    expect(body).toContain(`Refusal number ${fit - 1}.`);
+    expect(body).not.toContain(`Refusal number ${fit}.`);
+  });
+
+  it('asks nothing where not even the words of one fit the link, and opens the report', async () => {
+    const refusals = offer([kept('It can’t. '.repeat(900))], 'include');
+    const t = setup([], refusals);
+    current = t.watch;
+    await t.watch.reportProblem();
+    expect(refusals.ask).not.toHaveBeenCalled();
+    expect(t.link.openLink).toHaveBeenCalledOnce();
+    expect(opened(t)).not.toContain('Recent refusals');
   });
 
   it('opens no report when the person cancels', async () => {

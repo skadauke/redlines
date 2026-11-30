@@ -123,6 +123,8 @@ interface Report {
   body: string;
   /** A new issue, filled in, for the person to review and submit. */
   url: string;
+  /** How many of the refusals given it holds: as many as fit the link, newest first. */
+  refusals: number;
 }
 
 /** A refusal in a report, and how many characters around its selection are in it (0: the words). */
@@ -164,13 +166,22 @@ function refusalLine({ refusal }: Included): string {
   return where ? `${where}: ${said}` : said;
 }
 
+/**
+ * The fence of a block of `text`: backticks, more than any run in it and at least three, so that
+ * a fence of the document's own in the lines around a refusal doesn't close the report's.
+ */
+const fenceFor = (text: string): string =>
+  '`'.repeat(Math.max(3, Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)) + 1));
+
 /** The part of a report that holds the refusals the person chose to include. */
 function refusalLines(included: readonly Included[]): string[] {
   const lines = ['', '**Recent refusals** (newest first)'];
   for (const each of included) {
     lines.push('', refusalLine(each));
     if (each.reach > 0 && each.refusal.around) {
-      lines.push('', '```', excerpt(each.refusal.around, each.reach), '```');
+      const lined = excerpt(each.refusal.around, each.reach);
+      const fence = fenceFor(lined);
+      lines.push('', fence, lined, fence);
     }
   }
   return lines;
@@ -236,7 +247,7 @@ export function reportFor(
   const make = () => {
     const body = bodyOf(problem, environment, shown, trace, message, included);
     const url = `${ISSUES_URL}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
-    return { title, body, url };
+    return { title, body, url, refusals: included.length };
   };
   let report = make();
   while (report.url.length > MAX_URL && trace.length > 0) {

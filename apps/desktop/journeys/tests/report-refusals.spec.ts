@@ -8,7 +8,7 @@ import { expect, test } from '../src/journey.ts';
 test.describe('the offer to include refusals in a report @views', () => {
   test('asks first, in a sheet like the alert’s, and Return leaves them out', async ({ start }) => {
     const j = await start({ doc: 'Some words.\n', tracking: false, view: 'clean' });
-    const answer = j.page.evaluate(() => window.__redlines!.askAboutRefusals(3));
+    const answer = j.page.evaluate(() => window.__redlines!.askAboutRefusals(3, 3));
     const sheet = j.page.locator('.rl-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet).toContainText('Include your recent refusals in this report?');
@@ -26,17 +26,29 @@ test.describe('the offer to include refusals in a report @views', () => {
   test('Include is a click, and Escape cancels the report', async ({ start }) => {
     const j = await start({ doc: 'Some words.\n', tracking: false, view: 'clean' });
     const sheet = j.page.locator('.rl-sheet');
-    const included = j.page.evaluate(() => window.__redlines!.askAboutRefusals(1));
+    const included = j.page.evaluate(() => window.__redlines!.askAboutRefusals(1, 1));
     await expect(sheet).toContainText('the last thing it refused to do');
     await j.page.waitForTimeout(200);
     await sheet.getByRole('button', { name: 'Include' }).click();
     expect(await included).toBe('include');
     await expect(sheet).toBeHidden();
-    const cancelled = j.page.evaluate(() => window.__redlines!.askAboutRefusals(2));
+    const cancelled = j.page.evaluate(() => window.__redlines!.askAboutRefusals(2, 2));
     await expect(sheet).toBeVisible();
     await j.page.waitForTimeout(200);
     await j.press('Escape');
     expect(await cancelled).toBe('cancel');
     await expect(sheet).toBeHidden();
+  });
+
+  test('says how many fit the link when fewer than were kept', async ({ start }) => {
+    const j = await start({ doc: 'Some words.\n', tracking: false, view: 'clean' });
+    const answer = j.page.evaluate(() => window.__redlines!.askAboutRefusals(5, 3));
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet).toContainText('Redlines kept 5 things it refused to do.');
+    await expect(sheet).toContainText('The report has room for the newest 3');
+    await j.shot('sheet-report-refusals-room');
+    await j.page.waitForTimeout(200);
+    await j.press('Enter');
+    expect(await answer).toBe('leave-out');
   });
 });

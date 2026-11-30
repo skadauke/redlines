@@ -13,8 +13,9 @@
 // keys need not spell it.
 //
 // A release build keeps one part of it (#1562): the refusal and question entries, on the Mac, with
-// the text around each, and with no keys or commands, no line, no mark and no screenshot. Nothing
-// sends them: Report a Problem offers to put the newest in a report, which the person reads first.
+// the text around each, and with no keys or commands, no line, no mark and no screenshot, and no
+// file name, length or hash of the document. Nothing sends them: Report a Problem offers to put the
+// newest in a report, which the person reads first.
 
 import { invoke } from '@tauri-apps/api/core';
 import { type KeptEntry, type KeptRefusal, keptRefusal } from './kept-refusals.ts';
@@ -189,6 +190,16 @@ const headline = (text: string) => {
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
+/**
+ * What a release build leaves out of an entry's context: the document's file name and length, and
+ * a hash of its text. A name can be a person's or a client's, and a release build was never asked
+ * to keep what says which document it was (#1562): it keeps the words, and the text around them.
+ */
+const anonymous = (context: EventContext): EventContext =>
+  Object.fromEntries(
+    Object.entries(context).filter(([key]) => key !== 'document' && key !== 'hash'),
+  );
+
 const OFF: DevLog = {
   enabled: false,
   keepsRefusals: false,
@@ -234,16 +245,19 @@ export async function createDevLog(link: DevLogLink | null): Promise<DevLog> {
   const kept = {
     keepsRefusals: true,
     async writeRefusal(message: string, context: EventContext) {
-      // The last keys and commands are the dev log's: a release build has noted none.
+      // The last keys and commands are the dev log's: a release build has noted none, and keeps no
+      // name or hash of the document either.
       const keys = full ? { recent: [...recent] } : {};
+      const where = full ? context : anonymous(context);
       await entry('refusal', headline(message), [
-        { name: 'refusal.json', text: json({ message, ...keys, ...context }) },
+        { name: 'refusal.json', text: json({ message, ...keys, ...where }) },
       ]);
     },
     async writeQuestion(question: string, answer: string, context: EventContext) {
       const keys = full ? { recent: [...recent] } : {};
+      const where = full ? context : anonymous(context);
       await entry('question', `${headline(question)} → ${answer}`, [
-        { name: 'question.json', text: json({ question, answer, ...keys, ...context }) },
+        { name: 'question.json', text: json({ question, answer, ...keys, ...where }) },
       ]);
     },
     async recentRefusals(count: number) {

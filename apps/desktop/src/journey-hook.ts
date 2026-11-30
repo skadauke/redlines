@@ -14,8 +14,8 @@ interface JourneyHook {
   menuRow(text: string): { enabled: boolean; run(): boolean } | null;
   /** Docks the toolbar at the bottom of the window, or takes it down (the preference's effect). */
   dockToolbar(docked: boolean): void;
-  /** The offer Report a Problem makes, for `count` refusals kept: the answer it is given. */
-  askAboutRefusals(count: number): Promise<RefusalsAnswer>;
+  /** The offer Report a Problem makes, for `kept` refusals kept and room for `fit`: the answer. */
+  askAboutRefusals(kept: number, fit: number): Promise<RefusalsAnswer>;
   /** Saves `text` as the file `path` in the page's own folder, and opens it, as the sidebar would. */
   openFile(path: string, text: string): Promise<void>;
   /** Whether the parse covers the middle of the viewport: the text there is styled, not plain. */

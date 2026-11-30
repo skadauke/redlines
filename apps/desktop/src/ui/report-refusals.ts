@@ -9,8 +9,10 @@ export type RefusalsAnswer = 'include' | 'leave-out' | 'cancel';
 interface RefusalsSheetOptions {
   /** The window the sheet is attached to. */
   container: HTMLElement;
-  /** How many refusals the report may hold: the newest the Mac kept. */
-  count: number;
+  /** How many refusals the Mac kept that it offers: the newest. */
+  kept: number;
+  /** How many of them the report has room for, which the link's length allows: the newest. */
+  fit: number;
   /** Gives the keyboard back to the editor when the sheet closes. */
   restoreFocus: () => void;
 }
@@ -29,13 +31,19 @@ export function askAboutRefusals(options: RefusalsSheetOptions): Promise<Refusal
     title.id = 'rl-refusals-title';
     title.className = 'rl-sheet-title';
     title.textContent = 'Include your recent refusals in this report?';
-    const many = options.count > 1;
+    const { kept, fit } = options;
     const detail = document.createElement('div');
     detail.id = 'rl-refusals-detail';
     detail.className = 'rl-sheet-detail';
+    // What it holds, and what of it the link has room for: the report's last line says the rest.
+    const kept_ =
+      fit >= kept
+        ? `Redlines kept ${kept > 1 ? `the last ${kept} things` : 'the last thing'} it refused to do, `
+        : `Redlines kept ${kept} things it refused to do. The report has room for ${
+            fit > 1 ? `the newest ${fit}` : 'the newest one'
+          }, `;
     detail.textContent =
-      `Redlines kept ${many ? `the last ${options.count} things` : 'the last thing'} it refused to do, ` +
-      `with the lines of your document around ${many ? 'each' : 'it'}. ` +
+      `${kept_}with the lines of your document around ${Math.min(fit, kept) > 1 ? 'each' : 'it'}. ` +
       'The report opens in your browser, and you read it before you send it.';
     const button = (text: string, extra = '') => {
       const made = document.createElement('button');

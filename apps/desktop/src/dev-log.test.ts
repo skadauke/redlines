@@ -212,6 +212,8 @@ describe('a refusal and a question (#1388)', () => {
 
 describe('a release build keeps the refusals and the questions, and nothing else (#1562)', () => {
   const context = { hash: '3f9a8c1b2d4e', tracking: true, around: { text: 'Some text' } };
+  // What an entry holds of the document that says which one: its file's name, and a hash of its text.
+  const identity = { document: { name: 'Merger plan.md', length: 9 }, hash: '3f9a8c1b2d4e' };
 
   it('writes them as entries with no keys, and no line, mark or screenshot', async () => {
     const { made, lines, entries } = link(false, 'iVBOR', { refusals: true });
@@ -240,17 +242,40 @@ describe('a release build keeps the refusals and the questions, and nothing else
     ]);
     expect(parsed(entries[0]!.files, 'refusal.json')).toEqual({
       message: 'Can’t track a change in code.',
-      ...context,
+      tracking: true,
+      around: { text: 'Some text' },
     });
     expect(parsed(entries[1]!.files, 'question.json')).toEqual({
       question: 'Make edit without tracking?',
       answer: 'Cancel',
-      ...context,
+      tracking: true,
+      around: { text: 'Some text' },
     });
     // No line for a folder it couldn't write, either.
     made.entry = () => Promise.reject(new Error('disk full'));
     await log.writeRefusal('Again.', context);
     expect(lines).toEqual([]);
+  });
+
+  it('leaves the document’s name, length and hash out of an entry, which a dev build keeps', async () => {
+    const release = link(false, null, { refusals: true });
+    const log = await createDevLog(release.made);
+    await log.writeRefusal('Can’t track a change in code.', { ...context, ...identity });
+    await log.writeQuestion('Make edit without tracking?', 'Cancel', { ...context, ...identity });
+    for (const [entry, file] of [
+      [release.entries[0]!, 'refusal.json'],
+      [release.entries[1]!, 'question.json'],
+    ] as const) {
+      const written = parsed(entry.files, file);
+      expect(written).not.toHaveProperty('document');
+      expect(written).not.toHaveProperty('hash');
+      // The words around it are what an entry is for.
+      expect(written['around']).toEqual({ text: 'Some text' });
+      expect(JSON.stringify(written)).not.toContain('Merger');
+    }
+    const dev = link(true);
+    await (await createDevLog(dev.made)).writeRefusal('No.', { ...context, ...identity });
+    expect(parsed(dev.entries[0]!.files, 'refusal.json')).toMatchObject(identity);
   });
 
   it('is kept by a link that says so, and by none that does not: a tab, or an app that has none', async () => {

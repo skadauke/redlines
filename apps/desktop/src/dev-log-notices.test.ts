@@ -186,8 +186,12 @@ describe('a refusal that a command says (#1561)', () => {
       selection: { anchor: 10, head: 14 },
       around: { text: HEADING },
     });
-    // The last keys and commands are the dev log's.
+    // The last keys and commands are the dev log's, and so are the document's name, length and
+    // hash: a release entry holds the words and the text around them (#1562).
     expect(entry).not.toHaveProperty('recent');
+    expect(entry).not.toHaveProperty('document');
+    expect(entry).not.toHaveProperty('hash');
+    expect(JSON.stringify(entry)).not.toContain('notes.md');
     // No `alert` line for what the person was told, and no line for the entry.
     expect(lines).toEqual([]);
   });

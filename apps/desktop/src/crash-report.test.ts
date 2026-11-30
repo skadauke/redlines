@@ -170,7 +170,9 @@ describe('reportFor with the refusals the person chose to include (#1562)', () =
     expect(report.body).toContain('Refusal number 1.');
     // Not all of them: the oldest are left out, the newest are not.
     expect(report.body).not.toContain('Refusal number 29.');
-    const included = [...report.body.matchAll(/Refusal number (\d)\./g)].map((m) => Number(m[1]));
+    const included = [...report.body.matchAll(/Refusal number (\d+)\./g)].map((m) => Number(m[1]));
+    // The report says how many it holds, which the offer tells the person before they choose.
+    expect(report.refusals).toBe(included.length);
     expect(included).toEqual(included.toSorted((a, b) => a - b));
     expect(included.length).toBeGreaterThan(1);
     expect(included.length).toBeLessThan(30);
@@ -186,6 +188,38 @@ describe('reportFor with the refusals the person chose to include (#1562)', () =
     expect(report.body).toContain('at frame0 ');
     expect(report.body).toContain('Recent refusals');
     expect(report.body.indexOf('at frame0 ')).toBeLessThan(report.body.indexOf('Recent refusals'));
+  });
+
+  it('counts the refusals it holds, none where none were given, and none where none fit', () => {
+    expect(reportFor(null, environment, null).refusals).toBe(0);
+    expect(reportFor(null, environment, null, [refusal(), refusal()]).refusals).toBe(2);
+    // The failure is cut to leave room, but a refusal whose words alone are past the link fits none.
+    const long = reportFor(null, environment, null, [
+      refusal({ message: 'It can’t. '.repeat(900) }),
+    ]);
+    expect(long.url.length).toBeLessThanOrEqual(7000);
+    expect(long.refusals).toBe(0);
+    expect(long.body).not.toContain('Recent refusals');
+  });
+
+  it('fences the lines around a refusal with more backticks than any run in them', () => {
+    const code = 'Before.\n\n```js\nlet x = 1;\n```\n\n````\nfour\n````\n\nAfter.\n';
+    const at = code.indexOf('let x');
+    const report = reportFor(null, environment, null, [
+      refusal({ around: { text: code, anchor: at, head: at } }),
+    ]);
+    // A document's own fence in them must not close the report's: five backticks, not three, round
+    // the lines, whose own fences of three and four are among them.
+    const fences = [...report.body.matchAll(/^(`{3,})$/gm)].map((match) => match[1]);
+    expect(fences).toEqual(['`````', '```', '````', '````', '`````']);
+    expect(report.body).toContain('```js\nlet x = 1;\n```');
+    expect(report.body).toContain('````\nfour\n````');
+    // Without one, three are enough.
+    const plain = reportFor(null, environment, null, [refusal()]);
+    expect([...plain.body.matchAll(/^(`{3,})$/gm)].map((match) => match[1])).toEqual([
+      '```',
+      '```',
+    ]);
   });
 
   it('puts in the words alone of a refusal with no text around it, and says so', () => {

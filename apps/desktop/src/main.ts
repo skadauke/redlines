@@ -2154,10 +2154,11 @@ if (isTauri) {
     // the report, if the person says so (#1562).
     refusals: {
       recent: () => devLog.recentRefusals(REFUSALS_OFFERED),
-      ask: (kept) =>
+      ask: (kept, fit) =>
         askAboutRefusals({
           container: app,
-          count: kept.length,
+          kept: kept.length,
+          fit,
           restoreFocus: () => editor.focus(),
         }),
     },
@@ -2732,8 +2733,8 @@ if (isTauri) {
     exposeForJourneys(editor, controller, {
       dockToolbar: (docked) => toolbar.setAtBottom(docked),
       // The offer Report a Problem makes (the page has no report to make it from).
-      askAboutRefusals: (count) =>
-        askAboutRefusals({ container: app, count, restoreFocus: () => editor.focus() }),
+      askAboutRefusals: (kept, fit) =>
+        askAboutRefusals({ container: app, kept, fit, restoreFocus: () => editor.focus() }),
       openFile: async (path, text) => {
         await host.write(path, text);
         await controller.open(path);

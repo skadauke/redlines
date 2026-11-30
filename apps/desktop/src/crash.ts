@@ -94,8 +94,11 @@ const KEY = 'problem';
 export interface RefusalOffer {
   /** The newest refusals and questions kept, newest first. */
   recent(): Promise<KeptRefusal[]>;
-  /** Asks whether to put them in the report: include them, leave them out, or cancel the report. */
-  ask(kept: readonly KeptRefusal[]): Promise<RefusalsAnswer>;
+  /**
+   * Asks whether to put them in the report: include them, leave them out, or cancel the report.
+   * `fit` is how many of them, the newest, the report has room for.
+   */
+  ask(kept: readonly KeptRefusal[], fit: number): Promise<RefusalsAnswer>;
 }
 
 interface CrashWatchOptions {
@@ -201,10 +204,15 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
   };
 
   /**
-   * The refusals the person chose to put in a report: none, or the newest the Mac kept, which they
-   * are asked about before anything is read into the report; null if they cancelled it.
+   * The refusals the person chose to put in a report: none, or the newest the Mac kept that the
+   * report has room for, which they are asked about before anything is read into it; null if they
+   * cancelled it.
    */
-  const chooseRefusals = async (): Promise<KeptRefusal[] | null> => {
+  const chooseRefusals = async (
+    problem: Problem | null,
+    environment: Environment,
+    shape: Shape | null,
+  ): Promise<KeptRefusal[] | null> => {
     const offer = options.refusals;
     if (!offer) return [];
     let kept: KeptRefusal[];
@@ -216,16 +224,21 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
       return [];
     }
     if (kept.length === 0) return [];
-    const answer = await offer.ask(kept);
-    return answer === 'cancel' ? null : answer === 'include' ? kept : [];
+    // How many the link has room for is what the person is told: where not even the words of one
+    // fit, as with a long trace, there is nothing to offer.
+    const fit = reportFor(problem, environment, shape, kept).refusals;
+    if (fit === 0) return [];
+    const answer = await offer.ask(kept, fit);
+    return answer === 'cancel' ? null : answer === 'include' ? kept.slice(0, fit) : [];
   };
 
   const openReport = async (problem: Problem | null) => {
     try {
       const environment = await link.environment();
-      const refusals = await chooseRefusals();
+      const shape = problem?.shape ?? currentShape();
+      const refusals = await chooseRefusals(problem, environment, shape);
       if (refusals === null) return;
-      const report = reportFor(problem, environment, problem?.shape ?? currentShape(), refusals);
+      const report = reportFor(problem, environment, shape, refusals);
       await link.openLink(report.url);
     } catch (error) {
       console.error('Could not open the report', error);

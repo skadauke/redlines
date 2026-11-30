@@ -8,9 +8,9 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const open = (count = 3) => {
+const open = (kept = 3, fit = kept) => {
   const restoreFocus = vi.fn();
-  const answer = askAboutRefusals({ container: document.body, count, restoreFocus });
+  const answer = askAboutRefusals({ container: document.body, kept, fit, restoreFocus });
   const sheet = document.querySelector<HTMLElement>('.rl-sheet')!;
   const button = (text: string) =>
     Array.from(sheet.querySelectorAll('button')).find((b) => b.textContent === text)!;
@@ -41,6 +41,23 @@ describe('the offer to include refusals in a report (#1562)', () => {
     const one = open(1).sheet.querySelector('.rl-sheet-detail')?.textContent ?? '';
     expect(one).toContain('the last thing it refused to do');
     expect(one).toContain('around it');
+  });
+
+  it('says how many fit the link when fewer than were kept', () => {
+    const some = open(5, 3).sheet.querySelector('.rl-sheet-detail')?.textContent ?? '';
+    expect(some).toContain('kept 5 things it refused to do');
+    expect(some).toContain('room for the newest 3');
+    expect(some).toContain('around each');
+    expect(some).not.toContain('the last 5');
+    document.body.replaceChildren();
+    const one = open(4, 1).sheet.querySelector('.rl-sheet-detail')?.textContent ?? '';
+    expect(one).toContain('kept 4 things');
+    expect(one).toContain('room for the newest one');
+    expect(one).toContain('around it');
+    // When all fit it says only that it kept them.
+    document.body.replaceChildren();
+    const all = open(3, 3).sheet.querySelector('.rl-sheet-detail')?.textContent ?? '';
+    expect(all).not.toContain('room for');
   });
 
   it('has Cancel, Leave Out and Include, with Leave Out the default and the focus on it', () => {
@@ -89,7 +106,7 @@ describe('the offer to include refusals in a report (#1562)', () => {
 
   it('is not answered by the key that raised it, which may still be down', async () => {
     const restoreFocus = vi.fn();
-    const answer = askAboutRefusals({ container: document.body, count: 2, restoreFocus });
+    const answer = askAboutRefusals({ container: document.body, kept: 2, fit: 2, restoreFocus });
     const sheet = document.querySelector<HTMLElement>('.rl-sheet')!;
     // Its release arrives as a click on the button that has the focus.
     sheet.querySelector<HTMLButtonElement>('.rl-sheet-default')!.click();
