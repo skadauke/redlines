@@ -10,11 +10,11 @@ import { EditorView } from '@codemirror/view';
 import { type Editor, pastHidden, viewModeField } from '@redlines/editor';
 import { EditError } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
-import type { PinnedElement } from '@redlines/review';
+import { type PinnedElement, visibleSpace } from '@redlines/review';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
 import { type Bubble, type BubbleSize, createBubble } from './bubble.ts';
-import { placeBubble } from './place.ts';
+import { EDGE, GRIP_REACH, holdToMargin, placeBubble } from './place.ts';
 import { type AskDeps, type AskSession, type AskTurn, createAskSession } from './session.ts';
 import { askTheme, RAILED } from './styles.ts';
 import { askTarget, setTarget, targetOf } from './target.ts';
@@ -124,6 +124,12 @@ interface Open {
   opening: boolean;
   /** The rail's hold on the bubble, while the rail lays it out among its notes. */
   pin: PinnedElement | null;
+  /**
+   * Where the person put the bubble by its top edge (#1590), in the editor's scroller: it stays
+   * there while it is open, whatever the text, the window or the rail does. The next bubble is
+   * placed by its text again.
+   */
+  moved: { left: number; top: number } | null;
   /** Where the text it is about starts, following the edits: what a question kept is found by. */
   at: number;
   unsubscribe: () => void;
@@ -261,12 +267,60 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     roomAdded = 0;
   };
 
-  /** Places the bubble: the rail lays it out among its notes, or it hangs by the selection. */
+  /**
+   * Where a bubble the person moved goes: where they put it, kept in the window, with its top
+   * edge in view where they can take hold of it again (#1590).
+   */
+  const clampMoved = (at: { left: number; top: number }, el: HTMLElement) => {
+    const scroller = view.scrollDOM;
+    const box = el.getBoundingClientRect();
+    const space = visibleSpace(view);
+    const originTop = scroller.getBoundingClientRect().top - scroller.scrollTop;
+    const keep = (value: number, least: number, most: number) =>
+      Math.round(Math.min(Math.max(value, least), Math.max(least, most)));
+    return {
+      left: keep(at.left, EDGE, scroller.clientWidth - box.width - EDGE),
+      top: keep(
+        at.top,
+        Math.max(0, space.top + EDGE - originTop),
+        space.bottom - GRIP_REACH - originTop,
+      ),
+    };
+  };
+
+  /** The person is moving the bubble by its top edge: it is theirs to place, and the rail's no more. */
+  const moveTo = (at: { left: number; top: number }) => {
+    const mine = open;
+    if (!mine) return;
+    if (!mine.moved) {
+      // The rail lays out what it holds among its notes: the notes go back to their places.
+      mine.pin?.release();
+      mine.pin = null;
+      mine.bubble.el.classList.remove(RAILED);
+      // It is no longer in the margin, which held it to what the margin left: it is as wide as it
+      // wants, and the window's own limit is all that bounds it, so that its edge can widen it.
+      mine.bubble.el.style.maxWidth = '';
+    }
+    mine.moved = clampMoved(at, mine.bubble.el);
+    place();
+  };
+
+  /** Places the bubble: where the person put it, or the rail lays it out among its notes, or it hangs by the selection. */
   const placeOnce = () => {
     const range = targetOf(view.state);
     if (!open || !range) return;
+    if (open.moved) {
+      // Again in the window, which may be another size: it is where the person left it.
+      open.moved = clampMoved(open.moved, open.bubble.el);
+      open.bubble.el.style.left = `${open.moved.left}px`;
+      open.bubble.el.style.top = `${open.moved.top}px`;
+      return makeRoom(open.bubble.el);
+    }
     // The rail lays out what it holds, among its notes, and is told that the bubble changed.
-    if (open.pin) return open.pin.resized();
+    if (open.pin) {
+      holdToMargin(view, open.bubble.el);
+      return open.pin.resized();
+    }
     const mine = open;
     const pin = options.pinToRail?.(
       mine.bubble.el,
@@ -286,6 +340,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     giveRoomBack();
     mine.pin = pin;
     mine.bubble.el.classList.add(RAILED);
+    holdToMargin(view, mine.bubble.el);
   };
 
   const place = () => {
@@ -460,6 +515,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       },
       resized: place,
       sized: saveSize,
+      moved: moveTo,
       ...(options.attachToField ? { attachToField: options.attachToField } : {}),
       focusDocument: () => view.focus(),
     });
@@ -475,6 +531,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       at: range.from,
       opening: false,
       pin: null,
+      moved: null,
       unsubscribe: session.subscribe(render),
     };
     open = opened;

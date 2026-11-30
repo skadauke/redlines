@@ -1091,6 +1091,9 @@ const toolbar = createToolbar(editor, {
   // A right-click on a change, a comment or a highlight, and ⇧⌘P there, stack its review card above
   // the bar, as one widget (#1190).
   bubbleAt: (at) => review.bubbleAt(at),
+  // And the right-click selects the whole of that comment, change or highlight, in place of the
+  // word under the pointer (#1576).
+  rangeAt: (at) => review.rangeAt(at),
   // The palette (type with the toolbar open) searches the app's own commands and settings beside
   // the registry's; a setting is a live control in its line (toolbar-commands.ts).
   appCommands: () => toolbarCommands(),

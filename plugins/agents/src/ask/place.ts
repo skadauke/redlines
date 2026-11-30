@@ -5,10 +5,12 @@
 
 import type { EditorView } from '@codemirror/view';
 import { RAIL_GAP } from '@redlines/review';
-import { BUBBLE_WIDTH } from './styles.ts';
+import { BUBBLE_BESIDE_LEAST, BUBBLE_WIDTH } from './styles.ts';
 
 /** The least space to the window's edge. */
-const EDGE = 16;
+export const EDGE = 16;
+/** How much of a bubble that is moved stays in view at the window's foot: its top edge and its first line. */
+export const GRIP_REACH = 32;
 /** The space between the selection and a bubble under it. */
 const BELOW = 8;
 
@@ -35,27 +37,52 @@ function boxOf(view: EditorView, from: number, to: number): { top: number; botto
   return { top, bottom: top + block.height };
 }
 
+/**
+ * What the window and the text column leave `bubble` (#1590): where the margin beside the column
+ * starts, in the window's coordinates, and how much room it has from there to the window's edge,
+ * for the width the bubble wants. The cap of an earlier place, which held it to the margin of that
+ * time, is taken away first.
+ */
+function marginBeside(view: EditorView, bubble: HTMLElement) {
+  const win = view.dom.ownerDocument.defaultView ?? window;
+  const scroller = view.scrollDOM.getBoundingClientRect();
+  const content = view.contentDOM.getBoundingClientRect();
+  const style = win.getComputedStyle(view.contentDOM);
+  const scale = noteScale(bubble);
+  // The right edge of the text column: the content's padding on its right keeps the rail's room.
+  const columnRight = content.right - (parseFloat(style.paddingRight) || 0);
+  bubble.style.maxWidth = '';
+  // As wide as it is drawn: the person may have made it wider or narrower (#1378).
+  const width = bubble.getBoundingClientRect().width || BUBBLE_WIDTH * scale;
+  const beside = columnRight + RAIL_GAP * scale;
+  return { scroller, content, style, scale, width, beside, room: scroller.right - EDGE - beside };
+}
+
+/**
+ * Holds `bubble`, which the rail lays out in the margin beside the column, to the margin: as wide as
+ * it wants, or as wide as the margin leaves it, so that it never hangs out of the window or makes
+ * the page scroll across (#1590). The rail's notes start where the margin does.
+ */
+export function holdToMargin(view: EditorView, bubble: HTMLElement): void {
+  const { room, width } = marginBeside(view, bubble);
+  if (room > 0 && room < width) bubble.style.maxWidth = `${Math.floor(room)}px`;
+}
+
 /** Places `bubble` by the text `from`–`to` of `view`. */
 export function placeBubble(
   view: EditorView,
   bubble: HTMLElement,
   range: { from: number; to: number },
 ): void {
-  const win = view.dom.ownerDocument.defaultView ?? window;
-  const scroller = view.scrollDOM.getBoundingClientRect();
-  const originTop = scroller.top - view.scrollDOM.scrollTop;
-  const originLeft = scroller.left - view.scrollDOM.scrollLeft;
   const box = boxOf(view, range.from, range.to);
   if (!box) return;
-  const content = view.contentDOM.getBoundingClientRect();
-  const style = win.getComputedStyle(view.contentDOM);
-  const scale = noteScale(bubble);
-  // The right edge of the text column: the content's padding on its right keeps the rail's room.
-  const columnRight = content.right - (parseFloat(style.paddingRight) || 0);
-  // As wide as it is drawn: the person may have made it wider or narrower (#1378).
-  const width = bubble.getBoundingClientRect().width || BUBBLE_WIDTH * scale;
-  const beside = columnRight + RAIL_GAP * scale;
-  if (beside + width + EDGE <= scroller.right) {
+  const { scroller, content, style, scale, width, beside, room } = marginBeside(view, bubble);
+  const originTop = scroller.top - view.scrollDOM.scrollTop;
+  const originLeft = scroller.left - view.scrollDOM.scrollLeft;
+  // In the margin when it leaves the room of a note, as wide as the margin if that is less than
+  // the bubble wants (#1590).
+  if (room >= Math.min(width, BUBBLE_BESIDE_LEAST * scale)) {
+    if (room < width) bubble.style.maxWidth = `${Math.floor(room)}px`;
     bubble.style.left = `${beside - originLeft}px`;
     bubble.style.top = `${box.top - originTop}px`;
     return;
