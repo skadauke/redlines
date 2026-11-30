@@ -28,7 +28,7 @@ function attempt<T>(run: () => T): T | undefined {
 }
 
 /** The refusals of an edit that no replacement of a block can hold: in a line's own syntax. */
-const SYNTAX_EDIT = /cut a character in two|alert's type|can't go in a line's indentation/;
+const SYNTAX_EDIT = /write half a character|alert's type|can't go in a line's indentation/;
 
 function refusal(run: () => unknown): string {
   try {

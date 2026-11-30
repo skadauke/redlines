@@ -66,10 +66,15 @@ function windowAround(tree: Tree, from: number, to: number): Window {
 /**
  * Where the drawing of a transaction can differ from the one before it, as windows over the new
  * document, or null where the whole document has to be drawn again: the edits, the tree reaching
- * further (or less far) than it did, and `extra` places (the selections, the ledger). `drop` is
- * what a field would anyway have to rebuild for.
+ * further (or less far) than it did, and `extra` places (the selections, the ledger). With
+ * `reach` false the tree's reach is no region: the caller keeps the drawing past a tree cut short,
+ * and names the places the parse reads anew in `extra` (#1650).
  */
-export function windowsOf(tr: Transaction, extra: readonly [number, number][]): Window[] | null {
+export function windowsOf(
+  tr: Transaction,
+  extra: readonly [number, number][],
+  reach = true,
+): Window[] | null {
   const tree = syntaxTree(tr.state);
   const before = syntaxTree(tr.startState);
   const regions: [number, number][] = [];
@@ -78,9 +83,9 @@ export function windowsOf(tr: Transaction, extra: readonly [number, number][]): 
   // tree until it is the old one again.
   if (tr.docChanged)
     for (const region of regions) region[1] = resync(tr.changes, before, tree, region[1]);
-  const reach = tr.changes.mapPos(before.length, -1);
-  if (tree.length !== reach)
-    regions.push([Math.min(tree.length, reach), Math.max(tree.length, reach)]);
+  const reached = tr.changes.mapPos(before.length, -1);
+  if (reach && tree.length !== reached)
+    regions.push([Math.min(tree.length, reached), Math.max(tree.length, reached)]);
   for (const place of extra) regions.push([place[0], place[1]]);
   if (regions.length > MAX_WINDOWS * 4) return null;
   regions.sort((a, b) => a[0] - b[0]);
