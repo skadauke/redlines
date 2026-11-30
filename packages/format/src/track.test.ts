@@ -5,7 +5,7 @@ import { applyChanges } from './changes.ts';
 import { acceptAll, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
-import { fuzzCount, randomDocument, seeded } from './random-docs.ts';
+import { fuzzCount, fuzzTimeout, randomDocument, seeded } from './random-docs.ts';
 import {
   LEDGER_NOTE,
   TIME,
@@ -1289,7 +1289,8 @@ describe('a change inside the prefix of a block keeps the break before it (forma
   });
 });
 
-describe('on random documents', { timeout: 600_000 }, () => {
+// Ten minutes at the default draws, and longer in proportion at depth (#438).
+describe('on random documents', { timeout: fuzzTimeout(600_000, 50) }, () => {
   const AUTHORS = [ada, bo, claudeAda];
 
   /**
