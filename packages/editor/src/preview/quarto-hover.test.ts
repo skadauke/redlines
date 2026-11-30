@@ -236,6 +236,45 @@ describe('the card of a table reference (#1584)', () => {
     expect(card?.querySelector('.rl-xref-card-more')).toBeNull();
   });
 
+  it('shows each cell as the table draws it, tracked cells too (#1679)', async () => {
+    const doc = [
+      'See @tbl-cells.',
+      '',
+      '| Name | Note |',
+      '|------|------|',
+      '| snake_case_name | \\*lit\\* |',
+      '| <!--del k3x9 gone--> | <!--del w2rf gone too--> |',
+      '| <!--ins p7qd-->new<!--/p7qd--> | <!--sub g5nb old-->fresh<!--/g5nb--> |',
+      '| `a\\|b` | $$z$$ |',
+      '| [x [y]](u (v)) | patient_id |',
+      '',
+      ': Cells {#tbl-cells}',
+      '',
+      '<!-- redlines',
+      'version: 1',
+      'people:',
+      '  bo: {name: Bo}',
+      'marks:',
+      '  k3x9: {by: bo, at: 2026-11-29T09:04Z}',
+      '  w2rf: {by: bo, at: 2026-11-29T09:04Z}',
+      '  p7qd: {by: bo, at: 2026-11-29T09:04Z}',
+      '  g5nb: {by: bo, at: 2026-11-29T09:04Z}',
+      '-->',
+      '',
+    ].join('\n');
+    const editor = editorWith(doc);
+    const card = await hover(editor, link(editor, 'Table 1'));
+    // The row of deletions is no row; the substitution reads as its new text.
+    expect(rowsOf(card)).toEqual([
+      ['Name', 'Note'],
+      ['snake_case_name', '*lit*'],
+      ['new', 'fresh'],
+      ['a|b', 'z'],
+    ]);
+    expect(card?.querySelector('.rl-xref-card-more')?.textContent).toBe('… 1 more row');
+    expect(editor.getDoc()).toBe(doc);
+  });
+
   it('goes to the table on ⌘-click, as it does', () => {
     const editor = editorWith(TABLES);
     link(editor, 'Table 1').dispatchEvent(
