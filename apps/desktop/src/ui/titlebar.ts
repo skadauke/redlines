@@ -1,6 +1,6 @@
 // The title bar (design §5.1): part of the page, with the file name centered and four icons and
 // no labels. Files, next to the window buttons, explains itself on hover; the outline button shows
-// the outline as a window on hover, and a click pins it (#1392); View and Review open their menus
+// the outline as a window on hover, and a click changes nothing (#1581); View and Review open their menus
 // on hover, and a click on either does what it does most often: the View button, a page that shows
 // the view, switches between Clean and Redlines, the pen turns Track Changes on and off. Each says
 // what a click will do, with its key, in a hint. The file name says how many words the document
@@ -9,6 +9,7 @@
 
 import { menuViewOf, PLAIN_ONLY_TRACKING, PLAIN_ONLY_VIEWS } from '@redlines/editor';
 import type { MenuView, ViewMode } from '@redlines/editor';
+import { withoutEmbedded } from '@redlines/format';
 import { icon, type IconName } from './icons.ts';
 import { createMenu, type Menu } from './menu.ts';
 import { ariaKey, displayKey } from '../shortcuts.ts';
@@ -38,6 +39,12 @@ export interface TitleBarState {
   showResolved: boolean;
   /** Whether the outline shows as a window: its button is pressed while it does. */
   outlineShown: boolean;
+  /**
+   * Why there is no outline to show, which is no heading to outline: the button is dimmed, does
+   * nothing, and says this on hover. Absent while the document has an outline, whose button has no
+   * hint at all, for the window it opens says everything (#1581).
+   */
+  outlineWhy?: string;
 }
 
 interface TitleBarActions {
@@ -46,8 +53,13 @@ interface TitleBarActions {
    * none: the hints and the menus show the person's own keys (#551). Without it the fixed keys below.
    */
   keyOf?(id: string): string | null;
-  /** Shows the outline as a window under its button, or puts it away. */
-  toggleOutline(): void;
+  /**
+   * Shows the outline, as View › Show Outline does, for the button's Return and Space, which arrive
+   * as a click with no pointer. A click of the pointer asks for nothing: the outline shows as a
+   * window while the pointer rests on the button (the outline plugin does that), and that is all
+   * the button does (#1581).
+   */
+  showOutline(): void;
   /** Shows a view of the View menu: Redlines in the look shown last (`Editor.showView`). */
   setView(view: MenuView): void;
   /** Turns Redlines' simple look on or off, as a click on a change bar does (`Editor.switchLook`). */
@@ -83,10 +95,15 @@ interface TitleBarActions {
 
 /**
  * The words in `newestText`: runs of anything but white space that hold a letter or a digit, so
- * a `#`, a `-`, a `---` or a table's `|` is not one. Markers and ledger are not in the text.
+ * a `#`, a `-`, a `---` or a table's `|` is not one. Markers and ledger are not in the text, and
+ * neither is the base64 of a picture embedded as a `data:` address, which is no word (#1622).
  */
 export function wordCount(newestText: string): number {
-  return newestText.match(/\S+/g)?.filter((token) => /[\p{L}\p{N}]/u.test(token)).length ?? 0;
+  return (
+    withoutEmbedded(newestText)
+      .match(/\S+/g)
+      ?.filter((token) => /[\p{L}\p{N}]/u.test(token)).length ?? 0
+  );
 }
 
 /** "1,204 words · Saved 3:41 PM", or without the second part for a document not saved here. */
@@ -313,9 +330,10 @@ export function createTitleBar(
   };
 
   // The outline: the pointer resting on the button shows it as a window under the button, as the
-  // menus beside it open, and a click pins it open or puts it away (the outline plugin does both,
-  // by the button's mark); the button is pressed while it shows. It is reached at every text size,
-  // where the margin has no room for it.
+  // menus beside it open, and it goes when the pointer has left both and on Esc (the outline plugin
+  // does that, by the button's mark); the button is pressed while it shows. A click changes
+  // nothing, and the button has no hint: hovering is showing (#1581). With no heading it is dimmed
+  // and its hint says why. It is reached at every text size, where the margin has no room for it.
   const outlineControl = element('div', 'rl-control');
   const outlineButton = iconButton('Outline', icon('outline', 18));
   outlineButton.classList.add('rl-outline-button');
@@ -324,16 +342,16 @@ export function createTitleBar(
   outlineControl.append(outlineButton);
   const outlineTip = createTip(outlineControl, outlineButton, 'rl-outline-tip', {
     end: true,
-    // Not over the window, which hangs under the button.
-    suppressed: () => state.outlineShown,
+    // Only the reason there is no outline has anything to say; not over the window either.
+    suppressed: () => state.outlineWhy === undefined || state.outlineShown,
     beforeShow: () => hideTips(),
   });
   // The press leaves the document's caret and selection where they were.
   outlineButton.addEventListener('mousedown', (event) => event.preventDefault());
   outlineButton.addEventListener('click', (event) => {
-    actions.toggleOutline();
-    // The pointer is still there: what the next click will do is said once it has rested.
-    if (event.detail > 0) outlineTip.arm();
+    // A click of the pointer changes nothing. Return and Space on the focused button, which arrive
+    // as a click with no pointer, show the outline, where there is one.
+    if (event.detail === 0 && state.outlineWhy === undefined) actions.showOutline();
   });
 
   // View and Review.
@@ -521,7 +539,7 @@ export function createTitleBar(
     const toView = viewAfterClick(next.view);
     viewTip.set(`Show ${VIEW_NAMES[toView]}`, keyShown(toView, VIEW_KEYS[toView]));
     setAria(viewButton, keyAria(toView, VIEW_ARIA_KEYS[toView]));
-    outlineTip.set(next.outlineShown ? 'Hide Outline' : 'Show Outline', '');
+    outlineTip.set(next.outlineWhy ?? '', '');
     reviewTip.set(
       next.tracking ? 'Turn off Track Changes' : 'Turn on Track Changes',
       keyShown('tracking', TRACKING_KEY),
@@ -556,7 +574,8 @@ export function createTitleBar(
       viewButton.replaceChildren(icon(VIEW_ICONS[shownNow], 18));
     }
     outlineButton.setAttribute('aria-pressed', String(next.outlineShown));
-    if (next.outlineShown) outlineTip.hide();
+    outlineButton.setAttribute('aria-disabled', String(next.outlineWhy !== undefined));
+    if (next.outlineShown || next.outlineWhy === undefined) outlineTip.hide();
     reviewButton.setAttribute('aria-pressed', String(next.tracking));
 
     if (penTracking !== next.tracking) {

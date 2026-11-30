@@ -29,6 +29,11 @@ export interface MenuCommands {
   openAnotherWindow(): void;
   print(): void;
   exportPdf(): void;
+  /**
+   * File › Render with Quarto… (#1605): asks HTML or PDF, renders the document with Quarto as it
+   * reads now, and opens the result. Only the Mac app has it.
+   */
+  renderWithQuarto?(): void;
   /** Saves the document as a Word file, through a save panel (File › Export to Word…). */
   exportWord(): void;
   /** Opens a Word or Google Docs file as a new, unsaved document (File › Open .docx…). */
@@ -127,6 +132,11 @@ export interface MenuState {
   textSize: number;
   /** Whether the document is a file, which can be shown in Finder. */
   hasFile: boolean;
+  /**
+   * Whether File › Render with Quarto… can run (#1605): Quarto is installed where the app looks for
+   * it, and the document is a saved `.qmd` or `.Rmd` file.
+   */
+  quartoRender?: boolean;
   /** The files Open Recent lists, newest first: those that are still there. */
   recent: readonly string[];
   /** The editor's `EditorUiState.activeCommands`. */
@@ -428,6 +438,11 @@ export function appMenuModel(
         SEPARATOR,
         { text: 'Print…', accelerator: 'CmdOrCtrl+P', action: () => commands.print() },
         { text: 'Export as PDF…', action: () => commands.exportPdf() },
+        {
+          text: 'Render with Quarto…',
+          action: () => commands.renderWithQuarto?.(),
+          enabled: (state) => state.quartoRender === true,
+        },
       ]),
     },
     {
