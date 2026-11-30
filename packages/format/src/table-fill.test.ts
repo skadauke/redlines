@@ -199,10 +199,11 @@ describe('typing into a cell the row lacks', () => {
     }
   });
 
-  it('refuses a cell the row has, a row that is none, and a column the table lacks', () => {
+  it('writes nothing for a cell the row has, and refuses a row that is none and a column the table lacks', () => {
     for (const tracked of [true, false]) {
+      // A cell the row has is there to put a caret in: no change, and no message (#1601).
+      expect(fill(`${HEAD}| 1 |`, 1, 0, 'x', tracked).done.changes).toEqual([]);
       for (const [row, col] of [
-        [1, 0],
         [0, 1],
         [2, 1],
         [1, 3],

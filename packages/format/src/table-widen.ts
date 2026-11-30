@@ -204,7 +204,8 @@ export function widenedPaste(
   }
   current = applyChanges(current, edits);
   const made = changesBetween(view.text, current);
-  if (made.length === 0) throw new EditError('Nothing to paste.');
+  // A paste that changes no cell writes nothing, and says nothing (#1601).
+  if (made.length === 0) return { changes: [] };
   const done = widen(text, made, ctx);
   return { changes: done.changes };
 }
