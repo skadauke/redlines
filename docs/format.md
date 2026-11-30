@@ -4253,7 +4253,9 @@ A comment thread is anchored in the body and stored in the ledger under the same
   outside it is so widened, whose edges every reader agrees on and where a marker changes no
   emphasis. Anywhere else the end is refused as before (`inside-code`), and so is an anchor whose
   markers micromark reads in code, or that would stand between two backticks, which would pair
-  the spans of a run otherwise. Highlights do the same.
+  the spans of a run otherwise. A closer after a table row's last pipe is no code: micromark drops
+  it from the row, as a cell past the header's, and the format reads it there (§3.7), whatever
+  backticks the file holds. Highlights do the same.
   A range that ends right after the closing `_` of emphasis that ends the body has no place for
   its closer: a marker there would change how the `_` flanks (§3.1, rule 5), and the next place is
   past the ledger. It is refused, with the error code `no-legal-placement` and "There is no place

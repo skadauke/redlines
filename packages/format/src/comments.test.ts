@@ -301,6 +301,24 @@ describe('addComment', () => {
     );
   });
 
+  it("anchors a range that ends after a row's last pipe whatever backticks the file holds (review of #1778)", () => {
+    // micromark drops a closer after a row's trailing pipe from the table: that is no code, and a
+    // backtick elsewhere in the file changes nothing.
+    const table = '| a | b |\n|---|---|\n| c | z |\n\nAfter.';
+    for (const lead of ['Plain here.', 'Use `x` here.']) {
+      const text = `${lead}\n\n${table}`;
+      const row = text.indexOf('| c');
+      for (const from of [row + 2, 0]) {
+        const range = { from, to: text.indexOf('z |') + 3 };
+        const written = applyChanges(
+          text,
+          addComment(text, range, 'Hm', context(ada, ['c9qf'])).changes,
+        );
+        expect(written, `${lead} ${from}`).toContain('| z |<!--/c9qf-->');
+      }
+    }
+  });
+
   it('throws a RangeError for a range outside the text', () => {
     expect(() => addComment('abc', { from: 1, to: 9 }, 'Hm', context(ada))).toThrow(RangeError);
     expect(() => addComment('abc', { from: 2, to: 1 }, 'Hm', context(ada))).toThrow(RangeError);

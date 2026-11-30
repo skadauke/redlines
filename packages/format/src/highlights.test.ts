@@ -620,6 +620,14 @@ describe('a highlight in code, an HTML comment and front matter', () => {
     }
   });
 
+  it("takes a range that ends after a row's last pipe whatever backticks the file holds (review of #1778)", () => {
+    for (const lead of ['Plain here.', 'Use `x` here.']) {
+      const text = file(`${lead}\n\n| a | b |\n|---|---|\n| c | z |\n\nAfter.`);
+      const range = { from: text.indexOf('| c') + 2, to: text.indexOf('z |') + 3 };
+      expect(bodyOf(highlight(text, range).result), lead).toContain('| z |<!--/h4kz-->');
+    }
+  });
+
   it('refuses a range whose ends are in an HTML comment or a code block, in words about highlights', () => {
     for (const [text, range] of [
       ['A <!-- a note -->b.', { from: 6, to: 10 }],

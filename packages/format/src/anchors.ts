@@ -63,20 +63,21 @@ export function checkAnchor(after: string, id: string, range: boolean, inCode: s
   // which would show its markers as text, and no marker may stand between two backticks, which
   // would part their run and pair the spans otherwise.
   const parts = new RegExp(`\`<!--/?[a-z]* ?${id}[^>]*-->\``);
-  if (after.includes('`') && (parts.test(after) || readMarkers(after, id) < markers.length)) {
+  if (after.includes('`') && (parts.test(after) || markersAsCode(after, id))) {
     throw new EditError(inCode, 'inside-code');
   }
 }
 
-/** How many markers of the mark `id` micromark, with GFM, reads as HTML comments in `text`: one in
- * code is escaped, and read as text. */
-function readMarkers(text: string, id: string): number {
+/** Whether micromark, with GFM, shows a marker of the mark `id` in `text` as code: escaped, as text.
+ * A marker it doesn't show at all is no code: a closer after a table row's last pipe is a cell past
+ * the header's, which GFM drops from the row, and the format reads it there (format §3.7). */
+function markersAsCode(text: string, id: string): boolean {
   const html = micromark(text, {
     allowDangerousHtml: true,
     extensions: [gfmStrikethrough(), gfmTable()],
     htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
   });
-  return html.match(new RegExp(`<!--/?[a-z]* ?${id}\\b`, 'g'))?.length ?? 0;
+  return new RegExp(`&lt;!--/?[a-z]* ?${id}\\b`).test(html);
 }
 
 /** Where the text of the line that holds `position` starts: after the prefix of its block (`- `,
