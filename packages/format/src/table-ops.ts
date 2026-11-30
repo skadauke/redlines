@@ -8,6 +8,7 @@ import { lineEnd } from './blocks.ts';
 import { applyChanges, eolOf } from './changes.ts';
 import { EditError } from './errors.ts';
 import { widenedTableEdit } from './table-widen.ts';
+import { strandedBySplit } from './table-stranded.ts';
 import { Untrackable } from './widen.ts';
 import { addPerson, commitEdit, workingLedger } from './edit-support.ts';
 import type { CommitOptions } from './edit-support.ts';
@@ -1476,8 +1477,9 @@ export function tableEdit(text: string, op: TableOp, ctx: EditContext): TableEdi
     } catch (first) {
       if (!(first instanceof EditError) && !(first instanceof Untrackable)) throw first;
     }
+    let fine: TableEdit;
     try {
-      return fineTableEdit(text, op, ctx);
+      fine = fineTableEdit(text, op, ctx);
     } catch (error) {
       if (!(error instanceof EditError) || !WIDENABLE.includes(error.code ?? 'markup')) throw error;
       // A request with no meaning (the last column, rows already there, columns already aligned that
@@ -1491,6 +1493,21 @@ export function tableEdit(text: string, op: TableOp, ctx: EditContext): TableEdi
         throw second;
       }
     }
+    // A change of the table's rows or columns that rejecting a split in front of the table would
+    // strand, the table joined to the line above (#1775): written as a replacement of the table,
+    // where a unit holds it.
+    if (
+      op.kind !== 'deleteTable' &&
+      op.kind !== 'fillCells' &&
+      strandedBySplit(text, fine.changes)
+    ) {
+      try {
+        return widenedTableEdit(text, op, ctx);
+      } catch (second) {
+        if (!(second instanceof EditError) && !(second instanceof Untrackable)) throw second;
+      }
+    }
+    return fine;
   });
 }
 
