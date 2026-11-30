@@ -3130,7 +3130,9 @@ the text:
   that the history says what was done: **Replaced**, **Inserted**, **Deleted** or **Changed**, and
   at the right what became of it: ○ Pending (its marks are in the text), ✓ Accepted, ✕ Rejected,
   or "Not in the text" (Undo took the agent's step back, the words were typed away, or the chat
-  is read again where nothing was seen to decide it). Below, the words: what it took out, struck
+  is read again where nothing was seen to decide it). A decision made outside the window (the
+  file reloaded, another person's decision arriving as a plain change) was not seen, so it reads
+  "Not in the text" as well; Undo and then Redo of a decision made here read it again. Below, the words: what it took out, struck
   through, an arrow, and what it put in, underlined, in the color the document gives the agent
   (a rejected change shows the words it kept plain and the rejected ones struck, and a change gone
   from the text is all gray). A click on a pending card puts the caret at the change in the text
