@@ -605,7 +605,12 @@ The window, on the desktop:
   Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch. Its
   Acknowledgements link opens the notices of the software and word lists the app includes, which
   their licenses ask to be shown, in a window of the app that shows them as a Markdown document: a
-  heading for each package, with what it is and its license, word for word. The window is a
+  heading for each package, with its license and its kind, and its license text word for word. It lists every
+  third-party package the app ships: the npm packages of the page and of the Quick Look preview (the fonts
+  among them), and the Rust crates of the app and of its command line, then the works that are no package.
+  `apps/desktop/scripts/make-notices.ts` writes the file from the packages (`--write`), CI's desktop job
+  fails when it is not what they make (`--check`), and `src/notices.node.test.ts` fails when a shipped
+  package has no notice (#1656). The window is a
   document window that is read-only: the person reads, selects, finds and copies, and no key,
   command or paste edits it (each says why), and "Read only" stands beside its name. It has no file
   and nothing unsaved, so closing it asks nothing; Save As… writes a copy, which is an ordinary
