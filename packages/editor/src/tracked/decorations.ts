@@ -8,7 +8,7 @@
 
 import { syntaxTree } from '@codemirror/language';
 import {
-  type ChangeSet,
+  ChangeSet,
   EditorSelection,
   EditorState,
   type Extension,
@@ -63,6 +63,7 @@ import { containerKeys } from '../blocks/container-keys.ts';
 import { containerBracket, drawContainers, type ContainerDrawing } from './container-draw.ts';
 import { openBlock } from '../blocks/open.ts';
 import { resync } from '../restyle.ts';
+import { differing, MAX_PAST, mapPast, overlaid, type Past, trimmed } from './past.ts';
 import { BULLETS, LEVEL_COLS } from '../preview/decorations.ts';
 import { alignedColumns, insertedColumnCells, tableAbove } from '../table/columns.ts';
 import {
@@ -1334,6 +1335,13 @@ interface Display {
   runs: RangeSet<HiddenRun>;
   /** How many lines they hold. */
   lines: number;
+  /**
+   * Past the end of a tree cut short, the display drawn before, kept until the parse reaches it, and
+   * what drew each stretch of it (#1423, `past.ts`). Null where the display is the state's tree's to
+   * the end, or where it never was a whole tree's (a text opened before its parse finished), whose
+   * part past the tree is read as it stands (`blankLines`).
+   */
+  past: readonly Past[] | null;
 }
 
 /** The ranges the caret steps over: hidden text, and hidden lines with their line breaks. */
@@ -1498,6 +1506,7 @@ function display(state: EditorState): Display {
     atomic: RangeSet.of(drawing.atoms),
     runs: RangeSet.of(drawing.runs),
     lines: drawing.runs.reduce((sum, run) => sum + run.value.lines, 0),
+    past: null,
   };
 }
 
@@ -1675,15 +1684,41 @@ function advance(value: Display, tr: Transaction): Display | null {
       regions.push([from - 2, doc.length]);
     }
   }
-  // What the parse added, and the stretch below it that is read as it stands (`blankLines`).
+  // Up to where the display is drawn from a current tree, and how it was drawn past it: by the old
+  // tree to where it reached, when the new one stops short of that, and after it as before.
   const reach = changes ? changes.mapPos(oldTree.length, -1) : oldTree.length;
-  if (tree.length !== reach) {
-    const lo = Math.min(tree.length, reach);
-    const block = tree.topNode.childBefore(lo);
-    regions.push([
-      block?.prevSibling?.from ?? block?.from ?? 0,
-      Math.max(tree.length, reach) + TAIL_LENGTH,
-    ]);
+  const whole = oldTree.length >= startState.doc.length;
+  let past: Past[] | null = null;
+  if (whole || value.past) {
+    past = value.past ? (changes ? mapPast(value.past, changes) : [...value.past]) : [];
+    if (tree.length < reach) {
+      past.unshift({
+        from: tree.length,
+        to: reach,
+        tree: oldTree,
+        changes: changes ?? ChangeSet.empty(doc.length),
+      });
+    }
+  }
+  /** From the block before the one at `pos`, whose end a tree cut short may have read otherwise. */
+  const blockBefore = (pos: number) => {
+    const block = tree.topNode.childBefore(pos);
+    return block?.prevSibling?.from ?? block?.from ?? 0;
+  };
+  if (!past) {
+    // What the parse added, and the stretch below it that is read as it stands (`blankLines`).
+    if (tree.length !== reach) {
+      regions.push([
+        blockBefore(Math.min(tree.length, reach)),
+        Math.max(tree.length, reach) + TAIL_LENGTH,
+      ]);
+    }
+  } else if (tree.length > reach) {
+    // The parse went past where the display follows the tree: drawn again is where it reads the
+    // text otherwise than the trees that drew the display there (an edit that opened a fence), and
+    // the old tree's last block, which it may have cut short.
+    regions.push([blockBefore(reach), reach + 1]);
+    for (const [from, to] of differing(tree, past, reach, tree.length)) regions.push([from, to]);
   }
   // The lines the caret left and came to, and the empty paragraph that opened and closed.
   const kept = keptLine(state);
@@ -1708,14 +1743,36 @@ function advance(value: Display, tr: Transaction): Display | null {
       if (block.pressedIn) regions.push([block.pressedIn.from, block.pressedIn.to]);
     }
   }
-  if (!regions.length) return value;
+  /**
+   * The display past the tree's end, after the windows: what they drew past it is read as it stands,
+   * and drawn again when the parse reaches it.
+   */
+  const pastOf = (zones: readonly Zone[]): readonly Past[] | null => {
+    if (!past || tree.length >= doc.length) return null;
+    let after = past;
+    for (const zone of zones) {
+      if (zone.to <= tree.length) continue;
+      // A window may end past the text's end (`windowEnd`).
+      after = overlaid(
+        after,
+        Math.max(zone.from, tree.length),
+        Math.min(zone.to, doc.length),
+        changes ?? ChangeSet.empty(doc.length),
+      );
+    }
+    return trimmed(after, tree.length);
+  };
+  if (!regions.length) {
+    // Nothing to draw again, as the text and the tree's reach stand still.
+    return !changes && tree.length === reach ? value : { ...value, past: pastOf([]) };
+  }
   regions.sort((x, y) => x[0] - y[0]);
   const zones: Zone[] = [];
   let share = 0;
   for (const [a, b] of regions) {
     const [lo, hi] = [Math.min(a, b), Math.max(a, b)];
-    const from = windowStart(state, parsed, Math.max(0, Math.min(lo, doc.length)));
-    const to = windowEnd(state, parsed, Math.max(0, Math.min(hi, doc.length)));
+    const from = windowStart(state, parsed, Math.max(0, Math.min(lo, doc.length)), past ?? []);
+    const to = windowEnd(state, parsed, Math.max(0, Math.min(hi, doc.length)), past ?? []);
     const previous = zones.at(-1);
     if (previous && from <= previous.to) {
       previous.from = Math.min(previous.from, from);
@@ -1725,6 +1782,8 @@ function advance(value: Display, tr: Transaction): Display | null {
   if (zones.length > MAX_ZONES) return null;
   for (const zone of zones) share += Math.min(zone.to, doc.length) - zone.from;
   if (share > Math.max(20_000, doc.length * MAX_SHARE)) return null;
+  const after = pastOf(zones);
+  if (after && after.length > MAX_PAST) return null;
   let decorations = changes ? value.decorations.map(changes) : value.decorations;
   let atomic = changes ? value.atomic.map(changes) : value.atomic;
   let runs = changes ? value.runs.map(changes) : value.runs;
@@ -1799,6 +1858,7 @@ function advance(value: Display, tr: Transaction): Display | null {
     atomic,
     runs,
     lines,
+    past: after,
   };
 }
 
@@ -1832,6 +1892,24 @@ function containerDrawing(state: EditorState, spans: ChangeSpan[]) {
   return drawing;
 }
 
+/**
+ * The display drawn whole after a transaction. Where its tree is cut short, and the display was a
+ * whole tree's, what it draws past the tree's end is read as it stands, and drawn again as the parse
+ * reaches it (`past.ts`), rather than by the stretch below the tree (`blankLines`) as the parse goes.
+ */
+function redrawn(value: Display, tr: Transaction): Display {
+  const fresh = display(tr.state);
+  const { length } = tr.state.doc;
+  const reach = syntaxTree(tr.state).length;
+  const followed =
+    value.past !== null || syntaxTree(tr.startState).length >= tr.startState.doc.length;
+  if (reach >= length || !followed) return fresh;
+  return {
+    ...fresh,
+    past: [{ from: reach, to: length, tree: null, changes: ChangeSet.empty(length) }],
+  };
+}
+
 const trackedField = StateField.define<Display>({
   create: display,
   update(value, tr) {
@@ -1851,7 +1929,7 @@ const trackedField = StateField.define<Display>({
     const kept = advance(value, tr);
     if (kept) trackedStats.windowed++;
     else trackedStats.whole++;
-    return kept ?? display(tr.state);
+    return kept ?? redrawn(value, tr);
   },
   // From a state field rather than a view plugin, because hidden lines and the ledger replace
   // line breaks.

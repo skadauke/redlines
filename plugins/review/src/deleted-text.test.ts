@@ -187,3 +187,42 @@ describe('a detached thread', () => {
     expect(quote?.title).toBe(long);
   });
 });
+
+describe('the dot of a comment whose text was deleted (#1578)', () => {
+  /** Ada's deletion accepted: Bo's comment is a point comment now, drawn as a dot in the text. */
+  const accepted = () => {
+    const mounted = mount(pending, { real: true });
+    mounted.editor.accept('b4rt');
+    const text = mounted.editor.view.state.doc.toString();
+    const from = text.indexOf('<!--cmt c2dk-->');
+    expect(from, 'the marker is left').toBeGreaterThanOrEqual(0);
+    return { ...mounted, from, to: from + '<!--cmt c2dk-->'.length };
+  };
+  const caretAt = (editor: Editor, pos: number) =>
+    editor.view.dispatch({ selection: { anchor: pos } });
+
+  it('opens and selects its note where a click on the dot puts the caret, before the marker', () => {
+    const { editor, from } = accepted();
+    const note = () => noteOf(editor, 'Are these right?');
+    // At rest the note is compact, and not selected.
+    expect(note()?.classList).toContain('rl-note-compact');
+    expect(note()?.classList).not.toContain('rl-note-selected');
+    caretAt(editor, from);
+    expect(note()?.classList).toContain('rl-note-selected');
+    expect(note()?.classList).not.toContain('rl-note-compact');
+  });
+
+  it('does as much from the other side of the marker, which is the same place on the page', () => {
+    const { editor, to } = accepted();
+    caretAt(editor, to);
+    expect(noteOf(editor, 'Are these right?')?.classList).toContain('rl-note-selected');
+  });
+
+  it('leaves the note alone with the caret anywhere else', () => {
+    const { editor, from } = accepted();
+    caretAt(editor, 2);
+    expect(noteOf(editor, 'Are these right?')?.classList).not.toContain('rl-note-selected');
+    caretAt(editor, from + '<!--cmt c2dk-->'.length + 4);
+    expect(noteOf(editor, 'Are these right?')?.classList).not.toContain('rl-note-selected');
+  });
+});
