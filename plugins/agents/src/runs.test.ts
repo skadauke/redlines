@@ -58,6 +58,8 @@ interface Options {
   homeRoots?: readonly string[] | Error;
   /** Where the home folder is, for the host to name. */
   homeFolder?: string;
+  /** Where the links among the home folder's roots lead. */
+  homeLinks?: { from: string; to: string }[];
   /** The folders macOS isn't letting Redlines read; none, or the host fails to say. */
   refused?: readonly { name: string; folder: string }[] | Error;
   /** How Claude is detected, for a test that holds detection. */
@@ -211,6 +213,7 @@ function setup(options: Options = {}): Setup {
         : Promise.resolve({
             home: options.homeFolder ?? HOME,
             roots: [...(options.homeRoots ?? HOME_ROOTS)],
+            ...(options.homeLinks === undefined ? {} : { links: options.homeLinks }),
           }),
     onEnded: () => ended++,
   });
@@ -737,6 +740,17 @@ describe('what an agent may read', () => {
         'you may read are: "~/Documents", "~/code".',
       );
       expect(home.claude.requests[0]?.homeRoots).toEqual(HOME_ROOTS);
+      // No links, none sent.
+      expect(home.claude.requests[0]).not.toHaveProperty('homeLinks');
+
+      // The links among the roots reach the provider, which names a refused read by the real folder.
+      const links = [
+        { from: '/Users/ada/Documents', to: '/Users/ada/Library/CloudStorage/Dropbox' },
+      ];
+      const linked = setup({ consent: {}, access: 'everything', homeLinks: links });
+      ask(linked, '@Claude look');
+      await vi.waitFor(() => expect(linked.claude.requests).toHaveLength(1));
+      expect(linked.claude.requests[0]?.homeLinks).toEqual(links);
 
       // Where the answer is narrower, at the folder or the document, the host is not even asked.
       const asked: string[] = [];

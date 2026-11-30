@@ -258,6 +258,12 @@ export interface AgentRequest {
    */
   homeFolder?: string;
   homeRoots?: readonly string[];
+  /**
+   * The links among `homeRoots` and the folder each really is (`~/Documents`, a link into Dropbox,
+   * is Dropbox). A refused read is named by the folder macOS asked about, which is the real one.
+   * Only a name: nothing is granted by it.
+   */
+  homeLinks?: readonly { from: string; to: string }[];
   author: { handle: string; name: string; for: string };
   /**
    * The model to run, one of the ids the provider lists (`AgentProvider.models`); without it, or
