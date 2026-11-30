@@ -457,6 +457,14 @@ function targetsIn(state: EditorState): Map<string, Target> {
   return targets;
 }
 
+/**
+ * The label that the references of `state` print for the target `id`, "Figure 2": numbered as
+ * Quarto numbers it, across the document's includes. Undefined where the document has no such target.
+ */
+export function labelOf(state: EditorState, id: string): string | undefined {
+  return targetsIn(state).get(id)?.text;
+}
+
 /** The chips of the references in `state`; none outside a pandoc file or in Plain. */
 export function refDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;

@@ -605,7 +605,17 @@ Redlines covers everything in the Markdown Guide's
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
 - **Image captions:** Quarto and bookdown figures with numbering and cross-references, and an HTML
-  figure in `.md`. Word export writes real caption and cross-reference fields.
+  figure in `.md`. Word export writes real caption and cross-reference fields. In a `.qmd` or
+  `.Rmd` file the editor draws a figure's caption (#1585): an image with an id of its own that starts
+  `fig-`, alone on its line (`![A pencil sketch](sketch.png){#fig-sketch}`), is drawn with its caption
+  under it, "Figure 1: A pencil sketch", centered under the picture, in the style of a table's caption
+  and numbered as Quarto numbers figures, as the references to it print (an include's figures among
+  them). The words are the image's alt text, which stays text in the line: the caret goes in them and
+  typing edits them where they are, with the picture still drawn (with Track Changes on, one change
+  of the whole image, as format §3.1 rule 8 has it). The rest of the syntax is hidden and the
+  attributes are the chip a heading's are, whose press puts the caret in them, which shows the
+  image's source as a caret in any image's syntax does. A figure with no words is its label alone.
+  An image with no id, one in a line of text, and every image in a `.md` file are drawn as before.
 - **Quarto outputs, read-only under each chunk** (#1174): Redlines never runs code, and a reviewer
   still sees what a reader sees, from what Quarto left with the document. For a `.qmd`, beside the
   document and in the folders above it up to the project's, it looks, in this order, for the
@@ -1783,7 +1793,7 @@ same Welcome mode and then runs the tour, at any time.
 - heading and list folding, per viewer, with a count of hidden changes on a folded heading;
 - dragging sections in the outline, and moving blocks with the keyboard, tracked as moves;
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
-- captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
+- captions of images (resizing and alt text are built, and a figure's caption in a `.qmd`, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
 - a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption, an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one

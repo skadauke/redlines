@@ -717,12 +717,19 @@ export function localImageAt(state: EditorState): string | null {
  * Whether the selection has an end strictly inside the image's syntax, which only a click in
  * hidden text or an edit can bring about: the source shows then, so that it can be read and
  * mended. A caret at either end of the image, or a selection of the whole image, does not show it.
+ * An end in `except`, the words of a figure's caption (#1585), is none that shows it: they are text
+ * in the line, edited where they are.
  */
-export function selectionInside(state: EditorState, from: number, to: number): boolean {
+export function selectionInside(
+  state: EditorState,
+  from: number,
+  to: number,
+  except?: { from: number; to: number },
+): boolean {
+  const inside = (pos: number) =>
+    pos > from && pos < to && !(except && pos >= except.from && pos <= except.to);
   return state.selection.ranges.some((range) =>
-    range.empty
-      ? range.head > from && range.head < to
-      : (range.from > from && range.from < to) || (range.to > from && range.to < to),
+    range.empty ? inside(range.head) : inside(range.from) || inside(range.to),
   );
 }
 

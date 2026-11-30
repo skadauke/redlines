@@ -37,16 +37,22 @@ export function headingAttributes(
   return { from, to: from + braces.length, inner: braces.slice(1, -1).trim() };
 }
 
+/** The text before the attributes' own, from the start of what a chip replaces: the opening brace. */
+const BRACE = /^\{[ \t]*/;
+
 export class ChipWidget extends WidgetType {
   readonly text: string;
+  /** What the source holds before the attributes' own text, where the chip replaces more than the braces. */
+  readonly lead: RegExp;
 
-  constructor(text: string) {
+  constructor(text: string, lead: RegExp = BRACE) {
     super();
     this.text = text;
+    this.lead = lead;
   }
 
   override eq(other: ChipWidget): boolean {
-    return other.text === this.text;
+    return other.text === this.text && other.lead.source === this.lead.source;
   }
 
   override toDOM(): HTMLElement {
@@ -54,7 +60,7 @@ export class ChipWidget extends WidgetType {
     chip.className = 'rl-attr-chip';
     chip.textContent = this.text;
     // A click puts the caret at the start of what the braces hold.
-    pressToSource(chip, (state, from) => leadAt(state, from, /^\{[ \t]*/));
+    pressToSource(chip, (state, from) => leadAt(state, from, this.lead));
     return chip;
   }
 

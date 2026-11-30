@@ -96,6 +96,7 @@ import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
 import { quartoDivs } from './preview/quarto-div.ts';
 import { bibliographyUnreadFacet, citationsFacet, quartoCites } from './preview/quarto-cites.ts';
+import { quartoFigureCaptions } from './preview/quarto-figure.ts';
 import { quartoHeadingAttributes } from './preview/quarto-heading-attrs.ts';
 import { quartoRefs } from './preview/quarto-refs.ts';
 import { quartoScripts } from './preview/quarto-script.ts';
@@ -491,6 +492,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     quartoScripts(),
     quartoHeadingAttributes(),
     quartoTableCaptions(),
+    quartoFigureCaptions(),
     quartoCites(),
     math(),
     imageFetcherFacet.of(options.onFetchImage),
@@ -561,6 +563,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     quartoScripts(),
     quartoHeadingAttributes(),
     quartoTableCaptions(),
+    quartoFigureCaptions(),
     quartoCites(),
     math(),
     options.resolveImage ? imageResolver.of(options.resolveImage) : [],

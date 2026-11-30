@@ -27,6 +27,8 @@ import { htmlBreak, htmlChip, htmlElement, htmlHeading, htmlWbr } from './html-d
 import { htmlBlock, htmlBlocks, openedField } from './html-block.ts';
 import { imageDecoration, refreshImagesEffect, selectionInside } from './image.ts';
 import { quartoCalloutBoxes, quartoCallouts } from './quarto-callout.ts';
+import { FIGURE_LEAD, figureOf } from './quarto-figure.ts';
+import { ChipWidget } from './quarto-heading-attrs.ts';
 import { readTree, spacings, type Spacing } from './spacing.ts';
 import { space } from './theme.ts';
 import {
@@ -602,9 +604,12 @@ function image(b: Builder, node: SyntaxNode): void {
   // A tag that is no image, or a block that holds more than one, stays source.
   const element = imageOfNode(b.state, node);
   if (!element) return;
+  // A figure with an id has its caption under it (#1585): its words are text, which a caret in them
+  // leaves drawn.
+  const figure = figureOf(b.state, node, element);
   // The image stays drawn while it is selected or the caret is beside it (a click selects it, #675);
   // only a selection with an end inside its syntax shows the source.
-  if (selectionInside(b.state, element.from, element.to)) {
+  if (selectionInside(b.state, element.from, element.to, figure?.words)) {
     // Its source shows, and the spell check leaves the path alone.
     const url = node.getChild('URL');
     if (url) b.unchecked(url.from, url.to);
@@ -614,7 +619,23 @@ function image(b: Builder, node: SyntaxNode): void {
   const ledger = b.state.field(parsedField).ledgerRange;
   if (ledger && element.from < ledger.to && element.to > ledger.from) return;
   const decoration = imageDecoration(b.state, node);
-  if (decoration) b.push(decoration.range(element.from, element.to));
+  if (!decoration) return;
+  if (!figure) {
+    b.push(decoration.range(element.from, element.to));
+    return;
+  }
+  // The picture stands for `![`; the words stay text; `](sketch.png){#fig-sketch}` is one chip, which
+  // the caret steps over as it does the picture (quarto-figure.ts draws the label).
+  const { words, tail } = figure;
+  b.push(decoration.range(element.from, words.from));
+  b.mark(words.from, words.to, 'rl-figure-words');
+  b.push(
+    Decoration.replace({ widget: new ChipWidget(tail.inner, FIGURE_LEAD), imageAtom: true }).range(
+      tail.from,
+      tail.to,
+    ),
+  );
+  b.lineClass(b.state.doc.lineAt(element.from), 'rl-figure');
 }
 
 /**
