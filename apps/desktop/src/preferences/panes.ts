@@ -6,6 +6,7 @@
 import type { SettingContribution } from '@redlines/plugin-api';
 import { THEMES, type ThemeName } from '@redlines/themes';
 import { iconRotationLabel } from '../dock-icon.ts';
+import { isDocument } from '../file-names.ts';
 import { deriveHandle, toHandle } from '../handle.ts';
 import {
   imageFolderNameOf,
@@ -577,14 +578,22 @@ function extensionList(extensions: string[]): string {
 
 /**
  * What the second line under the button says of the app that opens `.qmd` files (#1559). Another
- * app's type for them may have other extensions, which that app opens, and which Redlines would open
- * too once it is the default: the line says which, before the button is pressed.
+ * app's type for them may have other extensions, which that app opens, and which macOS would hand
+ * to Redlines once it is the default: the line says which, before the button is pressed, and which
+ * of them Redlines opens, since it opens nothing else (`isDocument`).
  */
 function opensQmd(qmd: QmdOpens): string {
   if (qmd.status === 'redlines') return '.qmd files open in Redlines.';
   const opens = qmd.app ? `.qmd files open in ${qmd.app}.` : 'No app opens .qmd files yet.';
   if (!qmd.also.length) return opens;
-  return `${opens} Their file type is shared with ${extensionList(qmd.also)} files, which would open in Redlines too.`;
+  const documents = qmd.also.filter((extension) => isDocument(`file.${extension}`));
+  const though =
+    documents.length === qmd.also.length
+      ? ''
+      : documents.length === 0
+        ? ', though it doesn’t open them'
+        : `, though it opens only ${extensionList(documents)} of them`;
+  return `${opens} Their file type is shared with ${extensionList(qmd.also)} files, which would open in Redlines too${though}.`;
 }
 
 /** What the second line says of `.qmd` files once macOS has been asked, and whether it is a failure. */

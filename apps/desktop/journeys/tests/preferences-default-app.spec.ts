@@ -35,7 +35,7 @@ test.describe('the Default app row of Preferences @views', () => {
       'Markdown files open in TextEdit.',
     );
     await expect(row.locator('[data-note="qmd"]')).toHaveText(
-      '.qmd files open in Example Editor. Their file type is shared with .apib, .mdown, .mdtext, .mdtxt, .mdwn, .mdx, .mkd, .mmd, .rmarkdown and .rmd files, which would open in Redlines too.',
+      '.qmd files open in Example Editor. Their file type is shared with .apib, .mdown, .mdtext, .mdtxt, .mdwn, .mdx, .mkd, .mmd, .rmarkdown and .rmd files, which would open in Redlines too, though it opens only .rmd of them.',
     );
     await expect(row.getByRole('button', { name: 'Make Redlines the Default' })).toBeEnabled();
     await shot(j, prefs, 'preferences-default-app-before');
@@ -45,7 +45,7 @@ test.describe('the Default app row of Preferences @views', () => {
     const j = await start({ doc: 'Hello.\n', tracking: false });
     const few = await preferences(j, 'default-app=few');
     await expect(few.locator(`[data-row="${LABEL}"] [data-note="qmd"]`)).toHaveText(
-      '.qmd files open in Example Editor. Their file type is shared with .mdx and .rmd files, which would open in Redlines too.',
+      '.qmd files open in Example Editor. Their file type is shared with .mdx and .rmd files, which would open in Redlines too, though it opens only .rmd of them.',
     );
     await shot(j, few, 'preferences-default-app-few');
     const own = await preferences(j, 'default-app=own');

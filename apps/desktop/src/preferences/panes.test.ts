@@ -1251,7 +1251,7 @@ describe('the panes', () => {
       });
       await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
       expect(qmdLine(container)?.textContent).toBe(
-        '.qmd files open in Example Editor. Their file type is shared with .mdx and .rmd files, which would open in Redlines too.',
+        '.qmd files open in Example Editor. Their file type is shared with .mdx and .rmd files, which would open in Redlines too, though it opens only .rmd of them.',
       );
       expect(qmdLine(container)?.getAttribute('role')).toBe('status');
       // The Markdown line is what it was, above it, and the button is there for both.
@@ -1285,7 +1285,28 @@ describe('the panes', () => {
           'rmd',
         ]),
       ).toBe(
-        '.qmd files open in Example Editor. Their file type is shared with .apib, .mdown, .mdtext, .mdtxt, .mdwn, .mdx, .mkd, .mmd, .rmarkdown and .rmd files, which would open in Redlines too.',
+        '.qmd files open in Example Editor. Their file type is shared with .apib, .mdown, .mdtext, .mdtxt, .mdwn, .mdx, .mkd, .mmd, .rmarkdown and .rmd files, which would open in Redlines too, though it opens only .rmd of them.',
+      );
+    });
+
+    it('says what Redlines opens of the files that share the type, which is part, all or none of them', async () => {
+      const said = async (also: string[]) => {
+        const { container } = draw('general', {
+          defaultApp: () => Promise.resolve(example(also)),
+        });
+        await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+        return qmdLine(container)?.textContent;
+      };
+      // None of them: macOS would hand Redlines files that it doesn't open.
+      expect(await said(['mdx'])).toBe(
+        '.qmd files open in Example Editor. Their file type is shared with .mdx files, which would open in Redlines too, though it doesn’t open them.',
+      );
+      expect(await said(['mdx', 'mkd'])).toBe(
+        '.qmd files open in Example Editor. Their file type is shared with .mdx and .mkd files, which would open in Redlines too, though it doesn’t open them.',
+      );
+      // All of them, as `.rmd` and `.md` are: nothing more to say.
+      expect(await said(['markdown', 'rmd'])).toBe(
+        '.qmd files open in Example Editor. Their file type is shared with .markdown and .rmd files, which would open in Redlines too.',
       );
     });
 
