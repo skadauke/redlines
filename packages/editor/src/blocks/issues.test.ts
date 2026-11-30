@@ -324,7 +324,7 @@ describe('the linked issues', () => {
         on: {
           file: '- one<split>⏎  - x',
           refusal:
-            "This edit takes in a line break that someone else inserted, so it can't be tracked.",
+            'This edit takes in a line break that someone else inserted. Accept or reject that line break first.',
         },
       },
       {

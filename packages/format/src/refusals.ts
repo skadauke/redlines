@@ -835,15 +835,15 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/track.ts', "A line break here can't be tracked.", 'widen', 'inventory #50'],
   [
     'packages/format/src/track.ts',
-    'This edit changes a line break that someone else',
+    'THEIR_BREAK_CHANGED',
     'widen',
-    'inventory #60',
+    "inventory #60: another person's line break changed with other text is widened, and where no unit holds it is theirs to accept, never an edit made without tracking (`pendingInTheWay`, #1601)",
   ],
   [
     'packages/format/src/track.ts',
-    'This edit takes in a line break that someone els',
+    'THEIR_BREAK_TAKEN',
     'widen',
-    'inventory #60',
+    "inventory #60: another person's line break taken in with other text is widened, and where no unit holds it is theirs to accept, never an edit made without tracking (`pendingInTheWay`, #1601)",
   ],
   [
     'packages/format/src/track.ts',
