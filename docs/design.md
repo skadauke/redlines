@@ -2261,7 +2261,9 @@ one session on one Mac, with no network, no account and no invitation.
   live in the authority's log, in the app's support folder, and every window of the document shows
   "Edited". Save in any window saves for all of them: the leader writes the file once, whether
   its own window saved or another asked it to (a window that doesn't lead asks), and tells every
-  other window what it holds, so that "Edited" clears in each (#1596).
+  other window what it holds, so that "Edited" clears in each (#1596). An agent's edit that the
+  leader writes to the file is told the same way (#1625): no window is left saying "Edited" for
+  a file that holds what it shows, and a window with edits of its own stays edited.
 - **Closing asks once, at the last window.** A window closes without a question while another
   window of the document stays open, and the authority has everything it made: the leader too,
   which writes nothing and hands the log to the next window. The last window with unsaved edits

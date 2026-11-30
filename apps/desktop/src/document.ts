@@ -702,6 +702,9 @@ export class DocumentController {
       this.#disk = next;
       this.#savedAt = new Date();
       this.#update({ dirty: this.#editor.getDoc() !== this.#base });
+      // The other windows of the document didn't ask for this write: they hear what the file holds,
+      // as for a Save (#1625). A window with edits of its own stays edited, comparing its text.
+      this.#session?.shareSaved(next);
     } catch (error) {
       if (this.#state.path === path && this.#disk !== null) this.#base = this.#disk;
       this.#fail(`Couldn’t save ${this.#state.name}.`, error);

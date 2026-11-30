@@ -591,6 +591,36 @@ describe('what the title says after a save, in every window (#1596)', () => {
     expect(file.writes).toHaveLength(3);
   });
 
+  /** An agent's write, as the app makes it: the whole new text, from the window that leads. */
+  async function agentWrites(w: Shown, file: SharedFile): Promise<void> {
+    const next = w.editor.getDoc().replace('Second paragraph', 'Second AGENT paragraph');
+    await w.controller.applyAgentEdit(next, { group: 'run-1', agent: 'Claude' });
+    expect(file.disk).toBe(next);
+  }
+
+  it('clears nothing to clear, but keeps every window clean, when an agent writes the document (#1625)', async () => {
+    const { file, all } = await open3('main', 'doc-1', 'doc-2');
+    await agentWrites(all[0]!, file);
+    await settled(...all);
+    await until(() => all.every((w) => !w.edited()));
+    for (const w of all) expect(w.editor.getDoc(), w.label).toBe(file.disk);
+  });
+
+  it('keeps a window with its own unsaved edits as Edited after an agent writes (#1625)', async () => {
+    const { file, all } = await open3('main', 'doc-1');
+    const [one, two] = all as [Shown, Shown];
+    await agentWrites(one, file);
+    await settled(...all);
+    await until(() => !two.edited());
+    type(two.editor, 'Third', ' MINE');
+    await settled(...all);
+    expect(all.map((w) => w.edited())).toEqual([true, true]);
+    // Another agent write while the document has unsaved edits stays unsaved too: no window is told.
+    await one.controller.applyAgentEdit(one.editor.getDoc(), { group: 'run-2', agent: 'Claude' });
+    await settled(...all);
+    expect(all.map((w) => w.edited())).toEqual([true, true]);
+  });
+
   it('clears Edited in the windows that are left after the middle one closed', async () => {
     const { file, all } = await open3('main', 'doc-1', 'doc-2');
     const [one, two, three] = all as [Shown, Shown, Shown];

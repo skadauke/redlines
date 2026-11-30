@@ -2543,6 +2543,20 @@ describe('a document in a session of windows', () => {
     expect(shareSaved).toHaveBeenCalledExactlyOnceWith('One\nTwo\n');
   });
 
+  it('tells the session what an agent’s write put in the file, and not of one left unsaved (#1625)', async () => {
+    const { host, editor, controller } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    const shareSaved = vi.fn();
+    controller.enterSession(session(true, { shareSaved }));
+    await controller.applyAgentEdit('One agent\n', { group: 'run-1', agent: 'Claude' });
+    expect(host.writes).toEqual([{ path: '/docs/plan.md', text: 'One agent\n' }]);
+    expect(shareSaved).toHaveBeenCalledExactlyOnceWith('One agent\n');
+    // With unsaved edits the agent's edit is not written, so there is nothing to tell.
+    editor.type('One agent\nmine\n');
+    await controller.applyAgentEdit('One agent 2\nmine\n', { group: 'run-2', agent: 'Claude' });
+    expect(shareSaved).toHaveBeenCalledOnce();
+  });
+
   it('does not tell the session of a write that failed (#1596)', async () => {
     const { host, editor, controller } = setup({ '/docs/plan.md': 'One\n' });
     await controller.open('/docs/plan.md');
