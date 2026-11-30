@@ -51,6 +51,7 @@ export function overlaid(
   to: number,
   changes: ChangeSet,
 ): Past[] {
+  if (from >= to) return [...past];
   const result: Past[] = [];
   for (const stretch of past) {
     if (stretch.to <= from || stretch.from >= to) result.push(stretch);
@@ -63,11 +64,14 @@ export function overlaid(
   return result.sort((a, b) => a.from - b.from);
 }
 
-/** The stretches from `start` on, and those next to each other that one tree drew taken as one. */
+/**
+ * The stretches from `start` on, but those a deletion took whole, and those next to each other that
+ * one tree drew taken as one.
+ */
 export function trimmed(past: readonly Past[], start: number): Past[] {
   const result: Past[] = [];
   for (const stretch of past) {
-    if (stretch.to <= start) continue;
+    if (stretch.to <= start || stretch.to <= stretch.from) continue;
     const kept = stretch.from < start ? { ...stretch, from: start } : stretch;
     const previous = result.at(-1);
     // One tree drew both, through the same changes since: they are one stretch.
