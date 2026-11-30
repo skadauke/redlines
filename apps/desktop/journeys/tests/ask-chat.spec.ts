@@ -25,8 +25,9 @@ test.describe('Ask and the chat', () => {
     await j.shot('ask-bubble-with-chat');
 
     // The bubble stays for a click in the text, and goes by its close button, which says once,
-    // the first time, where the ask is kept.
-    await j.page.getByText('The tests run in CI.').click();
+    // the first time, where the ask is kept. The line is as wide as the column, and the bubble,
+    // 400 wide (#1590), is over its middle: the click is at its right.
+    await j.page.getByText('The tests run in CI.').click({ position: { x: 600, y: 10 } });
     await j.page.waitForTimeout(500);
     await expect(bubble).toBeVisible();
     await bubble.getByRole('button', { name: 'Close' }).click();
