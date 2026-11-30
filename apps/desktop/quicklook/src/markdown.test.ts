@@ -4,8 +4,8 @@ import { gfm, gfmHtml } from 'micromark-extension-gfm';
 import {
   chunkEngine,
   chunkHeader,
+  imageSources,
   localImagePath,
-  localImageSources,
   markdownImages,
   markdownToHtml,
   withoutComments,
@@ -310,6 +310,77 @@ describe('markdownToHtml', () => {
       );
     });
 
+    it('is the picture itself when the host decoded its data: address, and nothing else of that kind is', () => {
+      const png = 'data:image/png;base64,iVBORw0KGgo=';
+      const html = markdownToHtml(
+        `A ![logo](${png}) and ![other](data:image/png;base64,AAAA) and ![page](data:text/html;base64,PGI+eDwvYj4=) and <img src="${png}" alt="tag" width="9">.\n`,
+        new Map([
+          [png, 'img-2'],
+          ['data:text/html;base64,PGI+eDwvYj4=', 'img-3'],
+        ]),
+      );
+      expect(html).toContain('<img class="rl-image" src="cid:img-2" alt="logo">');
+      expect(html).toContain('<span class="rl-image">other</span>');
+      // Named by the host, and no picture: a page of HTML is never drawn.
+      expect(html).toContain('<span class="rl-image">page</span>');
+      // An <img> tag with the same address is the same picture, at its width.
+      expect(html).toContain('<img class="rl-image" src="cid:img-2" alt="tag" width="9">');
+      expect(html).not.toMatch(/<img[^>]*src="(?!cid:)/);
+      expect(html).not.toContain('data:');
+    });
+
+    it('is found where the address is a whole destination: a reference, in angle brackets, with a title', () => {
+      const a = 'data:image/png;base64,AAAA';
+      const b = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+      const c = 'data:image/jpeg;base64,/9j/4AAQ+SkZJRg==';
+      const source = `![ref][r] ![angle](<${b}>) ![titled](${c} "The title")\n\n[r]: ${a}\n`;
+      expect(markdownImages(source)).toEqual([a, b, c]);
+      const html = markdownToHtml(
+        source,
+        new Map([
+          [a, 'img-0'],
+          [b, 'img-1'],
+          [c, 'img-2'],
+        ]),
+      );
+      expect(html).toContain('<img class="rl-image" src="cid:img-0" alt="ref">');
+      expect(html).toContain('<img class="rl-image" src="cid:img-1" alt="angle">');
+      expect(html).toContain('<img class="rl-image" src="cid:img-2" alt="titled">');
+      expect(html).not.toContain('data:');
+    });
+
+    it('is no picture in code, which is shown as written, nor a link, which has no address', () => {
+      const a = 'data:image/png;base64,AAAA';
+      const source = [
+        'Inline `![x](' + a + ')` code.',
+        '',
+        '```md',
+        `![fenced](${a})`,
+        '```',
+        '',
+        `    ![indented](${a})`,
+        '',
+        `A [link](${a}) and a plain ![kept](${a}).`,
+        '',
+      ].join('\n');
+      expect(markdownImages(source)).toEqual([a]);
+      const html = markdownToHtml(source, new Map([[a, 'img-0']]));
+      expect(html).toContain(`<code>![x](${a})</code>`);
+      expect(html).toContain(`<code class="language-md">![fenced](${a})\n</code>`);
+      expect(html).toContain(`<code>![indented](${a})\n</code>`);
+      expect(html).toContain('<a href="">link</a>');
+      expect(html).toContain('<img class="rl-image" src="cid:img-0" alt="kept">');
+    });
+
+    it('is not confused by text that looks like what the preview puts in a document to find it', () => {
+      const a = 'data:image/png;base64,AAAA';
+      const source = `Text /rl-keep-0/${a} stays, and ![p](${a}).\n`;
+      expect(markdownImages(source)).toEqual([a]);
+      const html = markdownToHtml(source, new Map([[a, 'img-0']]));
+      expect(html).toContain(`Text /rl-keep-0/${a} stays`);
+      expect(html).toContain('<img class="rl-image" src="cid:img-0" alt="p">');
+    });
+
     it('is a picture under a name that is a name, and its alt text is escaped', () => {
       const html = markdownToHtml(
         '![a "q" <b>](x.png) ![y](y.png) ![z](z.png)\n',
@@ -544,15 +615,34 @@ describe('localImagePath', () => {
   });
 });
 
-describe('localImageSources', () => {
+describe('imageSources', () => {
   it('lists the local images of the HTML, in order, each once', () => {
     const html =
       '<p><img src="a.png" alt="" /> <img src="https://x/b.png" alt="" /> <img src="a.png" alt="" title="t" /> <img src="c%20d.png" alt="x" /></p>';
-    expect(localImageSources(html)).toEqual(['a.png', 'c d.png']);
+    expect(imageSources(html)).toEqual(['a.png', 'c d.png']);
   });
 
-  it('is no more than a preview asks about', () => {
+  it('lists a picture embedded as a data: address with them, whole, and each once', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const html = [
+      '<img src="a.png" alt="" />',
+      `<img src="${png}" alt="" />`,
+      `<img src="${png}" alt="again" />`,
+      '<img src="data:text/html;base64,PGI+" alt="" />',
+      '<img src="data:image/gif,GIF89a" alt="" />',
+      '<img src="b.png" alt="" />',
+    ].join(' ');
+    expect(imageSources(html)).toEqual(['a.png', png, 'b.png']);
+  });
+
+  it('is no more than a preview asks about, the pictures embedded included', () => {
     const html = Array.from({ length: 80 }, (_, n) => `<img src="n${n}.png" alt="" />`).join('');
-    expect(localImageSources(html)).toHaveLength(40);
+    expect(imageSources(html)).toHaveLength(40);
+    const mixed = Array.from(
+      { length: 80 },
+      (_, n) =>
+        `<img src="${n % 2 ? `data:image/png;base64,AAA${n % 10}` : `n${n}.png`}" alt="" />`,
+    ).join('');
+    expect(imageSources(mixed)).toHaveLength(40);
   });
 });

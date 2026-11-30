@@ -29,6 +29,7 @@ import { accept, isDecidable, reject, rejectMarks } from './decide.ts';
 import { addPerson, changesBetween, paragraphBreaks, workingLedger } from './edit-support.ts';
 import { EditError } from './errors.ts';
 import { idsIn, newId } from './ids.ts';
+import { indentedCodeBlocks } from './indented-code.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
@@ -1015,7 +1016,23 @@ function codeUnderItem(
 }
 
 function riskyEnd(text: string, prefix: string): boolean {
-  return codeUnderItem(text, prefix) !== null || riskyByPrefix(text, prefix);
+  return (
+    codeUnderItem(text, prefix) !== null || riskyByPrefix(text, prefix) || endsInCode(text, prefix)
+  );
+}
+
+/**
+ * Whether the last line of `text`, a unit's new text whose first line stands after `prefix`, is a
+ * line of indented code as the text itself reads (#1518): where the new text ends the quote or the
+ * item that `prefix` holds (a line break before a quote line's `>`, or right after it, or a `>`
+ * deleted), its last line stands in a new quote, in no item, and its indentation is code there.
+ * `lastLineOf` takes the old item's indentation off it and reads a line of text, as
+ * `codeUnderItem` does the code under an item of the text: a closer after it would be code.
+ */
+function endsInCode(text: string, prefix: string): boolean {
+  const whole = `${prefix}${text}`.replace(/\r\n/g, '\n');
+  if (!whole.includes('\n') || whole.slice(whole.lastIndexOf('\n') + 1).trim() === '') return false;
+  return indentedCodeBlocks(whole).some((block) => block.to >= whole.length);
 }
 
 /** Whether the last line of `text`, read with the container prefix `prefix`, takes no closer. */

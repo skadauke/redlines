@@ -702,7 +702,11 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             mark.kind === 'sub' && segment.carrier && segment.carrier.to < to
               ? segment.carrier.to
               : from;
-          model.layers.push({ from: start, to, className, color, change: true });
+          // Each line's indentation, quote markers and bullet are left out (#1567): they are no
+          // text, and an underline there runs under the empty space in front of the bullets.
+          for (const piece of withoutLinePrefixes(parsed.text, start, to)) {
+            model.layers.push({ ...piece, className, color, change: true });
+          }
         } else if (tinted) {
           model.layers.push({ from, to, className: `rl-cmt ${author}`, color, change: false });
         }
@@ -2452,3 +2456,33 @@ export const keptDisplay = (state: EditorState): string[] =>
 
 /** For tests: the display that drawing the whole text again gives. */
 export const freshDisplay = (state: EditorState): string[] => describeDisplay(display(state));
+
+/** A line's container prefix: indentation, quote markers and list markers, each with its space. */
+const LINE_PREFIX = /^(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)])(?=[ \t]|$))*[ \t]*/;
+
+/**
+ * `text[from, to)` in pieces, without the container prefix of each line that starts inside it: what
+ * an insertion that holds line breaks draws its underline under. An empty piece is left out.
+ */
+export function withoutLinePrefixes(
+  text: string,
+  from: number,
+  to: number,
+): { from: number; to: number }[] {
+  const pieces: { from: number; to: number }[] = [];
+  let at = from;
+  for (let newline = text.indexOf('\n', from); newline !== -1 && newline < to;) {
+    const next = newline + 1;
+    const skip = Math.min(
+      to,
+      next + LINE_PREFIX.exec(text.slice(next, Math.min(to, next + 256)))![0].length,
+    );
+    if (skip > next) {
+      if (at < next) pieces.push({ from: at, to: next });
+      at = skip;
+    }
+    newline = text.indexOf('\n', next);
+  }
+  if (at < to) pieces.push({ from: at, to });
+  return pieces;
+}

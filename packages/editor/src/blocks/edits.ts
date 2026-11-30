@@ -1186,13 +1186,16 @@ export function planReturn(state: EditorState): KeyEdit | null {
     // The caret goes into it: typed at the block's start, text would land in the fence or the row.
     // The caret in the indentation of an indented code block's first line is at its start too
     // (walk seed 276 of `REDLINES_FUZZ=300`): a line break there wrote a blank line above the code.
+    // So is the caret in the spaces that start the text of indented code indented past its four
+    // columns (walk seed 408 of `REDLINES_FUZZ=600`): a line of them alone is no line of the code.
     const lineOfHead = state.doc.lineAt(head);
     const inIndent =
       block.kind === 'code' &&
-      head < block.text.from &&
       lineOfHead.number === state.doc.lineAt(block.lines.from).number &&
       lineOfHead.number === state.doc.lineAt(block.text.from).number &&
-      !/\S/.test(state.sliceDoc(lineOfHead.from, block.text.from));
+      (head < block.text.from
+        ? !/\S/.test(state.sliceDoc(lineOfHead.from, block.text.from))
+        : !/\S/.test(state.sliceDoc(block.text.from, head)));
     if (
       ['code', 'table', 'html', 'rule'].includes(block.kind) &&
       (head === block.text.from || inIndent)

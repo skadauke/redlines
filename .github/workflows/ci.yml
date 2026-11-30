@@ -317,9 +317,9 @@ jobs:
   desktop:
     needs: changes
     if: ${{ needs.changes.outputs.skip != 'true' && needs.changes.outputs.rust == 'true' }}
-    # Ubuntu 26.04 replaces GNU coreutils with uutils, whose multicall binary refuses to run under
-    # another name (the agent tests run /bin/echo as a stand-in for claude) and stops a sleep
-    # differently. Pinned until the tests stop depending on GNU coreutils (#481).
+    # Pinned until #1668 is found and fixed: on ubuntu-latest (Ubuntu 26.04) a Rust test fails now
+    # and then, `agents::setup::tests::stopping_what_runs_stops_each_agent_and_nothing_more`. The
+    # coreutils trouble that pinned it first (#481) is gone.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
