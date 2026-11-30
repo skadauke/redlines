@@ -48,14 +48,13 @@ import { ensureStyle, peersShown, presenceExtension, showPeers } from './presenc
 import type { PeerView } from './presence.ts';
 import type { Remote } from '@redlines/collab';
 
-export { FLAG_MS, peersShown, STYLE, STYLE_ID } from './presence.ts';
-export type { PeerView } from './presence.ts';
+export { peersShown } from './presence.ts';
 
 export type { SyncState } from '@redlines/collab';
 export { fileOf as syncText } from './file-space.ts';
 
 /** What is kept with each edit made here. */
-export interface EditNote {
+interface EditNote {
   intent: Intent | undefined;
   /** The edit as made, on the text it started from (`Pending.start`), to place its ledger write. */
   made?: ChangeSet;
@@ -63,7 +62,7 @@ export interface EditNote {
   origin?: Text;
 }
 
-export interface SyncOptions {
+interface SyncOptions {
   transport: Transport;
   /** This window's own id in the session: unique to the window. */
   clientID: string;

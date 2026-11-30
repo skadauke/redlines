@@ -17,7 +17,7 @@ import { renderMarkdown } from './markdown.ts';
 import { type ChatPassages, linkSources } from './sources.ts';
 import { addChatStyle } from './styles.ts';
 
-export interface ChatView {
+interface ChatView {
   /** What the chat is about, shown at its head: the document's name. */
   title: string;
   turns: readonly AskTurn[];

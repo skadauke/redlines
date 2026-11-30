@@ -7,7 +7,7 @@
 import { forceParsing, syntaxTree } from '@codemirror/language';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor, parsedField } from '../index.ts';
-import { trackedStats } from '../tracked/decorations.ts';
+import { freshDisplay, keptDisplay, trackedStats } from '../tracked/decorations.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -130,4 +130,32 @@ describe('a document of 4,000 own-line marker blocks', () => {
     expect(trackedStats.windowed).toBe(2);
     // Building 4,000 blocks takes 3 to 7 s on a loaded machine, past vitest's 5 s.
   }, 30_000);
+
+  it('draws a window for a keystroke whose reparse is cut short, and again as the parse catches up', () => {
+    const { view } = editorFor(documentOf(4_000));
+    const at = view.state.doc.toString().indexOf('Paragraph 2000') + 'Paragraph 20'.length;
+    trackedStats.windowed = trackedStats.whole = 0;
+    // The clock steps 30 ms a call, as on a slow machine: each transaction's reparse runs out of its
+    // 20 ms and keeps a tree cut short (#1423). The display past the tree's end is the one drawn
+    // before, mapped, until the parse reaches it.
+    let clock = Date.now();
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 30));
+    try {
+      view.dispatch({ changes: { from: at, insert: 'x' } });
+      expect(syntaxTree(view.state).length).toBeLessThan(view.state.doc.length);
+      view.dispatch({ changes: { from: at + 1, insert: 'y' } });
+      expect(syntaxTree(view.state).length).toBeLessThan(view.state.doc.length);
+    } finally {
+      now.mockRestore();
+    }
+    // The background parse, in steps, to the end.
+    for (let to = syntaxTree(view.state).length; to < view.state.doc.length;) {
+      to = Math.min(view.state.doc.length, to + 40_000);
+      forceParsing(view, to, 10_000);
+    }
+    expect(syntaxTree(view.state).length).toBe(view.state.doc.length);
+    expect(trackedStats.whole).toBe(0);
+    expect(trackedStats.windowed).toBeGreaterThan(2);
+    expect(keptDisplay(view.state)).toEqual(freshDisplay(view.state));
+  }, 60_000);
 });

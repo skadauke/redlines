@@ -19,6 +19,7 @@ export interface MenuCommands {
   clearRecent(): void;
   save(): void;
   saveAs(): void;
+  saveCopyWithPictures(): void;
   /** Turns the title bar's file name into a field for the new name (Save As without a file). */
   rename(): void;
   /** Moves the document's file to another folder, which the save panel chooses (#1350). */
@@ -402,6 +403,11 @@ export function appMenuModel(
         SEPARATOR,
         { text: 'Save', accelerator: 'CmdOrCtrl+S', action: () => commands.save() },
         { text: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', action: () => commands.saveAs() },
+        // One file for sending, each picture inside it; the document is unchanged (#1604).
+        {
+          text: 'Save a Copy with Pictures Inside…',
+          action: () => commands.saveCopyWithPictures(),
+        },
         { text: 'Rename…', action: () => commands.rename() },
         {
           text: 'Move To…',

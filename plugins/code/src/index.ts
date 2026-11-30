@@ -14,7 +14,6 @@ export {
   codeLanguages,
   codeLanguagesFor,
   codeSpans,
-  codeStyle,
 } from './highlight.ts';
 
 /**

@@ -15,7 +15,7 @@ export function editedMark(at: Time): HTMLElement {
   return mark;
 }
 
-export interface EntryMenuActions {
+interface EntryMenuActions {
   edit(): void;
   delete(): void;
 }
