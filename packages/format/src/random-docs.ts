@@ -14,6 +14,15 @@ export function fuzzCount(fallback: number): number {
   return Number.isInteger(wanted) && wanted > 0 ? wanted : fallback;
 }
 
+/** A random suite's time limit: `ms` at `fallback` documents, the default draw count, and longer
+ * in proportion at a deeper one (REDLINES_FUZZ above `fallback`). A limit set for the default run
+ * would otherwise end a depth run that passes (#438: track.test.ts at 3000 took 23 minutes on
+ * GitHub's runner, against a limit of 10). A test's own limit wins over vitest's
+ * `--testTimeout`, so the depth run's flag can't lift it. */
+export function fuzzTimeout(ms: number, fallback: number): number {
+  return Math.round(ms * Math.max(1, fuzzCount(fallback) / fallback));
+}
+
 /** A small seeded generator (mulberry32): the same seed gives the same numbers. */
 export function seeded(seed: number): () => number {
   let state = seed >>> 0;

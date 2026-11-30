@@ -4910,7 +4910,16 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
       ]),
     );
   const carried = carriers(plan.parsed.marks, plan.text);
+  // (Not the author's own deletion that grew into the form of `coverBlocks`, which takes the rest
+  // of an item's first line, the blank line and the indentation, and whose opener stands alone after
+  // the marker by design (#1510, #1519): its line break is the deleted text's.)
+  const grown = (id: string) =>
+    ownNextForm.used &&
+    parsed.marks.some(
+      (mark) => mark.id === id && mark.kind === 'del' && mark.entry.by === plan.ctx.author.handle,
+    );
   for (const [id, count] of carriers(parsed.marks, after)) {
+    if (grown(id)) continue;
     if (count > (carried.get(id) ?? Infinity)) {
       throw new EditError("These changes can't be tracked together.", 'no-legal-placement');
     }
