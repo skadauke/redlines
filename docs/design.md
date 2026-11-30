@@ -230,7 +230,7 @@ The window, on the desktop:
   and text files." macOS window tabs work as usual, and the menu bar is the front window's.
 - **Finder knows Redlines' documents.** The Mac app declares them, as their editor: Markdown by
   its types (`net.daringfireball.markdown`, which macOS gives `.md` files, and `public.markdown`,
-  which other apps declare), Quarto by a type of its own (`md.redlines.quarto`, exported for `.qmd`),
+  which other apps declare), Quarto by Quarto's own type (`org.quarto.qmarkdown`, imported for `.qmd`),
   R Markdown and the text and code files by their extensions, so Finder's Open With offers
   Redlines for each, and for no other kind of text. Where the
   person hasn't chosen an app for Markdown files and no app owns them, macOS may open them in
@@ -3279,14 +3279,22 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     extensions, on, and turns it off; Preferences › General › Quick Look previews of Markdown
     files has a button that opens that list (§5.1).
   - **Types.** Markdown files are `net.daringfireball.markdown` and `public.markdown`. Quarto files
-    have a type of Redlines' own, `md.redlines.quarto`, which the app exports for `.qmd` (it
-    conforms to Markdown and plain text), so that Quick Look previews them and Finder opens them
-    with Redlines (#1177). macOS has no type for R Markdown: its files get a type made from the
-    extension (`dyn.…`), which the extension lists, with none declared by Redlines. Quick Look
-    matches an extension's types exactly, never by what a type conforms to: where another app
-    also claims `.qmd` or `.Rmd` and macOS gives the file that app's type, Redlines' extension
-    isn't asked, and the file previews in that app's extension, or as plain text, which is accepted. Where two extensions claim one type, macOS chooses one, and the settings pane
-    turns either off: that is the one extension per type that Quick Look has.
+    have Quarto's own type, `org.quarto.qmarkdown`, which the app imports for `.qmd` (it conforms
+    to Markdown and plain text) and opens, so that Quick Look previews them and Finder opens them
+    with Redlines (#1177); the app exports no type, since the name is Quarto's. macOS has no type
+    for R Markdown: its files get a type made from the extension (`dyn.…`), which the extension
+    lists, with none declared by Redlines. Quick Look walks from a file's own type up through the
+    types it conforms to and takes the first that some extension lists, matched exactly. Where
+    another app exports a type of its own for `.qmd`, macOS gives the file that type, which usually
+    conforms to plain text before Markdown, so the walk reaches the system's plain-text preview
+    first, and no app can take the extension back from another. The extensions therefore list the
+    types that can take `.qmd`: Quarto's, the one that earlier builds exported (`md.redlines.quarto`),
+    another Markdown app's that is published, and any that the release's secret names
+    (`QUICK_LOOK_EXTRA_TYPES`, which keeps other apps' names out of the repository,
+    docs/releasing.md; #1359). A type that none lists is another app's claim, which Preferences
+    says, naming the app as macOS names it, and which is accepted. Where two extensions claim one
+    type, macOS chooses one, and the settings pane turns either off: that is the one extension per
+    type that Quick Look has.
   - **Large files.** The first 4 MB are read, and the first 300,000 characters of the document are
     drawn, to its last paragraph under that, with a line that says so. The count of what waits is
     read from all of the 4 MB; a file longer than that has no such line, since its ledger, at the
@@ -3298,8 +3306,12 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     project to it, and whose name and first bytes both say it is an image the preview shows (PNG,
     JPEG, GIF, WebP, AVIF, HEIC, JPEG XL, BMP, ICO, TIFF or SVG). It loads at most 40 images, 16 MB
     each and 48 MB in all; any other image, and any
-    that isn't there, is its alt text. An image from a server, or in a `data:` address, is never
-    loaded, so that a preview never tells a server that a file was opened. A sandboxed extension
+    that isn't there, is its alt text. An image from a server is never loaded, so that a preview
+    never tells a server that a file was opened. A picture that the document embeds as base64
+    (`![](data:image/png;base64,…)`, #1622) is decoded from the document's own text, which reads
+    no file: its bytes must say that it is an image the preview shows, whatever its address says,
+    as a file's do, and it counts in the same limits; a `data:` address that is no base64 image
+    (a URL-encoded SVG, a page) is its alt text. A sandboxed extension
     can't read the files beside its document, so the extension has the sandbox's read-only
     exception for files (§11), loads the images itself (`PreviewImages.swift`), and hands them to
     Quick Look as the attachments of its answer, which the page names by `cid:` and which its
@@ -3308,7 +3320,12 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     (`QLThumbnailProvider`, `apps/desktop/quicklook/swift/thumbnail`). It draws the first blocks of
     the Clean view as a page, from a script of its own in JavaScriptCore, reads the one file it is
     asked for (64 KB at most), has the sandbox and no network, and never calls the app or the
-    `redlines` program. The same script builds, signs and checks both extensions.
+    `redlines` program. The same script builds, signs and checks both extensions. It lists the
+    same types as the preview, and where it lists a file's type the system's thumbnail service asks
+    it and draws its page: measured for `.qmd` and `.Rmd` where another app's type is theirs, with
+    the type listed, and not for a type it doesn't list, where macOS's own text thumbnailer draws the
+    text (docs/releasing.md, "Finder thumbnails", #1560). A Markdown file's own type is Apple's, and
+    which extension Finder asks for it is not settled there.
 
 ## 11. Security and privacy
 

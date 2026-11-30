@@ -10,8 +10,9 @@
 //     preview-render --blocks <thumbnail.js> <file>
 //
 // The first prints the page on standard output and says on standard error how long it took; with
-// --images it loads the document's local images as the extension does, and the page draws them. What
-// was asked for and what was loaded, as JSON, is --list-images; --home names the home folder that a
+// --images it loads the document's local images, and decodes the pictures that it embeds as base64,
+// as the extension does, and the page draws them. What was asked for and what was loaded, as JSON,
+// is --list-images (an embedded picture is its whole address there); --home names the home folder that a
 // project is not to contain (the person's own, by default). --too-broad says whether a folder is too
 // broad to be a project, given a home folder. The
 // second prints the page that the extension shows when the renderer fails. The third prints the type
