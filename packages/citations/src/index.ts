@@ -9,8 +9,9 @@ export {
   narrativePieces,
   parseBracket,
   styleOfCsl,
+  substituteOfCsl,
 } from './format.ts';
-export type { Context, Item, Piece, StyleName } from './format.ts';
+export type { Context, Item, Piece, StyleName, Substitute } from './format.ts';
 export { formatReference, referenceList } from './references.ts';
 export type { Reference, Run } from './references.ts';
 
