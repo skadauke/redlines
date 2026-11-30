@@ -159,6 +159,78 @@ export class Journey {
     });
   }
 
+  /**
+   * Where the browser draws the caret, in page pixels, or null when it draws none (a blinking caret
+   * has an off phase, so it tries a few times). `coordsAtPos` can't say it: at a soft wrap one
+   * offset is the end of a row and the start of the next, and which of them the caret is drawn at
+   * is the browser's. The box is what differs between a screenshot with the caret hidden and one
+   * without, in the editor's window.
+   */
+  async caretBox(): Promise<{ left: number; top: number; right: number; bottom: number } | null> {
+    await this.settle();
+    const clip = await this.page.evaluate(() => {
+      const box = window.__redlines!.editor.view.scrollDOM.getBoundingClientRect();
+      const x = Math.max(0, Math.floor(box.left));
+      const y = Math.max(0, Math.floor(box.top));
+      return {
+        x,
+        y,
+        width: Math.min(Math.ceil(box.width), window.innerWidth - x),
+        height: Math.min(Math.ceil(box.height), window.innerHeight - y),
+      };
+    });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const hidden = await this.page.screenshot({ caret: 'hide', clip });
+      const shown = await this.page.screenshot({ caret: 'initial', clip });
+      const found = await this.page.evaluate(
+        async ([one, two, x, y, width]) => {
+          const read = async (base64: string) => {
+            const blob = await (await fetch(`data:image/png;base64,${base64}`)).blob();
+            const bitmap = await createImageBitmap(blob);
+            const canvas = document.createElement('canvas');
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            const context = canvas.getContext('2d')!;
+            context.drawImage(bitmap, 0, 0);
+            return context.getImageData(0, 0, bitmap.width, bitmap.height);
+          };
+          const [a, b] = await Promise.all([read(one as string), read(two as string)]);
+          const scale = a.width / (width as number);
+          let left = Infinity;
+          let top = Infinity;
+          let right = -1;
+          let bottom = -1;
+          for (let py = 0; py < a.height; py++) {
+            for (let px = 0; px < a.width; px++) {
+              const i = (py * a.width + px) * 4;
+              if (
+                a.data[i] !== b.data[i] ||
+                a.data[i + 1] !== b.data[i + 1] ||
+                a.data[i + 2] !== b.data[i + 2]
+              ) {
+                left = Math.min(left, px);
+                right = Math.max(right, px);
+                top = Math.min(top, py);
+                bottom = Math.max(bottom, py);
+              }
+            }
+          }
+          if (right < 0) return null;
+          return {
+            left: (x as number) + left / scale,
+            top: (y as number) + top / scale,
+            right: (x as number) + (right + 1) / scale,
+            bottom: (y as number) + (bottom + 1) / scale,
+          };
+        },
+        [hidden.toString('base64'), shown.toString('base64'), clip.x, clip.y, clip.width] as const,
+      );
+      if (found) return found;
+      await this.page.waitForTimeout(200);
+    }
+    return null;
+  }
+
   /** The text under the selection. */
   async selectedText(): Promise<string> {
     const { anchor, head } = await this.caret();
