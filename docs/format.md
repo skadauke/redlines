@@ -3843,8 +3843,8 @@ refused where the edit can be made without tracking (#1601). The refusals that s
 write sets right: an unreadable ledger, a file that ends inside unclosed code or a comment, Redlines'
 own markup in the new text, and an author nobody named. Another person's pending change in the
 edit's way (their line break taken in or changed with other text, their changes the edit would hide
-in code) is theirs to accept, not to edit around without tracking: it stays a refusal, until the
-question of accepting it covers Track Changes on too. An edit that can't be made without tracking
+in code) is theirs to accept, not to edit around without tracking: the person is asked whether to
+accept it, and the edit is tracked after (below, "With Track Changes on"). An edit that can't be made without tracking
 either is refused in the same words, so that nobody is asked a question whose yes would be refused.
 A block key (Return, Shift-Return, Backspace, Delete, Tab and Shift-Tab, and Indent and Outdent)
 that Track Changes refuses asks the same, in the words of its refusal ("Taking this item out of its
