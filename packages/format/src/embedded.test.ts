@@ -186,6 +186,24 @@ describe('a document with its pictures made light (#1622)', () => {
     expect(written).not.toContain('RL');
   });
 
+  it('widens a change that falls inside a short base64 to the whole of it, so that a picture is given back whole', () => {
+    const light = lighten(doc);
+    const [first, second] = [...light.text.matchAll(/RL([0-9a-f]{6})/g)];
+    // The six digits of the first picture's mark made the second's, keeping the `RL` before them:
+    // a change that a diff of characters could make, whose start is inside the short base64.
+    const inside = { from: first!.index + 2, to: first!.index + 8, insert: second![1]! };
+    const out = applyChanges(doc, light.toDocument([inside]));
+    // The first picture is the second now, whole, and nothing else of the document changed.
+    expect(out).toBe(doc.replace(A, B));
+    // And a change that ends inside one goes on to the end of it: no part of a picture is left,
+    // and the letters of the short base64 that the change did not take are text then.
+    const ends = { from: first!.index - 3, to: first!.index + 4, insert: 'x' };
+    const cut = applyChanges(doc, light.toDocument([ends]));
+    const tail = light.text.slice(first!.index + 4, first!.index + 8);
+    const at = doc.indexOf(A);
+    expect(cut).toBe(`${doc.slice(0, at + 19)}x${tail}${doc.slice(at + A.length)}`);
+  });
+
   it('gives back an edit that takes a picture away, or puts one where another is', () => {
     const light = lighten(doc);
     // Taking the whole picture's line out.

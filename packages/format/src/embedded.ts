@@ -136,8 +136,9 @@ export interface LightDocument {
   heavy(text: string): string;
   /**
    * Changes to `text` as changes to the document, which keeps each picture whole: positions move
-   * past the base64 that was taken out, one that falls inside a short base64 is moved out to the
-   * whole of it, and each picture an insertion holds is given back.
+   * past the base64 that was taken out, a change that starts or ends inside a short base64 is made
+   * wider, to the whole of it (the letters of it that the change did not take are in what it
+   * inserts), and each picture an insertion holds is given back.
    */
   toDocument(changes: readonly TextChange[]): TextChange[];
 }
@@ -195,19 +196,22 @@ export function lighten(doc: string): LightDocument {
     return { text: out + written.slice(from) };
   };
 
-  const position = (light: number, side: 'from' | 'to'): number => {
+  /** The short base64 that `at` is strictly inside of, where it starts and ends in `text`. */
+  const insideOf = (at: number): { from: number; to: number } | undefined => {
+    for (const start of lightFrom) {
+      if (at <= start) return undefined;
+      if (at < start + SHORT) return { from: start, to: start + SHORT };
+    }
+    return undefined;
+  };
+
+  /** Where a place of `text`, outside every short base64, is in the document. */
+  const position = (light: number): number => {
     let shift = 0;
     for (const [i, picture] of pictures.entries()) {
-      const start = lightFrom[i]!;
-      if (light < start) break;
-      if (light >= start + SHORT) {
-        shift += picture.to - picture.bodyFrom - SHORT;
-        continue;
-      }
-      // A place inside the short base64: the start of it is the base64's start, and any other place
-      // is as wide as it can be.
-      if (light === start) return picture.bodyFrom;
-      return side === 'from' ? picture.bodyFrom : picture.to;
+      // A place after a short base64 is as much further on as the base64 was longer.
+      if (light < lightFrom[i]! + SHORT) break;
+      shift += picture.to - picture.bodyFrom - SHORT;
     }
     return light + shift;
   };
@@ -217,10 +221,14 @@ export function lighten(doc: string): LightDocument {
     lightenText,
     heavy,
     toDocument: (changes) =>
-      changes.map((change) => ({
-        from: position(change.from, 'from'),
-        to: position(change.to, 'to'),
-        insert: heavy(change.insert),
-      })),
+      changes.map((change) => {
+        // A change that starts or ends inside a short base64 is made to the whole of it, with the
+        // letters it did not take: a picture is given back whole, or it is no more, and never a
+        // part of it (a diff of characters can start a change after the `RL` of two marks).
+        const from = insideOf(change.from)?.from ?? change.from;
+        const to = insideOf(change.to)?.to ?? change.to;
+        const insert = text.slice(from, change.from) + change.insert + text.slice(change.to, to);
+        return { from: position(from), to: position(to), insert: heavy(insert) };
+      }),
   };
 }

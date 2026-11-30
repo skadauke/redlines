@@ -290,7 +290,7 @@ function lightened(light: LightDocument, written: string): string {
 function view(ctx: ToolContext, args: Record<string, unknown>): ToolResult {
   const text = ctx.doc.read();
   // A picture embedded as a data: address is a stand-in: its base64 is tens of thousands of tokens
-  // to read, on every read (#1622). An edit made of the stand-in keeps the picture (`withPictures`).
+  // to read, on every read (#1622). An edit made of the stand-in keeps the picture (`lightened`).
   const shown = numbered(hideEmbedded(newestView(text).text), args['view_range']);
   // The newest view has no markers, but a file can hide text from people in other ways, such as
   // an HTML comment, so every view says that its text is not from the agent's person.
