@@ -110,3 +110,30 @@ for (const [doc, keys] of shapes) {
     checkInvariants(result);
   });
 }
+
+// #1715, what #1743 left: a task item's text deleted with Delete a key at a time, a block under it.
+// The last key took the item's marker and box with the text, and the block under it left the list.
+// It writes what selecting the text and deleting it writes now, under the suite's invariants.
+for (const doc of [
+  '- [x] One⏎⏎- [ ] ‸Two⏎⏎  Three.⏎⏎- [ ] Four',
+  '- [ ] One⏎⏎- [ ] ‸Two⏎⏎  ---',
+  '- [ ] One⏎⏎- [ ] ‸Two⏎⏎  > q',
+  '1. [ ] One⏎⏎2. [ ] ‸Two⏎⏎   Three.',
+  '> - [ ] One⏎>⏎> - [ ] ‸Two⏎>⏎>   Three.',
+]) {
+  it(`${doc}, Delete three times (#1715)`, () => {
+    const keys: Step[] = ['Delete', 'Delete', 'Delete'];
+    const result = runScript({ name: doc, doc, keys, tc: true, expect: {} });
+    expect(result.refusals).toEqual([]);
+    checkInvariants(result);
+    const selected = doc.replace('‸Two', '⟦Two⟧');
+    const once = runScript({
+      name: selected,
+      doc: selected,
+      keys: ['Backspace'],
+      tc: true,
+      expect: {},
+    });
+    expect(result.caret.replace('‸', '')).toBe(once.caret.replace('‸', ''));
+  });
+}
