@@ -16,6 +16,7 @@ const folders = [
   'apps/desktop/journeys/documents',
   'apps/desktop/quicklook/fixtures',
   'packages/format/src/fixtures',
+  'docs/demo',
 ];
 const files = ['apps/desktop/src/sample.md'];
 
