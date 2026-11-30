@@ -60,10 +60,10 @@ describe('#445: a paragraph made a list item, with a tab-indented block after it
       const op = { kind: 'block', to } as never;
       const ctx = { author: ada, time: TIME, random: () => new Uint8Array(8) } as never;
       expect(() => trackedFormat(text, { from: at, to: at }, op, ctx)).toThrow(
-        "This block can't become a list item",
+        "This can't become a list item",
       );
       expect(() => untrackedFormat(text, { from: at, to: at }, op, ctx)).toThrow(
-        "This block can't become a list item",
+        "This can't become a list item",
       );
     });
   }
