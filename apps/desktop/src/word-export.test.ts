@@ -37,6 +37,7 @@ describe('Export to Word', () => {
     expect([name, folder]).toEqual(['Plan.docx', '/notes']);
     expect(run.shown[0]?.text).toBe('Exported to “Plan.docx”.');
     expect(run.shown[0]?.timeout).toBeDefined();
+    expect(run.shown[0]?.kind).toBe('news');
   });
 
   it('says so when Finder can’t show the file, and raises no error in the page (#1337)', async () => {
@@ -54,6 +55,8 @@ describe('Export to Word', () => {
     expect(reveal).toHaveBeenCalledWith('/notes/Plan.docx');
     expect(close).toHaveBeenCalledOnce();
     expect(run.shown[1]?.text).toBe('Couldn’t show “Plan.docx” in Finder.');
+    // What the person asked for didn't happen: a refusal, which passes by.
+    expect(run.shown[1]?.kind).toBe('refusal');
     errors.mockRestore();
   });
 
@@ -68,6 +71,8 @@ describe('Export to Word', () => {
     await exportToWord(run.parts);
     expect(run.shown[0]?.text).toContain('An image is written as its description');
     expect(run.shown[0]?.timeout).toBeUndefined();
+    // What Word can't hold stays until it is read: a warning.
+    expect(run.shown[0]?.kind).toBe('warning');
   });
 
   it('embeds a picture the host reads, and says nothing of it', async () => {

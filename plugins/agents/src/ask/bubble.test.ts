@@ -549,6 +549,122 @@ describe('the bubble’s field when the bubble is made narrower (#1589)', () => 
   });
 });
 
+describe('the bubble’s first-run question at a large text size (#1595)', () => {
+  const asking: LiveLine = {
+    kind: 'asking',
+    agent: 'moby',
+    agentName: 'Moby',
+    folder: '/Users/ada/code/redlines',
+    readLimit: 'machine',
+    readOnly: true,
+    toolbox: false,
+  };
+
+  it('holds its class while the question is up, which lets the question scroll, and for no other line', () => {
+    const bubble = make();
+    bubble.render(view({ pending: 'What?', line: asking }));
+    expect(bubble.el.classList.contains('rl-qa-asking')).toBe(true);
+    expect(bubble.el.querySelector('.rl-qa-live .rl-ask')).not.toBeNull();
+    bubble.render(view({ pending: 'What?', line: running('Thinking…') }));
+    expect(bubble.el.classList.contains('rl-qa-asking')).toBe(false);
+    bubble.render(view({ turns: [turn('What?', 'It is.')] }));
+    expect(bubble.el.classList.contains('rl-qa-asking')).toBe(false);
+  });
+});
+
+describe('the bubble’s question of changes outside the selection (#1593)', () => {
+  const asked = view({
+    turns: [turn('Use the same wording everywhere.', 'The same phrase is in two more paragraphs.')],
+    reach: {
+      agentName: 'Claude',
+      handle: 'claude-ada',
+      count: 2,
+      quotes: ['first passage', 'second passage'],
+    },
+  });
+
+  /** A bubble that says what was answered to the question. */
+  function asking() {
+    const answers: string[] = [];
+    const bubble = createBubble({
+      submit: noop,
+      close: noop,
+      stop: noop,
+      consent: noop,
+      dismiss: noop,
+      makeComment: noop,
+      openWindow: noop,
+      copy: noop,
+      has: () => true,
+      show: noop,
+      resized: noop,
+      focusDocument: noop,
+      answerReach: (answer) => answers.push(answer),
+    });
+    document.body.append(bubble.el);
+    return { bubble, answers };
+  }
+  const card = (bubble: Bubble) => bubble.el.querySelector<HTMLElement>('.rl-qa-reach');
+
+  it('asks under the answer how many paragraphs the agent wants to change, and offers Allow and Only the Selection', () => {
+    const { bubble, answers } = asking();
+    bubble.render(asked);
+    expect(card(bubble)?.hidden).toBe(false);
+    expect(card(bubble)?.textContent).toContain('Claude wants to change 2 more paragraphs. Allow?');
+    expect(card(bubble)?.textContent).toContain(
+      'They are outside your selection. Changes stay suggestions you can reject.',
+    );
+    const buttons = [...card(bubble)!.querySelectorAll('button')];
+    expect(buttons.map((button) => button.textContent)).toEqual(['Allow', 'Only the Selection']);
+    buttons[0]!.click();
+    buttons[1]!.click();
+    expect(answers).toEqual(['allow', 'selection']);
+    // It follows the answer in the exchange, and comes before the follow-up field.
+    const at = (name: string) =>
+      [...bubble.el.children].findIndex((child) => child.classList.contains(name));
+    expect(at('rl-qa-exchange')).toBeLessThan(at('rl-qa-reach'));
+    expect(at('rl-qa-reach')).toBeLessThan(at('rl-qa-composer'));
+  });
+
+  it('draws its dot in the agent’s color, as the document does, and gray where that is not known', () => {
+    const { bubble } = asking();
+    bubble.render(asked);
+    expect(bubble.el.querySelector('.rl-qa-reach-title')?.classList).toContain('rl-author-0');
+    bubble.render({ ...asked, agentColor: 3 });
+    expect(bubble.el.querySelector('.rl-qa-reach-title')?.classList).toContain('rl-author-3');
+    expect(bubble.el.querySelector('.rl-qa-reach-title')?.classList).not.toContain('rl-author-0');
+  });
+
+  it('says one paragraph for one, and goes when there is no question', () => {
+    const { bubble } = asking();
+    bubble.render({
+      ...asked,
+      reach: { agentName: 'Codex', handle: 'codex-ada', count: 1, quotes: ['passage'] },
+    });
+    expect(card(bubble)?.textContent).toContain('Codex wants to change 1 more paragraph. Allow?');
+    bubble.render({ ...asked, reach: null });
+    expect(card(bubble)?.hidden).toBe(true);
+  });
+
+  it('keeps the actions away while it asks, and gives them back', () => {
+    const { bubble } = asking();
+    bubble.render(asked);
+    expect(bubble.el.querySelector<HTMLElement>('.rl-qa-actions')?.hidden).toBe(true);
+    bubble.render({ ...asked, reach: null });
+    expect(bubble.el.querySelector<HTMLElement>('.rl-qa-actions')?.hidden).toBe(false);
+  });
+
+  it('never takes the keyboard from the field', () => {
+    const { bubble } = asking();
+    bubble.render(view({ turns: asked.turns }));
+    bubble.focusField();
+    const field = bubble.el.querySelector('textarea')!;
+    expect(document.activeElement).toBe(field);
+    bubble.render(asked);
+    expect(document.activeElement).toBe(field);
+  });
+});
+
 describe('the bubble’s top edge takes hold of it (#1590)', () => {
   /** A bubble that says where it is moved to, and whose place is `left`, `top`. */
   function movable(left = 300, top = 120) {
@@ -645,5 +761,136 @@ describe('the bubble’s top edge takes hold of it (#1590)', () => {
     const down = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 });
     grip(bubble).dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true);
+  });
+});
+
+describe('the bubble’s list of the changes the agent suggested (#1593)', () => {
+  const listed = view({
+    turns: [turn('Can you tighten this?', 'Shorter, and it keeps the date.')],
+    changes: { agentName: 'Claude', pending: 1, decided: null },
+  });
+
+  /** A bubble that says what the buttons of the list did. */
+  function listing() {
+    const calls: string[] = [];
+    const bubble = createBubble({
+      submit: noop,
+      close: noop,
+      stop: noop,
+      consent: noop,
+      dismiss: noop,
+      makeComment: noop,
+      openWindow: noop,
+      copy: noop,
+      has: () => true,
+      show: noop,
+      resized: noop,
+      focusDocument: noop,
+      decideChanges: (decision) => calls.push(decision),
+      showChange: () => calls.push('show'),
+    });
+    document.body.append(bubble.el);
+    return { bubble, calls };
+  }
+  const section = (bubble: Bubble) => bubble.el.querySelector<HTMLElement>('.rl-qa-changes');
+  const title = (bubble: Bubble) =>
+    section(bubble)?.querySelector('.rl-qa-changes-title')?.textContent;
+
+  it('says how many changes there are, offers Accept, Reject and Show, and says that Undo takes them back', () => {
+    const { bubble, calls } = listing();
+    bubble.render(listed);
+    expect(section(bubble)?.hidden).toBe(false);
+    expect(title(bubble)).toBe('1 suggested change');
+    const buttons = [...section(bubble)!.querySelectorAll('button')];
+    expect(buttons.map((found) => found.textContent)).toEqual(['Accept', 'Reject', 'Show']);
+    for (const found of buttons) found.click();
+    expect(calls).toEqual(['accept', 'reject', 'show']);
+    expect(section(bubble)?.textContent).toMatch(
+      /Claude’s change is a tracked change in the text\. (⌘Z|Ctrl\+Z) takes it back\./,
+    );
+  });
+
+  it('says them for several, and for another agent', () => {
+    const { bubble } = listing();
+    bubble.render({ ...listed, changes: { agentName: 'Codex', pending: 3, decided: null } });
+    expect(title(bubble)).toBe('3 suggested changes');
+    expect(section(bubble)?.textContent).toMatch(
+      /Codex’s changes are tracked changes in the text\. (⌘Z|Ctrl\+Z) takes them back\./,
+    );
+  });
+
+  it('draws its dot in the agent’s color, as the document does, and gray where that is not known', () => {
+    const { bubble } = listing();
+    bubble.render(listed);
+    expect(section(bubble)?.querySelector('.rl-qa-changes-title')?.classList).toContain(
+      'rl-author-0',
+    );
+    bubble.render({ ...listed, agentColor: 2 });
+    expect(section(bubble)?.querySelector('.rl-qa-changes-title')?.classList).toContain(
+      'rl-author-2',
+    );
+  });
+
+  it('draws Accept and Reject with their icons, as the rail does, and Show quietly', () => {
+    const { bubble } = listing();
+    bubble.render(listed);
+    const [accept, reject, show] = [...section(bubble)!.querySelectorAll('button')];
+    expect(accept?.querySelector('svg')).not.toBeNull();
+    expect(reject?.querySelector('svg')).not.toBeNull();
+    expect(show?.querySelector('svg')).toBeNull();
+    expect(show?.classList).toContain('rl-qa-changes-show');
+  });
+
+  it('comes after the answer and before the follow-up field, and is not there without changes', () => {
+    const { bubble } = listing();
+    bubble.render(view({ turns: listed.turns }));
+    expect(section(bubble)?.hidden).toBe(true);
+    bubble.render(listed);
+    const at = (name: string) =>
+      [...bubble.el.children].findIndex((child) => child.classList.contains(name));
+    expect(at('rl-qa-exchange')).toBeLessThan(at('rl-qa-changes'));
+    expect(at('rl-qa-changes')).toBeLessThan(at('rl-qa-composer'));
+    bubble.render({ ...listed, changes: null });
+    expect(section(bubble)?.hidden).toBe(true);
+  });
+
+  it('says what was done once none is left to decide, and that Undo takes it back', () => {
+    const { bubble } = listing();
+    bubble.render({
+      ...listed,
+      changes: { agentName: 'Claude', pending: 0, decided: 'accepted' },
+    });
+    expect(title(bubble)).toBe('Accepted');
+    expect(section(bubble)?.querySelectorAll('button')).toHaveLength(0);
+    expect(section(bubble)?.textContent).toMatch(/(⌘Z|Ctrl\+Z) takes it back\./);
+    bubble.render({
+      ...listed,
+      changes: { agentName: 'Claude', pending: 0, decided: 'rejected' },
+    });
+    expect(title(bubble)).toBe('Rejected');
+    // Nothing left and nothing done (decided elsewhere, or taken back): nothing is shown.
+    bubble.render({ ...listed, changes: { agentName: 'Claude', pending: 0, decided: null } });
+    expect(section(bubble)?.hidden).toBe(true);
+  });
+
+  it('is drawn again only when it changes, and never takes the keyboard from the field', () => {
+    const { bubble } = listing();
+    bubble.render(listed);
+    bubble.focusField();
+    const field = bubble.el.querySelector('textarea')!;
+    expect(document.activeElement).toBe(field);
+    const first = section(bubble)?.querySelector('button');
+    bubble.render(listed);
+    expect(section(bubble)?.querySelector('button')).toBe(first);
+    first?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('is a named group for a screen reader, which reads it when it changes', () => {
+    const { bubble } = listing();
+    bubble.render(listed);
+    expect(section(bubble)?.getAttribute('role')).toBe('group');
+    expect(section(bubble)?.getAttribute('aria-label')).toBe('Suggested changes');
+    expect(section(bubble)?.getAttribute('aria-live')).toBe('polite');
   });
 });

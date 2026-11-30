@@ -2,6 +2,11 @@
 //! may read, which the file sidebar shows. It is the repository root when the document is in a git
 //! repository, and otherwise the document's own folder. Finding it, and listing it as git would,
 //! with what `.gitignore` ignores left out, needs no git: the `ignore` crate reads the ignore files.
+//!
+//! The pictures a document shows come from further than its project (#1557): from anywhere in the
+//! home folder, or for a document on another drive, anywhere on that drive (`reach_of`), with a
+//! repository or without one. That reach is for pictures alone: no sidebar lists it, no agent
+//! reads it, and no window opens what is in it but an image.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -73,6 +78,88 @@ pub fn root_of(document: &Path, home: Option<&Path>) -> ProjectRoot {
         is_repo: repo.is_some(),
         too_broad: too_broad(folder, home),
     }
+}
+
+/// How the disk is divided into drives, which the tests stand in for.
+trait Drives {
+    /// Whether the folders are on one drive.
+    fn same(&self, a: &Path, b: &Path) -> bool;
+    /// The root of the drive `folder` is on: the topmost folder, from `folder` up, that is on it.
+    fn root(&self, folder: &Path) -> PathBuf;
+}
+
+/// The disk the app runs on.
+struct Disk;
+
+#[cfg(unix)]
+impl Disk {
+    /// The device a folder is on, which differs from its parent's where a drive is mounted.
+    fn device(folder: &Path) -> Option<u64> {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(folder)
+            .ok()
+            .map(|metadata| metadata.dev())
+    }
+}
+
+#[cfg(unix)]
+impl Drives for Disk {
+    fn same(&self, a: &Path, b: &Path) -> bool {
+        matches!((Self::device(a), Self::device(b)), (Some(a), Some(b)) if a == b)
+    }
+
+    fn root(&self, folder: &Path) -> PathBuf {
+        let device = Self::device(folder);
+        let mut top = folder;
+        for above in folder.ancestors().skip(1) {
+            if Self::device(above) != device {
+                break;
+            }
+            top = above;
+        }
+        top.to_path_buf()
+    }
+}
+
+#[cfg(not(unix))]
+impl Drives for Disk {
+    /// A drive is a letter, or a server's share: the prefix the path begins with.
+    fn same(&self, a: &Path, b: &Path) -> bool {
+        a.components().next() == b.components().next()
+    }
+
+    fn root(&self, folder: &Path) -> PathBuf {
+        folder
+            .components()
+            .take_while(|part| {
+                matches!(
+                    part,
+                    std::path::Component::Prefix(_) | std::path::Component::RootDir
+                )
+            })
+            .collect()
+    }
+}
+
+/// The folder a document's pictures may come from besides its project (#1557): the home folder,
+/// wherever in it the document is, and for one on another drive than the home folder's, that
+/// drive. The preview loads pictures from anywhere in it, with a repository or without, and the
+/// person is asked before Save As or Move To copies one that is outside the project along
+/// (`image_files::carry`). None where the home folder isn't known: then only the project is.
+pub fn reach_of(document: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    reach_with(document, home, &Disk)
+}
+
+/// `reach_of`, on the drives `drives` tells of.
+fn reach_with(document: &Path, home: Option<&Path>, drives: &dyn Drives) -> Option<PathBuf> {
+    let home = home?;
+    let own = document.parent().unwrap_or(document);
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    // In the home folder, or on its drive: the home folder. A drive mounted inside it is still in it.
+    if real(own).starts_with(real(home)) || drives.same(own, home) {
+        return Some(home.to_path_buf());
+    }
+    Some(drives.root(own))
 }
 
 /// Whether a folder is too broad to be a project: the disk's root, by whatever name (such as
@@ -187,6 +274,20 @@ fn list_with(root: &Path, folder: &Path, global_excludes: bool) -> Result<Vec<Fi
 fn openable_in(shown: &[PathBuf], root: &Path, path: &Path) -> Result<PathBuf, String> {
     let real_root = shown_root(shown, root).ok_or_else(|| cannot_open(path))?;
     openable(&real_root, path)
+}
+
+/// `openable_in` for a picture in the reach of a document (`reach_of`): the folders are not shown
+/// by any sidebar, so no PDF opens from them, nor anything but an image.
+fn openable_picture_in(reach: &[PathBuf], root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let real = openable_in(reach, root, path)?;
+    let is_pdf = real
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"));
+    if is_pdf {
+        Err(cannot_open(path))
+    } else {
+        Ok(real)
+    }
 }
 
 /// The extensions, lowercase, of the files a link in a document opens in another app: images and
@@ -394,6 +495,9 @@ pub struct Projects {
     /// The own folders of documents whose project is too broad: the preview may load their images
     /// and nothing else there is shown (#451). Never listed, read or opened by a window.
     image_only: Mutex<Vec<PathBuf>>,
+    /// The folders a document's pictures may come from besides its project (`reach_of`, #1557):
+    /// the preview loads their images and nothing else there is shown, listed, read or opened.
+    reach: Mutex<Vec<PathBuf>>,
     /// Told of each folder as it is first shown (`on_new_folder`).
     on_new: OnceLock<FolderShown>,
 }
@@ -401,8 +505,9 @@ pub struct Projects {
 impl Projects {
     /// Calls `then` with each folder the first time it is shown, and whether all it holds is shown
     /// (`false` for the own folder of a document whose project is too broad: its files alone).
-    /// The app uses it to let the preview load the images of a project and of no other folder
-    /// (`images`). Only the first call counts.
+    /// The folders are the projects the sidebars show and, for pictures, the reach of each document
+    /// (`reach_of`). The app uses it to let the preview load the images of those and of no other
+    /// folder (`images`). Only the first call counts.
     pub fn on_new_folder(&self, then: impl Fn(&Path, bool) + Send + Sync + 'static) {
         let _ = self.on_new.set(Box::new(then));
     }
@@ -413,10 +518,43 @@ impl Projects {
         self.show_with(file, std::env::home_dir().as_deref());
     }
 
-    fn show_with(&self, file: &Path, home: Option<&Path>) {
+    /// `show`, with the home folder it works from given.
+    pub(crate) fn show_with(&self, file: &Path, home: Option<&Path>) {
         if !is_direct(file) {
             return;
         }
+        self.show_project(file, home);
+        // Its pictures may come from further than its project (#1557), and from nothing else.
+        if let Some(reach) = reach_of(file, home) {
+            self.show_reach(reach);
+        }
+    }
+
+    /// Tells of the folder the pictures of a document may come from, the first time.
+    fn show_reach(&self, reach: PathBuf) {
+        let mut shown = self
+            .reach
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if shown.contains(&reach) {
+            return;
+        }
+        shown.push(reach.clone());
+        drop(shown);
+        if let Some(then) = self.on_new.get() {
+            then(&reach, true);
+        }
+    }
+
+    /// The folders pictures may come from besides the projects: for the images alone.
+    pub fn reach_folders(&self) -> Vec<PathBuf> {
+        self.reach
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn show_project(&self, file: &Path, home: Option<&Path>) {
         // Where the project is too broad, no folder is shown: `list_folder`, `real_path` and
         // `open_default` give a window nothing of the home folder or what is above it. Only the
         // document's own folder, where paste and crop write its images, loads them in the preview.
@@ -748,22 +886,126 @@ pub fn read_named_file(app: AppHandle, path: String) -> Result<String, String> {
     named_text(&folders, Path::new(&path))
 }
 
-/// A window asks to load the images of its document's project: it may when it may use the
-/// document (`file_scope::held`), which shows the project and lets the page load them (`images`).
-/// The page asks, and waits for the answer, so that the images it draws next can load.
+/// The most bytes one added entry may be (a BibTeX entry is far smaller).
+const MAX_APPENDED_BYTES: usize = 64 * 1024;
+
+/// Adds `text`, a BibTeX entry, to the end of the bibliography at `path`, which is made when it
+/// isn't there: Insert Citation's write. The file must be a `.bib` or `.bibtex` one, as it really
+/// is, inside a project a sidebar shows and neither hidden nor ignored (`shown_in`); a new one is
+/// made in a folder that is. Nothing already in it is changed: the entry goes after a blank line.
+fn append_bibliography(folders: &[PathBuf], path: &Path, text: &str) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string());
+    let cannot = || {
+        format!(
+            "Couldn’t add to “{}”.",
+            name.clone()
+                .unwrap_or_else(|| path.to_string_lossy().to_string())
+        )
+    };
+    let bibliography = path.extension().is_some_and(|extension| {
+        let own = extension.to_string_lossy().to_lowercase();
+        own == "bib" || own == "bibtex"
+    });
+    if !bibliography || text.is_empty() || text.len() > MAX_APPENDED_BYTES || text.contains('\0') {
+        return Err(cannot());
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).append(true);
+    let (mut file, existing) = if std::fs::symlink_metadata(path).is_ok() {
+        let real = shown_in(folders, path, true).map_err(|_| cannot())?;
+        let file = options.open(&real).map_err(|_| cannot())?;
+        (file, true)
+    } else {
+        // A new file: in a folder the sidebar shows, with a name that isn't hidden.
+        let parent = path.parent().ok_or_else(cannot)?;
+        let real_parent = std::fs::canonicalize(parent).map_err(|_| cannot())?;
+        let hidden_name = name.as_deref().is_none_or(|name| name.starts_with('.'));
+        let inside = folders.iter().any(|folder| {
+            real_parent
+                .strip_prefix(file_scope::real(folder))
+                .is_ok_and(|below| !file_scope::is_hidden_below(below))
+        });
+        if hidden_name || !inside {
+            return Err(cannot());
+        }
+        let file = options
+            .create_new(true)
+            .open(real_parent.join(name.as_deref().unwrap_or_default()))
+            .map_err(|_| cannot())?;
+        (file, false)
+    };
+    let mut before = Vec::new();
+    if existing {
+        let metadata = file.metadata().map_err(|_| cannot())?;
+        if !metadata.is_file() || metadata.len() > MAX_NAMED_BYTES {
+            return Err(cannot());
+        }
+        (&file)
+            .take(MAX_NAMED_BYTES)
+            .read_to_end(&mut before)
+            .map_err(|_| cannot())?;
+    }
+    // A blank line between the entry before and this one.
+    let gap = if before.iter().all(u8::is_ascii_whitespace) || before.ends_with(b"\n\n") {
+        ""
+    } else if before.ends_with(b"\n") {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let mut entry = format!("{gap}{text}");
+    if !entry.ends_with('\n') {
+        entry.push('\n');
+    }
+    file.write_all(entry.as_bytes()).map_err(|_| cannot())
+}
+
+/// Adds a BibTeX entry to a document's bibliography (`append_bibliography`). Fails with a line to
+/// show the person.
 #[tauri::command(async)]
-pub fn show_images(app: AppHandle, path: String) -> bool {
-    file_scope::held(&app, &path)
+pub fn append_bibliography_entry(app: AppHandle, path: String, text: String) -> Result<(), String> {
+    let folders = app.state::<Projects>().folders();
+    append_bibliography(&folders, Path::new(&path), &text)
+}
+
+/// A window asks to load the images of its document's project, and of its reach (`reach_of`,
+/// #1557): it may when it may use the document (`file_scope::held`), which shows both and lets the
+/// page load their images (`images`). The page asks, and waits for the answer, so that the images
+/// it draws next can load. The answer is the folder the pictures may come from besides the project,
+/// which the page leaves to the preview; None for a document the window may not use. With no home
+/// folder known it is the project's own folder.
+#[tauri::command(async)]
+pub fn show_images(app: AppHandle, path: String) -> Option<String> {
+    if !file_scope::held(&app, &path) {
+        return None;
+    }
+    let file = Path::new(&path);
+    let home = std::env::home_dir();
+    let reach =
+        reach_of(file, home.as_deref()).unwrap_or_else(|| root_of(file, home.as_deref()).folder());
+    Some(reach.to_string_lossy().into_owned())
 }
 
 /// Opens an image or a PDF inside the project folder `root` in Preview, or on other systems in its
-/// default app (`openable_in`, `viewer`), if a sidebar shows that folder (`Projects`). Fails with a
-/// line to show the person.
+/// default app (`openable_in`, `viewer`), if a sidebar shows that folder (`Projects`). A picture,
+/// but no PDF, may also be in the reach of a document (`reach_of`, #1557): the `root` is that
+/// folder then. Fails with a line to show the person.
 #[tauri::command(async)]
 pub fn open_default(app: AppHandle, root: String, path: String) -> Result<(), String> {
-    let shown = app.state::<Projects>().folders();
+    let projects = app.state::<Projects>();
+    let shown = projects.folders();
     // The file as it really is, so that what opens is what was checked.
-    let real = openable_in(&shown, Path::new(&root), Path::new(&path))?;
+    let real = openable_in(&shown, Path::new(&root), Path::new(&path)).or_else(|refusal| {
+        openable_picture_in(
+            &projects.reach_folders(),
+            Path::new(&root),
+            Path::new(&path),
+        )
+        .map_err(|_| refusal)
+    })?;
     let opened = viewer(&real).status().is_ok_and(|status| status.success());
     if opened {
         Ok(())
@@ -1020,6 +1262,7 @@ mod tests {
     #[test]
     fn a_folder_is_told_of_once_when_first_shown() {
         let repo = folder("images");
+        let home = folder("images-elsewhere-home");
         make(&repo, &[".git/", "docs/plan.md"]);
         let told = std::sync::Arc::new(Mutex::new(Vec::<(PathBuf, bool)>::new()));
         let projects = Projects::default();
@@ -1027,11 +1270,18 @@ mod tests {
         projects.on_new_folder(move |folder, whole| {
             log.lock().unwrap().push((folder.to_path_buf(), whole))
         });
-        projects.show(&repo.join("docs/plan.md"));
-        projects.show(&repo.join("docs/other.md"));
-        assert_eq!(*told.lock().unwrap(), [(repo.clone(), true)]);
+        projects.show_with(&repo.join("docs/plan.md"), Some(&home));
+        projects.show_with(&repo.join("docs/other.md"), Some(&home));
+        // The project, and the reach its pictures have besides it (#1557): each once.
+        assert_eq!(
+            *told.lock().unwrap(),
+            [(repo.clone(), true), (home.clone(), true)]
+        );
+        // The reach is no folder a sidebar shows.
         assert_eq!(projects.folders(), std::slice::from_ref(&repo));
+        assert_eq!(projects.reach_folders(), std::slice::from_ref(&home));
         fs::remove_dir_all(&repo).unwrap();
+        fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
@@ -1045,8 +1295,12 @@ mod tests {
         });
         make(&home, &["note.md", "notes/plan.md", "Private/"]);
         projects.show_with(&home.join("note.md"), Some(&home));
-        // Only the document's own folder is told of, for its images alone; no sidebar has it.
-        assert_eq!(*told.lock().unwrap(), [(home.clone(), false)]);
+        // Its own folder is told of, for its images alone; no sidebar has it. So is its reach, the
+        // home folder with all it holds, for its pictures alone (#1557).
+        assert_eq!(
+            *told.lock().unwrap(),
+            [(home.clone(), false), (home.clone(), true)]
+        );
         assert!(projects.folders().is_empty());
         // So nothing of it is listed, read or opened, as no sidebar shows it.
         assert!(list_shown(&projects.folders(), &home, &home).is_err());
@@ -1056,8 +1310,157 @@ mod tests {
         assert!(projects.folders().is_empty());
         // Shown twice, told of once.
         projects.show_with(&home.join("note.md"), Some(&home));
-        assert_eq!(told.lock().unwrap().len(), 2);
+        assert_eq!(told.lock().unwrap().len(), 4);
         fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// Drives the tests tell of: a folder is on the drive whose name its path starts with, one
+    /// folder below the root `/disks`.
+    struct Fake;
+    impl Drives for Fake {
+        fn same(&self, a: &Path, b: &Path) -> bool {
+            self.root(a) == self.root(b)
+        }
+        fn root(&self, folder: &Path) -> PathBuf {
+            let mut parts = folder.components();
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(root), Some(disks), Some(name)) if disks.as_os_str() == "disks" => {
+                    PathBuf::from(root.as_os_str())
+                        .join("disks")
+                        .join(name.as_os_str())
+                }
+                _ => PathBuf::from("/"),
+            }
+        }
+    }
+
+    #[test]
+    fn pictures_may_come_from_anywhere_in_the_home_folder_with_or_without_a_repository() {
+        let disk = folder("reach-home");
+        make(
+            &disk,
+            &[
+                "ada/notes/plan.md",
+                "ada/shared/map.png",
+                "ada/repo/.git/",
+                "ada/repo/doc.md",
+            ],
+        );
+        let home = disk.join("ada");
+        // A document in a plain folder, in a repository, and in the home folder itself: the home
+        // folder, as given.
+        for document in ["ada/notes/plan.md", "ada/repo/doc.md", "ada/plan.md"] {
+            assert_eq!(
+                reach_with(&disk.join(document), Some(&home), &Fake),
+                Some(home.clone()),
+                "{document}"
+            );
+        }
+        // Where the home folder isn't known, the project alone has pictures.
+        assert_eq!(
+            reach_with(&disk.join("ada/notes/plan.md"), None, &Fake),
+            None
+        );
+        fs::remove_dir_all(&disk).unwrap();
+    }
+
+    #[test]
+    fn pictures_may_come_from_the_drive_of_a_document_that_is_not_on_the_home_folders() {
+        let home = Path::new("/disks/main/Users/ada");
+        // Another drive: all of it, wherever the document is on it.
+        assert_eq!(
+            reach_with(
+                Path::new("/disks/usb/work/notes/plan.md"),
+                Some(home),
+                &Fake
+            ),
+            Some(PathBuf::from("/disks/usb"))
+        );
+        // The home folder's drive, outside the home folder: the home folder.
+        assert_eq!(
+            reach_with(
+                Path::new("/disks/main/Users/Shared/plan.md"),
+                Some(home),
+                &Fake
+            ),
+            Some(home.to_path_buf())
+        );
+    }
+
+    #[test]
+    fn the_reach_of_a_drive_on_this_disk_is_where_its_device_changes() {
+        // The temp folder and the home folder given are on one device here: the home folder.
+        let one = folder("reach-disk-one");
+        let two = folder("reach-disk-two");
+        make(&one, &["plan.md"]);
+        assert_eq!(
+            reach_of(&one.join("plan.md"), Some(&two)),
+            Some(two.clone())
+        );
+        fs::remove_dir_all(&one).unwrap();
+        fs::remove_dir_all(&two).unwrap();
+    }
+
+    #[test]
+    fn the_preview_is_told_of_a_reach_once_and_no_sidebar_shows_it() {
+        let disk = folder("reach-told");
+        make(
+            &disk,
+            &["ada/notes/plan.md", "ada/other/b.md", "ada/shared/map.png"],
+        );
+        let home = disk.join("ada");
+        let told = std::sync::Arc::new(Mutex::new(Vec::<(PathBuf, bool)>::new()));
+        let projects = Projects::default();
+        let log = told.clone();
+        projects.on_new_folder(move |folder, whole| {
+            log.lock().unwrap().push((folder.to_path_buf(), whole))
+        });
+        projects.show_with(&home.join("notes/plan.md"), Some(&home));
+        projects.show_with(&home.join("other/b.md"), Some(&home));
+        // Two projects, and the one reach, which holds all the home folder holds.
+        assert_eq!(
+            *told.lock().unwrap(),
+            [
+                (home.join("notes"), true),
+                (home.clone(), true),
+                (home.join("other"), true)
+            ]
+        );
+        assert_eq!(projects.folders(), [home.join("notes"), home.join("other")]);
+        assert_eq!(projects.reach_folders(), std::slice::from_ref(&home));
+        // What the sidebars show is untouched: the reach is no folder a window may list or open.
+        assert!(list_shown(&projects.folders(), &home, &home).is_err());
+        assert!(openable_in(&projects.folders(), &home, &home.join("shared/map.png")).is_err());
+        fs::remove_dir_all(&disk).unwrap();
+    }
+
+    #[test]
+    fn opens_a_picture_but_no_pdf_in_the_reach_of_a_document() {
+        let disk = folder("open-reach");
+        make(
+            &disk,
+            &[
+                "ada/shared/map.png",
+                "ada/shared/plan.pdf",
+                "ada/.hidden/secret.png",
+                "other/photo.png",
+            ],
+        );
+        let (home, other) = (disk.join("ada"), disk.join("other"));
+        let reach = [home.clone()];
+        let open = |root: &Path, path: &Path| openable_picture_in(&reach, root, path);
+        let map = home.join("shared/map.png");
+        assert_eq!(open(&home, &map), Ok(fs::canonicalize(&map).unwrap()));
+        // No PDF: nothing a sidebar doesn't show opens but an image.
+        assert!(open(&home, &home.join("shared/plan.pdf")).is_err());
+        // Nothing hidden, and nothing beside the reach, whatever the root says.
+        assert!(open(&home, &home.join(".hidden/secret.png")).is_err());
+        assert!(open(&home, &other.join("photo.png")).is_err());
+        assert!(open(&other, &other.join("photo.png")).is_err());
+        assert!(open(Path::new("/"), &map).is_err());
+        // Where nothing is reached, nothing opens.
+        assert!(openable_picture_in(&[], &home, &map).is_err());
+        fs::remove_dir_all(&disk).unwrap();
     }
 
     fn root(folder: &Path, is_repo: bool, too_broad: bool) -> ProjectRoot {
@@ -2096,5 +2499,68 @@ mod tests {
             serde_json::to_value(entry).unwrap(),
             serde_json::json!({ "name": "docs", "path": "/repo/docs", "isDir": true })
         );
+    }
+
+    #[test]
+    fn adds_an_entry_to_a_bibliography_in_a_shown_project() {
+        let disk = folder("append-bib");
+        make(
+            &disk,
+            &[
+                "proj/.git/",
+                "proj/doc.qmd",
+                "proj/refs.bib",
+                "proj/.hidden/",
+            ],
+        );
+        let root = disk.join("proj");
+        let folders = vec![root.clone()];
+        // Into a file that is there: after a blank line, the rest untouched.
+        fs::write(root.join("refs.bib"), "@book{a,\n  title = {A}\n}\n").unwrap();
+        append_bibliography(
+            &folders,
+            &root.join("refs.bib"),
+            "@book{b,\n  title = {B}\n}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("refs.bib")).unwrap(),
+            "@book{a,\n  title = {A}\n}\n\n@book{b,\n  title = {B}\n}\n"
+        );
+        // Into one that isn't: made, with the entry alone.
+        append_bibliography(&folders, &root.join("references.bib"), "@book{c}").unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("references.bib")).unwrap(),
+            "@book{c}\n"
+        );
+        // Not a bibliography, a hidden folder, a name that is hidden, a folder that isn't shown,
+        // and a text that is empty or has a NUL.
+        for (path, text) in [
+            (root.join("doc.qmd"), "x"),
+            (root.join(".hidden/refs.bib"), "x"),
+            (root.join(".refs.bib"), "x"),
+            (disk.join("elsewhere.bib"), "x"),
+            (root.join("..").join("escape.bib"), "x"),
+            (root.join("refs.bib"), ""),
+            (root.join("refs.bib"), "a\0b"),
+        ] {
+            assert!(
+                append_bibliography(&folders, &path, text).is_err(),
+                "{path:?}"
+            );
+        }
+        assert!(!disk.join("elsewhere.bib").exists());
+        assert!(!disk.join("escape.bib").exists());
+    }
+
+    #[test]
+    fn an_entry_goes_nowhere_a_link_leads_out_of_the_project() {
+        let disk = folder("append-link");
+        make(&disk, &["proj/.git/", "outside.bib"]);
+        let root = disk.join("proj");
+        symlink(disk.join("outside.bib"), root.join("refs.bib")).unwrap();
+        let folders = vec![root.clone()];
+        assert!(append_bibliography(&folders, &root.join("refs.bib"), "@book{c}").is_err());
+        assert_eq!(fs::read_to_string(disk.join("outside.bib")).unwrap(), "");
     }
 }

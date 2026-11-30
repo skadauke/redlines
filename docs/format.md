@@ -927,7 +927,10 @@ away.
   one item of a numbered list can renumber the items after it, as Markdown reads them; that is no
   change of their text.
 - Its markers go only where §3.1 lets a marker go: not after a backslash at the end of a line, not
-  between a hard break and the line end, and not inside a link, a tag or a code span.
+  between a hard break and the line end, and not inside a link, a tag or a code span. With Track
+  Changes off an indent writes no marker, so this asks nothing of it: an item whose text has a bare
+  marker's line under it (`- a⏎  -`, a heading to Markdown, the `-` its setext underline), where
+  a closer after the `-` would make the line text, is indented with that line (#1566).
 - Indenting a list item moves it, and the lines under it, to the content column of the item before
   it, as that item's child. Outdenting moves it to its parent's column. In a quote (or a quote in a quote) the item is read behind its `>` markers: its indentation and
   `N` are the spaces after them, each line moves by the same number after its own markers, and a
@@ -1343,6 +1346,36 @@ typed at the end of the item's first line is escaped: the digits typed in front 
 period, Backspace that leaves `1.`, a paste, and a line that goes on under the digits are written
 as they are, and read as the empty numbered list. Tested:
 `typed-number.test.ts` of `packages/editor/src/blocks`.
+
+**Spaces at the start of an item's text.** CommonMark reads one to four spaces after a list item's
+marker as the marker's own, and five or more as one space and an item whose text is indented code
+(micromark 4.0.2 reads `-     a` as `<ul><li><pre><code>a`). A space at the start of an item's text
+therefore shows in no view, and each one moves the column the item's text starts at: at the fifth
+the text turns into code (#1565: Return after `-    two`, then a space and a word, wrote
+`-     word`), and before that the item's own blocks under it, indented to the old column, can fall
+short of the new one or, when the item was split from one with fewer spaces, reach four past it
+and be code (`-   b⏎⏎    -  child`, with a space typed before `b`). Every edit of the text, with
+Track Changes on and off (typing, a paste, autocorrect, an agent's insertion through the library,
+the `redlines` command or the MCP tools), therefore leaves out the spaces it starts with where the
+marker has white space after it already (on either side of the edit, a space or a tab), and keeps
+one after a bare marker, which needs it; an edit that is nothing but such spaces writes nothing.
+A deletion there, from the start of the text (the first word selected and deleted, or replaced by
+spaces), takes the spaces right after it too, which would otherwise start the text (#1639):
+`-    two words` without `two` is `-    words`. It takes them only for a deletion that holds text
+(a selection of only the marker's own spaces takes no more than it holds), and a deletion that
+ends on a later line from the first line of the text leaves that line's indentation only where the
+line starts an indented code block of the item (a blank line before it, the deletion ending at the
+line's start, and four columns or more past the text's own column, a tab counting to the next tab
+stop): `- one⏎⏎      code` without `one⏎⏎` is still code. A lazy line, or one in a quote, loses
+its spaces like any other (`- one⏎        lazy` without `one⏎` is `- lazy`).
+The rule holds where nothing but the line's containers, the item's marker, white space and the
+markers of changes stand before the edit on its line, and the edit may reach on into later lines
+(a selection replaced by a space and a word). Front matter, code, an HTML block and a comment take
+every space as typed, and so does Plain (with Track Changes on, a space typed on a line of an
+HTML block that holds only a list marker, `<div>⏎-    ‸⏎</div>`, is refused for now, as any change
+on a line that is only Markdown syntax: "A line that is only Markdown syntax takes no change."); a file that already holds five spaces is read as it is.
+Tested: `item-spaces.test.ts` of `packages/format` and of `packages/editor/src/blocks`, and
+`item-spaces.spec.ts` of the journeys.
 
 A numbered line other than `1.` right under the text of a list item (`1. a⏎   2. b`, or `2)`) is a
 line of that text, as CommonMark reads it: only a list that starts at 1 interrupts a paragraph, and
@@ -2051,6 +2084,16 @@ with it, where:
 - the range takes the item's marker too;
 - no fine form of the change is written that way: it is written as before, and where that reads
   otherwise than its newest view (micromark), the change is widened (§3.12).
+
+Where the form above isn't taken, the write as before is read too, as any deletion of the whole
+text of an item's first line is (#1519): with all its changes pending in micromark, and beside
+another person's change on that line or in the block after it, in every order of deciding. A task
+item, a rule under the item, or a heading as its first block, which read otherwise that way, are
+widened to a replacement of their unit (§3.12). Where the unit holds another person's change, as
+their deletion of the block after it with a sibling after that, or their insertion at the end of
+the text, no replacement is written either: the deletion is refused, in the words that name whose
+change to decide first ("Decide Bo Chen's change to the block next to this one first."), with
+Track Changes on in the editor as in the library.
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
 in the file) is written after the marker, never before it: the newest view has nothing there, so
@@ -2960,7 +3003,7 @@ it, one per line:
   the header row's last cell. `SPEC` is the old delimiter row as written, as a value (§2.6: a space
   is `\x20`, a pipe `\|`), and the delimiter row holds the new alignment. An agent's replacement
   that changes only the delimiter row is not an alignment change: it is refused, with a change
-  pending or not ("A line that is only Markdown syntax takes no change."). The mark is the table's,
+  pending or not ("Changes on a line made only of formatting symbols can't be tracked."). The mark is the table's,
   not its last column's: here Count is centered, and the mark ends the cell of Price, the last
   column.
 
@@ -3595,6 +3638,16 @@ content after both), but for a thematic break (`- * * *` is one item that holds 
 line or none, follows the tightness that the new text gives what is left of the container, which
 the outdent may change: the gate reads it both ways and keeps the one that reads as intended.
 
+The same holds where the new text ends the quote or the item its first line stands in (#1518): a
+line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the
+new text's last line, `>     two`, stands in a new quote with no item around it, where its
+indentation is code. The new text is read with the unit's prefix in front of its first line, as
+CommonMark and micromark read code in their containers, and a closer at the end of a line of code
+is no place at that rung either. No rung in the quote has a place for one, so such an edit is
+written by a finer form where one reads alike (with CRLF line breaks, the line break right after a
+`>`), and refused otherwise, in the words of the refusal its fine form meets; before, the closer
+was written after the code, which micromark showed as text.
+
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of
 three things holds: the fine write reads otherwise in some order (a run pasted with an HTML tag beside
@@ -3782,15 +3835,38 @@ ledger entry. In a file that keeps its full history it is an `edit` event, as ev
 Changes off is (§3.10, §6.2). An agent's edit is never made so: it is refused, with words for the
 agent.
 
-The question is a sheet with the title "This edit can't be tracked. Make it without tracking?", a line
-that says why, "Don't ask again in this document", Cancel and Make Edit. Return and Escape are
-Cancel; Make Edit is a click or ⌘↩. The edit waits for the answer, whether it is a key, a paste, a drop
-or an input method's composition (which is asked about when it ends), and is made if the document is
-still the one it was made against, and dropped if not. One answer holds for the edits that follow in
-the same run (the same reason, no pause of five seconds). "Don't ask again" is the app's, kept for
-the file by its path and never in the file, so that somebody else who opens it is asked. Where the
-host has no sheet, such an edit is refused as before. One "Don't ask again" covers front matter and
-Plain together: a person who has said it doesn't want either asked.
+Every refusal of a tracked edit that a replacement of a unit is tried for (a mark that can't stand
+where the edit is, code, a pending change that a mark would change) is such an edit: none of them is
+refused where the edit can be made without tracking (#1601). The refusals that stay are those that no
+write sets right: an unreadable ledger, a file that ends inside unclosed code or a comment, Redlines'
+own markup in the new text, and an author nobody named. Another person's pending change in the
+edit's way (their line break taken in or changed with other text, their changes the edit would hide
+in code) is theirs to accept, not to edit around without tracking: it stays a refusal, until the
+question of accepting it covers Track Changes on too. An edit that can't be made without tracking
+either is refused in the same words, so that nobody is asked a question whose yes would be refused.
+A block key (Return, Shift-Return, Backspace, Delete, Tab and Shift-Tab, and Indent and Outdent)
+that Track Changes refuses asks the same, in the words of its refusal ("Taking this item out of its
+list can't be tracked. Make the edit without tracking?"), where the key makes an edit with Track
+Changes off: Make Edit makes that edit. As for typing, one answer holds for five seconds for any
+key that asks in the same words, so a second Backspace that is refused for the same reason in that
+time, on another item, is made at once. Where the key does nothing with Track Changes off either (the
+first item of a list has no item above it to go under), the refusal stands.
+
+The question is a sheet whose title says what can't be tracked and asks: "Changes on a ::: line can't
+be tracked. Make the edit without tracking?" Its first sentence is the refusal's own words, which
+say what can't be tracked and never what to decide first; in front matter it is "Changes in front
+matter can't be tracked.", and in Plain "Changes in Plain can't be tracked.". A line under it says
+why front matter and Plain take no mark, and for every other edit what Make Edit does ("Without
+tracking, the edit leaves no change to accept or reject."); then "Don't ask again in this document",
+Cancel and Make Edit. Return and Escape are Cancel; Make Edit is a click or ⌘↩. The edit waits for the
+answer, whether it is a key, a paste, a drop or an input method's composition (which is asked about
+when it ends), and is made if the document is still the one it was made against, and dropped if not.
+One answer holds for the edits that follow in the same run (the same reason and the same title, no
+pause of five seconds), so that a word typed on a `:::` line is one question. "Don't ask again" is the
+app's, kept for the file by its path and never in the file, so that somebody else who opens it is
+asked. Where the host has no sheet, such an edit is refused as before, in the same words. One "Don't
+ask again" covers every question of an edit that can't be tracked: a person who has said it doesn't
+want any of them asked.
 
 **With Track Changes off** an edit that §3.10 refuses, because it can't be made without changing the
 pending changes around it, is asked about in the same way, with its own title, "This edit can't be
@@ -3843,9 +3919,23 @@ deletion.
   Track Changes on, and moves the closed block, in one step to undo (#1203). Where the closed block
   would have nowhere to go either (it is the only block), nothing is written.
 - **The text.** The moved text is the newest view of the blocks, with the break that the siblings
-  have between them. Another person's pending changes in the blocks are not carried: they stay in
-  the deleted text at the old place, as in any deletion (§3.4), and the copy at the new place has the
-  text they would give if accepted. Ordered lists keep their written numbers.
+  have between them. Ordered lists keep their written numbers.
+- **The blocks' own marks go with them (#1569).** Where the blocks hold marks wholly inside them
+  (another person's insertion, deletion, replacement, comment or highlight, or the mover's own), the
+  copy carries them: the move is written as it would be of the blocks as the original view reads
+  them, a deletion at the old place whose old text is that and an insertion at the new, and the marks
+  are put back live in the copy, the move's insertion split around an insertion (§3.6). That is the
+  shape of a move whose copy someone edits afterwards, and it is decided so (Changes in the copy,
+  below): rejecting the move puts everything back exactly, accepting it leaves the marks pending at
+  the new place, and the marks stay their authors', decided on their own. A mark of the blocks' own
+  starts in their text and ends there, or with the markers right after their last text on its line
+  (a deletion of their last words). The write is kept only where it is decided so: the copy reads as one that carries its marks, rejecting the move gives the
+  body back byte for byte, accepting it gives the file's own text moved, marks and all, and the
+  original view is the file's. It isn't tried, and the move is written by the rules below, where a
+  mark reaches out of the blocks, starts or ends at the copy's edge (an insertion there stands beside
+  the move's insertion, #1517), belongs to a group (an earlier move, a table's rows or columns) or is
+  a split or a format change, and where the blocks' own move has no fine form (an item moved to the
+  top of its list, a table moved past a fence).
 - **When a fine write isn't sound.** The same text can be written by the siblings that the run passes
   moving the other way (the same file when accepted), and if neither is sound the move is widened to
   the blocks from the old place to the new, one substitution that keeps others' changes in its
@@ -3874,8 +3964,9 @@ deletion.
   accepted: the person is asked first and the move is made untracked (§3.13), as for any edit no unit
   can hold. (A format change of another person's in a block the move passes is such a case; a table
   that holds another person's change is moved as the next rule says.)
-- **A table that holds another person's pending change stays where it is (#1373).** Its move is
-  written as the blocks it passes moving the other way, to where the table was, put in on either
+- **Where the copy can't carry them, a block that holds a pending change stays where it is
+  (#1373).** A table that holds another person's pending change, and any block that holds a pending
+  change of no group, anyone's, is moved as the blocks it passes moving the other way, to where the table was, put in on either
   side of the break there: the same file once accepted, one change of the mover's (a deletion and
   an insertion in one group, linked as a move), and nothing in the table is touched. Their change
   stays theirs, at its place, and is decided on its own; accepting or rejecting the move never
@@ -3883,18 +3974,30 @@ deletion.
   written again, which would leave their change in the deleted text and its newest text in the
   copy, and accepting the move would then decide it. The write is kept only where its card decides
   it as one change: rejecting its group gives the file back byte for byte, and accepting it gives the
-  plain move. The person is asked first, as above, where no such write is known yet (#1463):
-  - the blocks it passes hold a pending change, anyone's, the mover's own included, which a fine
-    move of them would rewrite (#1052);
-  - an HTML block, a fence or a thematic break is among them, whose closer would be left alone on
-    its line, or would be read as their text;
-  - the table is moved up past a block with a heading right after it, or is the first block of the
-    file moved down, or the last moved up, where the blocks would need a marker beside its rows;
-  - a second move of the table, right after the first, would write into the first one's insertion,
-    so that neither card decides its own move.
+  plain move. Where no such write is known, another block is written by the rules below, and a
+  table that holds another person's change asks first, as above (#1463): since its copy carries
+  their change, that is left for a table moved past a fence, where a table with no marks is widened
+  too, for the blocks it passes holding a pending change where the copy can't carry it, and for a
+  a widened move that reaches the copy of a move that carries marks, whatever block moves: a
+  replacement that took in that copy would hold it in no old text.
+- **A second move among the mover's own pending move** is one move from where the blocks stood
+  before it, with one card. Where the mover moves blocks again among the siblings of a pending move of
+  her own, and that move's copy carries marks or another mark lies among the blocks the two moves
+  reach, her move is taken back (its copy at the old place again, with its marks), and the order she
+  asks for is reached from there: by no move at all, where it is the order before (a move back, the
+  copy moved back to the old place or a block moved back past it), the first move taken back; by one
+  move of a run of the blocks, those she moved where they can be, written by the rules above. It is
+  kept only where every other mark is still a mark there, which no move from the old place would
+  decide; otherwise, and where the order is no one move from the old one, the move is written as any
+  other. Any move is kept as a fine write only where its card decides it as one change (a write into
+  an earlier move's insertion is not), and a fine write that touches the copy of a move that carries
+  marks is not used, since that move's decisions read it otherwise in some orders: such a move is
+  widened, or asked about where no unit holds it, as a block moved past a list item whose copy
+  carries another person's change is (the review of #1617, where rejecting a second move written
+  into the first left a heading glued to the paragraph).
 - **Pending changes in the blocks.** Where the blocks a move takes out hold a pending change (an
-  insertion, deletion, replacement, split or format change, whoever made it), the move is written as
-  the widened replacement at once: the fine write would put the deletions among the markers of
+  insertion, deletion, replacement, split or format change, whoever made it) that neither rule above
+  writes, the move is written as the widened replacement at once: the fine write would put the deletions among the markers of
   another person's insertion, a mark on each line, and those read otherwise when some are decided
   and others not (#1052). Where no unit holds the replacement, the fine write is tried after it.
 - **Changes in the copy (#1463).** The copy at the new place is the insertion of a move, and what
@@ -3921,16 +4024,27 @@ deletion.
     it and its opener after it, so that no marker of the move is left where its opener stood (at
     the start of an item's text, say). Every order of the decisions reads alike, in a file with LF
     or CRLF line breaks.
+  - **The copy's edges (#1517).** Typing at the copy's very first or last character, by anyone, the
+    mover included, is written beside the move's insertion, as at the edge of any insertion that
+    isn't the typist's own (§3.6), and is the copy's all the same: an insertion of no group whose
+    pieces stand right against the move's insertion, one after another, on the copy's lines (back
+    from a first opener that has no carrier of its own, and on from the last closer) is in the copy,
+    with what stands between its pieces, so that the copy is the same whichever of them is decided
+    first. Only typing at the copy's own start or end is its edge: the run back from the first opener
+    starts the copy's block (its first opener has a carrier, or nothing but a container's prefix
+    stands before it on its line), and the run on from the last closer ends it (nothing but markers
+    after it on its line). Text typed at the end of a list item next to a moved item's copy (whose
+    first opener stands at the end of the item above, before the move's split) is that item's, and
+    so is text at the start of the block after the copy, whatever is decided first (the review of
+    #1647). Rejecting the move takes it back with the block, pending. Accepting it, the move pending,
+    makes its markers the move's insertion's, joined to the pieces they meet, so that its text is the
+    copy's text and the kept copy is written again with it.
 
   A copy with no marks in it is decided as an insertion and a deletion, which reads the same. So is a
   copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
-  builds wrote it, and as typing at the copy's very start or end still joins it until #1517), and one
-  whose marks can't stand at the old place as they are (the decision would change the original view):
-  there the marks in the copy go with its insertion, as in any insertion. That is the cost of the
-  joining at the edges for now: once the mover has typed at the copy's first or last character,
-  another person's change in the copy is decided as before, and rejecting the move takes it away
-  with the copy, or leaves their insertion at the new place (#1517). Typing right before or after
-  their insertion, inside the copy, is no edge of it, and the move stays carried. A copy that holds a mark
+  builds wrote it, at its edges too), and one whose marks can't stand at the old place as they are
+  (the decision would change the original view): there the marks in the copy go with its insertion,
+  as in any insertion. A copy that holds a mark
   reaching out of it (a comment or a deletion across its edge) is decided as an insertion and a
   deletion too. Where the mark runs out across the copy's end, either half still decides the whole
   move, and accepting a change in the copy still writes the kept copy again, so that every order
@@ -3938,18 +4052,21 @@ deletion.
   half is decided alone, as in any move with no marks in its copy. A replacement whose old text takes
   in one half of a move and not the other (§3.12) drops the move's link: the two are an insertion and
   a deletion from then on, since no decision in the old text could reach the kept copy. What another
-  person writes so is not carried back by rejecting the move, and is listed in #1517: an insertion at
-  the copy's first or last character, which stands beside the move's insertion and not in it; an edit
+  person writes so is not carried back by rejecting the move, and is listed in #1517: an edit
   widened over the copy (deleting the whole copy, a format change in it, deleting or moving a row or a
   column of a moved table); a mark across the copy's edge. Tested: `block-move-carried.test.ts`
   (another person's insertion, deletion and substitution in a moved table, up and down; their
   insertion, deletion, substitution and comment in a moved paragraph, and the mover's own, inside the
-  copy and at its edges; a comment, a highlight, a third person's insertion and deletion on and in their
+  copy and at its edges; another person's typing at the edges of a paragraph, a table and an item,
+  and a third person's insertion in it; a comment, a highlight, a third person's insertion and deletion on and in their
   insertion; a list item; the file's last block, moved up; a paragraph and a table in a CRLF file; in
   every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
   tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,
   by a third, judged by micromark).
-- **What the move must not break.** A move writes a blank line above a list where it makes an item that
+- **What the move must not break.** A fine write that puts a marker right after a tag alone on its
+  line (CommonMark's seventh kind of HTML block, a picture given a size) or a thematic break is not
+  used: the line would read as a paragraph, and a closer there goes on the next line (§3.5). The next way is tried, then
+  the widened one. A move writes a blank line above a list where it makes an item that
   can't start a list under a line of text the first of its siblings (an empty item, or a number other
   than 1), and between an HTML block and the block it is put beside (an HTML block takes the next line
   as its own); the blank line is the only text a move writes outside its marks. A plain move of text
@@ -4851,8 +4968,9 @@ A file changes only when its content does.
   where nothing of the list follows the item. Where more of the list follows, the list is replaced
   (§3.12: `<!--sub k3x9 - one⏎- two-->⏎- one⏎  :::…⏎- two<!--/k3x9-->`). Where no list holds it
   (a line of the div that leaves the item, which has no form), the person is asked before it is made
-  without tracking, "This div can't be tracked in a list item. Make it without tracking?" (§3.13), and
-  an agent, which can't be asked, is told in words that say what to do. A div in a list in a quote
+  without tracking, "A div in a list item can't be tracked here, since more of the list follows it.
+  Make the edit without tracking?" (§3.13), and an agent, which can't be asked, is told the same
+  words. A div in a list in a quote
   nested two levels deep, with more of the list after it, is not built.
 - knitr runs code it finds inside HTML comments, in payloads and in the ledger alike, so both
   escape every backtick (§2.5). This was verified with knitr 1.51.

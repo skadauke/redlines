@@ -27,6 +27,7 @@ import { mathFacet, mathOf } from './math.ts';
 import { printedCitations } from './quarto-cites.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
 import { outerDoc, outerFacet } from './reading.ts';
+import { revealsSource } from './reveal.ts';
 
 /** The kinds of target whose chips are drawn, with the word before the number. */
 const KINDS: Readonly<Record<string, string>> = {
@@ -53,16 +54,35 @@ interface Target {
   text: string;
   pos: number;
   end: number;
+  /** Where the label was first written: its attribute block's `{`, or a chunk's `#| label:` line. */
+  at: number;
   /** A section is shown from its heading down, as far as the window goes. */
   section?: boolean;
 }
 
 /** A reference in the text: where it is, and the label it names. */
-interface Reference {
+export interface Reference {
   from: number;
   to: number;
   label: string;
 }
+
+/**
+ * Whether the character at `index` of `text` is escaped, as pandoc reads it: an odd number of
+ * backslashes just before it (`\@sec-t` is the text "@sec-t", `\\@sec-t` a backslash and a
+ * reference).
+ */
+export function escapedAt(text: string, index: number): boolean {
+  let n = 0;
+  while (index - 1 - n >= 0 && text[index - 1 - n] === '\\') n++;
+  return n % 2 === 1;
+}
+
+/** A text with each escaped `@` as the `@` it stands for: `see \\@a` is "see @a". */
+export const unescapedAt = (text: string): string =>
+  text.replace(/(\\+)@/g, (all, run: string) =>
+    run.length % 2 === 1 ? `${run.slice(0, -1)}@` : all,
+  );
 
 interface Read {
   targets: Map<string, Target>;
@@ -122,9 +142,16 @@ function read(doc: Text): Read {
     // Front matter that is never closed is not front matter.
     if (n === 1) numbered = false;
   }
-  const add = (label: string, text: string, pos: number, end: number, section = false) => {
+  const add = (
+    label: string,
+    text: string,
+    pos: number,
+    end: number,
+    at: number,
+    section = false,
+  ) => {
     if (!targets.has(label))
-      targets.set(label, { text, pos, end, ...(section ? { section } : {}) });
+      targets.set(label, { text, pos, end, at, ...(section ? { section } : {}) });
   };
   /** The first and last line of the block of text lines that line `at` is in. */
   const blockOf = (at: number): [number, number] => {
@@ -166,7 +193,7 @@ function read(doc: Text): Read {
         const chunk = CHUNK_LABEL.exec(line.text);
         if (chunk?.[1]) {
           const kind = chunk[1].slice(0, chunk[1].indexOf('-'));
-          add(chunk[1], `${KINDS[kind]} ${next(kind)}`, chunkFrom, doc.length);
+          add(chunk[1], `${KINDS[kind]} ${next(kind)}`, chunkFrom, doc.length, line.from);
           const made = targets.get(chunk[1]);
           if (made && made.pos === chunkFrom) chunkTargets.push(made);
         }
@@ -203,17 +230,19 @@ function read(doc: Text): Read {
           .trim();
         const named = sectionNumber !== '' ? `Section ${sectionNumber}` : title;
         if (named !== '') {
-          add(label, named, line.from, doc.length, true);
+          add(label, named, line.from, doc.length, line.from + (found.index ?? 0), true);
           const made = targets.get(label);
           if (made && made.pos === line.from && depth >= 0) sections.push({ target: made, depth });
         }
       } else {
         const [from, to] = extentOf(n);
-        add(label, `${KINDS[kind]} ${next(kind)}`, from, to);
+        add(label, `${KINDS[kind]} ${next(kind)}`, from, to, line.from + (found.index ?? 0));
       }
     }
     if (text.includes('@')) {
       for (const found of text.matchAll(TOKEN)) {
+        // An escaped `\@sec-t` is the text "@sec-t", no reference.
+        if (escapedAt(text, found.index)) continue;
         const from = line.from + found.index;
         references.push({ from, to: from + found[0].length, label: found[1] ?? '' });
       }
@@ -250,6 +279,11 @@ function read(doc: Text): Read {
 /** The targets of a document by their label (`fig-plot`), the first of each label. */
 export function targetsOf(doc: Text): Map<string, Target> {
   return read(doc).targets;
+}
+
+/** The references of a document (`@fig-plot`), in order, with the label each names. */
+export function referencesOf(doc: Text): readonly Reference[] {
+  return read(doc).references;
 }
 
 /**
@@ -302,7 +336,9 @@ function said(state: EditorState, text: string): string {
   const plain = blanked(text, { open: false })
     .replace(/[ \t]*\{[^}\n]*\}[ \t]*$/gm, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(TOKEN, (whole, label: string) => targets.get(label)?.text ?? whole)
+    .replace(TOKEN, (whole, label: string, at: number, all: string) =>
+      escapedAt(all, at) ? whole : (targets.get(label)?.text ?? whole),
+    )
     .replace(/(\*\*|__|\*|_|~~|`)(?=\S)(.+?)(?<=\S)\1/g, '$2');
   return printedCitations(state, plain).replace(/\s+/g, ' ').trim();
 }
@@ -526,10 +562,25 @@ function targetsIn(state: EditorState): Map<string, Target> {
       ...target,
       pos: expansion.toDocument(target.pos),
       end: expansion.toDocument(target.end),
+      at: expansion.toDocument(target.at),
     });
   }
   mapped.set(expansion.doc, targets);
   return targets;
+}
+
+/**
+ * The label that the references of `state` print for the target `id`, "Figure 2": numbered as
+ * Quarto numbers it, across the document's includes. Undefined where the document has no such target.
+ * With `at`, the place of the attribute block that carries the id, it is undefined for a duplicate:
+ * a later block that repeats an id, which Quarto warns of and the references don't reach, they
+ * reach the first. (In a reading view the places are the outer document's, and only the label counts.)
+ */
+export function labelOf(state: EditorState, id: string, at?: number): string | undefined {
+  const target = targetsIn(state).get(id);
+  if (!target) return undefined;
+  if (at !== undefined && !state.facet(outerFacet) && target.at !== at) return undefined;
+  return target.text;
 }
 
 /** The chips of the references in `state`; none outside a pandoc file or in Plain. */
@@ -545,7 +596,7 @@ export function refDecorations(state: EditorState): DecorationSet {
     const target = targets.get(label);
     if (!target) continue;
     if (ledger && from >= ledger.from) break;
-    if (state.selection.ranges.some((range) => range.from <= to && range.to >= from)) continue;
+    if (revealsSource(state, from, to)) continue;
     ranges.push(
       Decoration.replace({ widget: new RefWidget(target.text, target, to - from) }).range(from, to),
     );

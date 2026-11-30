@@ -147,9 +147,10 @@ function endOfNoText(state: EditorState, block: Block): number {
   return last.to;
 }
 
-/** Why a marker inside another container can't be taken out of the first line of the file, tracked. */
+/** Why a marker inside another container can't be taken out of the first line of the file, tracked:
+ * the key asks whether to take it out without tracking (#1601). */
 const DEEP_AT_START =
-  "A marker inside a quote or another list can't be taken out of the first line of the file while Track Changes is on. Turn Track Changes off for this change, or start the file with a line of text first.";
+  "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
 
 /** Whether a line below a paragraph is text of it, or makes a heading of it, once an item above goes. */
 const readsAsText = (row: string) =>
@@ -470,13 +471,15 @@ const movedLines = (
 ): ChangeSpec[] =>
   state.field(trackingField, false) ? (under.replace ? [under.replace] : []) : under.changes;
 
-/** Why the first item of a numbered list at the start of a file can't leave it, tracked. */
-const FIRST_NUMBERED =
-  "This item can't leave its list while Track Changes is on: a line below it (a number other than 1, an empty item or an underline) would read as part of its text. Take the marker out with Track Changes off, or move the lines below it first.";
+/** Why the first item of a numbered list at the start of a file can't leave it, tracked: a line
+ * below it (a number other than 1, an empty item or an underline) would read as part of its text.
+ * The key asks whether to take it out without tracking (#1601). */
+const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
 
-/** Words for a join onto a setext heading in a list or a quote with Track Changes on. */
-const SETEXT_JOIN =
-  "A heading underlined with === or --- can't take the block below it while Track Changes is on: its underline would have to be written again after the new text, behind a marker, where it would no longer be an underline. Join them with Track Changes off.";
+/** Words for a join onto a setext heading in a list or a quote with Track Changes on: its underline
+ * would have to be written again after the new text, behind a marker, where it would no longer be an
+ * underline. The key asks whether to join them without tracking (#1601). */
+const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
 
 /**
  * The join of `below` onto `above`: the break between them goes, and `above` keeps its kind. A
@@ -984,10 +987,19 @@ function outOfList(
   state: EditorState,
   block: Block,
   item: SyntaxNode,
-  prev: Block | null,
+  above: Block | null,
 ): KeyEdit {
   const userEvent = 'delete.backward.block';
   const { doc } = state;
+  // Front matter is no block of the body: the line right under its closing `---` is the body's
+  // first, as the file's first line is, and no blank line goes between (#291). Under it with no
+  // blank line, the edit took the front matter's closing line break, which the format leaves to
+  // the person.
+  // (Closed by `...`, the line under it reads on from the front matter's text in a reader that
+  // knows no front matter: it keeps the blank line, and the question, as before.)
+  const matter =
+    above?.kind === 'front-matter' && /^---[ \t]*$/.test(doc.lineAt(above.lines.to).text);
+  const prev = matter ? null : above;
   const ownEnd = ownLines(state, block, item);
   // A line below that a pending change empties would follow the text as an underline (#292).
   if (readsOtherwiseBelow(state, ownEnd)) {
@@ -1014,8 +1026,10 @@ function outOfList(
   // its own, and the lines below it, up to a blank line, must not turn into text of this one or
   // make a heading of it (an item that can't interrupt a paragraph: numbered other than 1, or
   // empty; an underline), which the format's reading of them would also differ on (#248).
-  if (!prev && line.number === 1 && state.field(trackingField, false)) {
-    for (let n = 2; n <= doc.lines; n++) {
+  const bodyFirst =
+    line.number === 1 || (matter && doc.lineAt(above.lines.to).number === line.number - 1);
+  if (!prev && bodyFirst && state.field(trackingField, false)) {
+    for (let n = line.number + 1; n <= doc.lines; n++) {
       const row = doc.line(n).text;
       if (/^[ \t>]*$/.test(row)) break;
       if (readsAsText(row)) {
@@ -1025,9 +1039,9 @@ function outOfList(
   }
   const outer = state.sliceDoc(line.from, own.prefix.from);
   const changes: ChangeSpec[] = [];
-  const above = line.number > 1 ? doc.line(line.number - 1) : null;
+  const lineAbove = line.number > 1 ? doc.line(line.number - 1) : null;
   let before: string | null = null;
-  if (prev && above && !isGapLine(state, above)) {
+  if (prev && lineAbove && !isGapLine(state, lineAbove)) {
     // Right under the block above: a blank line between, in the same edit as the marker.
     before = `\n${blankOf(outer)}\n${outer}`;
     changes.push({ from: prev.lines.to, to: block.text.from, insert: before });

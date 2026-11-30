@@ -1,0 +1,65 @@
+/*
+ * The picker of your author color (color-picker.ts, #1316): the theme's eight author colors, a round
+ * swatch each, the chosen one ringed in the ink. The swatch is the color itself, which is for people
+ * (design §5.5); everything round it is the theme's grays.
+ */
+
+.rl-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.rl-color {
+  flex: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--rl-swatch);
+  cursor: default;
+}
+
+/* The chosen one: a ring in the ink, a little apart from the color. */
+.rl-color[aria-checked='true'] {
+  outline: 2px solid var(--rl-ink);
+  outline-offset: 2px;
+}
+
+/* Chosen with the keys, a swatch shows the gray ring the title bar's buttons show. */
+.rl-color:focus-visible {
+  outline: 2px solid var(--rl-ink-3);
+  outline-offset: 2px;
+}
+
+.rl-color[aria-checked='true']:focus-visible {
+  outline-color: var(--rl-ink);
+}
+
+.rl-color:hover:not([aria-checked='true']) {
+  outline: 2px solid var(--rl-ink-3);
+  outline-offset: 2px;
+}
+
+/* What the color looks like on the changes: the onboarding's line under the swatches. */
+.rl-color-sample {
+  margin-top: 10px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-color-sample ins,
+.rl-color-sample del {
+  color: var(--rl-swatch, var(--rl-author-1));
+}
+
+.rl-color-sample ins {
+  text-decoration: underline;
+}
+
+.rl-color-sample del {
+  text-decoration: line-through;
+}

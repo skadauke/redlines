@@ -1,5 +1,5 @@
 export { LIMITS, fitReply, foldComment, joinReply } from './fold.ts';
-export { ASK_TOOLS, DESCRIBE_TOOLS, callTool } from './tools.ts';
+export { ASK_EDIT_TOOLS, ASK_TOOLS, DESCRIBE_TOOLS, callTool } from './tools.ts';
 export type { ImageBytes, ToolContext, ToolDocument } from './tools.ts';
 export { answerMcp } from './mcp.ts';
 export {
@@ -9,6 +9,8 @@ export {
   chatPrompt,
   nodeToolsPrompt,
   quoteBlock,
+  replyOnlyAskPrompt,
+  replyOnlyAskRequest,
   replyOnlyPrompt,
   replyOnlyRequest,
   withoutDirectives,

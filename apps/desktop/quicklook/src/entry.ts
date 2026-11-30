@@ -5,11 +5,12 @@ import { previewImages, renderPreview } from './render.ts';
 
 declare global {
   /** The HTML of the preview of a file: its text, its name, whether the text is only the start of a
-   * longer file, and the local images that the extension loaded, as JSON from the path that the
-   * document wrote to the name to show it by (`{"images/a.png": "img-0"}`). */
+   * longer file, and the images that the extension loaded or decoded, as JSON from the path or the
+   * `data:` address that the document wrote to the name to show it by (`{"images/a.png": "img-0"}`). */
   var redlinesPreview: (text: string, name: string, cut?: boolean, images?: string) => string;
-  /** The local images that the preview of a file would draw, as JSON: an array of the paths that the
-   * document wrote, for the extension to load those it may. */
+  /** The images that the preview of a file would draw, as JSON: an array of the paths that the
+   * document wrote, for the extension to load those it may, and of the `data:` addresses of the
+   * pictures that it embeds as base64, for it to decode. */
   var redlinesImages: (text: string, cut?: boolean) => string;
 }
 

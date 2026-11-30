@@ -62,6 +62,10 @@ interface Specimen {
 
 const AWAY = { x: 5, y: 5 };
 
+/** A notification in the lower-right corner (news, a question), and one at the top center. */
+const CORNER_CARD = '.rl-notifications:not(.rl-notifications-top) .rl-notification';
+const TOP_CARD = '.rl-notifications-top .rl-notification';
+
 /** The page back at rest: no menu, no selection of a picture, the mouse off everything. */
 async function rest(j: Journey): Promise<void> {
   await j.page.keyboard.press('Escape');
@@ -157,6 +161,14 @@ const openGripMenu = async (j: Journey) => {
   await overCell('1')(j);
   await j.page.locator('.rl-grip').click({ button: 'right' });
   await j.page.locator('.rl-grip-item').first().waitFor({ state: 'visible' });
+  await j.page.mouse.move(AWAY.x, AWAY.y);
+};
+
+/** The menu a right-click shows in a text field (#1575), from a right-click in the find bar's field. */
+const openContextMenu = async (j: Journey) => {
+  await openFind(j);
+  await j.page.locator('.rl-find-query').click({ button: 'right' });
+  await j.page.locator('.rl-context-item').first().waitFor({ state: 'visible' });
   await j.page.mouse.move(AWAY.x, AWAY.y);
 };
 
@@ -459,12 +471,25 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     name: 'notification',
     family: 'cards',
-    selector: '.rl-notification',
+    selector: CORNER_CARD,
     reach: {
       rest,
       hover: async (j) => {
         await rest(j);
-        await pointAt(j, j.page.locator('.rl-notification').first());
+        await pointAt(j, j.page.locator(CORNER_CARD).first());
+      },
+    },
+  },
+  // A warning or a refusal: the same card, at the top center, over the page (#1556).
+  {
+    name: 'warning',
+    family: 'cards',
+    selector: TOP_CARD,
+    reach: {
+      rest,
+      hover: async (j) => {
+        await rest(j);
+        await pointAt(j, j.page.locator(TOP_CARD).first());
       },
     },
   },
@@ -476,6 +501,12 @@ export const SPECIMENS: readonly Specimen[] = [
     reach: { rest: openPalette },
   },
   { name: 'grip-menu', family: 'cards', selector: '.rl-grip-menu', reach: { rest: openGripMenu } },
+  {
+    name: 'context-menu',
+    family: 'cards',
+    selector: '.rl-context-menu',
+    reach: { rest: openContextMenu },
+  },
   // ----- Rows of a menu: hover, and the item the keys chose -----
   {
     name: 'eye-menu-item',
@@ -530,6 +561,24 @@ export const SPECIMENS: readonly Specimen[] = [
       keys: async (j) => {
         await openGripMenu(j);
         await chooseWithKeys('.rl-grip-item')(j);
+      },
+    },
+  },
+  {
+    name: 'context-menu-item',
+    family: 'rows',
+    frame: '.rl-context-menu',
+    selector: '.rl-context-item',
+    selectorFor: { hover: '.rl-context-item:hover', keys: '.rl-context-item:focus-visible' },
+    reach: {
+      rest: openContextMenu,
+      hover: async (j) => {
+        await openContextMenu(j);
+        await hoverItem('.rl-context-item')(j);
+      },
+      keys: async (j) => {
+        await openContextMenu(j);
+        await chooseWithKeys('.rl-context-item')(j);
       },
     },
   },

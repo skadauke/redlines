@@ -25,7 +25,14 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from '../tracked/field.ts';
-import { heldEditEffect, untrackedAnswerAnnotation, untrackedAskFacet } from '../tracked/ask.ts';
+import {
+  answeredAlready,
+  heldEditEffect,
+  runOf,
+  untrackedAnswerAnnotation,
+  untrackedAskFacet,
+  untrackedTitle,
+} from '../tracked/ask.ts';
 import { openBlock, setOpenEffect, takeBackChanges } from './open.ts';
 import {
   authoredWrite,
@@ -257,13 +264,19 @@ export function moveRunTo(
   const annotations = [trackedEditAnnotation.of(true), isolateHistory.of('full'), recorded];
   // From the document as it was (the open paragraph in it): taken back, then moved, in one step.
   const whole = back ? back.compose(changes) : changes;
+  let ran: ReturnType<typeof runOf>[] = [];
   if (tracking && untracked) {
     const asker = state.facet(untrackedAskFacet);
-    if (asker) {
+    const now = Date.now();
+    if (asker && answeredAlready(state, 'untrackable', now, asking)) {
+      // Answered already ("Don't ask again", or Make Edit a moment ago): made at once, in the same run.
+      annotations.push(untrackedAnswerAnnotation.of(true));
+      ran = [runOf('untrackable', now, asking)];
+    } else if (asker) {
       // Held for the sheet: Make Edit makes the same move without tracking, Cancel drops it.
       view.dispatch({
         effects: heldEditEffect.of({
-          reason: 'accept-pending',
+          reason: 'untrackable',
           words: { title: asking },
           doc: view.state.doc,
           changes: whole,
@@ -274,8 +287,9 @@ export function moveRunTo(
         }),
       });
       return true;
+    } else {
+      annotations.push(untrackedAnswerAnnotation.of(true));
     }
-    annotations.push(untrackedAnswerAnnotation.of(true));
   }
   view.dispatch({
     changes: whole,
@@ -287,6 +301,7 @@ export function moveRunTo(
         ? [setViewModeEffect.of(state.facet(markupViewFacet))]
         : []),
       ...(back ? [setOpenEffect.of(null)] : []),
+      ...ran,
     ],
     scrollIntoView: true,
   });
@@ -297,13 +312,12 @@ export function moveRunTo(
 const UNCLOSED_FENCE =
   'This code block has no closing fence, so it holds everything after it. Close it to move it.';
 
-/** The sheet's question for a move that no tracked write holds. */
-const TOO_MANY_BLOCKS =
-  'This move reaches too many blocks to be tracked. Make it without tracking?';
+/** The sheet's question for a move that no tracked write holds (#1601). */
+const TOO_MANY_BLOCKS = untrackedTitle('This move is too large to be tracked.');
 
 /** The sheet's question for a move whose pending marks would read otherwise than the move (two lists
  * that it brings side by side are one list in the text, two in the file with a marker between). */
-const NOT_MARKABLE = 'Marks would read this move otherwise than it is. Make it without tracking?';
+const NOT_MARKABLE = untrackedTitle("This move would join two lists, so it can't be tracked.");
 
 /** The move as plain edits, in offsets of the text (none when the run is no longer there). */
 function plainMove(

@@ -70,6 +70,12 @@ export interface Author {
   email?: string;
   agent?: boolean;
   for?: Handle;
+  /**
+   * The author color the person picked for their own changes and comments, 1 to 8 (design §5.5,
+   * #1316): the first, red, when absent. It is the person's on this host, never written to a file,
+   * and no one else is given it in a document.
+   */
+  color?: number;
 }
 
 /** What the host's controls need to show. */

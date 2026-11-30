@@ -33,7 +33,7 @@ describe('print.css', () => {
     // The page rule is outside `@media print`, where an @page rule is not allowed.
     expect(css.indexOf('@page')).toBeLessThan(css.indexOf('@media print'));
     const rust = readFileSync(new URL('../src-tauri/src/pdf.rs', import.meta.url), 'utf8');
-    expect(rust).toContain('let margin: f64 = 72.0;');
+    expect(rust).toContain('const PAGE_MARGIN: f64 = 72.0;');
   });
 
   it('keeps a short code block and a picture whole, and splits a long block with its box on each page', () => {
@@ -58,6 +58,26 @@ describe('print.css', () => {
   it('ends at the last block, with no margin after it', () => {
     // #1385
     expect(print).toMatch(/#rl-print \[data-redlines\] > :last-child\s*\{\s*margin-bottom: 0;/);
+  });
+
+  it('draws the columns of a Quarto file as the cells of a table, and stacks them on a narrow page', () => {
+    // #1484: WebKit keeps a flex row whole and clips it where it is taller than a page; a table's
+    // cell is split where its text runs over.
+    expect(print).toMatch(
+      /#rl-print \.rl-columns\s*\{[^}]*display: table;[^}]*table-layout: fixed;[^}]*width: 100%/,
+    );
+    expect(print).toMatch(/#rl-print \.rl-column\s*\{[^}]*display: table-cell/);
+    expect(print).not.toMatch(/\.rl-columns[^{]*\{[^}]*display: flex/);
+    const narrow = print.slice(print.indexOf('@media print and (max-width: 420px)'));
+    expect(narrow).toMatch(/#rl-print \.rl-column\s*\{[^}]*display: block/s);
+    expect(narrow).toContain('width: auto !important');
+  });
+
+  it('prints a table’s caption near its table, and the works cited with a hanging indent', () => {
+    expect(print).toMatch(/#rl-print table \+ \.rl-table-caption\s*\{[^}]*break-before: avoid/);
+    expect(print).toMatch(
+      /#rl-print \.rl-ref\s*\{[^}]*text-indent: -1\.5em[^}]*break-inside: avoid/,
+    );
   });
 
   it('prints no ligatures, so that the PDF’s text reads as written', () => {
