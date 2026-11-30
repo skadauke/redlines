@@ -24,6 +24,7 @@ import {
   runOfSelection,
   type UntrackedAnswer,
   type UntrackedReason,
+  type UntrackedWords,
 } from '../index.ts';
 
 const open: Editor[] = [];
