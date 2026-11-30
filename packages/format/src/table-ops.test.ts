@@ -644,7 +644,7 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
     expect(parse(after).marks[0]?.payload).toBe('| z |\n| - |\n| y |\n\n');
     expect(newestView(after).text).toContain(`${FRUIT}\n\nTwo.\n\nThree.`);
     expect(said(() => tableEdit(two, { kind: 'deleteTable', table: 3 }, context(ada, IDS)))).toBe(
-      'There is no table there.',
+      'That table is no longer there.',
     );
     expectEveryOrderAlike('two tables', after, exactly);
   });
