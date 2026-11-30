@@ -322,13 +322,23 @@ function segmentAt(
 }
 
 /**
- * The text the comment or highlight at `pos` is anchored to, in the stretch that holds `pos` and
- * without its markers: what a right-click on it selects (#1576). Null where there is none, or where
- * the mark has no text (a comment on a point).
+ * The comment or highlight at `pos`, the innermost, by its stretch there: where it stands, markers
+ * included (how wide it is), and the text it is anchored to without them, which a right-click on it
+ * selects (#1576): null where the mark has none (a comment on a point).
  */
-export function markTextAt(view: EditorView, kind: 'cmt' | 'hl', pos: number): Range | null {
-  const content = segmentAt(view.state.field(parsedField).marks, kind, pos)?.segment.content;
-  return content && content.to > content.from ? { from: content.from, to: content.to } : null;
+export function markStretchAt(
+  view: EditorView,
+  kind: 'cmt' | 'hl',
+  pos: number,
+): { mark: MarkRange; span: Range; text: Range | null } | null {
+  const found = segmentAt(view.state.field(parsedField).marks, kind, pos);
+  if (!found) return null;
+  const { content } = found.segment;
+  return {
+    mark: found.mark,
+    span: segmentSpan(found.segment),
+    text: content.to > content.from ? { from: content.from, to: content.to } : null,
+  };
 }
 
 const STYLE_ID = 'rl-bubble-style';

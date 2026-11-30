@@ -26,6 +26,9 @@ const DOC = `The <!--cmt c2dk-->importer ships soon<!--/c2dk--> in April, with <
 
 const MARKER = '<!--del m2bd the old reporter-->';
 
+/** A comment over part of an insertion: the narrower of the two is what a right-click is on. */
+const NESTED = `We <!--ins k3x9-->ship the <!--cmt c2dk-->importer<!--/c2dk--> soon<!--/k3x9-->.\n\n${LEDGER.replace('  m2bd: {by: bo, at: 2026-11-27T09:50Z}\n', '')}\n`;
+
 /** What the editor has selected, as the text it holds. */
 async function selection(j: Journey): Promise<{ text: string; from: number; to: number }> {
   const { anchor, head } = await j.caret();
@@ -83,6 +86,22 @@ test.describe('what a right-click selects @review', () => {
     expect(picked.text).toBe(MARKER);
     await expect(j.page.locator('.rl-toolbar .rl-bubble')).toContainText('Deleted');
     await shotOf(j, 'range-deletion');
+  });
+
+  test('in a comment over part of an insertion, the comment, and the card is the comment’s', async ({
+    start,
+  }) => {
+    const j = await start({ doc: NESTED, tracking: false, view: 'redlines' });
+    await j.click('importer', { button: 'right' });
+    expect((await selection(j)).text).toBe('importer');
+    await expect(j.page.locator('.rl-toolbar .rl-bubble')).toContainText('Which importer?');
+    await shotOf(j, 'range-comment-in-insertion');
+    // On the insertion's other words it is the insertion's text, with the comment's markers inside
+    // it, and the insertion's card.
+    await j.page.keyboard.press('Escape');
+    await j.click('ship', { button: 'right' });
+    expect((await selection(j)).text).toBe('ship the <!--cmt c2dk-->importer<!--/c2dk--> soon');
+    await expect(j.page.locator('.rl-toolbar .rl-bubble')).toContainText('Inserted');
   });
 
   test('in a misspelled word, the word', async ({ start }) => {

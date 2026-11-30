@@ -388,10 +388,18 @@ The window, on the desktop:
   right-click there opens. The card is the place's at the caret, which is the selection's head
   (a right-click's is the point clicked), and the selection keeps its highlight while the bar is
   open. A right-click selects what it is on (#1576): the whole of a comment's, a highlight's, an
-  insertion's or a deletion's text, or of a misspelled word or a grammar mistake's stretch (the
-  narrowest, where one is inside another), and no word of it is highlighted besides; elsewhere the
-  word under the pointer, as the Mac selects it; and inside a selection already made, that
-  selection, which the bar and the card then act on. With the keys, the card's first button is where the keyboard enters, and ← and → move
+  insertion's, a format change's or a deletion's text, or of a misspelled word or a grammar
+  mistake's stretch, and no word of it is highlighted besides; elsewhere the word under the
+  pointer, as the Mac selects it; and inside a selection already made, that selection, which the
+  bar and the card then act on. **Where more than one marks the place, the narrowest wins**: the
+  innermost of nested marks, and a comment against a change too. A right-click on the words of a
+  comment that stands over part of an insertion selects the comment's text and shows the
+  comment's card; one on the insertion's other words selects the insertion's and shows its card;
+  a highlight is what it is on only where no comment or change is. The card is of that same mark
+  (a misspelled word inside a comment is the narrower, so it is what is selected, with its
+  suggestions above the comment's card). A selection that holds the markers of other marks (a comment's text over an insertion) is like
+  any other: Copy puts the newest text on the clipboard, without a marker, and Bold and Italic
+  leave every mark where it was. With the keys, the card's first button is where the keyboard enters, and ← and → move
   along its row. A docked toolbar stays
   while you write, scroll, resize the window or click in the text (Esc, with the keyboard in
   it, gives the keyboard back to the text); one at the caret or the pointer goes away on a press

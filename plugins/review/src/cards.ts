@@ -186,9 +186,9 @@ function changeOf(view: EditorView, changes: readonly MarkRange[], el: Element):
 /**
  * The text of the change a right-click is on, which it selects (#1576): an insertion's, between its
  * markers; a deletion's marker, which is drawn as its struck words (the simple look hides them, and
- * there is nothing to select); a replacement's struck words and its new text together. A change with
- * no text of its own (a format change, a line break, a table's row or column) has none: null, and the
- * word under the pointer is selected as before.
+ * there is nothing to select); a replacement's struck words and its new text together; a format
+ * change's formatted words. A change with no text of its own (a checked box, a line break, a table's
+ * row or column) has none: null, and the word under the pointer is selected as before.
  */
 function textOfFound(view: EditorView, { change, span }: Found): Range | null {
   const segment =
@@ -198,6 +198,7 @@ function textOfFound(view: EditorView, { change, span }: Found): Range | null {
   let range: Range;
   switch (change.kind) {
     case 'ins':
+    case 'fmt':
       range = segment.content;
       break;
     case 'del':
@@ -404,10 +405,16 @@ export function cards(ctx: ReviewContext): {
   pinChange(view: EditorView, id: string): void;
   /** While held, hovering shows no card (the toolbar has it in its own); a click still pins one. */
   hold(held: boolean): void;
-  /** The change at `pos`, or under `el`: the one a right-click there is on. */
-  changeAtPlace(view: EditorView, pos: number, el: Element | null): MarkRange | null;
-  /** The text of that change, which a right-click selects (`textOfFound`); null where it has none. */
-  changeTextAtPlace(view: EditorView, pos: number, el: Element | null): Range | null;
+  /**
+   * The change at `pos`, or under `el`: the one a right-click there is on, with where its stretch
+   * stands (markers included: how wide it is) and its text, which the right-click selects
+   * (`textOfFound`), null where it has none.
+   */
+  changeAtPlace(
+    view: EditorView,
+    pos: number,
+    el: Element | null,
+  ): { change: MarkRange; span: Range; text: Range | null } | null;
 } {
   /** The element under the pointer at its last move. */
   let hovered: Element | null = null;
@@ -536,15 +543,13 @@ export function cards(ctx: ReviewContext): {
     hold: (on) => {
       held = on;
     },
-    changeAtPlace: (view, pos, el) =>
-      pointedAtPlace(view, changesOf(ctx), pos, 1, el)?.change ??
-      pointedAtPlace(view, changesOf(ctx), pos, -1, null)?.change ??
-      null,
-    changeTextAtPlace: (view, pos, el) => {
+    changeAtPlace: (view, pos, el) => {
       const found =
         pointedAtPlace(view, changesOf(ctx), pos, 1, el) ??
         pointedAtPlace(view, changesOf(ctx), pos, -1, null);
-      return found ? textOfFound(view, found) : null;
+      return found
+        ? { change: found.change, span: found.span, text: textOfFound(view, found) }
+        : null;
     },
     close(view) {
       if (view.state.field(hover.active).length) {

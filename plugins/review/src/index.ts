@@ -14,10 +14,9 @@ import {
 import type { PluginManifest } from '@redlines/plugin-api';
 import {
   changeBubble,
-  highlightAt,
   highlightBubble,
   installBubbleStyle,
-  markTextAt,
+  markStretchAt,
   threadAt,
   threadBubble,
 } from './bubble.ts';
@@ -30,7 +29,7 @@ import {
   toggleHighlight,
 } from './highlight.ts';
 import { type PinnedElement, rail, type RailOptions } from './rail.ts';
-import { EditError, type MarkRange, rejectReason, type Thread } from '@redlines/format';
+import { EditError, type MarkRange, type Range, rejectReason, type Thread } from '@redlines/format';
 import { applyReview, decideSuggestion, type ReviewContext, spanOf } from './shared.ts';
 import { reviewTheme } from './styles.ts';
 
@@ -343,24 +342,48 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
     deleteComment: (thread: string, reply?: string) => notes.deleteComment(thread, reply),
     boxOptions: notes.boxOptions,
   };
+  /**
+   * What marks a place, which the card and a right-click's selection are of (#1576): the narrower of
+   * the change and the comment there, by the stretch each stands over (the inner one of two nested
+   * marks, and a comment over part of an insertion is the comment); the change at equal width; a
+   * highlight only where neither is.
+   */
+  type Marked =
+    | { kind: 'change'; change: MarkRange; text: Range | null }
+    | { kind: 'comment'; thread: Thread; text: Range | null }
+    | { kind: 'highlight'; mark: MarkRange; text: Range | null };
+  const markedAt = (pos: number, target: Element | null): Marked | null => {
+    const clipped = Math.min(Math.max(pos, 0), view.state.doc.length);
+    const change = changeCards.changeAtPlace(view, clipped, target);
+    const thread = threadAt(view, clipped);
+    const stretch = thread ? markStretchAt(view, 'cmt', clipped) : null;
+    if (change && thread && stretch) {
+      const narrower = stretch.span.to - stretch.span.from < change.span.to - change.span.from;
+      return narrower
+        ? { kind: 'comment', thread, text: stretch.text }
+        : { kind: 'change', change: change.change, text: change.text };
+    }
+    if (change) return { kind: 'change', change: change.change, text: change.text };
+    if (thread && stretch) return { kind: 'comment', thread, text: stretch.text };
+    const highlight = markStretchAt(view, 'hl', clipped);
+    return highlight ? { kind: 'highlight', mark: highlight.mark, text: highlight.text } : null;
+  };
+
   const bubbleAt: ReviewController['bubbleAt'] = ({ pos, target = null }) => {
     if (destroyed) return null;
     const mode = view.state.field(viewModeField);
     if (mode !== 'redlines' && mode !== 'simple') return null;
     installBubbleStyle(view.dom.ownerDocument);
-    const clipped = Math.min(Math.max(pos, 0), view.state.doc.length);
-    const change = changeCards.changeAtPlace(view, clipped, target);
-    const thread = change ? null : threadAt(view, clipped);
-    const mark = change || thread ? null : highlightAt(view, clipped);
-    const card = change
-      ? changeBubble(view, ctx, change)
-      : thread
-        ? threadBubble(view, ctx, thread, bubbleHost, (how, id) =>
-            applyReview(view, ctx.author, { op: how, thread: id }, `review.${how}`),
-          )
-        : mark
-          ? highlightBubble(view, ctx, mark)
-          : null;
+    const marked = markedAt(pos, target);
+    const card = !marked
+      ? null
+      : marked.kind === 'change'
+        ? changeBubble(view, ctx, marked.change)
+        : marked.kind === 'comment'
+          ? threadBubble(view, ctx, marked.thread, bubbleHost, (how, id) =>
+              applyReview(view, ctx.author, { op: how, thread: id }, `review.${how}`),
+            )
+          : highlightBubble(view, ctx, marked.mark);
     // The card is in the toolbar now; a change's own card, hovered or clicked, goes.
     if (card) changeCards.close(view);
     return card;
@@ -370,13 +393,7 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
     if (destroyed) return null;
     const mode = view.state.field(viewModeField);
     if (mode !== 'redlines' && mode !== 'simple') return null;
-    const clipped = Math.min(Math.max(pos, 0), view.state.doc.length);
-    // The mark the card is of: a change, else a comment, else a highlight.
-    if (changeCards.changeAtPlace(view, clipped, target)) {
-      return changeCards.changeTextAtPlace(view, clipped, target);
-    }
-    if (threadAt(view, clipped)) return markTextAt(view, 'cmt', clipped);
-    return markTextAt(view, 'hl', clipped);
+    return markedAt(pos, target)?.text ?? null;
   };
 
   return {

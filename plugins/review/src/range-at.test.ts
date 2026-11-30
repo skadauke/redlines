@@ -3,7 +3,7 @@
 // under the pointer, in place of the word. The toolbar asks the review for it (`rangeAt`, as it asks
 // for the place's card, `bubbleAt`); the card and the selection are of the same mark.
 import { afterEach, describe, expect, it } from 'vitest';
-import { file, mount, PEOPLE, thread, unmountAll } from './test-helpers.ts';
+import { file, mount, PEOPLE, thread, tick, unmountAll } from './test-helpers.ts';
 
 afterEach(unmountAll);
 
@@ -79,7 +79,7 @@ describe('the text a right-click selects (#1576)', () => {
     expect(review.rangeAt({ pos: rangeOf(content, 'ships').from + 2 })).toBeNull();
   });
 
-  it('is the change before the comment and the comment before the highlight, as the card is', () => {
+  it('is the innermost of an insertion in a comment in a highlight, each from its own words', () => {
     const nested = file(
       'A <!--hl h4kz-->very <!--cmt c2dk-->good <!--ins k3x9-->new<!--/k3x9--> idea<!--/c2dk--> indeed<!--/h4kz-->.',
       [
@@ -100,5 +100,107 @@ describe('the text a right-click selects (#1576)', () => {
         'very <!--cmt c2dk-->good <!--ins k3x9-->new<!--/k3x9--> idea<!--/c2dk--> indeed',
       ),
     );
+  });
+
+  it('is the text of a format change, which the card is of', () => {
+    const formatted = file('A <!--fmt m2bd +bold-->**big**<!--/m2bd--> plan.', [
+      ...PEOPLE,
+      'marks:',
+      '  m2bd: {by: bo, at: 2026-10-31T09:30Z}',
+    ]);
+    const { at, content } = setup(formatted);
+    expect(at('big')).toEqual(rangeOf(content, '**big**'));
+  });
+});
+
+describe('the narrowest mark wins, a comment against a change too (#1576)', () => {
+  const ledger = (...more: string[]) => [
+    ...PEOPLE,
+    'marks:',
+    '  k3x9: {by: ada, at: 2026-10-31T09:30Z}',
+    'comments:',
+    ...thread('c2dk', 'bo', 'Which importer?'),
+    ...more,
+  ];
+  /** A comment on a few words in the middle of an insertion. */
+  const commentInInsertion = file(
+    'We <!--ins k3x9-->ship the <!--cmt c2dk-->importer<!--/c2dk--> soon<!--/k3x9-->.',
+    ledger(),
+  );
+  /** An insertion on a few words in the middle of a comment's. */
+  const insertionInComment = file(
+    'We <!--cmt c2dk-->ship the <!--ins k3x9-->new<!--/k3x9--> importer soon<!--/c2dk-->.',
+    ledger(),
+  );
+
+  it('is the comment’s text where the comment is over part of an insertion', () => {
+    const { at, content } = setup(commentInInsertion);
+    expect(at('importer')).toEqual(rangeOf(content, 'importer'));
+    // On the insertion's other words it is the insertion's: its text, the comment's markers inside.
+    const whole = rangeOf(content, 'ship the <!--cmt c2dk-->importer<!--/c2dk--> soon');
+    expect(at('ship')).toEqual(whole);
+    expect(at('soon')).toEqual(whole);
+  });
+
+  it('is the insertion’s text where the insertion is inside the comment’s range', () => {
+    const { at, content } = setup(insertionInComment);
+    expect(at('new')).toEqual(rangeOf(content, 'new'));
+    // On the comment's other words it is the comment's, the insertion's markers inside.
+    const whole = rangeOf(content, 'ship the <!--ins k3x9-->new<!--/k3x9--> importer soon');
+    expect(at('ship')).toEqual(whole);
+    expect(at('soon')).toEqual(whole);
+  });
+
+  it('shows the card of that same mark: the comment’s over part of an insertion, else the change’s', () => {
+    const { review, content } = setup(commentInInsertion);
+    const middle = (needle: string) => {
+      const { from, to } = rangeOf(content, needle);
+      return Math.floor((from + to) / 2);
+    };
+    const comment = review.bubbleAt({ pos: middle('importer') });
+    expect(comment?.querySelector('.rl-bubble-text')?.textContent).toContain('Which importer?');
+    expect(comment?.querySelector('.rl-bubble-what')).toBeNull();
+    const change = review.bubbleAt({ pos: middle('ship') });
+    expect(change?.querySelector('.rl-bubble-what')?.textContent).toMatch(/^Inserted/);
+  });
+
+  it('shows the change’s card inside a comment where the insertion is the narrower', () => {
+    const { review, content } = setup(insertionInComment);
+    const { from, to } = rangeOf(content, 'new');
+    const card = review.bubbleAt({ pos: Math.floor((from + to) / 2) });
+    expect(card?.querySelector('.rl-bubble-what')?.textContent).toMatch(/^Inserted/);
+    const comment = review.bubbleAt({ pos: rangeOf(content, 'ship').from + 1 });
+    expect(comment?.querySelector('.rl-bubble-text')?.textContent).toContain('Which importer?');
+  });
+});
+
+describe('a selection that holds the markers of other marks (#1576)', () => {
+  const nested = file(
+    'We <!--cmt c2dk-->ship the <!--ins k3x9-->new<!--/k3x9--> importer soon<!--/c2dk-->.',
+    [
+      ...PEOPLE,
+      'marks:',
+      '  k3x9: {by: ada, at: 2026-10-31T09:30Z}',
+      'comments:',
+      ...thread('c2dk', 'bo', 'Which importer?'),
+    ],
+  );
+
+  it('copies the newest text of the comment, with none of the insertion’s markers', async () => {
+    const { editor, review, content } = setup(nested);
+    // What the right-click selects on the comment's words: its text, the insertion's markers inside.
+    const range = review.rangeAt({ pos: rangeOf(content, 'ship').from + 1 });
+    expect(range).toEqual(
+      rangeOf(content, 'ship the <!--ins k3x9-->new<!--/k3x9--> importer soon'),
+    );
+    editor.view.dispatch({ selection: { anchor: range!.from, head: range!.to } });
+    // CodeMirror copies its own selection, once the page's is in the editor.
+    document.getSelection()?.selectAllChildren(editor.view.contentDOM);
+    await tick();
+    const clipboardData = new DataTransfer();
+    const event = new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true });
+    editor.view.contentDOM.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(clipboardData.getData('text/plain')).toBe('ship the new importer soon');
   });
 });
