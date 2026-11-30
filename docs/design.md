@@ -2144,8 +2144,8 @@ syntax Markdown needs, and never shows them.
   one's own letter leaves it), is at the item's text for Tab and Shift-Tab, as the view draws it:
   Shift-Tab after Tab, a letter and Backspace takes the indent back, as it does right after the
   Tab (#1515). Shift-Tab in indented code outdents it
-  to a paragraph, and where a line stands right under the code (an item, or text) it keeps the four
-  columns that make it code and says so, since the line would else join the paragraph.
+  to a paragraph, and where a line stands right under the code (an item, or text), which would else
+  join the paragraph, it puts a blank line under the code with the move (#1601).
 - **The keys read a list as CommonMark does.** A numbered line other than `1.` right under an
   item's text (`1. a⏎   2. b`) is more of that text, not a sublist, so Return at its end makes the
   next item of the list that holds `a`, and the file reads, in every order of decisions, as the

@@ -260,7 +260,8 @@ function linesOf(state: EditorState, from: number, to: number): Line[] {
   return lines;
 }
 
-/** Why indented code with a line right under it can't be outdented to a paragraph. */
+/** Why indented code with a line right under it can't be outdented to a paragraph: said only where
+ * the blank line that keeps that line apart can't be written (#1601). */
 const KEEP_CODE =
   "This code can't be outdented any further: the line right under it would become part of the paragraph it turns into. Put a blank line under the code first.";
 
@@ -271,6 +272,22 @@ const KEEP_CODE =
  * fence's own lines.
  */
 export function planCodeTab(state: EditorState, block: Block, outdent: boolean): KeyEdit | null {
+  const plan = planCodeTabAs(state, block, outdent, true);
+  // Indented code with a line right under it, outdented to a paragraph, would take that line in: a
+  // blank line goes under the code with the move, as the person would put it there (#1601).
+  if (outdent && plan?.refusal === KEEP_CODE) {
+    const spaced = planCodeTabAs(state, block, outdent, false);
+    if (spaced && !spaced.refusal) return spaced;
+  }
+  return plan;
+}
+
+function planCodeTabAs(
+  state: EditorState,
+  block: Block,
+  outdent: boolean,
+  keep: boolean,
+): KeyEdit | null {
   if (!takesCodeKeys(block)) return null;
   const { doc, selection } = state;
   const { from, to, empty } = selection.main;
@@ -295,11 +312,12 @@ export function planCodeTab(state: EditorState, block: Block, outdent: boolean):
   // Indented code whose last line has a line right under it (an item, or text): outdented to a
   // paragraph it would take that line in as its own, and an item under it would read as text.
   const lastLine = doc.lineAt(block.lines.to);
-  const guarded =
+  const under =
     block.kind === 'code' &&
     !shape.opens &&
     lastLine.number < doc.lines &&
     !/^[ \t>]*$/.test(doc.line(lastLine.number + 1).text);
+  const guarded = under && keep;
   const syntax = block.text.from - block.lines.from;
   let blocked = false;
   for (const line of lines) {
@@ -327,13 +345,29 @@ export function planCodeTab(state: EditorState, block: Block, outdent: boolean):
       ? { ...nothing(state), userEvent: 'indent', refusal: KEEP_CODE }
       : nothing(state);
   }
+  // Without the guard, the blank line that keeps the line under it apart, in the code's container.
+  // The caret and the selection stay on the text they were on.
   const mapped = state.changes(changes);
+  const caret = EditorSelection.single(
+    mapped.mapPos(selection.main.anchor, 1),
+    mapped.mapPos(selection.main.head, 1),
+  );
+  if (under && !keep) {
+    // Without the guard, the blank line that keeps the line under it apart, in the code's container:
+    // one change from the first line it outdents through the line break under the code, which the
+    // tracked writer holds as a replacement of the code and that break.
+    const after = mapped.mapPos(lastLine.to + 1);
+    const from = Math.min(...changes.map((change) => (change as { from: number }).from));
+    const text = mapped.apply(doc).sliceString(mapped.mapPos(from, -1), after);
+    return {
+      changes: [{ from, to: lastLine.to + 1, insert: `${text}${blankOf(cont)}\n` }],
+      selection: caret,
+      userEvent: 'indent',
+    };
+  }
   return {
     changes,
-    selection: EditorSelection.single(
-      mapped.mapPos(selection.main.anchor, 1),
-      mapped.mapPos(selection.main.head, 1),
-    ),
+    selection: caret,
     userEvent: 'indent',
   };
 }

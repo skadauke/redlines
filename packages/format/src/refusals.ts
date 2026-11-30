@@ -127,7 +127,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/blocks/code.ts',
     'KEEP_CODE',
     'disable',
-    'Shift-Tab has nothing to take here, with Track Changes on or off: the four columns that make code stay (lane R5)',
+    'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
