@@ -911,23 +911,33 @@ away.
   except where a numbered item after it and the lines under it would then be read into it. Where
   its marker gets wider (`- ` to `1. `), its text starts a column further in, and the lines under
   it, which would no longer be indented enough to be its own, move with the text, in the same
-  change: every line of its own paragraph after the first and every line under it that isn't
-  blank gets the columns the marker gained, and the mark closes at the end of the last of them,
+  change: every line of its own paragraph after the first and every line of the item under it
+  that isn't blank gets the columns the marker gained, and the mark closes at the end of the last
+  of them. The item's lines are those CommonMark reads as its: the lines at its text's column or
+  further in, and a lazy line at any indent that goes on a paragraph of the item (its own or a
+  child's), with the lines after it at its text's column again; the item ends at a blank line
+  followed by a line short of its text, and at a line short of it that starts a block or follows no
+  paragraph. The mark is
   `was=ul was=column=2`, where `N` of `column=N` is the column its text started at past its
   bullet's indentation (the old marker's width). Rejecting writes the old marker and moves those
   lines back; accepting takes the mark away. With Track Changes off the lines move the same way.
   Where they can't move and read as they did, the change is refused, with Track Changes off as on,
   in the old words, "This item can't get a wider bullet: the lines under it would no longer be
-  indented enough to be its own.": a line under the item that starts short of its text (a lazy
-  line of a child), a line indented with a tab, and, tracked, a last line that takes no marker at
-  its end (a closing fence). Where its marker gets narrower (`1. ` to `- `), lines under it that
+  indented enough to be its own.": a lazy line that a reading could take as the underline of a
+  heading (`===`, `---`) or, starting with a number, as the next item of the numbered list; a line
+  indented with a tab; a `---` or `===` line right under the item's text at its column, which makes
+  it a heading; and, tracked, code under the item (a fence's last line takes no closer, and an
+  indented code block takes no marker). Where its marker gets narrower (`1. ` to `- `), lines under it that
   stand between the two content columns would be read otherwise (a bullet two columns in, under
   `1. `, is a list of its own, and an item of `- [ ] `; so are a quote, a fence and a line of HTML
   there, each read at the column it starts at, its quote markers included; and a child three
   columns past the text of `1. `, four past that of `- `, would be code): there the new marker
   gets the spaces that keep its text at the old column, `-  ` for `1. `, and nothing under it
   moves. Rejecting writes the old marker back, as for any type. More than four spaces after a
-  marker would start code, so an item whose text starts further in than that is refused: "This
+  marker would start code, so an item whose text starts further in than that is refused, and so
+  is a numbered item that doesn't start at 1 where nothing shows it is an item (no item of its list
+  above it, and no blank line under text that isn't code): a bullet there would start a list where
+  the number is read as text. Both say: "This
   item can't get a narrower bullet: lines under it that are not part of it now would be read as
   part of it." A line of text under a line of a child's paragraph, a child's fence and what its
   HTML holds read the same either way, and the marker is the one the serializer writes there. A

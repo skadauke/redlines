@@ -291,11 +291,46 @@ describe('block types (format §2.6)', () => {
     expect(message(() => changed(fence, rangeOf(fence, 'target'), block('ol')))).toMatch(
       /wider bullet/,
     );
-    // A line under it that starts short of its text, as a lazy line of a child, can't move with
-    // it and read as it did, nor a line indented with a tab.
-    for (const text of ['- target\n  - child\n lazy\n', '- target\n\t- child\n']) {
+    // A lazy line goes on a paragraph of the item, its own or a child's, at any indent: it is the
+    // item's, and so are the lines after it at the item's text, which move with it (CommonMark's
+    // extent of the item). At the top level, under a sublist, after a quote, and in a nested item.
+    for (const [text, moved] of [
+      ['- target\n  - sub\nlazy\n  - x\n', '1. target\n   - sub\n lazy\n   - x\n'],
+      ['- target\n  - sub\nlazy\n  > q\n', '1. target\n   - sub\n lazy\n   > q\n'],
+      ['- target\n  > q\nlazy\n  - x\n', '1. target\n   > q\n lazy\n   - x\n'],
+      ['- target\nlazy\n  - x\n', '1. target\n lazy\n   - x\n'],
+      ['- target\n  - sub\n lazy\n', '1. target\n   - sub\n  lazy\n'],
+      [
+        '- p\n  - target\n    - sub\n  lazy\n    - x\n',
+        '- p\n  1. target\n     - sub\n   lazy\n     - x\n',
+      ],
+    ] as const) {
+      const after = changed(text, rangeOf(text, 'target'), block('ol'));
+      expect(rejected(after, 'm2bd'), JSON.stringify(text)).toBe(text);
+      expect(body(accepted(after, 'm2bd')), JSON.stringify(text)).toBe(moved);
+      expect(untypedAt(text, 'target', 'ol'), JSON.stringify(text)).toBe(moved);
+    }
+    // A line that starts a block of its own ends the item there: what follows is not moved.
+    const sibling = '- target\n  - sub\n- y\n  - x\n';
+    expect(untypedAt(sibling, 'target', 'ol')).toBe('1. target\n   - sub\n- y\n  - x\n');
+    // An item in a quote doesn't change type at all, as before.
+    const quoted = '> - target\n>   - sub\n> lazy\n>   - x\n';
+    expect(message(() => changed(quoted, rangeOf(quoted, 'target'), block('ol')))).toMatch(
+      /inside a list or a quote/,
+    );
+    // A lazy line that a reading could take as a heading's underline, or as the next item of the
+    // numbered list, can't move with it and read as it did, nor a line indented with a tab.
+    for (const text of [
+      '- target\n  - sub\n===\n  - x\n',
+      '- target\n  - sub\n2. two\n  - x\n',
+      '- target\n\t- child\n',
+    ]) {
       expect(
         message(() => changed(text, rangeOf(text, 'target'), block('ol'))),
+        JSON.stringify(text),
+      ).toMatch(/wider bullet/);
+      expect(
+        message(() => untypedAt(text, 'target', 'ol')),
         JSON.stringify(text),
       ).toMatch(/wider bullet/);
     }
@@ -397,6 +432,24 @@ describe('block types (format §2.6)', () => {
     expect(message(() => changed(far, rangeOf(far, 'target'), block('ul')))).toMatch(
       /narrower bullet/,
     );
+    // A number other than 1 that text or code above can read as more of its own, where a bullet
+    // would start a list, stays refused; one that goes on its list, or starts the body, is written.
+    for (const text of [
+      ' bee\n2. target\n  1. a\n    1. a\n',
+      '    * code\n\n2. target\n      1. c\n     ```\n',
+    ]) {
+      expect(
+        message(() => changed(text, rangeOf(text, 'target'), block('ul'))),
+        JSON.stringify(text),
+      ).toMatch(/narrower bullet|start a block of its own/);
+    }
+    for (const text of [
+      '1. a\n2. target\n  > q\n',
+      '2. target\n  > q\n',
+      'Intro\n\n2. target\n  > q\n',
+    ]) {
+      expect(untypedAt(text, 'target', 'ul'), JSON.stringify(text)).toContain('-  target');
+    }
     // Lines that read the same in both are no reason.
     for (const text of [
       '1. target\n   - child\n  lazy of child\n',

@@ -656,12 +656,28 @@ function subtreeEnd(reader: BlockReader, block: Block): number {
   return end;
 }
 
+/** What can start a block of its own, after a line's indentation: a line that starts one is no lazy
+ * line of the paragraph above it. A number other than 1 can't interrupt a paragraph. */
+const STARTS_OWN =
+  /^(?:[-*+](?:[ \t]|$)|0*1[.)](?:[ \t]|$)|>|#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$|<[A-Za-z/!?]|\|)/;
+
+/** A line's content past the markers of the quotes and list items it starts with, and their boxes. */
+const innermost = (line: string) =>
+  line.replace(
+    /^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)(?:\[[ xX]\](?:[ \t]+|$))?))*/,
+    '',
+  );
+
 /**
- * The lines that move with the text of a list item whose marker gets wider: the lines of its own
- * paragraph after the first, and the lines under it to `last` that are not blank. Undefined where
- * one of them can't move by the same columns and read as it did: a line indented with a tab (a tab
- * goes to the next stop), or a line under the paragraph that starts short of `column`, where the
- * item's text starts, as a lazy line or a block after the item does.
+ * The lines that move with the text of a list item whose marker gets wider, read as CommonMark
+ * reads the item's extent: the lines of its own paragraph after the first; the lines under it that
+ * stand at `column`, where its text starts, or further in; and a lazy line, short of `column`, that
+ * goes on a paragraph of the item (its own or a child's), with the lines after it that stand at
+ * `column` again. The item ends at a blank line followed by a line short of `column`, and at a line
+ * short of it that starts a block or follows no paragraph. Undefined where one of them can't move by
+ * the same columns and read as it did: a line indented with a tab (a tab goes to the next stop), a
+ * lazy line that some reading takes as the underline of a heading (`===`, `---`), and a lazy line
+ * that starts with a number, which the numbered item's list can take as its next item.
  */
 function linesUnder(
   reader: BlockReader,
@@ -669,19 +685,74 @@ function linesUnder(
   column: number,
 ): { lines: number[]; last: number } | undefined {
   const { text } = reader;
-  const lead = block.indent - block.line;
-  // Each line read as written, at the column it starts at: a quote under the item is the item's.
   const under: number[] = [];
+  /** Whether a paragraph of the item is open, which a lazy line goes on. */
+  let open = true;
+  let blank = false;
+  /** The run of a fence that a line of the item opened, until one closes it. */
+  let fence: string | undefined;
   for (let at = nextLine(reader, block.end); at !== undefined; at = nextLine(reader, at)) {
-    if (isBlank(text, at)) continue;
-    if (columnsOf(lineAt(text, at)) <= lead) break;
+    const raw = lineAt(text, at);
+    if (raw.trim() === '') {
+      blank = true;
+      open = false;
+      continue;
+    }
+    const content = innermost(raw).trimStart();
+    if (columnsOf(raw) < column) {
+      // A line short of the item's text is its own only as a lazy line of an open paragraph.
+      if (blank || fence !== undefined || !open) break;
+      if (/^(?:=+|-+)[ \t]*$/.test(raw.trim())) return undefined;
+      // A number other than 1 goes on a paragraph of a bulleted item; under a numbered one it can
+      // be the next item of its list.
+      if (/^\d{1,9}[.)](?:[ \t]|$)/.test(raw.trimStart())) return undefined;
+      if (STARTS_OWN.test(raw.trimStart())) break;
+      under.push(at);
+      continue;
+    }
     under.push(at);
+    blank = false;
+    const run = /^(`{3,}|~{3,})/.exec(content)?.[1];
+    if (fence !== undefined) {
+      const closing = fence[0] === '~' ? /^~+[ \t]*$/ : /^`+[ \t]*$/;
+      if (closing.test(content) && content.trim().length >= fence.length) fence = undefined;
+      open = false;
+    } else if (run !== undefined) {
+      fence = run;
+      open = false;
+    } else {
+      // Indented code, four columns past the item's text after a blank line, takes no lazy line.
+      open = content.trim() !== '' && !STARTS_OWN.test(content) && !/^ {4}/.test(raw.slice(column));
+    }
   }
   const lines = [...block.lines, ...under].filter((at) => !isBlank(text, at));
   if (lines.some((at) => /^ *\t/.test(lineAt(text, at)))) return undefined;
-  if (under.some((at) => columnsOf(lineAt(text, at)) < column)) return undefined;
   const end = under.at(-1);
   return { lines, last: end === undefined ? block.end : lineEnd(text, end) };
+}
+
+/** Whether a numbered item that doesn't start at 1 is read as an item: at the start of the body;
+ * where the nearest line above it at its indent or less, past blank lines and the lines under the
+ * items before it, is an item of a numbered list with the same delimiter, which it goes on; or after
+ * a blank line, when no line right above that could be code, which can take the blank line in. */
+function numberedGoesOn(reader: BlockReader, block: Block, delimiter: string): boolean {
+  const { text } = reader;
+  const lead = block.indent - block.line;
+  if (isBodyStart(text, block.line)) return true;
+  const blankAbove = isBlank(text, lineStart(text, block.line - 1));
+  let nearest: number | undefined;
+  for (let at = block.line; !isBodyStart(text, at);) {
+    at = lineStart(text, at - 1);
+    const line = lineAt(text, at);
+    if (line.trim() === '') continue;
+    const indent = columnsOf(line);
+    nearest ??= indent;
+    if (indent > lead) continue;
+    const item = /^(\d{1,9})([.)])(?:[ \t]|$)/.exec(line.slice(indent));
+    if (indent === lead && item?.[2] === delimiter) return true;
+    break;
+  }
+  return blankAbove && (nearest === undefined || nearest < lead + 4);
 }
 
 /** The starts of the lines that are not blank in `(from, to]`. */
@@ -915,6 +986,10 @@ function planType(
       // stands under the item is read as it was: `-  ` for `1. `.
       const spaces = old - SYNTAX[to].indexOf(' ');
       if (spaces > 4) throw refused(NARROWER);
+      // A number other than 1 is an item only where it goes on a numbered list: above it, text or
+      // code can read it as more of their own (`numberedGoesOn`), and a bullet would start a list.
+      const delimiter = numberedFromTwo(block.syntax);
+      if (delimiter && !numberedGoesOn(reader, block, delimiter)) throw refused(NARROWER);
       container = SYNTAX[to].replace(' ', ' '.repeat(spaces));
     }
     const after = nextLine(reader, block.end);

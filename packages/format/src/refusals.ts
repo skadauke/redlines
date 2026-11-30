@@ -493,7 +493,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/format-blocks.ts',
     'NARROWER',
     'widen',
-    'inventory #36: a narrower marker keeps the column of the text with spaces after it (`-  ` for `1. `, #1601); only a text more than four spaces past the marker, where those spaces would start code, is refused',
+    'inventory #36: a narrower marker keeps the column of the text with spaces after it (`-  ` for `1. `, #1601); only a text more than four spaces past the marker, where those spaces would start code, or a number from 2 that nothing shows is an item, is refused',
   ],
   ['packages/format/src/format-blocks.ts', 'NEXT_ITEM', 'widen', 'inventory #34'],
   ['packages/format/src/format-blocks.ts', 'NOT_A_TYPE', 'widen', 'inventory #22'],
@@ -525,7 +525,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/format-blocks.ts',
     'UNDER_IT',
     'widen',
-    'inventory #35: the lines under the item move with its text in the same change (`was=column=N`, #1601); only a line short of its text, a tab, or a tracked last line that takes no closer is refused',
+    "inventory #35: the lines under the item move with its text in the same change (`was=column=N`, #1601); only a lazy line read as an underline or a next item, a tab, a heading's underline, or tracked code under it is refused",
   ],
   [
     'packages/format/src/format-blocks.ts',
