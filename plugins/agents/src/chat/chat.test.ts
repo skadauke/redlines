@@ -147,6 +147,14 @@ describe('a record', () => {
     const cut = conversationTitle({ ...base, title: '', turns: [{ ...turn, question: long }] });
     expect(cut.length).toBeLessThanOrEqual(60);
     expect(cut.endsWith('…')).toBe(true);
+    // A cut never splits a surrogate pair: 70 emoji are cut between whole ones.
+    const emoji = conversationTitle({
+      ...base,
+      title: '',
+      turns: [{ ...turn, question: '😀'.repeat(70) }],
+    });
+    expect(emoji).toBe(`${'😀'.repeat(59)}…`);
+    expect(emoji).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
     // An empty first question means "explain this": the passage it was about names it.
     expect(
       conversationTitle({
@@ -863,7 +871,7 @@ describe('the conversations of a document (#1592)', () => {
     expect(titles(chat)).toEqual(['Risks, tightened', 'Is the June date clear?']);
     expect(rows(chat)[0]?.querySelector('.rl-chat-row-meta')?.textContent).toMatch(/^Claude · /);
     expect(chat.el.querySelector('.rl-chat-privacy')?.textContent).toBe(
-      'Kept on this Mac, for you alone. Follows the document when it’s renamed or moved, even in Finder.',
+      'Kept on this Mac, for you alone.',
     );
   });
 

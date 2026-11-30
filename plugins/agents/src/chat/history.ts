@@ -75,7 +75,14 @@ export function conversationTitle(conversation: Conversation): string {
       : first.about !== undefined
         ? `Explain \u201c${first.about.replace(/\s+/g, ' ').trim()}\u201d`
         : 'Explain this';
-  return flat.length > TITLE_LONGEST ? `${flat.slice(0, TITLE_LONGEST - 1).trimEnd()}\u2026` : flat;
+  // Cut by code points, so that an emoji or another pair is never split in half.
+  const points = Array.from(flat);
+  return points.length > TITLE_LONGEST
+    ? `${points
+        .slice(0, TITLE_LONGEST - 1)
+        .join('')
+        .trimEnd()}\u2026`
+    : flat;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

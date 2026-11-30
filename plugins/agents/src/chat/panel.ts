@@ -212,11 +212,7 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
   const rowsEl = el('div', 'rl-chat-rows');
   rowsEl.setAttribute('role', 'list');
   const none = el('div', 'rl-chat-none');
-  const privacy = el(
-    'div',
-    'rl-chat-privacy',
-    'Kept on this Mac, for you alone. Follows the document when it’s renamed or moved, even in Finder.',
-  );
+  const privacy = el('div', 'rl-chat-privacy', 'Kept on this Mac, for you alone.');
   list.append(tools, rowsEl, none, privacy);
   const log = el('div', 'rl-chat-log');
   log.setAttribute('role', 'log');

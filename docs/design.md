@@ -3111,8 +3111,10 @@ the page, as the file list does.
   its title or by the words of its questions and answers. A row's ⋯ (on hover or focus) opens
   **Rename**, which puts a field in the title's place (Return keeps the name, Esc leaves it, an
   empty name gives the first question back), and **Delete…**, which asks "Delete this chat? It can't be
-  undone." with its title, Delete and Cancel. At the foot: "Kept on this Mac, for you alone. Follows the
-  document when it's renamed or moved, even in Finder." A row opens the conversation, with a header
+  undone." with its title, Delete and Cancel. At the foot: "Kept on this Mac, for you alone." The
+  chats follow a document that Save As or Move To renames or moves in Redlines; a rename or move in
+  Finder isn't followed yet (the store is keyed by the path), and the foot says nothing of it until
+  it is. A row opens the conversation, with a header
   (a back chevron, its title and what it is, and the same ⋯ menu) above its messages and the
   composer; the chevron goes back to the list. An Ask's bubble opens its conversation with Open in
   Chat; an Ask made while a new chat is open and untouched shows the list instead, and one made
