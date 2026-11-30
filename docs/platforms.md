@@ -50,6 +50,7 @@ Linux do today.
 | Undo, Redo and Paste in a text field | `edit_menu.rs` | Sent down AppKit's responder chain, Paste only when the pasteboard holds something | Not sent: the field's own keys do it (#1452) |
 | Quitting from the Dock or a logout | `windows.rs` (`macos`) | AppKit's question, answered after the documents' | The window's own close (#1413) |
 | Export as PDF | `pdf.rs` | WKWebView's print operation, saved to a file | Not yet (#1411) |
+| File › Render with Quarto… | `quarto.rs` | `quarto render` on a clean copy beside the document, with the login shell's `PATH`, found where Quarto's installers put it; the Unix `agents::Programs` gives the `PATH` | Not yet: the `PATH` and the places for Windows (#1605) |
 | A web view that stops | `crash.rs` (`terminated`) | WKWebView's ending, kept for the crash report | Not seen yet (#1452) |
 | Whether git is there | `lib.rs` (`git_available`) | `xcode-select -p`, so the stub `git` never asks to install | Assumed (#1452) |
 | Dragging the file out of the title bar | `drag.rs` (`platform`), `src/main.ts` (`canDragFile`) | An AppKit drag session | No drag yet (#1408) |

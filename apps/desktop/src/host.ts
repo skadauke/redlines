@@ -122,6 +122,27 @@ export interface Host {
    */
   exportPdf(name: string, folder?: string | null): Promise<string | null>;
   /**
+   * Whether Quarto is installed where the app looks for it (#1605): File › Render with Quarto…
+   * follows it. Only the Mac app has it; a browser tab can't run a program.
+   */
+  findQuarto?(): Promise<boolean>;
+  /**
+   * Asks which format Quarto renders the document as, in a sheet: HTML or PDF, or null for Cancel.
+   */
+  askQuartoFormat?(name: string): Promise<'html' | 'pdf' | null>;
+  /**
+   * Renders the window's document at `path` with Quarto, from `text` (its clean text, every change
+   * accepted), beside the document and named after it, and opens the result: the file made, or what
+   * Quarto said where it failed (`log`). Rejects when the app refuses (not the window's own file).
+   */
+  renderWithQuarto?(
+    path: string,
+    text: string,
+    format: 'html' | 'pdf',
+  ): Promise<{ path: string | null; log: string }>;
+  /** Tells in a sheet that Quarto couldn't render the document, with what it said. */
+  tellQuartoFailed?(name: string, log: string): Promise<void>;
+  /**
    * Asks where to save, starting from a file name or a full path, and writes the file there. For a
    * name alone, `folder` is where the dialog starts, if it is still there; without it, or when it
    * is gone, the dialog starts where macOS has it. A full path starts in its own folder.
@@ -545,6 +566,26 @@ function createTauriHost(): Host {
     print: () => invoke('print_window'),
     exportPdf: (name, folder) =>
       invoke<string | null>('export_pdf', { name, folder: folder ?? null }),
+    findQuarto: () => invoke<boolean>('quarto_found'),
+    async askQuartoFormat(name) {
+      const answer = await message(
+        'The document is rendered as it reads now, with its changes accepted, next to the file. The file itself is not changed.',
+        {
+          title: `Render “${name}” with Quarto as:`,
+          kind: 'info',
+          buttons: { yes: 'HTML', no: 'PDF', cancel: 'Cancel' },
+        },
+      );
+      return answer === 'HTML' ? 'html' : answer === 'PDF' ? 'pdf' : null;
+    },
+    renderWithQuarto: (path, text, format) =>
+      invoke<{ path: string | null; log: string }>('render_with_quarto', { path, text, format }),
+    async tellQuartoFailed(name, log) {
+      await message(log || 'Quarto said nothing.', {
+        title: `Quarto couldn’t render “${name}”.`,
+        kind: 'error',
+      });
+    },
     async saveAs(text, suggestedName, folder) {
       const filters = panelFilters(suggestedName);
       const defaultPath = await savePanelStart(suggestedName, folder);
