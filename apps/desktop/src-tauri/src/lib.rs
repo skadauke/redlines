@@ -566,6 +566,7 @@ pub fn run() {
             updates::relaunch,
             windows::opened_files,
             windows::open_window,
+            windows::open_acknowledgements,
             windows::window_start,
             windows::window_document,
             windows::document_windows,

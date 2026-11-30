@@ -32,6 +32,7 @@ import {
   leaveProjectImage,
   overProjectImage,
   PLAIN_ONLY_TRACKING,
+  READ_ONLY_DOCUMENT,
   setImageSrcs,
   UNTRACKED_DETAILS,
   UNTRACKED_TITLE,
@@ -79,7 +80,14 @@ import { browserSessionPorts, tabsCanShare } from './session-browser.ts';
 import { documentKind, markdownDialect } from './file-names.ts';
 import { findWorks, prepareWork } from './citation-insert.ts';
 import { createCitationSheet } from './ui/citation-sheet.ts';
-import { createHost, dirname, NOT_A_DOCUMENT, type Host, type ProjectRoot } from './host.ts';
+import {
+  createHost,
+  dirname,
+  NOT_A_DOCUMENT,
+  type Host,
+  type ProjectRoot,
+  type WindowStart,
+} from './host.ts';
 import { addImages, type ImageAdding } from './image-add.ts';
 import { croppedFile } from './image-crop.ts';
 import { createImageWatch } from './image-watch.ts';
@@ -368,6 +376,19 @@ async function endSession(): Promise<void> {
   sessionState = 'synced';
   controller.leaveSession();
   await ended?.stop();
+}
+
+/**
+ * The acknowledgements, for the window About Redlines opens (#1597): the notices of what the app
+ * includes, as a Markdown document the person reads and can't edit. They and their conversion are
+ * loaded here, and by no other window, which has no use for them.
+ */
+async function showAcknowledgements(): Promise<void> {
+  const [{ ACKNOWLEDGEMENTS, noticesAsMarkdown }, notices] = await Promise.all([
+    import('./acknowledgements.ts'),
+    import('../src-tauri/notices/third-party-notices.txt?raw'),
+  ]);
+  await controller.showReadOnly(ACKNOWLEDGEMENTS, noticesAsMarkdown(notices.default));
 }
 
 /** Another window with this document's text, kept in step with this one's: a session. */
@@ -1196,6 +1217,17 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
   // Save As into another folder takes the pictures along (#1350), in the app, which copies them.
   ...(isTauri ? { carryPictures } : {}),
 });
+
+// A document to read says why nothing goes in when the person types, pastes, cuts or drops on it
+// (#1597): the editor takes no change and says nothing, for the window chose to show it so.
+for (const type of ['beforeinput', 'paste', 'cut', 'drop']) {
+  editor.view.contentDOM.addEventListener(type, (event) => {
+    if (!doc?.readOnly) return;
+    // Undo and Redo have nothing to give back, and say so themselves.
+    if (event instanceof InputEvent && event.inputType.startsWith('history')) return;
+    notice.flash(READ_ONLY_DOCUMENT);
+  });
+}
 
 /**
  * Copies the document's local pictures to where the document saved at `to` finds them, and points
@@ -2621,6 +2653,7 @@ function render(): void {
     name: doc.name,
     // The same state the close button's dot and the quit read (`reportWindow`).
     dirty: isEdited(doc, draftsPending),
+    ...(doc.readOnly ? { readOnly: true } : {}),
     ...(sessionStatus() ? { sync: sessionStatus()! } : {}),
     fileDraggable: doc.path !== null && canDragFile,
     plainOnly: ui.kind === 'plain-only',
@@ -2683,11 +2716,14 @@ if (isTauri) {
   });
   // The document first: drawing the menu bar takes a moment, and a new window shouldn't wait for it
   // to show what it was opened for.
-  const start = await host.windowStart().catch((error: unknown) => {
+  const start = await host.windowStart().catch((error: unknown): WindowStart => {
     console.error('Could not ask what this window was opened for', error);
     return { path: null, line: null, text: null, session: false };
   });
-  if (start.session && start.path !== null) {
+  if (start.acknowledgements) {
+    // The window About Redlines opened: the notices, as a document to read (#1597).
+    await showAcknowledgements();
+  } else if (start.session && start.path !== null) {
     // Another window on a document: its text is the session's, which the window's leader gives.
     controller.followSession(start.path);
     await beginSession(start.path, true).catch(async (error: unknown) => {
@@ -2797,7 +2833,10 @@ if (isTauri) {
   installShortcuts(menuModel, shortcutBook);
   const query = new URLSearchParams(location.search);
   const joining = query.get('join');
-  if (joining !== null && tabsCanShare) {
+  if (import.meta.env.DEV && query.has('acknowledgements')) {
+    // Debug only (the acknowledgements journey): the window the app opens for them, in the plain page.
+    await showAcknowledgements();
+  } else if (joining !== null && tabsCanShare) {
     // Another tab on a document: its text is the session's, which the tab that leads gives.
     controller.followSession(joining);
     await beginSession(joining, true).catch(async (error: unknown) => {

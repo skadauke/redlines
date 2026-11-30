@@ -85,6 +85,18 @@ describe('the palette’s index', () => {
   });
 });
 
+describe('block lines (#1580)', () => {
+  it('marks the blocks, and leaves Image out: its panel opens after the paragraph would, and a cancel would leave it', () => {
+    const entries = index(state, [...COMMANDS, command('block.h2', 'Heading 2')]);
+    const blockOf = (id: string) => entries.find((entry) => entry.id === id)?.block;
+    expect(blockOf('block.h2')).toBe('turn');
+    expect(blockOf('block.ul')).toBe('turn');
+    expect(blockOf('image.insert')).toBeNull();
+    expect(blockOf('format.bold')).toBeNull();
+    expect(blockOf('prefs')).toBeNull();
+  });
+});
+
 describe('searching the palette', () => {
   it('finds a command by a synonym', () => {
     expect(names('unordered list')).toEqual(['Make Bulleted List']);
