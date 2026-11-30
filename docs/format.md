@@ -124,7 +124,11 @@ for indented code blocks, and read a marker there as a marker. A code span ends 
 and in the rows of a table with its cell, as GFM reads it (§3.7, "Cells apart"): a backtick in one
 cell never pairs with one in another cell or row, so a marker between them is a marker (#376). The
 rows of a table are, for this, the lines of a block from the first line with a pipe that a
-delimiter row (with a pipe) follows. A fenced code block ends where
+delimiter row (with a pipe) follows, as micromark reads them: a table's delimiter row is not a
+bullet (`- | -` starts a list item, and no table), and neither it nor the header is a lazy line
+(under a list item's line they are indented, under a quote line they have its `>`). In a row, `\|`
+is one character, in a code span too, and no marker goes between the backslash and the pipe, where
+the pipe would end the cell: a comment's or a highlight's end there goes around both. A fenced code block ends where
 CommonMark ends it: at a closing fence in the same container, indented at most three columns past
 where the container's content starts (the left edge at the top level, a list item's content
 column, the text after the quote markers in a quote); where its container ends (at a line with

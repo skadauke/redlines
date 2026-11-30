@@ -234,7 +234,18 @@ describe('code spans in a table (GFM, #376)', () => {
       [`\`a | ${MARK} | b\`\n--- | --- | ---`, ['k3x9']],
       [`| \`a | b |\n| - | - |\n| ${MARK} | c\` |`, ['k3x9']],
       [`> | \`a | b |\n> | - | - |\n> | ${MARK} | c\` |`, ['k3x9']],
-      [`\`a | b\n- | -\n${MARK} | c\``, ['k3x9']],
+      // `- | -` is a bullet, no delimiter row (micromark): the lines are no table, and the span that
+      // a table would end at its cell runs on (the review of #1756).
+      [`| a | b |\n- | -\n| \`x | ${MARK} y\` |`, []],
+      [`| a | b |\n-|-\n| \`x | ${MARK} y\` |`, ['k3x9']],
+      // A header that is a lazy line of a list item or a quote starts no table; after a paragraph's
+      // line it does.
+      [`- item\n\`a | b\n--- | ---\nc | ${MARK} d\``, []],
+      [`1. item\n\`a | b\n--- | ---\nc | ${MARK} d\``, []],
+      [`> q\n\`a | b\n--- | ---\nc | ${MARK} d\``, []],
+      [`Words.\n\`a | b\n--- | ---\nc | ${MARK} d\``, ['k3x9']],
+      [`- item\n  \`a | b\n  --- | ---\n  c | ${MARK} d\``, ['k3x9']],
+      [`> q\n> \`a | b\n> --- | ---\n> c | ${MARK} d\``, ['k3x9']],
       // In its own cell a code span holds the marker, as anywhere.
       [`| a | \`b ${MARK}\` |\n| - | - |`, []],
       // An escaped pipe is in the cell.

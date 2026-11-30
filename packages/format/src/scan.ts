@@ -655,10 +655,52 @@ function codeSpanEnd(text: string, from: number, length: number, memo: Memo): nu
 /** A table's delimiter row: cells of dashes, a colon at either end of each, and a pipe. */
 const DELIMITER_ROW = /^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*\r?$/;
 
-/** Whether a line, without markers, is a delimiter row with a pipe in it. */
+/** A line that starts a bullet item: a `-` and a space with no pipe in front, as `- | -` does. */
+const BULLET = /^[ \t>]*-[ \t]/;
+
+/** Whether a line, without markers, is a delimiter row with a pipe in it. `- | -` is none: micromark
+ * reads a list item there, and no table. */
 export function delimiterRow(line: string): boolean {
   const bare = line.includes('<!--') ? line.replace(/<!--[^]*?-->/g, '') : line;
-  return bare.includes('|') && DELIMITER_ROW.test(bare);
+  return bare.includes('|') && DELIMITER_ROW.test(bare) && !BULLET.test(bare);
+}
+
+/** The quote markers in front of a line, and what follows them. */
+function quoted(line: string): { depth: number; rest: string } {
+  const lead = /^(?:[ \t]*>)*/.exec(line)?.[0] ?? '';
+  return { depth: (lead.match(/>/g) ?? []).length, rest: line.slice(lead.length) };
+}
+
+/**
+ * Whether `line`, under `first` in one run of lines, stands in the container `first` opens, and is
+ * not lazy: under a quote line it has as many `>`, and under a list item's line it is indented.
+ * A table's header and delimiter row can't be lazy lines (micromark), so a lazy line starts no table.
+ */
+function inContainerOf(first: string, line: string): boolean {
+  const a = quoted(first);
+  const b = quoted(line);
+  if (b.depth < a.depth) return false;
+  if (b.depth > a.depth) return true;
+  if (/^[ \t]?(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(a.rest.replace(/^[ \t]+/, ' '))) {
+    return /^[ \t]{2,}|^\t/.test(b.rest);
+  }
+  return true;
+}
+
+/** Whether the line at `line` (ending at `end`) is a table's header in a run that starts with the
+ * line `first` (`isFirst` when it is that line): it has a pipe, a delimiter row follows it, and both
+ * stand in `first`'s container. */
+function headerAt(
+  text: string,
+  first: string,
+  line: number,
+  end: number,
+  isFirst: boolean,
+): boolean {
+  const header = text.slice(line, end);
+  const delimiter = text.slice(end + 1, lineEndAt(text, end + 1));
+  if (!header.includes('|') || !delimiterRow(delimiter)) return false;
+  return inContainerOf(first, delimiter) && (isFirst || inContainerOf(first, header));
 }
 
 /**
@@ -674,9 +716,7 @@ function inTableRow(text: string, from: number, memo: Memo): boolean {
   // Back to the first line of the run.
   let start = lineStart;
   while (start > memo.body) {
-    // A delimiter row of one-dash cells (`- | -`) reads as a bullet to `BLOCK_START`, and starts no block.
-    const line = text.slice(start, lineEndAt(text, start));
-    if (BLOCK_START.test(line) && !delimiterRow(line)) break;
+    if (BLOCK_START.test(text.slice(start, lineEndAt(text, start)))) break;
     const above = text.lastIndexOf('\n', start - 2) + 1;
     if (BLANK_LINE.test(text.slice(above, start - 1))) break;
     start = above;
@@ -685,13 +725,14 @@ function inTableRow(text: string, from: number, memo: Memo): boolean {
   let rows = -1;
   let line = start;
   let end = lineEndAt(text, line);
+  const first = text.slice(start, end);
   for (;;) {
     const next = end + 1;
     if (next >= text.length) break;
     const nextEnd = lineEndAt(text, next);
     const after = text.slice(next, nextEnd);
     if (BLANK_LINE.test(after)) break;
-    if (rows === -1 && text.slice(line, end).includes('|') && delimiterRow(after)) rows = line;
+    if (rows === -1 && headerAt(text, first, line, end, line === start)) rows = line;
     else if (BLOCK_START.test(after)) break;
     line = next;
     end = nextEnd;
@@ -712,22 +753,35 @@ export function cellEnd(text: string, from: number): number {
   return end;
 }
 
-/** Where the rows of a table start in the lines of one block (a paragraph's text): at the first
- * line with a pipe that a delimiter row follows; the end of the text when there is none. */
-export function tableRowsFrom(text: string): number {
-  if (!text.includes('|') || !text.includes('-')) return text.length;
+/** The rows of the tables in a text, each from its header to the end of its run of lines (a blank
+ * line, a line that starts another block, or the end of the text), as `inTableRow` reads them. */
+export function tableRows(text: string): Range[] {
+  const found: Range[] = [];
+  if (!text.includes('|') || !text.includes('-')) return found;
+  /** Where the run of lines started, and where its table's rows start (-1: none yet). */
+  let run = -1;
+  let rows = -1;
+  const close = (at: number) => {
+    if (rows !== -1) found.push({ from: rows, to: at });
+    run = -1;
+    rows = -1;
+  };
   for (let line = 0; line < text.length;) {
     const end = lineEndAt(text, line);
-    if (end >= text.length) break;
-    if (
-      text.slice(line, end).includes('|') &&
-      delimiterRow(text.slice(end + 1, lineEndAt(text, end + 1)))
-    ) {
-      return line;
+    const here = text.slice(line, end);
+    if (BLANK_LINE.test(here)) close(line);
+    else {
+      if (run !== -1 && BLOCK_START.test(here)) close(line);
+      if (run === -1) run = line;
+      if (rows === -1 && end < text.length) {
+        const first = text.slice(run, lineEndAt(text, run));
+        if (headerAt(text, first, line, end, line === run)) rows = line;
+      }
     }
     line = end + 1;
   }
-  return text.length;
+  close(text.length);
+  return found;
 }
 
 /** Where the paragraph that holds `from` ends: at its last line's break, or the end of the text.

@@ -8,7 +8,7 @@ import { HTML_STARTS } from './block-read.ts';
 import { isOlderPunctuation, isPunctuation, runRole } from './flanking.ts';
 import { isBodyStart, lineEnd, lineStart, lineStartKind, prefixLength } from './blocks.ts';
 import { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
-import { cellEnd, tableRowsFrom } from './scan.ts';
+import { cellEnd, tableRows } from './scan.ts';
 import { isTableRowAt } from './table-rules.ts';
 import type { Range } from './types.ts';
 
@@ -260,11 +260,13 @@ function isEscaped(text: string, index: number): boolean {
 }
 
 /** The text with the inside of every code span replaced by `x`, so that nothing in it is read. In
- * the rows of a table a code span ends with its cell (GFM), as the scan reads it (#376). */
-function maskCode(text: string): { masked: string; code: Range[] } {
+ * the rows of a table a code span ends with its cell (GFM), as the scan reads it (#376): the rows
+ * the text holds, or all of it, a row of a table read alone (`row`). */
+function maskCode(text: string, row = false): { masked: string; code: Range[] } {
   const code: Range[] = [];
   let masked = text;
-  const rows = tableRowsFrom(text);
+  const rows = row ? [{ from: 0, to: text.length }] : tableRows(text);
+  const inRow = (at: number) => rows.some((range) => range.from <= at && at < range.to);
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '\\') {
       i++;
@@ -276,7 +278,7 @@ function maskCode(text: string): { masked: string; code: Range[] } {
     const close = new RegExp(`(?<!\`)\`{${run}}(?!\`)`, 'g');
     close.lastIndex = i + run;
     const found = close.exec(text);
-    if (!found || (i >= rows && found.index >= cellEnd(text, i + run))) {
+    if (!found || (inRow(i) && found.index >= cellEnd(text, i + run))) {
       i += run - 1;
       continue;
     }
@@ -334,8 +336,13 @@ function normalizeLabel(label: string): string {
 const ATTRIBUTE_BLOCK = /\{[^{}<>\r\n]*\}/y;
 
 /** Everything in the paragraph that takes no marker inside it. `v` is its visible text. */
-export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } {
-  const { masked: w, code } = maskCode(v);
+export function hitsIn(
+  v: string,
+  file: string,
+  /** `v` is one row of a table, read alone. */
+  row = false,
+): { hits: Hit[]; code: Range[] } {
+  const { masked: w, code } = maskCode(v, row);
   const hits: Hit[] = [];
   const inside = (from: number, to: number, kind?: Hit['kind']) => {
     const hit: Hit = { lo: from + 1, hi: to - 1, from, to };
@@ -727,7 +734,15 @@ export function inspectPlace(
     }
   }
 
-  const { hits, code } = hitsIn(v, text);
+  // In a row of a table, `\|` is one character, in code too (GFM): a marker between the backslash
+  // and the pipe would leave the pipe to end the cell. The marker goes around both (#376).
+  const inRow = v.includes('|') && isTableRowAt(text, position);
+  if (inRow && v[index] === '|' && isEscaped(v, index)) {
+    return { kind: 'construct', from: offsetAt(index - 1), to: offsetAt(index) + 1 };
+  }
+  // A row of a table with a pipe at its start is a block of its own, read alone: its code spans
+  // end with their cells.
+  const { hits, code } = hitsIn(v, text, inRow && !v.includes('\n'));
   if (code.some((c) => c.from < index && index < c.to)) return { kind: 'ok' };
   let widest: Hit | undefined;
   for (const hit of hits) {

@@ -4,7 +4,8 @@
 // a cell and alone in one, hold that a code span ends with its cell (#376): before, a backtick in one
 // row paired with one in the next, a marker between them was read as in code, and a decision that
 // brought a column or a row back was refused as hiding it, or a comment's closer was written at the
-// start of a row.
+// start of a row. A cell's `\|` is one character in its code span: no marker goes between the two,
+// where the pipe would end the cell (the review of #1756).
 import { expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
@@ -20,7 +21,12 @@ import { newestView } from './views.ts';
 
 type W<T> = T extends unknown ? Omit<T, 'table'> : never;
 const LINES = ['red | Apples | x', '--- | --- | ---', 'a b | c d | e f', 'g h | i j | k l'];
-const TICKS = ['`red` | Ap`ples | x', '--- | --- | ---', 'a `b | c d` | e f', 'g h | `i j` | k l'];
+const TICKS = [
+  '`red` | Ap`ples | x',
+  '--- | --- | ---',
+  'a `b | c d` | e f',
+  'g h | `i j` | `k\\|l`',
+];
 const LAYOUTS: Record<string, string[]> = {
   bare: LINES,
   piped: LINES.map((l) => `| ${l} |`),
@@ -101,3 +107,30 @@ it(
     expect(total).toBeGreaterThan(1000);
   },
 );
+
+it('keeps a comment or a highlight out of the `\\|` of a code span in a cell (the review of #1756)', () => {
+  const text = file('| a | `b\\|c` |\n| - | - |\n| d | e |\n');
+  const at = text.indexOf('\\|');
+  for (const [from, to] of [
+    [at, at + 1],
+    [at + 1, at + 2],
+    [at - 1, at + 1],
+    [at, at + 3],
+  ] as const) {
+    for (const kind of ['comment', 'highlight']) {
+      let made: string;
+      try {
+        const changes =
+          kind === 'comment'
+            ? addComment(text, { from, to }, 'n', context(ada, ['q6rs'])).changes
+            : addHighlight(text, { from, to }, context(ada, ['q6rs'])).changes;
+        made = applyChanges(text, changes);
+      } catch (e) {
+        if (!(e instanceof EditError)) throw e;
+        continue;
+      }
+      expect(made, `${kind} ${from}-${to}`).not.toMatch(/\\<!--/);
+      expectEveryOrderRead(`${kind} ${from}-${to}`, made);
+    }
+  }
+});
