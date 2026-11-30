@@ -1,8 +1,13 @@
 // @vitest-environment happy-dom
 import { createMacAgents, createRuns } from '@redlines/agents';
 import { fakeProvider, fakeRelay, type FakeScript } from '@redlines/agents/fake-provider';
-import { type AgentStep, createEditor } from '@redlines/editor';
-import { addComment, applyChanges, parse, suggestReplace } from '@redlines/format';
+import {
+  type AgentStep,
+  CHANGED_ON_DISK_NAME,
+  createEditor,
+  rebaseAgentEdit,
+} from '@redlines/editor';
+import { addComment, applyChanges, newestView, parse, suggestReplace } from '@redlines/format';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CHANGED_ON_DISK,
@@ -10,6 +15,7 @@ import {
   DocumentController,
   type DocumentSession,
   isEdited,
+  mergedFromDisk,
   NOT_WATCHED,
   SESSION_DID_NOT_SAVE,
   whyNotWritten,
@@ -238,11 +244,14 @@ function fakeEditor() {
       doc = text;
       onChange(text);
     }),
-    applyAgentEdit: vi.fn((text: string, step: AgentStep) => {
+    // As the editor does: an edit made over a text the document no longer is, is placed on it.
+    applyAgentEdit: vi.fn((text: string, step: AgentStep, base?: string) => {
       expect(step.group).toBeTruthy();
-      doc = text;
-      onChange(text);
-      return { rebased: false, dropped: [] };
+      const rebased = base !== undefined && base !== doc;
+      const placed = rebased ? rebaseAgentEdit(doc, base, text) : { text, dropped: [] };
+      doc = placed.text;
+      onChange(doc);
+      return { rebased, dropped: placed.dropped };
     }),
     /** Records the view in the file's ledger, which a save asks for: nothing, unless a test says. */
     recordView: vi.fn(() => {}),
@@ -646,14 +655,18 @@ describe('DocumentController', () => {
     expect(state()?.path).toBe('/docs/chosen.md');
   });
 
-  it('reloads a clean document when the file changes', async () => {
+  it('takes the file’s new text into a clean document as a step, which Undo takes back', async () => {
     const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
     await controller.open('/docs/plan.md');
     host.files.set('/docs/plan.md', 'Two\n');
     await controller.externalChange();
     expect(editor.getDoc()).toBe('Two\n');
-    // A reload, which keeps the reader's place, rather than opening the file again.
-    expect(editor.reloadDoc).toHaveBeenCalledWith('Two\n');
+    // A step, which keeps the reader's place and the history, rather than a reload (#1352).
+    expect(editor.applyAgentEdit).toHaveBeenCalledWith('Two\n', {
+      group: 'disk-1',
+      agent: CHANGED_ON_DISK_NAME,
+    });
+    expect(editor.reloadDoc).not.toHaveBeenCalled();
     expect(state()).toEqual({
       path: '/docs/plan.md',
       name: 'plan.md',
@@ -677,7 +690,78 @@ describe('DocumentController', () => {
     expect(host.writes).toEqual([]);
   });
 
-  it('applies your agent’s change on disk as a step, and reloads anyone else’s', async () => {
+  it('brings a change on disk in under unsaved edits, as tracked changes by “Changed on disk” (#1352)', async () => {
+    const PATH = '/docs/plan.md';
+    const plan = 'The importer ships in April.\n\nIt reads CSV.\n';
+    const { host, editor, controller, state } = setup({ [PATH]: plan });
+    await controller.open(PATH);
+    editor.type(plan.replace('CSV', 'CSV files'));
+    // Another editor changes the date.
+    host.files.set(PATH, plan.replace('April', 'May'));
+    await controller.externalChange();
+    const text = editor.getDoc();
+    expect(newestView(text).text).toBe('The importer ships in May.\n\nIt reads CSV files.\n');
+    const marks = parse(text).marks;
+    expect(marks.map((mark) => mark.entry.by)).toEqual(['unknown']);
+    expect(parse(text).ledger.people).toEqual([{ handle: 'unknown', name: 'Changed on disk' }]);
+    expect(editor.applyAgentEdit).toHaveBeenCalledWith(
+      expect.any(String),
+      { group: 'disk-1', agent: CHANGED_ON_DISK_NAME },
+      plan,
+    );
+    expect(state()).toMatchObject({
+      dirty: true,
+      notice: 'Changed on disk: 1 change, now in your review.',
+    });
+    expect(state()?.notice).toBe(mergedFromDisk(CHANGED_ON_DISK_NAME, 1));
+    // The file's change is in the edits: Save writes them all, and asks nothing.
+    expect(await controller.save()).toBe(true);
+    expect(host.overwriteAsked).toBe(0);
+    expect(host.files.get(PATH)).toBe(text);
+    expect(editor.reloadDoc).not.toHaveBeenCalled();
+  });
+
+  it('names your agent for its change on disk under unsaved edits (#1352)', async () => {
+    const PATH = '/docs/plan.md';
+    const plan = 'The importer ships in April.\n\nIt reads CSV.\n';
+    const claude = { handle: 'claude-ada', name: 'Claude', agent: true, for: 'ada' };
+    const theirs = applyChanges(
+      plan,
+      suggestReplace(plan, 'April', 'May', { author: claude, time: '2026-11-01T10:05Z' }).changes,
+    );
+    const { host, editor, controller, state } = setup({ [PATH]: plan }, { author: () => 'ada' });
+    await controller.open(PATH);
+    editor.type(plan.replace('CSV', 'CSV files'));
+    host.files.set(PATH, theirs);
+    await controller.externalChange();
+    expect(newestView(editor.getDoc()).text).toBe(
+      'The importer ships in May.\n\nIt reads CSV files.\n',
+    );
+    expect(editor.applyAgentEdit).toHaveBeenCalledWith(
+      theirs,
+      { group: 'disk-1', agent: 'Claude' },
+      plan,
+    );
+    expect(state()?.notice).toBe('Changed on disk by Claude: 1 change, now in your review.');
+  });
+
+  it('keeps the edits apart where what changed on disk can’t be placed among them', async () => {
+    const PATH = '/docs/plan.md';
+    const plan = 'The importer ships in April.\n';
+    const { host, editor, controller, state } = setup({ [PATH]: plan });
+    await controller.open(PATH);
+    editor.type('The importer ships in June.\n');
+    // The same word, changed on both sides.
+    host.files.set(PATH, 'The importer ships in May.\n');
+    await controller.externalChange();
+    expect(editor.getDoc()).toBe('The importer ships in June.\n');
+    expect(state()).toMatchObject({ dirty: true, notice: CHANGED_ON_DISK });
+    host.overwriteChoice = 'cancel';
+    expect(await controller.save()).toBe(false);
+    expect(host.overwriteAsked).toBe(1);
+  });
+
+  it('applies a change on disk as a step, named for your agent when it is theirs alone', async () => {
     const PATH = '/docs/plan.md';
     const plan = 'The importer ships in April.\n';
     const time = '2026-11-01T10:05Z';
@@ -710,16 +794,23 @@ describe('DocumentController', () => {
     });
     expect(editor.reloadDoc).not.toHaveBeenCalled();
 
-    // Claude for Bo, and Bo himself: changes from outside.
+    // Claude for Bo, and Bo himself: changes from outside, steps too (#1352), the file's.
     const theirs = suggest(codex, 'ships', 'launches', by('claude-bo', 'Claude', 'bo'));
     await onDisk(theirs);
-    expect(editor.reloadDoc).toHaveBeenLastCalledWith(theirs);
+    expect(editor.applyAgentEdit).toHaveBeenLastCalledWith(theirs, {
+      group: 'disk-3',
+      agent: CHANGED_ON_DISK_NAME,
+    });
     const bo = suggest(theirs, 'The', 'Our', by('bo', 'Bo Chen'));
     await onDisk(bo);
-    expect(editor.reloadDoc).toHaveBeenLastCalledWith(bo);
-    expect(editor.applyAgentEdit).toHaveBeenCalledTimes(2);
+    expect(editor.applyAgentEdit).toHaveBeenLastCalledWith(bo, {
+      group: 'disk-4',
+      agent: CHANGED_ON_DISK_NAME,
+    });
+    expect(editor.reloadDoc).not.toHaveBeenCalled();
 
-    // Undoing your edits back to the file you had, after your agent changed it meanwhile.
+    // Undoing your edits back to the file you had, after your agent changed it meanwhile in a way
+    // that can't be placed among them (the whole text was replaced).
     editor.type('Mine\n');
     const later = suggest(bo, 'May', 'June', by('claude-ada', 'Claude', 'ada'));
     host.files.set(PATH, later);
@@ -728,10 +819,10 @@ describe('DocumentController', () => {
     editor.type(bo);
     expect(editor.getDoc()).toBe(later);
     expect(editor.applyAgentEdit).toHaveBeenLastCalledWith(later, {
-      group: 'disk-3',
+      group: 'disk-5',
       agent: 'Claude',
     });
-    expect(editor.reloadDoc).toHaveBeenCalledTimes(2);
+    expect(editor.reloadDoc).not.toHaveBeenCalled();
     expect(state()).toMatchObject({ dirty: false, notice: null });
     expect(host.writes).toEqual([]);
   });
@@ -761,7 +852,7 @@ describe('DocumentController', () => {
     consoleError.mockRestore();
   });
 
-  it('reloads every change on disk without the author', async () => {
+  it('names no agent for a change on disk without the author', async () => {
     const plan = 'The importer ships in April.\n';
     const ctx = {
       author: { handle: 'claude-ada', name: 'Claude', agent: true, for: 'ada' },
@@ -772,8 +863,11 @@ describe('DocumentController', () => {
     await controller.open('/docs/plan.md');
     host.files.set('/docs/plan.md', claude);
     await controller.externalChange();
-    expect(editor.reloadDoc).toHaveBeenCalledWith(claude);
-    expect(editor.applyAgentEdit).not.toHaveBeenCalled();
+    expect(editor.applyAgentEdit).toHaveBeenCalledWith(claude, {
+      group: 'disk-1',
+      agent: CHANGED_ON_DISK_NAME,
+    });
+    expect(editor.reloadDoc).not.toHaveBeenCalled();
   });
 
   it('save writes exactly the editor text', async () => {
@@ -1036,7 +1130,7 @@ describe('DocumentController', () => {
     });
   });
 
-  it('reloads the file when edits are undone after it changed on disk', async () => {
+  it('takes the file when edits are undone after it changed on disk', async () => {
     const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
     await controller.open('/docs/plan.md');
     editor.type('Mine\n');
@@ -1044,9 +1138,12 @@ describe('DocumentController', () => {
     await controller.externalChange();
     expect(state()?.notice).toBe(CHANGED_ON_DISK);
     editor.type('One\n');
-    // No unsaved edits are left to keep, so the file as it is now is the text, and the notice,
-    // which spoke of edits, goes.
-    expect(editor.reloadDoc).toHaveBeenCalledWith('Theirs\n');
+    // No unsaved edits are left to keep, so the file as it is now is the text, as a step, and the
+    // notice, which spoke of edits, goes.
+    expect(editor.applyAgentEdit).toHaveBeenCalledWith('Theirs\n', {
+      group: 'disk-1',
+      agent: CHANGED_ON_DISK_NAME,
+    });
     expect(editor.getDoc()).toBe('Theirs\n');
     expect(state()).toEqual({
       path: '/docs/plan.md',
@@ -1064,7 +1161,7 @@ describe('DocumentController', () => {
     expect(state()?.dirty).toBe(true);
   });
 
-  it('reloads on undo also after the notice was dismissed', async () => {
+  it('takes the file on undo also after the notice was dismissed', async () => {
     const { host, editor, controller, state } = setup({ '/docs/plan.md': 'One\n' });
     await controller.open('/docs/plan.md');
     editor.type('Mine\n');
@@ -1495,7 +1592,11 @@ describe('a file that asks everyone to track changes', () => {
     editor.type('Mine\n');
     host.files.set('/docs/plan.md', asking);
     await controller.externalChange();
-    expect(state()?.notice).toBe(CHANGED_ON_DISK);
+    // The ledger's new setting comes in under the edits, which stay (#1352).
+    expect(state()?.notice).toBe(mergedFromDisk(CHANGED_ON_DISK_NAME, 0));
+    expect(editor.getDoc().startsWith('Mine\n')).toBe(true);
+    expect(parse(editor.getDoc()).ledger.tracking).toBe('everyone');
+    expect(editor.reloadDoc).not.toHaveBeenCalled();
   });
 
   it('is not announced for a file that does not ask, or for a new document', async () => {

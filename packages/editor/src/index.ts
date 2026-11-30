@@ -345,6 +345,8 @@ export type { FormatIntent, FormatRequest, FormatWriter } from './tracked/format
 export { agentIntentAnnotation, agentIntentOf } from './tracked/agent-intent.ts';
 export type { AgentIntent } from './tracked/agent-intent.ts';
 export { anchorChanges, rebaseAgentEdit } from './tracked/agent-rebase.ts';
+export { CHANGED_ON_DISK_NAME, outsideChange } from './tracked/outside-change.ts';
+export type { OutsideChange, OutsideChangeOptions } from './tracked/outside-change.ts';
 export { anchorIntent, rederiveIntent } from './tracked/rederive.ts';
 export type { AnchoredIntent, Part, Rederived } from './tracked/rederive.ts';
 export { addLineBreakStyles, docFileText, fileLineBreak, loadFile } from './line-breaks.ts';

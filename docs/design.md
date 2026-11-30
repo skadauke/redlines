@@ -1811,8 +1811,9 @@ and its reply, so one ⌘Z after a run gives the document back as it was; where 
 between its edits, each stretch is a step, in time order. Your agent's changes from outside, made
 through the `redlines` command line in its name, are a step each when they are nothing but its
 suggestions, comments and replies. Someone is your agent when the file, before the change or after
-it, lists them with `agent: true` and `for:` you. What other apps, people and their agents did
-stays: ⌘Z never takes it back, and a tracked change of theirs is rejected like any. Undo makes no
+it, lists them with `agent: true` and `for:` you. Any other change on disk, by other apps, people
+and their agents, is a step too, "Change on Disk", which ⌘Z takes back whole while the file keeps
+it until ⌘S (§7.3); a tracked change of theirs is also rejected like any. Undo makes no
 mark, with Track Changes on or off, and waits for ⌘S like any edit. Saving records the view in the
 step before it rather than as a step of its own, so one ⌘Z after ⌘S takes back the last edit,
 as it did before.
@@ -1959,7 +1960,8 @@ the format. It does two things:
 
 - `redlines view|str-replace|comment|reply|accept|reject <file> …` act on the file on disk. This
   is how an agent outside the app, such as a Claude Code session in a terminal, works. The app
-  reloads a file that changed on disk, and keeps unsaved edits.
+  takes a file that changed on disk as a step, and brings it in under unsaved edits as the
+  agent's tracked changes (§7.3).
 - `redlines mcp --relay <socket>` is the pipe from an agent that Redlines started to the running
   app, over a Unix socket made for that run. It runs no JavaScript. The agent's toolbox calls
   reach the live editor through it, so the app is the only writer to an open document and an
@@ -2326,14 +2328,25 @@ run a public relay, so invitations work everywhere without setup, is an open que
 ### 7.3 Files changed outside Redlines
 
 When an open file changes on disk, because of another editor, a script, an agent writing the file
-directly or a sync service:
+directly, git or a sync service:
 
-- in a file that tracks changes for everyone, Redlines offers to show the outside edits as tracked
-  changes, credited to whoever made them when that is known ("Bo changed this file outside
-  Redlines");
-- otherwise the new text becomes the text, with no marks.
+- **With no unsaved edits,** the new text becomes the text, as one step that ⌘Z takes back
+  (§5.13), and the file keeps it until ⌘S. The step is named for your agents when it is nothing but
+  their work ("Undo Claude's Changes"), and otherwise "Undo Change on Disk".
+- **With unsaved edits,** what changed from the text you last saved to the file's new text comes in
+  under your edits, as tracked changes by its writer, in one step. What touches markup (someone's
+  marks, comments, replies and decisions) comes in as it was written, in their names. Plain text
+  that no one tracked becomes suggestions: by the agent the new marks name, when they are all one
+  agent's, and otherwise by `unknown`, shown as "Changed on disk" (format §2.4). A notification
+  says what came in: "Changed on disk: 3 changes, now in your review." Your edits stay as they
+  were, and ⌘S writes both without asking, for the file's change is in what it writes.
+- **Where the change can't be placed among your edits** (both sides changed the same words), your
+  edits stay apart from it: "This file changed on disk. Your unsaved edits are kept." Save then asks
+  whether to overwrite the file or save a copy. A plain edit that no suggestion can hold, such as
+  one in front matter, comes in as it was written.
 
-A change from outside isn't undone by ⌘Z (§5.13).
+In a document open in several windows, the window that leads its session looks at the file, and
+what came in reaches every window as one update.
 
 Nothing is written until you accept or edit. A file reformatted by Google Docs' Markdown mode
 opens normally; Redlines' next save puts its markers back where they belong and leaves the rest as

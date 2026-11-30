@@ -89,7 +89,12 @@ interface Hook {
     setViewMode(mode: string): void;
     getUiState(): Record<string, unknown>;
   };
-  controller: { createWith(text: string): Promise<void> };
+  controller: {
+    createWith(text: string): Promise<void>;
+    /** Looks at the file again, as the watcher has it do when the file changes on disk. */
+    externalChange(): Promise<void>;
+    state: { dirty: boolean; notice: string | null };
+  };
   openFile(path: string, text: string): Promise<void>;
   dockToolbar(docked: boolean): void;
   menuRow(text: string): { enabled: boolean; run(): boolean } | null;

@@ -54,7 +54,7 @@ interface Rebased {
  * offsets are the file's own. Text after the ledger (a ledger is the file's last thing) is not the
  * agent's to change here, and stays as it is.
  */
-function bodyOf(text: string): string {
+export function bodyOf(text: string): string {
   const range = parse(text).ledgerRange;
   // A ledger's range takes the line break that ends the body; a file with none ends the same way.
   if (range) return text.slice(0, range.from);
