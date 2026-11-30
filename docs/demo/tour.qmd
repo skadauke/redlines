@@ -1,0 +1,60 @@
+---
+title: "Launch plan for the notes app"
+format: html
+bibliography: tour.bib
+---
+
+# The plan {#sec-plan}
+
+A companion to the tour, as a Quarto page. Ada and Bo have left changes in it, and Quarto's own markup is drawn as what it means: a callout is a box, a column is a column, and a reference is a link.
+
+::: {.callout-note}
+## What this page shows
+
+A note says something the reader should know<!--ins q4vn-->, and a callout keeps its title<!--/q4vn-->.
+:::
+
+::: {.callout-warning}
+## One thing to watch
+
+The beta is for the first<!--del r7cj  hundred--> teams.
+:::
+
+::: {.columns}
+::: {.column width="50%"}
+**Ada's work:** the importer and the first-run guide, in February.
+:::
+::: {.column width="50%"}
+**Bo's work:** the review of the guide<!--ins t2gm--> and the release notes<!--/t2gm-->, in February.
+:::
+:::
+
+# The reasons {#sec-reasons}
+
+The goal is in @sec-plan, the flow in @fig-flow and the owners in @tbl-owners. The idea that a text and the program that shows it belong together is Knuth's [@knuth1984], and the way to reason about a change in time is Lamport's [@lamport1994, p. 4]. For more, see @knuth1984.
+
+![How a file keeps its line endings](line-endings.png){#fig-flow}
+
+| Owner | Work                     |
+|-------|--------------------------|
+| Ada   | The importer             |
+| Bo    | The review of the guide  |
+
+: Who does what {#tbl-owners}
+
+# References {#sec-refs}
+
+::: {#refs}
+:::
+
+<!-- redlines
+# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.
+version: 1
+people:
+  ada: {name: Ada Lovelace, email: ada@example.org}
+  bo: {name: Bo Chen, email: bo@example.org}
+marks:
+  q4vn: {by: ada, at: 2026-11-30T10:00Z}
+  r7cj: {by: bo, at: 2026-11-30T10:05Z}
+  t2gm: {by: bo, at: 2026-11-30T10:06Z}
+-->

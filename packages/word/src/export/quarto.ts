@@ -28,8 +28,9 @@ import {
   parseBracket,
   referenceList,
   styleOfCsl,
+  substituteOfCsl,
 } from '@redlines/citations';
-import type { Bibliography, Piece, StyleName } from '@redlines/citations';
+import type { Bibliography, Piece, StyleName, Substitute } from '@redlines/citations';
 import { type Formulas, INLINE_MATH } from './math.ts';
 import { Boxes, type CalloutType } from './boxes.ts';
 
@@ -37,6 +38,8 @@ import { Boxes, type CalloutType } from './boxes.ts';
 interface Citations {
   bib: Bibliography;
   style: StyleName;
+  /** The style's substitute for a repeated author in the list of works cited. */
+  substitute?: Substitute;
 }
 
 const XREF = /^(?:fig|tbl|sec|eq|lst|thm|lem|cor|prp|cnj|def|exm|exr|nte|tip|wrn|cau|imp)-/;
@@ -251,7 +254,9 @@ export function quartoToMarkdown(
       });
     });
   }
-  const context = citations ? makeContext(citations.bib, citations.style, cited) : undefined;
+  const context = citations
+    ? makeContext(citations.bib, citations.style, cited, citations.substitute)
+    : undefined;
   /** Printed pieces as Markdown: a key the bibliography lacks in bold, as the editor draws it. */
   const written = (pieces: Piece[]) =>
     pieces
@@ -492,7 +497,11 @@ export async function readBibliography(
   const csl = refs.csl ? await read(refs.csl) : undefined;
   if (bib.size === 0) return { unread };
   return {
-    citations: { bib, style: (csl ? styleOfCsl(csl) : undefined) ?? 'chicago-author-date' },
+    citations: {
+      bib,
+      style: (csl ? styleOfCsl(csl) : undefined) ?? 'chicago-author-date',
+      ...(csl && substituteOfCsl(csl) ? { substitute: substituteOfCsl(csl) } : {}),
+    },
     unread,
   };
 }
