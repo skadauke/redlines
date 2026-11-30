@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWork, findWorks } from './citation-insert.ts';
+import { addWork, findWorks, prepareWork } from './citation-insert.ts';
 
 const KNUTH = {
   type: 'journal-article',
@@ -100,5 +100,27 @@ describe('adding a work to the bibliography (#1603)', () => {
       addWork({ host: f.host, text: () => '---\nbibliography: refs.json\n---\n', resolve }, work!),
     ).rejects.toThrow('BibTeX');
     expect(f.written).toEqual([]);
+  });
+
+  it('writes nothing until it is told to, so that a refused citation leaves no entry (#1603)', async () => {
+    const f = folder();
+    const [work] = await findWorks(f.host, '10.1093/comjnl/27.2.97');
+    const prepared = await prepareWork({ host: f.host, text: () => 'Text\n', resolve }, work!);
+    expect(prepared.key).toBe('knuth1984');
+    expect(f.written).toEqual([]);
+    await prepared.write();
+    expect(f.written).toHaveLength(1);
+  });
+
+  it('takes a key from CSL JSON bibliographies and an inline references: too (#1603)', async () => {
+    const f = folder({
+      'a.bib': '@book{x, title = {T}}',
+      'b.json': JSON.stringify([{ id: 'knuth1984', type: 'book', title: 'T' }]),
+    });
+    const [work] = await findWorks(f.host, '10.1093/comjnl/27.2.97');
+    const doc =
+      '---\nbibliography: [a.bib, b.json]\nreferences:\n- id: knuth1984literate\n  title: U\n---\n';
+    const added = await addWork({ host: f.host, text: () => doc, resolve }, work!);
+    expect(added.key).toBe('knuth1984literatea');
   });
 });

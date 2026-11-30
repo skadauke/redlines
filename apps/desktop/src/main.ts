@@ -77,7 +77,7 @@ import type { SyncState } from '@redlines/sync';
 import { tauriSessionPorts } from './session-tauri.ts';
 import { browserSessionPorts, tabsCanShare } from './session-browser.ts';
 import { documentKind, markdownDialect } from './file-names.ts';
-import { addWork, findWorks } from './citation-insert.ts';
+import { findWorks, prepareWork } from './citation-insert.ts';
 import { createCitationSheet } from './ui/citation-sheet.ts';
 import { createHost, dirname, NOT_A_DOCUMENT, type Host, type ProjectRoot } from './host.ts';
 import { addImages, type ImageAdding } from './image-add.ts';
@@ -1001,22 +1001,45 @@ const citationSheet = createCitationSheet({
   container: app,
   find: (input) => findWorks(host, input),
   insert: async (work) => {
-    const added = await addWork({ host, text: () => editor.getDoc(), resolve: includedFile }, work);
+    const prepared = await prepareWork(
+      { host, text: () => editor.getDoc(), resolve: includedFile },
+      work,
+    );
     const { view } = editor;
     const at = view.state.selection.main.to;
     // A space apart from the word before it, as a citation is written after one.
     const before = view.state.sliceDoc(Math.max(0, at - 1), at);
-    const cite = `${before !== '' && !/[\s([]/.test(before) ? ' ' : ''}[@${added.key}]`;
+    const cite = `${before !== '' && !/[\s([]/.test(before) ? ' ' : ''}[@${prepared.key}]`;
+    // The citation goes in first, alone, as the person's own insertion (tracked while Track Changes
+    // is on); the entry is written only once it is in, so that an edit the editor holds leaves
+    // nothing behind in the bibliography.
+    const length = view.state.doc.length;
     view.dispatch({
-      changes: [...(added.field ? [added.field] : []), { from: at, insert: cite }],
-      selection: { anchor: at + cite.length + (added.field?.insert.length ?? 0) },
+      changes: { from: at, insert: cite },
+      selection: { anchor: at + cite.length },
       userEvent: 'input.type',
       scrollIntoView: true,
     });
+    if (view.state.doc.length === length) {
+      throw new Error('The citation can’t be put there.');
+    }
+    await prepared.write();
+    // The front matter's line is an edit of its own: it can't be tracked, so the editor asks as it
+    // does for any such edit, and the citation doesn't wait on the answer.
+    if (prepared.field) {
+      const front = view.state.doc.length;
+      view.dispatch({ changes: prepared.field, userEvent: 'input.type' });
+      if (view.state.doc.length === front) {
+        notice.flash(
+          `Added ${prepared.key} to ${prepared.file}. Name it in the front matter (bibliography: ${prepared.file}) to draw the citation.`,
+        );
+        return;
+      }
+    }
     notice.flash(
-      added.reused
-        ? `Cited ${added.key}, which ${added.file} has already.`
-        : `Added ${added.key} to ${added.file}.`,
+      prepared.reused
+        ? `Cited ${prepared.key}, which ${prepared.file} has already.`
+        : `Added ${prepared.key} to ${prepared.file}.`,
     );
   },
   restoreFocus: () => editor.focus(),

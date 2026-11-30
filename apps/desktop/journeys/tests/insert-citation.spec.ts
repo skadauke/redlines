@@ -134,4 +134,58 @@ test.describe('insert citation @blocks', () => {
     expect(await doc(page)).toBe(DOC);
     expect(await read(page, 'references.bib')).toBeUndefined();
   });
+
+  test('with Track Changes on, the citation is a tracked insertion and the entry is written once it is in', async ({
+    start,
+    page,
+  }) => {
+    await crossref(page);
+    const j = await start({ doc: DOC, file: 'notes.qmd', tracking: true, view: 'redlines' });
+    await j.caretAfter('is old.');
+    await j.menu('Citation…');
+    const sheet = page.locator('.rl-cite-sheet');
+    await sheet.getByRole('textbox').fill('10.1093/comjnl/27.2.97');
+    await sheet.getByRole('textbox').press('Enter');
+    await expect(sheet.locator('.rl-cite-result')).toHaveCount(1);
+    await sheet.getByRole('button', { name: 'Insert' }).click();
+    await expect(sheet).toHaveCount(0);
+    // The citation is the person's own tracked insertion, whatever is said of the front matter.
+    await expect.poll(() => doc(page)).toMatch(/<!--ins [^>]*-->\s?\[@knuth1984\]/);
+    expect(await read(page, 'references.bib')).toContain('@article{knuth1984,');
+    // The front matter can't be tracked: the editor asks, as it does for any such edit.
+    const ask = page.getByRole('alertdialog', { name: /can't be tracked/ });
+    await expect(ask).toBeVisible();
+    await j.shot('insert-citation-tracked-ask');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    // Declined: the citation and its entry stay, and the line the front matter lacks is said.
+    expect(await doc(page)).not.toContain('bibliography:');
+    expect(await doc(page)).toContain('[@knuth1984]');
+    await expect(page.locator('.rl-notice')).toContainText('bibliography: references.bib');
+    await j.shot('insert-citation-tracked-declined');
+  });
+
+  test('with Track Changes on and a bibliography named, the citation is tracked and nothing is asked', async ({
+    start,
+    page,
+  }) => {
+    await crossref(page);
+    const named = DOC.replace('title: "Notes"', 'title: "Notes"\nbibliography: refs.bib');
+    const j = await start({ doc: named, file: 'notes.qmd', tracking: true, view: 'redlines' });
+    await page.evaluate(() =>
+      (
+        window as unknown as { __redlinesFiles: { write(p: string, t: string): void } }
+      ).__redlinesFiles.write('refs.bib', '@book{x, title = {T}}\n'),
+    );
+    await j.caretAfter('is old.');
+    await j.menu('Citation…');
+    const sheet = page.locator('.rl-cite-sheet');
+    await sheet.getByRole('textbox').fill('10.1093/comjnl/27.2.97');
+    await sheet.getByRole('textbox').press('Enter');
+    await expect(sheet.locator('.rl-cite-result')).toHaveCount(1);
+    await sheet.getByRole('button', { name: 'Insert' }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => doc(page)).toMatch(/<!--ins [^>]*-->\s?\[@knuth1984\]/);
+    expect(await read(page, 'refs.bib')).toContain('@article{knuth1984,');
+    await expect(page.getByRole('alertdialog', { name: /can't be tracked/ })).toHaveCount(0);
+  });
 });

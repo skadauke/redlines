@@ -10,6 +10,7 @@ import {
   crossrefSearchUrl,
   crossrefWorkUrl,
   doiOf,
+  inlineReferenceIds,
   keyOfDoi,
   parseBibliography,
   parseCrossrefSearch,
@@ -47,24 +48,31 @@ export interface Adding {
   resolve: (path: string) => string | null;
 }
 
-/** What adding a work did: the key to cite it by, and the edit of the document it needs, if any. */
+/** What adding a work comes to: the key to cite it by, and what is left to write. */
 export interface Added {
   key: string;
   /** The `bibliography:` line, for a document that names no bibliography. */
   field?: TextEdit;
   /** The bibliography's path as the document writes it. */
   file: string;
-  /** The bibliography already had the work (by its DOI), so nothing was written to it. */
+  /** The bibliography already had the work (by its DOI), so nothing is written to it. */
   reused: boolean;
 }
 
+/** An `Added` that has not been written yet: `write` adds the entry to the bibliography. */
+export interface Prepared extends Added {
+  write: () => Promise<void>;
+}
+
 /**
- * Writes `work` into the document's bibliography under a new key, or finds it there already by its
- * DOI. The first bibliography the front matter names takes it, and a document that names none gets
- * `references.bib` beside it, with the field to name it (returned, for the caller to put in the
- * document with the citation). Rejects with a line to show the person.
+ * Works out where `work` goes and under which key, and writes nothing: the document's first BibTeX
+ * bibliography takes it (a document that names none gets `references.bib` beside it, with the field
+ * to name it), under a key that no work of any of its bibliographies, nor an inline `references:`,
+ * has; or the work is found there already by its DOI. The caller puts the citation in the
+ * document, and then calls `write`, so that a citation that is refused leaves no entry behind.
+ * Rejects with a line to show the person.
  */
-export async function addWork(adding: Adding, work: Work): Promise<Added> {
+export async function prepareWork(adding: Adding, work: Work): Promise<Prepared> {
   const doc = adding.text();
   const refs = bibliographyRefs(doc);
   // The first BibTeX file takes it; a bibliography of CSL JSON alone has no place for an entry.
@@ -91,8 +99,23 @@ export async function addWork(adding: Adding, work: Work): Promise<Added> {
     throw new Error(`Couldn’t add to “${target}”: it is outside the project.`);
   }
   const known = work.doi ? keyOfDoi(bib, work.doi) : undefined;
-  if (known) return { key: known, file: target, reused: true, ...(field ? { field } : {}) };
-  const key = suggestKey(work, new Set(bib.keys()));
-  await adding.host.appendBibliography(resolved, bibtexOf(key, work));
-  return { key, file: target, reused: false, ...(field ? { field } : {}) };
+  const more = field ? { field } : {};
+  if (known)
+    return { key: known, file: target, reused: true, ...more, write: () => Promise.resolve() };
+  const taken = new Set([...bib.keys(), ...inlineReferenceIds(doc)]);
+  const key = suggestKey(work, taken);
+  return {
+    key,
+    file: target,
+    reused: false,
+    ...more,
+    write: () => adding.host.appendBibliography(resolved, bibtexOf(key, work)),
+  };
+}
+
+/** `prepareWork`, and the write at once. */
+export async function addWork(adding: Adding, work: Work): Promise<Added> {
+  const { write, ...added } = await prepareWork(adding, work);
+  await write();
+  return added;
 }

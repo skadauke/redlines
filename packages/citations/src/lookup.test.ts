@@ -6,6 +6,7 @@ import {
   crossrefWorkUrl,
   describeWork,
   doiOf,
+  inlineReferenceIds,
   keyOfDoi,
   parseBibtex,
   parseCrossrefSearch,
@@ -50,6 +51,8 @@ describe('a DOI as a person writes it (#1603)', () => {
     ]) {
       expect(doiOf(text), text).toBe('10.1093/comjnl/27.2.97');
     }
+    // A link's query and fragment are no part of the DOI.
+    expect(doiOf('https://doi.org/10.1234/x.y?utm_source=a&b=c#top')).toBe('10.1234/x.y');
     expect(doiOf('literate programming')).toBeUndefined();
     expect(doiOf('10.12/x')).toBeUndefined();
   });
@@ -126,6 +129,24 @@ describe('a Crossref answer as a work and a BibTeX entry (#1603)', () => {
     expect(bibtexOf('b', { ...chapter, type: 'book', container: undefined })).toMatch(/^@book\{b,/);
   });
 
+  it('escapes braces and a backslash, so that no value closes its field early', () => {
+    const work = parseCrossrefWork(
+      JSON.stringify({
+        message: {
+          type: 'journal-article',
+          title: ['Sets {A and \\'],
+          author: [{ given: 'Ann', family: 'O{b}rien' }],
+          issued: { 'date-parts': [[2001]] },
+        },
+      }),
+    )!;
+    const text = bibtexOf('k', work);
+    expect(text).toContain('title = {{Sets \\{A and \\textbackslash{}}}');
+    expect(text).toContain('author = {O\\{b\\}rien, Ann}');
+    // The entry still reads back as one.
+    expect(parseBibtex(text).get('k')?.year).toBe('2001');
+  });
+
   it('reads a search and says what each result is', () => {
     const item = (JSON.parse(WORK) as { message: unknown }).message;
     const found = parseCrossrefSearch(JSON.stringify({ message: { items: [item, {}, item] } }));
@@ -162,6 +183,28 @@ describe('the key of a new entry (#1603)', () => {
     expect(suggestKey({ ...work, authors: [], title: '', year: undefined }, new Set())).toBe(
       'cite',
     );
+  });
+
+  it('keeps the letters that don’t decompose, and those of other scripts', () => {
+    expect(suggestKey({ ...work, authors: [{ family: 'Straße' }], year: '2020' }, new Set())).toBe(
+      'strasse2020',
+    );
+    expect(
+      suggestKey({ ...work, authors: [{ family: 'Łukasiewicz' }], year: '1920' }, new Set()),
+    ).toBe('lukasiewicz1920');
+    expect(suggestKey({ ...work, authors: [{ family: 'Søren' }], year: '1999' }, new Set())).toBe(
+      'soren1999',
+    );
+    expect(suggestKey({ ...work, authors: [{ family: '王' }], year: '2020' }, new Set())).toBe(
+      '王2020',
+    );
+  });
+
+  it('reads the ids of an inline references: block', () => {
+    const doc =
+      '---\ntitle: T\nreferences:\n- id: kn1984\n  title: A\n- id: "lee2019"\nnext: 1\n- id: no\n---\n';
+    expect(inlineReferenceIds(doc)).toEqual(['kn1984', 'lee2019']);
+    expect(inlineReferenceIds('no front matter')).toEqual([]);
   });
 
   it('knows a work that the bibliography has by its DOI', () => {

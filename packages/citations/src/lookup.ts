@@ -32,8 +32,10 @@ export interface Work {
 
 /** The DOI a person typed or pasted: bare, as `doi:…`, or as an address; undefined for anything else. */
 export function doiOf(text: string): string | undefined {
-  const found =
-    /\b(10\.\d{4,9}\/[^\s"<>]+)/i.exec(text.trim().replace(/^doi:\s*/i, '')) ?? undefined;
+  // An address may carry a query or a fragment (`?utm=a`), which no DOI of a link does.
+  const given = text.trim().replace(/^doi:\s*/i, '');
+  const bare = /^https?:\/\//i.test(given) ? given.replace(/[?#].*$/s, '') : given;
+  const found = /\b(10\.\d{4,9}\/[^\s"<>]+)/i.exec(bare) ?? undefined;
   if (!found) return undefined;
   // A DOI at the end of a sentence or in brackets doesn't own the mark that follows it.
   const doi = (found[1] ?? '').replace(/[.,;:)\]}>]+$/, '');
@@ -167,11 +169,14 @@ const BIBTEX_TYPES: Record<string, { type: string; container?: string }> = {
 };
 
 /** A value for a BibTeX field: the characters LaTeX reads as commands are escaped. */
-const field = (value: string) => value.replace(/([&%$#_])/g, '\\$1');
+const field = (value: string) =>
+  value.replace(/[\\{}&%$#_]/g, (mark) => (mark === '\\' ? '\\textbackslash{}' : `\\${mark}`));
 
 /** Names as BibTeX lists them: `Family, Given and Family, Given`. */
 const names = (list: Work['authors']) =>
-  list.map((p) => (p.given ? `${p.family}, ${p.given}` : `{${p.family}}`)).join(' and ');
+  list
+    .map((p) => (p.given ? `${field(p.family)}, ${field(p.given)}` : `{${field(p.family)}}`))
+    .join(' and ');
 
 /** The BibTeX entry of a work under `key`. */
 export function bibtexOf(key: string, work: Work): string {
@@ -197,19 +202,60 @@ export function bibtexOf(key: string, work: Work): string {
     .map(([name, value]) => {
       // A DOI and an address are as they are; a title keeps its capitals, which BibTeX styles must
       // not lower, in braces of their own.
-      const text = name === 'doi' || name === 'url' ? value : field(value);
+      // (A name list is escaped by `names`, which braces an organization's.)
+      const as = ['doi', 'url', 'author', 'editor'].includes(name);
+      const text = as ? value : field(value);
       return `  ${name} = {${name === 'title' ? `{${text}}` : text}}`;
     })
     .join(',\n');
   return `@${kind.type}{${key},\n${body}\n}\n`;
 }
 
-/** Characters a citation key can't hold (pandoc's keys, and BibTeX's): all but letters, digits and `_:.+-`. */
-const KEY_ASCII = /[^A-Za-z0-9_:.+-]/g;
+/** Characters a citation key can't hold: all but letters (of any script), digits and `_:.+-`. */
+const KEY_INVALID = /[^\p{L}\p{N}_:.+-]/gu;
+
+/** Letters that don't fold into a Latin one by decomposing, and what they are written as. */
+const FOLDED: Record<string, string> = {
+  ß: 'ss',
+  ø: 'o',
+  ł: 'l',
+  đ: 'd',
+  ð: 'd',
+  æ: 'ae',
+  œ: 'oe',
+  þ: 'th',
+  ħ: 'h',
+  ı: 'i',
+};
 
 /** A word of text as a key part: accents folded away, only what a key can hold, lower case. */
 const keyPart = (text: string) =>
-  text.normalize('NFD').replace(/\p{M}/gu, '').replace(KEY_ASCII, '').toLowerCase();
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[ßøłđðæœþħı]/g, (letter) => FOLDED[letter] ?? letter)
+    .replace(KEY_INVALID, '');
+
+/** The ids of the works a document's front matter lists in an inline `references:`. */
+export function inlineReferenceIds(doc: string): string[] {
+  const open = /^---[ \t]*\r?\n/.exec(doc);
+  if (!open) return [];
+  const rest = doc.slice(open[0].length);
+  const close = /(^|\r?\n)(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(rest);
+  if (!close) return [];
+  const lines = rest.slice(0, close.index).split(/\r?\n/);
+  const start = lines.findIndex((line) => /^references\s*:/.test(line));
+  if (start < 0) return [];
+  const ids: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    // The block ends at the next key of the front matter's own.
+    if (/^\S/.test(line) && !/^-/.test(line)) break;
+    const found = /^\s*-?\s*id\s*:\s*["']?([^\s"']+)/.exec(line);
+    if (found?.[1]) ids.push(found[1]);
+  }
+  return ids;
+}
 
 const SKIPPED = new Set(['a', 'an', 'the', 'on', 'of', 'in', 'to', 'for', 'and', 'with', 'from']);
 

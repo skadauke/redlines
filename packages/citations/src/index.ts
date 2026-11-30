@@ -20,6 +20,7 @@ export {
   crossrefWorkUrl,
   describeWork,
   doiOf,
+  inlineReferenceIds,
   keyOfDoi,
   parseCrossrefSearch,
   parseCrossrefWork,
