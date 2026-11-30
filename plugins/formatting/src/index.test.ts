@@ -453,6 +453,10 @@ describe('blocks', () => {
     select(code.editor, 6);
     expect(code.editor.commands.run('block.code')).toBe(false);
     expect(code.refused).toEqual(['This is already a code block.']);
+    // The command is grayed with that reason as its hint, so the click is never made (#1601).
+    expect(code.editor.getUiState().disabledReasons['block.code']).toBe(
+      'This is already a code block.',
+    );
 
     // Grayed, with its reason as the hint, where it would wrap text in a quote or a list (#1601).
     const quoted = mount('> quoted text\n');
