@@ -1098,15 +1098,22 @@ export function untrackedWrite(
 function underlineItemEdit(state: EditorState, edit: Edit | undefined): Edit | null {
   // Text typed or pasted there; a deletion in the line is the keys' to answer, as before.
   if (!edit || edit.from !== edit.to || edit.insert === '') return null;
-  // Text with no line that starts an item (`- a⏎- b`, `1. a`, `  - a`), or another block (a heading,
-  // a quote, a fence, a thematic break, a setext underline, an HTML block), and not a blank or
-  // ending in a blank line: a paste of items would write two markers on one line, or move `t` off
-  // its own marker, and a block would read otherwise than it shows, so those stay as they were
-  // (refused, and asked about where there is a host). A word, or lines of plain text, go in as typed.
+  // Text whose first line starts no item (`- a⏎- b`, `1. a`, `  - a`), and with no line that starts
+  // another block (a heading, a quote, a fence, a thematic break, a setext underline, an HTML
+  // block), and not a blank or ending in a blank line: an item at its start would write two markers
+  // on one line, or move `t` off its own marker, and a block would read otherwise than it shows, so
+  // those stay as they were (refused, and asked about where there is a host). A word, lines of plain
+  // text, and the items a list paste plans after the empty item's own marker (`a⏎    - b`, #1652)
+  // go in as typed.
+  // (A first line with no text, as Return's `⏎    - `, takes no item on any line.)
+  const item = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+  const [head = '', ...rest] = edit.insert.split('\n');
   if (
     edit.insert.trim() === '' ||
     /\n[ \t]*$/.test(edit.insert) ||
-    /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)|#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|<[a-zA-Z/!?])/m.test(
+    item.test(head) ||
+    (head.trim() === '' && rest.some((text) => item.test(text))) ||
+    /^[ \t]*(?:#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|<[a-zA-Z/!?])/m.test(
       edit.insert,
     )
   )
@@ -1236,21 +1243,30 @@ function trackedSpec(
     } catch (error) {
       // No fine form: the unit that holds the edit is replaced, unless a key has another form to
       // try first.
-      if (!(error instanceof EditError) || tr.annotation(probeAnnotation) === true) throw error;
+      if (!(error instanceof EditError)) throw error;
       // (Several edits are composed by position, which a replacement moves: they stay refused.)
       if (edits.length > 1) throw error;
-      try {
-        tracked = track(true);
-      } catch (wider) {
-        // Typed in an empty item the file reads as the underline of the text above (#1652): the
-        // edit is the item's line typed again after that text's end, which the unit's replacement
-        // holds.
-        const again =
-          wider instanceof EditError && wider.message === SYNTAX_ONLY
-            ? underlineItemEdit(start, edits[0])
-            : null;
-        if (!again) throw wider;
+      if (tr.annotation(probeAnnotation) === true) {
+        // But in an empty item the file reads as the underline of the text above (#1652), the
+        // item's line typed again (below) is the only form the edit has: a list paste's plan,
+        // whose other form is the paste as text, takes it.
+        const again = error.message === SYNTAX_ONLY ? underlineItemEdit(start, edits[0]) : null;
+        if (!again) throw error;
         tracked = track(true, [again]);
+      } else {
+        try {
+          tracked = track(true);
+        } catch (wider) {
+          // Typed in an empty item the file reads as the underline of the text above (#1652): the
+          // edit is the item's line typed again after that text's end, which the unit's
+          // replacement holds.
+          const again =
+            wider instanceof EditError && wider.message === SYNTAX_ONLY
+              ? underlineItemEdit(start, edits[0])
+              : null;
+          if (!again) throw wider;
+          tracked = track(true, [again]);
+        }
       }
     }
   } catch (error) {

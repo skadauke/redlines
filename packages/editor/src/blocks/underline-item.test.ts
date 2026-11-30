@@ -6,7 +6,7 @@
 // which reads alike in every order of decisions.
 import { describe, expect, it } from 'vitest';
 import { micromark } from 'micromark';
-import { newestView } from '@redlines/format';
+import { newestView, originalView } from '@redlines/format';
 import { invariantProblems, notation, runScript, scriptRows } from './script.ts';
 
 describe('typing in an empty item the file reads as an underline (#1652)', () => {
@@ -28,9 +28,85 @@ describe('typing in an empty item the file reads as an underline (#1652)', () =>
   ]);
 });
 
+// #1652's own case: list items pasted into that empty item, with Track Changes on, were refused (the
+// paste's plan, `a⏎    - b` after the marker, was probed at the grain of the edit only, and the text
+// way that follows it is refused). The plan is written as the item's line typed again, as a word is:
+// the items fill the empty item, at depth 3 and 4, loose or tight, as with Track Changes off.
+describe('pasting list items into an empty item the file reads as an underline (#1652)', () => {
+  const rows: { name: string; doc: string; paste: string; newest: string; original: string }[] = [
+    {
+      name: 'at depth 3, loose, the last line of the file',
+      doc: '- o⏎  - t⏎    - ‸',
+      paste: '- a⏎⏎',
+      newest: '- o⏎  - t⏎    - a',
+      original: '- o⏎  - t⏎    -',
+    },
+    {
+      name: 'at depth 3, loose, two items',
+      doc: '- o⏎  - t⏎    - ‸⏎',
+      paste: '- a⏎⏎- b⏎⏎',
+      newest: '- o⏎  - t⏎    - a⏎    - b⏎',
+      original: '- o⏎  - t⏎    -⏎',
+    },
+    {
+      name: 'at depth 3, tight, cut with their indentation, before a sibling',
+      doc: '- o⏎  - t⏎    - ‸⏎- z⏎',
+      paste: '    - a⏎    - b',
+      newest: '- o⏎  - t⏎    - a⏎    - b⏎- z⏎',
+      original: '- o⏎  - t⏎    -⏎- z⏎',
+    },
+    {
+      name: 'at depth 3, numbered items into a bullet, with a nested one',
+      doc: '- o⏎  - t⏎    - ‸⏎- z⏎',
+      paste: '1. a⏎   1. b⏎2. c',
+      newest: '- o⏎  - t⏎    - a⏎      1. b⏎    - c⏎- z⏎',
+      original: '- o⏎  - t⏎    -⏎- z⏎',
+    },
+    {
+      name: 'at depth 4, tight',
+      doc: '- o⏎  - t⏎    - u⏎      - ‸⏎- z',
+      paste: '- a⏎- b',
+      newest: '- o⏎  - t⏎    - u⏎      - a⏎      - b⏎- z',
+      original: '- o⏎  - t⏎    - u⏎      -⏎- z',
+    },
+    {
+      name: 'at depth 4, loose, task items',
+      doc: '- o⏎  - t⏎    - u⏎      - ‸⏎',
+      paste: '- [ ] a⏎⏎- [x] b⏎',
+      newest: '- o⏎  - t⏎    - u⏎      - [ ] a⏎      - [x] b⏎',
+      original: '- o⏎  - t⏎    - u⏎      -⏎',
+    },
+  ];
+  const trim = (text: string) => text.replace(/[ \t]+$/gm, '');
+  for (const row of rows) {
+    for (const tc of [true, false]) {
+      it(`${row.name}, Track Changes ${tc ? 'on' : 'off'}`, () => {
+        const script = {
+          name: row.name,
+          doc: row.doc,
+          keys: [{ paste: row.paste.replaceAll('⏎', '\n') }],
+          tc,
+          expect: {},
+        };
+        const result = runScript(script, { light: true });
+        expect(result.refusals).toEqual([]);
+        expect(
+          Object.entries(invariantProblems(result)).filter(([, found]) => found.length > 0),
+        ).toEqual([]);
+        // (The newest text keeps a space at the end of the file's last item, which draws nothing.)
+        expect(notation(trim(newestView(result.file).text))).toBe(row.newest);
+        if (tc) expect(notation(trim(originalView(result.file).text))).toBe(row.original);
+        else expect(notation(trim(result.file))).toBe(row.newest);
+      });
+    }
+  }
+});
+
 // The review of #1706: the retry above is for text typed there. A paste of items (or of lines)
 // would write two markers on one line (`    - - a`) or move `t` off its marker, where the base
-// refused it, so the retry leaves it to the refusal. Every paste leaves the file's items sound.
+// refused it, so the retry leaves it to the refusal: an item at the start of the text that goes in
+// stays refused (the plan of a list paste, above, starts with the first item's text). Every paste
+// leaves the file's items sound.
 // (An item with a second paragraph, `- a⏎⏎  more`, goes in as text with and without the retry: the
 // review's finding 3, as at the base, and not tried here.)
 describe('pasting into an empty item the file reads as an underline (#1706)', () => {
