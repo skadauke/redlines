@@ -115,13 +115,20 @@ const entities: Record<string, string> = {
 
 /** Text with the markup Crossref leaves in titles (`<i>`, `<jats:sub>`) and its entities taken out. */
 function plain(text: string): string {
+  // Tags come out before the entities are decoded and again after, so that `&lt;img&gt;` can't
+  // leave markup in a title.
   return text
     .replace(/<[^>]*>/g, '')
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
-      if (name.startsWith('#x')) return String.fromCodePoint(parseInt(name.slice(2), 16));
-      if (name.startsWith('#')) return String.fromCodePoint(Number(name.slice(1)));
-      return entities[name.toLowerCase()] ?? whole;
+      const code = name.startsWith('#x')
+        ? parseInt(name.slice(2), 16)
+        : name.startsWith('#')
+          ? Number(name.slice(1))
+          : undefined;
+      if (code === undefined) return entities[name.toLowerCase()] ?? whole;
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     })
+    .replace(/<[^>]*>/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -326,7 +333,7 @@ export function parsePubmedSummary(json: string): Work[] {
     for (const uid of uids) {
       if (typeof uid !== 'string') continue;
       const raw = result[uid] as Record<string, unknown> | undefined;
-      if (!raw || typeof raw !== 'object') continue;
+      if (!raw || typeof raw !== 'object' || !/^\d{1,9}$/.test(uid)) continue;
       const text = (key: string) => first(raw[key]);
       const title = text('title')?.replace(/\.$/, '');
       if (!title) continue;
@@ -387,6 +394,18 @@ const BIBTEX_TYPES: Record<string, { type: string; container?: string }> = {
   report: { type: 'techreport' },
 };
 
+/**
+ * What a field that is written as it is may hold: a service's text is a stranger's, and a brace
+ * or a quote in a DOI or an address would end the field and start another, or another entry. A DOI
+ * is its pattern, an address `http(s)` without a brace, a quote, a backslash or a space, and a
+ * PubMed number digits; any other value is left out.
+ */
+const VERBATIM: Record<string, RegExp> = {
+  doi: /^10\.\d{4,9}\/[^\s{}"<>\\]+$/,
+  url: /^https?:\/\/[^\s{}"<>\\]+$/i,
+  pmid: /^\d{1,9}$/,
+};
+
 /** A value for a BibTeX field: the characters LaTeX reads as commands are escaped. */
 const field = (value: string) =>
   value.replace(/[\\{}&%$#_]/g, (mark) => (mark === '\\' ? '\\textbackslash{}' : `\\${mark}`));
@@ -419,11 +438,12 @@ export function bibtexOf(key: string, work: Work): string {
   ];
   const body = rows
     .filter((row): row is [string, string] => row[1] !== undefined && row[1] !== '')
+    .filter(([name, value]) => !VERBATIM[name] || VERBATIM[name].test(value))
     .map(([name, value]) => {
       // A DOI and an address are as they are; a title keeps its capitals, which BibTeX styles must
       // not lower, in braces of their own.
       // (A name list is escaped by `names`, which braces an organization's.)
-      const as = ['doi', 'url', 'pmid', 'author', 'editor'].includes(name);
+      const as = name in VERBATIM || name === 'author' || name === 'editor';
       const text = as ? value : field(value);
       return `  ${name} = {${name === 'title' ? `{${text}}` : text}}`;
     })

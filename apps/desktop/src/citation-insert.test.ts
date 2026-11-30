@@ -218,3 +218,26 @@ describe('adding a work to the bibliography (#1603)', () => {
     expect(added.key).toBe('knuth1984literatea');
   });
 });
+
+describe('the addresses a tab may ask (#1603)', () => {
+  it('takes the three lookups, and no address that a browser would read as another', async () => {
+    const { citationService } = await import('./host.ts');
+    expect(citationService('https://api.crossref.org/works/10.1%2Fx')).toBe('Crossref');
+    expect(citationService('https://api.datacite.org/dois?query=a')).toBe('DataCite');
+    expect(
+      citationService('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed'),
+    ).toBe('PubMed');
+    for (const url of [
+      'https://api.crossref.org/works/../members',
+      'https://api.crossref.org/works/%2e%2e/members',
+      'https://api.crossref.org/worksheet',
+      'https://api.crossref.org:8443/works',
+      'https://user@api.crossref.org/works',
+      'http://api.crossref.org/works',
+      'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?id=1',
+      'not an address',
+    ]) {
+      expect(citationService(url), url).toBeNull();
+    }
+  });
+});

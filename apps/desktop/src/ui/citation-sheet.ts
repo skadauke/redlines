@@ -169,11 +169,14 @@ export function createCitationSheet(options: CitationSheetOptions): CitationShee
       if (busy || field.value.trim() === '') return;
       busy = true;
       lookUp.disabled = true;
+      // The service can't be changed while it answers, so the answer is its own.
+      for (const button of sourceButtons) button.disabled = true;
+      const asked = nameOf();
       show([]);
-      say(`Asking ${nameOf()}…`);
+      say(`Asking ${asked}…`);
       try {
         const works = await options.find(field.value, source);
-        say(works.length === 0 ? `${nameOf()} found no work for that.` : '');
+        say(works.length === 0 ? `${asked} found no work for that.` : '');
         show(works);
         if (works.length > 1) say('Choose the work to cite.');
       } catch (error) {
@@ -181,6 +184,7 @@ export function createCitationSheet(options: CitationSheetOptions): CitationShee
       } finally {
         busy = false;
         lookUp.disabled = false;
+        for (const button of sourceButtons) button.disabled = false;
       }
     };
     const add = async () => {

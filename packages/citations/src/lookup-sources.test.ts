@@ -3,6 +3,7 @@ import {
   bibtexOf,
   dataciteSearchUrl,
   dataciteWorkUrl,
+  parseCrossrefWork,
   parseDataciteSearch,
   parseDataciteWork,
   parsePubmedSearch,
@@ -169,5 +170,70 @@ describe('a PubMed answer as a work (#1603)', () => {
     expect(entry).toContain('pmid = {31452104}');
     expect(entry).not.toContain('url =');
     expect(bibtexOf('anon1975', bare!)).toContain('url = {https://pubmed.ncbi.nlm.nih.gov/1/}');
+  });
+});
+
+describe('what a service’s text can do to the entry (#1603)', () => {
+  const evil = {
+    doi: '10.5281/zenodo.1}, note = {pwn',
+    url: 'javascript:alert(1)}, x = {',
+  };
+
+  it('leaves out a DOI, an address or a number that is not one, and escapes the rest', () => {
+    const work = {
+      type: 'misc',
+      title: 'T {x} \\ y',
+      authors: [],
+      editors: [],
+      container: 'C}, evil = {',
+      ...evil,
+      pmid: '12}',
+    };
+    const entry = bibtexOf('k', work);
+    expect(entry).not.toMatch(/doi =|url =|pmid =|note|javascript/);
+    expect(entry).toContain('howpublished = {C\\}, evil = \\{}');
+    expect(entry).toContain('title = {{T \\{x\\} \\textbackslash{} y}}');
+    // Real ones stay as they are.
+    const good = bibtexOf('k', {
+      ...work,
+      doi: '10.1000/a_b(1)',
+      url: 'https://example.org/a?b=c#d',
+      pmid: '31452104',
+    });
+    expect(good).toContain('doi = {10.1000/a_b(1)}');
+    expect(
+      bibtexOf('k', { ...work, doi: undefined, url: 'https://example.org/a?b=c#d' }),
+    ).toContain('url = {https://example.org/a?b=c#d}');
+    expect(good).toContain('pmid = {31452104}');
+    expect(bibtexOf('k', { ...work, doi: undefined, url: 'https://x.org/"a"' })).not.toContain(
+      'url =',
+    );
+  });
+
+  it('holds for a DataCite record and a Crossref one', () => {
+    const datacite = parseDataciteWork(
+      JSON.stringify({ data: { attributes: { titles: [{ title: 'T' }], ...evil } } }),
+    );
+    expect(bibtexOf('k', datacite!)).not.toMatch(/doi =|url =|note|javascript/);
+    const crossref = parseCrossrefWork(
+      JSON.stringify({ message: { title: ['T'], DOI: evil.doi, URL: evil.url } }),
+    );
+    expect(bibtexOf('k', crossref!)).not.toMatch(/doi =|url =|note|javascript/);
+  });
+
+  it('takes only a PubMed number of digits as a work’s', () => {
+    const json = JSON.stringify({
+      result: { uids: ['abc}', '9'], 'abc}': { title: 'Bad' }, '9': { title: 'Good' } },
+    });
+    expect(parsePubmedSummary(json).map((work) => work.pmid)).toEqual(['9']);
+  });
+
+  it('keeps markup out of a title, whether it was written as markup or as entities', () => {
+    const work = parseDataciteWork(
+      JSON.stringify({
+        data: { attributes: { titles: [{ title: 'A &lt;img src=x onerror=1&gt; <b>B</b>' }] } },
+      }),
+    );
+    expect(work?.title).toBe('A B');
   });
 });

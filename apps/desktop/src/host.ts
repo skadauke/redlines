@@ -372,11 +372,23 @@ export const NOT_A_DOCUMENT = 'Redlines opens Markdown and text files.';
  * PubMed's search and summaries, as `src-tauri/src/citation_lookup.rs` allows them; null for any
  * other address.
  */
-export function citationService(url: string): 'Crossref' | 'DataCite' | 'PubMed' | null {
-  if (/^https:\/\/api\.crossref\.org\/works(?:[/?]|$)/.test(url)) return 'Crossref';
-  if (/^https:\/\/api\.datacite\.org\/dois(?:[/?]|$)/.test(url)) return 'DataCite';
+export function citationService(address: string): 'Crossref' | 'DataCite' | 'PubMed' | null {
+  // Parsed first, as the app's side does: `/works/../members` is `/members` to a browser.
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+  const { hostname, pathname } = url;
+  if (hostname === 'api.crossref.org' && (pathname === '/works' || pathname.startsWith('/works/')))
+    return 'Crossref';
+  if (hostname === 'api.datacite.org' && (pathname === '/dois' || pathname.startsWith('/dois/')))
+    return 'DataCite';
   if (
-    /^https:\/\/eutils\.ncbi\.nlm\.nih\.gov\/entrez\/eutils\/(?:esearch|esummary)\.fcgi\?/.test(url)
+    hostname === 'eutils.ncbi.nlm.nih.gov' &&
+    (pathname === '/entrez/eutils/esearch.fcgi' || pathname === '/entrez/eutils/esummary.fcgi')
   )
     return 'PubMed';
   return null;
