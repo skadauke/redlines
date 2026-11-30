@@ -53,6 +53,100 @@ describe('looking a work up (#1603)', () => {
   });
 });
 
+describe('looking a work up in DataCite or PubMed (#1603)', () => {
+  const DATACITE = JSON.stringify({
+    data: {
+      attributes: {
+        doi: '10.5281/zenodo.1',
+        titles: [{ title: 'A Dataset' }],
+        creators: [{ familyName: 'Ada', givenName: 'Lovelace' }],
+        publicationYear: 2020,
+        types: { bibtex: 'misc' },
+      },
+    },
+  });
+  const SUMMARY = JSON.stringify({
+    result: {
+      uids: ['7'],
+      '7': { uid: '7', title: 'Found.', pubdate: '2001', authors: [{ name: 'Lee K' }] },
+    },
+  });
+  /** A host that answers by the service asked, and keeps what it was asked. */
+  const services = () => {
+    const asked: string[] = [];
+    const host = {
+      lookupCitation: (url: string) => {
+        asked.push(url);
+        if (url.includes('datacite')) return Promise.resolve(DATACITE);
+        if (url.includes('esearch')) {
+          return Promise.resolve('{"esearchresult":{"idlist":["7"]}}');
+        }
+        return Promise.resolve(SUMMARY);
+      },
+    };
+    return { host, asked };
+  };
+
+  it('asks DataCite for a DOI, and nothing else', async () => {
+    const { host, asked } = services();
+    const [work] = await findWorks(host, 'https://doi.org/10.5281/zenodo.1', 'datacite');
+    expect(work).toMatchObject({ title: 'A Dataset', year: '2020', doi: '10.5281/zenodo.1' });
+    expect(asked).toEqual(['https://api.datacite.org/dois/10.5281%2Fzenodo.1']);
+  });
+
+  it('searches DataCite for words', async () => {
+    const { host, asked } = services();
+    await findWorks(host, 'a dataset', 'datacite');
+    expect(asked).toEqual(['https://api.datacite.org/dois?query=a%20dataset&page%5Bsize%5D=6']);
+  });
+
+  it('says DataCite has no such DOI where its answer holds no work', async () => {
+    const host = { lookupCitation: () => Promise.resolve('{"data":null}') };
+    await expect(findWorks(host, '10.5281/zenodo.9', 'datacite')).rejects.toThrow(
+      'DataCite has no work with that DOI.',
+    );
+  });
+
+  it('searches PubMed and then asks for the summaries of the numbers it lists', async () => {
+    const { host, asked } = services();
+    const found = await findWorks(host, 'lee 2001', 'pubmed');
+    expect(found).toMatchObject([{ title: 'Found', pmid: '7' }]);
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain('/esearch.fcgi?db=pubmed&retmode=json&retmax=6&term=lee%202001');
+    expect(asked[1]).toContain('/esummary.fcgi?db=pubmed&retmode=json&id=7');
+  });
+
+  it('takes a PubMed number straight to its summary, and finds a DOI by its article id', async () => {
+    const a = services();
+    await findWorks(a.host, 'PMID: 7', 'pubmed');
+    expect(a.asked).toHaveLength(1);
+    expect(a.asked[0]).toContain('/esummary.fcgi');
+    const b = services();
+    const [work] = await findWorks(b.host, '10.1000/xyz', 'pubmed');
+    expect(b.asked[0]).toContain('term=%2210.1000%2Fxyz%22%5BAID%5D');
+    expect(work?.doi).toBe('10.1000/xyz');
+  });
+
+  it('finds nothing without a second question when PubMed lists no number', async () => {
+    const asked: string[] = [];
+    const host = {
+      lookupCitation: (url: string) => {
+        asked.push(url);
+        return Promise.resolve('{"esearchresult":{"idlist":[]}}');
+      },
+    };
+    expect(await findWorks(host, 'no such thing', 'pubmed')).toEqual([]);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('sends a PubMed number to PubMed, not to the services that would search for it as words', async () => {
+    const { host, asked } = services();
+    await expect(findWorks(host, '31452104', 'crossref')).rejects.toThrow(/Choose PubMed/);
+    await expect(findWorks(host, '31452104', 'datacite')).rejects.toThrow(/Choose PubMed/);
+    expect(asked).toEqual([]);
+  });
+});
+
 describe('adding a work to the bibliography (#1603)', () => {
   it('writes references.bib and the field of a document with no bibliography', async () => {
     const f = folder();
@@ -123,4 +217,27 @@ describe('adding a work to the bibliography (#1603)', () => {
     const added = await addWork({ host: f.host, text: () => doc, resolve }, work!);
     expect(added.key).toBe('knuth1984literatea');
   });
+});
+
+describe('the addresses a tab may ask (#1603)', () => {
+  it('takes the three lookups, and no address that a browser would read as another', async () => {
+    const { citationService } = await import('./host.ts');
+    expect(citationService('https://api.crossref.org/works/10.1%2Fx')).toBe('Crossref');
+    expect(citationService('https://api.datacite.org/dois?query=a')).toBe('DataCite');
+    expect(
+      citationService('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed'),
+    ).toBe('PubMed');
+    for (const url of [
+      'https://api.crossref.org/works/../members',
+      'https://api.crossref.org/works/%2e%2e/members',
+      'https://api.crossref.org/worksheet',
+      'https://api.crossref.org:8443/works',
+      'https://user@api.crossref.org/works',
+      'http://api.crossref.org/works',
+      'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?id=1',
+      'not an address',
+    ]) {
+      expect(citationService(url), url).toBeNull();
+    }
+  }, 60_000);
 });
