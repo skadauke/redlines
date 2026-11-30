@@ -26,6 +26,7 @@ import {
   layer,
   type LayerMarker,
   RectangleMarker,
+  type ViewUpdate,
 } from '@codemirror/view';
 import { blockAt } from './blocks/structure.ts';
 import { INACTIVE_SELECTION } from './preview/theme.ts';
@@ -268,12 +269,38 @@ export function filled(pieces: Piece[]): Piece[] {
   return out.filter((piece) => piece.band);
 }
 
+/**
+ * CodeMirror's own measure, now: it draws the layers too. It is not in its public API (the editor's
+ * motion keys call it as well), so where it is gone the bands are drawn a frame later.
+ */
+const measureNow = (view: EditorView) =>
+  (view as unknown as { measure?(flush?: boolean): void }).measure?.();
+
+/**
+ * Whether the bands must be drawn again for an update. A selection that changes while one is made
+ * has them drawn in this frame, not the next (#1573): a selection set from inside a frame (the edge
+ * scroll of a drag does) leaves the editor's measure to the next one, and the block that just became
+ * whole loses its tint, and a picture gets the overlay, a frame before its band is drawn under them.
+ */
+function redraw(update: ViewUpdate): boolean {
+  if (
+    update.selectionSet &&
+    !update.docChanged &&
+    (!update.state.selection.main.empty || !update.startState.selection.main.empty)
+  ) {
+    const { view } = update;
+    queueMicrotask(() => measureNow(view));
+  }
+  return (
+    update.selectionSet || update.docChanged || update.viewportChanged || update.geometryChanged
+  );
+}
+
 /** A band across the text column for each run of whole blocks, under its text. */
 const bands = layer({
   above: false,
   class: 'rl-sel-bands',
-  update: (update) =>
-    update.selectionSet || update.docChanged || update.viewportChanged || update.geometryChanged,
+  update: redraw,
   markers(view): readonly LayerMarker[] {
     const runs = wholeBlocks(view.state);
     if (runs.length === 0) return [];
