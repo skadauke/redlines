@@ -244,14 +244,27 @@ export function addStyle(): void {
 /** The tint of the text the question is about, while the bubble is open. */
 export const askTheme = EditorView.baseTheme({
   '.rl-qa-target': { backgroundColor: 'color-mix(in srgb, var(--rl-ink) 14%, transparent)' },
-  // The paragraphs the agent wants to change past the selection (#1593): a tint in its color, and
-  // a dashed bar at the left.
+  // The paragraphs the agent wants to change past the selection (#1593): a tint in its color, which
+  // reaches a little left of the text, and a dashed bar beyond it, never over the words.
   '.cm-line.rl-qa-held': {
+    position: 'relative',
     backgroundColor: 'color-mix(in srgb, var(--rl-color, var(--rl-ink-2)) 9%, transparent)',
-    backgroundImage:
-      'repeating-linear-gradient(to bottom, var(--rl-color, var(--rl-ink-2)) 0 6px, transparent 6px 10px)',
-    backgroundSize: '2px 100%',
-    backgroundRepeat: 'no-repeat',
-    backgroundPosition: 'left top',
+  },
+  '.cm-line.rl-qa-held::before': {
+    content: '""',
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '-10px',
+    width: '10px',
+    backgroundColor: 'color-mix(in srgb, var(--rl-color, var(--rl-ink-2)) 9%, transparent)',
+  },
+  '.cm-line.rl-qa-held::after': {
+    content: '""',
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '-18px',
+    borderLeft: '2px dashed var(--rl-color, var(--rl-ink-2))',
   },
 });

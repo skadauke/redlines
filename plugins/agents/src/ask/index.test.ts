@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createEditor, type Editor, undo } from '@redlines/editor';
+import { colorsOf, createEditor, type Editor, undo } from '@redlines/editor';
 import { newestView, parse } from '@redlines/format';
 import type { AgentScope, ProjectRoot } from '@redlines/plugin-api';
 import type { PinnedElement } from '@redlines/review';
@@ -2115,6 +2115,27 @@ describe('an Ask that suggests changes (#1593)', () => {
     expect(reachCard()?.hidden).toBe(true);
   });
 
+  it('says in the first-run question that it may suggest changes to the selection, and not that it changes nothing', async () => {
+    const { editor } = mount({ edits: true, scope: 'folder' });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('What?');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-qa .rl-ask-note')?.textContent).toBe(
+        'Claude reads files here to answer, and may suggest changes to your selection.',
+      ),
+    );
+  });
+
+  it('draws the list’s dot in the color the document gives the agent', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    const color = colorsOf(editor.view.state).get('claude-ada');
+    expect(color).toBeGreaterThan(0);
+    expect(document.querySelector('.rl-qa-changes-title')?.classList).toContain(
+      `rl-author-${color}`,
+    );
+  });
+
   it('writes nothing for a question that suggests nothing, and offers nothing to decide', async () => {
     const { editor } = await asked('first lien', answers('A lien is a claim.'));
     expect(parse(editor.getDoc()).marks).toEqual([]);
@@ -2200,7 +2221,10 @@ describe('an Ask that suggests changes (#1593)', () => {
   });
 
   it('keeps the bubble when the agent changes all the words it was asked about', async () => {
-    const { ask: asking } = await asked('first lien', changes(['first lien', 'senior secured lien']));
+    const { ask: asking } = await asked(
+      'first lien',
+      changes(['first lien', 'senior secured lien']),
+    );
     expect(asking.isOpen()).toBe(true);
     expect(listTitle()).toBe('1 suggested change');
   });
@@ -2231,6 +2255,14 @@ describe('an Ask that suggests changes (#1593)', () => {
       expect(reachCard()?.textContent).toContain('Claude wants to change 1 more paragraph. Allow?');
       expect(held(editor).join('')).toContain('The Borrower shall pay on time.');
       expect(held(editor).join('')).not.toContain('Lender');
+      // It is in the color the document gives the agent, which the card's dot has too.
+      const color = colorsOf(editor.view.state).get('claude-ada');
+      expect(editor.view.dom.querySelector('.rl-qa-held')?.classList).toContain(
+        `rl-author-${color}`,
+      );
+      expect(document.querySelector('.rl-qa-reach-title')?.classList).toContain(
+        `rl-author-${color}`,
+      );
       expect(listTitle()).toBe('1 suggested change');
     });
 

@@ -53,6 +53,11 @@ export interface BubbleView {
   reach?: AskReach | null;
   /** The changes the agent suggested, for the person to decide (#1593); null shows none. */
   changes?: AskChangesView | null;
+  /**
+   * The author color the document gives the agent whose changes these are (#1593), for the dots
+   * of the question and the list: the slot of `rl-author-N`; gray (0) where it is not known.
+   */
+  agentColor?: number;
 }
 
 /** What the bubble says of the changes its agents suggested: those undecided, or what was done. */
@@ -217,7 +222,17 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   const grip = el('div', 'rl-qa-grip');
   grip.setAttribute('aria-hidden', 'true');
   grip.addEventListener('pointerdown', (event) => grab(event, grip));
-  root.append(closeButton, exchange, live, reachCard, actions, changesBox, composer, ...edges(), grip);
+  root.append(
+    closeButton,
+    exchange,
+    live,
+    reachCard,
+    actions,
+    changesBox,
+    composer,
+    ...edges(),
+    grip,
+  );
 
   /** The size the person gave the bubble, or null for its own. */
   let chosen: BubbleSize | null = null;
@@ -394,13 +409,13 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   /** What the card shows now, to draw it again only when it changes. */
   let reachShown = '';
   /** The question of changes the agent made outside the selection, which are held (#1593). */
-  const drawReach = (reach: AskReach | null) => {
+  const drawReach = (reach: AskReach | null, color: number) => {
     reachCard.hidden = reach === null;
-    const wanted = reach === null ? '' : `${reach.agentName}\n${reach.count}`;
+    const wanted = reach === null ? '' : `${reach.agentName}\n${reach.count}\n${color}`;
     if (wanted === reachShown) return;
     reachShown = wanted;
     if (reach === null) return reachCard.replaceChildren();
-    const title = el('div', 'rl-qa-reach-title rl-author-0');
+    const title = el('div', `rl-qa-reach-title rl-author-${color}`);
     const dot = el('span', 'rl-dot');
     const words = el('span');
     words.textContent = `${reach.agentName} wants to change ${reach.count} more ${reach.count === 1 ? 'paragraph' : 'paragraphs'}. Allow?`;
@@ -418,10 +433,12 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   /** What the list shows now, to draw it again only when it changes. */
   let changesShown = '';
   /** The changes the agent suggested: how many are left, with Accept, Reject and Show (#1593). */
-  const drawChanges = (changes: AskChangesView | null) => {
+  const drawChanges = (changes: AskChangesView | null, color: number) => {
     const shown = changes !== null && (changes.pending > 0 || changes.decided !== null);
     changesBox.hidden = !shown;
-    const wanted = !shown ? '' : `${changes.agentName}\n${changes.pending}\n${changes.decided}`;
+    const wanted = !shown
+      ? ''
+      : `${changes.agentName}\n${changes.pending}\n${changes.decided}\n${color}`;
     if (wanted === changesShown) return;
     changesShown = wanted;
     if (!shown) return changesBox.replaceChildren();
@@ -436,7 +453,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       return changesBox.replaceChildren(title, note);
     }
     const many = changes.pending !== 1;
-    title.classList.add('rl-author-0');
+    title.classList.add(`rl-author-${color}`);
     title.append(
       el('span', 'rl-dot'),
       document.createTextNode(`${changes.pending} suggested ${many ? 'changes' : 'change'}`),
@@ -591,10 +608,10 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
 
       // The question of changes outside the selection, once the answer is there (#1593).
       const reach = view.reach ?? null;
-      drawReach(reach);
+      drawReach(reach, view.agentColor ?? 0);
 
       // The changes it suggested, under the answer, for the person to decide (#1593).
-      drawChanges(view.changes ?? null);
+      drawChanges(view.changes ?? null, view.agentColor ?? 0);
 
       // The actions, once there is an answer to keep and nothing is going on (and no question).
       actions.replaceChildren();

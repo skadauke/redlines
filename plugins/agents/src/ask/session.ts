@@ -456,6 +456,8 @@ export function createAskSession(
           folder,
           readLimit: agent.readLimit,
           readOnly: true,
+          // What the question says it may do: suggest, and no more (#1593).
+          ...(deps.edits !== undefined && about.chat !== true ? { suggests: true as const } : {}),
         },
       });
     });

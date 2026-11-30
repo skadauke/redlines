@@ -406,6 +406,15 @@ describe('the bubble’s question of changes outside the selection (#1593)', () 
     expect(at('rl-qa-reach')).toBeLessThan(at('rl-qa-composer'));
   });
 
+  it('draws its dot in the agent’s color, as the document does, and gray where that is not known', () => {
+    const { bubble } = asking();
+    bubble.render(asked);
+    expect(bubble.el.querySelector('.rl-qa-reach-title')?.classList).toContain('rl-author-0');
+    bubble.render({ ...asked, agentColor: 3 });
+    expect(bubble.el.querySelector('.rl-qa-reach-title')?.classList).toContain('rl-author-3');
+    expect(bubble.el.querySelector('.rl-qa-reach-title')?.classList).not.toContain('rl-author-0');
+  });
+
   it('says one paragraph for one, and goes when there is no question', () => {
     const { bubble } = asking();
     bubble.render({
@@ -587,6 +596,18 @@ describe('the bubble’s list of the changes the agent suggested (#1593)', () =>
     expect(title(bubble)).toBe('3 suggested changes');
     expect(section(bubble)?.textContent).toMatch(
       /Codex’s changes are tracked changes in the text\. (⌘Z|Ctrl\+Z) takes them back\./,
+    );
+  });
+
+  it('draws its dot in the agent’s color, as the document does, and gray where that is not known', () => {
+    const { bubble } = listing();
+    bubble.render(listed);
+    expect(section(bubble)?.querySelector('.rl-qa-changes-title')?.classList).toContain(
+      'rl-author-0',
+    );
+    bubble.render({ ...listed, agentColor: 2 });
+    expect(section(bubble)?.querySelector('.rl-qa-changes-title')?.classList).toContain(
+      'rl-author-2',
     );
   });
 

@@ -1079,9 +1079,8 @@ describe('an Ask that may suggest changes (#1593)', () => {
     session.answerReach('allow');
     await vi.waitFor(() => expect(session.state.reach).toBeNull());
     expect(steps).toHaveLength(0);
-    expect(session.state.line).toMatchObject({
-      kind: 'failed',
-      message: expect.stringMatching(/no longer/i),
-    });
+    const { line } = session.state;
+    expect(line?.kind).toBe('failed');
+    expect(line?.kind === 'failed' ? line.message : '').toMatch(/no longer/i);
   });
 });

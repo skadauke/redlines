@@ -17,6 +17,7 @@ import { type PinnedElement, visibleSpace } from '@redlines/review';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
 import { type AskChangesView, type Bubble, type BubbleSize, createBubble } from './bubble.ts';
+import { agentHandle } from '../runs.ts';
 import { askHeld, setHeld } from './held.ts';
 import { EDGE, GRIP_REACH, holdToMargin, placeBubble } from './place.ts';
 import {
@@ -243,17 +244,30 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     return mine.session.state.changes.filter(({ ids }) => ids.some((id) => standing.has(id)));
   };
 
+  /** The turn whose agent the changes are the work of: the newest that made some, else the newest. */
+  const changesBy = (mine: Open) => {
+    const { turns } = mine.session.state;
+    return turns.findLast((turn) => (turn.changes?.length ?? 0) > 0) ?? turns.at(-1);
+  };
+
   /** What the bubble says of the changes: how many are undecided, or what was done with them. */
   const changesOf = (mine: Open): AskChangesView | null => {
     const { state } = mine.session;
     if (state.changes.length === 0) return null;
     const pending = pendingChanges(mine).length;
-    const by = state.turns.findLast((turn) => (turn.changes?.length ?? 0) > 0) ?? state.turns.at(-1);
     return {
-      agentName: by?.agent.name ?? state.choice?.agent.name ?? 'The agent',
+      agentName: changesBy(mine)?.agent.name ?? state.choice?.agent.name ?? 'The agent',
       pending,
       decided: pending === 0 ? mine.decided : null,
     };
+  };
+
+  /** The author color the document gives the agent of the changes: its marks have it, else gray. */
+  const colorOfChanges = (mine: Open): number => {
+    const { reach } = mine.session.state;
+    const by = changesBy(mine);
+    const handle = reach?.handle ?? (by ? agentHandle(by.agent.id, options.author.handle) : null);
+    return (handle && colorsOf(view.state).get(handle)) || 0;
   };
 
   /** Marks in the text the passages the agent wants to change past the selection, or none. */
@@ -270,7 +284,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       const found = find(quote);
       return found ? [{ from: found.from, to: found.to }] : [];
     });
-    const color = colorsOf(view.state).get(reach.handle) ?? 2;
+    const color = colorsOf(view.state).get(reach.handle) ?? 0;
     view.dispatch({ effects: setHeld.of(ranges.length === 0 ? null : { ranges, color }) });
   };
 
@@ -292,6 +306,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       canOpenChat: options.openInChat !== undefined,
       reach: state.reach,
       changes: changesOf(open),
+      agentColor: colorOfChanges(open),
     });
     markHeld(open);
     place();
