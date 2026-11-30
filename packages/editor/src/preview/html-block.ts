@@ -366,7 +366,8 @@ export const openedField = StateField.define<Opened>({
     const { state } = tr;
     // A tree that has not reached the end can not name the blocks: what is open stays open.
     if (syntaxTree(state).length < state.doc.length && !opens.length && !hold) {
-      return keys === value.keys && found === value.found ? value : { keys, found };
+      // The same blocks are the same value: a new one draws the whole preview again (#1650).
+      return sameSet(keys, value.keys) && found === value.found ? value : { keys, found };
     }
     const place = (pos: number) => htmlBlockAt(state, pos);
     const next = new Set<number>();

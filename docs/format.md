@@ -2719,7 +2719,12 @@ it, one per line:
   that ends in an unescaped backslash goes in front of the backslash, since after it the backslash
   would escape the marker and the file would read otherwise than its newest view: the comment moves
   by one character, and nothing is escaped or added (#476; an escaped backslash, an even run of them,
-  stays in front of the point). A comment with a part that stays
+  stays in front of the point). A comment that starts a row with no pipe at its start has its
+  opener at the end of the row above, after its text and any closing pipe (below); where the
+  comment is all in rows that leave, and the row above stays, that opener is the first of those
+  rows', and goes with them: the comment becomes a point where the rule puts one, and the opener is
+  taken off the row above. Before, it stayed there with the closer written in front of it, which
+  hid it after a closing pipe, and the deletion was refused (#295). A comment with a part that stays
   loses only the part in the row, and one with an end in the row keeps its other end, the end that
   left standing where the point goes. A highlight has no point form and goes.
 - **Rules 3 and 4 for columns.** A column with another person's pending change in it, and a column

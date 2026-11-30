@@ -524,21 +524,44 @@ export function commentsOf(
     if (at === null) return;
     writes.set(at, [...(writes.get(at) ?? []), marker]);
   };
+  const removes: TextChange[] = [];
   for (const mark of parsed.marks) {
     if (mark.kind !== 'cmt') continue;
     const inside = (range: Range | undefined) =>
       range !== undefined && leaving.has(rowOf(range.from)) && rowOf(range.from) !== -1;
+    /** A comment that starts a row with no pipe at its start has its opener parked at the end of the
+     * row above, with nothing but markers after it (format §3.7, #289): where the comment is all in
+     * rows that leave, the opener is the first of them, and goes with them (#295). */
+    const parkedIn = (segment: Segment): number | null => {
+      const above = rowOf(segment.open.from);
+      // (A row above that leaves takes the opener with it, as any marker in it.)
+      if (above === -1 || leaving.has(above) || !segment.close || !inside(segment.close)) {
+        return null;
+      }
+      const next = above + 1;
+      const last = rowOf(segment.close.from);
+      if (last < next) return null;
+      for (let row = next; row <= last; row++) if (!leaving.has(row)) return null;
+      const rest = parsed.text.slice(segment.open.to, table.rows[above]?.to ?? segment.open.to);
+      return rest.replace(/<!--[^]*?-->/g, '').trim() === '' ? next : null;
+    };
+    const opensIn = (segment: Segment) => inside(segment.open) || parkedIn(segment) !== null;
     const segments = mark.segments;
     // A part that stays, or one that is outside this table's rows, keeps the thread where it is.
     const staying = segments.some(
-      (s) => !inside(s.open) && (s.close === undefined || !inside(s.close)),
+      (s) => !opensIn(s) && (s.close === undefined || !inside(s.close)),
     );
     let pointed = staying;
     for (const segment of segments) {
-      const opens = inside(segment.open);
+      const parked = parkedIn(segment);
+      const opens = opensIn(segment);
       const closes = segment.close !== undefined && inside(segment.close);
       if (!opens && !closes) continue;
-      const openAt = rowOf(segment.open.from);
+      // The parked opener stands on the row above, which stays: it is taken out, and the point is
+      // written where the rule puts one.
+      if (parked !== null)
+        removes.push({ from: segment.open.from, to: segment.open.to, insert: '' });
+      const openAt = parked ?? rowOf(segment.open.from);
       if (opens && closes) {
         if (!pointed) {
           write(openAt, `<!--cmt ${mark.id}-->`);
@@ -548,7 +571,10 @@ export function commentsOf(
       else write(rowOf(segment.close?.from ?? 0), `<!--/${mark.id}-->`);
     }
   }
-  return [...writes].map(([at, markers]) => ({ from: at, to: at, insert: markers.join('') }));
+  return [
+    ...removes,
+    ...[...writes].map(([at, markers]) => ({ from: at, to: at, insert: markers.join('') })),
+  ].sort((a, b) => a.from - b.from || a.to - b.to);
 }
 
 /** The cell of a row that holds `at`, as its index: the cell whose range from the pipe in front of it
