@@ -189,6 +189,49 @@ function devQuartoClaimed(): Partial<PaneDeps> {
   };
 }
 
+/**
+ * In a plain browser, `?default-app=<state>` draws the Default app row as on a Mac where another
+ * editor opens Markdown and `.qmd` files (#1559), with made-up names, for a look at its lines:
+ * `other` (the type is shared with the extensions of one real Mac's), `few` (shared with two), `own`
+ * (shared with none), `redlines` (Redlines opens both), `markdown` (macOS says nothing of `.qmd`
+ * files: the row as it was before). The button answers as `&answer=made` (the default) or
+ * `&answer=kept` (macOS kept the other app for `.qmd` files) says.
+ */
+function devDefaultApp(): Partial<PaneDeps> {
+  if (!import.meta.env.DEV || isTauri) return {};
+  const query = new URLSearchParams(location.search);
+  const state = query.get('default-app');
+  if (state === null) return {};
+  const shared: Record<string, string[]> = {
+    other: ['apib', 'mdown', 'mdtext', 'mdtxt', 'mdwn', 'mdx', 'mkd', 'mmd', 'rmarkdown', 'rmd'],
+    few: ['mdx', 'rmd'],
+    own: [],
+  };
+  const also = shared[state];
+  const found: DefaultApp =
+    state === 'markdown'
+      ? { status: 'other', app: 'TextEdit' }
+      : also === undefined
+        ? { status: 'redlines', qmd: { status: 'redlines' } }
+        : {
+            status: 'other',
+            app: 'TextEdit',
+            qmd: { status: 'other', app: 'Example Editor', also },
+          };
+  const kept = query.get('answer') === 'kept';
+  return {
+    defaultApp: () => Promise.resolve(found),
+    makeDefaultApp: () =>
+      Promise.resolve<DefaultAppChange>(
+        state === 'markdown'
+          ? { outcome: 'made' }
+          : kept
+            ? { outcome: 'made', qmd: { outcome: 'kept', app: 'Example Editor' } }
+            : { outcome: 'made', qmd: { outcome: 'made' } },
+      ),
+  };
+}
+
 const deps: PaneDeps = {
   settings: () => settings,
   update: (change: Partial<Settings>) => {
@@ -212,6 +255,7 @@ const deps: PaneDeps = {
       }
     : {}),
   ...devQuartoClaimed(),
+  ...devDefaultApp(),
   // The app shows the panel, a sheet of this window, and hands back only the folder's path.
   chooseFolder: (start) =>
     appCommand<string | null>('choose_folder', 'Folders are chosen in the app.', { start }),

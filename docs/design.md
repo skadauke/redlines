@@ -228,10 +228,18 @@ The window, on the desktop:
   Redlines. R Markdown, Quarto, text and code files it never takes, even where nothing else owns them:
   for those Redlines is only an alternative, since people who write R Markdown, Quarto or code
   have an editor of their choice.
-  Preferences › General › Default app for Markdown says which app opens Markdown files, and Make
-  Redlines the Default asks macOS to open them in Redlines, whichever copy of it. It refuses a copy
-  that won't stay where it runs, as the command line's Install does (§6.3), and says what macOS
-  did. Finder's Get Info changes the choice again.
+  Preferences › General › Default app for Markdown says which app opens Markdown files and which
+  opens `.qmd` files, and Make Redlines the Default asks macOS to open both in Redlines, whichever
+  copy of it. An app opens a type of file, not an extension. `.md` files have Apple's Markdown type;
+  `.qmd` has none of Apple's, so the button asks for the type that this Mac gives `.qmd` when it
+  runs: Quarto's own where no app claims the extension, another app's where one does, which names
+  no app in the code. Another app's type covers that app's other extensions too, and Redlines
+  becomes the app for those files as well, so the row lists them (from the type's own extensions,
+  those whose files really have it) before the button is pressed: ".qmd files open in Example
+  Editor. Their file type is shared with .mdx and .rmd files, which would open in Redlines too."
+  The row says what became of each kind, and asks no more of macOS where the person said no to the
+  first. It refuses a copy that won't stay where it runs, as the command line's Install does
+  (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
   Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
   of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
   that doesn't take the link there opens the page nearest to it. The line is drawn only where
@@ -343,7 +351,7 @@ The window, on the desktop:
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
   and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
-  documents) and The app (automatic updates, the default app for Markdown, the Quick Look preview of
+  documents) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
   Markdown files, installing the `redlines` command line, the Dock icon's rotation); Editor has
   Writing (spell check, smart quotes and dashes, closing brackets, the emoji list), Display
   (whether line breaks show their marks, §5.5, whether the word count shows, whether the toolbar is
