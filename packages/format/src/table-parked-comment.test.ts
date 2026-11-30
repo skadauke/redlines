@@ -10,7 +10,7 @@ import { addComment } from './comments.ts';
 import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { fineTableEdit, tableEdit } from './table-ops.ts';
+import { fineTableEdit, tableEdit, untrackedTableEdit } from './table-ops.ts';
 import { readTables } from './table.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
 
@@ -41,8 +41,6 @@ describe("deleting rows around another person's parked comment (#295)", () => {
           where === 'row' ? /<!--cmt c3c3-->\ne/ : /<!--cmt c3c3-->\n\na/,
         );
         for (const rows of [[0], [1], [2], [0, 1], [1, 2]]) {
-          // (the known gap, below)
-          if (layout === 'trailing pipes only' && where === 'row' && rows.join() === '2') continue;
           const op = {
             kind: 'deleteRows' as const,
             table: readTables(text, parse(text))[0]!.from,
@@ -64,17 +62,31 @@ describe("deleting rows around another person's parked comment (#295)", () => {
     }
   }
 
-  it('the known gap: deleting the row of the comment, its opener parked on the row above, in a table with trailing pipes only (#295)', () => {
-    // Deleting the last row with Track Changes on would put Bo's closer in the deletion and leave
-    // the opener on the row above, which hides it; no replacement holds the change ("No unit can
-    // hold this change"), so the fine form's refusal stands. With no outer pipes the fine form
-    // writes it, and reads alike.
-    const text = commented('a | b |\n--|--|\nc | d |\ne | f |\n', 'row');
-    const op = {
-      kind: 'deleteRows' as const,
-      table: readTables(text, parse(text))[0]!.from,
-      rows: [2],
-    };
-    expect(() => tableEdit(text, op, context(ada, IDS))).toThrow(EditError);
-  });
+  // Deleting the row of the comment, its opener parked on the row above: the opener is the row's,
+  // and the comment, all in the row, becomes a point comment at the end of the text of the last cell
+  // of the row above (format §3.7, rule 4). Before, the closer went there and the opener stayed after
+  // the row above's closing pipe, which hid it: with trailing pipes the deletion was refused, as no
+  // replacement held it either, and with no outer pipes the comment was left a range of no text.
+  for (const [layout, table, kept] of [
+    ['trailing pipes only', 'a | b |\n--|--|\nc | d |\ne | f |\n', 'c | d<!--cmt c3c3--> |'],
+    ['no outer pipes', 'a | b\n--|--\nc | d\ne | f\n', 'c | d<!--cmt c3c3-->'],
+  ] as const) {
+    it(`deleting the row of a comment parked on the row above leaves a point, ${layout} (#295)`, () => {
+      const text = commented(table, 'row');
+      const op = {
+        kind: 'deleteRows' as const,
+        table: readTables(text, parse(text))[0]!.from,
+        rows: [2],
+      };
+      for (const [how, made] of [
+        ['tracked', applyChanges(text, tableEdit(text, op, context(ada, IDS)).changes)],
+        ['plain', applyChanges(text, untrackedTableEdit(text, op).changes)],
+      ] as const) {
+        expect(bodyOf(made), how).toContain(`${kept}\n`);
+        expect(bodyOf(made), how).not.toContain('<!--/c3c3-->');
+        expect(parse(made).ledger.comments.map((thread) => thread.id)).toEqual(['c3c3']);
+        expectSound(`${layout}, ${how}`, made);
+      }
+    });
+  }
 });
