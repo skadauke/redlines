@@ -70,7 +70,11 @@ async function mount(
   };
   const devLog = await createDevLog(link);
   const shown: string[] = [];
-  const notice: Notice = { flash: (text) => shown.push(text), destroy: () => {} };
+  const notice: Notice = {
+    flash: (text) => shown.push(text),
+    column: document.createElement('div'),
+    destroy: () => {},
+  };
   // The editor says its notices to `notices`, which reads the editor: as `main.ts` is written.
   let reads = 0;
   const notices = logNotices(notice, devLog, () => {

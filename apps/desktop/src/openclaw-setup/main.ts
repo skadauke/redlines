@@ -11,7 +11,8 @@ import { copyText } from '../copy-text.ts';
 import { currentIdentity } from '../identity.ts';
 import { openClawConnections, openClawNode } from '../openclaw-commands.ts';
 import { devGuided, failureGallery, macSetupFor } from '../preferences/dev-openclaw.ts';
-import { loadSettings } from '../settings.ts';
+import { defaultAgentSetting, loadSettings } from '../settings.ts';
+import { installContextMenus } from '../ui/context-menu.ts';
 import { followTheme } from '../window-theme.ts';
 import { gateway, openClawSetup, tailscale } from './commands.ts';
 import '@redlines/themes/fonts.css';
@@ -28,6 +29,8 @@ const settings = loadSettings();
 // took the appearance before it opened this window (src-tauri/src/appearance.rs): this one has
 // nothing to set.
 followTheme(document.documentElement, settings, {});
+// The system's own right-click menu (Reload, Look Up) never shows in a window of the app (#1575).
+installContextMenus(document);
 
 const mount = document.getElementById('setup');
 if (!mount) throw new Error('openclaw-setup.html has no #setup');
@@ -69,6 +72,8 @@ async function appDeps(): Promise<SheetDeps> {
       useToken: (handle, token) => openClawSetup.useToken(handle, token).then(remember),
     },
     node: openClawNode,
+    // The last screen asks whether the new agent answers Ask and the chat from now on (#1595).
+    defaultAgent: defaultAgentSetting,
   };
 }
 

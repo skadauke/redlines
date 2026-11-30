@@ -271,7 +271,7 @@ describe('suggestReplace', () => {
     for (const base of ['One\n\n two\nthree', '- a\n\n  two\nthree', '# H\n two\nthree']) {
       const oldStr = base.slice(base.indexOf('\n'));
       const run = () => suggest(file(base), oldStr, oldStr.replace('two', ''));
-      expect(run, base).toThrow(/^This would leave a line with nothing but white space/);
+      expect(run, base).toThrow(/^An edit that leaves a line with only spaces on it/);
       expect(run, base).toThrow(expect.objectContaining({ code: 'no-legal-placement' }));
     }
   });
@@ -308,7 +308,7 @@ describe('suggestReplace', () => {
         'n8fx',
         'm2bd',
       ]),
-    ).toThrow('Two of these changes would land in the same place.');
+    ).toThrow('Two of these changes touch the same spot');
   });
 
   it("types a word at the start of a block's text behind another person's block change", () => {
@@ -459,8 +459,7 @@ describe('suggestReplace', () => {
   });
 
   it('refuses a comment in code and a replacement in a list item or a quote, in the words of fenced code (#153)', () => {
-    const replacing =
-      "A tracked change can't go inside code or an HTML comment, where its markers would not be read. Change the whole code span or comment instead.";
+    const replacing = "A change inside code or an HTML comment can't be tracked here.";
     const commenting =
       "A comment can't be anchored inside code or an HTML comment, where its markers would not be read. Anchor it on the whole code span or comment instead.";
     for (const body of [
@@ -496,7 +495,7 @@ describe('suggestReplace', () => {
         expect((error as EditError).code, label).toBe('inside-code');
         expect((error as EditError).message, label).toBe(
           what === 'str_replace'
-            ? "A tracked change can't go in indented code in a list item or a quote yet. Turn off Track Changes to edit it."
+            ? "A change in indented code inside a list or a quote can't be tracked."
             : words,
         );
       }
@@ -671,7 +670,7 @@ describe('the joining rule (format §3.11)', () => {
     // An edit that today's form refuses is refused as it is today.
     const first = file('1. one two three four');
     const run = () => suggest(first, '1. one two three four', '2. uno dos tres four', IDS);
-    expect(run).toThrow(/in front of or inside its list marker/);
+    expect(run).toThrow(/in front of a line's bullet/);
   });
 
   it('replaces whole a paragraph with another person’s deletion in the words it changes', () => {
@@ -829,7 +828,7 @@ describe('the joining rule (format §3.11)', () => {
     // form's two land in one place; joined, they are one.
     const text = file('See <https://example.org/x> for more.');
     expect(() => asToday(text, '://example.org/x>', '://café.beta/x>')).toThrow(
-      'Two of these changes would land in the same place.',
+      'Two of these changes touch the same spot',
     );
     const { result, markIds } = rewrite(text, '://example.org/x>', '://café.beta/x>');
     expect(markIds).toEqual(['k3x9']);

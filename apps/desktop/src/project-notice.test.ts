@@ -9,6 +9,8 @@ describe('the notice for a folder too broad to be a project', () => {
     // It passes by, and a second file in the same place replaces it rather than stacking.
     expect(notice?.timeout).toBeGreaterThan(0);
     expect(notice?.key).toBe('project-too-broad');
+    // News: worth knowing, and it asks nothing (#1556).
+    expect(notice?.kind).toBe('news');
   });
 
   it('says nothing for a project', () => {

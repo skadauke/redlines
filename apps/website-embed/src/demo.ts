@@ -156,7 +156,7 @@ export const mountDemo: MountDemo = (parent: HTMLElement, options: DemoOptions):
             },
             projectRoot: () => Promise.resolve({ folder: '/demo', isRepo: false, tooBroad: false }),
             settings: {
-              defaultScope: () => 'document',
+              access: () => 'document',
               consent: () => 'document',
               setConsent: () => {},
             },
@@ -189,7 +189,7 @@ export const mountDemo: MountDemo = (parent: HTMLElement, options: DemoOptions):
         // With no path and a folder-limited agent these are never asked; they are here for the types.
         projectRoot: () => Promise.resolve({ folder: '/demo', isRepo: false, tooBroad: false }),
         settings: {
-          defaultScope: () => 'document',
+          access: () => 'document',
           consent: () => 'document',
           setConsent: () => {},
         },

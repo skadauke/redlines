@@ -110,7 +110,7 @@ const ESCAPABLE = /\\([!-/:-@[-`{-~])/g;
  * An image's destination, alt text or title as the document writes it, read as text: in one pass,
  * so that what a backslash made literal (`\&amp;`) is not read as a character reference.
  */
-function readMarkdown(written: string): string {
+export function readMarkdown(written: string): string {
   let text = '';
   let last = 0;
   for (const escape of written.matchAll(ESCAPABLE)) {
@@ -158,13 +158,22 @@ function readAlign(value: string | null): ImageAlign {
 }
 
 /** The width and the height of an attribute block, as written, and its other tokens. */
-function readBlock(block: string): { width: string | null; tokens: string[] } {
+export function readBlock(block: string): { width: string | null; tokens: string[] } {
   const tokens = [...block.slice(1, -1).matchAll(TOKEN)].map((found) => found[0]);
   const width = tokens.find((token) => /^width=/i.test(token));
   return {
     width: width === undefined ? null : width.slice(6).replace(/^(["'])(.*)\1$/, '$2'),
     tokens,
   };
+}
+
+/**
+ * The pandoc attribute block that `text` starts with (`{#fig-x width=50%}`), as the editor reads
+ * one after an image: its length, and its width as written (`50%`, `300`); null where none starts it.
+ */
+export function attributeBlockOf(text: string): { length: number; width: string | null } | null {
+  const block = ATTRIBUTE_BLOCK.exec(text)?.[0];
+  return block === undefined ? null : { length: block.length, width: readBlock(block).width };
 }
 
 /** A tag's image, from the tag's attributes. */

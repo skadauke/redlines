@@ -20,7 +20,10 @@ function bare(style: string): string {
       // wide, its thumb inset 2 px and rounded 4 px), a control of the window's and not of the
       // note; and the bands at its right and bottom edges that take a drag to resize it (6 px, 3 px
       // out over the border), which are for the pointer, whatever the text size.
-      .replace(/\.rl-qa-exchange::-webkit-scrollbar[\w-]*\s*\{[^}]*\}/g, '')
+      .replace(
+        /\.rl-qa(-exchange|\.rl-qa-asking > \.rl-qa-live)::-webkit-scrollbar[\w-]*\s*\{[^}]*\}/g,
+        '',
+      )
       .replace(/\.rl-qa-edge-(right|bottom|corner)\s*\{[^}]*\}/g, '')
       // And the band along its top edge that takes hold of it to move it (#1590), 3 px out over the
       // border as they are.
@@ -55,6 +58,22 @@ describe('the agents plugin styles', () => {
     expect(/\.rl-qa\s*\{([^}]*)\}/.exec(ASK_STYLE)?.[1]).toContain(
       'background-color: var(--rl-page)',
     );
+  });
+
+  it('lets the first-run question scroll in the bubble when it is taller than the bubble, and nothing else (#1595)', () => {
+    const live = /\.rl-qa\.rl-qa-asking > \.rl-qa-live\s*\{([^}]*)\}/.exec(ASK_STYLE)?.[1] ?? '';
+    // It may shrink, and scrolls: Allow and Not Now stay in reach at 200% text, as the exchange does.
+    expect(live).toContain('flex: 0 1 auto');
+    expect(live).toContain('min-height: 0');
+    expect(live).toContain('overflow-y: auto');
+    expect(live).toContain('overscroll-behavior: contain');
+    // The question above it keeps its room, up to a fifth of the window, and scrolls past that.
+    const exchange =
+      /\.rl-qa\.rl-qa-asking > \.rl-qa-exchange\s*\{([^}]*)\}/.exec(ASK_STYLE)?.[1] ?? '';
+    expect(exchange).toContain('flex: 0 0 auto');
+    expect(exchange).toContain('max-height: 20vh');
+    // The other lines keep their focus rings and Stop button where they are.
+    expect(ASK_STYLE).not.toMatch(/\n\.rl-qa-live\s*\{[^}]*overflow/);
   });
 
   it('hides the words said only to a screen reader, without taking them out of the text', () => {

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { newestView, parse } from '@redlines/format';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markdownToHtml } from '../clipboard/copy-html.ts';
 import { htmlToMarkdown } from '../clipboard/paste-html.ts';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
+import { loadedMathEngine } from '../preview/math.ts';
 import { plainText } from './clipboard.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
@@ -300,6 +301,53 @@ describe('copied images', () => {
     expect(asked).toEqual(['img/a b.png']);
     expect(out).toContain('<img src="data:image/png;base64,QUJD" alt="Mine">');
     expect(out).toContain('<img src="https://e.com/a.png" alt="Far">');
+  });
+});
+
+describe('a copy for Word (#1588)', () => {
+  const SELECTION = [
+    'The formula $a^2 + b^2 = c^2$ sits in the line, and this one stands alone:',
+    '',
+    '$$ E = mc^2 $$',
+    '',
+    '```js',
+    'const total = items.length;',
+    '```',
+    '',
+    'A line that breaks here<br>and goes on, a <x>made-up tag</x> around two words, and the key <kbd>Esc</kbd>.',
+    '',
+  ].join('\n');
+  const MATHML = 'xmlns="http://www.w3.org/1998/Math/MathML"';
+  /** An engine that writes what it was asked, as MathML. */
+  const math = () =>
+    Promise.resolve({
+      renderToString: (tex: string, options?: { displayMode?: boolean }) =>
+        `<math${options?.displayMode ? ' display="block"' : ''}><mi>${tex}</mi></math>`,
+    });
+
+  it('writes a formula as the MathML Word reads, a break as a break and a key as its word', async () => {
+    const editor = load(SELECTION, { math });
+    // The engine loads once the document has a formula.
+    await vi.waitFor(() => expect(loadedMathEngine(editor.view.state)).not.toBeNull());
+    const data = await copyData(editor, 0, SELECTION.length);
+    const html = data.getData('text/html');
+    expect(html).toContain(`<math ${MATHML}><mi>a^2 + b^2 = c^2</mi></math>`);
+    expect(html).toContain(`<math ${MATHML} display="block"><mi>E = mc^2</mi></math>`);
+    expect(html).toContain('A line that breaks here<br>and goes on, a made-up tag');
+    expect(html).toContain('and the key Esc.</p>');
+    expect(html).not.toMatch(/&lt;|kbd|\$/);
+    // The code has its box on its own element, with the space after it.
+    expect(html).toMatch(/<pre style="[^"]*border:solid #f2f2f2 \.5pt;[^"]*margin:0 0 6pt">/);
+    // The plain text is the Markdown as it was, for a paste back.
+    expect(data.getData('text/plain')).toContain('$a^2 + b^2 = c^2$ sits in the line');
+    expect(data.getData('text/plain')).toContain('<br>and goes on');
+  });
+
+  it('leaves a formula as its source until the engine is loaded', async () => {
+    const editor = load('A $x^2$ here.\n');
+    const html = (await copyData(editor, 0, 13)).getData('text/html');
+    expect(html).toContain('A $x^2$ here.');
+    expect(html).not.toContain('<math');
   });
 });
 

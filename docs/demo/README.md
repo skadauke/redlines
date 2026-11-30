@@ -17,9 +17,11 @@ presenter's Mac, from an installed release build, start to finish, twice in a ro
 - Claude Code updated and signed in, and Codex installed and signed in.
 - A checkout of this repository, with this folder in it. Put it back as it was before every run (see
   "After it").
-- **Let Redlines read the project.** An agent asks once, the first time it is mentioned in a folder,
-  what it may read there. Answer that in a rehearsal in the checkout, so that the demo itself never
-  stops for a question (#1594).
+- **Let Redlines read the project.** The first time an agent is mentioned in a folder, Redlines asks
+  what it may read there, once, and the answer holds for every agent (Claude and Codex are not asked
+  apart). Either answer it in a rehearsal in the checkout, or set Preferences › Agents › Agents may
+  read to Its project (the git repository), which asks nothing, so that the demo itself never stops
+  for a question.
 - One rehearsal of all four parts in that checkout.
 - Finder open on `docs/demo`, for Quick Look; Word installed, for the round trip.
 

@@ -5,6 +5,7 @@
 
 import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor, includeTextsField } from '@redlines/editor';
+import { CONTEXT_MENU_EVENT, type ContextMenuOffer } from '@redlines/plugin-api/context-menu';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createOutline,
@@ -768,5 +769,67 @@ describe('the outline in the margin', () => {
     expect(() => vi.advanceTimersByTime(1000)).not.toThrow();
     host.querySelector('.rl-scroller')!.dispatchEvent(new Event('scroll'));
     expect(() => vi.advanceTimersByTime(1000)).not.toThrow();
+  });
+});
+
+describe('a right-click on an entry (#1575)', () => {
+  /** A right-click on `entry`, as WebKit sends it; the app, if there is one, is the listener. */
+  const rightClick = (entry: Element) => {
+    const event = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 50,
+      clientY: 80,
+      button: 2,
+    });
+    entry.dispatchEvent(event);
+    return event;
+  };
+
+  it('offers Go to, where the pointer is, to the app that draws its menus, and answers it', () => {
+    const { nav } = mount();
+    const offers: ContextMenuOffer[] = [];
+    const stop = new AbortController();
+    document.addEventListener(
+      CONTEXT_MENU_EVENT,
+      (offer) => {
+        offers.push((offer as CustomEvent<ContextMenuOffer>).detail);
+        offer.preventDefault();
+      },
+      { signal: stop.signal },
+    );
+    const event = rightClick(buttons(nav()!)[2]!);
+    stop.abort();
+    expect(event.defaultPrevented, 'the system’s menu does not show').toBe(true);
+    expect(offers).toHaveLength(1);
+    expect([offers[0]?.x, offers[0]?.y]).toEqual([50, 80]);
+    expect(offers[0]?.entries.map((row) => (row === 'divider' ? row : row.label))).toEqual([
+      'Go to',
+    ]);
+  });
+
+  it('goes to the heading when Go to is chosen, as the click does: the caret at its line', () => {
+    const { nav, editor } = mount();
+    let go: (() => void) | undefined;
+    const stop = new AbortController();
+    document.addEventListener(
+      CONTEXT_MENU_EVENT,
+      (offer) => {
+        const [row] = (offer as CustomEvent<ContextMenuOffer>).detail.entries;
+        go = row === undefined || row === 'divider' ? undefined : () => row.run();
+        offer.preventDefault();
+      },
+      { signal: stop.signal },
+    );
+    rightClick(buttons(nav()!)[2]!);
+    stop.abort();
+    expect(editor.view.state.selection.main.head).not.toBe(DOC.indexOf('### Nested'));
+    go?.();
+    expect(editor.view.state.selection.main.head).toBe(DOC.indexOf('### Nested'));
+  });
+
+  it('leaves the right-click alone where no app is listening, as in a page that embeds the editor', () => {
+    const { nav } = mount();
+    expect(rightClick(buttons(nav()!)[0]!).defaultPrevented).toBe(false);
   });
 });
