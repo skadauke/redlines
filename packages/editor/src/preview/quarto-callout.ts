@@ -35,7 +35,8 @@ const turned = StateField.define<readonly number[]>({
           .map((pos) => tr.changes.mapPos(pos, -1))
           .filter((pos) => {
             const line = tr.state.doc.lineAt(pos);
-            return line.from === pos && /^ {0,3}:{3,}/.test(line.text);
+            // (A fence in a list item is indented from its text, so as far as its item's.)
+            return line.from === pos && /^ *:{3,}/.test(line.text);
           })
       : value;
     for (const effect of tr.effects) {
