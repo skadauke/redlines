@@ -234,9 +234,11 @@ export interface Host {
   readNamed(path: string): Promise<string>;
   /**
    * Lets the page load the images in the project folder of the document at `path`, which the
-   * window must hold: true once it may, false when it may not (and no image loads).
+   * window must hold, and in its reach (#1557): the folder its pictures may come from besides the
+   * project, the home folder or the document's drive. Resolves to that folder once the page may,
+   * and to null when it may not (and no image loads).
    */
-  allowImages(path: string): Promise<boolean>;
+  allowImages(path: string): Promise<string | null>;
   /** The URL the page loads the file at `path` from, once `allowImages` is true; null if none. */
   imageUrl(path: string): string | null;
   /**
@@ -688,7 +690,7 @@ function createTauriHost(): Host {
       await invoke('allow_document', { path });
     },
     readNamed: (path) => invoke<string>('read_named_file', { path }),
-    allowImages: (path) => invoke<boolean>('show_images', { path }),
+    allowImages: (path) => invoke<string | null>('show_images', { path }),
     imageUrl: (path) => convertFileSrc(path),
     imageStamps: (paths) => invoke<(string | null)[]>('image_stamps', { paths }),
     imageSizes: async (paths) =>
@@ -969,8 +971,9 @@ function createBrowserHost(): Host {
     // Every file of the folder is the tab's own, and it remembers nothing.
     allowDocument: () => Promise.resolve(),
     readNamed: read,
-    // The images added in this tab are in its memory, in the folder of the document.
-    allowImages: () => Promise.resolve(true),
+    // The images added in this tab are in its memory, in the folder of the document, which is all
+    // there is to reach.
+    allowImages: () => Promise.resolve(''),
     imageUrl: (path) => {
       const image = images.get(path);
       if (!image) return null;

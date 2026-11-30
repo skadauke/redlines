@@ -1,7 +1,8 @@
 // Which local images the preview may load (design, Rendering): those inside the project folder
-// the app shows for the document. The app lets the page load only those (src-tauri/src/images.rs);
-// the page leaves out the rest, which show their alt text, rather than ask for what it would be
-// refused.
+// the app shows for the document, and in the reach of the document, the folder its pictures may
+// come from besides: the home folder, or the document's drive (#1557). The app lets the page load
+// only those (src-tauri/src/images.rs); the page leaves out the rest, which show their alt text,
+// rather than ask for what it would be refused.
 
 /** The path of `src`, written relative to the document at `documentPath`, with `.` and `..` folded. */
 function resolve(src: string, documentPath: string): string | null {
@@ -38,17 +39,47 @@ export function localImagePath(src: string, documentPath: string, project: strin
 }
 
 /**
- * The URL a local image loads from: `src` as written in the document at `documentPath`, if the
- * file is inside the folder `project`, otherwise null. `toUrl` makes the URL of a file the
- * app serves.
+ * The file of a local picture: `src` as written in the document at `documentPath`, made a path, if
+ * the file is inside one of the `folders` pictures may come from (the project's folder, and the
+ * folder besides it that the document's pictures may come from), otherwise null.
  */
-export function localImageUrl(
+export function localPicturePath(
   src: string,
   documentPath: string,
-  project: string,
+  folders: readonly string[],
+): string | null {
+  for (const folder of folders) {
+    const path = localImagePath(src, documentPath, folder);
+    if (path !== null) return path;
+  }
+  return null;
+}
+
+/**
+ * The folder of `folders` that holds the file at `path`, the first that does: the root that Open in
+ * Preview names. Null for a path in none.
+ */
+export function pictureFolderOf(path: string, folders: readonly string[]): string | null {
+  return (
+    folders.find((folder) => {
+      const root = folder.replace(/[\\/]+$/, '');
+      return folder === '' || path.startsWith(root + '/') || path.startsWith(root + '\\');
+    }) ?? null
+  );
+}
+
+/**
+ * The URL a local picture loads from: `src` as written in the document at `documentPath`, if the
+ * file is inside one of the `folders` pictures may come from, otherwise null. `toUrl` makes the URL
+ * of a file the app serves.
+ */
+export function localPictureUrl(
+  src: string,
+  documentPath: string,
+  folders: readonly string[],
   toUrl: (path: string) => string | null,
 ): string | null {
-  const path = localImagePath(src, documentPath, project);
+  const path = localPicturePath(src, documentPath, folders);
   return path === null ? null : toUrl(path);
 }
 
