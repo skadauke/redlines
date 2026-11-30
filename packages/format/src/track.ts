@@ -57,6 +57,7 @@ import {
   openerRange,
   prefixLength,
   scaffold,
+  siblingAfter,
   underlineOfBreak,
   viewBreaks,
   withoutMarkers,
@@ -547,7 +548,10 @@ function beforeRangeOpener(plan: Plan, position: number, trail: string): number 
       marker.role === 'open' &&
       marker.segment?.close &&
       !marker.segment.carrier &&
-      /^\r?\n/.test(plan.text.slice(marker.to, marker.to + 2))
+      siblingAfter(
+        plan.text.slice(marker.to, marker.to + 400),
+        trail.slice(trail.lastIndexOf('\n') + 1),
+      )
     ) {
       // (Only openers and their kind before it on the line: a closer there ends a mark the break
       // follows.)

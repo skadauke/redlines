@@ -16,7 +16,14 @@
 import { isPandoc, withDialect } from './dialect.ts';
 import type { MarkdownDialect } from './dialect.ts';
 import { assertWholeCharacters } from './characters.ts';
-import { CONTAINER_PREFIX, breakEnd, lineEnd, lineStart, openerRange } from './blocks.ts';
+import {
+  CONTAINER_PREFIX,
+  breakEnd,
+  lineEnd,
+  lineStart,
+  openerRange,
+  siblingAfter,
+} from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import { itemStartSpaces } from './item-spaces.ts';
 import { accept, changesIn, reject } from './decide.ts';
@@ -185,7 +192,7 @@ function rangeSide(marker: MarkerRange, typed: string, rest = ''): 'before' | 'a
   if (!segment.close) return ends && !segment.carrier ? 'after' : undefined;
   if (role === 'close') return starts || ends ? 'after' : 'before';
   if (segment.carrier) return starts || ends ? undefined : 'before';
-  if (ends && /[-*+\d]/.test(lastLine) && /^\r?\n/.test(rest)) return 'before';
+  if (ends && siblingAfter(rest, lastLine)) return 'before';
   return ends ? 'after' : 'before';
 }
 
@@ -201,7 +208,7 @@ export function rangeEdge(parsed: Parsed, position: number, typed: string): numb
   let at = position;
   // Each step crosses a marker, and none is crossed back.
   for (let step = 0; step <= markers.length; step++) {
-    const rest = (m: MarkerRange) => parsed.text.slice(m.to, m.to + 2);
+    const rest = (m: MarkerRange) => parsed.text.slice(m.to, m.to + 400);
     const after = markers.find((m) => m.from === at && rangeSide(m, typed, rest(m)) === 'after');
     const before = after
       ? undefined
@@ -1002,7 +1009,7 @@ function editedIn(
   /** The side of the item's marker that typed text goes on, at the edge of a range (`rangeSide`). */
   const side = (item: Item | undefined) =>
     item?.marker
-      ? rangeSide(item.marker, typed, text.slice(item.marker.to, item.marker.to + 2))
+      ? rangeSide(item.marker, typed, text.slice(item.marker.to, item.marker.to + 400))
       : undefined;
   // The text goes where the edit starts.
   let g = kept.findIndex((item) => item.from >= from);
