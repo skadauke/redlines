@@ -221,13 +221,13 @@ describe('a callout in a list item (#1538)', () => {
     const boxed = [...editor.view.contentDOM.querySelectorAll<HTMLElement>('.rl-callout')];
     expect(boxed.length).toBeGreaterThan(0);
     for (const line of boxed) {
-      expect(line.classList.contains('rl-callout-in-item')).toBe(true);
+      expect(line.classList.contains('rl-box-in-item')).toBe(true);
       // A bullet's text and a number's start three columns in.
       expect(line.style.getPropertyValue('--rl-box')).toBe('3');
     }
     // A callout outside a list is not in one.
     const outside = editorAt(DOC, DOC.length);
-    expect(outside.view.contentDOM.querySelector('.rl-callout-in-item')).toBeNull();
+    expect(outside.view.contentDOM.querySelector('.rl-box-in-item')).toBeNull();
   });
 });
 

@@ -189,7 +189,8 @@ interface LineStyle {
   hang?: number;
   /** The monospace columns the line's leading whitespace is drawn as wide as, if it is indented. */
   indent?: number;
-  /** The monospace columns a callout's box in a list item starts at, the item's text's. */
+  /** The monospace columns a box in a list item starts at, the item's text's: a callout's, a code
+   * block's or a quote's. */
   box?: number;
 }
 
@@ -296,7 +297,28 @@ class Builder {
     const { doc } = this.state;
     const hang = this.lines.get(doc.line(open).from)?.hang;
     if (!hang) return;
-    for (let n = open; n <= close; n++) this.style(doc.line(n)).box = hang;
+    for (let n = open; n <= close; n++) this.boxLine(doc.line(n), hang);
+  }
+
+  /** A line of a box in a list item, which starts `columns` monospace columns in (`box`). */
+  boxLine(line: Line | { from: number }, columns: number): void {
+    this.style(line).box = columns;
+  }
+
+  /**
+   * The monospace columns at which the text of the list item that holds `node` starts, as drawn,
+   * where `node` is a block directly in it, one that starts a line of its own (#1551). Undefined
+   * for a block outside a list, and for an item that draws no hang of its own: one in a quote.
+   */
+  itemTextColumn(node: SyntaxNode): number | undefined {
+    const item = node.parent;
+    if (item?.name !== 'ListItem') return undefined;
+    const { doc } = this.state;
+    const line = doc.lineAt(node.from);
+    // The item's first line holds its marker, and a block that starts there is drawn with it.
+    if (line.number === doc.lineAt(item.from).number) return undefined;
+    if (!/^[ \t]*$/.test(doc.sliceString(line.from, node.from))) return undefined;
+    return this.lines.get(doc.lineAt(item.from).from)?.hang || undefined;
   }
 
   /**
@@ -315,13 +337,13 @@ class Builder {
   finish(): DecorationSet {
     for (const [from, { classes, hang, indent, box }] of this.lines) {
       if (hang) classes.add('rl-hang');
-      if (box) classes.add('rl-callout-in-item');
+      if (box) classes.add('rl-box-in-item');
       if (indent !== undefined) this.drawIndent(this.state.doc.lineAt(from), indent);
       if (!classes.size) continue;
       const spec = { class: [...classes].join(' ') };
-      let style = hang ? `--rl-hang: ${hang}` : '';
-      if (box) style += `; --rl-box: ${box}`;
-      const attributes: Record<string, string> = style ? { style } : {};
+      const style = [hang ? `--rl-hang: ${hang}` : '', box ? `--rl-box: ${box}` : ''];
+      const declarations = style.filter(Boolean).join('; ');
+      const attributes: Record<string, string> = declarations ? { style: declarations } : {};
       // The lines of code and front matter are never spell checked.
       if (classes.has('rl-codeblock') || classes.has('rl-frontmatter')) {
         Object.assign(attributes, UNCHECKED);
@@ -364,20 +386,15 @@ function emptyItemMark(state: Source, node: SyntaxNode): SyntaxNode | null {
 function atxHeading(b: Builder, node: SyntaxNode, level: string): void {
   const line = b.state.doc.lineAt(node.from);
   b.lineClass(line, `rl-h${level}`);
-  // The `#`s show as source only while the caret is in them, as a list's marker does, not
-  // whenever it is on the line: ← at the start of the text goes to the text above in one press,
-  // and what Backspace takes is never drawn as text (design: block editing).
+  // The `#`s show as source while the caret is in them or at the start of the text, as bold's
+  // asterisks do at the start of the bold text (#1579), not whenever it is on the line. A selection
+  // shows them while it lies in them and the space after the opening ones, which goes with them
+  // (`showsSource`).
   const marks = node.getChildren('HeaderMark');
-  // A selection shows them while it lies in them and the space after the opening ones, which goes
-  // with them (`showsSource`).
-  const shown = marks.some((mark) =>
-    revealsSource(
-      b.state,
-      mark.from,
-      mark.to,
-      mark.from === node.from ? spaceAfter(line, mark.to) : mark.to,
-    ),
-  );
+  const shown = marks.some((mark) => {
+    const end = mark.from === node.from ? spaceAfter(line, mark.to) : mark.to;
+    return revealsSource(b.state, mark.from, end, end);
+  });
   let hiddenTo = node.from;
   for (const mark of marks) {
     if (shown) {
@@ -555,12 +572,15 @@ function listItem(b: Builder, node: SyntaxNode, numbers: ReadonlyMap<number, str
 }
 
 function codeBlock(b: Builder, node: SyntaxNode): void {
-  // Runs after any list item around the block, so it can take back that item's hang.
+  // Runs after any list item around the block, so it can take back that item's hang, and start the
+  // box where the item's text does, as a callout's does (#1551).
+  const box = b.itemTextColumn(node);
   b.eachLineStart(node.from, node.to, (line, first, last) => {
     b.lineClass(line, 'rl-codeblock');
     if (first) b.lineClass(line, 'rl-codeblock-first');
     if (last) b.lineClass(line, 'rl-codeblock-last');
     b.unhang(line);
+    if (box) b.boxLine(line, box);
   });
   // Fences, with the language, show while the selection is in the block.
   const shown = revealsSource(b.state, node.from, node.to);
@@ -693,7 +713,15 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
       else if (name === 'Blockquote') {
         const callout = calloutOf(state, node);
         if (callout) calloutBox(b, node, callout);
-        else b.eachLine(node.from, node.to, (line) => b.lineClass(line, 'rl-quote'));
+        else {
+          // A quote in a list item stands under the item's text, its bar there (#1551): so does the
+          // alert that GitHub reads only at the left edge, which is a plain quote anywhere else.
+          const box = b.itemTextColumn(node);
+          b.eachLine(node.from, node.to, (line) => {
+            b.lineClass(line, 'rl-quote');
+            if (box) b.boxLine(line, box);
+          });
+        }
       } else if (name === 'QuoteMark') quoteMark(b, node);
       else if (name === 'OrderedList' && live) countedNumbers(state, node, numbers);
       else if (name === 'ListItem') {

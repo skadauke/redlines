@@ -148,7 +148,10 @@ finished document while you write it. Controls appear when they are needed and s
 otherwise.
 
 - **Rendering.** Headings, lists, tables, math and diagrams look as they will in the final
-  document. Markdown syntax appears only around the caret, while you edit that spot. A selection
+  document. Markdown syntax appears only around the caret, while you edit that spot: a heading's
+  `#`s show as soon as the caret reaches the start of its text, by the arrows, Home, ⌘←, a click
+  or a move from the line above or below, as bold's asterisks do at the start of the bold text, and
+  go when it moves on (#1579). A selection
   across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
   stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
   block. Only a selection made inside one element, such as a word chosen in a link's text, shows
@@ -235,7 +238,7 @@ The window, on the desktop:
   and text files." macOS window tabs work as usual, and the menu bar is the front window's.
 - **Finder knows Redlines' documents.** The Mac app declares them, as their editor: Markdown by
   its types (`net.daringfireball.markdown`, which macOS gives `.md` files, and `public.markdown`,
-  which other apps declare), Quarto by a type of its own (`md.redlines.quarto`, exported for `.qmd`),
+  which other apps declare), Quarto by Quarto's own type (`org.quarto.qmarkdown`, imported for `.qmd`),
   R Markdown and the text and code files by their extensions, so Finder's Open With offers
   Redlines for each, and for no other kind of text. Where the
   person hasn't chosen an app for Markdown files and no app owns them, macOS may open them in
@@ -587,7 +590,7 @@ Redlines covers everything in the Markdown Guide's
 
 - **Admonitions:** GitHub alerts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and
   `[!CAUTION]`), shown as boxes with an icon and the type's name as a title, whose menu changes the
-  type. The box is drawn for a quote at the left edge whose first line is the type; a title and a
+  type. The box is drawn for a quote at the left edge whose first line is the type (GitHub reads none in a list item or another quote); a title and a
   fold mark after the type (`> [!info]- A title`) are read, kept as written, and shown with it, and
   a type that GitHub doesn't have is offered in the menu only where the file has it already. The
   title's menu and Paragraph › Alert, which writes a new alert with its body selected, are the ways
@@ -713,6 +716,12 @@ Redlines covers everything in the Markdown Guide's
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
 - **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists.
+- **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
+  stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
+  rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
+  its own, inside the box, and a wrapped line returns to the box's padding. An alert in a list item
+  is a plain quote that starts with `[!NOTE]`: GitHub reads an alert only at the left edge, and so
+  does Redlines.
 - **Subscript and superscript:** the tags `<sub>` and `<sup>`, in every file type, drawn smaller and
   lowered or raised with the tags hidden unless the caret is in them, like any inline format. They
   are in the Format menu and the toolbar's Format menu (§5.1), and are tracked as format changes (`+sub`, `+sup`). They are the first of a short list of inline HTML tags that the editor
@@ -1090,7 +1099,8 @@ mode has no counterpart in the desktop app.
   anchor, with a thin border and no shadow or fill. At rest a note shows who wrote it and what
   they wrote; times and actions (Reply, Resolve, Accept, Reject) appear on hover or when the note
   is selected. Selecting a note or its anchor draws the note's border in its author's color and
-  darkens the anchor's tint, as in Word, without connector lines.
+  darkens the anchor's tint, as in Word. A card that had to move from its text has a faint line
+  back to it (below).
   - **A card is compact until it is selected** (#1377), so that cards stay near their text when
     there are many: the author, the comment's first two lines (cut with an ellipsis), and in place
     of its replies one line with the newest reply's author and first line and how many there are
@@ -1100,6 +1110,30 @@ mode has no counterpart in the desktop app.
     room. A card being written in, a new comment's, one with a footer (a run's live line), one
     shown from its dot and an Ask bubble are always whole. Where the rail is dots, a card whose
     run is under way shows over the page until the run ends, then goes back to its dot.
+  - **A crowded paragraph's cards fold into one badge** (#1377). The unit is the block the comment
+    is anchored in (a paragraph, a heading, a list item, a table). When even compact cards can't
+    sit within about a third of the visible page of their text, the block's cards fold into one
+    badge in the rail, a pill with a dot in the first author's color and how many notes it holds
+    ("● 3"), level with where its first card would be (or below the cards above it, as a card
+    is). The rule is worked on the page as laid out from its top, each card as near its text as
+    the cards above it allow, and a block folds when one of its cards would sit past that: it
+    knows nothing of the scroll or of the selected note, so the badges don't come and go as the
+    page moves or another card is selected, and a block of one card folds when the blocks before it
+    push it that far (a badge is 24 px, so the blocks after it clear it, not the cards it holds).
+    The pointer on the badge opens the block's cards under it, on a panel (the badge stays; they go
+    a moment after the pointer leaves the badge and the panel); a click keeps them open until a
+    second click; and the selected note's block, while the selection is in it, is open with that card
+    whole and the others compact. A hovered card in it opens in full over the others, and its
+    Reply and Resolve work there. A block keeps all its cards as cards while one of them is written
+    in or has a run's live line, a new comment's and the host's elements (the Ask bubble) are never
+    folded, and a resolved note never folds. The rail as dots has no badges: it already is dots.
+  - **A card, or a badge, that had to move has a faint line back to its text** (#1377): where it
+    sits 12 px (times the text size above 100%) or more from the level of its text, a curve in its
+    author's color, at a low strength, runs from the card's left edge at its first line across
+    the gap to the text column's edge, level with the middle of the line of its anchor. A card
+    level with its text, a folded card and the dots have none, and the lines go while the notes
+    slide, so that none is left behind. This reverses the earlier "without connector lines";
+    they are drawn by one function (`drawLinks`), so that they can be taken out if they don't help.
   - The rail holds comment threads, plus changes that have their author's note. Other changes
     stay inline behind their cards. An agent's edit that is several marks (an edit compared word
     by word, `str_replace`) is one suggestion and has one note, level with its first mark: the
@@ -1951,6 +1985,12 @@ syntax Markdown needs, and never shows them.
   Nothing joins into code, a table or front matter: the caret goes there instead. At the start of
   a list item, the first Backspace takes the bullet off and keeps the text where it is, the second
   joins it to the item above, as in Word.
+- **Backspace keeps the caret on its row.** At a soft wrap one offset is the end of a row and the
+  start of the next, and the caret is drawn at one of them. Backspace over the first character of a
+  wrapped row (or ⌥⌫ or ⌘⌫ back to its start) leaves the caret at the start of that row, where the
+  character was, as in Word, not at the end of the row above; a click on either side of a wrap puts
+  it where it was clicked. With Track Changes on the deleted text stays, as a hidden marker that the
+  browser draws at the end of the row above, and the caret is drawn there too (#1703).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
   at the end of the paragraph above a list takes the first item's marker into it. A list, a quote
@@ -2615,8 +2655,10 @@ Agent edits are animated, like a streaming chat answer.
     else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
     well-formed one out of the answer, and leaves anything else (a line that only starts with
     "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
-    in gray, as its placeholder is, and alone ("Who holds the lien?", with no word about the key,
-    #1591; a screen reader is told that Tab takes it); Tab takes it into the field, and Esc (which
+    alone ("Who holds the lien?", with no word about the key), in the tertiary gray, lighter than
+    any other placeholder, so that it reads as a suggestion and not as typed text (#1591: the one
+    placeholder under 4.5:1, by Stephan's choice; a screen reader is told the question and that Tab
+    takes it); Tab takes it into the field, and Esc (which
     still closes the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
     no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
     before the field in the keyboard's order. The chat's field does the same with a suggestion, lets
@@ -3252,14 +3294,22 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     extensions, on, and turns it off; Preferences › General › Quick Look previews of Markdown
     files has a button that opens that list (§5.1).
   - **Types.** Markdown files are `net.daringfireball.markdown` and `public.markdown`. Quarto files
-    have a type of Redlines' own, `md.redlines.quarto`, which the app exports for `.qmd` (it
-    conforms to Markdown and plain text), so that Quick Look previews them and Finder opens them
-    with Redlines (#1177). macOS has no type for R Markdown: its files get a type made from the
-    extension (`dyn.…`), which the extension lists, with none declared by Redlines. Quick Look
-    matches an extension's types exactly, never by what a type conforms to: where another app
-    also claims `.qmd` or `.Rmd` and macOS gives the file that app's type, Redlines' extension
-    isn't asked, and the file previews in that app's extension, or as plain text, which is accepted. Where two extensions claim one type, macOS chooses one, and the settings pane
-    turns either off: that is the one extension per type that Quick Look has.
+    have Quarto's own type, `org.quarto.qmarkdown`, which the app imports for `.qmd` (it conforms
+    to Markdown and plain text) and opens, so that Quick Look previews them and Finder opens them
+    with Redlines (#1177); the app exports no type, since the name is Quarto's. macOS has no type
+    for R Markdown: its files get a type made from the extension (`dyn.…`), which the extension
+    lists, with none declared by Redlines. Quick Look walks from a file's own type up through the
+    types it conforms to and takes the first that some extension lists, matched exactly. Where
+    another app exports a type of its own for `.qmd`, macOS gives the file that type, which usually
+    conforms to plain text before Markdown, so the walk reaches the system's plain-text preview
+    first, and no app can take the extension back from another. The extensions therefore list the
+    types that can take `.qmd`: Quarto's, the one that earlier builds exported (`md.redlines.quarto`),
+    another Markdown app's that is published, and any that the release's secret names
+    (`QUICK_LOOK_EXTRA_TYPES`, which keeps other apps' names out of the repository,
+    docs/releasing.md; #1359). A type that none lists is another app's claim, which Preferences
+    says, naming the app as macOS names it, and which is accepted. Where two extensions claim one
+    type, macOS chooses one, and the settings pane turns either off: that is the one extension per
+    type that Quick Look has.
   - **Large files.** The first 4 MB are read, and the first 300,000 characters of the document are
     drawn, to its last paragraph under that, with a line that says so. The count of what waits is
     read from all of the 4 MB; a file longer than that has no such line, since its ledger, at the
@@ -3271,8 +3321,12 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     project to it, and whose name and first bytes both say it is an image the preview shows (PNG,
     JPEG, GIF, WebP, AVIF, HEIC, JPEG XL, BMP, ICO, TIFF or SVG). It loads at most 40 images, 16 MB
     each and 48 MB in all; any other image, and any
-    that isn't there, is its alt text. An image from a server, or in a `data:` address, is never
-    loaded, so that a preview never tells a server that a file was opened. A sandboxed extension
+    that isn't there, is its alt text. An image from a server is never loaded, so that a preview
+    never tells a server that a file was opened. A picture that the document embeds as base64
+    (`![](data:image/png;base64,…)`, #1622) is decoded from the document's own text, which reads
+    no file: its bytes must say that it is an image the preview shows, whatever its address says,
+    as a file's do, and it counts in the same limits; a `data:` address that is no base64 image
+    (a URL-encoded SVG, a page) is its alt text. A sandboxed extension
     can't read the files beside its document, so the extension has the sandbox's read-only
     exception for files (§11), loads the images itself (`PreviewImages.swift`), and hands them to
     Quick Look as the attachments of its answer, which the page names by `cid:` and which its
@@ -3281,7 +3335,12 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     (`QLThumbnailProvider`, `apps/desktop/quicklook/swift/thumbnail`). It draws the first blocks of
     the Clean view as a page, from a script of its own in JavaScriptCore, reads the one file it is
     asked for (64 KB at most), has the sandbox and no network, and never calls the app or the
-    `redlines` program. The same script builds, signs and checks both extensions.
+    `redlines` program. The same script builds, signs and checks both extensions. It lists the
+    same types as the preview, and where it lists a file's type the system's thumbnail service asks
+    it and draws its page: measured for `.qmd` and `.Rmd` where another app's type is theirs, with
+    the type listed, and not for a type it doesn't list, where macOS's own text thumbnailer draws the
+    text (docs/releasing.md, "Finder thumbnails", #1560). A Markdown file's own type is Apple's, and
+    which extension Finder asks for it is not settled there.
 
 ## 11. Security and privacy
 
