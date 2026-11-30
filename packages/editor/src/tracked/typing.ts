@@ -1535,10 +1535,11 @@ const ONE_AT_A_TIME = 6;
 
 /**
  * The pending changes an edit can be made after, smallest first, so that nothing is accepted that
- * isn't in its way: those of its unit; then with one change of the unit right before it, the
+ * isn't in its way: those of its unit; then one change of the unit right before it alone, the
  * nearest first, then one of the unit right after it (another person's line break at the end of the
- * paragraph before, #107, is accepted alone, and a change elsewhere in that paragraph stays
- * pending); only then with all of the unit before, after, and both. Each with where they are, as the
+ * paragraph before, #107, is accepted alone, and a change elsewhere in that paragraph or in the
+ * edit's own stays pending); then each of those with the unit's own; only then all of the unit
+ * before or after, alone and with the unit's own, and last everything. Each with where they are, as the
  * question says it ("in this paragraph", "next to this paragraph", or "here" on a blank line).
  */
 function acceptLadder(
@@ -1565,10 +1566,15 @@ function acceptLadder(
       (other) =>
         other.id === mark.id || (!!mark.entry.group && other.entry.group === mark.entry.group),
     );
+  const ones = [...above.slice(0, ONE_AT_A_TIME), ...below.slice(0, ONE_AT_A_TIME)];
+  // Smallest first: the unit's own, one change next to it alone, then with the unit's own, then
+  // all of one side, alone and with the unit's own, and last everything.
   const tries: MarkRange[][] = [
     own,
-    ...above.slice(0, ONE_AT_A_TIME).map((mark) => [...own, ...withGroup(mark)]),
-    ...below.slice(0, ONE_AT_A_TIME).map((mark) => [...own, ...withGroup(mark)]),
+    ...ones.map(withGroup),
+    ...ones.map((mark) => [...own, ...withGroup(mark)]),
+    above,
+    below,
     [...own, ...above],
     [...own, ...below],
     [...own, ...above, ...below],
