@@ -366,8 +366,6 @@ its case; each is a bug. The list is what has been found, not a count of what is
   the view does; typed inside their italic or right after it, the key is refused as before ("This
   would change how their format change reads"), and a pasted `</sub>*` just before its closing `_`
   is still written as the fine form, which reads otherwise.
-- A comment over a backtick can make another person's table change undecidable (#376; left out of
-  `table-align-random.test.ts`).
 - `pre` and `title` inside a quote or a list item are not read as raw text, so markers can go in them
   ([format.md](format.md) §3.5).
 - Deleting the whole text of an item's first paragraph beside another person's pending deletion of

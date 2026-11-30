@@ -3,6 +3,14 @@
 //! chat by its key, the document's path, and hands over its text, which is JSON that only the page
 //! reads; the app turns the key into a file name, so that nothing the page says reaches another
 //! path, and writes a whole file or none.
+//!
+//! A chat is also found by the identity of the file it is about (#1592, docs/research/chat-identity.md):
+//! the inode and the birth time the file had when the chat was last written or looked at, kept
+//! beside the path, never in the document. The path is the first key, and a rename or a move in
+//! Finder is the case it can't find, which the identity does: the chat of the file that is now at
+//! this path, when its old path holds no such file. An atomic save gives a file a new inode, so the
+//! identity is written again whenever the chat is, and whenever the document is opened or saved.
+//! A chat whose document can't be found is listed, never attached by a guess.
 
 use std::fs;
 use std::io::Write;
@@ -17,10 +25,54 @@ use tauri::{AppHandle, Manager};
 /// The most a chat may hold, so that a page can't fill the disk through it.
 const LIMIT: usize = 8 * 1024 * 1024;
 
+/// What a file keeps of its identity through a rename or a move on its volume: its inode and its
+/// birth time (in ns). Not the device number, which a restart changes (chat-identity.md), and not its
+/// size, which an editor that saves in place changes while the inode stays. The inode alone is not
+/// enough where a freed inode goes to the next file (Linux); the birth time tells them apart.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+struct FileId {
+    ino: u64,
+    born: Option<i64>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Kept {
     key: String,
     text: String,
+    /// The file the chat is about, as it was last seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<FileId>,
+}
+
+/// The identity of the file at `path`, or None when there is none, or none on this system (Windows
+/// keeps no such number the same way: the path alone finds a chat there).
+#[cfg(unix)]
+fn identity_of(path: &Path) -> Option<FileId> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let born = meta
+        .created()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|since| i64::try_from(since.as_nanos()).ok());
+    Some(FileId {
+        ino: meta.ino(),
+        born,
+    })
+}
+
+#[cfg(not(unix))]
+fn identity_of(_path: &Path) -> Option<FileId> {
+    None
+}
+
+/// Whether two identities are of one file: the same inode, and the same birth time when both are
+/// known (an inode alone is reused after a file is deleted).
+fn same_file(a: FileId, b: FileId) -> bool {
+    a.ino == b.ino && (a.born.is_none() || b.born.is_none() || a.born == b.born)
 }
 
 /// FNV-1a, which names a file the same way in every run.
@@ -67,9 +119,13 @@ fn write(folder: &Path, key: &str, text: &str) -> std::io::Result<()> {
         std::process::id(),
         WRITES.fetch_add(1, Ordering::Relaxed)
     ));
+    // The file as it is now; when there is none (not saved yet, or just moved away), what was seen
+    // before stays.
+    let seen = identity_of(Path::new(key)).or_else(|| load(folder, key).and_then(|had| had.file));
     let kept = Kept {
         key: key.to_owned(),
         text: text.to_owned(),
+        file: seen,
     };
     let bytes = serde_json::to_vec(&kept).map_err(std::io::Error::other)?;
     // Made new, with the mode it keeps, and whole or not at all.
@@ -90,11 +146,104 @@ fn write(folder: &Path, key: &str, text: &str) -> std::io::Result<()> {
     }
 }
 
-fn read(folder: &Path, key: &str) -> Option<String> {
+/// The chat kept under `key`.
+fn load(folder: &Path, key: &str) -> Option<Kept> {
     let bytes = fs::read(file_of(folder, key)).ok()?;
     let found: Kept = serde_json::from_slice(&bytes).ok()?;
     // Two keys that hash alike are not one chat.
-    (found.key == key).then_some(found.text)
+    (found.key == key).then_some(found)
+}
+
+fn read(folder: &Path, key: &str) -> Option<String> {
+    load(folder, key).map(|found| found.text)
+}
+
+/// A chat kept under a name that isn't a document's path, which no list of moved chats shows.
+fn is_aside(key: &str) -> bool {
+    key.ends_with("#unreadable")
+}
+
+/// Every chat kept, with when it was written.
+fn all(folder: &Path) -> Vec<(Kept, std::time::SystemTime)> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|entry| {
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            let bytes = fs::read(entry.path()).ok()?;
+            let kept: Kept = serde_json::from_slice(&bytes).ok()?;
+            Some((kept, modified))
+        })
+        .collect()
+}
+
+/// Whether the file at `key` is the file `id` names.
+fn holds(key: &str, id: FileId) -> bool {
+    identity_of(Path::new(key)).is_some_and(|now| same_file(now, id))
+}
+
+/// Writes the identity of the file at `key` into its chat, if it changed (an atomic save gave the
+/// file a new inode, or the chat is of an earlier build, which kept none).
+fn refresh(folder: &Path, key: &str) {
+    let (Some(kept), Some(now)) = (load(folder, key), identity_of(Path::new(key))) else {
+        return;
+    };
+    if kept.file != Some(now) {
+        let _ = write(folder, key, &kept.text);
+    }
+}
+
+/// The chat of the document at `key`: the chat kept under its path, else the chat of the file that
+/// is now at `key` when that chat's own path holds no such file (the document was renamed or moved
+/// in Finder), which is moved to `key`. A file nothing matches has none: never another document's.
+fn find(folder: &Path, key: &str) -> Option<String> {
+    if let Some(text) = read(folder, key) {
+        refresh(folder, key);
+        return Some(text);
+    }
+    let id = identity_of(Path::new(key))?;
+    let (found, _) = all(folder)
+        .into_iter()
+        .filter(|(kept, _)| !is_aside(&kept.key) && kept.key != key)
+        .filter(|(kept, _)| kept.file.is_some_and(|had| same_file(had, id)))
+        // Its own path no longer holds that file: it was renamed or moved, not copied or linked.
+        .filter(|(kept, _)| !kept.file.is_some_and(|had| holds(&kept.key, had)))
+        .max_by_key(|(_, modified)| *modified)?;
+    // If it can't be moved it is still this document's, for now.
+    let _ = rekey(folder, &found.key, key);
+    Some(found.text)
+}
+
+/// A chat whose document can't be found: its path holds no file.
+#[derive(Serialize)]
+pub struct Moved {
+    key: String,
+    text: String,
+    /// When the chat was last written, in ms since 1970.
+    modified: i64,
+}
+
+/// The chats whose path holds no file, the newest first. The person attaches one to the document
+/// that is open; nothing is ever attached by a guess.
+fn moved(folder: &Path) -> Vec<Moved> {
+    let mut found: Vec<Moved> = all(folder)
+        .into_iter()
+        .filter(|(kept, _)| !is_aside(&kept.key) && !Path::new(&kept.key).exists())
+        .map(|(kept, modified)| Moved {
+            key: kept.key,
+            text: kept.text,
+            modified: modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .and_then(|since| i64::try_from(since.as_millis()).ok())
+                .unwrap_or(0),
+        })
+        .collect();
+    found.sort_by_key(|chat| std::cmp::Reverse(chat.modified));
+    found
 }
 
 fn delete(folder: &Path, key: &str) {
@@ -128,10 +277,24 @@ pub fn chat_write(app: AppHandle, key: String, text: String) -> Result<(), Strin
     write(&folder(&app)?, &key, &text).map_err(|e| e.to_string())
 }
 
-/// What was kept of the chat of the document `key`, or None.
+/// What was kept of the chat of the document `key`, or None: by its path, else by the file's
+/// identity (a rename or a move in Finder).
 #[tauri::command(async)]
 pub fn chat_read(app: AppHandle, key: String) -> Result<Option<String>, String> {
-    Ok(read(&folder(&app)?, &key))
+    Ok(find(&folder(&app)?, &key))
+}
+
+/// The document at `key` was opened or saved: the identity its chat keeps is the file's now.
+#[tauri::command(async)]
+pub fn chat_touch(app: AppHandle, key: String) -> Result<(), String> {
+    refresh(&folder(&app)?, &key);
+    Ok(())
+}
+
+/// The chats whose document can't be found, for the list of chats for documents that moved.
+#[tauri::command(async)]
+pub fn chat_moved(app: AppHandle) -> Result<Vec<Moved>, String> {
+    Ok(moved(&folder(&app)?))
 }
 
 /// Deletes the chat of the document `key`.
@@ -211,5 +374,166 @@ mod tests {
         assert!(write(&dir, "/a.md", &big).is_err());
         assert_eq!(read(&dir, "/a.md"), None);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A folder with a document's folder in it, and a folder for the chats.
+    fn documents(name: &str) -> (PathBuf, PathBuf) {
+        let dir = temp(name);
+        let docs = dir.join("docs");
+        fs::create_dir_all(&docs).unwrap();
+        (docs, dir.join("chats"))
+    }
+
+    fn key(path: &Path) -> String {
+        path.to_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn a_rename_in_finder_finds_the_chat_again_by_the_files_identity() {
+        let (docs, chats) = documents("rename");
+        let old = docs.join("plan.md");
+        fs::write(&old, "# Plan").unwrap();
+        write(&chats, &key(&old), "mine").unwrap();
+        let new = docs.join("plan v2.md");
+        fs::rename(&old, &new).unwrap();
+        // The path holds nothing, and the file at the new path is the one the chat was about.
+        assert_eq!(find(&chats, &key(&new)).as_deref(), Some("mine"));
+        // It was moved to the new path, and nothing is left under the old one.
+        assert_eq!(read(&chats, &key(&new)).as_deref(), Some("mine"));
+        assert_eq!(read(&chats, &key(&old)), None);
+        assert!(moved(&chats).is_empty());
+        let _ = fs::remove_dir_all(docs.parent().unwrap());
+    }
+
+    #[test]
+    fn a_move_to_another_folder_finds_it_too() {
+        let (docs, chats) = documents("move-folder");
+        let old = docs.join("plan.md");
+        fs::write(&old, "# Plan").unwrap();
+        write(&chats, &key(&old), "mine").unwrap();
+        fs::create_dir_all(docs.join("later")).unwrap();
+        let new = docs.join("later").join("plan.md");
+        fs::rename(&old, &new).unwrap();
+        assert_eq!(find(&chats, &key(&new)).as_deref(), Some("mine"));
+        let _ = fs::remove_dir_all(docs.parent().unwrap());
+    }
+
+    #[test]
+    fn a_copy_is_a_new_document_with_no_chat() {
+        let (docs, chats) = documents("copy");
+        let old = docs.join("plan.md");
+        fs::write(&old, "# Plan").unwrap();
+        write(&chats, &key(&old), "mine").unwrap();
+        let copy = docs.join("plan copy.md");
+        fs::copy(&old, &copy).unwrap();
+        assert_eq!(find(&chats, &key(&copy)), None);
+        // The original still has its own.
+        assert_eq!(find(&chats, &key(&old)).as_deref(), Some("mine"));
+        let _ = fs::remove_dir_all(docs.parent().unwrap());
+    }
+
+    #[test]
+    fn a_file_that_replaces_another_at_the_old_path_does_not_take_its_chat() {
+        let (docs, chats) = documents("replaced");
+        let old = docs.join("plan.md");
+        fs::write(&old, "# Plan").unwrap();
+        write(&chats, &key(&old), "mine").unwrap();
+        // Another file takes the path's place, and is moved: none of them is the chat's file.
+        fs::remove_file(&old).unwrap();
+        // Linux stamps files from a coarse clock, so a file made in the same tick can share the
+        // freed inode and its birth time; a real replacement is never that quick.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        fs::write(&old, "# Another").unwrap();
+        let other = docs.join("other.md");
+        fs::rename(&old, &other).unwrap();
+        assert_eq!(find(&chats, &key(&other)), None);
+        let _ = fs::remove_dir_all(docs.parent().unwrap());
+    }
+
+    #[test]
+    fn an_atomic_save_is_followed_by_the_identity_being_written_again() {
+        let (docs, chats) = documents("atomic");
+        let old = docs.join("plan.md");
+        fs::write(&old, "# Plan").unwrap();
+        write(&chats, &key(&old), "mine").unwrap();
+        let before = load(&chats, &key(&old)).unwrap().file;
+        // A temp file renamed over the document, as the command line and most editors save.
+        let temp = docs.join(".plan.md.tmp");
+        fs::write(&temp, "# Plan, edited").unwrap();
+        fs::rename(&temp, &old).unwrap();
+        // The path still finds the chat, and looking at the file writes its identity again.
+        assert_eq!(find(&chats, &key(&old)).as_deref(), Some("mine"));
+        let after = load(&chats, &key(&old)).unwrap().file;
+        assert_ne!(before, after);
+        assert_eq!(after, identity_of(&old));
+        // So that a rename now is found by it.
+        let new = docs.join("plan v2.md");
+        fs::rename(&old, &new).unwrap();
+        assert_eq!(find(&chats, &key(&new)).as_deref(), Some("mine"));
+        let _ = fs::remove_dir_all(docs.parent().unwrap());
+    }
+
+    #[test]
+    fn a_rename_after_an_unseen_atomic_save_is_listed_as_moved_and_never_attached_by_a_guess() {
+        let (docs, chats) = documents("unseen");
+        let old = docs.join("plan.md");
+        fs::write(&old, "# Plan").unwrap();
+        write(&chats, &key(&old), "mine").unwrap();
+        // Renamed, then saved atomically, before anyone looked: the identity is another's now.
+        let new = docs.join("plan v2.md");
+        fs::rename(&old, &new).unwrap();
+        let temp = docs.join(".tmp");
+        fs::write(&temp, "# Plan, edited").unwrap();
+        fs::rename(&temp, &new).unwrap();
+        assert_eq!(find(&chats, &key(&new)), None);
+        let listed = moved(&chats);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].key, key(&old));
+        assert_eq!(listed[0].text, "mine");
+        // Attaching is the page's: it writes the chat under the open document's path and deletes it.
+        write(&chats, &key(&new), "mine").unwrap();
+        delete(&chats, &key(&old));
+        assert!(moved(&chats).is_empty());
+        let _ = fs::remove_dir_all(docs.parent().unwrap());
+    }
+
+    #[test]
+    fn what_was_set_aside_is_not_listed_as_moved() {
+        let (docs, chats) = documents("aside");
+        let path = docs.join("plan.md");
+        fs::write(&path, "# Plan").unwrap();
+        write(&chats, &format!("{}#unreadable", key(&path)), "broken").unwrap();
+        assert!(moved(&chats).is_empty());
+        let _ = fs::remove_dir_all(docs.parent().unwrap());
+    }
+
+    #[test]
+    fn a_write_with_no_file_keeps_the_identity_seen_before() {
+        let (docs, chats) = documents("keep-id");
+        let path = docs.join("plan.md");
+        fs::write(&path, "# Plan").unwrap();
+        write(&chats, &key(&path), "one").unwrap();
+        let seen = identity_of(&path);
+        assert!(seen.is_some());
+        fs::remove_file(&path).unwrap();
+        write(&chats, &key(&path), "two").unwrap();
+        assert_eq!(load(&chats, &key(&path)).unwrap().file, seen);
+        let _ = fs::remove_dir_all(docs.parent().unwrap());
+    }
+
+    #[test]
+    fn a_chat_of_an_earlier_build_has_no_identity_until_it_is_looked_at() {
+        let (docs, chats) = documents("earlier");
+        let path = docs.join("plan.md");
+        fs::write(&path, "# Plan").unwrap();
+        // A file an earlier build wrote: a key and a text, no identity.
+        make_private_folder(&chats).unwrap();
+        let old =
+            serde_json::to_vec(&serde_json::json!({"key": key(&path), "text": "old"})).unwrap();
+        fs::write(file_of(&chats, &key(&path)), old).unwrap();
+        assert_eq!(load(&chats, &key(&path)).unwrap().file, None);
+        assert_eq!(find(&chats, &key(&path)).as_deref(), Some("old"));
+        assert_eq!(load(&chats, &key(&path)).unwrap().file, identity_of(&path));
+        let _ = fs::remove_dir_all(docs.parent().unwrap());
     }
 }
