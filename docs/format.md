@@ -2098,8 +2098,21 @@ item, a rule under the item, or a heading as its first block, which read otherwi
 widened to a replacement of their unit (§3.12). Where the unit holds another person's change, as
 their deletion of the block after it with a sibling after that, or their insertion at the end of
 the text, no replacement is written either: the deletion is refused, in the words that name whose
-change to decide first ("Decide Bo Chen's change to the block next to this one first."), with
-Track Changes on in the editor as in the library.
+change to decide first ("This edit can't be tracked beside Bo Chen's change to the block next
+to it."), with Track Changes on in the editor as in the library.
+
+The text deleted a key at a time comes to the same write (#1519): the last character, beside the
+author's own pending deletion of the rest of the line (`- T<!--del k3x9 wo-->` and Backspace, or
+Delete in front of `o`), takes that deletion in, and the two are written as the deletion of the
+whole text at once, in the author's mark (`- <!--del k3x9 Two\n\n  -->`⏎`  Three.`). Before, the
+own mark's opener, alone after the marker, was taken for another person's mark cut after a prefix
+(#430), no fine form was written, and the list was replaced, with `Three.` out of the item in the
+newest view.
+
+A task item's box stays in front of the opener, alone on its line as after a bullet (§3.3), and the
+next item's text, where it comes up to the box (`- [ ] <!--del k3x9 Two\n- [ ] -->`⏎`  Three`), is
+on the line after it. GFM reads the box and the text on the next line as the item's, and no reader
+shows that line break: the suites' oracle reads it as the space of `- [ ] Three` (§12).
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
 in the file) is written after the marker, never before it: the newest view has nothing there, so
@@ -3714,7 +3727,11 @@ closer the shapes allow but micromark reads as text (in indented code) is not wr
 Otherwise of
 the next larger one: a block, then its list item, its list, and the quote that holds it. A unit holds
 every mark it touches whole: a comment, a highlight or a change that starts in the unit and ends
-outside it takes the blocks it spans into the unit. A unit of more than eight top-level blocks
+outside it takes the blocks it spans into the unit. A half of a move of blocks (§3.14) takes in the
+whole move: its other half, its splits, and the text after each split's break, which deciding the
+split keeps or takes away, so that the move is decided in the old text as it is in the file (#1517).
+Where no unit holds the whole move, the unit that holds the edit is written, and the move's link is
+dropped (§3.14). A unit of more than eight top-level blocks
 (`WIDEN_MOST_BLOCKS`) is not written, and the edit is not tracked (§3.13). Where the edit is in the
 new text of someone else's substitution, the unit is a unit of that new text, written inside it:
 the old text of the second is the new text of the first, and the first's marks stand around it.
@@ -3782,8 +3799,15 @@ payload, whoever's they are.
   typed after the replacement's end on its line), the rejection is widened to them: they are rejected
   first, in the old text, and the decision is not refused (#936). The two spaces of a hard break typed at a line's end, where another person's mark starts the next line, are written this way: a substitution whose old text holds that mark.
 - Accepting it leaves the new text. The marks in the payload go with the old text, with their
-  entries; a comment in it becomes a point comment at the start of the new text, as for a deleted
-  block (§3.4, §3.7); a highlight goes.
+  entries; a highlight goes. A comment in it stays on the words it was on, where the new text has
+  them unchanged (#1313): the old text as the newest view reads it and the new text are the same up
+  to the comment's end, or from its start on, so that the edit was elsewhere, and each marker
+  stands as it stood, at the start of a line's text or in it, at its end or before more of it. Its
+  markers are written there as they were, an opener alone on its line before a block's text with
+  the line break after it (§3.3). Otherwise (the edit changed its words, or the line a marker stands
+  on, or the comment is in an old text inside the old text), and where the decision would read
+  otherwise with the markers there, it becomes a point comment at the start of the new text, as for
+  a deleted block (§3.4, §3.7).
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all
@@ -4055,12 +4079,25 @@ deletion.
   deletion too. Where the mark runs out across the copy's end, either half still decides the whole
   move, and accepting a change in the copy still writes the kept copy again, so that every order
   reads alike; where it runs in across the copy's start, the copy can't be read on its own, and each
-  half is decided alone, as in any move with no marks in its copy. A replacement whose old text takes
-  in one half of a move and not the other (§3.12) drops the move's link: the two are an insertion and
-  a deletion from then on, since no decision in the old text could reach the kept copy. What another
-  person writes so is not carried back by rejecting the move, and is listed in #1517: an edit
-  widened over the copy (deleting the whole copy, a format change in it, deleting or moving a row or a
-  column of a moved table); a mark across the copy's edge. Tested: `block-move-carried.test.ts`
+  half is decided alone, as in any move with no marks in its copy.
+  - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
+    the whole move: the kept copy, the copy, the move's splits and the text after their breaks, with
+    the blocks between them. Deleting the whole copy, a format change in it, deleting a row or a
+    column of a moved table, and a deletion across the copy's end are written so. The move stands in
+    the old text with its link, decided there as in the file: rejecting the replacement gives it
+    back pending, and accepting it takes the move with the old text, so the block is never left at
+    both places. Where no unit holds the whole move (more than eight blocks, `WIDEN_MOST_BLOCKS`, or
+    no unit passes), the unit that holds the edit is written, and the move's link is dropped: the
+    two are an insertion and a deletion from then on, since no decision in the old text could reach
+    the kept copy. While the replacement is pending, its new text is what the newest view reads,
+    whatever is decided in the old: rejecting the move there doesn't take the block back to the old
+    place until the replacement is rejected too. An edit written inside the copy, as in a moved row,
+    which the move would carry back, is left in #1517: a format change, a whole-copy deletion, the
+    table operations of a moved table (moving a row or a column of one, and inserting a row in one
+    moved up, are written at their own grain today, and rejecting the move after them is refused),
+    and a mark across the copy's edge.
+
+  Tested: `block-move-carried.test.ts`
   (another person's insertion, deletion and substitution in a moved table, up and down; their
   insertion, deletion, substitution and comment in a moved paragraph, and the mover's own, inside the
   copy and at its edges; another person's typing at the edges of a paragraph, a table and an item,
@@ -4068,7 +4105,10 @@ deletion.
   insertion; a list item; the file's last block, moved up; a paragraph and a table in a CRLF file; in
   every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
   tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,
-  by a third, judged by micromark).
+  by a third, judged by micromark), and `block-move-widened.test.ts` (the whole copy deleted, a word
+  of a paragraph and of a moved table's cell made bold, a row and a column of a moved table deleted,
+  a deletion across the copy's end, and a move past more blocks than a replacement holds; in every
+  order, exactly).
 - **What the move must not break.** A fine write that puts a marker right after a tag alone on its
   line (CommonMark's seventh kind of HTML block, a picture given a size) or a thematic break is not
   used: the line would read as a paragraph, and a closer there goes on the next line (§3.5). The next way is tried, then
@@ -5091,7 +5131,10 @@ R users can still get full fidelity: the R package can run the TypeScript export
   anchors.
 - The test oracle, micromark 4.0.2, reads GitHub Flavored Markdown tables and strikethrough, as
   the file is read (§9.1): a table is one block whose cells, row by row, the tests compare, so that
-  every allowed edit to a table's text can be judged by how the cells read.
+  every allowed edit to a table's text can be judged by how the cells read. It compares the HTML
+  without the comments and without white space that no reader shows: before a line break or a
+  closing tag, the line break after an item's opener (`- <!--ins k3x9-->`⏎`  a`), and the line
+  break after a task item's box there (`- [ ] <!--ins k3x9-->`⏎`  a`, read as `- [ ] a`, #1519).
 - Markup that breaks these rules, for example after a bad merge, is reported, shown with a warning
   and otherwise treated as text, so the document still opens.
 

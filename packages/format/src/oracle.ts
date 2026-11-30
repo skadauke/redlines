@@ -28,6 +28,13 @@ const AFTER_LI_OPENER = new RegExp(
   'gi',
 );
 
+/** A task item's box at the start of its text, tight or loose, and the line break after it, in
+ * front of what `AFTER_LI_OPENER` drops one in front of (`readAs`). */
+const BOX_THEN_BREAK = new RegExp(
+  `(<li>(?:\\n?<p>)?\\[[ xX]\\])\\n+(?!<[!?]|</?(?:${BLOCK_TAGS})[\\s>/]|</?[a-z][\\w-]*(?:\\s[^>]*)?>[ \\t]*(?:\\n|$|</li>|</p>))`,
+  'gi',
+);
+
 /** The HTML micromark makes of a text, with GFM's tables and strikethrough, without the HTML
  * comments (the markers), and without the white space that Markdown does not show (before a line
  * break, a closing tag or a hard break, and at the start of a cell). */
@@ -48,6 +55,13 @@ export function readAs(text: string): string {
       // break goes with the structure, and the two readings still differ by it. No view is judged
       // to read alike that has other words, another nesting or another block in it.
       .replace(AFTER_LI_OPENER, '$1')
+      // A task item's box is the container's, and the opener of a mark that starts the item's text
+      // stands after it, alone on the line (format §3.3: `- [ ] <!--ins x-->⏎  a`). This micromark
+      // reads the box as text (GFM's task items are not among its extensions), and the line break
+      // after it as a soft break; GFM reads the box, and the text after it, on either line, as the
+      // item's. Neither shows the break, so it reads as the space of `- [ ] a`, in front of text or
+      // an inline tag only, as above.
+      .replace(BOX_THEN_BREAK, '$1 ')
       // An item with nothing in it but line breaks (where a marker stood: `- <!--del x Gamma-->`) is
       // an empty item, as `- ` alone is: nothing of it shows (#1445). A no-break space is no such
       // thing: `- &nbsp;` shows a space.
