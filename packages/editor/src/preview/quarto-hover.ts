@@ -168,6 +168,30 @@ const theme = EditorView.baseTheme({
   '.rl-xref-card-title': { fontWeight: '600' },
   '.rl-xref-card-text': { color: 'var(--rl-ink-2)', marginTop: '4px' },
   '.rl-xref-card-entry + .rl-xref-card-entry': { marginTop: '6px' },
+  // A table's first rows: the header in the ink, the cells in the card's gray, each on its rule, cut
+  // short where a cell is long (the card has one width).
+  '.rl-xref-card-table': {
+    width: '100%',
+    marginTop: '6px',
+    borderCollapse: 'collapse',
+    tableLayout: 'fixed',
+    fontSize: 'var(--rl-size-ui-small)',
+  },
+  '.rl-xref-card-table th, .rl-xref-card-table td': {
+    padding: '2px 8px 2px 0',
+    textAlign: 'left',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    borderBottom: '1px solid var(--rl-rule)',
+  },
+  '.rl-xref-card-table th': { fontWeight: '600', color: 'var(--rl-ink)' },
+  '.rl-xref-card-table td': { color: 'var(--rl-ink-2)' },
+  '.rl-xref-card-more': {
+    marginTop: '4px',
+    fontSize: 'var(--rl-size-ui-small)',
+    color: 'var(--rl-ink-2)',
+  },
   '.rl-xref-card-image': {
     display: 'block',
     maxWidth: '100%',
