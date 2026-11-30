@@ -65,7 +65,9 @@ for (const scheme of ['light', 'dark'] as const) {
 
     await rows.locator('.rl-chat-row-more').click();
     await j.page.getByRole('menuitem', { name: 'Delete…' }).click();
-    await expect(j.page.locator('.rl-chat-confirm')).toContainText('Delete this document’s chats?');
+    await expect(j.page.locator('.rl-chat-confirm')).toContainText(
+      'Delete this moved document’s chats?',
+    );
     await j.shot(`chat-moved-delete-${scheme}`);
     await j.press('Escape');
 

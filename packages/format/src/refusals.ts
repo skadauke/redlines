@@ -1075,6 +1075,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a notice that tells, or shows an error that has its own tier',
   ],
   [
+    'plugins/agents/src/chat/index.ts',
+    'error.message',
+    'info',
+    'Keep in Document: the reason a thread could not be written, said as Ask says it (the person pressed Keep, and nothing was written)',
+  ],
+  [
+    'plugins/agents/src/chat/index.ts',
+    'said',
+    'info',
+    'Keep in Document: says that the thread was written; a notice that tells',
+  ],
+  [
     'plugins/agents/src/ask/index.ts',
     'Copied the answer.',
     'info',

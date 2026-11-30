@@ -6,6 +6,7 @@
 // kept as it arrives. This file ties the sessions, the store and the panel together; the panel
 // draws, and the host decides where it sits.
 
+import { EditError } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
 import { copyText } from '../ask/actions.ts';
 import type { ChangeTracker } from '../ask/decisions.ts';
@@ -31,6 +32,7 @@ import {
   TURNS_KEPT,
   whenOf,
 } from './history.ts';
+import { type ChatKeeper, planKeep } from './keep.ts';
 import { type ChatRow, createChatPanel, type ChatPanel } from './panel.ts';
 import type { ChatPassages } from './sources.ts';
 
@@ -56,6 +58,11 @@ interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
    * gone from the text by then (`trackChanges`, for the editor).
    */
   changes?: ChangeTracker;
+  /**
+   * Keep in Document (#1592): writes an answer or an exchange as a comment thread (`documentKeeper`,
+   * for the editor). Without it a chat keeps nothing in the document.
+   */
+  keeper?: ChatKeeper;
 }
 
 interface Chat {
@@ -192,6 +199,11 @@ export function createChat(options: ChatOptions): Chat {
     return made;
   }
 
+  /** What each card said a keep would hold, which pressing its button keeps. */
+  const plans = new WeakMap<object, ReturnType<typeof planKeep>>();
+  /** The turns the conversation shown has, as they are drawn. */
+  const shownTurns = (): readonly AskTurn[] => current?.session?.state.turns ?? [];
+
   const panel: ChatPanel = createChatPanel({
     open: (id) => current && openConversation(current, id),
     back: () => current && showList(current),
@@ -305,6 +317,38 @@ export function createChat(options: ChatOptions): Chat {
     ...(options.openLink ? { openLink: options.openLink } : {}),
     ...(options.passages ? { passages: options.passages } : {}),
     ...(options.changes ? { changes: options.changes } : {}),
+    ...(options.keeper
+      ? {
+          keep: {
+            plan: (turn, scope) => {
+              const plan = planKeep(turn, shownTurns(), scope);
+              const summary = {
+                messages: plan.turns.length,
+                of: plan.of,
+                place: options.keeper?.placed(plan.about) ?? 'top',
+                ...(plan.about === undefined ? {} : { passage: plan.about }),
+              } as const;
+              plans.set(summary, plan);
+              return summary;
+            },
+            // What the card showed is what is kept, even if an answer came since.
+            run: (turn, scope, summary) => {
+              const plan = plans.get(summary) ?? planKeep(turn, shownTurns(), scope);
+              try {
+                options.keeper?.keep(plan.turns, plan.about);
+                const said =
+                  plan.turns.length > 1
+                    ? 'Kept the exchange in the document as a comment.'
+                    : 'Kept the answer in the document as a comment.';
+                options.notice(said);
+              } catch (error) {
+                if (!(error instanceof EditError)) throw error;
+                options.notice(error.message);
+              }
+            },
+          },
+        }
+      : {}),
     copy: (text) => {
       void new Promise<void>((resolve) => resolve((options.copy ?? copyText)(text))).then(
         () => options.notice('Copied the answer.'),
@@ -385,8 +429,17 @@ export function createChat(options: ChatOptions): Chat {
   const movedRowOf = (set: MovedSet) => ({
     key: set.key,
     name: set.name,
-    meta: `${set.record.conversations.length === 1 ? '1 chat' : `${set.record.conversations.length} chats`} · ${whenOf(set.updated)}`,
+    meta: `${set.record.conversations.length === 1 ? '1 chat' : `${set.record.conversations.length} chats`} · ${whenOf(set.updated)}${overflowNote(set)}`,
   });
+
+  /** What a card says when attaching would pass the most chats a document keeps: the oldest go. */
+  const overflowNote = (set: MovedSet): string => {
+    const over =
+      (current?.record.conversations.length ?? 0) +
+      set.record.conversations.length -
+      CONVERSATIONS_KEPT;
+    return over > 0 ? ` · the ${over} oldest chats of the two won’t be kept` : '';
+  };
 
   /** Whether a conversation has `words` in its name or any of its turns. */
   const matches = (conversation: Conversation, words: string): boolean => {

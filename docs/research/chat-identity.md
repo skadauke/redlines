@@ -37,6 +37,10 @@ identifier stand on, on APFS), and the birth time. Run on an APFS volume of this
   Finder renamed it is the identity the app saw the last time it looked at the file, and every save
   by the app or by an agent (which the watcher sees) is such a look. A rename in Finder is then the
   one case where the path is gone and the file is the same.
+- **The path rule wins.** If something else is saved at a renamed document's old path (a new file
+  made there, a sync client putting back what was moved), that file gets the chat kept under that
+  path: the path is the first key, and the identity is looked at only when the path holds no chat.
+  The chat is the old path's whichever file stands there; the person can delete it from its row.
 - **A copy is a new document.** It has no chat, which is right: a chat is about the copy's own text from
   now on.
 - **Two things between two looks lose it.** A document renamed while Redlines is closed, and then saved

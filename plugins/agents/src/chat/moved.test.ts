@@ -106,7 +106,7 @@ describe('the chats of documents that moved (#1592)', () => {
     movedRows(chat)[0]!.querySelector<HTMLButtonElement>('.rl-chat-row-more')!.click();
     chat.el.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click();
     expect(chat.el.querySelector('.rl-chat-confirm')?.textContent).toContain(
-      'Delete this document’s chats? It can’t be undone.',
+      'Delete this moved document’s chats? It can’t be undone.',
     );
     expect(store.kept.has('/repo/plan.md')).toBe(true);
     chat.el.querySelector<HTMLButtonElement>('.rl-chat-confirm-yes')!.click();
@@ -138,5 +138,21 @@ describe('the chats of documents that moved (#1592)', () => {
     chat.follow('/repo/plan v2.md', 1, 'plan v2.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-row-main')).not.toBeNull());
     expect(movedRows(chat)).toHaveLength(0);
+  });
+
+  it('says on the card when attaching would pass the most chats a document keeps', async () => {
+    const { chat, store } = setup();
+    const many = Array.from({ length: 199 }, (_, at) => conversation(`m${at}`, `Q${at}`));
+    await store.write('/repo/plan v2.md', record(...many));
+    await store.write(
+      '/repo/plan.md',
+      record(conversation('a', 'When?'), conversation('b', 'Who?')),
+    );
+    store.gone.add('/repo/plan.md');
+    chat.follow('/repo/plan v2.md', 1, 'plan v2.md');
+    await vi.waitFor(() => expect(movedRows(chat)).toHaveLength(1));
+    expect(movedRows(chat)[0]?.querySelector('.rl-chat-row-meta')?.textContent).toContain(
+      'the 1 oldest chats of the two won’t be kept',
+    );
   });
 });
