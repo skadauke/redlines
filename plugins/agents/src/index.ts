@@ -1,7 +1,9 @@
 export { createMacAgents } from './mac-agents.ts';
 export type { MacAgents, MacAgentsOptions } from './mac-agents.ts';
 export { DEFAULT_HANDLES, isHandle } from './handles.ts';
+export { isNewer } from './versions.ts';
 export { attachPicker, defaultFirst } from './picker.ts';
+export { ALL_AGENTS } from './reach.ts';
 export { createRuns } from './runs.ts';
 export type { RunController } from './runs.ts';
 export { blockedMessage } from './blocked-message.ts';
@@ -22,6 +24,8 @@ export {
 } from './openclaw-pane.ts';
 export { renderCommentText, resolveCitation } from './comment-text.ts';
 export { createAsk, findQuote } from './ask/index.ts';
+export { trackChanges } from './ask/decisions.ts';
+export type { ChangeState, ChangeTracker } from './ask/decisions.ts';
 export type { BubbleSize } from './ask/index.ts';
 export { createChat, documentPassages, memoryStore } from './chat/index.ts';
 export type { ChatStore } from './chat/index.ts';

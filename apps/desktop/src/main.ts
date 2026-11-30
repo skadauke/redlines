@@ -14,6 +14,7 @@ import {
   createAltText,
   createAsk,
   createChat,
+  trackChanges,
   createLiveLines,
   documentPassages,
   createMacAgents,
@@ -34,8 +35,6 @@ import {
   PLAIN_ONLY_TRACKING,
   READ_ONLY_DOCUMENT,
   setImageSrcs,
-  UNTRACKED_DETAILS,
-  UNTRACKED_TITLE,
   type Author,
   type CropRect,
   type EditorTyping,
@@ -53,7 +52,10 @@ import { createReview, manifest as reviewManifest } from '@redlines/review';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { watchAgentsChanged } from './agent-changes.ts';
+import { trackAgentRuns } from './agent-activity.ts';
+import { announceAgentsChanged, watchAgentsChanged } from './agent-changes.ts';
+import { createAgentUpdates, offersOf } from './agent-updates.ts';
+import { hostUpdates } from './agent-updates-host.ts';
 import { agentsUnavailable, noAgents } from './agents-available.ts';
 import {
   acpAgents,
@@ -77,7 +79,9 @@ import { joinSession, type Session } from './session.ts';
 import type { SyncState } from '@redlines/sync';
 import { tauriSessionPorts } from './session-tauri.ts';
 import { browserSessionPorts, tabsCanShare } from './session-browser.ts';
-import { documentKind } from './file-names.ts';
+import { documentKind, markdownDialect } from './file-names.ts';
+import { findWorks, prepareWork } from './citation-insert.ts';
+import { createCitationSheet } from './ui/citation-sheet.ts';
 import {
   createHost,
   dirname,
@@ -112,7 +116,11 @@ import {
 } from './native-menu.ts';
 import { HEADINGS_EVENT, NO_HEADINGS } from '@redlines/outline';
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
-import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
+import {
+  requestPane,
+  type RequestedAction,
+  type RequestedPane,
+} from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
 import {
   carryAlong,
@@ -158,6 +166,7 @@ import { followTextZoom } from './text-zoom.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
+import { createNoticeRoom } from './ui/notice-room.ts';
 import { installContextMenus } from './ui/context-menu.ts';
 import { fieldSpelling } from './ui/field-spelling.ts';
 import { createDevLog, tauriDevLogLink, type MarkState } from './dev-log.ts';
@@ -290,7 +299,9 @@ const devLog = await createDevLog(isTauri ? tauriDevLogLink() : null);
 // #1561): the editor's own through `onNotice`, and a command's through `refuse`.
 const notices = logNotices(notice, devLog, () => eventContext(editor, controller.state.name));
 if (devLog.enabled) devLog.watchKeys(document);
-const notifications = createNotifications(app);
+// The warnings and refusals that stay are cards at the top center, in the notice's column; news and
+// questions are in the lower right (ui/messages.ts, #1556).
+const notifications = createNotifications(app, { top: notice.column });
 const documentNotice = createDocumentNotice(notifications);
 
 let doc: DocumentState | null = null;
@@ -672,8 +683,7 @@ function loggedQuestions(asker: UntrackedAsker): UntrackedAsker {
       // The text as it is when the question is asked (read at once), before the answer changes it.
       const context = eventContext(editor, controller.state.name);
       const answer = await asker.ask(reason, words);
-      const detail = reason === 'accept-pending' ? '' : UNTRACKED_DETAILS[reason];
-      const question = words?.title ?? `${UNTRACKED_TITLE} ${detail}`.trim();
+      const question = words.detail ? `${words.title} ${words.detail}` : words.title;
       void context.then((read) =>
         devLog.writeQuestion(question, answer === 'make' ? 'Make Edit' : 'Cancel', {
           ...read,
@@ -749,7 +759,11 @@ const editor = createEditor(element('#editor'), {
       unreadCard = null;
       return;
     }
-    unreadCard = notifications.show({ key: 'bibliography-unread', text: unreadMessage(files) });
+    unreadCard = notifications.show({
+      key: 'bibliography-unread',
+      kind: 'warning',
+      text: unreadMessage(files),
+    });
   },
   // Math is drawn as MathML by Temml, loaded when a document has a formula.
   math: () => import('temml').then((module) => module.default),
@@ -879,6 +893,7 @@ const webAccess = {
       // Its own key: another run's card doesn't take this one's place.
       const card = notifications.show({
         key: `web-access ${++webAsks}`,
+        kind: 'ask',
         text: `${name} wants to use the web, to look something up or check a source.`,
         dismissLabel: 'Don’t Allow',
         onDismiss: () => done('no')(card),
@@ -892,7 +907,7 @@ const webAccess = {
 // On Windows the app has no agents yet (agents-available.ts): nothing looks for one or runs one,
 // and Ask, the chat and the @ picker say so.
 const noAgentsHere = isTauri ? agentsUnavailable() : null;
-const agents = noAgentsHere
+const hostAgents = noAgentsHere
   ? noAgents(noAgentsHere)
   : !isTauri && import.meta.env.DEV
     ? // A plain page has no agent programs: in development a scripted one stands in, which answers
@@ -926,6 +941,10 @@ const agents = noAgentsHere
             : {}),
         },
       );
+// Every run goes through these agents, so they know whether one is under way in this window, and the
+// other windows' word of theirs: the update notices wait for none (#1558).
+const agentWork = trackAgentRuns(hostAgents);
+const agents = agentWork.agents;
 // An agent added or removed by another window, or one that Preferences has updated, signed in or
 // found changed, is looked for again at the next comment box.
 if (isTauri && !noAgentsHere) acpAgents.watch(() => agents.forget());
@@ -957,6 +976,7 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
     getParsed: () => editor.getParsed(),
     getMet: () => settings.people,
     me: author.handle,
+    getOwnColor: () => author.color,
     // The default agent comes first in the list (#528).
     agents: () => defaultFirst(knownAgents, loadSettings().defaultAgent),
     agentsOnly,
@@ -1030,6 +1050,82 @@ editor.commands.register([
       const spot = editor.imageSpot();
       if (!spot) return false;
       void insertChosenImages(spot);
+      return true;
+    },
+  },
+]);
+
+/**
+ * Insert Citation… (`citation.insert`, #1603): a work looked up by its DOI or in Crossref, added to
+ * the document's bibliography (`references.bib` beside it, named in the front matter, when it has
+ * none) and cited at the caret as `[@key]`, in one step. The lookup goes out only when the person
+ * presses Look Up (`host.lookupCitation`). The app's own command, since the sheet and the files are.
+ */
+const citationSheet = createCitationSheet({
+  container: app,
+  find: (input) => findWorks(host, input),
+  insert: async (work) => {
+    const prepared = await prepareWork(
+      { host, text: () => editor.getDoc(), resolve: includedFile },
+      work,
+    );
+    const { view } = editor;
+    const at = view.state.selection.main.to;
+    // A space apart from the word before it, as a citation is written after one.
+    const before = view.state.sliceDoc(Math.max(0, at - 1), at);
+    const cite = `${before !== '' && !/[\s([]/.test(before) ? ' ' : ''}[@${prepared.key}]`;
+    // The citation goes in first, alone, as the person's own insertion (tracked while Track Changes
+    // is on); the entry is written only once it is in, so that an edit the editor holds leaves
+    // nothing behind in the bibliography.
+    const length = view.state.doc.length;
+    view.dispatch({
+      changes: { from: at, insert: cite },
+      selection: { anchor: at + cite.length },
+      userEvent: 'input.type',
+      scrollIntoView: true,
+    });
+    if (view.state.doc.length === length) {
+      throw new Error('The citation can’t be put there.');
+    }
+    await prepared.write();
+    // The front matter's line is an edit of its own: it can't be tracked, so the editor asks as it
+    // does for any such edit, and the citation doesn't wait on the answer.
+    if (prepared.field) {
+      const front = view.state.doc.length;
+      view.dispatch({ changes: prepared.field, userEvent: 'input.type' });
+      if (view.state.doc.length === front) {
+        notice.flash(
+          `Added ${prepared.key} to ${prepared.file}. Name it in the front matter (bibliography: ${prepared.file}) to draw the citation.`,
+        );
+        return;
+      }
+    }
+    notice.flash(
+      prepared.reused
+        ? `Cited ${prepared.key}, which ${prepared.file} has already.`
+        : `Added ${prepared.key} to ${prepared.file}.`,
+    );
+  },
+  restoreFocus: () => editor.focus(),
+});
+
+editor.commands.register([
+  {
+    id: 'citation.insert',
+    title: 'Citation…',
+    menu: 'insert',
+    group: 'insert',
+    run: () => {
+      const name = controller.state.name;
+      if (markdownDialect(name) !== 'pandoc') {
+        notice.flash('Citations are for Quarto documents (.qmd).');
+        return true;
+      }
+      if (controller.state.path === null) {
+        notice.flash('Save the document first, so that its bibliography has a folder to go in.');
+        return true;
+      }
+      citationSheet.open();
       return true;
     },
   },
@@ -1226,6 +1322,7 @@ async function lookForMissingPictures(path: string): Promise<void> {
   notifications.show({
     text: missingText(missing),
     key: 'pictures-missing',
+    kind: 'ask',
     action: {
       label: 'Find Pictures…',
       run: (card) => {
@@ -1246,6 +1343,7 @@ function offerPicturesAsFiles(path: string): void {
   notifications.show({
     text: embeddedText(embedded),
     key: 'pictures-embedded',
+    kind: 'ask',
     action: {
       label: 'Save as Files',
       run: (card) => {
@@ -1289,7 +1387,11 @@ async function findPictures(path: string, copy = false): Promise<void> {
     });
   } catch (error) {
     console.error('Could not find the pictures', error);
-    notifications.show({ text: 'Couldn’t look for the pictures.', key: 'pictures-missing' });
+    notifications.show({
+      text: 'Couldn’t look for the pictures.',
+      key: 'pictures-missing',
+      kind: 'warning',
+    });
     return;
   }
   if (doc?.path !== path) return;
@@ -1307,6 +1409,7 @@ async function findPictures(path: string, copy = false): Promise<void> {
     notifications.show({
       text: found.found > 0 ? `${foundText(found, changed)} ${ask}` : ask,
       key: 'pictures-missing',
+      kind: 'ask',
       action: {
         label: 'Copy',
         run: (card) => {
@@ -1317,13 +1420,13 @@ async function findPictures(path: string, copy = false): Promise<void> {
     });
     return;
   }
+  // All found passes by, as news; what is left missing stays said, as a warning.
+  const all = found.found === found.missing && found.refused.length === 0 && !found.stopped;
   notifications.show({
     text: foundText(found, changed),
     key: 'pictures-missing',
-    // All found passes by; what is left missing stays said.
-    ...(found.found === found.missing && found.refused.length === 0 && !found.stopped
-      ? { timeout: PASSING_MS }
-      : {}),
+    kind: all ? 'news' : 'warning',
+    ...(all ? { timeout: PASSING_MS } : {}),
   });
 }
 
@@ -1390,7 +1493,7 @@ function showDocument(state: DocumentState): void {
   }
   recovery?.follow(state);
   // What the document says of itself is a notification in the corner, as all news is (#1325).
-  documentNotice.set(state.notice, () => controller.dismissNotice());
+  documentNotice.set(state.notice, state.noticeKind ?? 'warning', () => controller.dismissNotice());
   // The plugins' data is the document's: another document, or the same at another path.
   documentData.follow(controller.generation, state.path);
   reportWindow();
@@ -1409,6 +1512,9 @@ function reportWindow(): void {
 // The document's chat (#1194): a column in the sidebar's second view, kept per document in the
 // app's own data. It runs the agents as Ask does, and reads the same things; what it needs from
 // later in this file is looked up when it is used, so that it can be made here, for the sidebar.
+// What became of the changes an Ask's agent suggested, which the chat's history says (#1593): it
+// watches the editor from here on, so that a decision made anywhere is seen.
+const changeTracker = trackChanges(editor);
 const chat = createChat({
   agents,
   author,
@@ -1419,13 +1525,14 @@ const chat = createChat({
   },
   projectRoot: (path) => projectOf(path),
   settings: {
-    defaultScope: () => agentSettings.defaultScope(),
+    access: () => agentSettings.access(),
     consent: (agent, folder) => agentSettings.consent(agent, folder),
     setConsent: (agent, folder, answer) => agentSettings.setConsent(agent, folder, answer),
   },
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
   chosenModel: (agent) => loadSettings().agentModels[agent],
   store: isTauri ? tauriChatStore() : browserChatStore(),
+  changes: changeTracker,
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
   openPreferences: () => openAgentPreferences(),
@@ -1630,9 +1737,13 @@ async function openHere(path: string): Promise<void> {
 
 const consentKey = (agent: string, folder: string) => `${agent}|${folder}`;
 
-/** What an agent may read, as Preferences and the person's answers say: a run's and an Ask's. */
+/**
+ * What an agent may read, as Preferences and the person's answers say: a run's and an Ask's. Preferences'
+ * Agents may read is `access` (#1594); an answer is kept for a folder, under `*` for every agent held
+ * to a folder, else under the agent's own id.
+ */
 const agentSettings = {
-  defaultScope: () => settings.agentScope,
+  access: () => settings.agentAccess,
   consent: (agent: string, folder: string) => loadSettings().consent[consentKey(agent, folder)],
   setConsent: (agent: string, folder: string, answer: AgentScope | 'no') =>
     changeSettings({
@@ -1666,6 +1777,8 @@ const runs = createRuns({
     const { text, action } = blockedMessage(notice);
     notifications.show({
       key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
+      // The agent couldn't do what it was asked to: a warning, with what to do about it.
+      kind: 'warning',
       text,
       ...(action
         ? {
@@ -1711,9 +1824,10 @@ const liveLines = createLiveLines({
   openPreferences: () => openAgentPreferences(),
   showThread: (thread) => review.showThread(thread),
   focusDocument: () => editor.focus(),
-  notify: ({ key, text, action }) =>
+  notify: ({ key, kind, text, action }) =>
     notifications.show({
       key,
+      kind,
       text,
       ...(action
         ? {
@@ -1755,13 +1869,15 @@ const ask = createAsk(editor, {
   edits: { apply: (next, step, base) => controller.applyAgentEdit(next, step, base) },
   projectRoot: projectOf,
   settings: agentSettings,
-  // An Ask that names no agent goes to the one the person chose in Preferences (#528).
+  // An Ask that names no agent goes to the one the person chose in Preferences (#528), unless this
+  // document's chat was given another: each document can override the default (#1595).
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
+  documentAgent: () => chat.pickedAgent(),
   // The model the bubble's list starts at: Preferences' choice for the agent (#530, #507).
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
-  openInChat: () => openChat(),
+  openInChat: (conversation) => openChat(conversation),
   // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
   keepInChat: (text) => {
     chat.keepDraft(text);
@@ -1901,10 +2017,13 @@ function openAgentPreferences(): void {
   openPreferencesPane('agents');
 }
 
-/** Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above). */
-function openPreferencesPane(pane: RequestedPane): void {
+/**
+ * Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above), with
+ * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
+ */
+function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
   if (!isTauri) return notice.flash('Preferences are in the app.');
-  requestPane(pane);
+  requestPane(pane, Date.now(), action);
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
     notice.flash('Couldn’t open Preferences.');
@@ -1969,6 +2088,7 @@ const acceptAllAndStopTracking = () => {
   // Said with the count, and with the way back: one Undo gives the changes and Track Changes back.
   notifications.show({
     key: 'accept-all',
+    kind: 'news',
     text: `${count === 1 ? '1 change' : `${count} changes`} accepted. Track Changes is off.`,
     action: {
       label: 'Undo',
@@ -2099,6 +2219,70 @@ function toolbarCommands(): AppCommand[] {
       run: () => commands.checkForUpdates(),
       available: () => updateNotifications !== undefined,
     },
+    // The agents (#1382): the pane's own buttons, which the palette reaches by name. Updating an
+    // agent and its skill is offered where there is an update to make (#1558). Where the system
+    // has no agents, none of them is offered.
+    ...(noAgentsHere
+      ? []
+      : ([
+          {
+            id: 'app.agents.add',
+            title: 'Add Agent…',
+            synonyms: ['agent', 'claude', 'codex', 'openclaw', 'connect', 'new'],
+            run: () => openPreferencesPane('agents', 'add'),
+          },
+          {
+            id: 'app.agents.settings',
+            title: 'Agent Settings…',
+            synonyms: ['agents', 'claude', 'codex', 'openclaw', 'preferences'],
+            run: () => openPreferencesPane('agents'),
+          },
+          {
+            id: 'app.agents.check',
+            title: 'Check Agents Again',
+            synonyms: ['agents', 'claude', 'codex', 'sign in', 'update', 'version'],
+            run: () => openPreferencesPane('agents', 'check'),
+          },
+          ...(agentUpdates
+            ? ([
+                {
+                  id: 'app.agents.update-claude',
+                  title: 'Update Claude Code',
+                  synonyms: ['upgrade', 'claude', 'version', 'agent'],
+                  run: () =>
+                    void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'claude')),
+                  available: () => offersOf(agentUpdates.offers(), 'program', 'claude').length > 0,
+                },
+                {
+                  id: 'app.agents.update-codex',
+                  title: 'Update Codex',
+                  synonyms: ['upgrade', 'codex', 'version', 'agent'],
+                  run: () =>
+                    void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'codex')),
+                  available: () => offersOf(agentUpdates.offers(), 'program', 'codex').length > 0,
+                },
+                {
+                  id: 'app.agents.update-skill',
+                  title: 'Update the Redlines Skill',
+                  synonyms: ['upgrade', 'skill', 'claude', 'codex', 'agent'],
+                  run: () => void agentUpdates.apply(offersOf(agentUpdates.offers(), 'skill')),
+                  available: () => offersOf(agentUpdates.offers(), 'skill').length > 0,
+                },
+              ] satisfies AppCommand[])
+            : []),
+          {
+            id: 'app.agents.web',
+            title: 'Let Agents Use the Web',
+            synonyms: ['web', 'internet', 'search', 'online'],
+            control: {
+              kind: 'switch',
+              get: () => settings.webAccess,
+              set: (on) => {
+                if (on !== settings.webAccess) changeSettings({ webAccess: on });
+              },
+            },
+          },
+        ] satisfies AppCommand[])),
     // Each pane of Preferences, to go to it by name (the Preferences window has its own search).
     ...PREFERENCE_PANES.map(([pane, label]): AppCommand => ({
       id: `app.preferences.${pane}`,
@@ -2172,11 +2356,15 @@ const toggleSidebar = () => {
   render();
 };
 
-/** Opens the sidebar at the chat, at its newest message, with the keyboard in the composer. */
-const openChat = () => {
+/**
+ * Opens the sidebar at the chat: at the conversation `conversation` (an Ask's, #1592) and its newest
+ * message, with the keyboard in the composer.
+ */
+const openChat = (conversation?: string) => {
   sidebar.setView('chat');
   if (!settings.sidebarOpen) changeSettings({ sidebarOpen: true });
   render();
+  chat.show(conversation);
   chat.reveal();
   chat.focus();
 };
@@ -2251,6 +2439,8 @@ toolbar.setAtBottom(settings.toolbarAtBottom);
 // editor keeps what it scrolls to clear of it, as of the find bar, and the bar stops short of a
 // classic scrollbar.
 editor.addExtension(topRoom(() => titleBar.room()));
+// Text is kept clear of the cards at the top center too, and the cards of the find bar (#1556).
+editor.addExtension(createNoticeRoom(notice.column, scroller).margin);
 followScrollbar(scroller, main);
 
 // The word count in the lower right corner, counted on idle after the text or the selection last
@@ -2299,6 +2489,50 @@ const updateNotifications =
         ? restartAfterAsking(windows, () => updates.install(), relaunch)
         : Promise.resolve(false),
   });
+
+// The agents' programs and the Redlines skill (#1558, agent-updates.ts): once a day a notification
+// says when one can be updated, and with Keep agents' programs and the Redlines skill up to date
+// on, the app runs the updates itself. Neither comes while an agent is at work in any window. In a
+// plain page in development, `?agent-updates` stands scripted answers in, for a look at the card.
+const devAgentUpdates =
+  !isTauri && import.meta.env.DEV && location.search.includes('agent-updates');
+const agentUpdates =
+  noAgentsHere === null && (isTauri || devAgentUpdates)
+    ? createAgentUpdates({
+        host: devAgentUpdates
+          ? await import('./dev-agent-updates.ts').then(({ devUpdateHost }) => devUpdateHost())
+          : {
+              agents: [
+                { id: 'claude', name: 'Claude Code' },
+                { id: 'codex', name: 'Codex' },
+              ].map(({ id, name }) => ({
+                id,
+                name,
+                // The program as it is now, not as it was found a minute ago.
+                installed: async () => {
+                  agents.forget?.();
+                  const found = (await agents.list()).find((one) => one.id === id);
+                  return found?.state.found ? found.state.version : undefined;
+                },
+              })),
+              latest: hostUpdates.latest,
+              update: hostUpdates.update,
+              skill: { status: hostUpdates.skillStatus, install: hostUpdates.skillInstall },
+            },
+        notifications,
+        busy: () => agentWork.busy(),
+        automatic: () => loadSettings().keepAgentsUpdated,
+        // A program that was updated is another program: the windows look at it again.
+        changed: () => {
+          agents.forget?.();
+          announceAgentsChanged();
+        },
+      })
+    : undefined;
+if (agentUpdates) {
+  agentUpdates.start();
+  if (devAgentUpdates) void agentUpdates.tick();
+}
 
 /** Whether the onboarding is under way, so that a second ask (Replay) doesn't start another. */
 let onboarding = false;
@@ -2431,6 +2665,7 @@ const commands: MenuCommands = {
         notifications.show({
           key: 'quarto-render',
           text: 'Rendering with Quarto…',
+          kind: 'ask',
           // Its one button, and Esc on it, stop Quarto and all it started.
           dismissLabel: 'Cancel',
           onDismiss: cancel,
@@ -2600,6 +2835,8 @@ activatePlugins(editor, {}, DESKTOP_PLUGINS, {
     notifications.show({
       text,
       key: 'plugin toast',
+      // What a plugin says after what the person did, such as Replace All's count: news.
+      kind: 'news',
       timeout: 8000,
       ...(action
         ? {
@@ -2949,7 +3186,7 @@ watchSettings((changed) => {
   editor.setMarkupView(settings.markupView);
   editor.setPeople(settings.people);
   const next = authorFrom(settings, gitAuthor);
-  if (next.handle !== author.handle || next.name !== author.name) {
+  if (next.handle !== author.handle || next.name !== author.name || next.color !== author.color) {
     setAuthor(next);
     editor.setAuthor({ ...author });
     // The sidebar's foot shows the name.

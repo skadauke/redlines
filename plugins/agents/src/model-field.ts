@@ -3,7 +3,7 @@
 // own default runs. An agent that lists none (an OpenClaw agent chooses its own) has no field.
 
 import type { AgentModel } from '@redlines/plugin-api';
-import { el, uniqueId } from './pane-dom.ts';
+import { el } from './pane-dom.ts';
 
 interface ModelFieldDeps {
   models: readonly AgentModel[];
@@ -13,14 +13,10 @@ interface ModelFieldDeps {
   save(model: string | undefined): void;
 }
 
-/** The label and list of one agent's model. */
+/** The list of one agent's model, for the row of a sheet that names it (#1382). */
 export function modelField(name: string, deps: ModelFieldDeps): HTMLElement {
   const root = el('div', 'rl-pref-agent-model');
-  const id = uniqueId();
-  const label = el('label', 'rl-pref-note', 'Model');
-  label.htmlFor = id;
   const select = el('select');
-  select.id = id;
   select.setAttribute('aria-label', `Model for ${name}`);
   for (const [value, text] of [
     ['', 'Default'],
@@ -35,8 +31,6 @@ export function modelField(name: string, deps: ModelFieldDeps): HTMLElement {
   select.addEventListener('change', () =>
     deps.save(select.value === '' ? undefined : select.value),
   );
-  const line = el('div', 'rl-pref-inline');
-  line.append(label, select);
-  root.append(line);
+  root.append(select);
   return root;
 }

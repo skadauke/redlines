@@ -166,6 +166,8 @@ export async function openWindow(doc: string): Promise<Window> {
     openDefault: () => Promise.resolve(),
     allowDocument: () => Promise.resolve(),
     readNamed: () => Promise.reject(new Error('none')),
+    appendBibliography: () => Promise.reject(new Error('none')),
+    lookupCitation: () => Promise.reject(new Error('none')),
     allowImages: () => Promise.resolve(null),
     imageUrl: () => null,
     imageStamps: () => Promise.resolve([]),
@@ -231,7 +233,7 @@ export async function openWindow(doc: string): Promise<Window> {
       applyAgentEdit: (next, step, base) => controller.applyAgentEdit(next, step, base),
     },
     projectRoot: (path) => host.projectRoot(path),
-    settings: { defaultScope: () => 'folder', consent: () => 'folder', setConsent: () => {} },
+    settings: { access: () => 'ask', consent: () => 'folder', setConsent: () => {} },
     onEnded: () => {},
   });
   // eslint-disable-next-line prefer-const

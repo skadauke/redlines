@@ -231,6 +231,14 @@ export type AgentState =
 /** How much of the machine an agent is told about: the document, its folder, or anything. */
 export type AgentScope = 'document' | 'folder' | 'everything';
 
+/**
+ * What the person lets agents read, Preferences › Agents › Agents may read (#1594). `ask` asks the
+ * first time an agent works in a folder, once for every agent. The others hold without asking: the
+ * document alone; `folder`, the folder the document is in; `project`, the git repository it is in
+ * (its folder where it is in none); `everything`, the home folder besides.
+ */
+export type AgentAccess = 'ask' | 'document' | 'folder' | 'project' | 'everything';
+
 /** One request to an agent. */
 export interface AgentRequest {
   /** The person's words. */

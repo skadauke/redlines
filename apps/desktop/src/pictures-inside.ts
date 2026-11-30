@@ -198,6 +198,8 @@ export async function saveCopyWithPictures(parts: CopyParts): Promise<string | n
   if (saved === null) return null;
   parts.show({
     key: 'pictures-inside',
+    // A copy that is saved passes by, as news; a picture it couldn't hold stays said.
+    kind: unread.length === 0 ? 'news' : 'warning',
     text: copySavedText(saved.slice(saved.lastIndexOf('/') + 1), inside.size, unread, size),
     ...(unread.length === 0 ? { timeout: PASSING_MS } : {}),
   });
@@ -250,13 +252,15 @@ export async function saveEmbeddedAsFiles(parts: FilesParts): Promise<number> {
   // A picture inside another person's pending change isn't seen as one: it stays, and is said.
   const pending =
     saved > 0 ? (parts.view.state.doc.toString().match(/data:image\//g) ?? []).length : 0;
+  const clean = refused.length === 0 && pending === 0 && saved > 0;
   parts.show({
     key: 'pictures-embedded',
+    kind: clean ? 'news' : 'warning',
     text:
       saved > 0
         ? savedAsFilesText(saved, parts.folderName(), refused, pending)
         : ['Couldn’t save the pictures as files.', ...refused].join(' '),
-    ...(refused.length === 0 && pending === 0 && saved > 0 ? { timeout: PASSING_MS } : {}),
+    ...(clean ? { timeout: PASSING_MS } : {}),
   });
   return saved;
 }

@@ -42,7 +42,7 @@ import type { BibliographyTrouble } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { type Div, divsOf } from './divs.ts';
-import { blanked, pressLink } from './quarto-refs.ts';
+import { blanked, escapedAt, pressLink, unescapedAt } from './quarto-refs.ts';
 import { includeFacet, includeTextsField } from './include-texts.ts';
 import { outerDoc, outerFacet, rootState } from './reading.ts';
 import { revealsLines, revealsSource } from './reveal.ts';
@@ -68,7 +68,7 @@ const LOCATED = new RegExp(`${NARRATIVE.source}(?:${AFTER.source.slice(1)})?`, '
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 
 /** A citation in the text: where it is, and the keys it cites. */
-interface Citation {
+export interface Citation {
   from: number;
   to: number;
   keys: string[];
@@ -90,7 +90,8 @@ function bracketText(bracket: string): { keys: string[]; text: string; items: It
   const parts: string[] = [];
   const items: Item[] = [];
   for (const part of bracket.slice(1, -1).split(';')) {
-    const found = [...part.matchAll(KEY)];
+    // An escaped `@` (`see \\@a`) is text of the prefix, and no key.
+    const found = [...part.matchAll(KEY)].filter((each) => !escapedAt(part, each.index));
     const last = found.at(-1);
     if (!last) continue;
     const named = found.map((each) => each[1] ?? '');
@@ -101,7 +102,7 @@ function bracketText(bracket: string): { keys: string[]; text: string; items: It
     for (const each of found) {
       items.push({
         key: each[1] ?? '',
-        prefix: each === found[0] ? part.slice(0, each.index ?? 0).trim() : '',
+        prefix: each === found[0] ? unescapedAt(part.slice(0, each.index).trim()) : '',
         suffix: each === last ? locator.replace(/^,\s*/, '') : '',
         suppress: each[0].startsWith('-'),
       });
@@ -157,6 +158,8 @@ function read(doc: Text): Citation[] {
     const spans: { from: number; to: number }[] = [];
     for (const bracket of whole.matchAll(BRACKET)) {
       const end = bracket.index + bracket[0].length;
+      // `\[` is an escape for "[": the bracket is no citation, and `@key` after it is read by itself.
+      if (escapedAt(whole, bracket.index)) continue;
       spans.push({ from: bracket.index, to: end });
       // A bracket that a `(`, `{` or `[` follows is a link or a span.
       if (/^[({[]/.test(whole.slice(end, end + 1)) || !plain(bracket.index, end)) continue;
@@ -166,7 +169,7 @@ function read(doc: Text): Citation[] {
     for (const key of whole.matchAll(NARRATIVE)) {
       const from = key.index;
       const to = from + key[0].length;
-      if (XREF.test(key[1] ?? '') || !plain(from, to)) continue;
+      if (XREF.test(key[1] ?? '') || !plain(from, to) || escapedAt(whole, from)) continue;
       if (spans.some((span) => from >= span.from && to <= span.to)) continue;
       // Not in an address or an autolink.
       const word =
@@ -213,20 +216,40 @@ export function printedCitations(state: EditorState, text: string): string {
   const context = loaded ? contextOf(loaded, state) : undefined;
   const piecesOf = (items: Item[]) =>
     loaded && context ? piecesText(loaded.api.bracketPieces(items, context)) : undefined;
-  const brackets = text.replace(BRACKET, (bracket) => {
-    const said = bracketText(bracket);
-    if (!said) return bracket;
-    return piecesOf(said.items) ?? said.text;
-  });
-  return brackets.replace(LOCATED, (whole, key: string, bracket: string | undefined) => {
-    if (XREF.test(key)) return whole;
-    // The brackets after it are its locator, or else text that stays.
-    const where = bracket?.trim() ?? '';
-    const located = LOCATOR.test(where);
-    const rest = bracket === undefined || located ? '' : whole.slice(key.length + 1);
-    if (!loaded || !context) return `${located ? `${key} ${where}` : key}${rest}`;
-    return piecesText(loaded.api.narrativePieces(key, context, located ? where : '')) + rest;
-  });
+  // Code is text as it is written. In the rest, `\@` is the text "@" (no citation) and `\[` the
+  // text "[" (a citation after it is still read); each is held out of the passes below, and put
+  // back at the end, without its backslash. `\\` is one backslash.
+  const heldAt = '\uE0F0';
+  const heldBracket = '\uE0F1';
+  const printedText = (plainText: string) => {
+    const literal = plainText.replace(/(\\+)([@[])/g, (_all, run: string, mark: string) => {
+      const kept = '\\'.repeat(Math.floor(run.length / 2));
+      if (run.length % 2 === 0) return `${kept}${mark}`;
+      return `${kept}${mark === '@' ? heldAt : heldBracket}`;
+    });
+    const brackets = literal.replace(BRACKET, (bracket) => {
+      const said = bracketText(bracket);
+      if (!said) return bracket;
+      return piecesOf(said.items) ?? said.text;
+    });
+    return brackets
+      .replace(LOCATED, (whole, key: string, bracket: string | undefined) => {
+        if (XREF.test(key)) return whole;
+        // The brackets after it are its locator, or else text that stays.
+        const where = bracket?.trim() ?? '';
+        const located = LOCATOR.test(where);
+        const rest = bracket === undefined || located ? '' : whole.slice(key.length + 1);
+        if (!loaded || !context) return `${located ? `${key} ${where}` : key}${rest}`;
+        return piecesText(loaded.api.narrativePieces(key, context, located ? where : '')) + rest;
+      })
+      .replaceAll(heldAt, '@')
+      .replaceAll(heldBracket, '[');
+  };
+  // The text between code spans is printed, the spans themselves are left as they are.
+  return text
+    .split(/(`+[^`\n]*`+)/)
+    .map((part, i) => (i % 2 === 1 ? part : printedText(part)))
+    .join('');
 }
 
 /**
@@ -257,7 +280,7 @@ export function citationsOf(doc: Text): readonly Citation[] {
 }
 
 /** The bibliography a document's front matter names, read, and what formats with it. */
-interface Loaded {
+export interface Loaded {
   /** What it was read from, so that the same files are not read into a new value. */
   stamp: string;
   context: (cited: string[]) => Context;
@@ -290,6 +313,14 @@ const loadedField = StateField.define<Loaded | null>({
     return value;
   },
 });
+
+/**
+ * The bibliography the window has read for the document, which prints its citations and its list of
+ * works cited: for the printed page (clipboard/document-quarto.ts). Null where none is read.
+ */
+export function loadedBibliography(state: EditorState): Loaded | null {
+  return state.field(loadedField, false) ?? null;
+}
 
 /** The text of the front matter that names a bibliography or a style, or '' (nothing to load). */
 function frontMatter(doc: Text): string {

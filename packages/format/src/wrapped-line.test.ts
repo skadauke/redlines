@@ -3,7 +3,7 @@
 // takes the line break in front of the line, as the first line takes the break after it
 // (`coverLine`), so that the block does not split, and, with Track Changes on, so that the marker
 // stands at the end of the line above, where it starts no line (format §3.2, §3.4). It was refused
-// ("A marker here would start a line."), and with Track Changes off it left an empty line, which
+// ("A change at the start of this line can't be tracked."), and with Track Changes off it left an empty line, which
 // is a paragraph break.
 
 import { micromark } from 'micromark';
@@ -334,7 +334,7 @@ describe('deleting all the text of a wrapped line (#427)', () => {
     }
     expect(refusal).toBeInstanceOf(EditError);
     expect((refusal as EditError).code).toBe('no-legal-placement');
-    expect((refusal as EditError).message).toMatch(/end of the line above/);
+    expect((refusal as EditError).message).toMatch(/starts at the beginning of this line/);
     // Track Changes off: the text goes, with the blank lines it was between.
     expect(bodyText(plain(text, from, to))).toBe('line one\n\n\nThird.');
   });
@@ -500,7 +500,7 @@ describe('what the rule takes more of, and what it leaves alone (the review of #
     const text = file(body);
     const from = body.indexOf('middle');
     expect(startOf(body, 'middle')).toBeUndefined();
-    expect(() => tracked(text, from, from + 6)).toThrow(/emphasi/);
+    expect(() => tracked(text, from, from + 6)).toThrow(/bold or italic/);
     // Without a marker there is nothing to read otherwise: the rule takes the line.
     expect(startOf(body, 'middle', false)).toBe(body.indexOf('\nmiddle'));
     expect(bodyText(plain(text, from, from + 6))).toBe('a *\nx* b\nend');

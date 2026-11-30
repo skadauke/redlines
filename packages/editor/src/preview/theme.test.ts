@@ -64,7 +64,9 @@ describe('the column', () => {
     );
     expect(drawn).toEqual(['&.cm-focused .rl-tc-active > .rl-tc-fill::after']);
     expect(baseThemeSpec[drawn[0]!]).toMatchObject({
-      borderLeft: '1px solid var(--rl-caret, var(--rl-author-1))',
+      // The caret is the reader's own color: the one they picked (`--rl-author-me`, #1316), and
+      // the theme's first author color (red) until they pick one.
+      borderLeft: '1px solid var(--rl-caret, var(--rl-author-me, var(--rl-author-1)))',
     });
     expect(baseThemeSpec['.cm-line:has(> .rl-tc-active)']).toEqual({ caretColor: 'transparent' });
   });

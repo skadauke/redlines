@@ -72,6 +72,7 @@ export const SHEET_PARTS: readonly [name: string, selector: string][] = [
   ['title bar button', '.rl-icon-button'],
   ['notification', '.rl-notification'],
   ['notification action', '.rl-notification-buttons button'],
+  ['warning', '.rl-notifications-top .rl-notification'],
 ];
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -111,7 +112,10 @@ export async function prepareSheet(editor: Editor): Promise<void> {
   }
 }
 
-/** Every kind of notification the app has: a line, one with an action, and one with two buttons. */
+/**
+ * Every kind of notification the app has: a line, one with an action, and one with two buttons in
+ * the corner; and a warning and a refusal at the top center (#1556).
+ */
 export function showSheetNotifications(
   show: (options: NotificationOptions) => Notification,
 ): Notification[] {
@@ -129,6 +133,9 @@ export function showSheetNotifications(
       secondaryAction: { label: 'Allow Once', run: () => undefined },
       key: 'sheet-3',
     }),
+    // One line each, so that the two cards stay above the sheet's text, where the journey clicks.
+    show({ text: 'Couldn’t save “Plan.md”.', kind: 'warning', key: 'sheet-4' }),
+    show({ text: 'There is already a file called Plan.md.', kind: 'refusal', key: 'sheet-5' }),
   ];
 }
 

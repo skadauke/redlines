@@ -5,7 +5,10 @@
 // table's selected cells already are, and the browser's tint is taken off its parts; a picture in it
 // gets one tint and no outline or handles. Blocks that touch or overlap (the items of a list, a
 // struck block in its list) are one band. A block the selection covers only in part keeps the
-// browser's tint on its text. In an editor that has lost the focus the bands are the quiet gray the
+// browser's tint on its text. The bands fill the space between the blocks, so that a selection
+// across them reads as one region (#1572): two bands that follow each other are one, and a band goes
+// on to the table whose cells are drawn selected, or to the text of the block the selection starts
+// or ends in, beside it. In an editor that has lost the focus the bands are the quiet gray the
 // selected cells of a table are (#1470).
 
 import {
@@ -23,6 +26,7 @@ import {
   layer,
   type LayerMarker,
   RectangleMarker,
+  type ViewUpdate,
 } from '@codemirror/view';
 import { blockAt } from './blocks/structure.ts';
 import { INACTIVE_SELECTION } from './preview/theme.ts';
@@ -183,12 +187,131 @@ function wholeWidgets(view: EditorView, from: number, to: number): HTMLElement[]
   return found;
 }
 
+/** A stretch of the page, from `top` to `bottom`: a band, or what is tinted beside one. */
+export interface Piece {
+  top: number;
+  bottom: number;
+  /** A band, which goes on to the pieces beside it; the others are tinted on their own. */
+  band: boolean;
+}
+
+/** The text of a line, without the room it keeps around it. */
+function textOf(line: HTMLElement): Piece | null {
+  const rect = line.getBoundingClientRect();
+  if (rect.height === 0) return null;
+  const style = getComputedStyle(line);
+  return {
+    top: rect.top + (parseFloat(style.paddingTop) || 0),
+    bottom: rect.bottom - (parseFloat(style.paddingBottom) || 0),
+    band: false,
+  };
+}
+
+/**
+ * The line drawn next to `el` in the direction asked, past the room between blocks, and past a table
+ * or a struck block, which are the selection's own and have no text to join. Null where another
+ * widget stands first.
+ */
+function lineBeside(
+  el: HTMLElement | undefined,
+  step: 'previousElementSibling' | 'nextElementSibling',
+): HTMLElement | null {
+  for (let next = el?.[step]; next; next = next[step]) {
+    if (!(next instanceof HTMLElement) || next.getBoundingClientRect().height === 0) continue;
+    if (next.classList.contains('rl-tbl-scroll') || next.classList.contains('rl-struck-blocks')) {
+      continue;
+    }
+    return next.classList.contains('cm-line') ? next : null;
+  }
+  return null;
+}
+
+/** The line of the document that a drawn line shows, or null for one that shows none. */
+function docLine(view: EditorView, el: HTMLElement): { from: number; to: number } | null {
+  try {
+    return view.state.doc.lineAt(view.posAtDOM(el));
+  } catch {
+    return null;
+  }
+}
+
+/** The tables the selection reaches: their cells are drawn selected, and are no band's. */
+function tablesReached(view: EditorView): Piece[] {
+  const { from, to } = view.state.selection.main;
+  const found: Piece[] = [];
+  for (const el of view.contentDOM.children) {
+    if (!(el instanceof HTMLElement) || !el.classList.contains('rl-tbl-scroll')) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.height === 0) continue;
+    try {
+      const block = blockAt(view.state, view.posAtDOM(el));
+      if (block?.kind !== 'table' || block.lines.from > to || block.lines.to < from) continue;
+    } catch {
+      continue;
+    }
+    found.push({ top: rect.top, bottom: rect.bottom, band: false });
+  }
+  return found;
+}
+
+/**
+ * The bands with the space between the blocks filled (#1572): two bands that follow each other are
+ * one, a band goes on to the piece tinted beside it, a table or the text of the block the selection
+ * starts or ends in, and the space between two such pieces (the text of the first block and a table
+ * below it, two tables) is a band of its own. No band goes past the first block the selection
+ * covers or the last.
+ */
+export function filled(pieces: Piece[]): Piece[] {
+  const sorted = [...pieces].sort((a, b) => a.top - b.top);
+  const out: Piece[] = [];
+  for (const piece of sorted) {
+    const before = out.at(-1);
+    if (before?.band && piece.band) {
+      before.bottom = Math.max(before.bottom, piece.bottom);
+      continue;
+    }
+    if (before?.band) before.bottom = Math.max(before.bottom, piece.top);
+    else if (before && piece.band) piece.top = Math.min(piece.top, before.bottom);
+    else if (before && piece.top > before.bottom) {
+      out.push({ top: before.bottom, bottom: piece.top, band: true });
+    }
+    out.push(piece);
+  }
+  return out.filter((piece) => piece.band);
+}
+
+/**
+ * CodeMirror's own measure, now: it draws the layers too. It is not in its public API (the editor's
+ * motion keys call it as well), so where it is gone the bands are drawn a frame later.
+ */
+const measureNow = (view: EditorView) =>
+  (view as unknown as { measure?(flush?: boolean): void }).measure?.();
+
+/**
+ * Whether the bands must be drawn again for an update. A selection that changes while one is made
+ * has them drawn in this frame, not the next (#1573): a selection set from inside a frame (the edge
+ * scroll of a drag does) leaves the editor's measure to the next one, and the block that just became
+ * whole loses its tint, and a picture gets the overlay, a frame before its band is drawn under them.
+ */
+function redraw(update: ViewUpdate): boolean {
+  if (
+    update.selectionSet &&
+    !update.docChanged &&
+    (!update.state.selection.main.empty || !update.startState.selection.main.empty)
+  ) {
+    const { view } = update;
+    queueMicrotask(() => measureNow(view));
+  }
+  return (
+    update.selectionSet || update.docChanged || update.viewportChanged || update.geometryChanged
+  );
+}
+
 /** A band across the text column for each run of whole blocks, under its text. */
 const bands = layer({
   above: false,
   class: 'rl-sel-bands',
-  update: (update) =>
-    update.selectionSet || update.docChanged || update.viewportChanged || update.geometryChanged,
+  update: redraw,
   markers(view): readonly LayerMarker[] {
     const runs = wholeBlocks(view.state);
     if (runs.length === 0) return [];
@@ -202,7 +325,10 @@ const bands = layer({
     const style = getComputedStyle(content);
     const left = box.left + (parseFloat(style.paddingLeft) || 0);
     const right = box.right - (parseFloat(style.paddingRight) || 0);
-    const markers: LayerMarker[] = [];
+    const pieces: Piece[] = [];
+    // What stands first in the first band and last in the last: a line, or a widget with none.
+    let first: HTMLElement | undefined;
+    let last: HTMLElement | undefined;
     for (const run of runs) {
       let top = Infinity;
       let bottom = -Infinity;
@@ -225,7 +351,8 @@ const bands = layer({
       }
       // A block drawn as a widget in the run (a display formula) has no line: its own box is in
       // the band.
-      for (const widget of wholeWidgets(view, run.from, run.to)) {
+      const widgets = wholeWidgets(view, run.from, run.to);
+      for (const widget of widgets) {
         const rect = widget.getBoundingClientRect();
         if (rect.height === 0) continue;
         top = Math.min(top, rect.top);
@@ -239,17 +366,40 @@ const bands = layer({
         bottom = Math.max(bottom, rect.bottom);
       }
       if (!(bottom > top)) continue;
-      markers.push(
+      pieces.push({ top, bottom, band: true });
+      const inOrder = [...lines, ...widgets].sort((a, b) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      );
+      first ??= inOrder[0];
+      last = inOrder.at(-1) ?? last;
+    }
+    // What is tinted beside the bands on its own: the tables the selection reaches, and the text of
+    // the blocks it starts and ends in, when they come right before and after the first and the
+    // last band.
+    pieces.push(...tablesReached(view));
+    const { from, to } = view.state.selection.main;
+    const above = lineBeside(first, 'previousElementSibling');
+    const upper = above && docLine(view, above);
+    if (above && upper && from < upper.to) {
+      const text = textOf(above);
+      if (text) pieces.push(text);
+    }
+    const below = lineBeside(last, 'nextElementSibling');
+    const lower = below && docLine(view, below);
+    if (below && lower && to > lower.from) {
+      const text = textOf(below);
+      if (text) pieces.push(text);
+    }
+    return filled(pieces).map(
+      (band) =>
         new RectangleMarker(
           'rl-sel-band',
           left - base.left,
-          top - base.top,
+          band.top - base.top,
           right - left,
-          bottom - top,
+          band.bottom - band.top,
         ),
-      );
-    }
-    return markers;
+    );
   },
 });
 
