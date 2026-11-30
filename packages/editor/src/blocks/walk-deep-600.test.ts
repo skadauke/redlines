@@ -147,3 +147,19 @@ describe('walk seed 374: a decision while the empty paragraph Return opened in a
     },
   ]);
 });
+
+describe('walk seed 483: a numbered line that is text, with a deeper numbered line under it', () => {
+  scriptRows([
+    {
+      // `2.` can't interrupt the text of item 1, so it is text, and so is the `1.` under it, which
+      // stands five columns past item 1's text, where no item can start. The `1.` read as a list
+      // of `2.`'s own kept `2.` from being read as text, and Return wrote `3.` under it, which is
+      // text too.
+      name: 'Return at the end of the `2.` line, then Shift-Tab',
+      doc: '* plan text⏎    1. beta code alpha text⏎        2. text plan beta‸⏎            1. delta delta',
+      keys: ['Enter', 'Shift-Tab'],
+      tc: false,
+      expect: {},
+    },
+  ]);
+});
