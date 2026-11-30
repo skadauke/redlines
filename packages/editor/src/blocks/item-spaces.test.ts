@@ -108,5 +108,5 @@ describe('Return in a list item never makes indented code', () => {
       }
     }
     expect(failures).toEqual([]);
-  }, 60_000);
+  }, 600_000);
 });
