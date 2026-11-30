@@ -2,8 +2,8 @@
 // Backspace at a file's first item, Track Changes on (#291): under front matter, with a blank line
 // and right under its fence, and over another person's pending insertion. Each is held to every
 // invariant of the suite.
-import { describe } from 'vitest';
-import { scriptRows } from './script.ts';
+import { describe, expect, it } from 'vitest';
+import { runScript, scriptRows } from './script.ts';
 
 describe('#291: Backspace at a file’s first item, Track Changes on', () => {
   scriptRows([
@@ -62,27 +62,38 @@ describe('#291: Backspace at a file’s first item, Track Changes on', () => {
       tc: true,
       expect: { newest: '---⏎title: T⏎---⏎one⏎⏎2. two' },
     },
-    {
-      name: 'above another person’s item numbered 2',
-      doc: '1. ‸one⏎2. <ins>two</ins>',
-      keys: ['Backspace'],
-      tc: true,
-      others: 'bo',
-      expect: { newest: 'one⏎⏎2. two', original: '1. one⏎2. ' },
-    },
-    {
-      // Their change in the item's own line can't be written again in the replacement: decided
-      // first, in the words of the key without Track Changes.
-      name: 'with another person’s insertion in the item',
-      doc: '1. ‸one<ins>x</ins>⏎2. two',
-      keys: ['Backspace'],
-      tc: true,
-      others: 'bo',
-      expect: {
-        caret: '1. ‸one<ins>x</ins>⏎2. two',
-        refusal:
-          'This line holds a tracked change by bo, which the join would have to write again. Decide that change first, or edit it in the Plain view.',
-      },
-    },
   ]);
+});
+
+// Another person's change in the lines the list's replacement would take in: the key keeps the item,
+// as before (the review of #1754: their line break inserted between the item and the next, which the
+// replacement held in its old text, was written so that the lines read otherwise; LF, CRLF and under
+// front matter). Their change in the item's text keeps it too. (The documents with their line break
+// read otherwise as they are, so the file is held to stay as it was, not to the invariants.)
+describe('#291: beside another person’s change in the list’s lines, the item stays (#1754 review)', () => {
+  const BULLET =
+    "Taking out this bullet can't be tracked, because the lines under it would join its text.";
+  const NUMBERED = "Taking this item out of its list can't be tracked.";
+  const rows: [doc: string, refusal: string][] = [
+    ['- ‸a⏎<ins>⏎</ins>2. b', BULLET],
+    ['- ‸a\r\n<ins>\r\n</ins>2. b', BULLET],
+    ['---⏎title: T⏎---⏎- ‸a⏎<ins>⏎</ins>2. b', BULLET],
+    ['1. ‸a⏎<ins>⏎</ins>2. b', BULLET],
+    ['1. ‸one⏎2. <ins>two</ins>', NUMBERED],
+    ['1. ‸one<ins>x</ins>⏎2. two', NUMBERED],
+  ];
+  for (const [doc, refusal] of rows) {
+    it(JSON.stringify(doc), () => {
+      const result = runScript({
+        name: doc,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        expect: {},
+        others: 'bo',
+      });
+      expect(result.refusals).toEqual([refusal]);
+      expect(result.file).toBe(result.start);
+    });
+  }
 });
