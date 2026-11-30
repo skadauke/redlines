@@ -2112,7 +2112,11 @@ Delete in front of `o`), takes that deletion in, and the two are written as the 
 whole text at once, in the author's mark (`- <!--del k3x9 Two\n\n  -->`⏎`  Three.`). Before, the
 own mark's opener, alone after the marker, was taken for another person's mark cut after a prefix
 (#430), no fine form was written, and the list was replaced, with `Three.` out of the item in the
-newest view.
+newest view. In a task item, Delete leaves the rest of the text on the line after the box and the
+opener (`- [ ] <!--del k3x9 Tw-->`⏎`  o`): the last key is read as the deletion of the item's first
+line all the same, and written as the text selected and deleted at once is (#1715). Before, it was
+written as the deletion of the whole item, its marker and box with it, and the block under it left
+the list.
 
 A task item's box stays in front of the opener, alone on its line as after a bullet (§3.3), and the
 next item's text, where it comes up to the box (`- [ ] <!--del k3x9 Two\n- [ ] -->`⏎`  Three`), is
