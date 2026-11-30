@@ -32,6 +32,7 @@ import {
   leaveProjectImage,
   overProjectImage,
   PLAIN_ONLY_TRACKING,
+  READ_ONLY_DOCUMENT,
   setImageSrcs,
   UNTRACKED_DETAILS,
   UNTRACKED_TITLE,
@@ -77,7 +78,14 @@ import type { SyncState } from '@redlines/sync';
 import { tauriSessionPorts } from './session-tauri.ts';
 import { browserSessionPorts, tabsCanShare } from './session-browser.ts';
 import { documentKind } from './file-names.ts';
-import { createHost, dirname, NOT_A_DOCUMENT, type Host, type ProjectRoot } from './host.ts';
+import {
+  createHost,
+  dirname,
+  NOT_A_DOCUMENT,
+  type Host,
+  type ProjectRoot,
+  type WindowStart,
+} from './host.ts';
 import { addImages, type ImageAdding } from './image-add.ts';
 import { croppedFile } from './image-crop.ts';
 import { createImageWatch } from './image-watch.ts';
@@ -96,6 +104,7 @@ import {
   installShortcuts,
   type NativeMenu,
 } from './native-menu.ts';
+import { HEADINGS_EVENT, NO_HEADINGS } from '@redlines/outline';
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
 import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
@@ -111,6 +120,12 @@ import {
 } from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage, printTitle } from './print.ts';
 import { exportToWord } from './word-export.ts';
+import {
+  embeddedSources,
+  embeddedText,
+  saveCopyWithPictures,
+  saveEmbeddedAsFiles,
+} from './pictures-inside.ts';
 import { openWord } from './word-import.ts';
 import { addRecent, dropRecent, shownRecent } from './recent.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
@@ -366,6 +381,19 @@ async function endSession(): Promise<void> {
   sessionState = 'synced';
   controller.leaveSession();
   await ended?.stop();
+}
+
+/**
+ * The acknowledgements, for the window About Redlines opens (#1597): the notices of what the app
+ * includes, as a Markdown document the person reads and can't edit. They and their conversion are
+ * loaded here, and by no other window, which has no use for them.
+ */
+async function showAcknowledgements(): Promise<void> {
+  const [{ ACKNOWLEDGEMENTS, noticesAsMarkdown }, notices] = await Promise.all([
+    import('./acknowledgements.ts'),
+    import('../src-tauri/notices/third-party-notices.txt?raw'),
+  ]);
+  await controller.showReadOnly(ACKNOWLEDGEMENTS, noticesAsMarkdown(notices.default));
 }
 
 /** Another window with this document's text, kept in step with this one's: a session. */
@@ -713,12 +741,13 @@ const editor = createEditor(element('#editor'), {
   includes: {
     // Its bibliography and style are read by the same path (named-files.ts).
     read: readNamed,
-    open: (path) => {
+    // A ⇧-click on Open asks for a window of its own (#1587).
+    open: (path, options) => {
       const file = includedFile(path);
       if (file === null) return;
       host
         .allowDocument(file)
-        .then(() => controller.open(file))
+        .then(() => (options?.newWindow ? openInNewWindow(file) : controller.open(file)))
         .catch((error: unknown) => {
           notice.flash(typeof error === 'string' ? error : 'Couldn’t open the included file.');
         });
@@ -1061,6 +1090,9 @@ const toolbar = createToolbar(editor, {
   // A right-click on a change, a comment or a highlight, and ⇧⌘P there, stack its review card above
   // the bar, as one widget (#1190).
   bubbleAt: (at) => review.bubbleAt(at),
+  // And the right-click selects the whole of that comment, change or highlight, in place of the
+  // word under the pointer (#1576).
+  rangeAt: (at) => review.rangeAt(at),
   // The palette (type with the toolbar open) searches the app's own commands and settings beside
   // the registry's; a setting is a live control in its line (toolbar-commands.ts).
   appCommands: () => toolbarCommands(),
@@ -1083,8 +1115,10 @@ const toolbar = createToolbar(editor, {
   ),
 });
 
-// The title bar's outline button is pressed while the outline shows as a window.
+// The title bar's outline button is pressed while the outline shows as a window, and dimmed while
+// the document has no headings to outline (#1581).
 document.addEventListener('rl-outline-floating', () => render());
+document.addEventListener(HEADINGS_EVENT, () => render());
 
 const documentHost: Host = {
   ...host,
@@ -1118,6 +1152,17 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
   // Save As into another folder takes the pictures along (#1350), in the app, which copies them.
   ...(isTauri ? { carryPictures } : {}),
 });
+
+// A document to read says why nothing goes in when the person types, pastes, cuts or drops on it
+// (#1597): the editor takes no change and says nothing, for the window chose to show it so.
+for (const type of ['beforeinput', 'paste', 'cut', 'drop']) {
+  editor.view.contentDOM.addEventListener(type, (event) => {
+    if (!doc?.readOnly) return;
+    // Undo and Redo have nothing to give back, and say so themselves.
+    if (event instanceof InputEvent && event.inputType.startsWith('history')) return;
+    notice.flash(READ_ONLY_DOCUMENT);
+  });
+}
 
 /**
  * Copies the document's local pictures to where the document saved at `to` finds them, and points
@@ -1179,6 +1224,41 @@ async function lookForMissingPictures(path: string): Promise<void> {
         void findPictures(path).finally(() => card.close());
       },
     },
+  });
+}
+
+/**
+ * A document that opens with pictures inside its text (#1604): they don't show on GitHub and cost
+ * an agent many tokens to read, so a quiet notification offers to save them as files.
+ */
+function offerPicturesAsFiles(path: string): void {
+  const embedded = embeddedSources(imageSources(editor.view.state)).length;
+  if (embedded === 0 || doc?.path !== path) return;
+  notifications.show({
+    text: embeddedText(embedded),
+    key: 'pictures-embedded',
+    action: {
+      label: 'Save as Files',
+      run: (card) => {
+        card.setBusy(true);
+        void saveEmbeddedAsFiles({
+          host,
+          view: editor.view,
+          path,
+          folderName: () => loadSettings().imageFolderName,
+          show: (options) => void notifications.show(options),
+        })
+          .then((saved) => {
+            if (saved > 0) {
+              imageWatch.forget();
+              imageSizes.forget();
+              editor.refreshImages();
+            }
+          })
+          .finally(() => card.close());
+      },
+    },
+    dismissLabel: 'Not Now',
   });
 }
 
@@ -1504,7 +1584,10 @@ async function findProject(path: string): Promise<void> {
     editor.refreshImages();
     imageWatch.settle();
     // A document moved elsewhere may have left its pictures behind (#1350).
-    if (isTauri) void lookForMissingPictures(path);
+    if (isTauri) {
+      void lookForMissingPictures(path);
+      offerPicturesAsFiles(path);
+    }
   } catch (error) {
     console.warn('Could not allow the images of the document', error);
   }
@@ -2114,7 +2197,7 @@ installTitleHints();
 
 const titleBar = createTitleBar(element('#titlebar'), {
   keyOf: (id) => shortcutBook.keyOf(id),
-  toggleOutline: () => void editor.commands.run('outline.toggle'),
+  showOutline: () => void editor.commands.run('outline.focus'),
   setView: (view) => editor.showView(view),
   switchLook: () => editor.switchLook(),
   toggleTracking,
@@ -2264,6 +2347,18 @@ const commands: MenuCommands = {
   // The person asked: a failure is said in a sheet too (#1443).
   save: () => void controller.save({ tell: true }),
   saveAs: () => void controller.saveAs({ tell: true }),
+  saveCopyWithPictures: () =>
+    void saveCopyWithPictures({
+      host,
+      state: editor.view.state,
+      name: doc?.name ?? 'Untitled',
+      path: doc?.path ?? null,
+      images: readImageForWord,
+      show: (options) => void notifications.show(options),
+    }).catch((error: unknown) => {
+      console.error('Could not save a copy with pictures inside', error);
+      notice.flash('Couldn’t save the copy.');
+    }),
   moveTo: () => void controller.moveTo(),
   rename: renameDocument,
   openAnotherWindow: () => void openAnotherWindow(),
@@ -2543,6 +2638,7 @@ function render(): void {
     name: doc.name,
     // The same state the close button's dot and the quit read (`reportWindow`).
     dirty: isEdited(doc, draftsPending),
+    ...(doc.readOnly ? { readOnly: true } : {}),
     ...(sessionStatus() ? { sync: sessionStatus()! } : {}),
     fileDraggable: doc.path !== null && canDragFile,
     plainOnly: ui.kind === 'plain-only',
@@ -2552,6 +2648,10 @@ function render(): void {
     sidebarOpen: settings.sidebarOpen,
     showResolved: settings.showResolved,
     outlineShown: document.querySelector('.rl-outline[data-floating]') !== null,
+    // The outline is out of the page's sight where it has no heading to show.
+    ...(document.querySelector<HTMLElement>('.rl-outline')?.hidden
+      ? { outlineWhy: NO_HEADINGS }
+      : {}),
   });
   menuState = {
     plainOnly: ui.kind === 'plain-only',
@@ -2605,11 +2705,14 @@ if (isTauri) {
   });
   // The document first: drawing the menu bar takes a moment, and a new window shouldn't wait for it
   // to show what it was opened for.
-  const start = await host.windowStart().catch((error: unknown) => {
+  const start = await host.windowStart().catch((error: unknown): WindowStart => {
     console.error('Could not ask what this window was opened for', error);
     return { path: null, line: null, text: null, session: false };
   });
-  if (start.session && start.path !== null) {
+  if (start.acknowledgements) {
+    // The window About Redlines opened: the notices, as a document to read (#1597).
+    await showAcknowledgements();
+  } else if (start.session && start.path !== null) {
     // Another window on a document: its text is the session's, which the window's leader gives.
     controller.followSession(start.path);
     await beginSession(start.path, true).catch(async (error: unknown) => {
@@ -2719,7 +2822,10 @@ if (isTauri) {
   installShortcuts(menuModel, shortcutBook);
   const query = new URLSearchParams(location.search);
   const joining = query.get('join');
-  if (joining !== null && tabsCanShare) {
+  if (import.meta.env.DEV && query.has('acknowledgements')) {
+    // Debug only (the acknowledgements journey): the window the app opens for them, in the plain page.
+    await showAcknowledgements();
+  } else if (joining !== null && tabsCanShare) {
     // Another tab on a document: its text is the session's, which the tab that leads gives.
     controller.followSession(joining);
     await beginSession(joining, true).catch(async (error: unknown) => {

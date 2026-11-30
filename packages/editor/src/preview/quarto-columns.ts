@@ -47,7 +47,7 @@ interface Column {
 }
 
 /** A `.columns` div that is drawn: its lines, from its opening fence to its closing one. */
-export interface DrawnColumns {
+interface DrawnColumns {
   div: Div;
   from: number;
   to: number;
@@ -117,6 +117,19 @@ export function columnsOfDiv(
     return { from, text: doc.sliceString(from, Math.max(from, to)), share };
   });
   return { div, from: doc.line(div.open).from, to: doc.line(div.close).to, columns };
+}
+
+/**
+ * Whether a selection is in the lines `from` to `to` (1-based) of a columns div, which opens it to
+ * its source: a caret there, or a selection with an end there. One that spans the whole div (Select
+ * All) leaves it drawn.
+ */
+export function caretIn(state: EditorState, from: number, to: number): boolean {
+  const start = state.doc.line(from).from;
+  const end = state.doc.line(to).to;
+  return state.selection.ranges.some(
+    (range) => range.from <= end && range.to >= start && !(range.from < start && range.to > end),
+  );
 }
 
 // ---- Held while a button is down ------------------------------------------------------------
@@ -250,7 +263,7 @@ function onBar(box: HTMLElement, x: number, y: number): boolean {
 
 // ---- The widget -----------------------------------------------------------------------------
 
-export class ColumnsWidget extends WidgetType {
+class ColumnsWidget extends WidgetType {
   readonly texts: readonly string[];
   readonly shares: readonly number[];
   /** Where each column's text starts, from the start of the div. */

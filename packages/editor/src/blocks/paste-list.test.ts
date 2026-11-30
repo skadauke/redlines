@@ -333,6 +333,56 @@ describe('pasting list items into the empty sub-item Return and Tab just made (#
   );
 });
 
+// #1567, build 23's Test Drive, step 12.2: with a block after the list, the empty sub-item that
+// Return and Tab open reads to the file as the underline of the item's text, and a tracked paste
+// into it lost the first item's bullet and level (`  Ship…`), and rejecting it all took the blank
+// line before the block (`launchCaret`). It is written against the file now: Return, Tab and the
+// text as one insertion, the same structure as the untracked paste, and the text as it was when
+// every change is rejected.
+describe('Return, Tab and a paste or a word, before another block (#1567)', () => {
+  const doc = '### Paste target⏎⏎- Plan the beta⏎- Plan the launch‸⏎⏎## Caret⏎';
+  const start = doc.replace('‸', '');
+  const three = '- Ship⏎  - Collect⏎- Write';
+  const pasted =
+    '### Paste target⏎⏎- Plan the beta⏎- Plan the launch⏎  - Ship⏎    - Collect⏎  - Write⏎⏎## Caret⏎';
+  const scripts: Script[] = [false, true].flatMap((tc) => {
+    const on = tc ? 'on' : 'off';
+    const expect = (newest: string): Script['expect'] =>
+      tc ? { newest, original: start } : { file: newest };
+    return [
+      {
+        name: `three lines, one nested, Track Changes ${on}`,
+        doc,
+        keys: ['Enter', 'Tab', { paste: three.replaceAll('⏎', '\n') }],
+        tc,
+        expect: expect(pasted),
+      },
+      {
+        name: `the same with a paragraph after the list, Track Changes ${on}`,
+        doc: '- a‸⏎⏎Text⏎',
+        keys: ['Enter', 'Tab', { paste: three.replaceAll('⏎', '\n') }],
+        tc,
+        expect: tc
+          ? { newest: '- a⏎  - Ship⏎    - Collect⏎  - Write⏎⏎Text⏎', original: '- a⏎⏎Text⏎' }
+          : { file: '- a⏎  - Ship⏎    - Collect⏎  - Write⏎⏎Text⏎' },
+      },
+      {
+        name: `a word typed, Track Changes ${on}`,
+        doc,
+        keys: ['Enter', 'Tab', { type: 'x' }, { type: 'y' }],
+        tc,
+        expect: {
+          ...expect('### Paste target⏎⏎- Plan the beta⏎- Plan the launch⏎  - xy⏎⏎## Caret⏎'),
+          ...(tc
+            ? {}
+            : { caret: '### Paste target⏎⏎- Plan the beta⏎- Plan the launch⏎  - xy‸⏎⏎## Caret⏎' }),
+        },
+      },
+    ];
+  });
+  scriptRows(scripts);
+});
+
 describe('pasting list items into the middle of an item', () => {
   scriptRows(
     both([
