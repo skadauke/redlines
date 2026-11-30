@@ -14,9 +14,9 @@ import {
 import type { PluginManifest } from '@redlines/plugin-api';
 import {
   changeBubble,
-  highlightAt,
   highlightBubble,
   installBubbleStyle,
+  markStretchAt,
   threadAt,
   threadBubble,
 } from './bubble.ts';
@@ -29,7 +29,7 @@ import {
   toggleHighlight,
 } from './highlight.ts';
 import { type PinnedElement, rail, type RailOptions } from './rail.ts';
-import { EditError, type MarkRange, rejectReason, type Thread } from '@redlines/format';
+import { EditError, type MarkRange, type Range, rejectReason, type Thread } from '@redlines/format';
 import { applyReview, decideSuggestion, type ReviewContext, spanOf } from './shared.ts';
 import { reviewTheme } from './styles.ts';
 
@@ -161,6 +161,13 @@ export interface ReviewController {
    * decide, and send a bubbling `rl-bubble-done` event from the card, for the toolbar to go.
    */
   bubbleAt(at: { pos: number; target?: Element | null }): HTMLElement | null;
+  /**
+   * The text of the comment, change or highlight at a place, the one `bubbleAt` shows the card of,
+   * which a right-click there selects in place of the word (#1576): an insertion's text, a
+   * deletion's marker (drawn as its struck words), a comment's or highlight's anchored text. Null
+   * where nothing is marked, or the mark has no text of its own, and in the Clean view.
+   */
+  rangeAt(at: { pos: number; target?: Element | null }): { from: number; to: number } | null;
   /**
    * While the toolbar is open, hovering a change shows no card of its own over the page: the
    * toolbar's card is the one. The host holds it as the toolbar shows and lets go as it goes.
@@ -336,27 +343,58 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
     deleteComment: (thread: string, reply?: string) => notes.deleteComment(thread, reply),
     boxOptions: notes.boxOptions,
   };
+  /**
+   * What marks a place, which the card and a right-click's selection are of (#1576): the narrower of
+   * the change and the comment there, by the stretch each stands over (the inner one of two nested
+   * marks, and a comment over part of an insertion is the comment); the change at equal width; a
+   * highlight only where neither is.
+   */
+  type Marked =
+    | { kind: 'change'; change: MarkRange; text: Range | null }
+    | { kind: 'comment'; thread: Thread; text: Range | null }
+    | { kind: 'highlight'; mark: MarkRange; text: Range | null };
+  const markedAt = (pos: number, target: Element | null): Marked | null => {
+    const clipped = Math.min(Math.max(pos, 0), view.state.doc.length);
+    const change = changeCards.changeAtPlace(view, clipped, target);
+    const thread = threadAt(view, clipped);
+    const stretch = thread ? markStretchAt(view, 'cmt', clipped) : null;
+    if (change && thread && stretch) {
+      const narrower = stretch.span.to - stretch.span.from < change.span.to - change.span.from;
+      return narrower
+        ? { kind: 'comment', thread, text: stretch.text }
+        : { kind: 'change', change: change.change, text: change.text };
+    }
+    if (change) return { kind: 'change', change: change.change, text: change.text };
+    if (thread && stretch) return { kind: 'comment', thread, text: stretch.text };
+    const highlight = markStretchAt(view, 'hl', clipped);
+    return highlight ? { kind: 'highlight', mark: highlight.mark, text: highlight.text } : null;
+  };
+
   const bubbleAt: ReviewController['bubbleAt'] = ({ pos, target = null }) => {
     if (destroyed) return null;
     const mode = view.state.field(viewModeField);
     if (mode !== 'redlines' && mode !== 'simple') return null;
     installBubbleStyle(view.dom.ownerDocument);
-    const clipped = Math.min(Math.max(pos, 0), view.state.doc.length);
-    const change = changeCards.changeAtPlace(view, clipped, target);
-    const thread = change ? null : threadAt(view, clipped);
-    const mark = change || thread ? null : highlightAt(view, clipped);
-    const card = change
-      ? changeBubble(view, ctx, change)
-      : thread
-        ? threadBubble(view, ctx, thread, bubbleHost, (how, id) =>
-            applyReview(view, ctx.author, { op: how, thread: id }, `review.${how}`),
-          )
-        : mark
-          ? highlightBubble(view, ctx, mark)
-          : null;
+    const marked = markedAt(pos, target);
+    const card = !marked
+      ? null
+      : marked.kind === 'change'
+        ? changeBubble(view, ctx, marked.change)
+        : marked.kind === 'comment'
+          ? threadBubble(view, ctx, marked.thread, bubbleHost, (how, id) =>
+              applyReview(view, ctx.author, { op: how, thread: id }, `review.${how}`),
+            )
+          : highlightBubble(view, ctx, marked.mark);
     // The card is in the toolbar now; a change's own card, hovered or clicked, goes.
     if (card) changeCards.close(view);
     return card;
+  };
+
+  const rangeAt: ReviewController['rangeAt'] = ({ pos, target = null }) => {
+    if (destroyed) return null;
+    const mode = view.state.field(viewModeField);
+    if (mode !== 'redlines' && mode !== 'simple') return null;
+    return markedAt(pos, target)?.text ?? null;
   };
 
   return {
@@ -382,6 +420,7 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
       report();
     },
     bubbleAt,
+    rangeAt,
     holdCards(held) {
       changeCards.hold(held);
       if (held) changeCards.close(view);
