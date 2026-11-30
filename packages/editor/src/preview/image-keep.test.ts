@@ -94,6 +94,36 @@ describe('a picture drawn again', () => {
     expect(after[0]).not.toBe(after[1]);
   });
 
+  it('keeps its element when the text above it was edited first', () => {
+    // An edit above a picture moves its place: CodeMirror keeps the element (the widget is equal),
+    // and the kept place must follow, or a selection across it hands nothing over (the blank box).
+    const editor = editorOf();
+    const before = loaded(editor);
+    editor.view.dispatch({ changes: { from: 0, insert: 'Some more words. ' } });
+    expect(same(pictures(editor), before), 'the edit leaves the elements as they were').toBe(true);
+    editor.view.dispatch({ selection: { anchor: 0, head: editor.view.state.doc.length } });
+    expect(same(pictures(editor), before), 'a selection across them draws them again').toBe(true);
+    // Edited again, and the selection shrunk and made again.
+    editor.view.dispatch({ changes: { from: 3, insert: ' and more' } });
+    editor.view.dispatch({ selection: { anchor: 0 } });
+    editor.view.dispatch({ selection: { anchor: 2, head: editor.view.state.doc.length - 1 } });
+    expect(same(pictures(editor), before)).toBe(true);
+  });
+
+  it('leaves the old picture’s listeners behind when its image moves to the new one', () => {
+    const editor = editorOf();
+    const before = loaded(editor);
+    const oldWrap = before[0]!.closest('.rl-image');
+    expect(oldWrap).not.toBeNull();
+    editor.view.dispatch({ selection: { anchor: 0, head: DOC.length } });
+    const after = pictures(editor);
+    expect(after[0], 'the image is the one that moved').toBe(before[0]);
+    // An error on the moved image is the new picture's to hear; the old one is gone from the page,
+    // and its wrap must not be drawn as missing by a listener it left on the image.
+    after[0]!.dispatchEvent(new Event('error'));
+    expect(oldWrap!.classList.contains('rl-image-missing')).toBe(false);
+  });
+
   it('takes the new element when the old one has not loaded, or the picture is not the same', () => {
     const editor = editorOf();
     // Nothing loaded: the page has none, as a picture whose file is still being read.
