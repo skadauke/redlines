@@ -33,8 +33,8 @@ import type { SpellChecker, SpellingFlag, SpellingIssue } from '../api.ts';
 import { docPos, proseUnits, type ProseUnit } from './prose.ts';
 
 /** How long the editor waits after an edit before it asks, and after a scroll. */
-export const AFTER_EDIT_MS = 400;
-export const AFTER_SCROLL_MS = 120;
+const AFTER_EDIT_MS = 400;
+const AFTER_SCROLL_MS = 120;
 /** The most blocks one question carries. */
 const MAX_UNITS = 60;
 /** The most block texts, and words, whose answers are kept. */

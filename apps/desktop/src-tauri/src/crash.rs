@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -432,8 +432,42 @@ pub fn summarize_report(text: &str) -> Option<(String, String)> {
     Some((message, trace))
 }
 
-/// The crash reports macOS wrote for Redlines since `since`.
-pub fn reports_since(folder: &Path, since: SystemTime) -> Vec<PathBuf> {
+/// The programs of Redlines that a crash report can name, besides those in its bundle: the app's
+/// own binary, which `cargo run` and `pnpm tauri dev` start outside a bundle, and the command line.
+/// The test binaries of `cargo test` are named as these are, with a hash after
+/// (`redlines_desktop_lib-5cd971a170d94886`, `redlines-3f2a9c01d4b7e865`): they are no program of
+/// the app, and a crash of one is none of Redlines' (#1599).
+const PROGRAMS: [&str; 2] = ["redlines-desktop", "redlines"];
+
+/// The most a crash report's header is read for: its first line, which is short.
+const HEADER_MOST: u64 = 16 * 1024;
+
+/// The header of a crash report (`.ips`): its first line, JSON that names the program that crashed
+/// (`app_name`, `name`) and the bundle it ran from (`bundleID`).
+fn report_header(path: &Path) -> Option<serde_json::Value> {
+    let file = fs::File::open(path).ok()?;
+    let mut line = String::new();
+    BufReader::new(file.take(HEADER_MOST))
+        .read_line(&mut line)
+        .ok()?;
+    serde_json::from_str(&line).ok()
+}
+
+/// Whether a crash report's header is of Redlines: a program in the app's bundle (`bundle_id`), or
+/// one of the app's programs by its exact name. A header that says neither, or says nothing, is not.
+fn is_ours(header: &serde_json::Value, bundle_id: &str) -> bool {
+    header["bundleID"].as_str() == Some(bundle_id)
+        || ["app_name", "name"].iter().any(|key| {
+            header[*key]
+                .as_str()
+                .is_some_and(|name| PROGRAMS.contains(&name))
+        })
+}
+
+/// The crash reports macOS wrote for Redlines since `since`: those whose header names a program in
+/// the app's bundle (`bundle_id`), or one of its programs by its exact name. The file's name is no
+/// proof, as a test binary of `cargo test` has one that starts as the app's does (#1599).
+pub fn reports_since(folder: &Path, since: SystemTime, bundle_id: &str) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(folder) else {
         return Vec::new();
     };
@@ -441,9 +475,12 @@ pub fn reports_since(folder: &Path, since: SystemTime) -> Vec<PathBuf> {
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().to_lowercase();
-            let ours = name.starts_with("redlines") && name.ends_with(".ips");
             let modified = entry.metadata().ok()?.modified().ok()?;
-            (ours && modified > since).then(|| (modified, entry.path()))
+            if !name.ends_with(".ips") || modified <= since {
+                return None;
+            }
+            let path = entry.path();
+            is_ours(&report_header(&path)?, bundle_id).then_some((modified, path))
         })
         .collect();
     found.sort();
@@ -461,7 +498,7 @@ fn previous_crashes(app: &AppHandle, crash_folder: &Path) {
         return;
     };
     let reports = home.join("Library/Logs/DiagnosticReports");
-    for path in reports_since(&reports, since) {
+    for path in reports_since(&reports, since, &app.config().identifier) {
         let Some((message, trace)) = fs::read_to_string(&path)
             .ok()
             .and_then(|text| summarize_report(&text))
@@ -938,17 +975,71 @@ mod tests {
         assert!(summarize_report("not a report").is_none());
     }
 
+    /// A crash report as macOS writes it: the header of the program that crashed on a line, then the
+    /// report. `bundle` is the identifier of the app the program is in, if it is in one.
+    fn report(program: &str, bundle: Option<&str>) -> String {
+        let bundle = bundle.map_or(String::new(), |id| format!(",\"bundleID\":\"{id}\""));
+        format!("{{\"app_name\":\"{program}\"{bundle},\"name\":\"{program}\"}}\n{{}}")
+    }
+
     #[test]
     fn only_new_reports_of_redlines_are_found() {
         let dir = temp("reports");
         let before = SystemTime::now() - Duration::from_secs(60);
-        fs::write(dir.join("Redlines-2026-11-16-120000.ips"), "{}\n{}").unwrap();
-        fs::write(dir.join("Other-2026-11-16-120000.ips"), "{}\n{}").unwrap();
-        fs::write(dir.join("Redlines-2026-11-16-120000.crash"), "").unwrap();
-        let found = reports_since(&dir, before);
-        assert_eq!(found.len(), 1);
-        assert!(found[0].ends_with("Redlines-2026-11-16-120000.ips"));
-        assert!(reports_since(&dir, SystemTime::now() + Duration::from_secs(60)).is_empty());
+        let write = |file: &str, text: String| fs::write(dir.join(file), text).unwrap();
+        // Redlines: the app in its bundle, the app as `cargo run` and `pnpm tauri dev` start it
+        // (no bundle), and the command line by its name.
+        write(
+            "redlines-desktop-2026-11-29-113001.ips",
+            report("redlines-desktop", Some("md.redlines.editor")),
+        );
+        write(
+            "redlines-desktop-2026-11-29-113002.ips",
+            report("redlines-desktop", None),
+        );
+        write("redlines-2026-11-29-113003.ips", report("redlines", None));
+        // Any program of the app's bundle is Redlines', whatever it is called.
+        write(
+            "Helper-2026-11-29-113007.ips",
+            report("Helper", Some("md.redlines.editor")),
+        );
+        // What `cargo test` runs is named as the app is, with more after it, and is no crash of the
+        // app: the test binary of the library, and the one of the command line.
+        let library = "redlines_desktop_lib-5cd971a170d94886";
+        write(
+            &format!("{library}-2026-11-29-113939.ips"),
+            report(library, None),
+        );
+        let program = "redlines-3f2a9c01d4b7e865";
+        write(
+            &format!("{program}-2026-11-29-113940.ips"),
+            report(program, None),
+        );
+        // Another program, a header that isn't one, and a report of another kind.
+        write(
+            "Other-2026-11-29-113004.ips",
+            report("Other", Some("com.example.other")),
+        );
+        write("redlines-2026-11-29-113005.ips", "not a header\n{}".into());
+        write("redlines-desktop-2026-11-29-113006.crash", String::new());
+        let found = |since| {
+            let mut names: Vec<String> = reports_since(&dir, since, "md.redlines.editor")
+                .iter()
+                .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(
+            found(before),
+            [
+                "Helper-2026-11-29-113007.ips",
+                "redlines-2026-11-29-113003.ips",
+                "redlines-desktop-2026-11-29-113001.ips",
+                "redlines-desktop-2026-11-29-113002.ips",
+            ]
+        );
+        assert!(found(SystemTime::now() + Duration::from_secs(60)).is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 }

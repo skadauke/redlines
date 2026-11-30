@@ -31,7 +31,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export interface McpOptions {
+interface McpOptions {
   /**
    * The only tools offered, by name. `tools/list` names these and no others, and a call of any
    * other is an error result that says it isn't there, for the agent to recover from: a

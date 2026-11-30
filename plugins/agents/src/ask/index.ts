@@ -19,11 +19,8 @@ import { type AskDeps, type AskSession, type AskTurn, createAskSession } from '.
 import { askTheme, RAILED } from './styles.ts';
 import { askTarget, setTarget, targetOf } from './target.ts';
 
-export { exchangeAsMarkdown, keepAsComment } from './actions.ts';
-export { findQuote, parseAnswer, quoteCounter, quoteFinder, selectionText } from './answer.ts';
-export { createAskSession, EXPLAIN, askText } from './session.ts';
+export { findQuote } from './answer.ts';
 export type { BubbleSize } from './bubble.ts';
-export type { AskDeps, AskSession, AskState, AskTurn } from './session.ts';
 
 export interface AskOptions extends AskDeps {
   /** Shows a one-line message that doesn't interrupt, for what can't be done. */

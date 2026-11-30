@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LiveLine } from '../runs.ts';
-import { TAB_HINT } from '../field.ts';
 import { type Bubble, type BubbleView, createBubble } from './bubble.ts';
 import type { AskTurn } from './session.ts';
 
@@ -232,7 +231,7 @@ describe('the bubble’s suggested next question (#1380)', () => {
     const field = bubble.el.querySelector('textarea')!;
     expect(field.placeholder).toBe('Ask about this, or press Return');
     bubble.render(view({ turns: [{ ...turn('Q', 'A lien is a claim.'), next: 'Who holds it?' }] }));
-    expect(field.placeholder).toBe(`Who holds it?${TAB_HINT}`);
+    expect(field.placeholder).toBe('Who holds it?');
     const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
     field.dispatchEvent(tab);
     expect(tab.defaultPrevented).toBe(true);

@@ -6,9 +6,9 @@
 import type { Notification, Notifications } from './notifications.ts';
 
 /** The key every document notice is shown with: a new one takes the place of the last. */
-export const DOCUMENT_NOTICE_KEY = 'document-notice';
+const DOCUMENT_NOTICE_KEY = 'document-notice';
 
-export interface DocumentNotice {
+interface DocumentNotice {
   /**
    * Shows what the document says, `text`, once; closes it for null. `onDismiss` runs when the
    * person closes it, for the document to stop saying it.

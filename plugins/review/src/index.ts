@@ -34,8 +34,8 @@ import { applyReview, decideSuggestion, type ReviewContext, spanOf } from './sha
 import { reviewTheme } from './styles.ts';
 
 export type { FieldAttachment, PostedComment } from './comment-box.ts';
-export { icon, type IconName } from './icons.ts';
-export type { PinnedElement, ThreadExtras } from './rail.ts';
+export { icon } from './icons.ts';
+export type { PinnedElement } from './rail.ts';
 export { railSqueezes } from './rail.ts';
 export { visibleSpace } from './shared.ts';
 export { RAIL_GAP } from './styles.ts';
