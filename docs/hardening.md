@@ -223,6 +223,21 @@ re-run. For the change that made a bold change, a row move and a typed edit read
 single decisions: the branch refused 42 decisions that main wrote, and in every one of them main's
 result read otherwise in some order, or reached a dead end.
 
+### A change on disk under unsaved edits: `packages/editor/src/tracked`
+
+`outside-change.test.ts` holds what a window brings in when its file changes on disk under unsaved
+edits (#1352): random documents with every kind of mark, plain edits of their words made elsewhere,
+now and then an agent's suggestion, and an unsaved suggestion of the person's. What comes in reads
+as the file does (its newest view), has no more problems than it, reads as its newest view by
+micromark (the text after front matter, which micromark doesn't know), and rejecting what came in
+gives back what was saved; placed under the person's edit (`rebaseAgentEdit`), it reads as its
+newest view with no more problems than either side. Half the time the person's edit, a deletion or
+a replacement, is of the words the file's writer changed too: where the window takes such a
+placing (`placedWhole`, the window's own check), no marker stands inside another, every mark of
+the file's is there, and rejecting them gives back the person's view (#1620: a deletion on both
+sides was once written into the payload of the other's). The plain edits are written by the agent
+path (`suggestReplace`), so what holds an agent's edit holds them.
+
 ### The block walks: `packages/editor/src/blocks`
 
 `walk.test.ts` plays seeded walks of keys (Return, Backspace, Tab, typing, ⌘Z, an agent's edit, a
@@ -332,6 +347,10 @@ its case; each is a bug. The list is what has been found, not a count of what is
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement
   inside the blank line of the break of the author's own pending split, are written as a
   substitution that keeps the break, so that every order of decisions reads as typed (#447, #419).
+- An agent's edit that deletes the first word of a heading and leaves its space (`## gamma 42` to
+  `##  42`) is written word by word as a substitution of `gamma ` by a space, and the file reads
+  with a leading space in the heading where the view has none (#1608). A change on disk under
+  unsaved edits is written the same way.
 - Delimiters beside another person's marks (#265, #1135, #1136, #1140). A delimiter beside a
   comment's or a highlight's marker, with Track Changes off, is written with the marker moved across
   the run, so that the delimiter stands against its word in the file as in the view; a run typed at

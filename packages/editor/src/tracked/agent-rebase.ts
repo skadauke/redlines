@@ -54,11 +54,12 @@ interface Rebased {
  * offsets are the file's own. Text after the ledger (a ledger is the file's last thing) is not the
  * agent's to change here, and stays as it is.
  */
-function bodyOf(text: string): string {
+export function bodyOf(text: string): string {
   const range = parse(text).ledgerRange;
   // A ledger's range takes the line break that ends the body; a file with none ends the same way.
   if (range) return text.slice(0, range.from);
-  return text.endsWith('\n') ? text.slice(0, -1) : text;
+  // The file's last line break, LF or CRLF, as a ledger's range would take it (#1620).
+  return text.replace(/\r?\n$/, '');
 }
 
 /** What the agent changed in `base`, each change with the words around it. */
@@ -91,10 +92,19 @@ function occurrences(text: string, needle: string): number[] {
   return found;
 }
 
+/** Where the HTML comments of a text are: every marker, and the ledger. */
+function commentSpans(text: string): { from: number; to: number }[] {
+  return [...text.matchAll(/<!--[\s\S]*?(?:-->|$)/g)].map((match) => ({
+    from: match.index,
+    to: match.index + match[0].length,
+  }));
+}
+
 /**
  * Where `change` goes in `text`, when its place is not where it was: the one place whose words
  * fit, or null. A replacement or deletion is found by the text it removes; an insertion by the
- * words on both sides of it.
+ * words on both sides of it. A place inside a comment is none: the words there are another
+ * change's payload, or a note, and a marker written into them would end that comment (#1620).
  */
 function find(
   text: string,
@@ -104,8 +114,18 @@ function find(
   const fit = (from: number, to: number) =>
     commonSuffix(text.slice(0, from), change.before) + commonPrefix(text.slice(to), change.after);
   const total = change.before.length + change.after.length;
+  const spans = commentSpans(text);
+  // A range that reaches into a comment without holding all of it, or a point inside one.
+  const inComment = (from: number, to: number) =>
+    spans.some((span) =>
+      from === to
+        ? span.from < from && from < span.to
+        : span.from < to && from < span.to && !(from <= span.from && span.to <= to),
+    );
   if (change.removed) {
-    const found = occurrences(text, change.removed);
+    const found = occurrences(text, change.removed).filter(
+      (from) => !inComment(from, from + change.removed.length),
+    );
     if (!found.length) return null;
     const scored = found
       .map((from) => ({ from, score: fit(from, from + change.removed.length) }))
@@ -121,7 +141,9 @@ function find(
   const anchor = change.before.slice(-12) + change.after.slice(0, 12);
   if (!anchor)
     return { from: Math.min(change.from, text.length), to: Math.min(change.from, text.length) };
-  const candidates = occurrences(text, anchor).map((at) => at + change.before.slice(-12).length);
+  const candidates = occurrences(text, anchor)
+    .map((at) => at + change.before.slice(-12).length)
+    .filter((at) => !inComment(at, at));
   if (candidates.length === 0) return null;
   const best = candidates
     .map((from) => ({ from, score: fit(from, from) }))
