@@ -30,19 +30,19 @@ We will <!--sub n9xc never lose-->always keep<!--/n9xc--> a note that someone ty
 
 Ada suggested the second, and it is the one to reject, because it promises what the first release does not do.<!--ins p3fh--> The app also writes the notes for you.<!--/p3fh-->
 
-Accept the first and reject the second, from the cards beside the text, from the review bar, or from Review › Review Changes. Each goes through the file the same way, and the file shows what it was before.
+Accept the first and reject the second, from the cards beside the text, from the review bar, or from Review › Review Changes. Each goes through the file the same way. The marks are gone from the file once decided; git keeps what it was.
 
 ## 4. Word
 
-Send this file to someone who uses Word, by choosing File › Export to Word. The changes and the comments arrive as Word's own tracked changes and comments, with their authors and their times. When it comes back, with File › Open .docx…, what the reviewer changed is in the document as changes by name, and nothing of what Ada and Bo did is lost.
+Send this file to someone who uses Word, by choosing File › Export to Word. The changes and the comments arrive as Word's own tracked changes and comments, with their authors and their times. When it comes back, with File › Open .docx…, what the reviewer changed is in the document as changes by name.
 
 ## 5. Quick Look
 
 In Finder, select this file and press Space. The preview shows the document with its changes drawn in each person's color and its comments in the margin, without opening Redlines.
 
-## 6. The same in Quarto
+## 6. A companion in Quarto
 
-[tour.qmd](tour.qmd) is the same plan as a Quarto page, with callouts, columns, cross-references and citations. Open it in the sidebar (⌃⌘S).
+[tour.qmd](tour.qmd) is a companion page in Quarto, with callouts, columns, cross-references and citations. Open it in the sidebar (⌃⌘S).
 
 <!-- redlines
 # If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.

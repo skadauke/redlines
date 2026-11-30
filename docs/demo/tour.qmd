@@ -6,7 +6,7 @@ bibliography: tour.bib
 
 # The plan {#sec-plan}
 
-The same plan as the tour, as a Quarto page. Ada and Bo have left changes in it, and Quarto's own markup is drawn as what it means: a callout is a box, a column is a column, and a reference is a link.
+A companion to the tour, as a Quarto page. Ada and Bo have left changes in it, and Quarto's own markup is drawn as what it means: a callout is a box, a column is a column, and a reference is a link.
 
 ::: {.callout-note}
 ## What this page shows
@@ -31,7 +31,7 @@ The beta is for the first<!--del r7cj  hundred--> teams.
 
 # The reasons {#sec-reasons}
 
-The goal is in @sec-plan, the flow in @fig-flow and the owners in @tbl-owners. The idea that a text and the program that shows it belong together is Knuth's [@knuth1984], and the way to reason about a change in time is Lamport's [@lamport1994, p. 4]. As @knuth1984 says, the author controls the page.
+The goal is in @sec-plan, the flow in @fig-flow and the owners in @tbl-owners. The idea that a text and the program that shows it belong together is Knuth's [@knuth1984], and the way to reason about a change in time is Lamport's [@lamport1994, p. 4]. For more, see @knuth1984.
 
 ![How a file keeps its line endings](line-endings.png){#fig-flow}
 

@@ -50,19 +50,18 @@ Open `docs/demo/tour.md` from Finder or with ⌘O. Its sidebar (⌃⌘S) shows t
 2. **A comment with replies.** Click the margin note on "We keep every edit." *Say:* "Bo asked, Ada
    answered, and Claude added a line. The whole thread is in the file too."
 3. **Edit it yourself.** Turn on Track Changes (the pen at the top right, or ⇧⌘E), change a word, and
-   make another bold with ⌘B. Add a comment with ⌥⌘M, posted with ⌘↩. *Say:* "Bold is a change too, so
-   a reviewer sees it."
+   add a comment with ⌥⌘M, posted with ⌘↩. *Say:* "My change is mine, in my color."
 4. **Accept and reject.** In §3, accept Bo's change and reject Ada's, from the card, or in order with
-   Review › Review Changes. *Say:* "The file shows what it was before, and nothing is lost."
-5. **A Quarto page.** Open `tour.qmd` in the sidebar. *Say:* "The same plan in Quarto. Callouts are
-   boxes, columns are columns, `@fig-flow` is a link, and the citations come from `tour.bib`, the
-   page's own bibliography. Changes work in all of it." Make one tracked edit in a callout.
-6. **The round trip to Word.** In `tour.md`, File › Export to Word…, saved next to it, and open
+   Review › Review Changes. *Say:* "The change is decided and the marks are gone from the file. Git keeps what it was."
+5. **The round trip to Word.** In `tour.md`, File › Export to Word…, saved next to it, and open
    it in Word: the same changes and comments, with their authors. Make a change in Word, save, and
    choose File › Open .docx… in Redlines. *Say:* "Reviewers who live in Word are still in the
    conversation."
-7. **Quick Look.** In Finder, select `tour.md` and press Space. *Say:* "Anyone can see the document
+6. **Quick Look.** In Finder, select `tour.md` and press Space. *Say:* "Anyone can see the document
    with its changes, even without the app."
+7. **A Quarto page.** Open `tour.qmd` in the sidebar. *Say:* "A companion page in Quarto. Callouts are
+   boxes, columns are columns, `@fig-flow` is a link, and the citations come from `tour.bib`, the
+   page's own bibliography. Changes work in all of it." Make one tracked edit in a callout.
 
 ## Part 3: how it is built (3 slides, 3 minutes)
 
@@ -107,8 +106,10 @@ in Claude or Codex.
 Put `docs/demo` back as it was, so that the next run starts from the same documents:
 
 ```sh
+# either
 git restore --source=HEAD -- docs/demo
-docs/demo/reset.sh        # the same, and it removes what a run added (a .docx, a copy)
+# or, which also removes what a run added (a .docx, a copy)
+docs/demo/reset.sh
 ```
 
 ## The journey
