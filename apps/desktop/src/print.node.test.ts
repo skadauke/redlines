@@ -33,7 +33,7 @@ describe('print.css', () => {
     // The page rule is outside `@media print`, where an @page rule is not allowed.
     expect(css.indexOf('@page')).toBeLessThan(css.indexOf('@media print'));
     const rust = readFileSync(new URL('../src-tauri/src/pdf.rs', import.meta.url), 'utf8');
-    expect(rust).toContain('let margin: f64 = 72.0;');
+    expect(rust).toContain('const PAGE_MARGIN: f64 = 72.0;');
   });
 
   it('keeps a short code block and a picture whole, and splits a long block with its box on each page', () => {
