@@ -67,6 +67,7 @@ import {
 import { readBlocks, sameBlocks } from './block-read.ts';
 import {
   assertRowsStay,
+  cellEdits,
   checkTableEdits,
   inOwnInsertedCol,
   inOwnInsertedRow,
@@ -6385,6 +6386,8 @@ function editsOnce(
   // (format §3.5).
   const code = codeEdits(plan, edits, views);
   if (code) return code;
+  // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
+  edits = cellEdits(text, edits, plan.parsed);
   checkTableEdits(text, edits, plan.parsed);
   checkAlignGap(text, edits, plan.parsed);
   // Text that starts with a space, typed right after a bare list marker, is written after the

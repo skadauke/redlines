@@ -39,7 +39,7 @@ interface FillCells {
 
 /** The text after the row's last character that makes cell `col` there: the pipes before the cell's
  * text (ending in the space it begins with) and after it. */
-function pipesFor(
+export function pipesFor(
   text: string,
   row: TableRead['rows'][number],
   col: number,

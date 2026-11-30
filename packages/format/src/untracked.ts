@@ -56,6 +56,7 @@ import { assertPointsRead } from './align-point.ts';
 import { assertPointHolds } from './table-align.ts';
 import { editMoveCopy } from './table-move-edit.ts';
 import {
+  cellEdits,
   checkTableEdits,
   inMovedCol,
   movedCopyAt,
@@ -820,9 +821,12 @@ function editedIn(
   // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
   // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edit = itemStartSpaces(text, edit);
-  const typed = inEol(edit.insert, eolOf(text));
-  if (typed !== '') assertNoMarkup(typed);
   const parsed = parse(text);
+  // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
+  const typed =
+    cellEdits(text, [{ ...edit, insert: inEol(edit.insert, eolOf(text)) }], parsed)[0]?.insert ??
+    '';
+  if (typed !== '') assertNoMarkup(typed);
   checkTableEdits(text, [{ ...edit, insert: typed }], parsed);
   // A deletion that takes all the text of a bare row's first or last cell needs the row's outer pipe,
   // written plain, or the table loses a cell (format §3.7, rule 7).

@@ -25,7 +25,6 @@ import {
 } from './test-helpers.ts';
 import { newestView, originalView } from './views.ts';
 
-const ONE_LINE = 'In a table, write a pipe as \\| and a line break as <br>.';
 const HEAD = '| a | b | c |\n| --- | --- | --- |\n';
 const rowsOf = (text: string) => blockLeaves(text).find((leaf) => leaf.kind === 'table')?.rows;
 const exact = (text: string) => bodyOf(text).replace(/\s+$/, '');
@@ -189,10 +188,12 @@ describe('typing into a cell the row lacks', () => {
     expect(lines(bodyOf(written))[2]).toBe('| 1 |  |');
   });
 
-  it('takes a typed pipe as the format does: refused, and the escaped one is no pipe', () => {
+  it('takes a typed pipe as the format does: written escaped, and the escaped one is no pipe', () => {
     for (const tracked of [true, false]) {
-      expect(() => fill(`${HEAD}| 1 |`, 1, 2, 'a|b', tracked)).toThrow(ONE_LINE);
-      expect(() => fill(`${HEAD}| 1 |`, 1, 2, 'a\nb', tracked)).toThrow(ONE_LINE);
+      // A pipe and a line break typed into the cell are written as a cell holds them (#1601).
+      const typed = fill(`${HEAD}| 1 |`, 1, 2, 'a|b\nc', tracked);
+      expect(rowsOf(newestView(typed.after).text)?.[1]).toEqual(['1', '', 'a|bc']);
+      expect(exact(newestView(typed.after).text)).toBe(`${HEAD}| 1 | | a\\|b<br>c |`);
       const ok = fill(`${HEAD}| 1 |`, 1, 2, 'a\\|b<br>c', tracked);
       expect(exact(newestView(ok.after).text)).toBe(`${HEAD}| 1 | | a\\|b<br>c |`);
       expect(rowsOf(newestView(ok.after).text)?.[1]).toEqual(['1', '', 'a|bc']);

@@ -134,19 +134,41 @@ describe('a cell is one line (rule 1)', () => {
   const text = file(FRUIT);
   const cell = at(text, 'Apples', 3);
 
-  it('refuses a typed pipe and a typed line break, tracked and plain', () => {
-    for (const insert of ['|', 'x|y', '\n', 'a\nb', '\r\n']) {
-      expect(() => trackedEdit(text, type(cell, insert), context(ada, ['k3x9'])), insert).toThrow(
-        ONE_LINE,
+  it('writes a typed pipe as \\| and a typed line break as <br>, tracked and plain (#1601)', () => {
+    // As the old refusal asked the person to write them: the cell keeps its line and its pipes.
+    for (const [insert, written] of [
+      ['|', '\\|'],
+      ['x|y', 'x\\|y'],
+      ['\n', '<br>'],
+      ['a\nb', 'a<br>b'],
+      ['\r\n', '<br>'],
+      ['a\\|b', 'a\\|b'],
+      ['a\\\\|b', 'a\\\\\\|b'],
+    ] as const) {
+      const tracked = track(text, type(cell, insert));
+      expect(bodyOf(tracked), insert).toContain(`| App<!--ins k3x9-->${written}<!--/k3x9-->les |`);
+      expectEveryOrderAlike(insert, tracked, exactly);
+      expect(rowsOf(newestView(tracked).text), insert).toEqual(
+        rowsOf(newestView(plain(text, type(cell, insert))).text),
       );
-      expect(() => untrackedEdit(text, type(cell, insert)), insert).toThrow(ONE_LINE);
+      expect(bodyOf(plain(text, type(cell, insert))), insert).toContain(`| App${written}les |`);
+      expect(
+        rowsOf(newestView(tracked).text)?.map((row) => row.length),
+        insert,
+      ).toEqual([2, 2, 2]);
     }
+    // A replacement of text in one cell, in the header too, and after a backslash that escapes it.
+    const header = at(text, 'Fruit', 2);
+    expect(bodyOf(plain(text, replace(header, header + 1, 'a|b')))).toContain('| Fra\\|bit  |');
+    expect(bodyOf(plain(text, replace(cell, cell + 1, '|')))).toContain('| App\\|es |');
+    const escaped = file(FRUIT.replace('Apples', 'App\\les'));
+    const slash = at(escaped, 'App\\', 4);
+    expect(bodyOf(plain(escaped, type(slash, '|')))).toContain('| App\\|les |');
   });
 
-  it('refuses a replacement that brings a pipe and one that takes a pipe or a line break away', () => {
+  it('refuses a replacement that takes a pipe or a line break away', () => {
     const pipe = at(text, '| Apples');
     for (const edit of [
-      replace(cell, cell + 1, '|'),
       remove(pipe, pipe + 1),
       remove(at(text, '\n| Apples') - 1, at(text, '\n| Apples') + 2),
       remove(at(text, '3     |', 6), at(text, '3     |', 7)),
