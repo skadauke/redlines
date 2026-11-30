@@ -145,7 +145,9 @@ import {
   afterBareDeletion,
   atBlockBoundary,
   atDelimiter,
+  breakAfterIndent,
   delimiterBesideBreak,
+  indentAfterQuote,
   ordersDifferNear,
   ordersReadOtherwiseNear,
   readsOtherMicromark,
@@ -5895,6 +5897,9 @@ function editsWidening(
               next,
               next.segments[0]!.open.from > lineEnd(text, edits[0]!.to),
             );
+          // A line break in front of indented text whose markers stand on the line it leaves
+          // (#1765) is no fine write: it reads otherwise in some order.
+          if (markersAfterIndent(text, edits, written.changes)) throw new ReadsOtherwise();
         }
         return noUnderliningSplit(text, written);
       } catch (error) {
@@ -6080,7 +6085,15 @@ function itemFirstBeside(
 function takesItemFirstLine(text: string, edit: TextChange): boolean {
   if (edit.insert !== '' || edit.from >= edit.to) return false;
   const start = lineStart(text, edit.from);
-  const lead = withoutMarkers(text.slice(start, edit.from));
+  let lead = withoutMarkers(text.slice(start, edit.from));
+  // The line after an item's marker whose text starts with a mark's opener, alone after a task's
+  // box (format §3.3, `- [ ] <!--del k3x9 Tw-->⏎  o`): its text is the item's first line (the last
+  // Delete of a task item's text a key at a time, #1715).
+  if (/^[ \t>]*$/.test(lead) && start > 0) {
+    const above = lineStart(text, start - 1);
+    const line = text.slice(above, lineEnd(text, above));
+    if (/<!--(?:ins|del|sub) /.test(line) && /-->[ \t]*$/.test(line)) lead = withoutMarkers(line);
+  }
   if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+|#{1,6}[ \t]+)?$/.test(lead))
     return false;
   // What stays on the line is markers, and insertions of other people's at most (one typed at the
@@ -6089,6 +6102,31 @@ function takesItemFirstLine(text: string, edit: TextChange): boolean {
     .slice(edit.to, lineEnd(text, edit.to))
     .replace(/<!--ins (\w+)-->[^]*?<!--\/\1-->/g, '');
   return withoutMarkers(rest).trim() === '';
+}
+
+/** A quote's line with markers and nothing else after its `>` and white space (whether that white
+ * space is code's is `indentAfterQuote`'s to say). */
+const MARKERS_AFTER_INDENT = /^([ \t>]*>[ \t]*)(?:<!--[^]*?-->)+[ \t]*$/;
+
+/**
+ * Whether a line break typed in front of indented text after a quote's `>` (`breakAfterIndent`,
+ * #1765) is written with markers on the line it leaves, after the white space of code: blank in
+ * the newest view, that line is text or code in some order of decisions.
+ */
+function markersAfterIndent(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (changes.length === 0 || !breakAfterIndent(text, edits)) return false;
+  const after = applyChanges(text, changes);
+  const first = Math.min(...changes.map((change) => change.from));
+  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const lines = after.slice(lineStart(after, first), lineEnd(after, last)).split(/\r?\n/);
+  return lines.some((line) => {
+    const found = MARKERS_AFTER_INDENT.exec(line);
+    return !!found && indentAfterQuote(found[1]!) >= 4;
+  });
 }
 
 /**
@@ -6117,6 +6155,15 @@ export function readsOtherAtBoundary(
     CLOSER_BEFORE_ITEM.test(applyChanges(text, changes)) &&
     // (The item is outside the paragraph that the change is in, so the whole file is read.)
     readsOtherMicromark(text, changes, true)
+  ) {
+    return true;
+  }
+  // A line break typed in front of indented text, after a quote's `>` (#1765): the
+  // line it leaves is blank in the newest view, and a fine write that puts markers on it, after
+  // the white space of code, makes it a line of text or code in some order of decisions.
+  if (
+    breakAfterIndent(text, edits) &&
+    (markersAfterIndent(text, edits, changes) || readsOtherMicromark(text, changes))
   ) {
     return true;
   }
