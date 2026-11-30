@@ -630,6 +630,8 @@ function defaultAppRow(deps: PaneDeps): HTMLElement {
   };
   /** What the `.qmd` line said when the pane was drawn, for where a press leaves it as it was. */
   let qmdBefore = '';
+  /** Whether another app opened `.qmd` files then: if the press left them be, they are still to do. */
+  let qmdOther = false;
   const sayQmd = (text: string, failed: boolean) => {
     qmdNote.classList.toggle('rl-pref-failure', failed);
     qmdNote.textContent = text;
@@ -644,6 +646,7 @@ function defaultAppRow(deps: PaneDeps): HTMLElement {
       make.disabled = app.status === 'redlines' && app.qmd?.status !== 'other';
       say(opensMarkdown(app), false);
       qmdBefore = app.qmd ? opensQmd(app.qmd) : '';
+      qmdOther = app.qmd?.status === 'other';
       sayQmd(qmdBefore, false);
     },
     // Where the app can't be asked, the line says nothing until the button is pressed.
@@ -679,7 +682,7 @@ function defaultAppRow(deps: PaneDeps): HTMLElement {
         // Where `.qmd` files weren't asked for, the line is what it was.
         if (qmd) sayQmd(qmd.text, qmd.failed);
         else sayQmd(qmdBefore, false);
-        if (markdownKept || qmd?.failed) back();
+        if (markdownKept || (qmd ? qmd.failed : qmdOther)) back();
       },
       (error: unknown) => {
         say(error instanceof Error ? error.message : String(error), true);

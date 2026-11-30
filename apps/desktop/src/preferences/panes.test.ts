@@ -1426,6 +1426,37 @@ describe('the panes', () => {
       expect(noneRow.failed()).toBe(true);
     });
 
+    it('says that .qmd files still do not open in Redlines when macOS refused them, beside Markdown made', async () => {
+      const { container } = draw('general', {
+        defaultApp: () => Promise.resolve(example([])),
+        makeDefaultApp: () =>
+          Promise.resolve({ outcome: 'made', qmd: { outcome: 'kept', app: null } }),
+      });
+      const row = defaultApp(container);
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      row.press();
+      await vi.waitFor(() => expect(row.said()).toBe('Markdown files now open in Redlines.'));
+      expect(qmdLine(container)?.textContent).toBe('.qmd files still don’t open in Redlines.');
+      expect(qmdLine(container)?.classList.contains('rl-pref-failure')).toBe(true);
+      expect(row.button.disabled).toBe(false);
+    });
+
+    it('gives the button back when .qmd files were left to ask for', async () => {
+      // macOS reported an error for Markdown files and asked no more, but Redlines opens them all
+      // the same: `.qmd` files are another app's still, and the button has them left to do.
+      const { container } = draw('general', {
+        defaultApp: () => Promise.resolve(example(['rmd'])),
+        makeDefaultApp: () => Promise.resolve({ outcome: 'made' }),
+      });
+      const row = defaultApp(container);
+      await vi.waitFor(() => expect(qmdLine(container)).not.toBeNull());
+      const before = qmdLine(container)?.textContent;
+      row.press();
+      await vi.waitFor(() => expect(row.said()).toBe('Markdown files now open in Redlines.'));
+      expect(qmdLine(container)?.textContent).toBe(before);
+      expect(row.button.disabled).toBe(false);
+    });
+
     it('leaves the .qmd line as it was when the app did not ask for them', async () => {
       const { container } = draw('general', {
         defaultApp: () => Promise.resolve(example(['rmd'])),

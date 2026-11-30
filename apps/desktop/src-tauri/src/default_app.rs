@@ -294,9 +294,12 @@ pub fn read_after(
 /// Makes Redlines the default app for the kinds of file that `plan` names, asking macOS for each in
 /// turn, Markdown first, with `ask`, which waits for macOS and the person, and reading who opens
 /// it afterwards with `read`, as `read_after` does. Each kind is told by what opens it after the
-/// change, as `outcome` says, and a failure macOS reports for either, unless Redlines opens the
-/// files all the same, is the answer. If the person says no where macOS asks, no more is asked:
-/// what they declined stays declined, and `.qmd` files are left out of the answer.
+/// change, as `outcome` says. If the person says no where macOS asks, or macOS refuses with an
+/// error, no more is asked: what they declined stays declined, and an answer that comes later would
+/// only be lost behind the failure. So `.qmd` files are left out of the answer. A failure macOS
+/// reports is the answer, with its reason, unless Redlines opens the files all the same; but one
+/// for `.qmd` files after Markdown files were asked for is told as the files still not opening in
+/// Redlines, so that it hides nothing that was made.
 pub fn make(
     plan: &Plan,
     identifier: &str,
@@ -306,8 +309,8 @@ pub fn make(
 ) -> Result<Made, String> {
     let Plan::Ask {
         bundle,
-        markdown,
-        qmd,
+        markdown: ask_markdown,
+        qmd: ask_qmd,
     } = plan
     else {
         return Ok(Made {
@@ -315,27 +318,39 @@ pub fn make(
             qmd: None,
         });
     };
-    let mut declined = false;
+    let mut stopped = false;
     let mut one = |kind: Kind| -> Option<Result<Changed, String>> {
-        if declined {
+        if stopped {
             return None;
         }
         let answer = ask(bundle, kind);
-        declined = answer == Answer::Cancelled;
+        stopped = answer != Answer::Done;
         let after = read_after(&answer, identifier, READS_AFTER, || read(kind), &mut pause);
         Some(outcome(answer, after.as_ref(), identifier))
     };
     // Redlines opens what isn't asked for: it was so already.
-    let markdown_changed = if *markdown {
+    let markdown = if *ask_markdown {
         one(Kind::Markdown).unwrap_or(Ok(Changed::Made))
     } else {
         Ok(Changed::Made)
     };
-    let qmd_changed = if *qmd { one(Kind::Qmd) } else { None };
-    Ok(Made {
-        markdown: markdown_changed?,
-        qmd: qmd_changed.transpose()?,
-    })
+    let qmd = if *ask_qmd { one(Kind::Qmd) } else { None };
+    match (markdown, qmd) {
+        (Err(why), _) => Err(why),
+        (Ok(markdown), None) => Ok(Made {
+            markdown,
+            qmd: None,
+        }),
+        (Ok(markdown), Some(Ok(qmd))) => Ok(Made {
+            markdown,
+            qmd: Some(qmd),
+        }),
+        (Ok(markdown), Some(Err(_))) if *ask_markdown => Ok(Made {
+            markdown,
+            qmd: Some(Changed::Kept { app: None }),
+        }),
+        (Ok(_), Some(Err(why))) => Err(why),
+    }
 }
 
 /// The app at `bundle`, as Preferences names it: as Finder does, without `.app`, and by the
@@ -1119,7 +1134,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_of_either_ask_is_said_unless_redlines_opens_the_files_all_the_same() {
+    fn a_failure_is_said_unless_redlines_opens_the_files_all_the_same_and_hides_nothing_made() {
         let redlines = || Some(app("Redlines", REDLINES));
         let why = "The operation couldn’t be completed. (OSStatus error -54.)";
         let mut macos = Macos::new(
@@ -1132,8 +1147,22 @@ mod tests {
                 (Kind::Qmd, vec![Some(example_editor())]),
             ],
         );
+        // Markdown went through, and macOS refused `.qmd` files with an error: the answer says both,
+        // not the failure alone, which would hide what was made. The reason isn't kept for it.
         assert_eq!(
             macos.run(&asks(INSTALLED, true, true)),
+            Ok(Made {
+                markdown: Changed::Made,
+                qmd: Some(Changed::Kept { app: None })
+            })
+        );
+        // Nothing was made before it, so the failure is the answer, with its reason.
+        let mut macos = Macos::new(
+            vec![(Kind::Qmd, Answer::Failed(why.to_owned()))],
+            vec![(Kind::Qmd, vec![Some(example_editor())])],
+        );
+        assert_eq!(
+            macos.run(&asks(INSTALLED, false, true)),
             Err(format!("Redlines wasn’t made the default app: {why}"))
         );
         // Redlines opens them after all, whatever macOS said.
@@ -1194,6 +1223,49 @@ mod tests {
                 })
             })
         );
+    }
+
+    #[test]
+    fn an_error_from_macos_ends_the_asking_too() {
+        // macOS refuses the first ask with an error: the person isn't asked about `.qmd` files, so
+        // nothing is changed behind an answer that says only the failure.
+        let redlines = || Some(app("Redlines", REDLINES));
+        let why = "The operation couldn’t be completed. (OSStatus error -54.)";
+        let mut macos = Macos::new(
+            vec![
+                (Kind::Markdown, Answer::Failed(why.to_owned())),
+                (Kind::Qmd, Answer::Done),
+            ],
+            vec![
+                (Kind::Markdown, vec![Some(text_edit())]),
+                (Kind::Qmd, vec![redlines()]),
+            ],
+        );
+        assert_eq!(
+            macos.run(&asks(INSTALLED, true, true)),
+            Err(format!("Redlines wasn’t made the default app: {why}"))
+        );
+        assert_eq!(macos.asked, [(PathBuf::from(INSTALLED), Kind::Markdown)]);
+        // Redlines opens Markdown files all the same: that is the answer, and `.qmd` files are
+        // left out of it, not asked for.
+        let mut macos = Macos::new(
+            vec![
+                (Kind::Markdown, Answer::Failed("no".to_owned())),
+                (Kind::Qmd, Answer::Done),
+            ],
+            vec![
+                (Kind::Markdown, vec![redlines()]),
+                (Kind::Qmd, vec![redlines()]),
+            ],
+        );
+        assert_eq!(
+            macos.run(&asks(INSTALLED, true, true)),
+            Ok(Made {
+                markdown: Changed::Made,
+                qmd: None
+            })
+        );
+        assert_eq!(macos.asked, [(PathBuf::from(INSTALLED), Kind::Markdown)]);
     }
 
     #[test]

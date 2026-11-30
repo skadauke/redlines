@@ -239,7 +239,7 @@ The window, on the desktop:
   opens, since it opens only Markdown and text files: ".qmd files open in Example Editor. Their
   file type is shared with .mdx and .rmd files, which would open in Redlines too, though it opens
   only .rmd of them." The row says what became of each kind, and asks no more of macOS where the
-  person said no to the first. It refuses a copy that won't stay where it runs, as the command line's Install does
+  person said no to the first, or macOS refused it with an error. It refuses a copy that won't stay where it runs, as the command line's Install does
   (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
   Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
   of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
