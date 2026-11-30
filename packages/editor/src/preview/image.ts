@@ -219,6 +219,11 @@ class ImageWidget extends WidgetType {
   readonly selected: boolean;
   /** The image is all of a link's text, which opens with the key that opens (design §5.2). */
   readonly linked: boolean;
+  /**
+   * Where the image starts in the text: with what else it draws from, the place of the picture that
+   * a line drawn again hands its element to (`keepFor`). Not part of what makes two widgets equal.
+   */
+  readonly at: number;
 
   constructor(
     alt: string,
@@ -229,8 +234,10 @@ class ImageWidget extends WidgetType {
     path: string | null = null,
     selected = false,
     linked = false,
+    at = -1,
   ) {
     super();
+    this.at = at;
     this.path = path;
     this.selected = selected;
     this.linked = linked;
@@ -360,6 +367,7 @@ class ImageWidget extends WidgetType {
       frame.append(handle);
     }
     shown.set(wrap, this);
+    keepFor(view, this, wrap, frame, img);
     return wrap;
   }
 
@@ -388,6 +396,7 @@ class ImageWidget extends WidgetType {
       this.path,
       other.selected,
       this.linked,
+      this.at,
     ).eq(other);
   }
 
@@ -421,6 +430,7 @@ class ImageWidget extends WidgetType {
   /** A drag on a handle ends with the widget, whose pointer events then have nowhere to go. */
   override destroy(dom: HTMLElement): void {
     drags.get(dom)?.();
+    handOver(dom);
   }
 
   /** A click on the image selects it (`imageSelection`); a handle is pressed instead. */
@@ -431,6 +441,74 @@ class ImageWidget extends WidgetType {
 
 /** The widget each drawn image shows, for `updateDOM` to tell what changed. */
 const shown = new WeakMap<HTMLElement, ImageWidget>();
+
+/** The pictures a view drew last, by place and look, and what each element is for. */
+interface Kept {
+  wrap: HTMLElement;
+  frame: HTMLElement;
+  img: HTMLImageElement;
+}
+const latest = new WeakMap<EditorView, Map<string, Kept>>();
+const owners = new WeakMap<HTMLElement, { view: EditorView; key: string }>();
+
+/** The most pictures a view remembers. */
+const KEPT = 48;
+
+/**
+ * A picture drawn again keeps its image (#1573). CodeMirror draws a line again when its decorations
+ * change (a selection across blocks makes it a whole block) or the window moves, and a picture that
+ * starts the changed stretch is made again, not taken from the old line: its new `<img>` is blank
+ * until it has loaded and decoded, and the picture flashed as an empty box in the selection's tint.
+ * The picture is remembered here by its place and what it is drawn from; `handOver`, called as the
+ * old one is let go, gives its loaded image to the one that replaces it.
+ */
+function keepFor(
+  view: EditorView,
+  widget: ImageWidget,
+  wrap: HTMLElement,
+  frame: HTMLElement,
+  img: HTMLImageElement,
+): void {
+  const key = JSON.stringify([
+    widget.at,
+    widget.alt,
+    widget.url,
+    widget.own,
+    widget.width,
+    widget.align,
+    widget.path,
+    widget.linked,
+  ]);
+  let kept = latest.get(view);
+  if (!kept) latest.set(view, (kept = new Map()));
+  kept.delete(key);
+  kept.set(key, { wrap, frame, img });
+  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+  owners.set(wrap, { view, key });
+}
+
+/**
+ * The picture at `dom` is being let go: when another was made for the same place and look in the
+ * same update, it takes the image of this one, which is drawn already, in place of its own, which
+ * is not. The update is not painted until it is done, so nothing blinks.
+ */
+function handOver(dom: HTMLElement): void {
+  const owner = owners.get(dom);
+  if (!owner) return;
+  const kept = latest.get(owner.view);
+  const next = kept?.get(owner.key);
+  if (!kept || !next) return;
+  if (next.wrap === dom) {
+    // Not replaced: the line went out of the window, or the picture is gone.
+    kept.delete(owner.key);
+    return;
+  }
+  const old = dom.querySelector<HTMLImageElement>(':scope > .rl-image-frame > img');
+  if (!old || !old.complete || old.naturalWidth === 0 || next.img.parentNode !== next.frame) return;
+  next.frame.replaceChild(old, next.img);
+  next.img = old;
+  placeHandles(owner.view, next.wrap, next.frame);
+}
 
 /**
  * A handle stands outside the picture, unless that is outside the text column (a column-wide
@@ -626,6 +704,7 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
       path,
       selected,
       isLinked(node),
+      image.from,
     ),
     imageAtom: true,
   });
