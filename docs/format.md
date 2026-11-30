@@ -2094,8 +2094,21 @@ item, a rule under the item, or a heading as its first block, which read otherwi
 widened to a replacement of their unit (§3.12). Where the unit holds another person's change, as
 their deletion of the block after it with a sibling after that, or their insertion at the end of
 the text, no replacement is written either: the deletion is refused, in the words that name whose
-change to decide first ("Decide Bo Chen's change to the block next to this one first."), with
-Track Changes on in the editor as in the library.
+change to decide first ("This edit can't be tracked beside Bo Chen's change to the block next
+to it."), with Track Changes on in the editor as in the library.
+
+The text deleted a key at a time comes to the same write (#1519): the last character, beside the
+author's own pending deletion of the rest of the line (`- T<!--del k3x9 wo-->` and Backspace, or
+Delete in front of `o`), takes that deletion in, and the two are written as the deletion of the
+whole text at once, in the author's mark (`- <!--del k3x9 Two\n\n  -->`⏎`  Three.`). Before, the
+own mark's opener, alone after the marker, was taken for another person's mark cut after a prefix
+(#430), no fine form was written, and the list was replaced, with `Three.` out of the item in the
+newest view.
+
+A task item's box stays in front of the opener, alone on its line as after a bullet (§3.3), and the
+next item's text, where it comes up to the box (`- [ ] <!--del k3x9 Two\n- [ ] -->`⏎`  Three`), is
+on the line after it. GFM reads the box and the text on the next line as the item's, and no reader
+shows that line break: the suites' oracle reads it as the space of `- [ ] Three` (§12).
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
 in the file) is written after the marker, never before it: the newest view has nothing there, so
@@ -5114,7 +5127,10 @@ R users can still get full fidelity: the R package can run the TypeScript export
   anchors.
 - The test oracle, micromark 4.0.2, reads GitHub Flavored Markdown tables and strikethrough, as
   the file is read (§9.1): a table is one block whose cells, row by row, the tests compare, so that
-  every allowed edit to a table's text can be judged by how the cells read.
+  every allowed edit to a table's text can be judged by how the cells read. It compares the HTML
+  without the comments and without white space that no reader shows: before a line break or a
+  closing tag, the line break after an item's opener (`- <!--ins k3x9-->`⏎`  a`), and the line
+  break after a task item's box there (`- [ ] <!--ins k3x9-->`⏎`  a`, read as `- [ ] a`, #1519).
 - Markup that breaks these rules, for example after a bad merge, is reported, shown with a warning
   and otherwise treated as text, so the document still opens.
 
