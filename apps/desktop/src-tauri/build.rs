@@ -74,6 +74,7 @@ const COMMANDS: &[&str] = &[
     "missing_pictures",
     "move_file",
     "open_about",
+    "open_acknowledgements",
     "open_default",
     "open_files_and_folders_settings",
     "open_link",
