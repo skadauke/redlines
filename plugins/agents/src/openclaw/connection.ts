@@ -2,7 +2,7 @@
 // person made, and a flag for each secret that is kept. No secret ever reaches the window; the flags
 // say only that a file exists.
 
-export type Level = 'read' | 'suggest' | 'edit';
+type Level = 'read' | 'suggest' | 'edit';
 
 /** What `openclaw_connections` returns for each connection (`View` in agents/connections.rs). */
 export interface OpenClawConnection {

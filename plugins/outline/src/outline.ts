@@ -18,7 +18,7 @@ import { type Heading, headingsOf } from './headings.ts';
 import { STYLE, STYLE_ID } from './styles.ts';
 
 /** Where the editor's pane is, which the outline is placed by. */
-export interface PaneBox {
+interface PaneBox {
   /** The element that holds the outline: the pane's parent, which the outline is positioned in. */
   host: HTMLElement;
   /** The pane's left and top in `host`, and its height, in px. */
