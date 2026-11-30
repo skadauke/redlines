@@ -28,8 +28,11 @@ export type DocumentKind = 'markdown' | 'plain-only';
 export interface IncludeHost {
   /** The text of the included file, or null where it can't be read. */
   read(path: string): Promise<string | null>;
-  /** Opens the included file, as a document of its own. */
-  open(path: string): void;
+  /**
+   * Opens the included file, as a document of its own. With `newWindow` (a ⇧-click on Open, #1587)
+   * in a window of its own, where the host has windows.
+   */
+  open(path: string, options?: { newWindow?: boolean }): void;
   /**
    * The path of the open document, as the host has it, for what Quarto leaves beside a document and
    * above it (`_freeze/`, `keep-md`, `keep-ipynb`; read through `read`, which stays inside the

@@ -369,13 +369,16 @@ The window, on the desktop:
   time. The pen is named Track Changes and pressed (`aria-pressed`) while Track Changes is on; its
   menu is Review.
 - **The outline button** (#1193). The first of the three icons at the right of the title bar, left
-  of the eye, opens the outline as a window under the button, over the page (pressed while it
-  shows). As the menus beside it do, the window opens when the pointer rests on the button, without
-  taking the focus from the text, and goes soon after the pointer has left both (#1392); a click
-  pins it open and puts the keyboard in it, and a second click puts it away. It lists every
-  heading, goes to one on a click and then goes away, and goes away on Esc or a press elsewhere.
-  It reaches the outline at every text size: the outline in the left margin has no room at the
-  largest sizes, and the window does not depend on the margin.
+  of the eye, shows the outline as a window under the button, over the page (pressed while it
+  shows). As the menus beside it do, the window shows when the pointer rests on the button, without
+  taking the focus from the text, and goes soon after the pointer has left both (#1392), and on
+  Esc. A click on the button changes nothing, and the window never moves (#1581). It lists every
+  heading, goes to one on a click and then goes away, and goes away on a press elsewhere. The
+  button has no hint, for resting on it is showing. A document with one heading has an outline; with
+  none the button is dimmed and says why on hover ("The outline needs a heading."), and nothing
+  else says it. Return and Space on the focused button show the outline for the keyboard, as View ›
+  Show Outline does. It reaches the outline at every text size: the outline in the left margin has
+  no room at the largest sizes, and the window does not depend on the margin.
   (It took the place of the wrench, which showed the toolbar docked: the toolbar is summoned as
   below, and Preferences keeps it docked.)
 - **A toolbar, shown only when summoned** (#504). It is summoned two ways, and Preferences can keep
@@ -500,7 +503,7 @@ The window, on the desktop:
   has Show/Hide Word Count (#536). The toolbar replaces the selection toolbar of §5.12.
 - **No number badges.** Counts appear where you look for them, such as "Change 3 of 17" on the
   review bar.
-- **Outline.** In a document with two or more headings, a column of short lines stands in the left
+- **Outline.** In a document with a heading, a column of short lines stands in the left
   margin, one for each heading, longer for the higher levels, with the line of the section you are
   reading in ink as you scroll. Where the page can go no further, so that the last headings can't
   reach the top, it is the last one in view, and a heading you clicked stays the one you are
@@ -510,7 +513,7 @@ The window, on the desktop:
   the page. It stands in the pane the text scrolls in, so it moves with the file sidebar, takes no
   click but its own (the margin beside it holds the change bars), and shows its lines only where the
   margin has room for them beside the bars; where it has none, View › Show Outline (⌃⌘O) opens the
-  list, and says so when there are fewer than two headings. The list is a navigation landmark of
+  list, and says so when there is no heading. The list is a navigation landmark of
   buttons for VoiceOver: ⌃⌘O puts the focus on the heading you are reading, the arrows move between
   headings, Return goes to one and Escape gives the focus back to the text. Headings read as the
   text does with every pending change accepted, in every view: a heading deleted whole isn't listed,
@@ -587,7 +590,11 @@ Redlines covers everything in the Markdown Guide's
   triple-click the line, a drag what it passes, Shift extends, and a right-click's menu acts there.
   Nothing moves while the button is down: the div opens to its source when it comes up (a click
   waits a moment for a second), its fences as small gray chips and the columns one under the other,
-  for editing, and it is drawn again when the caret leaves. Up and Down step into it from the line
+  for editing, and it is drawn again when the caret leaves. While it is open, each column is
+  outlined faintly, from its fence to its last line, with its width on the top edge ("30%": the share
+  it gets in the drawing, whether the document gives it or it takes what the others leave), so that
+  where each starts and ends, and how wide it is drawn, can be told (#1583); the outlines are a
+  layer under the text, and each fence has a little room above it. Up and Down step into it from the line
   above or below; Select All leaves it drawn. A click on a column's change bar switches the look, as
   a bar elsewhere does. Any
   other div is a chip for its opening fence and its text. A columns div whose fence a change or a
@@ -597,8 +604,10 @@ Redlines covers everything in the Markdown Guide's
   Quarto reads it (the included file's text pasted in), and as the rest of the document is drawn:
   callouts, math, references, citations, and the included file's own tracked changes and comments,
   from its own ledger, in a read-only reading view (#1358). It is marked lightly: a thin rule in the
-  margin, the file's name above it in the interface's small size, and Open; a file that can't be
-  read says "not found". The document's references reach the include's targets and the include's
+  margin, the file's name above it in the interface's small size, and Open, a light gray pill (the
+  chips' ground, darker under the pointer): a click opens the file here, a ⇧-click (⇧-Return from
+  the keyboard) in a window of its own, and resting on it says both in the app's hint (#1587); a
+  file that can't be read says "not found". The document's references reach the include's targets and the include's
   reach the document's, numbered together as Quarto numbers them, and the outline lists the
   include's headings at its place (a click there scrolls to it and leaves the caret). An include of
   an include is drawn too, a few deep. The included file is read again when the window comes back
@@ -1132,7 +1141,9 @@ mode has no counterpart in the desktop app.
 - **Your own comments and replies can be edited and deleted** (#1375), as format §4 allows their
   author alone. Each of yours has a ⋯ at the end of its first line (the comment's after Reply and
   Resolve), shown with the note's other actions; nobody else's has one. Its menu has Edit and
-  Delete.
+  Delete. The review card that the toolbar stacks above its bar has them in the same places
+  (#1577): each entry's ⋯ ends its own first line, the comment's too, and the card's last row is
+  Resolve and Reply alone.
   - **Edit** opens the text in place, in a box whose Save (⌘↩) writes the new text and the time in
     `edited`; Escape and Cancel leave it as it was, and empty text can't be saved (Save is off: to
     take a comment away is to delete it). The text then ends with "(edited)", whose hint says
@@ -1146,8 +1157,10 @@ mode has no counterpart in the desktop app.
   words is pending, the note is as it was, and the comment's tint covers the struck words. Once the
   deletion is accepted (or the insertion it was on rejected), the comment is a point, a small dot
   where the words were, and its note begins with a line in grays: "On deleted text" and the old
-  words struck through, from `quote`, cut after two lines, with all of it as the hint. Undone, or
-  with the deletion rejected, the note is as it was. A thread with no anchor at all, as a hand
+  words struck through, from `quote`, cut after two lines, with all of it as the hint. A click on
+  the dot opens and selects its note, as a click on commented text does (#1578): the caret on
+  either side of the dot's hidden marker is on the comment. Undone, or with the deletion
+  rejected, the note is as it was. A thread with no anchor at all, as a hand
   edit leaves it, sits at the end of the document, and its line says "Detached", its quote, and
   offers Attach to Selection, grayed while nothing is selected, which anchors the thread on the
   selection as one step to undo. One anchored in a pending replacement's old text is not
@@ -1826,7 +1839,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption, an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363); printing doesn't hold it yet, #1354. A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it, a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
 - paste options after a paste: keep formatting, plain text, code, or download the images;
