@@ -309,8 +309,14 @@ export function underlineOfBreak(text: string, start: number): number | undefine
  * break ends, which tells how far the next line's indentation belongs to the break. 0 when `rest`
  * does not start with a line break. `underline` is false when the line break in front of `rest` is
  * made up, with no line before it (the start of a body): the first line is then no underline.
+ * `itemIndent` takes an item's indentation after a quote's markers too (below).
  */
-export function breakLength(linePrefix: string, rest: string, underline = true): number {
+export function breakLength(
+  linePrefix: string,
+  rest: string,
+  underline = true,
+  itemIndent = false,
+): number {
   const first = /^(?:[ \t]*|\\)\r?\n/.exec(rest);
   if (!first) return 0;
   let position = first[0].length;
@@ -326,10 +332,12 @@ export function breakLength(linePrefix: string, rest: string, underline = true):
   const prefix = BREAK_PREFIX.exec(line)?.[0] ?? '';
   let container = prefix;
   // In a list in a quote, a line of an item's text has the quote's markers and the item's
-  // indentation after them, as the item's continuation (`>     ` under `>   - `): all of it is the
-  // break's, not the quote's markers alone, which left the indentation as the text's own and the
-  // line read as more of the item only by chance (#1300).
+  // indentation after them, as the item's continuation (`>     ` under `>   - `). With `itemIndent`
+  // all of it is the break's, not the quote's markers alone, which leave the indentation as the
+  // text's own: a typed div's fence is read at its line's start only so (#1300). Everywhere else
+  // the markers alone are the break's, as the writers that place a split's marks read it.
   if (
+    itemIndent &&
     />/.test(prefix) &&
     !/[-*+\d\]]/.test(prefix) &&
     indent.length > prefix.length &&

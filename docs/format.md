@@ -590,10 +590,7 @@ that paragraph. In a list under review that is most of them. A mark is apart whe
   the line ends there.
 
 A mark touches what its decisions take away or bring back, and a split stands for its break: the
-line break, a blank line and the prefix of the next line, which rejecting it takes away. In a list
-in a quote, the prefix of a line of an item's text is the quote's markers and the item's indentation
-after them (`>     ` under `>   - `), as the item's lines are indented to its text outside a quote
-(#1300): the indentation is no text of the next line. So a split
+line break, a blank line and the prefix of the next line, which rejecting it takes away. So a split
 at the end of the line before a paragraph, or before the blank line above it, touches the paragraph,
 and its marks are not apart: rejecting the split would join the paragraph to the block before it.
 
@@ -5058,8 +5055,17 @@ A file changes only when its content does.
   (a line of the div that leaves the item, which has no form), the person is asked before it is made
   without tracking, "A div in a list item can't be tracked here, since more of the list follows it.
   Make the edit without tracking?" (§3.13), and an agent, which can't be asked, is told the same
-  words. A div in a list in a quote
-  nested two levels deep, with more of the list after it, is not built.
+  words. In a list in a quote the item's lines have the quote's markers and the item's indentation
+  after them (`>     ` under `>   - `), and the typed div is read after all of it, so that its fence
+  starts its line's text, as outside a quote (#1300); the splits before the div still stand for the
+  quote's markers alone, as everywhere. A blank line with fewer of the quote's markers ends the quote
+  and the list in it, so the closer stands at the quote's prefix there whatever follows. A lone fence
+  line typed in an item (`- one` and `⏎  :::`) that closes no div opened above it in the item is text
+  to pandoc too, and takes the closer at its end (`- one<!--ins k3x9--><!--split m4zp-->⏎  :::<!--/k3x9-->`):
+  behind the bullet of the line the typing started on the closer would start an item nobody typed,
+  and alone behind the item's indentation it would leave a line of spaces in the newest view. One
+  that closes a div opened above it in the item stands as a typed div does, its closer outside the
+  list, or in the item after a blank line, or the list replaced (#1300).
 - knitr runs code it finds inside HTML comments, in payloads and in the ledger alike, so both
   escape every backtick (§2.5). This was verified with knitr 1.51.
 - No Redlines comment starts with `#`, which Jupytext's cell markers and Quarto's editing comments
