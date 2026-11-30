@@ -742,6 +742,8 @@ class Rail {
   private destroyed = false;
   /** Each note's height as last measured, for the notes parked in a pinch and those not built. */
   private readonly heightOf = new Map<string, number>();
+  /** The height each note had at rest, compact, when it was built: what a fold goes by (#1377). */
+  private readonly compactOf = new Map<string, number>();
   /** The part of the page that could be seen at the last measure or scroll (see `nearScreen`). */
   private seenLast: Span | null = null;
   /** Keeps this document's drafts in the host's store, when it has one. */
@@ -1039,7 +1041,13 @@ class Rail {
       view.remove();
       this.views.delete(id);
     }
-    if (this.popover && !ids.has(this.popover.id)) this.popover = null;
+    if (this.popover && !ids.has(this.popover.id)) {
+      // A badge is keyed by its block's first note, which a decision can take away (resolving it):
+      // the panel stays open, on the key of the block's new first note.
+      const gone = this.popover.id;
+      const next = [...this.foldedIn].find(([id, key]) => key === gone && ids.has(id))?.[0];
+      this.popover = next === undefined ? null : { ...this.popover, id: next };
+    }
     // Only the notes near the screen are built (#697); one with its box open, the focus, the
     // selection or its dot's popover stays, wherever it is.
     const near = this.nearScreen(BUILD_DISTANCE);
@@ -1085,6 +1093,7 @@ class Rail {
     // A note that is gone leaves no height behind.
     const here = new Set(notes.map(({ id }) => id));
     for (const id of this.heightOf.keys()) if (!here.has(id)) this.heightOf.delete(id);
+    for (const id of this.compactOf.keys()) if (!here.has(id)) this.compactOf.delete(id);
     this.decorations = selected
       ? highlight(selected, colorClass(state, selected.by), state.doc)
       : Decoration.none;
@@ -1312,13 +1321,25 @@ class Rail {
     const limit = (seen.bottom - seen.top) / FOLD_SCREENS;
     if (!(limit > 0) || open.length < 2) return [];
     const { state } = this.view;
+    // A card not built, or parked, has the compact height it had when it was seen, or what the
+    // others have: never its whole height, which would fold blocks that unfold as it is built.
+    const seenAtRest = [...this.compactOf.values()];
+    const average = seenAtRest.length
+      ? seenAtRest.reduce((sum, h) => sum + h, 0) / seenAtRest.length
+      : ESTIMATE_HEIGHT * k;
     const crowd = open.map((i) => {
       const note = notes[i];
       const view = note && this.views.get(note.id);
+      let height = note ? (this.compactOf.get(note.id) ?? average) : (heights[i] ?? 0);
+      if (note?.host) height = heights[i] ?? 0;
+      if (note && view && !parked[i]) {
+        height = view.compactHeight();
+        this.compactOf.set(note.id, height);
+      }
       return {
         top: (lines[i]?.top ?? 0) - NOTE_LIFT * k,
         // A card at rest, compact, whatever it is now: the folds don't change as one is selected.
-        height: view && !parked[i] ? view.compactHeight() : (heights[i] ?? 0),
+        height,
         block: blockStartAt(state, Math.min(note?.pos ?? 0, state.doc.length)),
         fixed:
           !note ||
@@ -1579,12 +1600,21 @@ class Rail {
    */
   private drawFolds(layout: Layout): void {
     const { notes, folds } = layout;
+    const before = this.foldedIn;
     this.foldedIn = new Map(
       folds.flatMap((fold) => {
         const key = notes[fold[0] ?? 0]?.id ?? '';
         return fold.map((i): [string, string] => [notes[i]?.id ?? '', key]);
       }),
     );
+    // A resolved note that stays in the rail gives way, and the block's first note is another: the
+    // panel stays open, on the key of the block's new first note.
+    const shown = this.popover?.id;
+    if (this.popover && shown !== undefined && !folds.some((f) => notes[f[0] ?? 0]?.id === shown)) {
+      const now = [...before].find(([id, key]) => key === shown && this.foldedIn.has(id))?.[0];
+      const next = now === undefined ? undefined : this.foldedIn.get(now);
+      if (next !== undefined) this.popover = { ...this.popover, id: next };
+    }
     for (const [id, view] of this.views) {
       view.setFolded(this.foldedIn.has(id));
       view.setOpen(this.isOpen(id));
@@ -1619,7 +1649,11 @@ class Rail {
     badge.addEventListener('mousedown', (event) => event.preventDefault());
     badge.addEventListener('mouseenter', () => this.peek(key));
     badge.addEventListener('mouseleave', () => this.leave(key));
-    badge.addEventListener('click', () => this.pinBlock(key));
+    badge.addEventListener('click', (event) => {
+      this.pinBlock(key);
+      // From the keyboard (a click with no pointer), the cards are the next stop, not the page.
+      if (event.detail === 0 && this.popover?.id === key) this.focusBlock(key);
+    });
     return badge;
   }
 
@@ -1662,7 +1696,7 @@ class Rail {
         if (Math.abs(top - level) < LINK_MIN * k) return;
         if (!near(top, height) && !near(level, height)) return;
         gone.delete(key);
-        this.setLink(key, note, from, line, -(RAIL_GAP * k - LINK_REACH));
+        this.setLink(key, note, from, line, -(RAIL_GAP * k - LINK_REACH * k));
       };
       notes.forEach((note, i) => {
         const top = placed[i];
@@ -1837,6 +1871,11 @@ class Rail {
     if (toggle && this.popover?.id === key && this.popover.pinned) this.setPopover(null);
     else this.setPopover({ id: key, pinned: true });
     this.select(id);
+  }
+
+  /** Puts the keyboard on the first card of the block whose first note is `key`. */
+  private focusBlock(key: string): void {
+    this.views.get(key)?.focusFirst();
   }
 
   /** Keeps the cards of a folded block shown from its badge; a second click puts them away. */
@@ -2404,6 +2443,11 @@ class NoteView {
   /** Puts the keyboard in the note's box. */
   focusBox(): void {
     this.box?.focus();
+  }
+
+  /** Puts the keyboard on the first thing in the card that takes it, as a badge's keyboard open does. */
+  focusFirst(): void {
+    this.dom.querySelector<HTMLElement>('button, textarea, [tabindex]')?.focus();
   }
 
   /** Whether the last post from the note's box was refused. */

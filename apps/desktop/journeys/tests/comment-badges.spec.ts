@@ -245,4 +245,34 @@ test.describe('comment cards with many comments @views', () => {
     await expect(box).toBeHidden();
     await expect(card).toHaveClass(/rl-note-folded/);
   });
+
+  test('keep a badge’s cards open when the first one is resolved', async ({ start, textSize }) => {
+    // Six comments on one paragraph: still a badge of five after one is resolved.
+    const ids = ['b2c3', 'd4f5', 'g6h7', 'j8k9', 'm2n3', 'p4q5'];
+    const body = ids.map((id, n) => `<!--cmt ${id}-->word${n}<!--/${id}-->`).join(' and ');
+    const ledger = ids.flatMap((id, n) => [
+      `  ${id}:`,
+      `    by: ${n % 2 ? 'ada' : 'bo'}`,
+      '    at: 2026-11-27T09:41Z',
+      '    text: |-',
+      `      ${NOTES[n]}`,
+    ]);
+    const doc = `A paragraph about ${body} and the rest of it.\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\ncomments:\n${ledger.join('\n')}\n-->\n`;
+    const j = await start({ doc, tracking: false, view: 'redlines' });
+    if (textSize > 1) await j.page.setViewportSize({ width: 2200, height: 1100 });
+    await j.settle();
+    const badge = badges(j).first();
+    await expect(badge).toHaveText('6');
+    await badge.click();
+    const open = j.page.locator('.rl-rail .rl-note-folded.rl-note-open');
+    await expect(open).toHaveCount(6);
+    await j.shot('crowd-badge-before-resolve');
+    await open.first().hover();
+    await open.first().getByRole('button', { name: 'Resolve' }).click();
+    // The block's other cards stay open under the badge, which now counts one fewer.
+    await j.page.waitForTimeout(500);
+    await j.shot('crowd-badge-after-resolve');
+    await expect(badges(j).first()).toHaveText('5');
+    await expect(open).toHaveCount(5);
+  });
 });
