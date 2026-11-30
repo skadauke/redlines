@@ -179,6 +179,9 @@ describe('an alert in the preview (#311)', () => {
     expect(lineClasses(editor).get(0)).toContain('rl-callout-first');
   });
 
+  // GitHub's own renderer (the markdown API, mode gfm) answers `- Item\n\n  > [!NOTE]\n  > Body.` with
+  // a plain blockquote whose first line is `[!NOTE]`, and the same quote at the left edge with an
+  // alert (#1551): the preview draws what GitHub does.
   it('is no alert in a list item, in another quote, or where the first line is more', () => {
     for (const doc of [
       '- Item\n\n  > [!NOTE]\n  > Body.\n',

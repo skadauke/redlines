@@ -1,0 +1,102 @@
+// #1579: a heading's `#`s show as soon as the caret reaches the start of its text, by ←, ⌘←, Home,
+// ↑ or ↓, or a click, and go when the caret moves away: no second press of ← is needed.
+
+import { expect, test, type Journey } from '../src/journey.ts';
+
+const DOC = [
+  'Intro text above the heading.',
+  '',
+  '## Heading text',
+  '',
+  'Text below the heading.',
+  '',
+  '### Third level',
+  '',
+].join('\n');
+
+/** What the heading's line shows: its text as drawn, and how many marks are drawn as syntax. */
+const heading = (j: Journey, text = 'Heading text') =>
+  j.page.evaluate((needle) => {
+    const line = Array.from(document.querySelectorAll<HTMLElement>('.cm-line')).find((el) =>
+      el.textContent?.includes(needle),
+    )!;
+    return { drawn: line.innerText, marks: line.querySelectorAll('.rl-syntax').length };
+  }, text);
+
+/** Whether the marks show with the caret where it is. */
+async function shows(j: Journey, expected: boolean, why: string, level = 'Heading text') {
+  const { drawn, marks } = await heading(j, level);
+  expect(
+    marks > 0,
+    `${why}: the marks ${expected ? 'show' : 'are hidden'} (drawn "${drawn}")`,
+  ).toBe(expected);
+}
+
+test.describe('a heading’s # marks @blocks', () => {
+  test('show as soon as the caret reaches the start of the text, and go when it leaves (#1579)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
+    const text = await j.cmText();
+    const at = text.indexOf('## Heading text');
+    const first = at + 3;
+    // ← along the text: the marks show at the first letter, not a press later.
+    await j.place(first + 3);
+    await shows(j, false, 'in the middle of the text');
+    await j.press('ArrowLeft', 'ArrowLeft');
+    await shows(j, false, 'a character from the start');
+    await j.press('ArrowLeft');
+    expect((await j.caret()).head, 'the caret is at the first letter').toBe(first);
+    await j.shotWithCaret('heading-caret-at-start');
+    await shows(j, true, 'at the first letter, by ←');
+    // Away from it, they go.
+    await j.press('ArrowRight');
+    await j.shotWithCaret('heading-caret-a-letter-on');
+    await shows(j, false, 'a character on');
+    // Home, and ⌘←, from the middle of the text.
+    for (const key of ['Home', 'Meta+ArrowLeft']) {
+      await j.place(first + 6);
+      await j.press(key);
+      expect((await j.caret()).head, `${key} goes to the first letter`).toBe(first);
+      await shows(j, true, `at the first letter, by ${key}`);
+      await j.place(first + 6);
+      await shows(j, false, `after ${key}, away again`);
+    }
+    // ↓ from the paragraph above, and ↑ from the one below, at the left edge of the column.
+    await j.place(text.indexOf('Intro'));
+    await j.press('ArrowDown');
+    expect((await j.caret()).head, '↓ lands at the first letter').toBe(first);
+    await shows(j, true, 'at the first letter, by ↓');
+    await j.place(text.indexOf('Text below'));
+    await j.press('ArrowUp');
+    expect((await j.caret()).head, '↑ lands at the first letter').toBe(first);
+    await shows(j, true, 'at the first letter, by ↑');
+    // A click at the left edge of the text.
+    await j.place(text.indexOf('Intro'));
+    const point = await j.pointAt(first);
+    await j.page.mouse.click(point.x, point.y);
+    expect((await j.caret()).head, 'a click at the start of the text').toBe(first);
+    await shows(j, true, 'at the first letter, by a click');
+    // The next level too.
+    const third = text.indexOf('### Third level') + 4;
+    await j.place(third + 4);
+    await j.press('Home');
+    expect((await j.caret()).head).toBe(third);
+    await shows(j, true, 'in a level three heading', 'Third level');
+  });
+
+  test('typing or deleting a # in the marks changes the level (#1579)', async ({ start }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
+    const text = await j.cmText();
+    const at = text.indexOf('## Heading text');
+    // At the first letter the marks show; Home goes into them, and a # typed there is a level.
+    await j.place(at + 3);
+    await shows(j, true, 'at the first letter');
+    await j.press('Home');
+    await j.type('#');
+    expect((await j.text()).split('\n')[2]).toBe('### Heading text');
+    // ⌦ at the start of the marks takes one off.
+    await j.press('Delete');
+    expect((await j.text()).split('\n')[2]).toBe('## Heading text');
+  });
+});
