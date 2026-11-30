@@ -27,8 +27,28 @@ describe('the changes an edit added (#1593)', () => {
       old: 'after the security review has been completed',
       new: 'once security signs off',
     });
-    expect(change?.id).toMatch(/^[a-z0-9]{4}$/);
-    expect(parse(after).marks.map((mark) => mark.id)).toContain(change?.id);
+    expect(change?.ids).toHaveLength(1);
+    expect(change?.ids[0]).toMatch(/^[a-z0-9]{4}$/);
+    expect(parse(after).marks.map((mark) => mark.id)).toEqual(change?.ids);
+  });
+
+  it('is one change for the marks of one suggestion, which are decided as one', () => {
+    // A replacement across a paragraph break is a mark for each part, and the break: one edit.
+    const after = edit(
+      PLAN,
+      'security review has been completed.\n\nThe tests',
+      'checks.\n\nA new paragraph.\n\nThe tests',
+    );
+    const marks = parse(after).marks;
+    expect(marks.length).toBeGreaterThan(1);
+    const changes = addedChanges(PLAN, after, 'claude-ada');
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.ids).toEqual(marks.map((mark) => mark.id));
+    expect(changes[0]?.kind).toBe('replace');
+    // Two edits are two changes, each with its own marks.
+    const again = edit(after, 'The rollout', 'The launch');
+    expect(addedChanges(after, again, 'claude-ada').map(({ ids }) => ids.length)).toEqual([1]);
+    expect(addedChanges(PLAN, again, 'claude-ada')).toHaveLength(2);
   });
 
   it('previews an insertion and a deletion', () => {

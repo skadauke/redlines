@@ -878,7 +878,7 @@ describe('an Ask that may suggest changes (#1593)', () => {
     for (const mark of marks) expect(mark.entry.by).toBe('claude-ada');
     expect(session.state.line).toBeNull();
     // The changes are listed for the bubble, by their marks, and kept with the turn for the chat.
-    expect(session.state.changes.map(({ id }) => id).sort()).toEqual(
+    expect(session.state.changes.flatMap(({ ids }) => ids).sort()).toEqual(
       marks.map(({ id }) => id).sort(),
     );
     expect(session.state.changes.map(({ kind }) => kind)).toEqual(['replace', 'replace']);
@@ -960,8 +960,49 @@ describe('an Ask that may suggest changes (#1593)', () => {
     expect(marks.length).toBeGreaterThan(1);
     for (const mark of marks) expect(mark.entry.by).toBe('claude-ada');
     // The change that was held joins the list once it is written.
-    expect(session.state.changes.map(({ id }) => id).sort()).toEqual(
+    expect(session.state.changes.flatMap(({ ids }) => ids).sort()).toEqual(
       marks.map(({ id }) => id).sort(),
+    );
+  });
+
+  it('lists the changes of every question of the Ask, and each turn keeps its own', async () => {
+    let asked = 0;
+    const { session } = setup({
+      edits: [],
+      claude: async function* (run) {
+        yield* changes(asked++ === 0 ? ['ships in April', 'ships in May'] : ['ships', 'sails'])(
+          run,
+        );
+      },
+    });
+    session.ask('Tighten this.');
+    await done(session);
+    expect(session.state.changes).toHaveLength(1);
+    // A follow-up's change is listed with the first one, which is in the text, undecided.
+    session.ask('And the verb?');
+    await done(session);
+    expect(session.state.changes).toHaveLength(2);
+    expect(session.state.turns.map((turn) => turn.changes?.length)).toEqual([1, 1]);
+    expect(session.state.changes[0]?.ids).toEqual(session.state.turns[0]?.changes?.[0]?.ids);
+  });
+
+  it('lists what the agent wrote before it was stopped or failed, since it is in the text', async () => {
+    const stopped = setup({
+      edits: [],
+      claude: async function* ({ tools }) {
+        await tools.initialize();
+        await tools.call('view', {});
+        await tools.call('str_replace', { old_str: 'ships in April', new_str: 'ships in May' });
+        yield { type: 'error', message: 'Claude has hit its usage limit.' };
+      },
+    });
+    stopped.session.ask('Tighten this.');
+    await done(stopped.session);
+    expect(stopped.session.state.line).toMatchObject({ kind: 'failed' });
+    expect(stopped.session.state.turns).toEqual([]);
+    expect(stopped.session.state.changes).toHaveLength(1);
+    expect(parse(stopped.doc.text).marks.map(({ id }) => id)).toEqual(
+      stopped.session.state.changes[0]?.ids,
     );
   });
 

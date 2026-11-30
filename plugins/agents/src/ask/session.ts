@@ -160,7 +160,10 @@ export interface AskState {
   choice: AskChoice | null;
   /** The question of changes outside the selection, while it waits for the person; else null. */
   reach: AskReach | null;
-  /** The changes the newest answer suggested (#1593): the bubble lists them. */
+  /**
+   * Every change the agents of this Ask suggested (#1593), by their marks, as they were written:
+   * the bubble lists those still undecided. The turns keep each its own.
+   */
   changes: readonly AskChange[];
 }
 
@@ -460,7 +463,7 @@ export function createAskSession(
     run = { abort, over: false };
     const generation = deps.document.generation();
     held = null;
-    set({ pending: question, line: null, reach: null, changes: [] });
+    set({ pending: question, line: null, reach: null });
     let agent: AgentInfo | null = null;
     let started = false;
     try {
@@ -560,8 +563,9 @@ export function createAskSession(
     let lastRead: string | undefined;
     /** The changes outside the selection that this question held back. */
     const outside: { old_str: string; new_str: string }[] = [];
-    /** The changes this question made, by their marks. */
+    /** The changes this question made, by their marks, and those the questions before it made. */
     const made: AskChange[] = [];
+    const before = state.changes;
     const selection = about.selection ?? about.quote;
     const ctx: ToolContext = {
       doc: {
@@ -578,11 +582,13 @@ export function createAskSession(
           if (!edits || !deps.edits) {
             throw new Error('This is a question: nothing is written to the document.');
           }
-          const before = lastRead ?? '';
+          const read = lastRead ?? '';
           return Promise.resolve(
             deps.edits.apply(next, { group: `ask-${mine}`, agent: agent.name }, lastRead),
           ).then(() => {
-            made.push(...addedChanges(before, next, author.handle));
+            made.push(...addedChanges(read, next, author.handle));
+            // Listed at once: a question that is stopped or fails after this is in the text.
+            if (mine === epoch) set({ changes: [...before, ...made] });
           });
         },
       },
@@ -689,7 +695,7 @@ export function createAskSession(
           }
           finish(mine, {
             turns: [...state.turns, turn],
-            changes: [...made],
+            changes: [...before, ...made],
             line: null,
             reach:
               outside.length === 0
