@@ -592,7 +592,8 @@ function moveRows(
   const at = to - rows.filter((r) => r < to).length;
   const order = [...others.slice(0, at), ...rows, ...others.slice(at)];
   if (order.every((index, i) => index === i)) {
-    throw new EditError('The rows are already there.', 'no-legal-placement');
+    // Rows that stay where they are write nothing, and say nothing (#1601).
+    return { changes: [], caret: table.from, rows: [...rows] };
   }
   // A comment that runs from one row into another (a row with no pipe at its start can't start with
   // a marker, and the comment's opener stands at the end of the row above) can't be kept with a

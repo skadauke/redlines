@@ -3067,8 +3067,9 @@ it, one per line:
   - **With no text** the operation writes the pipes alone, so that the cell is there to put a caret
     in, and every row then ends in a closing pipe: `| 1 | 2` becomes `| 1 | 2 |  |`. The editor
     does this when an input method starts to compose in the cell.
-  - **Refused:** a pipe or a line break in the text, as in any cell; a cell the row has, and a
-    column the table lacks ("That cell is not one its row lacks."); the header, and a row the
+  - **Refused:** a pipe or a line break in the text, as in any cell; a column the table
+    lacks ("That part of the table is no longer there."); a cell the row has is written as nothing,
+    with no message; the header, and a row the
     table lacks ("That row is no longer there.").
   - **A row at the new place of a move that is not yet decided** (the row with the
     `<!--ins ID row-->` mark, whose old place is kept below the table) would get the pipes in that

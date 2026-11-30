@@ -617,12 +617,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'an argument error: an index or a place that is not there (design §5)',
   ],
   [
-    'packages/format/src/table-widen.ts',
-    'Nothing to paste.',
-    'keep',
-    'an argument error: a paste that changes no cell has nothing to write',
-  ],
-  [
     'packages/format/src/table-ops.ts',
     'IN_REPLACEMENT',
     'widen',
@@ -656,13 +650,13 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/table-fill.ts',
-    'NOT_MISSING',
-    'widen',
-    'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
+    'NO_SUCH_ROW',
+    'keep',
+    'an argument error: an index or a place that is not there (design §5)',
   ],
   [
     'packages/format/src/table-fill.ts',
-    'NO_SUCH_ROW',
+    'NO_SUCH_PLACE',
     'keep',
     'an argument error: an index or a place that is not there (design §5)',
   ],
@@ -726,7 +720,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'disable',
     'inventory #109',
   ],
-  ['packages/format/src/table-ops.ts', 'The rows are already there.', 'disable', 'inventory #113'],
   [
     'packages/format/src/table-ops.ts',
     'There is no such column in this table.',
