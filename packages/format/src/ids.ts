@@ -47,8 +47,7 @@ export function randomFor(id: string): (n: number) => Uint8Array {
  */
 const MOST_DRAWS = 1000;
 
-const BROKEN_RANDOM =
-  'The random source gives the same bytes again and again, so no unused id can be drawn.';
+const BROKEN_RANDOM = "Redlines can't make a new change right now. Quit and reopen it.";
 
 /**
  * Draws a random id that isn't in `taken`, which should hold every id used in the document.

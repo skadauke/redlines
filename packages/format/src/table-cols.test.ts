@@ -532,7 +532,7 @@ describe('moving columns (format §3.7)', () => {
     expectInOrder('comment in a moved column', ['c9qf'], back);
   });
 
-  it('refuses a move that changes nothing and a short row, and widens another person’s inserted column', () => {
+  it('refuses a move that changes nothing, and widens another person’s inserted column', () => {
     expect(said(() => edit(start, { kind: 'moveCols', cols: [1], to: 1 }))).toBe(
       'The columns are already there.',
     );
@@ -541,10 +541,6 @@ describe('moving columns (format §3.7)', () => {
     );
     const made = edit(start, { kind: 'insertCols', after: 1 }, bo, ['c2dd']).after;
     widened(made, () => edit(made, { kind: 'moveCols', cols: [1], to: 0 }), 'ada');
-    const ragged = file('| A | B |\n| - | - |\n| a |');
-    expect(said(() => edit(ragged, { kind: 'moveCols', cols: [0], to: 2 }))).toBe(
-      'A row of this table has fewer cells than its header. Fill it in first.',
-    );
   });
 
   it('moves your own pending column plainly, as it is in no original', () => {

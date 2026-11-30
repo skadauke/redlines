@@ -119,7 +119,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/decide.ts',
-    'This change is in text that ends inside a commen',
+    'This change is inside a code block or comment th',
     'keep',
     'the old text of a replacement takes the ledger into itself, so no decision in it can be written (format §3.12)',
   ],
@@ -428,7 +428,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/edit-support.ts', 'PLACEMENT.rawHtml', 'widen', 'inventory #79'],
   [
     'packages/format/src/edit-support.ts',
-    'This decision would bring the markers of the com',
+    'Accepting this would lose a comment next to it. ',
     'widen',
     'inventory #134',
   ],
@@ -440,7 +440,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/edit-support.ts',
-    'This text holds Redlines markup, such as <!--ins',
+    "This text holds Redlines' own marks. Paste it in",
     'keep',
     'inventory #176',
   ],
@@ -588,13 +588,13 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/ids.ts', 'BROKEN_RANDOM', 'keep', 'inventory #178'],
   [
     'packages/format/src/ledger-write.ts',
-    'The end of this file is inside a code block or a',
+    'This file ends inside an unclosed code block or ',
     'keep',
     'inventory #139',
   ],
   [
     'packages/format/src/ledger-write.ts',
-    "The ledger at the end of this file can't be read",
+    'The list of changes at the end of this file is d',
     'keep',
     'inventory #177',
   ],
@@ -713,7 +713,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'an argument error: an index or a place that is not there (design §5)',
   ],
   ['packages/format/src/table-ops.ts', 'ROWS_FIRST', 'widen', 'inventory #89'],
-  ['packages/format/src/table-ops.ts', 'SHORT_ROW', 'widen', 'inventory #91'],
+  [
+    'packages/format/src/table-ops.ts',
+    'SHORT_ROW',
+    'widen',
+    "inventory #91: the short rows are filled plain first, as the words asked (#1601); what is left is a short row that is a pending row move's copy or ends in a marker, which `tableEdit` widens",
+  ],
   [
     'packages/format/src/table-ops.ts',
     'The columns are already there.',
@@ -811,7 +816,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
-  ['packages/format/src/table-rules.ts', 'ONE_LINE_CELL', 'disable', 'inventory #116'],
+  [
+    'packages/format/src/table-rules.ts',
+    'ONE_LINE_CELL',
+    'disable',
+    "inventory #116: text typed into one cell is written with `\\|` and `<br>`, as the words asked (`cellEdits`, #1601); what is left takes a pipe or a line break of a row away, or is an agent's pipe or line break, which means a cell or a row",
+  ],
   ['packages/format/src/table-rules.ts', 'PENDING_PIPE', 'widen', 'inventory #117'],
   [
     'packages/format/src/track.ts',
@@ -1191,7 +1201,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'plugins/formatting/src/index.ts',
     'MARKER_ONLY',
     'disable',
-    'a bare marker has no text to format',
+    "a selection inside a change's marker formats the text of that change (#1601); only a deletion's marker, which holds no text to format, is refused",
   ],
   ['plugins/formatting/src/index.ts', 'MARKS_IN_CODE', 'widen', 'widen the block (Appendix B)'],
   [
@@ -1204,7 +1214,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'plugins/formatting/src/index.ts',
     'NOT_IN_ITEM(what)',
     'disable',
-    'a list item is not made a heading (12.5)',
+    'an item at the left edge is taken out of its list to be a heading or a quote where the format writes it (#1601); said where it refuses (an item with lines under it, a quote under a line), with the steps by hand',
   ],
   ['plugins/formatting/src/index.ts', 'NO_BOX', 'disable', 'Check Item works on a task list item'],
   [
