@@ -927,7 +927,10 @@ away.
   one item of a numbered list can renumber the items after it, as Markdown reads them; that is no
   change of their text.
 - Its markers go only where §3.1 lets a marker go: not after a backslash at the end of a line, not
-  between a hard break and the line end, and not inside a link, a tag or a code span.
+  between a hard break and the line end, and not inside a link, a tag or a code span. With Track
+  Changes off an indent writes no marker, so this asks nothing of it: an item whose text has a bare
+  marker's line under it (`- a⏎  -`, a heading to Markdown, the `-` its setext underline), where
+  a closer after the `-` would make the line text, is indented with that line (#1566).
 - Indenting a list item moves it, and the lines under it, to the content column of the item before
   it, as that item's child. Outdenting moves it to its parent's column. In a quote (or a quote in a quote) the item is read behind its `>` markers: its indentation and
   `N` are the spaces after them, each line moves by the same number after its own markers, and a

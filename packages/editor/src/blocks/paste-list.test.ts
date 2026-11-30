@@ -154,6 +154,58 @@ describe('pasting list items into an empty item', () => {
   );
 });
 
+// #1566, build 23's Test Drive: items cut from a loose list (a blank line between them), pasted
+// into an empty nested item, went in as text, `  -   - text`: two markers on one line, an item
+// in an item. Items with blank lines between are items as well, and take the target's spacing.
+describe('pasting the items of a loose list into an empty item (#1566)', () => {
+  scriptRows(
+    both([
+      {
+        name: 'one item, at depth 1',
+        doc: '- one⏎- ‸⏎',
+        paste: '- pasted⏎⏎',
+        off: { file: '- one⏎- pasted⏎', caret: '- one⏎- pasted‸⏎' },
+        on: { newest: '- one⏎- pasted⏎' },
+      },
+      {
+        name: 'two items, at depth 1',
+        doc: '- one⏎- ‸⏎',
+        paste: '- a⏎⏎- b',
+        off: { file: '- one⏎- a⏎- b⏎', caret: '- one⏎- a⏎- b‸⏎' },
+        on: { newest: '- one⏎- a⏎- b⏎' },
+      },
+      {
+        name: 'one item, at depth 2, cut with its indentation',
+        doc: '- one⏎  - two⏎  - ‸⏎',
+        paste: '  - pasted⏎⏎',
+        off: { file: '- one⏎  - two⏎  - pasted⏎', caret: '- one⏎  - two⏎  - pasted‸⏎' },
+        on: { newest: '- one⏎  - two⏎  - pasted⏎' },
+      },
+      {
+        name: 'two items, at depth 2, cut with their indentation',
+        doc: '- one⏎  - two⏎  - ‸⏎',
+        paste: '  - a⏎⏎- b⏎',
+        off: { file: '- one⏎  - two⏎  - a⏎  - b⏎' },
+        on: { newest: '- one⏎  - two⏎  - a⏎  - b⏎' },
+      },
+      {
+        name: 'two items, at depth 2 of a loose list: the list’s blank lines',
+        doc: '- one⏎⏎  - two⏎⏎  - ‸⏎⏎- three⏎',
+        paste: '- a⏎⏎- b',
+        off: { file: '- one⏎⏎  - two⏎⏎  - a⏎⏎  - b⏎⏎- three⏎' },
+        on: { newest: '- one⏎⏎  - two⏎⏎  - a⏎⏎  - b⏎⏎- three⏎' },
+      },
+      {
+        name: 'an item with a nested one after a blank line, at depth 2',
+        doc: '- one⏎  - two⏎  - ‸⏎',
+        paste: '- a⏎⏎  - b⏎⏎- c',
+        off: { file: '- one⏎  - two⏎  - a⏎    - b⏎  - c⏎' },
+        on: { newest: '- one⏎  - two⏎  - a⏎    - b⏎  - c⏎' },
+      },
+    ]),
+  );
+});
+
 describe('pasting list items into the empty sub-item Return and Tab just made (#1371)', () => {
   /** Return and Tab at the caret, then the paste: the keys a person nests items with. */
   const nest = (rows: Row[]): Script[] =>
@@ -335,11 +387,11 @@ describe('pastes that are not list items go in as text', () => {
         on: { newest: '- one⏎- twomore⏎' },
       },
       {
-        name: 'list items with a blank line between',
+        name: 'an item with a second paragraph',
         doc: '- one⏎- two‸⏎',
-        paste: '- a⏎⏎- b',
-        off: { file: '- one⏎- two- a⏎⏎- b⏎' },
-        on: { newest: '- one⏎- two- a⏎⏎- b⏎' },
+        paste: '- a⏎⏎  more',
+        off: { file: '- one⏎- two- a⏎⏎  more⏎' },
+        on: { newest: '- one⏎- two- a⏎⏎  more⏎' },
       },
       {
         name: 'list items into a paragraph outside any list (a follow-up, #510)',

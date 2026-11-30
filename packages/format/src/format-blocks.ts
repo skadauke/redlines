@@ -1146,7 +1146,10 @@ function planIndent(
       }
     }
   }
-  assertPlace(reader, last);
+  // Only a tracked change has a closer to place at the block's end. With Track Changes off the
+  // indentation is all the edit writes, and a block whose last line Markdown reads otherwise with a
+  // marker after it (a setext underline, `-` under the item's text) is indented as it is (#1566).
+  if (tracked) assertPlace(reader, last);
   const delta = target - lead;
   if (delta < 0 && lines.some((at) => spaces(at).length < -delta)) throw refused(NO_ROOM);
   let n = lead;
