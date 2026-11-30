@@ -18,6 +18,7 @@ import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
 import { type AskChangesView, type Bubble, type BubbleSize, createBubble } from './bubble.ts';
 import { agentHandle } from '../runs.ts';
+import { placeCaret } from './decisions.ts';
 import { askHeld, setHeld } from './held.ts';
 import { EDGE, GRIP_REACH, holdToMargin, placeBubble } from './place.ts';
 import {
@@ -342,12 +343,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       return first?.segments[0] ? [first.segments[0].open.from] : [];
     });
     if (wanted.length === 0) return;
-    const at = wanted.sort((a, b) => a - b)[mine.shown++ % wanted.length]!;
-    view.dispatch({
-      selection: EditorSelection.cursor(at),
-      effects: EditorView.scrollIntoView(at, { y: 'center' }),
-      userEvent: 'select.citation',
-    });
+    placeCaret(view, wanted.sort((a, b) => a - b)[mine.shown++ % wanted.length]!);
   };
 
   /**

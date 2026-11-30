@@ -1094,7 +1094,7 @@ describe('an Ask that may suggest changes (#1593)', () => {
     expect(heard.length).toBe(before + 1);
   });
 
-  it('puts a turn that has the id of one it has in its place, and adds any other', async () => {
+  it('puts a turn that has the id of one it has in its place, and adds any other', () => {
     const { session } = setup();
     const turn = { question: 'Q', answer: 'A', agent: { id: 'claude', name: 'Claude' }, id: 'k1' };
     session.addTurn(turn);

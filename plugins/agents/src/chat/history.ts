@@ -2,7 +2,7 @@
 // own data and never in the Markdown file (design §8.7). The page reads and writes it through a
 // `ChatStore`, which the host fills (a folder of the app's, or memory in a plain browser tab).
 
-import type { AskTurn } from '../ask/session.ts';
+import type { AskChange, AskTurn } from '../ask/session.ts';
 
 /** The most turns a record keeps: the oldest go first, so that a record never grows without end. */
 export const TURNS_KEPT = 500;
@@ -32,9 +32,27 @@ const EMPTY_RECORD: ChatRecord = { version: 1, turns: [] };
 const isRecordOf = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** A change of a turn (#1593), or null for what is none. */
+function changeOf(value: unknown): AskChange | null {
+  if (!isRecordOf(value)) return null;
+  const { ids, kind, old, new: now, state } = value;
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id) => typeof id === 'string')) {
+    return null;
+  }
+  if (kind !== 'insert' && kind !== 'delete' && kind !== 'replace' && kind !== 'other') return null;
+  if (typeof old !== 'string' || typeof now !== 'string') return null;
+  return {
+    ids,
+    kind,
+    old,
+    new: now,
+    ...(state === 'accepted' || state === 'rejected' ? { state } : {}),
+  };
+}
+
 function turnOf(value: unknown): AskTurn | null {
   if (!isRecordOf(value)) return null;
-  const { question, answer, agent, web, at, model, about, ended, next } = value;
+  const { question, answer, agent, web, at, model, about, ended, next, id, changes } = value;
   if (typeof question !== 'string' || typeof answer !== 'string' || !isRecordOf(agent)) return null;
   if (typeof agent['id'] !== 'string' || typeof agent['name'] !== 'string') return null;
   return {
@@ -47,7 +65,15 @@ function turnOf(value: unknown): AskTurn | null {
     ...(typeof about === 'string' ? { about } : {}),
     ...(ended === 'stopped' || ended === 'failed' ? { ended } : {}),
     ...(typeof next === 'string' ? { next } : {}),
+    ...(typeof id === 'string' ? { id } : {}),
+    ...(Array.isArray(changes) && changes.length > 0 ? changesOfList(changes) : {}),
   };
+}
+
+/** The changes in `list` that are changes: a turn with none keeps none (an empty list is not kept). */
+function changesOfList(list: unknown[]): { changes?: AskChange[] } {
+  const found = list.map(changeOf).filter((change): change is AskChange => change !== null);
+  return found.length > 0 ? { changes: found } : {};
 }
 
 /** The record in `text`, or null for text that is not one. */

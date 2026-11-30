@@ -6,6 +6,7 @@
 
 import type { AgentInfo } from '@redlines/plugin-api';
 import { copyText } from '../ask/actions.ts';
+import type { ChangeTracker } from '../ask/decisions.ts';
 import {
   createAskSession,
   type AskDeps,
@@ -40,6 +41,12 @@ interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
   openLink?: (url: string) => void;
   /** What a click on a cited passage does (#1381): `documentPassages` for the editor's. */
   passages?: ChatPassages;
+  /**
+   * What became of the changes an Ask's agent suggested (#1593), for the cards of the history: the
+   * chat draws them, and keeps what it learns of a decision in the history, since the marks are
+   * gone from the text by then (`trackChanges`, for the editor).
+   */
+  changes?: ChangeTracker;
 }
 
 interface Chat {
@@ -122,6 +129,7 @@ export function createChat(options: ChatOptions): Chat {
     ...(options.openPreferences ? { openPreferences: options.openPreferences } : {}),
     ...(options.openLink ? { openLink: options.openLink } : {}),
     ...(options.passages ? { passages: options.passages } : {}),
+    ...(options.changes ? { changes: options.changes } : {}),
     copy: (text) => {
       void new Promise<void>((resolve) => resolve((options.copy ?? copyText)(text))).then(
         () => options.notice('Copied the answer.'),
@@ -132,6 +140,44 @@ export function createChat(options: ChatOptions): Chat {
       options.agents.forget?.();
       void lookForAgents();
     },
+  });
+
+  /**
+   * Keeps in the history what became of each change that was accepted or rejected, and takes it out
+   * when Undo makes the change pending again: the cards still say it when the chat is read again.
+   */
+  function keepDecisions(): void {
+    const open = current;
+    const tracker = options.changes;
+    if (!open || !tracker) return;
+    let changed = false;
+    const turns = open.record.turns.map((turn) => {
+      if (turn.changes === undefined) return turn;
+      let turnChanged = false;
+      const changes = turn.changes.map((change) => {
+        const { state } = tracker.stateOf(change);
+        const wanted =
+          state === 'accepted' || state === 'rejected'
+            ? state
+            : state === 'pending'
+              ? undefined
+              : change.state;
+        if (wanted === change.state) return change;
+        turnChanged = true;
+        const { ids, kind, old, new: now } = change;
+        return { ids, kind, old, new: now, ...(wanted === undefined ? {} : { state: wanted }) };
+      });
+      if (!turnChanged) return turn;
+      changed = true;
+      return { ...turn, changes };
+    });
+    if (!changed) return;
+    open.record = { ...open.record, turns };
+    save(open);
+  }
+  const unsubscribeChanges = options.changes?.subscribe(() => {
+    panel.refreshChanges();
+    keepDecisions();
   });
 
   const EMPTY: AskState = {
@@ -224,10 +270,40 @@ export function createChat(options: ChatOptions): Chat {
     return open;
   }
 
-  /** Puts a turn that was answered elsewhere into the chat. */
+  /**
+   * Puts a turn that was answered elsewhere into the chat. A turn told again (an Ask's, with the
+   * changes the person allowed since, #1593) takes the place of its first telling, which keeps its
+   * time and what became of its changes.
+   */
   function keep(open: NonNullable<typeof current>, turn: AskTurn): void {
-    open.session?.addTurn(turn);
-    open.record = { ...open.record, turns: [...open.record.turns, turn].slice(-TURNS_KEPT) };
+    const same =
+      turn.id === undefined ? -1 : open.record.turns.findIndex(({ id }) => id === turn.id);
+    const had = same < 0 ? undefined : open.record.turns[same];
+    const merged: AskTurn =
+      had === undefined
+        ? turn
+        : {
+            ...turn,
+            ...(had.at === undefined ? {} : { at: had.at }),
+            ...(turn.changes === undefined
+              ? {}
+              : {
+                  changes: turn.changes.map((change) => {
+                    const before = had.changes?.find(({ ids }) => ids[0] === change.ids[0]);
+                    return before?.state !== undefined && change.state === undefined
+                      ? { ...change, state: before.state }
+                      : change;
+                  }),
+                }),
+          };
+    open.session?.addTurn(merged);
+    open.record = {
+      ...open.record,
+      turns:
+        same < 0
+          ? [...open.record.turns, merged].slice(-TURNS_KEPT)
+          : open.record.turns.map((have, at) => (at === same ? merged : have)),
+    };
     save(open);
   }
 
@@ -288,14 +364,18 @@ export function createChat(options: ChatOptions): Chat {
     addTurn(turn) {
       if (destroyed) return;
       const stamped = turn.at === undefined ? { ...turn, at: Date.now() } : turn;
-      if (current?.session) keep(current, stamped);
-      else waiting.push(stamped);
+      if (current?.session) return keep(current, stamped);
+      // Before the chat is read: a turn told again takes the place of its first telling here too.
+      const same = stamped.id === undefined ? -1 : waiting.findIndex(({ id }) => id === stamped.id);
+      if (same < 0) waiting.push(stamped);
+      else waiting[same] = stamped;
     },
     reveal: () => panel.reveal(),
     focus: () => panel.focusComposer(),
     keepDraft: (text) => panel.addDraft(text),
     destroy() {
       destroyed = true;
+      unsubscribeChanges?.();
       epoch++;
       if (current) end(current);
       current = null;

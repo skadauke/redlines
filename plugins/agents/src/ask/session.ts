@@ -790,7 +790,9 @@ export function createAskSession(
     }
     if (closed) return;
     // What was allowed is put with the turn it was asked in, and the turn is told again.
-    const answered = state.turns.find((turn) => turn.id !== undefined && turn.id === pending.turnId);
+    const answered = state.turns.find(
+      (turn) => turn.id !== undefined && turn.id === pending.turnId,
+    );
     const grown =
       answered && allowed.length > 0
         ? { ...answered, changes: [...(answered.changes ?? []), ...allowed] }

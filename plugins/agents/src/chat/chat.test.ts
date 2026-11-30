@@ -3,6 +3,8 @@ import type { ProjectRoot } from '@redlines/plugin-api';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeProvider, fakeRelay, type FakeScript } from '../fake-provider.ts';
 import { createMacAgents } from '../mac-agents.ts';
+import type { AskChange } from '../ask/changes.ts';
+import type { ChangeState, ChangeTracker } from '../ask/decisions.ts';
 import { createChat } from './index.ts';
 import { memoryStore, parseRecord, recordText } from './history.ts';
 import { renderMarkdown } from './markdown.ts';
@@ -20,6 +22,7 @@ function setup(
   script: FakeScript = answers('It ships in April.'),
   notices: string[] = [],
   unavailable?: string,
+  changes?: ChangeTracker,
 ) {
   const relay = fakeRelay();
   const claude = fakeProvider({
@@ -45,6 +48,7 @@ function setup(
     settings: { defaultScope: () => 'document', consent: () => undefined, setConsent: () => {} },
     store,
     notice: (message) => notices.push(message),
+    ...(changes ? { changes } : {}),
   });
   document.body.append(chat.el);
   return { chat, claude, store, generation };
@@ -71,6 +75,53 @@ describe('a record', () => {
     for (const bad of [null, '', 'not json', '[]', '{"version":2,"turns":[]}', '{"version":1}']) {
       expect(parseRecord(bad)).toEqual({ version: 1, turns: [] });
     }
+  });
+
+  it('keeps a turn’s id and the changes its agent suggested, with what became of each (#1593)', () => {
+    const turn = {
+      question: 'Tighten this.',
+      answer: 'Done.',
+      agent: { id: 'claude', name: 'Claude' },
+      at: 5,
+      id: 'k3x9-0',
+      changes: [
+        { ids: ['p5m3', 'q4k2'], kind: 'replace' as const, old: 'first', new: 'senior' },
+        {
+          ids: ['r7t2'],
+          kind: 'insert' as const,
+          old: '',
+          new: ' more',
+          state: 'accepted' as const,
+        },
+        { ids: ['s6w4'], kind: 'delete' as const, old: 'old', new: '', state: 'rejected' as const },
+        { ids: ['t8v6'], kind: 'other' as const, old: '', new: '' },
+      ],
+    };
+    const record = { version: 1 as const, turns: [turn] };
+    expect(parseRecord(recordText(record))).toEqual(record);
+  });
+
+  it('drops what is no change from a turn’s changes, and keeps the turn', () => {
+    const text = JSON.stringify({
+      version: 1,
+      turns: [
+        {
+          question: 'q',
+          answer: 'a',
+          agent: { id: 'x', name: 'X' },
+          changes: [
+            null,
+            { ids: [], kind: 'replace', old: 'a', new: 'b' },
+            { ids: ['p5m3'], kind: 'sideways', old: 'a', new: 'b' },
+            { ids: ['p5m3', 7], kind: 'replace', old: 'a', new: 'b' },
+            { ids: ['p5m3'], kind: 'replace', old: 'a', new: 'b', state: 'mixed' },
+          ],
+        },
+      ],
+    });
+    const [turn] = parseRecord(text).turns;
+    // Only the last is one, and its state, which is none of the two, is not kept.
+    expect(turn?.changes).toEqual([{ ids: ['p5m3'], kind: 'replace', old: 'a', new: 'b' }]);
   });
 
   it('drops a turn that is not one', () => {
@@ -393,5 +444,245 @@ describe('an Ask’s turn in the chat (#1194)', () => {
     chat.addTurn({ ...asked, question: '' });
     await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
     expect(chat.el.querySelector('.rl-chat-bubble')?.textContent).toContain('Explain this');
+  });
+});
+
+describe('the changes an Ask suggested, in the chat (#1593)', () => {
+  const REPLACE: AskChange = {
+    ids: ['p5m3'],
+    kind: 'replace',
+    old: 'after the security review',
+    new: 'once security signs off',
+  };
+  const INSERT: AskChange = { ids: ['q4k2'], kind: 'insert', old: '', new: ', in full' };
+  const DELETE: AskChange = { ids: ['r7t2'], kind: 'delete', old: 'very ', new: '' };
+  const turn = (changes: readonly AskChange[], id = 't1') => ({
+    question: 'Can you tighten this?',
+    answer: 'Shorter, and it keeps the date.',
+    agent: { id: 'claude', name: 'Claude' },
+    about: 'The rollout to all customers',
+    id,
+    changes,
+  });
+
+  /** A tracker that says what the test tells it, and what was shown. */
+  function fakeTracker() {
+    const states = new Map<string, { state: ChangeState; color: number }>();
+    const listeners = new Set<() => void>();
+    const shown: AskChange[] = [];
+    const tracker: ChangeTracker = {
+      stateOf: (change) => states.get(change.ids[0] ?? '') ?? { state: 'gone', color: 0 },
+      show: (change) => {
+        shown.push(change);
+        return states.get(change.ids[0] ?? '')?.state === 'pending';
+      },
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      destroy: () => listeners.clear(),
+    };
+    return {
+      tracker,
+      shown,
+      /** Says what became of the change `id`, and that something changed. */
+      set(id: string, state: ChangeState, color = 2) {
+        states.set(id, { state, color });
+        for (const listener of [...listeners]) listener();
+      },
+      /** Says it without telling the chat. */
+      quietly(id: string, state: ChangeState, color = 2) {
+        states.set(id, { state, color });
+      },
+    };
+  }
+
+  const cards = (chat: { el: HTMLElement }) => [
+    ...chat.el.querySelectorAll<HTMLElement>('.rl-chat-change'),
+  ];
+  const label = (card: HTMLElement, name: string) =>
+    card.querySelector(`.rl-chat-change-${name}`)?.textContent;
+
+  async function opened(changes: readonly AskChange[], tracker?: ReturnType<typeof fakeTracker>) {
+    const made = setup(undefined, [], undefined, tracker?.tracker);
+    made.chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(made.chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    made.chat.addTurn(turn(changes));
+    await vi.waitFor(() => expect(theirs(made.chat)).toHaveLength(1));
+    return made;
+  }
+
+  it('draws each change under the answer: what it did, its words, and what became of it', async () => {
+    const fake = fakeTracker();
+    fake.quietly('p5m3', 'pending');
+    fake.quietly('q4k2', 'accepted');
+    fake.quietly('r7t2', 'rejected');
+    const { chat } = await opened([REPLACE, INSERT, DELETE], fake);
+    const found = cards(chat);
+    expect(found).toHaveLength(3);
+    expect(found.map((card) => label(card, 'kind'))).toEqual(['Replaced', 'Inserted', 'Deleted']);
+    expect(found.map((card) => label(card, 'state'))).toEqual(['Pending', 'Accepted', 'Rejected']);
+    expect(found.map((card) => card.dataset['state'])).toEqual(['pending', 'accepted', 'rejected']);
+    expect(found[0]?.querySelector('del.rl-chat-change-old')?.textContent).toBe(
+      'after the security review',
+    );
+    expect(found[0]?.querySelector('ins.rl-chat-change-new')?.textContent).toBe(
+      'once security signs off',
+    );
+    // An insertion has no old words, nor a deletion new ones, and no arrow between none.
+    expect(found[1]?.querySelector('del')).toBeNull();
+    expect(found[1]?.querySelector('ins')?.textContent).toBe(', in full');
+    expect(found[2]?.querySelector('ins')).toBeNull();
+    expect(found[2]?.querySelector('del')?.textContent).toBe('very ');
+    expect(found[1]?.textContent).not.toContain('→');
+    // They come after the answer, in the agent's message, before its hover row.
+    const message = theirs(chat)[0]!;
+    const order = [...message.children].map((child) => child.className);
+    expect(order.indexOf('rl-chat-md')).toBeLessThan(
+      order.findIndex((c) => c.includes('rl-chat-change')),
+    );
+    expect(order.findIndex((c) => c.includes('rl-chat-change'))).toBeLessThan(
+      order.indexOf('rl-chat-hover'),
+    );
+  });
+
+  it('says Not in the text for a change whose marks are gone and that no one was seen to decide', async () => {
+    const fake = fakeTracker();
+    const { chat } = await opened([REPLACE], fake);
+    expect(label(cards(chat)[0]!, 'state')).toBe('Not in the text');
+    expect(cards(chat)[0]?.dataset['state']).toBe('gone');
+  });
+
+  it('draws the same cards again, in place, when the tracker says something changed', async () => {
+    const fake = fakeTracker();
+    fake.quietly('p5m3', 'pending');
+    const { chat } = await opened([REPLACE], fake);
+    const [card] = cards(chat);
+    fake.set('p5m3', 'accepted');
+    expect(cards(chat)[0]).toBe(card);
+    expect(label(card!, 'state')).toBe('Accepted');
+    expect(card?.dataset['state']).toBe('accepted');
+    fake.set('p5m3', 'rejected');
+    expect(label(card!, 'state')).toBe('Rejected');
+    fake.set('p5m3', 'pending');
+    expect(label(card!, 'state')).toBe('Pending');
+    // A screen reader is told what it is and what became of it.
+    expect(card?.getAttribute('aria-label')).toMatch(/Replaced.*Pending/);
+  });
+
+  it('draws the new words in the color the document gave the agent, and gray where it is not known', async () => {
+    const fake = fakeTracker();
+    fake.quietly('p5m3', 'pending', 3);
+    fake.quietly('q4k2', 'pending', 0);
+    const { chat } = await opened([REPLACE, INSERT], fake);
+    const [first, second] = cards(chat);
+    expect(first?.style.getPropertyValue('--rl-change-color')).toBe('var(--rl-author-3)');
+    expect(second?.style.getPropertyValue('--rl-change-color')).toBe('');
+  });
+
+  it('shows a pending change in the text when its card is clicked, and does nothing for the others', async () => {
+    const fake = fakeTracker();
+    fake.quietly('p5m3', 'pending');
+    fake.quietly('q4k2', 'accepted');
+    const { chat } = await opened([REPLACE, INSERT], fake);
+    const [pending, decided] = cards(chat);
+    decided?.click();
+    expect(fake.shown).toEqual([]);
+    pending?.click();
+    expect(fake.shown).toEqual([REPLACE]);
+    expect(pending?.getAttribute('aria-disabled')).toBeNull();
+    expect(decided?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('keeps what became of a change in the record, and clears it when Undo makes the change pending again', async () => {
+    const fake = fakeTracker();
+    fake.quietly('p5m3', 'pending');
+    const { chat, store } = await opened([REPLACE], fake);
+    const kept = () =>
+      parseRecord(store.kept.get('/repo/plan.md') ?? null).turns[0]?.changes?.[0]?.state;
+    await vi.waitFor(() => expect(store.kept.has('/repo/plan.md')).toBe(true));
+    expect(kept()).toBeUndefined();
+    fake.set('p5m3', 'accepted');
+    await vi.waitFor(() => expect(kept()).toBe('accepted'));
+    fake.set('p5m3', 'rejected');
+    await vi.waitFor(() => expect(kept()).toBe('rejected'));
+    // A change that is gone, or pending, is not kept as decided.
+    fake.set('p5m3', 'pending');
+    await vi.waitFor(() => expect(kept()).toBeUndefined());
+    expect(chat.el.querySelectorAll('.rl-chat-change')).toHaveLength(1);
+  });
+
+  it('says what was kept of a change when the tracker no longer knows it, as after the app was closed', async () => {
+    const store = memoryStore();
+    await store.write(
+      '/repo/plan.md',
+      recordText({
+        version: 1,
+        turns: [
+          turn([{ ...REPLACE, state: 'accepted' }, { ...INSERT, state: 'rejected' }, DELETE]),
+        ],
+      }),
+    );
+    const relay = fakeRelay();
+    const found = createMacAgents([fakeProvider({ relay, script: answers('x') })], relay);
+    const fake = fakeTracker();
+    const chat = createChat({
+      agents: found,
+      author: { handle: 'ada', name: 'Ada' },
+      document: { path: () => '/repo/plan.md', generation: () => 1, read: () => 'Plan' },
+      projectRoot: () => Promise.resolve(REPO),
+      settings: { defaultScope: () => 'document', consent: () => undefined, setConsent: () => {} },
+      store,
+      notice: () => {},
+      changes: fake.tracker,
+    });
+    document.body.append(chat.el);
+    chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(cards(chat)).toHaveLength(3));
+    expect(cards(chat).map((card) => label(card, 'state'))).toEqual([
+      'Accepted',
+      'Rejected',
+      'Not in the text',
+    ]);
+    chat.destroy();
+  });
+
+  it('puts a turn that is told again, with more changes, in the place of the first telling', async () => {
+    const fake = fakeTracker();
+    fake.quietly('p5m3', 'pending');
+    fake.quietly('q4k2', 'pending');
+    const { chat, store } = await opened([REPLACE], fake);
+    chat.addTurn(turn([REPLACE, INSERT]));
+    await vi.waitFor(() => expect(cards(chat)).toHaveLength(2));
+    expect(theirs(chat)).toHaveLength(1);
+    await vi.waitFor(() =>
+      expect(parseRecord(store.kept.get('/repo/plan.md') ?? null).turns).toHaveLength(1),
+    );
+    const [kept] = parseRecord(store.kept.get('/repo/plan.md') ?? null).turns;
+    expect(kept?.changes).toHaveLength(2);
+    // It keeps the time of its first telling.
+    expect(kept?.at).toEqual(expect.any(Number));
+  });
+
+  it('draws the words of the cards as text, whatever the agent wrote in them', async () => {
+    const fake = fakeTracker();
+    fake.quietly('p5m3', 'pending');
+    const { chat } = await opened(
+      [{ ...REPLACE, old: '<img src=x onerror=alert(1)>', new: '<b>bold</b>' }],
+      fake,
+    );
+    expect(chat.el.querySelector('.rl-chat-change img')).toBeNull();
+    expect(chat.el.querySelector('.rl-chat-change b')).toBeNull();
+    expect(chat.el.querySelector('.rl-chat-change-new')?.textContent).toBe('<b>bold</b>');
+  });
+
+  it('draws no card, and no state, for a turn with no changes, and cards with no state where there is no tracker', async () => {
+    const { chat } = await opened([]);
+    expect(cards(chat)).toHaveLength(0);
+    const without = await opened([REPLACE]);
+    expect(cards(without.chat).length).toBeGreaterThan(0);
+    expect(without.chat.el.querySelector('.rl-chat-change-state')).toBeNull();
   });
 });

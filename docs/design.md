@@ -3091,6 +3091,21 @@ the text:
   as an answer, and is in the column with the words the person wrote.
 - **The turn in the chat** has the passage quoted above the question ("Asked about"), the answer
   as the agent wrote it with its Sources apart, and is kept like any other turn.
+- **The changes an Ask suggested** (#1593) are cards under its answer, one for each change, so
+  that the history says what was done: **Replaced**, **Inserted**, **Deleted** or **Changed**, and
+  at the right what became of it: ○ Pending (its marks are in the text), ✓ Accepted, ✕ Rejected,
+  or "Not in the text" (Undo took the agent's step back, the words were typed away, or the chat
+  is read again where nothing was seen to decide it). Below, the words: what it took out, struck
+  through, an arrow, and what it put in, underlined, in the color the document gives the agent
+  (a rejected change shows the words it kept plain and the rejected ones struck, and a change gone
+  from the text is all gray). A click on a pending card puts the caret at the change in the text
+  and the keys in the document, as a click on a cited passage does; the others do nothing. The
+  chat learns a decision by watching the editor for it, whoever makes it and wherever (the bubble,
+  the rail, the review bar, Accept All), and keeps what it learned in the turn's record, since
+  the marks are gone from the text by then: Undo of the decision makes the card Pending again and
+  takes the kept word out. The changes the person allows later, past the selection, are put with
+  the same turn, which is told again with them and takes the place of its first telling in the
+  history. The history keeps the changes' words cut to 1,000 characters.
 - With the panel open at the document's chat, the bubble still shows: the bubble is for the text,
   the panel for the conversation.
 

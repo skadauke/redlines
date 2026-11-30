@@ -41,6 +41,21 @@ const CHAT_STYLE = `
 .rl-chat-cite:focus-visible, .rl-chat-source-link:focus-visible { outline: 2px solid var(--rl-ink-2); outline-offset: 1px; }
 .rl-chat-cite-lost { color: var(--rl-ink-2); }
 .rl-chat-source-note { font-style: italic; }
+/* The changes an Ask's agent suggested, each a card with what it did and what became of it (#1593). */
+.rl-chat-changes { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; }
+.rl-chat-change { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 7px 10px 8px; border: 1px solid var(--rl-rule); border-radius: var(--rl-radius-card); background: transparent; color: var(--rl-ink); font: inherit; text-align: left; cursor: default; box-sizing: border-box; }
+.rl-chat-change[data-state="pending"]:hover { background: var(--rl-pressed); }
+.rl-chat-change:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--rl-ink-3); }
+.rl-chat-change-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rl-chat-change-kind { font-weight: 700; }
+.rl-chat-change-state { display: inline-flex; align-items: center; gap: 4px; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); white-space: nowrap; }
+.rl-chat-change-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; overflow-wrap: anywhere; }
+.rl-chat-change-old { color: var(--rl-change-color, var(--rl-ink-2)); text-decoration: line-through; }
+.rl-chat-change-new { color: var(--rl-change-color, var(--rl-ink)); text-decoration: underline; text-underline-offset: 2px; }
+.rl-chat-change-arrow { margin: 0 5px; color: var(--rl-ink-2); }
+.rl-chat-change[data-state="rejected"] .rl-chat-change-old { color: var(--rl-ink); text-decoration: none; }
+.rl-chat-change[data-state="rejected"] .rl-chat-change-new { color: var(--rl-ink-2); text-decoration: line-through; }
+.rl-chat-change[data-state="gone"] .rl-chat-change-old, .rl-chat-change[data-state="gone"] .rl-chat-change-new { color: var(--rl-ink-2); text-decoration: none; }
 .rl-chat-hover { display: flex; gap: 2px; height: 22px; margin-top: 2px; opacity: 0; transition: opacity 120ms ease; }
 .rl-chat-theirs:hover .rl-chat-hover, .rl-chat-theirs:focus-within .rl-chat-hover { opacity: 1; }
 .rl-chat-act { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--rl-ink-2); cursor: default; }

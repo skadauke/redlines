@@ -14,6 +14,7 @@ import {
   createAltText,
   createAsk,
   createChat,
+  trackChanges,
   createLiveLines,
   documentPassages,
   createMacAgents,
@@ -1400,6 +1401,9 @@ function reportWindow(): void {
 // The document's chat (#1194): a column in the sidebar's second view, kept per document in the
 // app's own data. It runs the agents as Ask does, and reads the same things; what it needs from
 // later in this file is looked up when it is used, so that it can be made here, for the sidebar.
+// What became of the changes an Ask's agent suggested, which the chat's history says (#1593): it
+// watches the editor from here on, so that a decision made anywhere is seen.
+const changeTracker = trackChanges(editor);
 const chat = createChat({
   agents,
   author,
@@ -1417,6 +1421,7 @@ const chat = createChat({
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
   chosenModel: (agent) => loadSettings().agentModels[agent],
   store: isTauri ? tauriChatStore() : browserChatStore(),
+  changes: changeTracker,
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
   openPreferences: () => openAgentPreferences(),
