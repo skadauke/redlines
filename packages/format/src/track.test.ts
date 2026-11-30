@@ -472,9 +472,7 @@ describe('the ledger', () => {
     const broken =
       'a b\n\n<!-- redlines\nversion: 1\npeople: {ada: {name: Ada\nmarks:\n  k3x9: {by: ada}\n-->\n';
     expect(() => trackedEdit(broken, type(1, 'x'), context(ada, ['w8nn']))).toThrow(EditError);
-    expect(() => trackedEdit(broken, remove(0, 1), context(ada, ['w8nn']))).toThrow(
-      "can't be read",
-    );
+    expect(() => trackedEdit(broken, remove(0, 1), context(ada, ['w8nn']))).toThrow('is damaged');
   });
 });
 
@@ -524,7 +522,7 @@ describe('where an edit can go', () => {
     for (const markup of ['<!--ins k3x9-->', 'a<!--/k3x9-->', '\n<!-- redlines\nversion: 1\n-->']) {
       expect(() => trackedEdit('a b', type(1, markup), context(ada, ['w8nn']))).toThrow(EditError);
       expect(() => trackedEdit('a b', replace(0, 1, markup), context(ada, ['w8nn']))).toThrow(
-        'holds Redlines markup',
+        "Redlines' own marks",
       );
     }
     // An ordinary comment, or markup in code, is only text.

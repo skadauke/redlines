@@ -119,7 +119,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/decide.ts',
-    'This change is in text that ends inside a commen',
+    'This change is inside a code block or comment th',
     'keep',
     'the old text of a replacement takes the ledger into itself, so no decision in it can be written (format §3.12)',
   ],
@@ -428,7 +428,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/edit-support.ts', 'PLACEMENT.rawHtml', 'widen', 'inventory #79'],
   [
     'packages/format/src/edit-support.ts',
-    'This decision would bring the markers of the com',
+    'Accepting this would lose a comment next to it. ',
     'widen',
     'inventory #134',
   ],
@@ -440,7 +440,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/edit-support.ts',
-    'This text holds Redlines markup, such as <!--ins',
+    "This text holds Redlines' own marks. Paste it in",
     'keep',
     'inventory #176',
   ],
@@ -578,13 +578,13 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/ids.ts', 'BROKEN_RANDOM', 'keep', 'inventory #178'],
   [
     'packages/format/src/ledger-write.ts',
-    'The end of this file is inside a code block or a',
+    'This file ends inside an unclosed code block or ',
     'keep',
     'inventory #139',
   ],
   [
     'packages/format/src/ledger-write.ts',
-    "The ledger at the end of this file can't be read",
+    'The list of changes at the end of this file is d',
     'keep',
     'inventory #177',
   ],
