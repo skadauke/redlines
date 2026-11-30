@@ -783,7 +783,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         }
         range = text;
       }
-      const on = !atSelection(view.state).some(({ name }) => name === INLINE_NODE[format_]);
+      // On unless the text it takes has the format: where the selection is only a change's marker,
+      // that is the change's text, read at its start as a selection of it would be.
+      const nodes = range === picked ? atSelection(view.state) : around(view.state, range.from, 1);
+      const on = !nodes.some(({ name }) => name === INLINE_NODE[format_]);
       const saidBefore = noticed;
       const done = format(range, { kind: 'inline', format: format_, on }, `format.${format_}`);
       // The parse says the format is on and the format's reader finds none to take off, as it can

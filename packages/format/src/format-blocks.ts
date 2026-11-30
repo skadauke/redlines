@@ -248,6 +248,23 @@ interface Block {
 
 /** The text of a line, without its line break. */
 const lineAt = (text: string, at: number) => text.slice(at, lineEnd(text, at));
+
+/** Whether indented code stands in the lines right above `top`, up to a blank line or the body's
+ * start: a line of four spaces or a tab that starts them, or that comes right after a heading, a
+ * thematic break or a closing fence (anywhere else, such a line goes on the block above it). */
+function indentedAbove(text: string, top: number): boolean {
+  for (let at = top; !isBodyStart(text, at);) {
+    at = lineStart(text, at - 1);
+    if (isBlank(text, at)) return false;
+    if (
+      /^(?: {4}| {0,3}\t)/.test(lineAt(text, at)) &&
+      (standsAfterBlank(text, at) || endsBlockAbove(text, at))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 const isBlank = (text: string, at: number) => lineAt(text, at).trim() === '';
 
 /** The quote markers a line starts with, and the one space after each: what stands in front of a
@@ -1038,6 +1055,10 @@ function planType(
     const outOfList =
       !tracked &&
       isList(block.type) &&
+      // Nor where a line above it, with no blank line between, is indented as code is: after
+      // indented code, a number other than 1 starts no list, and the items under it are more of
+      // that text, which a heading among them would part (#1813 review).
+      !indentedAbove(text, block.top) &&
       (isHeading(to) || (to === 'quote' && above.trim() === '')) &&
       !(
         numberedFromTwo(block.syntax) &&

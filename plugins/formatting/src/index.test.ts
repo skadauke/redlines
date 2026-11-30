@@ -773,6 +773,27 @@ describe('what formatting says when it does nothing', () => {
     expect(again.editor.getDoc()).toContain('*two*');
   });
 
+  it('toggles the format of a change whose marker is all the selection holds (#1813 review)', () => {
+    // Ada's own insertion of bold text: Bold on its marker takes the bold off, as Bold on the text
+    // does, with Track Changes on and off.
+    const ledger =
+      '\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\nmarks:\n  k3x9: {by: ada, at: 2026-11-30T09:00Z}\n-->\n';
+    const doc = `One <!--ins k3x9-->**two**<!--/k3x9--> three.${ledger}`;
+    for (const tracking of [true, false]) {
+      const { editor, refused } = mount(doc, { tracking });
+      select(editor, 6, 14);
+      expect(editor.commands.run('format.bold'), String(tracking)).toBe(true);
+      expect(refused, String(tracking)).toEqual([]);
+      expect(editor.getDoc(), String(tracking)).toContain('<!--ins k3x9-->two<!--/k3x9-->');
+    }
+    // And on text that is not bold yet, it puts it on.
+    const plain = `One <!--ins k3x9-->*two*<!--/k3x9--> three.${ledger}`;
+    const { editor } = mount(plain, { tracking: true });
+    select(editor, 6, 14);
+    expect(editor.commands.run('format.italic')).toBe(true);
+    expect(editor.getDoc()).toContain('<!--ins k3x9-->two<!--/k3x9-->');
+  });
+
   it('says so for a selection of only the marker of a deletion, which holds no text', () => {
     const doc = 'One <!--del k3x9 two--> three.\n';
     const { editor, refused } = mount(doc, { tracking: true });

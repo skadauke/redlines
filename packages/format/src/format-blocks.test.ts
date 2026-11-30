@@ -569,6 +569,11 @@ describe('block types (format §2.6)', () => {
       ['- One\n- Two\n', 'Two', 'quote'],
       ['text a\n10. bee\n', 'bee', 'h2'],
       ['- One\n\n- Two\n2. Three\n', 'Two', 'quote'],
+      // Nor under indented code, after which a number from 2 starts no list, and the lines are text
+      // (#1813 review).
+      ['    - w0\n10. w1\n3) w2\n3) w3\n', 'w3', 'h2'],
+      ['    - w0\n10. w1\n3) w2\n', 'w2', 'h2'],
+      ['## Title\n    code\n10. w1\n3) w2\n', 'w2', 'h2'],
     ] as const) {
       expect(
         message(() => untypedAt(text, word, to)),
