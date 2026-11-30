@@ -800,7 +800,7 @@ describe('walk seed 207 (#1117): ⌥↓ in the new text of a substitution that h
       tc: true,
       // The first Tab is the first item of its list, which nothing can go under.
       expect: {
-        refusal: "The first item of a list can't be indented: there is no item to put it under.",
+        refusal: 'The first item has no item above it to go under.',
       },
     },
   ]);
@@ -852,7 +852,7 @@ describe('walk seeds 186, 24 and 265 (fuzz 300): a moved copy edited by the move
       // The walk's document has stray blank lines of its own, which the walk holds it to no more than.
       skip: { 'stray-blank-line': 'the start document has them' },
       expect: {
-        refusal: "The first item of a list can't be indented: there is no item to put it under.",
+        refusal: 'The first item has no item above it to go under.',
       },
     },
   ]);

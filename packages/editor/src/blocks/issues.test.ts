@@ -51,7 +51,7 @@ const EMPTIED =
 
 /** The words for an edit that would leave an empty item whose next lines would read as text above. */
 const EMPTIED_BELOW =
-  "This would leave an empty item that Markdown can't hold under the text above it, and what follows it would read as part of that text (its own next lines, or a number other than 1). Leave some text in the item.";
+  "An item with no text can't stay under a line of text. Leave some text in it, or delete the whole item.";
 
 describe('the linked issues', () => {
   scriptRows(
