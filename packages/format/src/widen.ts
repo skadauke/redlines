@@ -695,7 +695,14 @@ function tryRung(
   // A list at the top of the document may become several lists: nothing around it holds them (an
   // outdent out of a nested list splits its parent, #1482).
   const atTop = ofOneParagraph(rung) || listOfBlocks(rung);
-  if (!sameFrame(rung.kind, rung.prefix, now, atTop)) return giveUp('frame');
+  const theirs = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      mark.segments.some(
+        (s) => s.open.from < rung.to && (s.close?.to ?? s.open.to) > rung.lineFrom,
+      ),
+  );
+  if (!sameFrame(rung.kind, rung.prefix, now, atTop, atTop && !theirs)) return giveUp('frame');
   // Your own pending changes in the unit fold into the replacement: they are rejected in its old
   // text, as they would be by rejecting them, and their text is in the new text.
   const own = parsed.marks.filter(
@@ -876,7 +883,13 @@ function tryRung(
 /** Whether the new text of a unit makes one unit of its kind after the prefix of the old: an item
  * stays one item, a list stays a list, a block of text stays one block. An edit that makes an item
  * two, or takes its text out of the list, belongs to the unit around it. */
-function sameFrame(kind: UnitKind, prefix: string, now: string, single = false): boolean {
+function sameFrame(
+  kind: UnitKind,
+  prefix: string,
+  now: string,
+  single = false,
+  paragraphFirst = single,
+): boolean {
   // Code in a container that an edit makes text of is no code: its closer, on a line of its own,
   // would end a paragraph that the closer is no part of, so the unit around it takes it.
   if (kind === 'code' && /^ +$/.test(prefix)) {
@@ -895,11 +908,14 @@ function sameFrame(kind: UnitKind, prefix: string, now: string, single = false):
   const [only] = top;
   // A list at the top of the document may turn into several blocks: nothing around it holds them.
   // Its first item may leave it as a paragraph above the rest (Backspace at a file's first item,
-  // #291).
+  // #291), where no other person's change is in its lines (`paragraphFirst`): one across its line
+  // breaks would be read otherwise in the replacement's old text (the review of #1754).
   if (
     single &&
-    (top.length > 1 || top[0]?.kind === 'block') &&
-    top.every((unit, i) => unit.kind === 'list' || (i === 0 && unit.kind === 'block'))
+    (top.length > 1 || (paragraphFirst && top[0]?.kind === 'block')) &&
+    top.every(
+      (unit, i) => unit.kind === 'list' || (paragraphFirst && i === 0 && unit.kind === 'block'),
+    )
   ) {
     return true;
   }

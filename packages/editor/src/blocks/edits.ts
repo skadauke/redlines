@@ -7,7 +7,13 @@
 // new block is read into its neighbour. The blocks around it keep their spacing.
 
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { type ChangeSpec, EditorSelection, type EditorState, type Line } from '@codemirror/state';
+import {
+  type ChangeSet,
+  type ChangeSpec,
+  EditorSelection,
+  type EditorState,
+  type Line,
+} from '@codemirror/state';
 import type { FormatOp } from '@redlines/format';
 import { atomsOf, onlyHidden, pastHidden } from '../tracked/decorations.ts';
 import { authorFacet, bodyEnd, parsedField, viewModeField } from '../tracked/field.ts';
@@ -78,6 +84,9 @@ export interface KeyEdit {
   caretAfterText?: { from: number; text: string };
   /** Joins the step before it in the history, so that the two are one step to undo. */
   join?: boolean;
+  /** Joins the newest step whatever its kind and time: the acceptance that Make Edit made first for
+   * it (`accepted`), which is one step with the key. */
+  joinsNewest?: boolean;
   /** ↓ at the end of code that is never closed: the changes write its closing fence, and the key
    * goes on to open the empty paragraph below it. */
   closeFence?: boolean;
@@ -114,6 +123,16 @@ export interface KeyEdit {
   untracked?: KeyEdit;
   /** Made without tracking, as Make Edit makes `untracked`: the tracked layer lets it through. */
   untrackedAnswer?: boolean;
+  /**
+   * With a `refusal` that pending changes around the selection are in the way of: the changes that
+   * accept them and the question, which the person is asked instead; Make Edit accepts them and
+   * makes the key's plan on the text they leave (`again`), as one step (#1601, `planOrAsk`).
+   */
+  accepted?: {
+    changes: ChangeSet;
+    title: string;
+    again: (state: EditorState) => KeyEdit | null;
+  };
   /** The changes are written as a replacement of their unit at once: the format accepts a fine
    * form of them that a reader of the file reads otherwise than the newest view. */
   widenFirst?: boolean;

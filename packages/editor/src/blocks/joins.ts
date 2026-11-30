@@ -1044,6 +1044,18 @@ function outOfList(
   const numberBelow =
     ownEnd.number < doc.lines ? itemNumberedOn(doc.line(ownEnd.number + 1)) : null;
   const blankBelow = numberBelow !== null && numberBelow[2] !== '1';
+  // A pending change in the lines the replacement takes in is no part of it: the format holds a list
+  // with one only as several lists, not a paragraph and a list (the review of #1754), and the key
+  // keeps the item, in its own words, as before.
+  if (
+    blankBelow &&
+    !prev &&
+    bodyFirst &&
+    state.field(trackingField, false) &&
+    holdsOthersChange(state, line.from, doc.line(ownEnd.number + 1).to)
+  ) {
+    return { ...nothing(state), refusal: FIRST_NUMBERED };
+  }
   if (!prev && bodyFirst && !blankBelow && state.field(trackingField, false)) {
     for (let n = line.number + 1; n <= doc.lines; n++) {
       const row = doc.line(n).text;
@@ -1085,12 +1097,7 @@ function outOfList(
         };
       }
       const words = holdsOthersChange(state, first.from, last.to);
-      // (At the body's first line with Track Changes on, the blank line can't go beside the
-      // marker's removal as an edit of its own: the item's line is written again, which their
-      // change in it can't be.)
-      if (words && (!state.field(trackingField, false) || (!prev && bodyFirst))) {
-        return { ...nothing(state), refusal: words };
-      }
+      if (words && !state.field(trackingField, false)) return { ...nothing(state), refusal: words };
       if (words) {
         changes.push({ from: last.to + 1, insert: `${blankOf(number[1]!)}\n` });
       } else {
