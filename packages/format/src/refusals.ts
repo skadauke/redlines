@@ -965,7 +965,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'inventory #70',
   ],
-  ['packages/format/src/track.ts', 'WRAPPED_LINE_START', 'widen', 'inventory #55'],
+  [
+    'packages/format/src/track.ts',
+    'WRAPPED_LINE_START',
+    'widen',
+    'inventory #55: a deletion from a wrapped line into the blocks after it that ends where a block does starts at the end of the line above (#1601); one that ends inside a block is widened, else asked about',
+  ],
   [
     'packages/format/src/track.ts',
     'backslashBeforeAt(parsed, at, ctx.author)',
