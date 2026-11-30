@@ -1773,8 +1773,12 @@ Export as PDF are built.
   until it has text (the file would read its line as the underline of the text above). With Track
   Changes on, what is typed or pasted there is written against the file, as Return, Tab and the
   text in one insertion, so that it has the structure an untracked paste has, and rejecting it gives
-  the text back as it was (#1567). An insertion's underline runs under its text, never under the
-  indentation or bullets of its lines. Pasted nesting keeps
+  the text back as it was (#1567). Where such an empty item is in the file already (`  - t⏎    - `,
+  a heading's underline to Markdown), what is typed or pasted in it is written, with Track Changes
+  on, as its line typed again after the text above, in one replacement, and the pasted items fill
+  it as they do anywhere else (#1652). An insertion's underline runs under its text, never under the
+  indentation or bullets of its lines. The indentation that all the pasted lines share, as items
+  cut from deep in a list bring, is that list's and goes (#1652). Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
