@@ -382,7 +382,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/comments.ts',
     "${name}'s move of rows in this table is pending,",
     'widen',
-    'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
+    'widened to rows that are not pending, and else anchored inside one row, as the words asked (#1601); what is left is a range that holds no text of any row',
   ],
   ['packages/format/src/comments.ts', 'IN_CODE', 'widen', 'inventory #123'],
   [
@@ -965,7 +965,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'inventory #70',
   ],
-  ['packages/format/src/track.ts', 'WRAPPED_LINE_START', 'widen', 'inventory #55'],
+  [
+    'packages/format/src/track.ts',
+    'WRAPPED_LINE_START',
+    'widen',
+    'inventory #55: a deletion from a wrapped line into the blocks after it that ends where a block does starts at the end of the line above (#1601); one that ends inside a block is widened, else asked about',
+  ],
   [
     'packages/format/src/track.ts',
     'backslashBeforeAt(parsed, at, ctx.author)',
