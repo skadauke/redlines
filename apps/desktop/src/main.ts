@@ -96,6 +96,7 @@ import {
   installShortcuts,
   type NativeMenu,
 } from './native-menu.ts';
+import { HEADINGS_EVENT, NO_HEADINGS } from '@redlines/outline';
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
 import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
@@ -1083,8 +1084,10 @@ const toolbar = createToolbar(editor, {
   ),
 });
 
-// The title bar's outline button is pressed while the outline shows as a window.
+// The title bar's outline button is pressed while the outline shows as a window, and dimmed while
+// the document has no headings to outline (#1581).
 document.addEventListener('rl-outline-floating', () => render());
+document.addEventListener(HEADINGS_EVENT, () => render());
 
 const documentHost: Host = {
   ...host,
@@ -2114,7 +2117,7 @@ installTitleHints();
 
 const titleBar = createTitleBar(element('#titlebar'), {
   keyOf: (id) => shortcutBook.keyOf(id),
-  toggleOutline: () => void editor.commands.run('outline.toggle'),
+  showOutline: () => void editor.commands.run('outline.focus'),
   setView: (view) => editor.showView(view),
   switchLook: () => editor.switchLook(),
   toggleTracking,
@@ -2552,6 +2555,10 @@ function render(): void {
     sidebarOpen: settings.sidebarOpen,
     showResolved: settings.showResolved,
     outlineShown: document.querySelector('.rl-outline[data-floating]') !== null,
+    // The outline is out of the page's sight where it has no heading to show.
+    ...(document.querySelector<HTMLElement>('.rl-outline')?.hidden
+      ? { outlineWhy: NO_HEADINGS }
+      : {}),
   });
   menuState = {
     plainOnly: ui.kind === 'plain-only',
