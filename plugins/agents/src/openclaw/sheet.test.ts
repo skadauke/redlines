@@ -48,6 +48,12 @@ interface World {
   signedIn: (string | null)[];
 }
 
+/**
+ * How many times a sheet has asked about the world since the file began (Tailscale, the node, the
+ * install). A sheet that is left open asks again every few milliseconds, on real clocks.
+ */
+let asks = 0;
+
 function world(): World {
   const w: World = {
     copied: [],
@@ -74,7 +80,7 @@ function world(): World {
     taken: () => ['claude-ada', 'codex-ada'],
     thisMac: () => Promise.resolve('Ada’s MacBook'),
     tailscale: {
-      status: () => Promise.resolve(w.tailscale.current),
+      status: () => (asks++, Promise.resolve(w.tailscale.current)),
       openApp: () => {
         w.opened.push('app');
         return Promise.resolve();
@@ -87,7 +93,7 @@ function world(): World {
         w.opened.push('install');
         return Promise.resolve();
       },
-      installState: () => Promise.resolve(w.install.current),
+      installState: () => (asks++, Promise.resolve(w.install.current)),
       openAppStore: () => {
         w.opened.push('app-store');
         return Promise.resolve();
@@ -117,7 +123,7 @@ function world(): World {
     },
     node: {
       connect: (handle, code) => (w.connected.push({ handle, code }), Promise.resolve()),
-      status: () => Promise.resolve(w.node.current),
+      status: () => (asks++, Promise.resolve(w.node.current)),
       stop: () => Promise.resolve(),
     },
     poll: { tailscale: 15, node: 15, install: 15 },
@@ -133,6 +139,9 @@ let changed = 0;
 function open(w: World, options: Partial<SheetOptions> = {}): HTMLElement {
   closed = 0;
   changed = 0;
+  // The sheet this test opened before is taken down now: left open it would ask on, on real clocks,
+  // after the test and the page were gone (the last test of the file holds it to that).
+  sheet?.dispose();
   sheet = openSheet(w.deps, {
     alive: () => true,
     onClose: () => closed++,
@@ -977,4 +986,15 @@ describe('making the new agent the default agent (#1595)', () => {
     expect(step(second)).toBe('test');
     expect(second.querySelector('[data-question="default-agent"]')).toBeNull();
   });
+});
+
+// A test that opens a second sheet without taking the first down leaves it asking on real clocks for
+// the rest of the file and past it, into the teardown of the page, where whatever it draws next has
+// no `document` (CI: "1 unhandled error: ReferenceError: document is not defined", only under load).
+// By now every sheet a test opened has been taken down, so nothing asks any more.
+it('has no sheet left asking once the tests before it are over', async () => {
+  await tick(20);
+  const before = asks;
+  await tick(100);
+  expect(asks).toBe(before);
 });
