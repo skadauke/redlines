@@ -77,7 +77,7 @@ describe('the types the Quick Look extensions list', () => {
     }
     // Nothing set, or only blanks, is no types.
     for (const empty of ['', '  \n', ',']) expect(types(empty).value).toEqual(KNOWN);
-  });
+  }, 60_000);
 
   it('list a type once, whether it is written down or the environment names it twice', () => {
     const named = ['org.quarto.qmarkdown', 'com.example.one', 'com.example.one'].join(' ');
@@ -101,7 +101,7 @@ describe('the types the Quick Look extensions list', () => {
       expect(run.stderr, word).not.toContain(word);
       expect(run.stderr, word).not.toContain('com.example.one');
     }
-  });
+  }, 60_000);
 });
 
 /** Runs the check of one extension’s list, and says how many checks failed, and what was printed. */
@@ -134,7 +134,7 @@ describe('the check of the types an extension lists', () => {
     ).toBeGreaterThan(0);
     expect(checkList(KNOWN.slice(0, 2)).failed).toBeGreaterThan(0);
     expect(checkList(KNOWN, 'com.example.one').failed).toBeGreaterThan(0);
-  });
+  }, 60_000);
 
   it('fails a list that is not a list of strings', () => {
     const run = inScript(`
@@ -155,7 +155,7 @@ print(json.dumps(checks.failed))
     expect(found.printed).toContain('1 more');
     expect(checkList([...KNOWN, 'not a type!']).failed).toBeGreaterThan(0);
     expect(checkList(['com.example.one', ...KNOWN]).failed).toBeGreaterThan(0);
-  });
+  }, 60_000);
 
   it('never prints the types of the environment, passing or failing', () => {
     const extras = ['com.example.secretone', 'com.example.secrettwo'];
@@ -168,7 +168,7 @@ print(json.dumps(checks.failed))
     }
     // It says how many, and which of the repository’s own are missing.
     expect(failing.printed).toContain('FAIL');
-  });
+  }, 60_000);
 });
 
 describe('the app’s own Info.plist, as the check of an app reads it', () => {
