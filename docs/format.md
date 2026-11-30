@@ -4311,7 +4311,14 @@ A comment thread is anchored in the body and stored in the ledger under the same
   line break (`- one<!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), Enter that makes a new item goes in front
   of the opener: the new item stays outside the range, and the opener follows its bullet
   (`- one`⏎`- <!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), where it starts no line (#1570). Before, the new
-  item was in the range.
+  item was in the range. Where the items under the opener's line are nested deeper
+  (`- one<!--cmt c3c3-->`⏎`  - two<!--/c3c3-->`), the opener after the new item's bullet would take
+  its line break (§3.3) and bring the nested item up onto the new item's line; the opener goes to
+  the first nested item instead, alone after its marker (after its box, for a task item, where GFM
+  reads the box), with that item's text on the next line
+  (`- one`⏎`- `⏎`  - <!--cmt c3c3-->`⏎`    two<!--/c3c3-->`): the new item stays outside the range,
+  which now starts where the nested items do, with Track Changes on (beside the new item's split)
+  and off. A marker of a comment or a highlight moved is no change to decide.
 - **A comment about a change,** like Word's comment on an insertion, has `about: ID` in the
   ledger and a point anchor right after the mark, so it keeps its place when the mark is accepted
   or rejected.
