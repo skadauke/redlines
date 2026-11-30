@@ -38,6 +38,7 @@ import { divsOf, type Div } from './divs.ts';
 import { citationsStamp } from './quarto-cites.ts';
 import { targetsOf } from './quarto-refs.ts';
 import { mountReading, outerDoc, readingImages, rootState } from './reading.ts';
+import { selectionIn } from './reveal.ts';
 
 /** A column: where its body is in the document, its text, and its share of the width. */
 interface Column {
@@ -124,13 +125,7 @@ export function columnsOfDiv(
  * its source: a caret there, or a selection with an end there. One that spans the whole div (Select
  * All) leaves it drawn.
  */
-export function caretIn(state: EditorState, from: number, to: number): boolean {
-  const start = state.doc.line(from).from;
-  const end = state.doc.line(to).to;
-  return state.selection.ranges.some(
-    (range) => range.from <= end && range.to >= start && !(range.from < start && range.to > end),
-  );
-}
+export const caretIn = selectionIn;
 
 // ---- Held while a button is down ------------------------------------------------------------
 

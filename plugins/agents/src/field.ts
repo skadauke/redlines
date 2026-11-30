@@ -65,6 +65,8 @@ export function attachSuggestion(
     }
     if (text === null) field.removeAttribute('aria-description');
     else field.setAttribute('aria-description', `Suggested: ${text}. Press Tab to use it.`);
+    // A suggestion is drawn lighter than a placeholder, in the tertiary gray (#1591).
+    field.toggleAttribute('data-suggestion', text !== null);
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;

@@ -60,11 +60,14 @@ export function openPaneSheet(options: PaneSheetOptions): PaneSheet {
   over.setAttribute('inert', '');
   over.setAttribute('aria-hidden', 'true');
 
+  const doc = sheet.ownerDocument;
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
     backdrop.remove();
+    doc.removeEventListener('keydown', onKey);
+    doc.removeEventListener('focusin', onFocusIn);
     over.removeAttribute('inert');
     over.removeAttribute('aria-hidden');
     const back = options.returnFocus;
@@ -73,7 +76,27 @@ export function openPaneSheet(options: PaneSheetOptions): PaneSheet {
   };
 
   done.addEventListener('click', close);
-  sheet.addEventListener('keydown', (event) => {
+  // The window drawing the pane again takes the sheet away without closing it: it lets go then.
+  const gone = () => {
+    if (closed || sheet.isConnected) return closed;
+    closed = true;
+    doc.removeEventListener('keydown', onKey);
+    doc.removeEventListener('focusin', onFocusIn);
+    over.removeAttribute('inert');
+    over.removeAttribute('aria-hidden');
+    return true;
+  };
+  const newest = () =>
+    doc
+      .querySelectorAll('[aria-modal="true"]')
+      .item(-1 + doc.querySelectorAll('[aria-modal="true"]').length) === sheet;
+  const controlsOf = () =>
+    [...sheet.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (node) => !node.hidden && node.getAttribute('aria-hidden') !== 'true',
+    );
+  // Esc and Tab also work when the focus has fallen out of the sheet onto the page (WebKit without Full Keyboard Access skips buttons, so Tab from the
+  // last field goes to the page).
+  const handle = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
       // A choice that is open takes the key first, as the system's own do.
       if (event.defaultPrevented) return;
@@ -83,22 +106,33 @@ export function openPaneSheet(options: PaneSheetOptions): PaneSheet {
       return;
     }
     if (event.key !== 'Tab') return;
-    // Tab stays in the sheet: from its last control it goes to its first, and back.
-    const controls = [...sheet.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-      (node) => !node.hidden && node.getAttribute('aria-hidden') !== 'true',
-    );
-    const first = controls[0];
-    const last = controls.at(-1);
-    if (!first || !last) return;
-    const active = sheet.ownerDocument.activeElement;
-    if (event.shiftKey && (active === first || active === sheet)) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  });
+    // Tab stays in the sheet, and moves among its controls itself: where the browser leaves buttons
+    // out of the Tab order (WebKit without Full Keyboard Access) its own next stop could be the page.
+    const controls = controlsOf();
+    if (!controls.length) return;
+    event.preventDefault();
+    const at = controls.findIndex((node) => node === doc.activeElement);
+    const step = event.shiftKey ? -1 : 1;
+    const next = at < 0 ? (event.shiftKey ? controls.length - 1 : 0) : at + step;
+    controls[(next + controls.length) % controls.length]?.focus();
+  };
+  // Whatever takes the focus out of the sheet (a click on the tab strip, a Tab the browser took
+  // elsewhere) gives it back.
+  const onFocusIn = (event: FocusEvent) => {
+    if (gone()) return;
+    const target = event.target;
+    // Not into another sheet (one that is up over this one has its own guard).
+    if (target instanceof Element && !target.closest('[aria-modal="true"]') && newest())
+      (controlsOf()[0] ?? sheet).focus();
+  };
+  // The sheet reads its own keys; the document, only those that fell on the page.
+  const onKey = (event: KeyboardEvent) => {
+    if (gone() || event.target !== doc.body || !newest()) return;
+    handle(event);
+  };
+  sheet.addEventListener('keydown', handle);
+  doc.addEventListener('keydown', onKey);
+  doc.addEventListener('focusin', onFocusIn);
 
   // The sheet itself has the focus: a screen reader says its name, and Tab goes to the first control.
   sheet.focus();
