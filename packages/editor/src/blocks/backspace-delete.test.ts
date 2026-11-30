@@ -50,10 +50,6 @@ const DEL: Step[] = ['Delete'];
 /** The words for taking the first numbered item out of its list at the start of the file. */
 const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
 
-/** Words for a marker inside another container on the file's first line. */
-const DEEP_AT_START =
-  "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
-
 /** Words for a join onto a setext heading: its underline can't be written again behind a marker. */
 const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
 
@@ -669,34 +665,36 @@ describe('At the start of the document, Track Changes on', () => {
         ...same('- ‸one⏎- two'),
       },
       // A numbered item's next one reads as text of its line without a blank line between them,
-      // which the format has no place for next to the marker's deletion: refused, in words.
+      // which the format has no place for next to the marker's deletion alone: the item's line and
+      // the blank line are one replacement, which the format writes as a replacement of the list,
+      // with the caret at the start of the text (#291; refused before, in words).
       {
         name: 'the first numbered item at the start of the document: the caret stays at its text (review I1)',
         doc: '1. ‸a⏎2. b',
         keys: BS,
         off: { caret: '‸a⏎⏎2. b' },
-        on: { caret: '1. ‸a⏎2. b', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub 1. a⏎2. b>⏎‸a⏎⏎2. b</sub>', newest: 'a⏎⏎2. b', original: '1. a⏎2. b' },
       },
       {
         name: 'the same with a third item',
         doc: '1. ‸a⏎2. b⏎3. c',
         keys: BS,
         off: { caret: '‸a⏎⏎2. b⏎3. c' },
-        on: { caret: '1. ‸a⏎2. b⏎3. c', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub 1. a⏎2. b⏎3. c>⏎‸a⏎⏎2. b⏎3. c</sub>', newest: 'a⏎⏎2. b⏎3. c' },
       },
       {
         name: 'a numbered list that starts at 2, and one with a paren',
         doc: '2. ‸a⏎3. b',
         keys: BS,
         off: { caret: '‸a⏎⏎3. b' },
-        on: { caret: '2. ‸a⏎3. b', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub 2. a⏎3. b>⏎‸a⏎⏎3. b</sub>', newest: 'a⏎⏎3. b' },
       },
       {
         name: 'the first numbered item of a quote at the start of the document',
         doc: '> 1. ‸a⏎> 2. b',
         keys: BS,
         off: { caret: '> ‸a⏎>⏎> 2. b' },
-        on: { caret: '> 1. ‸a⏎> 2. b', refusal: FIRST_NUMBERED },
+        on: { caret: '> <sub 1. a⏎> 2. b>⏎>⏎> ‸a⏎>⏎> 2. b</sub>', newest: '> a⏎>⏎> 2. b' },
       },
       // #248 review: a task item is a first prefix too; a line below that would read as text of the
       // item, or that a pending change empties, keeps the item in its list, in words.
@@ -712,14 +710,14 @@ describe('At the start of the document, Track Changes on', () => {
         doc: '- ‸a⏎2. b',
         keys: BS,
         off: { caret: '‸a⏎⏎2. b' },
-        on: { caret: '- ‸a⏎2. b', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub - a>⏎‸a⏎</sub>⏎2. b', newest: 'a⏎⏎2. b', original: '- a⏎2. b' },
       },
       {
         name: 'a bullet above an empty item',
         doc: '- ‸a⏎- ',
         keys: BS,
         off: { caret: '‸a⏎⏎- ' },
-        on: { caret: '- ‸a⏎- ', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub - a⏎- >⏎‸a⏎⏎- ⏎⏎</sub>', newest: 'a⏎⏎- ⏎⏎' },
       },
       // #292: the untracked key took the bullet out in front of an item that a pending deletion
       // empties, which the newest view reads as a heading (it was a known gap, `render` skipped).
@@ -770,7 +768,26 @@ describe('At the start of the document, Track Changes on', () => {
         doc: '> - ‸a⏎> - b',
         keys: BS,
         off: { caret: '> ‸a⏎> - b' },
-        on: { caret: '> - ‸a⏎> - b', refusal: DEEP_AT_START },
+        // (Written as a replacement of the list since #291, as the quote in a quote above is, with
+        // the caret where that one's is.)
+        on: { caret: '‸> <sub - a⏎> - b>⏎>⏎> a⏎> - b</sub>', newest: '> a⏎> - b' },
+      },
+      {
+        name: 'the only item of a list in a quote',
+        doc: '> - ‸a',
+        keys: BS,
+        off: { caret: '> ‸a' },
+        // (Written as a replacement of the quote since #1518.)
+        on: { caret: '<sub > - a>⏎⏎> ‸a</sub>', newest: '> a' },
+      },
+
+      {
+        // The line below would be the underline of a heading: no blank line keeps it apart.
+        name: 'a bullet above a line of dashes',
+        doc: '- ‸one⏎---',
+        keys: BS,
+        off: { caret: '‸one⏎---' },
+        on: { caret: '- ‸one⏎---', refusal: FIRST_NUMBERED },
       },
       {
         name: 'an empty code block at the start of the document',
@@ -963,7 +980,7 @@ const BELOW_CHANGES =
   "A pending change in the line below would make it read differently once this item has moved: an item that the change leaves empty can't follow text, and would turn it into a heading. Accept or reject that change first.";
 /** The key's words where the line below would become text of the item, and the format refuses nothing. */
 const ABSORBED =
-  "This item can't go up a level: the line after it would read as part of its text, since a number other than 1, an empty item or an underline can't start a block right under text. Put a blank line between them first.";
+  "This item can't go up a level: the line after it would become part of its text. Put a blank line between them first.";
 
 describe('Numbered items that would become text (walk seeds 332, 511, 887)', () => {
   scriptRows([

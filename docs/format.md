@@ -122,13 +122,27 @@ A comment inside code, in a fenced code block or a code span, is part of the cod
 marker nor a ledger, whatever it says, so a document can show examples of both. Readers do not look
 for indented code blocks, and read a marker there as a marker. A code span ends with its paragraph,
 and in the rows of a table with its cell, as GFM reads it (§3.7, "Cells apart"): a backtick in one
-cell never pairs with one in another cell or row, so a marker between them is a marker (#376). The
-rows of a table are, for this, the lines of a block from the first line with a pipe that a
-delimiter row (with a pipe) follows, as micromark reads them: a table's delimiter row is not a
-bullet (`- | -` starts a list item, and no table), and neither it nor the header is a lazy line
-(under a list item's line they are indented, under a quote line they have its `>`). In a row, `\|`
-is one character, in a code span too, and no marker goes between the backslash and the pipe, where
-the pipe would end the cell: a comment's or a highlight's end there goes around both. A fenced code block ends where
+cell never pairs with one in another cell or row, so a marker between them is a marker (#376). A
+paragraph, and a table's rows, end where micromark ends them: at a blank line, at a line that starts
+another block (a table's header among them), at a line that opens a deeper quote, and at a line that
+starts with a comment that is no marker, after its container's markers and up to three spaces, which
+starts an HTML block (CommonMark's second kind: it ends with the line that holds the comment's
+`-->`, and its lines hold no code span, nor do those of an indented code block right after it). No
+line starts with a marker (§3.2): a line that a write would start with one is read as the line of
+its paragraph or row, so that a marker a code span would hold there is read as in code, and the
+write is refused. A line of three backticks or more is no fence, and ends no paragraph, when a
+backtick follows them on the line (#1766). The rows of a table are, for this, the lines of a block
+from the first line with a pipe that a delimiter row (with a pipe) with as many cells follows, as
+micromark reads them: GFM makes no table where the counts differ, nor where either is four columns
+further in than the block's first line. A row's cells are split at the pipes that no backslash
+escapes, a pipe at either end ends no cell, and white space alone between two pipes is one; the
+marker of a split or the closer of a mark that ends the header is white space, as the reader takes
+it (§3.7). A table's delimiter row is not a bullet (`- | -` starts a list item, and no table), and
+neither it nor the header, nor a row, is a lazy line (under a list item's line they are indented as
+far as its content, under a quote line they have its `>`): a lazy line under the rows ends the
+table, and starts a paragraph. In a row, `\|` is one character, in a code span too, and no marker
+goes between the backslash and the pipe, where the pipe would end the cell: a comment's or a
+highlight's end there goes around both. A fenced code block ends where
 CommonMark ends it: at a closing fence in the same container, indented at most three columns past
 where the container's content starts (the left edge at the top level, a list item's content
 column, the text after the quote markers in a quote); where its container ends (at a line with
@@ -1127,7 +1141,15 @@ at the outer edge of a whole inline construct. A marker never goes:
 2. inside a link destination, title or reference label, between `]` and `(`, or inside the text of
    a collapsed or shortcut reference link (`[text]`, `[text][]`). The text of an inline link is
    fine;
-3. directly before `www.`;
+3. directly before `www.`. A change whose closer would stand there, as when text is typed in front
+   of the address, takes the whole address into the change, as a substitution of it
+   (`see <!--sub k3x9 www.example.com-->xwww.example.com<!--/k3x9--> now`); one whose new text starts
+   with an address starts in front of the character before it; and one that leaves no address
+   after its opener (the first `w` deleted) is written as it is (#1601). These hold where no
+   emphasis delimiter (`*`, `_`, `~`) is near the place or in the change, where the address is no
+   `<www.…>` in angle brackets, and where the marker isn't at the start of a line's text (after a
+   heading's `#`s or a task item's box, where a space typed would be read as text in the file).
+   Elsewhere the fine form refuses the place, and the writer widens the edit to its unit (§3.12);
 4. directly after an unescaped backslash. Visible text that ends in a backslash is written `\\`.
    The change takes in what follows instead, so that its closer does not stand there:
 
@@ -1229,8 +1251,14 @@ at the outer edge of a whole inline construct. A marker never goes:
    as the emoji in the file and as written in the newest view. A change whose end would stand there,
    as when text is typed or a word is replaced in front of a shortcode, takes the shortcode into the
    change, as a substitution of it (`Camp <!--sub k3x9 :tent:-->x:tent:<!--/k3x9--> here`), which
-   reads alike in every order of decisions; a change whose start or edge would stand there, such as
-   deleting the character or formatting the shortcode alone, is refused, in words that say so. The
+   reads alike in every order of decisions. A change whose start would stand there, such as
+   deleting the character in front, starts in front of the word that character ends (back to white
+   space, a line's prefix, a bracket or another marker), and its end then takes the shortcode in:
+   `Say <!--sub k3x9 abc:tent:-->ab:tent:<!--/k3x9--> here` (#1601), where no emphasis delimiter is
+   near (as for `www.`, rule 3). Where no such word is there (a marker or a bracket right in front),
+   or a delimiter is near, the fine form refuses the place, and the writer widens the edit to its
+   unit (§3.12); where a format's edge would stand there (formatting the shortcode alone), the
+   format is refused, in words that say so. The
    letter after a shortcode, where GitHub shows the emoji too, is no place of this rule. A pair of
    emphasis around a shortcode (`*:tent:*`) is a construct (above), and the markers stand outside it. The rule is held where a marker is placed: text that an author types or
    edits inside their own pending insertion keeps the markers it has.
@@ -1284,10 +1312,14 @@ middle of a paragraph it splits the paragraph.
   *⏎middle⏎x* b`), because the marker after the delimiter would open emphasis that the views do not
   read, and where it is the first line under the one that names the type of an alert (`> [!NOTE]`),
   which takes nothing after it; with Track Changes off the line goes in both. A deletion that
-  starts at the beginning of a wrapped line and goes on past the end of its paragraph is not
-  written by this rule, and is refused as a change whose marker would start a line is
-  (`no-legal-placement`): the words give the way out, which is to start the selection at the end
-  of the line above, so that the line break goes with the text.
+  starts at the beginning of a wrapped line and goes on past the end of its paragraph, into the
+  blocks after it, and ends where a block does (before a blank line, or at the end of the body),
+  starts at the end of the line above too, with Track Changes on, as the refusal of it told the
+  person to do (#1601): `one⏎two⏎⏎Next.⏎⏎Third.` without `two⏎⏎Next.` is
+  `one<!--del ID \ntwo\n\nNext.-->⏎⏎Third.`, whose views read the blocks after it a blank line
+  under `one`, as the text alone deleted leaves them. One that ends inside a block is refused as a
+  change whose marker would start a line is (`no-legal-placement`): from the end of the line above,
+  it would join the rest of that block to the line.
 - A table row that holds a marker is written with a leading `|` (an alignment change's mark
   excepted: it ends a cell and never starts a line).
 - A closer alone on a line, with no text after it, starts no line of a paragraph: the line is an
@@ -1707,7 +1739,11 @@ those lines in front of such an item. Another person's pending insertion on thos
 to the newest view and none to the original, is no reason to refuse where none of the lines is one
 of those; a split of theirs is, where the three readings differ, because rejecting it would leave the
 indentation of the line after it behind (#291). The first item may follow front matter and the blank
-lines after it. A refusal says that the changes below are to be decided first,
+lines after it. Where the line right below the first item is an item numbered other than 1, or an
+empty item, the editor's Backspace writes the marker's removal and the blank line that keeps that item
+apart as one replacement of the item's line, which no finer form holds: the list is replaced (§3.12),
+its new text a paragraph and the rest of the list (`<!--sub k3x9 1. one\n2. two-->`⏎`one`⏎⏎`2. two`),
+and every order reads alike (#291). A refusal says that the changes below are to be decided first,
 or that the marker can be taken out with Track Changes off. The editor keeps the first item of a
 list in its list while a line below it would read as text of it, and says so. The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
@@ -2115,7 +2151,11 @@ Delete in front of `o`), takes that deletion in, and the two are written as the 
 whole text at once, in the author's mark (`- <!--del k3x9 Two\n\n  -->`⏎`  Three.`). Before, the
 own mark's opener, alone after the marker, was taken for another person's mark cut after a prefix
 (#430), no fine form was written, and the list was replaced, with `Three.` out of the item in the
-newest view.
+newest view. In a task item, Delete leaves the rest of the text on the line after the box and the
+opener (`- [ ] <!--del k3x9 Tw-->`⏎`  o`): the last key is read as the deletion of the item's first
+line all the same, and written as the text selected and deleted at once is (#1715). Before, it was
+written as the deletion of the whole item, its marker and box with it, and the block under it left
+the list.
 
 A task item's box stays in front of the opener, alone on its line as after a bullet (§3.3), and the
 next item's text, where it comes up to the box (`- [ ] <!--del k3x9 Two\n- [ ] -->`⏎`  Three`), is
@@ -2869,12 +2909,19 @@ it, one per line:
   highlight that would leave one row for another or the table (below), is first widened: its start is taken
   to the text of a row above that is not pending, its end to one below, or past the table to the
   line of text before or after it, so that no decision of a row takes a marker away (§3.12, #726).
-  Where no such place holds the markers, the comment is refused, naming its author ("Bo Chen's comment runs from one row of this table into the next.
+  Where no such place holds the markers of a comment made while rows are moved (a row moved to the
+  header's place, in a table with no text around it), the comment is anchored inside one row, as
+  the old refusal asked ("Decide the move first, or comment inside one row."): on the part of the
+  range in the row it starts in, or else in the row it ends in, or in a row between (#1601). Only a
+  range that holds no text of any row (pipes and the delimiter row alone) is still refused, naming
+  the person who moved the rows. A move of rows made over a comment already in the file that crosses
+  rows, where it can't be carried, is refused, naming the comment's author ("Bo Chen's comment runs from one row of this table into the next.
   Delete or resolve it first, or turn off Track Changes."). A comment that starts a row with no pipe
   at its start has its opener at the end of the row above, so it crosses the line break, and moving
   rows beside it could be accepted but not rejected, which is why the move is then a replacement of the
   table (above). For the same reason, adding such a comment in a
-  table with a row move pending is refused, naming the person who moved the rows. A highlight is
+  table with a row move pending is anchored inside one row where it can be (above), and else refused,
+  naming the person who moved the rows. A highlight is
   refused more widely, as deciding a row takes away or moves the markers in it and a highlight has
   no point form to be left as (a comment becomes one): in a table with a row inserted or moved and
   pending, adding a highlight whose markers are in different rows, or one in a row, or among the
@@ -3008,7 +3055,7 @@ it, one per line:
     does this when an input method starts to compose in the cell.
   - **Refused:** a pipe or a line break in the text, as in any cell; a cell the row has, and a
     column the table lacks ("That cell is not one its row lacks."); the header, and a row the
-    table lacks ("There is no such row in this table.").
+    table lacks ("That row is no longer there.").
   - **A row at the new place of a move that is not yet decided** (the row with the
     `<!--ins ID row-->` mark, whose old place is kept below the table) would get the pipes in that
     half of the move only, and rejecting the move would give back a row that reads otherwise. With
@@ -3661,7 +3708,8 @@ at that rung. That line is then a line of the newest view, so the closer has a p
 blank line follows the unit already; with text right after the code, the unit is not written at
 that rung, and the next one decides. A list whose container holds any blocks, at the top of the
 document or in quotes and nothing else, may become several lists in its new text (an outdent out of
-a nested list splits its parent), so the list around the item takes the change there, its closer
+a nested list splits its parent), or a paragraph followed by lists (its first item out of the list,
+#291), so the list around the item takes the change there, its closer
 after the text that follows the code; that write is kept only where micromark reads its file as
 the newest view, since a closer alone at the margin in front of the next item of the list would
 start a new list there. The columns are counted after the quote markers in a quote (a CRLF break
@@ -3675,10 +3723,11 @@ line break before a quote line's `>` or right after it, or a `>` deleted, ends t
 new text's last line, `>     two`, stands in a new quote with no item around it, where its
 indentation is code. The new text is read with the unit's prefix in front of its first line, as
 CommonMark and micromark read code in their containers, and a closer at the end of a line of code
-is no place at that rung either. No rung in the quote has a place for one, so such an edit is
-written by a finer form where one reads alike (with CRLF line breaks, the line break right after a
-`>`), and refused otherwise, in the words of the refusal its fine form meets; before, the closer
-was written after the code, which micromark showed as text.
+is no place at that rung either. No rung in the quote has a place for one; the quote itself is the
+rung that holds it, at the top of the document, whose closer stands alone on the line after the
+code, where the quote has ended. A quote whose lines are the same as its list's, or its paragraph's,
+is a rung of its own after them, not the same rung tried again. Before #1692 the closer was written
+after the code, which micromark showed as text, and #1692 refused such an edit.
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of
@@ -3722,7 +3771,13 @@ retries the unit when the fine form says no way of writing reads alike (#265).
 bare marker) or in indented code above a list line is read with micromark first. If the file would
 read differently than the newest view, the unit is replaced whole instead, together with the block
 after it where nothing else holds the edit, and an HTML block's or a bare marker's closer is written
-after a blank line (#597, #588, part of #601; a shape of #601 is not covered).
+after a blank line (#597, #588, part of #601; a shape of #601 is not covered). A line break typed in
+front of text that four or more columns of white space start after a quote's `>` and its space
+(tabs counted to their stops, as CommonMark counts them)
+(`  >     ‸r` in a quote in an item), leaves that line blank: a fine write whose markers stand on
+it, after the white space of code, reads otherwise in some order of decisions, and is no write. The unit is
+replaced; where none holds the edit (most often another person's change in it, or a blank line
+typed in a quote in a quote), the edit is asked about (#1765).
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
@@ -3824,7 +3879,8 @@ payload, whoever's they are.
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all
-  rejects the marks that come back with it.
+  rejects the marks that come back with it. Deleting the thread of a comment in the payload takes
+  its markers out of the old text the same way (§4, `deleteThread`, #1753).
 - Every order of these decisions reads alike: the old text is, after any decisions, what deciding
   them in the file before the edit would have left, and rejecting the replacement gives that;
   accepting it gives the new text whatever was decided.
@@ -4254,7 +4310,11 @@ A comment thread is anchored in the body and stored in the ledger under the same
 - **Typing** at the end of a comment's range extends it. Typing at its start doesn't. A highlight's
   range takes typed text the same way, with Track Changes on or off. A line break is not text of
   the range: Enter at its end goes after the closer, and in front of it after the opener, so that
-  no marker starts a line (§3.10).
+  no marker starts a line (§3.10). But where the opener ends its line, a range that starts with the
+  line break (`- one<!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), Enter that makes a new item goes in front
+  of the opener: the new item stays outside the range, and the opener follows its bullet
+  (`- one`⏎`- <!--cmt c3c3-->`⏎`- two<!--/c3c3-->`), where it starts no line (#1570). Before, the new
+  item was in the range.
 - **A comment about a change,** like Word's comment on an insertion, has `about: ID` in the
   ledger and a point anchor right after the mark, so it keeps its place when the mark is accepted
   or rejected.
@@ -4293,7 +4353,10 @@ A comment thread is anchored in the body and stored in the ledger under the same
   reply. An edit changes the text and `edited`, and nothing else in the file.
 - **Deleting** is its author's too, and is not tracked. A reply is deleted on its own. The author
   of a thread's first comment deletes the thread: its replies, whoever wrote them, and its anchor,
-  whose text stays.
+  whose text stays. An anchor in the old text of a pending replacement (§3.12) goes from that old
+  text, at any depth, as it would go from the file before the edit, and the new text is not
+  touched: rejecting the replacement afterwards gives the file before the edit without the
+  comment, and no marker of a thread that is gone comes back (#1753).
 - **Edits and deletions meet the same way wherever they meet.** In a session, and in a merge
   (§7.4), a comment's or a reply's `text` and `edited` are taken together, from the side whose
   `edited` is later (with no edit on one side, from the side that edited). A deletion beats an
@@ -5058,8 +5121,17 @@ A file changes only when its content does.
   (a line of the div that leaves the item, which has no form), the person is asked before it is made
   without tracking, "A div in a list item can't be tracked here, since more of the list follows it.
   Make the edit without tracking?" (§3.13), and an agent, which can't be asked, is told the same
-  words. A div in a list in a quote
-  nested two levels deep, with more of the list after it, is not built.
+  words. In a list in a quote the item's lines have the quote's markers and the item's indentation
+  after them (`>     ` under `>   - `), and the typed div is read after all of it, so that its fence
+  starts its line's text, as outside a quote (#1300); the splits before the div still stand for the
+  quote's markers alone, as everywhere. A blank line with fewer of the quote's markers ends the quote
+  and the list in it, so the closer stands at the quote's prefix there whatever follows. A lone fence
+  line typed in an item (`- one` and `⏎  :::`) that closes no div opened above it in the item is text
+  to pandoc too, and takes the closer at its end (`- one<!--ins k3x9--><!--split m4zp-->⏎  :::<!--/k3x9-->`):
+  behind the bullet of the line the typing started on the closer would start an item nobody typed,
+  and alone behind the item's indentation it would leave a line of spaces in the newest view. One
+  that closes a div opened above it in the item stands as a typed div does, its closer outside the
+  list, or in the item after a blank line, or the list replaced (#1300).
 - knitr runs code it finds inside HTML comments, in payloads and in the ledger alike, so both
   escape every backtick (§2.5). This was verified with knitr 1.51.
 - No Redlines comment starts with `#`, which Jupytext's cell markers and Quarto's editing comments

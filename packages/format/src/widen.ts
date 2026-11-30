@@ -346,7 +346,12 @@ function widenIn(
       /\n[ \t>]*(?: {4,}|\t)(?!(?:[-*+]|\d{1,9}[.)])[ \t])\S[^\n]*\s*$/.test(
         text.slice(closed.lineFrom, closed.to),
       );
-    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem ? ':quote' : ''}`;
+    // A quote that holds a list spans the lines of the list, and is the rung that holds an edit
+    // that ends the quote in the list's item (#1518): it is tried after the list, not taken for it.
+    const quoteOfList =
+      closed.kind === 'quote' &&
+      closed.units.some((unit) => unit.children.some((child) => child.kind === 'list'));
+    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
@@ -690,7 +695,14 @@ function tryRung(
   // A list at the top of the document may become several lists: nothing around it holds them (an
   // outdent out of a nested list splits its parent, #1482).
   const atTop = ofOneParagraph(rung) || listOfBlocks(rung);
-  if (!sameFrame(rung.kind, rung.prefix, now, atTop)) return giveUp('frame');
+  const theirs = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      mark.segments.some(
+        (s) => s.open.from < rung.to && (s.close?.to ?? s.open.to) > rung.lineFrom,
+      ),
+  );
+  if (!sameFrame(rung.kind, rung.prefix, now, atTop, atTop && !theirs)) return giveUp('frame');
   // Your own pending changes in the unit fold into the replacement: they are rejected in its old
   // text, as they would be by rejecting them, and their text is in the new text.
   const own = parsed.marks.filter(
@@ -871,7 +883,13 @@ function tryRung(
 /** Whether the new text of a unit makes one unit of its kind after the prefix of the old: an item
  * stays one item, a list stays a list, a block of text stays one block. An edit that makes an item
  * two, or takes its text out of the list, belongs to the unit around it. */
-function sameFrame(kind: UnitKind, prefix: string, now: string, single = false): boolean {
+function sameFrame(
+  kind: UnitKind,
+  prefix: string,
+  now: string,
+  single = false,
+  paragraphFirst = single,
+): boolean {
   // Code in a container that an edit makes text of is no code: its closer, on a line of its own,
   // would end a paragraph that the closer is no part of, so the unit around it takes it.
   if (kind === 'code' && /^ +$/.test(prefix)) {
@@ -889,7 +907,18 @@ function sameFrame(kind: UnitKind, prefix: string, now: string, single = false):
   while (top.length === 1 && top[0]?.kind === 'quote') top = top[0].children;
   const [only] = top;
   // A list at the top of the document may turn into several blocks: nothing around it holds them.
-  if (single && top.length > 1 && top.every((unit) => unit.kind === 'list')) return true;
+  // Its first item may leave it as a paragraph above the rest (Backspace at a file's first item,
+  // #291), where no other person's change is in its lines (`paragraphFirst`): one across its line
+  // breaks would be read otherwise in the replacement's old text (the review of #1754).
+  if (
+    single &&
+    (top.length > 1 || (paragraphFirst && top[0]?.kind === 'block')) &&
+    top.every(
+      (unit, i) => unit.kind === 'list' || (paragraphFirst && i === 0 && unit.kind === 'block'),
+    )
+  ) {
+    return true;
+  }
   if (top.length !== 1 || only?.kind !== 'list') return false;
   return kind === 'list' || only.children.length === 1;
 }
@@ -1327,6 +1356,40 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
     }
     return false;
   });
+}
+
+/**
+ * Whether an edit types a line break in front of text that four or more columns of white space
+ * start after a quote's `>` and its space, tabs counted to their stops (`  >     ‸r`, a quote in an
+ * item, #1765; `>⇥‸r` has two): the
+ * line it leaves holds only that syntax and white space, a blank line to micromark that ends the
+ * paragraph or the code the text was in, and a fine write's markers on it read otherwise in some
+ * order of decisions. Only these are looked at for it (`readsOtherAtBoundary`).
+ */
+export function breakAfterIndent(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    if (!edit.insert.includes('\n')) return false;
+    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
+    return /^[ \t>]*$/.test(before) && indentAfterQuote(before) >= 4;
+  });
+}
+
+/**
+ * How many columns of white space a quote line's content starts after its last `>`, as CommonMark
+ * counts them: a tab goes to the next stop of four columns from the line's start, and one column
+ * after the `>` is the quote's own (`>⇥r` has two, `>     r` four). -1 where `line` has no `>`.
+ */
+export function indentAfterQuote(line: string): number {
+  const last = line.lastIndexOf('>');
+  if (last < 0) return -1;
+  let column = 0;
+  for (let i = 0; i <= last; i++)
+    column = line[i] === '\t' ? column + 4 - (column % 4) : column + 1;
+  const start = column;
+  for (let i = last + 1; i < line.length && (line[i] === ' ' || line[i] === '\t'); i++) {
+    column = line[i] === '\t' ? column + 4 - (column % 4) : column + 1;
+  }
+  return Math.max(0, column - start - 1);
 }
 
 /**

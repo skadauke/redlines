@@ -57,6 +57,7 @@ import {
   openerRange,
   prefixLength,
   scaffold,
+  siblingAfter,
   underlineOfBreak,
   viewBreaks,
   withoutMarkers,
@@ -144,7 +145,9 @@ import {
   afterBareDeletion,
   atBlockBoundary,
   atDelimiter,
+  breakAfterIndent,
   delimiterBesideBreak,
+  indentAfterQuote,
   ordersDifferNear,
   ordersReadOtherwiseNear,
   readsOtherMicromark,
@@ -524,12 +527,52 @@ function pastMarkers(plan: Plan, position: number): number {
   return at;
 }
 
+/**
+ * Where a new item's line break goes in front of a comment's or a highlight's opener that ends its
+ * line, whose range starts with the line break (format §4, #1570): in front of it, so that the new
+ * item stays outside the range and the opener follows the new item's bullet, where it starts no
+ * line. Undefined for any other break, which goes past the markers.
+ */
+function beforeRangeOpener(plan: Plan, position: number, trail: string): number | undefined {
+  if (!/\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(trail)) return undefined;
+  let at = position;
+  for (let step = 0; step < plan.markers.length; step++) {
+    const marker = plan.markers.find((m) => m.from === at && m.role !== 'ledger');
+    if (
+      !marker ||
+      marker.mark?.kind === 'split' ||
+      plan.text.slice(marker.from, marker.to).includes('\n')
+    ) {
+      return undefined;
+    }
+    if (
+      (marker.mark?.kind === 'cmt' || marker.mark?.kind === 'hl') &&
+      marker.role === 'open' &&
+      marker.segment?.close &&
+      !marker.segment.carrier &&
+      siblingAfter(
+        plan.text.slice(marker.to, marker.to + 400),
+        trail.slice(trail.lastIndexOf('\n') + 1),
+      )
+    ) {
+      // (Only openers and their kind before it on the line: a closer there ends a mark the break
+      // follows.)
+      return position === at ||
+        /^(?:<!--(?:cmt|hl) [a-z0-9]+(?: [^]*?)?-->)+$/.test(plan.text.slice(position, at))
+        ? position
+        : undefined;
+    }
+    at = marker.to;
+  }
+  return undefined;
+}
+
 /** The place for breaks that are typed with no text: after the markers that stand there, so that
  * none of them starts the new line, where a renderer would read the rest of it as raw HTML
  * (format §3.2). A marker after spaces would start it as well: it gets a line of its own when the
  * break has a blank line (a new block), and otherwise the break is refused. */
 function breakPosition(plan: Plan, position: number, trail: string, insertion = false): number {
-  const at = pastMarkers(plan, position);
+  const at = beforeRangeOpener(plan, position, trail) ?? pastMarkers(plan, position);
   // At the start of a line that goes on a paragraph's text, the split would stand alone there, an
   // HTML block that ends the paragraph, or the list it is in, which the file reads and the newest
   // view doesn't (#598: Return at the start of a lazy line that a pending change put there).
@@ -1094,6 +1137,11 @@ interface TypedAt {
   blankAfter: boolean;
   /** The first line with text after the one the typed text ends on, if there is one. */
   following?: string;
+  /** The blank lines between the one the typed text ends on and `following`. */
+  between?: string[];
+  /** Whether a div is open in the list item whose lines have `container` for their prefix, on its
+   * lines up to the typed text (pandoc files only). */
+  divOpen?: (container: string) => boolean;
 }
 
 /**
@@ -1104,7 +1152,35 @@ interface TypedAt {
  * @throws EditError when a line of the typed text may be a fence that is not a whole block.
  */
 function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
+  const eol = typed.includes('\r\n') ? '\r\n' : '\n';
+  const read = readTokens(typed, linePrefix, where, false);
+  // A div typed in a list item in a quote, whose fence lines are read at their start only once each
+  // break takes the item's indentation after the quote's markers (#1300).
+  if (where && read.divInItem && isPandoc()) {
+    const wide = readTokens(typed, linePrefix, where, true).tokens;
+    wholeIndentedCode(wide, linePrefix, where, eol);
+    if (wholeDivInItem(wide, linePrefix, where)) return wide;
+  }
+  const { tokens } = read;
+  if (where) wholeIndentedCode(tokens, linePrefix, where, eol);
+  if (where && isPandoc()) wholeDivs(tokens, linePrefix, where);
+  return tokens;
+}
+
+/**
+ * The typed text as text and breaks, before its code and divs are made whole (`tokenize`). With
+ * `itemIndent` a break in a list in a quote takes the item's indentation after the quote's markers
+ * (`breakLength`); `divInItem` tells whether a line would then be a div's fence that is none
+ * without it.
+ */
+function readTokens(
+  typed: string,
+  linePrefix: string,
+  where: TypedAt | undefined,
+  itemIndent: boolean,
+): { tokens: Token[]; divInItem: boolean } {
   const tokens: Token[] = [];
+  let divInItem = false;
   const eol = typed.includes('\r\n') ? '\r\n' : '\n';
   let prefix = linePrefix;
   let at = 0;
@@ -1145,7 +1221,16 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
     const end = newline > at && typed[newline - 1] === '\r' ? newline - 1 : newline;
     const syntax = HARD_BREAK.exec(typed.slice(at, end))?.[0] ?? '';
     const start = end - syntax.length;
-    const length = breakLength(prefix, typed.slice(start));
+    const length = breakLength(prefix, typed.slice(start), true, itemIndent);
+    // Whether the line after the break opens a div once the break takes the item's indentation (a
+    // lone closing fence is no div typed, `wholeDivs`).
+    if (!itemIndent && where) {
+      const wide = start + breakLength(prefix, typed.slice(start), true, true);
+      const line = typed.slice(wide, lineEnd(typed, wide));
+      if (wide > start + length && DIV_FENCE_TYPED.test(line) && DIV_OPENING.test(line)) {
+        divInItem = true;
+      }
+    }
     if (start > at) tokens.push({ text: typed.slice(at, start) });
     const brk = typed.slice(start, start + length);
     tokens.push({ brk, prefix });
@@ -1170,9 +1255,29 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
     skip = container === undefined ? 0 : container.length - taken.length;
   }
   if (at < typed.length) tokens.push({ text: typed.slice(at) });
-  if (where) wholeIndentedCode(tokens, linePrefix, where, eol);
-  if (where && isPandoc()) wholeDivs(tokens, linePrefix, where);
-  return tokens;
+  return { tokens, divInItem };
+}
+
+/**
+ * The div that `wholeTopDiv` makes one piece in a list item in a quote, read with each break
+ * taking the item's indentation after the quote's markers (`readTokens`): whether it did. The
+ * breaks left before the div are splits, which every writer reads as the quote's markers alone
+ * (`breakLength`), so the indentation goes back to the text after each of them.
+ */
+function wholeDivInItem(tokens: Token[], linePrefix: string, where: TypedAt): boolean {
+  const endsInBreak = tokens.length > 0 && 'brk' in tokens[tokens.length - 1]!;
+  if (where.rest.trim() !== '' && !endsInBreak) return false;
+  if (!wholeTopDiv(tokens, linePrefix, where)) return false;
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const token = tokens[i]!;
+    const next = tokens[i + 1]!;
+    if (!('brk' in token) || !('text' in next)) continue;
+    const length = breakLength(token.prefix, token.brk);
+    if (length >= token.brk.length) continue;
+    tokens[i] = { brk: token.brk.slice(0, length), prefix: token.prefix };
+    tokens[i + 1] = { ...next, text: token.brk.slice(length) + next.text };
+  }
+  return true;
 }
 
 /** Whether a line break holds a blank line. */
@@ -1258,14 +1363,40 @@ function wholeDivs(tokens: Token[], linePrefix: string, where: TypedAt): void {
   // line after it (#1088).
   const last = tokens.at(-1);
   if (
-    last &&
-    'text' in last &&
-    last.fence !== true &&
-    /(?:^|\n)[ \t>]*:{3,}[ \t]*$/.test(last.text)
+    !last ||
+    !('text' in last) ||
+    last.fence === true ||
+    !/(?:^|\n)[ \t>]*:{3,}[ \t]*$/.test(last.text)
   ) {
-    const eol = last.text.includes('\r\n') ? '\r\n' : '\n';
-    tokens[tokens.length - 1] = { text: last.text + eol + linePrefix, fence: true };
+    return;
   }
+  const eol = last.text.includes('\r\n') ? '\r\n' : '\n';
+  // The prefix of the fence's line, and the prefix of the lines of the item the typing is in: the
+  // fence stands in that item when it has up to three spaces more, as pandoc reads a fence.
+  const brk = tokens.at(-2);
+  const tail = brk && 'brk' in brk ? brk.brk.slice(brk.brk.lastIndexOf('\n') + 1) : linePrefix;
+  const line = tail + last.text.slice(last.text.lastIndexOf('\n') + 1);
+  const own = continuationPrefix(line.slice(0, prefixLength(line)));
+  const container = continuationPrefix(linePrefix);
+  const inItem =
+    /[ \t]$/.test(container.replace(/^(?:[ \t]*>[ ]?)*/, '')) &&
+    own.startsWith(container) &&
+    /^ {0,3}$/.test(own.slice(container.length));
+  if (!inItem) {
+    tokens[tokens.length - 1] = { text: last.text + eol + linePrefix, fence: true };
+    return;
+  }
+  // In a list item (#1300) the closer behind the bullet of the line the typing started on would
+  // start an item nobody typed, and behind the item's indentation would leave a line of spaces in
+  // the newest view. A fence that closes no div open above it in the item is text to pandoc too, and
+  // takes the closer at its end, as any text does. One that closes a div stands as a div typed in
+  // the item does (`closerInList`).
+  if (!where.divOpen?.(container)) return;
+  const at = closerInList(tokens.slice(0, -1), linePrefix, where);
+  if (at.whole) {
+    const text = tokens.map((token) => ('text' in token ? token.text : token.brk)).join('');
+    tokens.splice(0, tokens.length, { text: text + eol + at.closer, fence: true });
+  } else tokens[tokens.length - 1] = { text: last.text + eol + at.closer, fence: true };
 }
 
 /**
@@ -1318,23 +1449,12 @@ function wholeTopDiv(tokens: Token[], linePrefix: string, where: TypedAt): boole
     // outside the item, as a quote's closer stands at the quote's prefix, which reads alike where
     // the item is the last block of its list; anywhere else the list is replaced (the widening).
     if (inList) {
-      const lead = tokens.slice(0, first);
-      const lastBreak = lead.at(-1);
-      if (lastBreak && 'brk' in lastBreak && BLANK_IN_BREAK.test(lastBreak.brk)) {
+      const at = closerInList(tokens.slice(0, first), linePrefix, where);
+      if (at.whole) {
         rest = tokens.slice(0);
         first = 0;
-        // The closer stands at the item's own prefix, which in a quote is more than the quote's.
-        closer = continuationPrefix(linePrefix);
-      } else {
-        // The prefix of the outermost list's parent: the quote markers before its lists, or none.
-        const parent = /^(?:[ \t]*>[ ]?)*/.exec(linePrefix)?.[0] ?? '';
-        const continues = (following: string | undefined) =>
-          following !== undefined &&
-          following.startsWith(parent) &&
-          /^(?:[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t])/.test(following.slice(parent.length));
-        if (continues(where.following)) throw new EditError(DIV_IN_ITEM, 'no-legal-placement');
-        closer = parent;
       }
+      closer = at.closer;
     }
     // A typed line that is not the container's would end the div there.
     if (
@@ -1351,6 +1471,46 @@ function wholeTopDiv(tokens: Token[], linePrefix: string, where: TypedAt): boole
   const done = /\n[ \t>]*$/.test(text) && (linePrefix === '' ? /\n$/.test(text) : true);
   tokens.splice(first, rest.length, { text: done ? text : text + eol + closer, fence: true });
   return true;
+}
+
+/**
+ * Where the closer of a div typed in a list item stands (format §9.4, #1234). In a list item the
+ * closer alone on its line inside the item is an HTML block after the div's text, which a tight
+ * item reads with a line break that the view lacks. Two forms read alike. Where the last line break
+ * before the fence is blank (`lead` is the typed text before it), the div is a block of its own in
+ * an item that is loose in every state: all the typed text before the fence goes into the insertion
+ * with it (`whole`: no `split`, so no state has the div glued to the text before it), and the closer
+ * stands in the item, at its own prefix, which in a quote is more than the quote's. Otherwise the
+ * closer stands at the prefix of the list's parent, outside the item, as a quote's closer stands at
+ * the quote's prefix, which reads alike where the item is the last block of its list; anywhere else
+ * the list is replaced (the widening, which the refusal is the signal of).
+ *
+ * @throws EditError when more of the list follows the item.
+ */
+function closerInList(
+  lead: readonly Token[],
+  linePrefix: string,
+  where: TypedAt,
+): { closer: string; whole: boolean } {
+  const lastBreak = lead.at(-1);
+  if (lastBreak && 'brk' in lastBreak && BLANK_IN_BREAK.test(lastBreak.brk)) {
+    return { closer: continuationPrefix(linePrefix), whole: true };
+  }
+  // The prefix of the outermost list's parent: the quote markers before its lists, or none.
+  const parent = /^(?:[ \t]*>[ ]?)*/.exec(linePrefix)?.[0] ?? '';
+  // A blank line with fewer of the parent's quote markers ends the quote, and the list in it,
+  // whatever follows (#1300).
+  const depth = (line: string) => line.split('>').length;
+  const following = where.following;
+  if (
+    following !== undefined &&
+    following.startsWith(parent) &&
+    !(where.between ?? []).some((line) => depth(line) < depth(parent)) &&
+    /^(?:[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t])/.test(following.slice(parent.length))
+  ) {
+    throw new EditError(DIV_IN_ITEM, 'no-legal-placement');
+  }
+  return { closer: parent, whole: false };
 }
 
 /** What the tokens write: breaks before the last text are in the insertion, those after it behind. */
@@ -4141,8 +4301,56 @@ function typedAt(plan: Plan, from: number, to: number): TypedAt {
     ...(above !== undefined ? { above: above.replace(/\r$/, '') } : {}),
     rest: visibleAfter(plan, to),
     blankAfter: lines.length === 0 || /^[ \t>]*$/.test(lines[0] ?? ''),
-    ...(following !== undefined && !/^[ \t>]*$/.test(following) ? { following } : {}),
+    ...(following !== undefined && !/^[ \t>]*$/.test(following)
+      ? { following, between: lines.slice(0, -1) }
+      : {}),
+    ...(isPandoc() ? { divOpen: (container: string) => divOpenInItem(plan, from, container) } : {}),
   };
+}
+
+/** A div's fences, after the prefix of a list item's lines: up to three spaces and three colons or
+ * more, with attributes after the opening one (`div-ends.ts`). */
+const DIV_OPENING = /^ {0,3}:{3,}[ \t]*\S/;
+const DIV_CLOSING = /^ {0,3}:{3,}[ \t]*$/;
+
+/**
+ * Whether a div is open in the list item whose lines have `container` for their prefix, on its
+ * lines up to `from`: its first line (the one with its bullet) and the lines under it, as the
+ * newest view shows them. A fence in an item opens and closes divs in the item only, and a code
+ * block holds none. Where the item's first line isn't found (a lazy line on the way, or more than
+ * 200 lines above), a div is taken to be open, the form that holds either way.
+ */
+function divOpenInItem(plan: Plan, from: number, container: string): boolean {
+  const { text, markers } = plan;
+  const lines: string[] = [];
+  let start = lineStart(text, from);
+  lines.push(visibleText(text, markers, start, from));
+  while (lines.length < 200) {
+    const line = lines[0]!.replace(/\r$/, '');
+    const prefix = line.slice(0, prefixLength(line));
+    // The item's first line: a bullet whose content column is the container's.
+    if (/(?:[-*+]|\d{1,9}[.)])[ \t]/.test(prefix) && continuationPrefix(prefix) === container) {
+      lines[0] = line.slice(prefix.length);
+      break;
+    }
+    if (!line.startsWith(container) && !/^[ \t>]*$/.test(line)) return true;
+    lines[0] = line.slice(container.length);
+    if (start <= plan.bodyStart) return true;
+    start = lineStart(text, start - 1);
+    lines.unshift(visibleText(text, markers, start, lineEnd(text, start)));
+  }
+  if (lines.length >= 200) return true;
+  let open = 0;
+  let code: string | undefined;
+  for (const line of lines) {
+    const fence = /^[ \t]*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (code !== undefined) {
+      if (fence?.startsWith(code.charAt(0)) && fence.length >= code.length) code = undefined;
+    } else if (fence) code = fence;
+    else if (DIV_CLOSING.test(line)) open = Math.max(0, open - 1);
+    else if (DIV_OPENING.test(line)) open++;
+  }
+  return open > 0;
 }
 
 /**
@@ -5854,6 +6062,9 @@ function editsWidening(
               next,
               next.segments[0]!.open.from > lineEnd(text, edits[0]!.to),
             );
+          // A line break in front of indented text whose markers stand on the line it leaves
+          // (#1765) is no fine write: it reads otherwise in some order.
+          if (markersAfterIndent(text, edits, written.changes)) throw new ReadsOtherwise();
         }
         return noUnderliningSplit(text, written);
       } catch (error) {
@@ -6039,7 +6250,15 @@ function itemFirstBeside(
 function takesItemFirstLine(text: string, edit: TextChange): boolean {
   if (edit.insert !== '' || edit.from >= edit.to) return false;
   const start = lineStart(text, edit.from);
-  const lead = withoutMarkers(text.slice(start, edit.from));
+  let lead = withoutMarkers(text.slice(start, edit.from));
+  // The line after an item's marker whose text starts with a mark's opener, alone after a task's
+  // box (format §3.3, `- [ ] <!--del k3x9 Tw-->⏎  o`): its text is the item's first line (the last
+  // Delete of a task item's text a key at a time, #1715).
+  if (/^[ \t>]*$/.test(lead) && start > 0) {
+    const above = lineStart(text, start - 1);
+    const line = text.slice(above, lineEnd(text, above));
+    if (/<!--(?:ins|del|sub) /.test(line) && /-->[ \t]*$/.test(line)) lead = withoutMarkers(line);
+  }
   if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+|#{1,6}[ \t]+)?$/.test(lead))
     return false;
   // What stays on the line is markers, and insertions of other people's at most (one typed at the
@@ -6048,6 +6267,31 @@ function takesItemFirstLine(text: string, edit: TextChange): boolean {
     .slice(edit.to, lineEnd(text, edit.to))
     .replace(/<!--ins (\w+)-->[^]*?<!--\/\1-->/g, '');
   return withoutMarkers(rest).trim() === '';
+}
+
+/** A quote's line with markers and nothing else after its `>` and white space (whether that white
+ * space is code's is `indentAfterQuote`'s to say). */
+const MARKERS_AFTER_INDENT = /^([ \t>]*>[ \t]*)(?:<!--[^]*?-->)+[ \t]*$/;
+
+/**
+ * Whether a line break typed in front of indented text after a quote's `>` (`breakAfterIndent`,
+ * #1765) is written with markers on the line it leaves, after the white space of code: blank in
+ * the newest view, that line is text or code in some order of decisions.
+ */
+function markersAfterIndent(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (changes.length === 0 || !breakAfterIndent(text, edits)) return false;
+  const after = applyChanges(text, changes);
+  const first = Math.min(...changes.map((change) => change.from));
+  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const lines = after.slice(lineStart(after, first), lineEnd(after, last)).split(/\r?\n/);
+  return lines.some((line) => {
+    const found = MARKERS_AFTER_INDENT.exec(line);
+    return !!found && indentAfterQuote(found[1]!) >= 4;
+  });
 }
 
 /**
@@ -6076,6 +6320,15 @@ export function readsOtherAtBoundary(
     CLOSER_BEFORE_ITEM.test(applyChanges(text, changes)) &&
     // (The item is outside the paragraph that the change is in, so the whole file is read.)
     readsOtherMicromark(text, changes, true)
+  ) {
+    return true;
+  }
+  // A line break typed in front of indented text, after a quote's `>` (#1765): the
+  // line it leaves is blank in the newest view, and a fine write that puts markers on it, after
+  // the white space of code, makes it a line of text or code in some order of decisions.
+  if (
+    breakAfterIndent(text, edits) &&
+    (markersAfterIndent(text, edits, changes) || readsOtherMicromark(text, changes))
   ) {
     return true;
   }

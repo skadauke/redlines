@@ -39,12 +39,11 @@ function itemOf(state: EditorState, block: Block, pos: number) {
   return { item, at };
 }
 
-const FIRST_ITEM = "The first item of a list can't be indented: there is no item to put it under.";
+const FIRST_ITEM = 'The first item has no item above it to go under.';
 const THEIR_SPLIT =
   "Another person's pending change made this item. Accept or reject it before indenting or outdenting it.";
 const NOT_UNDER_TEXT = "An empty item can't go under a line of text. Type in the item first.";
-const READS_OTHERWISE =
-  "This item can't go under the empty item above it: Markdown ends an empty item at a blank line, so the file would read it as nested and the text as not. Type in that item first.";
+const READS_OTHERWISE = "This item can't go under an empty item. Type in that item first.";
 const NOT_ITEM = 'Only a list item can be indented or outdented.';
 const NO_PARENT =
   "This item isn't under another item. Backspace at its start takes the bullet away.";

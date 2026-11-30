@@ -16,7 +16,7 @@ import { untrackedAskFacet } from './tracked/ask.ts';
 import { RAW_READ_ONLY, rawIsReadOnly, refusedEditEffect } from './tracked/typing.ts';
 
 /** Why an image doesn't go where the caret is in code, which would show the link as it is. */
-export const IMAGE_IN_CODE = 'An image can’t go inside code.';
+export const IMAGE_IN_CODE = "A picture can't go inside code. Put the caret outside it.";
 
 /** Why an image doesn't go where it would never be drawn: front matter, HTML, a comment, display math, the inside of a link's address or of another image. */
 export const IMAGE_NOT_DRAWN = 'An image can’t go here: it wouldn’t be drawn.';
@@ -88,7 +88,7 @@ const spots = ViewPlugin.define(() => ({
 
 /** Why a project image isn't linked: it is on another drive from the document. */
 export const NO_LINK =
-  'This picture is on another drive from the document, so the document can’t link it.';
+  "This picture is on another drive, so the document can't link to it. Copy it into the document's folder first.";
 
 /** Why the sidebar's pictures are not dropped into a document that is not saved: no folder to link from. */
 export const NO_FOLDER =

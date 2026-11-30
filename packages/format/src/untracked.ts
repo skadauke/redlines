@@ -16,7 +16,14 @@
 import { isPandoc, withDialect } from './dialect.ts';
 import type { MarkdownDialect } from './dialect.ts';
 import { wholeCharacters } from './characters.ts';
-import { CONTAINER_PREFIX, breakEnd, lineEnd, lineStart, openerRange } from './blocks.ts';
+import {
+  CONTAINER_PREFIX,
+  breakEnd,
+  lineEnd,
+  lineStart,
+  openerRange,
+  siblingAfter,
+} from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import { itemStartSpaces } from './item-spaces.ts';
 import { accept, changesIn, reject } from './decide.ts';
@@ -170,9 +177,12 @@ function isBlank(marker: MarkerRange, oldTextGone = false): boolean {
  * that the closer ends its line; text that ends with one, as Enter's does, after the bullet of the
  * next item if Enter writes one, goes after a closer and after an opener too, which would otherwise
  * start the new line, and after a point comment for the same reason. The opener of a range of
- * whole blocks stands on a line of its own, which a line break leaves as it is.
+ * whole blocks stands on a line of its own, which a line break leaves as it is. An opener that ends
+ * its line, a range that starts with the line break, has no text after it to start the new line:
+ * Enter goes in front of it, the new item outside the range, and the opener follows the new item's
+ * bullet (#1570). `rest` is the text right after the marker.
  */
-function rangeSide(marker: MarkerRange, typed: string): 'before' | 'after' | undefined {
+function rangeSide(marker: MarkerRange, typed: string, rest = ''): 'before' | 'after' | undefined {
   const { mark, segment, role } = marker;
   if ((mark?.kind !== 'cmt' && mark?.kind !== 'hl') || !segment || typed === '') return undefined;
   const starts = /^(?:[ \t]*|\\)\r?\n/.test(typed);
@@ -182,6 +192,7 @@ function rangeSide(marker: MarkerRange, typed: string): 'before' | 'after' | und
   if (!segment.close) return ends && !segment.carrier ? 'after' : undefined;
   if (role === 'close') return starts || ends ? 'after' : 'before';
   if (segment.carrier) return starts || ends ? undefined : 'before';
+  if (ends && siblingAfter(rest, lastLine)) return 'before';
   return ends ? 'after' : 'before';
 }
 
@@ -197,10 +208,11 @@ export function rangeEdge(parsed: Parsed, position: number, typed: string): numb
   let at = position;
   // Each step crosses a marker, and none is crossed back.
   for (let step = 0; step <= markers.length; step++) {
-    const after = markers.find((m) => m.from === at && rangeSide(m, typed) === 'after');
+    const rest = (m: MarkerRange) => parsed.text.slice(m.to, m.to + 400);
+    const after = markers.find((m) => m.from === at && rangeSide(m, typed, rest(m)) === 'after');
     const before = after
       ? undefined
-      : markers.find((m) => m.to === at && rangeSide(m, typed) === 'before');
+      : markers.find((m) => m.to === at && rangeSide(m, typed, rest(m)) === 'before');
     if (!after && !before) break;
     at = after ? after.to : before!.from;
   }
@@ -996,7 +1008,9 @@ function editedIn(
   const isSplit = (item: Item | undefined) => item?.marker?.mark?.kind === 'split';
   /** The side of the item's marker that typed text goes on, at the edge of a range (`rangeSide`). */
   const side = (item: Item | undefined) =>
-    item?.marker ? rangeSide(item.marker, typed) : undefined;
+    item?.marker
+      ? rangeSide(item.marker, typed, text.slice(item.marker.to, item.marker.to + 400))
+      : undefined;
   // The text goes where the edit starts.
   let g = kept.findIndex((item) => item.from >= from);
   if (g === -1) g = kept.length;
