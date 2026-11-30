@@ -58,7 +58,7 @@ const refused = (reason: string) => new EditError(reason, 'no-legal-placement');
 
 const NOT_A_TYPE =
   "This block can't change type: Markdown writes it in a way a change couldn't give back. Change it in Plain.";
-const INSIDE =
+export const INSIDE =
   "A block inside a list or a quote can't change type. Change the list item or the quote it is in.";
 const ON_ITS_OWN =
   'Only a block with a blank line before and after it (or right under a heading, a thematic break or a closing fence) can change into another kind of block: Markdown would read it into the block next to it.';
@@ -70,8 +70,8 @@ const PULLS_IN =
   "This block can't become a list item: the indented block after it would become part of the item.";
 const NUMBERED_UNDER =
   "This numbered item can't move there: right after the text above it, Markdown would read it as part of that text. Put a blank line before it, or number it 1.";
-const QUOTE_BLOCKS = "A quote that holds a list or another quote can't change type.";
-const QUOTE_PARAGRAPHS = "A quote of more than one paragraph can't change type.";
+export const QUOTE_BLOCKS = "A quote that holds a list or another quote can't change type.";
+export const QUOTE_PARAGRAPHS = "A quote of more than one paragraph can't change type.";
 const INDENTED =
   "A paragraph indented by spaces can't change type. Take the spaces away first, or change the list item it is in.";
 const PLACE = "A marker can't go at the end of this line, where Markdown would read it otherwise.";

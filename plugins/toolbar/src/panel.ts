@@ -58,10 +58,18 @@ function keepsFocus(button: HTMLButtonElement): HTMLButtonElement {
   return button;
 }
 
+/** A grayed item's reason, as VoiceOver reads it after the name and "dimmed" (#1601): the hint is
+ * drawn only. */
+function describe(button: HTMLButtonElement, item: ShownItem): void {
+  if (item.reason !== null) button.setAttribute('aria-description', item.reason);
+  else button.removeAttribute('aria-description');
+}
+
 /** The attributes of an item's button that follow the selection. */
 function update(button: HTMLButtonElement, item: ShownItem, paired: boolean): void {
   // A grayed item stays a button the pointer and the keys can come to, so that its hint says why.
   button.setAttribute('aria-disabled', String(!item.enabled));
+  describe(button, item);
   if (item.toggle) button.setAttribute('aria-checked', String(item.active));
   else button.removeAttribute('aria-checked');
   // What is said is what is drawn (WCAG 2.5.3): the menu's word, not the command's title.
@@ -98,6 +106,7 @@ function update(button: HTMLButtonElement, item: ShownItem, paired: boolean): vo
  */
 function syncLead(button: HTMLButtonElement, item: ShownItem): void {
   button.setAttribute('aria-disabled', String(!item.enabled));
+  describe(button, item);
   if (item.aria) button.setAttribute('aria-keyshortcuts', item.aria);
   else button.removeAttribute('aria-keyshortcuts');
   if (item.reason !== null) {

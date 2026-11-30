@@ -296,20 +296,29 @@ describe('the command', () => {
     expect(tinted.join('')).toContain('tracked');
   });
 
-  it('says so, and opens nothing, with no text to ask about', () => {
+  it('is grayed, with its hint, and opens nothing, with no text to ask about (#1601)', () => {
     // On a blank line there is no word.
-    const { editor, notices } = mount({ doc: 'a\n\n\nb\n' });
+    const { editor, ask } = mount({ doc: 'a\n\n\nb\n' });
     editor.view.dispatch({ selection: { anchor: 3 } });
+    expect(editor.getUiState().disabledReasons['ask.start']).toBe('Select some text to ask about.');
     expect(editor.commands.run('ask.start')).toBe(false);
-    expect(notices).toEqual(['Select some text to ask about.']);
+    // Started another way, it says so.
+    expect(ask.start()).toBe(false);
     expect(bubble()).toBeNull();
+    // A word at the caret is something to ask about.
+    editor.view.dispatch({ selection: { anchor: 0 } });
+    expect(editor.getUiState().disabledReasons['ask.start']).toBeUndefined();
   });
 
-  it('is not for Plain, where a selection holds markers', () => {
-    const { editor, notices } = mount({ view: 'raw' });
+  it('is grayed in Plain, where a selection holds markers (#1601)', () => {
+    const { editor, notices, ask } = mount({ view: 'raw' });
     select(editor, 'first lien');
+    expect(editor.getUiState().disabledReasons['ask.start']).toBe(
+      'Ask works in Clean or Redlines.',
+    );
     expect(editor.commands.run('ask.start')).toBe(false);
-    expect(notices).toEqual(['Ask works on the text as it reads. Show Clean or Redlines first.']);
+    expect(ask.start()).toBe(false);
+    expect(notices).toEqual(['Ask works in Clean or Redlines.']);
     expect(bubble()).toBeNull();
   });
 

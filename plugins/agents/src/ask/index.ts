@@ -8,7 +8,7 @@
 // (#1378), and what the person keeps of an answer, as a comment, a document or text, is kept only
 // when they ask (actions.ts).
 
-import { EditorSelection } from '@codemirror/state';
+import { EditorSelection, type EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { colorsOf, type Editor, pastHidden, viewModeField } from '@redlines/editor';
 import { EditError, newestView } from '@redlines/format';
@@ -108,8 +108,45 @@ export interface Ask {
   destroy(): void;
 }
 
-const RAW = 'Ask works on the text as it reads. Show Clean or Redlines first.';
+/** Why Ask is grayed in Plain, which shows markers that no answer could be about (#1601). */
+const RAW = 'Ask works in Clean or Redlines.';
+/** Why Ask is grayed with no text selected and no word at the caret (#1601). */
 const NOTHING = 'Select some text to ask about.';
+
+/**
+ * What Ask is about in `state`: the selection, or the word under the caret. On screen, a caret
+ * beside a hidden marker is at the end of the word past it (as the rail's Add Comment reads it).
+ * Only a marker counts: hidden line breaks between paragraphs don't make a blank line the word
+ * before it.
+ */
+function askRange(state: EditorState): { from: number; to: number } | null {
+  const { main } = state.selection;
+  if (!main.empty) return { from: main.from, to: main.to };
+  const past = (forward: boolean): number => {
+    const at = pastHidden(state, main.head, forward);
+    const skipped = state.sliceDoc(Math.min(at, main.head), Math.max(at, main.head));
+    return skipped.trim() === '' ? main.head : at;
+  };
+  const word = state.wordAt(main.head) ?? state.wordAt(past(true)) ?? state.wordAt(past(false));
+  return word ? { from: word.from, to: word.to } : null;
+}
+
+/** Why Ask can't be chosen in `state`, as the grayed command's hint, or undefined when it can. */
+function askReason(state: EditorState): string | undefined {
+  if (state.field(viewModeField, false) === 'raw') return RAW;
+  const range = askRange(state);
+  // Only markers selected (the text read without them is what is asked about) is nothing.
+  if (
+    !range ||
+    state
+      .sliceDoc(range.from, range.to)
+      .replace(/<!--[^]*?-->/g, '')
+      .trim() === ''
+  ) {
+    return NOTHING;
+  }
+  return undefined;
+}
 
 /** The most characters of the selected text the agent is told; it can read the document for the rest. */
 const QUOTE_LIMIT = 2000;
@@ -212,23 +249,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     return finder.find(quote, targetOf(view.state)?.from);
   };
 
-  const rangeOf = (): { from: number; to: number } | null => {
-    const { main } = view.state.selection;
-    if (!main.empty) return { from: main.from, to: main.to };
-    // On screen, a caret beside a hidden marker is at the end of the word past it (as the rail's
-    // Add Comment reads it). Only a marker counts: hidden line breaks between paragraphs don't make
-    // a blank line the word before it.
-    const past = (forward: boolean): number => {
-      const at = pastHidden(view.state, main.head, forward);
-      const skipped = view.state.sliceDoc(Math.min(at, main.head), Math.max(at, main.head));
-      return skipped.trim() === '' ? main.head : at;
-    };
-    const word =
-      view.state.wordAt(main.head) ??
-      view.state.wordAt(past(true)) ??
-      view.state.wordAt(past(false));
-    return word ? { from: word.from, to: word.to } : null;
-  };
+  const rangeOf = () => askRange(view.state);
 
   /** The agents the bubble's menu lists, as last listed. */
   let listed: readonly AgentInfo[] = [];
@@ -727,6 +748,8 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       // The question's own box is a field: choosing Ask again, from the menu, asks about the new
       // selection, whoever has the keyboard.
       runsInFields: true,
+      // Grayed, with its hint, in Plain and with nothing to ask about (#1601).
+      disabledReason: askReason,
       run: start,
     },
   ]);
