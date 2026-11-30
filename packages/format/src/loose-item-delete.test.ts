@@ -233,6 +233,15 @@ describe('deleting the first block of an item, beside its neighbors (#1519)', ()
       'Two',
       '> - [ ] One\n> - [ ] Three',
     ],
+    // #1715's comment, from the review of #1697: indented code under the task item's text, the text
+    // and the lines up to the code deleted.
+    ['indented code under a task item', '- [ ] one\n\n       code', 'one\n\n       ', '- [ ] code'],
+    [
+      'indented code under a task item, CRLF',
+      '- [ ] one\r\n\r\n       code',
+      'one\r\n\r\n       ',
+      '- [ ] code',
+    ],
   ];
   for (const [label, body, word, newest] of tasks) {
     it(
