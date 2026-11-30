@@ -604,8 +604,10 @@ Redlines covers everything in the Markdown Guide's
   Quarto reads it (the included file's text pasted in), and as the rest of the document is drawn:
   callouts, math, references, citations, and the included file's own tracked changes and comments,
   from its own ledger, in a read-only reading view (#1358). It is marked lightly: a thin rule in the
-  margin, the file's name above it in the interface's small size, and Open; a file that can't be
-  read says "not found". The document's references reach the include's targets and the include's
+  margin, the file's name above it in the interface's small size, and Open, a light gray pill (the
+  chips' ground, darker under the pointer): a click opens the file here, a ⇧-click (⇧-Return from
+  the keyboard) in a window of its own, and resting on it says both in the app's hint (#1587); a
+  file that can't be read says "not found". The document's references reach the include's targets and the include's
   reach the document's, numbered together as Quarto numbers them, and the outline lists the
   include's headings at its place (a click there scrolls to it and leaves the caret). An include of
   an include is drawn too, a few deep. The included file is read again when the window comes back
