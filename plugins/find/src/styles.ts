@@ -3,6 +3,11 @@
 
 import { EditorView } from '@codemirror/view';
 
+/**
+ * Said on the document each time the bar is placed, moved or taken away, for a host whose cards
+ * float over the page to keep clear of it (the messages at the top center, #1556).
+ */
+export const FIND_BAR_EVENT = 'rl-find-bar';
 /** How far the bar floats below the top of the editor and in from its right side. */
 export const BAR_INSET = 12;
 /** Room kept above the text the editor scrolls into view while the bar is open. */

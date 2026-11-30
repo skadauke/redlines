@@ -121,7 +121,7 @@ export async function carryAlong(
   } catch (error) {
     // Said, and stays: the new file's pictures are missing until they are copied by hand.
     console.error('Could not take the pictures along', error);
-    along.show({ text: PICTURES_NOT_CARRIED, key: 'pictures-along' });
+    along.show({ text: PICTURES_NOT_CARRIED, key: 'pictures-along', kind: 'warning' });
     return false;
   }
   if (!along.holds(to)) return false;
@@ -133,6 +133,7 @@ export async function carryAlong(
     along.show({
       text: [text, ask].filter(Boolean).join(' '),
       key: 'pictures-along',
+      kind: 'ask',
       action: {
         label: 'Copy',
         run: (card: Notification) => {
@@ -143,11 +144,13 @@ export async function carryAlong(
       },
     });
   } else if (text) {
+    // What was copied passes by, as news; a picture left behind stays said until it is read.
+    const left = carried.refused.length > 0;
     along.show({
       text,
       key: 'pictures-along',
-      // A picture left behind stays said until it is read.
-      ...(carried.refused.length === 0 ? { timeout: PASSING_MS } : {}),
+      kind: left ? 'warning' : 'news',
+      ...(left ? {} : { timeout: PASSING_MS }),
     });
   }
   return changed > 0;

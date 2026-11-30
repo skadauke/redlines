@@ -2077,6 +2077,87 @@ spaces, because it survives editors that trim spaces; Backspace and Delete never
 table; and Return in a table cell writes a line break in the cell (`<br>`), as the other word
 processors start a new paragraph there (§5.8).
 
+### 5.15 Messages
+
+What the app says to the person has one rule, which the code and a test hold (#1556): **what it
+says is one of four kinds, and its kind decides where it shows.**
+
+- **A refusal** is something the person tried that didn't happen: a key the app won't take, a name
+  no file can have, a file it can't open. It shows at the **top center**, under the title bar and over
+  the page, where the eyes are. It passes by (the line below, 2.4 seconds), or stays when the
+  document keeps saying it (a rename that clashes, until the name is changed or the card is closed).
+- **A warning** is something that went wrong or may be lost: a Save that failed, a file that was
+  deleted under the window, pictures that weren't carried along, an error in the page. It shows at
+  the **top center** too, as a card that **stays until it has been read** (its cross, or Esc with
+  the keyboard on it), above the passing line. It may offer a button for what to do about it
+  (Report…, Show log), and is still a warning.
+- **News** is worth knowing and asks nothing now: a file's own setting, a change that came in, a
+  copy that was saved, an update. It shows in the **lower right**, in a card that stays until it is
+  dismissed, or passes by.
+- **A question** (the table says **ask**) waits for its buttons: Allow Once, Restart to update,
+  Copy the pictures. It shows in the **lower right**, since it must not interrupt, and stays until
+  it is answered.
+
+The top center is one column, and it keeps clear of what else is at the top. **The find bar** is
+fixed at the top right and a message never covers it, nor does it cover a message: while the two
+would overlap (a narrow window), the column sits below the bar, and goes back when Find closes or
+the bar is moved away. **The text** is kept clear of the column: while a card shows there, its
+height is added to the editor's top scroll margin, so a caret moved or typed toward the top is never
+under a card. At most **three** cards that stay show at the top, the oldest giving way to a new one.
+A warning that stays is announced as an alert (`role="alert"`); the lower right is read when it is
+quiet (`aria-live="polite"`). Under reduced motion no card animates, at the top or the corner.
+
+None takes the focus or makes a sound. Their buttons are on the keyboard's way, and Esc dismisses the
+card that has the keyboard. A message shown again with the same key takes the place of the one
+before it, in either place. What the person's own action did, in a word or two ("Track Changes on",
+"Text size 137%"), is no message of the four kinds: it is **passing words**, the one slim line at the
+top center for 2.4 seconds.
+
+The place of a kind is one table in the code (`MESSAGE_PLACES`, `ui/messages.ts`); every message
+that is a card says its kind (`kind` in its options), and the table below has a row for each kind of
+message each source makes. `messages.node.test.ts` fails when a source makes a message that has no
+kind or no row, and when a row lists one that no source makes. The editor's and the plugins'
+refusals are passing words too, and each is in the catalog of refusals (`refusals.ts`, format §3.12).
+
+| Where | Words | Kind | Place |
+| --- | --- | --- | --- |
+| `notice` | What a person's own action did, in a word or two: "Track Changes on", "Text size 137%". | done | top center |
+| `notice` | What was refused: "Only a list item can be indented or outdented.", "Couldn’t open the link.", "A window is still opening. Try again in a moment." Every refusal of the editor and the plugins is in `refusals.ts`. | refusal | top center |
+| `main.ts` | "Couldn’t read the bibliography *names*, so citations show their keys." | warning | top center |
+| `main.ts` | "Couldn’t look for the pictures.", and what Find Pictures… leaves missing: "Couldn’t find them in the folders this document was in, or in its project." | warning | top center |
+| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
+| `main.ts` | "*Claude* wants to use the web, to look something up or check a source." (Don’t Allow, Allow Once, Allow Always) | ask | lower right |
+| `main.ts` | "2 pictures in this document aren’t where their links say." (Find Pictures…) | ask | lower right |
+| `main.ts` | A document that opens with pictures inside its text: they don't show on GitHub and cost an agent many tokens. (Save as Files) | ask | lower right |
+| `main.ts` | "Found 2 in ~/old/project. Copy them here?" (Copy) | ask | lower right |
+| `main.ts` | Find Pictures… found them all: "Found 2 pictures in ~/old/project." It passes by. | news | lower right |
+| `main.ts` | "3 changes accepted. Track Changes is off." (Undo) | news | lower right |
+| `main.ts` | What a plugin says after what the person did: "Replaced 2 matches." (Undo) | news | lower right |
+| `crash.ts` | "Redlines had a problem and reloaded this window.", "Redlines stopped responding for a while, and is back.", "Redlines had a problem and recovered your document." (Dismiss, Reveal Log, Report…) | warning | top center |
+| `crash.ts` | "Redlines recovered your unsaved edits." (Show the Saved Version) | news | lower right |
+| `document.ts` | A name or a move refused: "“a/b.md” isn’t a name a file can have.", "There is already a file called *name*.", "Close the document’s other windows to rename it.", "Couldn’t rename *name*.", "Couldn’t open *name*.", "Redlines opens Markdown and text files." | refusal | top center |
+| `document.ts` | A Save that failed: "Couldn’t save *name*.", why ("The disk is full. Your edits are still here."), "The window that writes this document’s file didn’t save it." | warning | top center |
+| `document.ts` | What the file's place on disk may lose: "This file was moved or deleted. Save to keep it.", "This file changed on disk and is no longer UTF-8 text.", "Redlines can’t watch this file for changes.", "The pictures were copied, but the new file’s links to them couldn’t be saved." | warning | top center |
+| `document.ts` | The file's own setting, or a change that came in: "Track Changes is on, because this file asks everyone to track their changes.", "This file changed on disk. Your unsaved edits are kept." | news | lower right |
+| `pictures-along.ts` | Save As or Move To: "Couldn’t copy the pictures. The new file’s pictures will show as missing.", and a picture left behind ("“big.png” is too large."). | warning | top center |
+| `main.ts` | "Rendering with Quarto…" while it runs. (Cancel) | ask | lower right |
+| `pictures-along.ts` | "A picture this document links to is outside its folder, in ~/shared. Copy it to the new folder?" (Copy) | ask | lower right |
+| `pictures-along.ts` | "Copied 2 pictures to the new folder. One link now points to its copy." It passes by. | news | lower right |
+| `pictures-inside.ts` | A copy saved with its pictures inside, and "Saved 2 pictures as files in images." They pass by. | news | lower right |
+| `pictures-inside.ts` | A picture that couldn't be read or saved: "1 picture couldn’t be read.", "Couldn’t save the pictures as files." | warning | top center |
+| `project-notice.ts` | "This file is in your home folder or above, which is too much of your disk to take as a project. It opens on its own, without a folder." | news | lower right |
+| `update-notifications.ts` | "Redlines 0.2.0 is ready to install." (Restart to update, Later) | ask | lower right |
+| `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
+| `update-notifications.ts` | "Redlines couldn’t update itself. It will try again later." | warning | top center |
+| `update-notifications.ts` | The check that didn't happen: "Redlines couldn’t check for updates. Try again later.", "This is a development build of Redlines. It doesn’t update itself." | refusal | top center |
+| `word-export.ts` | "Exported to “Plan.docx”." (Show in Finder) It passes by. | news | lower right |
+| `word-export.ts` | The same, with what Word can't hold: "An image is written as its description." It stays until it is read. | warning | top center |
+| `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
+| `word-import.ts` | "Opened “plan.docx” as a new document." It passes by. | news | lower right |
+| `word-import.ts` | The same, with what didn't come in: "The pictures were not added, because the document was not saved." It stays until it is read. | warning | top center |
+| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in. Run claude auth login." (Open Preferences, or Show log) | warning | top center |
+| `plugins/agents/src/live-line.ts` | A question waiting out of view: "Claude is waiting for your answer." (Show) | ask | lower right |
+
 ## 6. Architecture
 
 ### 6.1 Principles
