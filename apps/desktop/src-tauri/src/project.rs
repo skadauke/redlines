@@ -103,9 +103,35 @@ impl Disk {
     }
 }
 
+/// Whether `path` is on a Mac's read-only system volume: the root itself, `/System`, `/bin`,
+/// `/sbin` and `/usr` but for `/usr/local`. Firmlinks give it the device id of the data volume
+/// (`/Users`, `/Applications`, `/opt`, `/usr/local`), so devices can't tell them apart: the names
+/// do. Only on a Mac; elsewhere nothing is.
+fn on_system_volume(path: &Path) -> bool {
+    on_system_volume_of(&std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
+}
+
+/// `on_system_volume`, for a path that is already as it really is.
+fn on_system_volume_of(real: &Path) -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
+    let mut parts = real.components().skip(1);
+    match parts.next().and_then(|part| part.as_os_str().to_str()) {
+        None => true,
+        Some("System" | "bin" | "sbin") => true,
+        Some("usr") => parts.next().and_then(|part| part.as_os_str().to_str()) != Some("local"),
+        Some(_) => false,
+    }
+}
+
 #[cfg(unix)]
 impl Drives for Disk {
     fn same(&self, a: &Path, b: &Path) -> bool {
+        // The system volume shares the data volume's device id on a Mac, and is no drive of the home folder's.
+        if on_system_volume(a) || on_system_volume(b) {
+            return false;
+        }
         matches!((Self::device(a), Self::device(b)), (Some(a), Some(b)) if a == b)
     }
 
@@ -1407,6 +1433,36 @@ mod tests {
         );
         // One in the root itself: nothing.
         assert_eq!(reach_with(Path::new("/plan.md"), Some(home), &Fake), None);
+    }
+
+    #[test]
+    fn the_system_volume_is_no_drive_of_the_home_folders_on_a_mac() {
+        // Firmlinks give `/usr/share` and `/Users` one device id on a Mac, so the real disk
+        // can't tell them apart, and this document's reach was the home folder.
+        let home = std::env::temp_dir();
+        for document in ["/usr/share/plan.md", "/System/plan.md", "/bin/plan.md"] {
+            let reach = reach_of(Path::new(document), Some(&home));
+            if cfg!(target_os = "macos") {
+                assert_eq!(
+                    reach,
+                    Path::new(document).parent().map(Path::to_path_buf),
+                    "{document}"
+                );
+            } else {
+                assert!(reach.is_some());
+            }
+        }
+        if cfg!(target_os = "macos") {
+            assert_eq!(reach_of(Path::new("/plan.md"), Some(&home)), None);
+            // The data volume's parts are the home folder's drive, as before.
+            let opt = reach_of(Path::new("/opt/plan.md"), Some(&home));
+            assert_eq!(opt, Some(home.clone()));
+            assert_eq!(
+                reach_of(Path::new("/usr/local/plan.md"), Some(&home)),
+                Some(home.clone())
+            );
+        }
+        assert!(!on_system_volume_of(&home));
     }
 
     #[test]
