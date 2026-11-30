@@ -66,8 +66,7 @@ const MATH_LINE = /^[ \t>]*\$\$[ \t]*$/;
 const RAW_OPEN = /^[ \t]{0,3}<(script|pre|style|textarea|title)(?=[\s>]|$)/i;
 
 /** Words for an edit that would end the block it is in. */
-const ENDS_BLOCK =
-  'This would end the code block it is typed in. Change the code first, or turn off Track Changes.';
+const ENDS_BLOCK = "This edit would end the code block, so it can't be tracked.";
 
 /** The edit's lines, without the carriage returns that end them. */
 const linesOf = (s: string) => s.split('\n').map((line) => line.replace(/\r$/, ''));
@@ -90,12 +89,11 @@ interface Located {
   inCode: boolean;
 }
 
-/** The words for code that is not built yet: the edit is refused, and with Track Changes off every
- * key works as in any code. */
+/** The words for code that is not built yet: the editor asks whether to make the edit without
+ * tracking, where every key works as in any code. */
 const NOT_BUILT = {
-  item: "A tracked change can't go in code that starts a list item yet. Turn off Track Changes to edit it.",
-  container:
-    "A tracked change can't go in indented code in a list item or a quote yet. Turn off Track Changes to edit it.",
+  item: "A change in code that starts a list item can't be tracked.",
+  container: "A change in indented code inside a list or a quote can't be tracked.",
 };
 
 /**
@@ -448,7 +446,7 @@ export function holdersOf(block: CodeBlock, holders: readonly Holder[]): Holder[
 /** The refusal of an edit in a block that another person's pending change holds. */
 export function theirChange(parsed: Parsed, mark: MarkRange, author: Person): EditError {
   return new EditError(
-    `This would change how ${nameOf(parsed, mark, author)} reads. Decide it first, or turn off Track Changes.`,
+    `This edit would change how ${nameOf(parsed, mark, author)} reads, so it can't be tracked.`,
     'no-legal-placement',
   );
 }
@@ -462,18 +460,18 @@ export function markInCode(parsed: Parsed, mark: MarkRange, author: Person): Edi
       ? 'Your'
       : `${parsed.ledger.people.find((person) => person.handle === by)?.name ?? by}'s`;
   return new EditError(
-    `${whose} pending change is in this code block. Decide it first, or turn off Track Changes.`,
+    `${whose} pending change is in this code block, so this edit can't be tracked.`,
     'no-legal-placement',
   );
 }
 
 /** Words for an edit on a fence, a tag or a `$$` line, which hold no code. */
 export const NOT_CODE =
-  "A tracked change can't go on the line that opens or closes code, math or raw text. Turn off Track Changes to edit it.";
+  "Changes on the opening or closing line of a code block or a formula can't be tracked.";
 
 /** Words for a block whose line breaks are not all the file's: the payload gives one kind back. */
 export const MIXED_BREAKS =
-  "This code block has line breaks that the rest of the file doesn't, which a tracked change can't give back exactly yet. Turn off Track Changes to edit it.";
+  "This code block's line endings differ from the rest of the file, so a change in it can't be tracked.";
 
 /** The block as it is after the edits: what the substitution's new text holds. */
 export function edited(text: string, block: CodeBlock, edits: readonly TextChange[]): string {

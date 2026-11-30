@@ -220,7 +220,9 @@ describe('two spaces typed at the end of a line (#603)', () => {
     for (const [label, body] of refused) {
       it(`says what is going on where it starts with another person's ${label}`, () => {
         const text = file(body, bo);
-        expect(() => typedAt(text, 3, '  ')).toThrow(/hard break.*another person's change/);
+        expect(() => typedAt(text, 3, '  ')).toThrow(
+          /end of this line can't be tracked beside another person's change/,
+        );
       });
     }
   });
@@ -259,13 +261,15 @@ describe('two spaces typed at the end of a line (#603)', () => {
     it('says what is on the next line where it is a link definition, which takes no marker', () => {
       const text = file('abc\n[x]: /u', {});
       expect(() => typedAt(text, 3, '  ')).toThrow(
-        'Two spaces make a hard break, and the next line takes no marker (a link definition, for one). Type the spaces somewhere else.',
+        "Two spaces at the end of this line can't be tracked here.",
       );
     });
 
     it('says what is on the next line where it is a table row with no delimiter row', () => {
       const text = file('abc\n| a | b |', {});
-      expect(() => typedAt(text, 3, '  ')).toThrow(/the next line takes no marker/);
+      expect(() => typedAt(text, 3, '  ')).toThrow(
+        "Two spaces at the end of this line can't be tracked here.",
+      );
     });
 
     it('ends the paragraph at a table with its delimiter row, and writes the spaces as they are', () => {

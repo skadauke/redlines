@@ -30,8 +30,10 @@ isn't held*, and a gap is a bug.
    with other people's pending changes in its old text, or, where no unit can be written, made
    without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
-   agent's quote that is not there), in words that name the cause; one more is kept for now, where
-   another person's mark ends at the unit's edge (the guard of #808 and #107, below). A key that
+   agent's quote that is not there), in words that name the cause. Where another person's mark ends
+   at the unit's edge (the guard of #808 and #107, below), no replacement is written: the editor asks
+   whether to make the edit without tracking, as for any edit that no unit holds, and an agent is
+   refused (#1601). A key that
    does nothing and says nothing is a bug. `refusals.node.test.ts` holds it: every place in the sources that refuses an
    edit has a tier in `refusals.ts`, and a new one is a red test.
    Typing a reference or a citation next to another person's insertion in a `.qmd`, with Track Changes
