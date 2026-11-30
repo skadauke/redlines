@@ -5,6 +5,7 @@ import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
 import { readTables } from './table.ts';
+import { tableEdit } from './table-ops.ts';
 import {
   ada,
   blockLeaves,
@@ -180,6 +181,40 @@ describe('a cell is one line (rule 1)', () => {
     expect(raw).toBe(sent);
     expectEveryOrderRead('tracked', raw);
     expect(() => fineEdit(table, type(after, '`|`'), ctx())).toThrow(EditError);
+  });
+
+  it('never writes a pipe in backticks beside a lone backtick of a table without outer pipes wrong (#1791 review)', () => {
+    // The backticks of the typed code span pair with a backtick of the cell otherwise in the file
+    // than in its newest view, away from the edit's boundary: `` `c` `` and `` `\|` `` side by side
+    // read as two spans in the file and as one in the newest view. The tracked writer replaces the
+    // table; the fine writer refuses, as before the pipe was escaped for it.
+    const bare = (rows: string) => `before\n\nh0 | h1\n--- | ---\n${rows}\n\nafter\n`;
+    const bos = (text: string) => {
+      const table = readTables(text, parse(text))[0]?.from ?? 0;
+      return applyChanges(
+        text,
+        tableEdit(text, { kind: 'insertRows', table, after: 1, count: 1 }, context(bo, ['b3bb']))
+          .changes,
+      );
+    };
+    const cases: [string, string, (text: string) => number][] = [
+      ['after a letter in front of a lone backtick', bare('d`e\nbb\nbb'), (t) => at(t, 'd`e', 1)],
+      ['the same in a two-row table', bare('d`e\nbb'), (t) => at(t, 'd`e', 1)],
+      ['at the end of a one-cell code span', bare('`c`\nbb'), (t) => at(t, '`c`', 3)],
+      [
+        'at the end of a last row of one code span',
+        bare('bb | h\\|i\n`c`'),
+        (t) => at(t, '`c`', 3),
+      ],
+      ["beside Bo's pending row", bos(file(bare('x y\nd`e\nx y'))), (t) => at(t, 'd`e', 1)],
+    ];
+    for (const [name, body, where] of cases) {
+      const text = body.includes('<!-- redlines') ? body : file(body);
+      const edit = type(where(text), '`|`');
+      const after = applyChanges(text, trackedEdit(text, edit, context(ada, ['w8nn', 'p3qz'])));
+      expectEveryOrderRead(`${name}: tracked`, after);
+      expect(() => fineEdit(text, edit, context(ada, ['w8nn', 'p3qz'])), name).toThrow(EditError);
+    }
   });
 
   it('refuses a replacement that takes a pipe or a line break away', () => {
