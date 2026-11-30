@@ -10,8 +10,18 @@ const STYLE_ID = 'rl-qa-style';
 
 const px = (n: number) => `calc(${n}px * var(--rl-note-scale, 1))`;
 
-/** The width of the rail's notes, which the bubble has too, at the theme's own size. */
-export const BUBBLE_WIDTH = 248;
+/**
+ * The width the bubble opens at, at the theme's own size (#1590): wider than a note of the rail,
+ * since a good deal of text comes through it. Where the margin beside the column leaves it less,
+ * it is as wide as the margin is.
+ */
+export const BUBBLE_WIDTH = 400;
+/**
+ * The least room beside the column that the bubble hangs there in, at the theme's own size: the
+ * width of a note of the rail, which the bubble had before it was wider. With less, it goes under
+ * the selection.
+ */
+export const BUBBLE_BESIDE_LEAST = 248;
 /** The narrowest and widest the person can make the bubble, at the theme's own size (#1378). */
 export const BUBBLE_MIN_WIDTH = 200;
 export const BUBBLE_MAX_WIDTH = 720;
@@ -77,8 +87,22 @@ export const ASK_STYLE = `
 }
 /* The close button, in the corner; the first line of the bubble stops short of it. */
 .rl-qa > .rl-qa-close.rl-note-icon { position: absolute; top: ${px(3)}; right: ${px(3)}; }
+/*
+ * Its hint hangs from the bubble's right edge. Centered over the button, 3 px from that edge, it
+ * reached past it: hidden, it is laid out all the same, and next to the window's edge it made the
+ * page scroll across (#1590).
+ */
+.rl-qa > .rl-qa-close .rl-hint { left: auto; right: 0; transform: none; }
 .rl-qa-exchange > .rl-qa-turn:first-child > .rl-qa-question { padding-right: ${px(16)}; }
 .rl-qa-fresh .rl-qa-composer textarea { width: calc(100% - ${px(18)}); }
+/*
+ * The top edge takes hold of the bubble and moves it, as a part of Find's bar that is no control
+ * does: a band across the top, over the padding and a little of the border, that stops short of
+ * the close button and above the first line of the question (#1590).
+ */
+.rl-qa-grip { position: absolute; z-index: 1; touch-action: none; top: -3px; left: ${px(8)}; right: ${px(28)}; height: calc(${px(7)} + 3px); cursor: grab; }
+.rl-qa-moving { user-select: none; }
+.rl-qa-moving .rl-qa-grip { cursor: grabbing; }
 /* The edges that resize the bubble: the right, the bottom, and their corner. */
 .rl-qa-edge { position: absolute; z-index: 1; touch-action: none; }
 .rl-qa-edge-right { top: ${px(8)}; right: -3px; bottom: ${px(8)}; width: 6px; cursor: ew-resize; }
