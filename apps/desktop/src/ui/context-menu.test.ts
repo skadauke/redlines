@@ -683,6 +683,49 @@ describe('a misspelled word in a text field (#1627)', () => {
     expect(exec()).toHaveBeenCalledWith('insertText', false, 'wold');
   });
 
+  it('takes a guess back with Undo, even where the page has no command to insert it with', async () => {
+    install({ spelling: checker() });
+    const field = box();
+    rightClick(field);
+    await shown();
+    exec().mockReturnValue(false);
+    row('world').click();
+    expect(field.value).toBe('Hello world there');
+    const undo = new InputEvent('beforeinput', { inputType: 'historyUndo', cancelable: true });
+    field.dispatchEvent(undo);
+    expect(undo.defaultPrevented).toBe(true);
+    expect(field.value).toBe('Hello wrold there');
+    // Once only: the next Undo is the page's.
+    const again = new InputEvent('beforeinput', { inputType: 'historyUndo', cancelable: true });
+    field.dispatchEvent(again);
+    expect(again.defaultPrevented).toBe(false);
+  });
+
+  it('leaves Undo to the page once something else was typed after the guess', async () => {
+    install({ spelling: checker() });
+    const field = box();
+    rightClick(field);
+    await shown();
+    exec().mockReturnValue(false);
+    row('world').click();
+    field.value += '!';
+    const undo = new InputEvent('beforeinput', { inputType: 'historyUndo', cancelable: true });
+    field.dispatchEvent(undo);
+    expect(undo.defaultPrevented).toBe(false);
+    expect(field.value).toBe('Hello world there!');
+  });
+
+  it('asks about the word without the apostrophes and hyphens at its edges', async () => {
+    const spelling = checker();
+    install({ spelling });
+    const field = textarea("Hello wrold' there");
+    field.setSelectionRange(6, 6);
+    rightClick(field);
+    await shown();
+    expect(spelling.check).toHaveBeenCalledWith('wrold');
+    expect(labels()[0]).toBe('world');
+  });
+
   it('ignores the word, or learns it, as the document’s own menu does', async () => {
     const spelling = checker();
     install({ spelling });
