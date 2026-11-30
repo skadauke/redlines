@@ -974,7 +974,7 @@ describe('Atoms at an edge', () => {
 // silent wrong write, a list whose later items the file read as text; now written soundly or refused.
 /** The format's words for an outdent that would leave a numbered item under the item's text. */
 const OUTDENT_NUMBERED =
-  "This item can't be outdented: the numbered item after it would become its first child, and right under its text Markdown would read that item as part of the text. Put a blank line between them, or number it 1.";
+  "This item can't be outdented here: the next item would join its text. Put a blank line between them, or number it 1.";
 /** The key's words where a pending change below would make the lines after it read otherwise. */
 const BELOW_CHANGES =
   "A pending change in the line below would make it read differently once this item has moved: an item that the change leaves empty can't follow text, and would turn it into a heading. Accept or reject that change first.";

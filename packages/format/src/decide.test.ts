@@ -1323,6 +1323,28 @@ describe('why a change can only be accepted (the hint of the grayed Reject)', ()
     );
   });
 
+  it('says the block has lost its syntax, or the alert its type', () => {
+    expect(hint(file('a <!--fmt m2bd was=p-->b<!--/m2bd--> c', { m2bd: 'ada' }))).toBe(
+      'This change can only be accepted: its block no longer has that syntax.',
+    );
+    const alert =
+      'Intro.\n\n<!--fmt m2bd was=callout-note-->\n\n> Useful information.<!--/m2bd-->\n\nAfter.\n';
+    expect(hint(file(alert, { m2bd: 'ada' }))).toBe(
+      'This change can only be accepted: its alert no longer has a type on its first line.',
+    );
+  });
+
+  it('does not call a format with changes inside it a format that is gone', () => {
+    const inside = file(
+      'A <!--fmt m2bd +bold-->**big <!--ins k3x9-->x<!--/k3x9-->**<!--/m2bd--> plan.',
+      { m2bd: 'bo', k3x9: 'ada' },
+    );
+    const parsed = parse(inside);
+    const mark = parsed.marks.find((m) => m.kind === 'fmt');
+    const why = mark && rejectReason(parsed, mark);
+    expect(why ?? '').not.toMatch(/no longer has that formatting/);
+  });
+
   it('says nothing for a change that can be rejected', () => {
     expect(hint(file('A <!--ins k3x9-->new<!--/k3x9--> plan.', { k3x9: 'bo' }))).toBeUndefined();
   });
