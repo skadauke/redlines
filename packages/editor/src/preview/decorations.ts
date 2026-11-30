@@ -9,6 +9,7 @@
 
 import { syntaxTree } from '@codemirror/language';
 import {
+  ChangeSet,
   EditorSelection,
   EditorState,
   type Extension,
@@ -22,6 +23,7 @@ import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemir
 import { openBlock } from '../blocks/open.ts';
 import { leafKind } from '../blocks/structure.ts';
 import { parsedField, setViewModeEffect, viewModeField } from '../tracked/field.ts';
+import { differing, MAX_PAST, mapPast, overlaid, type Past, trimmed } from '../tracked/past.ts';
 import { type Callout, CalloutTitleWidget, calloutOf, pendingCallout } from './callout.ts';
 import { dialectFacet, imageOfNode } from '../image-size.ts';
 import { htmlBreak, htmlChip, htmlElement, htmlHeading, htmlWbr } from './html-draw.ts';
@@ -859,7 +861,17 @@ interface Preview {
   decorations: DecorationSet;
   /** The hard breaks' syntax and the images, as what the caret steps over. */
   breaks: DecorationSet;
+  /**
+   * Past the end of a tree cut short, the preview drawn before, kept until the parse reaches it, and
+   * what drew each stretch of it (#1650, `tracked/past.ts`). Null where the preview is the state's
+   * tree's to its end, or was drawn whole from a tree cut short: then the part past the tree is
+   * drawn as the parse reaches it.
+   */
+  past: readonly Past[] | null;
 }
+
+/** How often the preview was drawn whole, and in windows, for tests. */
+export const previewStats = { whole: 0, windowed: 0 };
 
 const isBreak = (value: Decoration) => {
   const spec = value.spec as { hardBreak?: true; imageAtom?: true };
@@ -870,7 +882,14 @@ function previewOf(decorations: DecorationSet, breaks?: DecorationSet): Preview 
   return {
     decorations,
     breaks: breaks ?? decorations.update({ filter: (_from, _to, value) => isBreak(value) }),
+    past: null,
   };
+}
+
+/** The preview drawn whole. */
+function wholePreview(state: EditorState): Preview {
+  previewStats.whole++;
+  return previewOf(previewDecorations(state));
 }
 
 /**
@@ -912,11 +931,40 @@ function updatePreview(value: Preview, tr: Transaction): Preview {
   if (!sameLedger) {
     for (const range of [ledger, was]) if (range) extra.push([range.from, range.to]);
   }
-  const windows = everything || replaced ? null : windowsOf(tr, extra);
-  if (!windows) return previewOf(previewDecorations(state));
+  if (everything || replaced) return wholePreview(state);
+  // Up to where the preview is drawn from a current tree, and how it was drawn past it: by the old
+  // tree to where it reached, when the new one stops short of that, and after it as before (#1650).
+  const oldTree = syntaxTree(tr.startState);
+  const { length } = state.doc;
+  const changes = tr.docChanged ? tr.changes : ChangeSet.empty(length);
+  const reach = changes.mapPos(oldTree.length, -1);
+  let past: Past[] | null = null;
+  if (oldTree.length >= tr.startState.doc.length || value.past) {
+    past = value.past ? mapPast(value.past, changes) : [];
+    if (tree.length < reach) past.unshift({ from: tree.length, to: reach, tree: oldTree, changes });
+    if (tree.length > reach) {
+      // The parse went past where the preview follows the tree: drawn again is where it reads the
+      // text otherwise than the trees that drew the preview there, and the old tree's last block,
+      // which it may have cut short.
+      const block = tree.topNode.childBefore(reach);
+      extra.push([block?.prevSibling?.from ?? block?.from ?? 0, reach]);
+      for (const region of differing(tree, past, reach, tree.length)) extra.push(region);
+    }
+  }
+  const windows = windowsOf(tr, extra, !past);
+  if (!windows) return wholePreview(state);
   let decorations = tr.docChanged ? value.decorations.map(tr.changes) : value.decorations;
   let breaks = tr.docChanged ? value.breaks.map(tr.changes) : value.breaks;
-  for (const window of windows) {
+  let after = past;
+  for (const drawn of windows) {
+    let window = drawn;
+    if (past && window.to > tree.length) {
+      // Past the tree's end the window draws nothing: what was drawn there stays, read as the text
+      // stands, and is drawn again when the parse reaches it.
+      after = overlaid(after ?? [], Math.max(window.from, tree.length), window.to, changes);
+      if (window.from >= tree.length) continue;
+      window = { ...window, to: Math.max(window.from, tree.length - 1) };
+    }
     const fresh = previewDecorations(state, window);
     decorations = replaceIn(decorations, window, inWindow(fresh, window));
     breaks = replaceIn(
@@ -925,7 +973,10 @@ function updatePreview(value: Preview, tr: Transaction): Preview {
       inWindow(fresh, window).filter((range) => isBreak(range.value)),
     );
   }
-  return { decorations, breaks };
+  after = after && tree.length < length ? trimmed(after, tree.length) : null;
+  if (after && after.length > MAX_PAST) return wholePreview(state);
+  previewStats.windowed++;
+  return { decorations, breaks, past: after };
 }
 
 /** The decorations the preview field holds, for tests: the editor keeps them as edits go. */

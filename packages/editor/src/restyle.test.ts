@@ -2,7 +2,7 @@
 // The preview's decorations, kept and restyled only where a change can touch them (#696), are
 // what drawing the whole document again would give: after edits, moves of the caret and steps of
 // the parse, in a document of every kind of block.
-import { forceParsing } from '@codemirror/language';
+import { forceParsing, syntaxTree } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DecorationSet } from '@codemirror/view';
 import { createEditor, type Editor } from './index.ts';
@@ -96,8 +96,17 @@ describe('restyling only what changed', () => {
       const { view } = editor;
       const next = random(seed);
       const check = (what: string) => {
-        const kept = show(keptPreviewDecorations(view.state));
-        const fresh = show(previewDecorations(view.state));
+        // A reparse cut short (a busy machine's 20 ms) keeps the preview past the tree's end as it
+        // was drawn, until the parse reaches it (#1650): what a tree that stops short draws is
+        // compared up to its last block.
+        const tree = syntaxTree(view.state);
+        const end =
+          tree.length < view.state.doc.length
+            ? (tree.topNode.lastChild?.from ?? 0)
+            : Number.POSITIVE_INFINITY;
+        const upTo = (lines: string[]) => lines.filter((line) => Number(line.split('|')[0]) < end);
+        const kept = upTo(show(keptPreviewDecorations(view.state)));
+        const fresh = upTo(show(previewDecorations(view.state)));
         expect(kept, what).toEqual(fresh);
       };
       // The parse goes on in steps.
