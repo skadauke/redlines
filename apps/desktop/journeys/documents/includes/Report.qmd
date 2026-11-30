@@ -1,0 +1,12 @@
+---
+title: "A report with a part"
+format: html
+---
+
+# Methods {#sec-methods}
+
+The method is described here, and the part that follows it is in a file of its own.
+
+![A pencil sketch of the red caret](sketch.png){#fig-sketch}
+
+{{< include _results.qmd >}}
