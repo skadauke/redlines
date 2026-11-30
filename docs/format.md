@@ -3872,7 +3872,11 @@ payload, whoever's they are.
   the line break after it (§3.3). Otherwise (the edit changed its words, or the line a marker stands
   on, or the comment is in an old text inside the old text), and where the decision would read
   otherwise with the markers there, it becomes a point comment at the start of the new text, as for
-  a deleted block (§3.4, §3.7).
+  a deleted block (§3.4, §3.7). Where the new text starts with lines that hold nothing but splits
+  (and containers' prefixes), the point comment stands before its first line of text instead, alone
+  on a line of its own, as an opener of a block's first character does (§3.3): in place of the
+  opener it would stand alone on a line that accepting the split leaves with nothing under it, which
+  reads otherwise, and the split could be decided in no state (walk seed 563, #1321).
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all

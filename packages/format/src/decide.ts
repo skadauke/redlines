@@ -293,7 +293,59 @@ function acceptedOpener(
   if (kept.length > 0 && comments) comments.kept = true;
   if (ids.length === 0) return [{ ...openerRange(segment), insert: '' }, ...kept];
   const insert = [...new Set(ids)].map((id) => `<!--cmt ${id}-->`).join('');
+  // Where the new text starts with lines that hold only splits (a Return typed in front of its
+  // text), the point comments stand before the first line of text instead, alone on a line of their
+  // own, as an opener of a block's first character does (§3.3): in place of the opener they would
+  // stand alone on a line that accepting the split empties, which reads otherwise (walk seed 563).
+  const first = firstTextAfterSplits(parsed, segment);
+  if (first !== undefined) {
+    const prefix = prefixBefore(parsed.text, first);
+    const eol = parsed.text[lineStart(parsed.text, first) - 2] === '\r' ? '\r\n' : '\n';
+    return [
+      { ...openerRange(segment), insert: '' },
+      { from: first, to: first, insert: `${insert}${eol}${prefix}` },
+      ...kept,
+    ];
+  }
   return [{ from: segment.open.from, to: segment.open.to, insert }, ...kept];
+}
+
+/**
+ * Where the text of a replacement's new text starts, when its opener stands alone on its line and
+ * the lines after it, up to that text, hold nothing but containers' prefixes and split markers, one
+ * of them at least: the start of the first line's text after the prefix. Undefined otherwise.
+ */
+function firstTextAfterSplits(parsed: Parsed, segment: Segment): number | undefined {
+  const text = parsed.text;
+  if (!segment.close) return undefined;
+  // The opener alone on its line: nothing but a prefix before it, and nothing after it.
+  if (!CONTAINER_PREFIX.test(text.slice(lineStart(text, segment.open.from), segment.open.from))) {
+    return undefined;
+  }
+  if (text.slice(segment.open.to, lineEnd(text, segment.open.to)).trim() !== '') return undefined;
+  const end = segment.content.to;
+  // From the opener's own line: its carrier takes the line breaks and the prefix after it.
+  let at = lineEnd(text, segment.open.to);
+  let splits = 0;
+  while (at < end) {
+    const next = text.indexOf('\n', at) + 1;
+    if (next === 0 || next >= end) return undefined;
+    const line = text.slice(next, lineEnd(text, next));
+    const prefix = /^[ \t>]*/.exec(line)?.[0] ?? '';
+    const rest = line.slice(prefix.length).replace(/\r$/, '');
+    if (rest === '') {
+      at = lineEnd(text, next);
+      continue;
+    }
+    const marker = /^<!--split [a-z0-9]+-->$/.exec(rest);
+    if (marker) {
+      splits++;
+      at = lineEnd(text, next);
+      continue;
+    }
+    return splits > 0 ? next + prefix.length : undefined;
+  }
+  return undefined;
 }
 
 /** Stand-ins for a comment's markers while its old text is read: characters no text holds. */
