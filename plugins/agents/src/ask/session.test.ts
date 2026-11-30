@@ -60,7 +60,6 @@ interface Options {
   selection?: () => string;
   /** Hears each turn the session reports as answered (#1194). */
   onTurn?: (turn: AskTurn) => void;
-=======
   /** The words the selection starts with, in the text; it follows the agent's own changes. */
   selected?: string;
 }
@@ -1050,7 +1049,6 @@ describe('an Ask that may suggest changes (#1593)', () => {
     expect(session.state.changes.length).toBeGreaterThan(0);
   });
 
-<<<<<<< HEAD
   it('gives a turn an id where it may suggest changes, so that what is allowed later goes with it', async () => {
     const writing = setup({ edits: [], claude: changes(['ships in April', 'ships in May']) });
     writing.session.ask('Tighten this.');
@@ -1146,7 +1144,6 @@ describe('an Ask that may suggest changes (#1593)', () => {
     await done(session);
     expect(session.state.reach?.quotes).toHaveLength(3);
     expect(session.state.reach?.count).toBe(2);
->>>>>>> origin/e1563-l9-ask-edits
   });
 
   it('drops them when the person says Only the Selection, and writes nothing more', async () => {
