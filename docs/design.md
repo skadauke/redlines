@@ -3806,7 +3806,8 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     it and draws its page: measured for `.qmd` and `.Rmd` where another app's type is theirs, with
     the type listed, and not for a type it doesn't list, where macOS's own text thumbnailer draws the
     text (docs/releasing.md, "Finder thumbnails", #1560). A Markdown file's own type is Apple's, and
-    which extension Finder asks for it is not settled there.
+    there too the system asks Redlines' extension and draws its page (measured with the installed
+    build; `PROBE_EXPECT=md.redlines.editor.thumbnail` makes the probe fail where it doesn't).
 
 ## 11. Security and privacy
 
