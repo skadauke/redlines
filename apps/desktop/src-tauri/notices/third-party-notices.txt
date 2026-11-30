@@ -3233,9 +3233,18 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 alloc-stdlib 0.3.0 — licensed BSD-3-Clause, a Rust crate
 ==============================================================================
 
-alloc-stdlib is licensed under BSD-3-Clause.
-Copyright: Daniel Reiter Horn <danielrh@dropbox.com>
-The package ships no license file of its own.
+Copyright (c) 2016 Dropbox, Inc.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
 allocator-api2 0.2.21 — licensed MIT OR Apache-2.0, a Rust crate
@@ -3583,9 +3592,31 @@ DEALINGS IN THE SOFTWARE.
 block2 0.6.2 — licensed MIT, a Rust crate
 ==============================================================================
 
-block2 is licensed under MIT.
-Copyright: Mads Marquart <mads@marquart.dk>
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 brotli 9.0.0 — licensed BSD-3-Clause AND MIT, a Rust crate
@@ -5684,9 +5715,31 @@ DEALINGS IN THE SOFTWARE.
 defmt-parser 1.0.0 — licensed MIT OR Apache-2.0, a Rust crate
 ==============================================================================
 
-defmt-parser is licensed under MIT OR Apache-2.0.
-Copyright: The Knurling-rs developers
-The package ships no license file of its own.
+Copyright (c) Ferrous Systems
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 deranged 0.5.9 — licensed MIT OR Apache-2.0, a Rust crate
@@ -5877,9 +5930,31 @@ SOFTWARE.
 dispatch2 0.3.1 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-dispatch2 is licensed under Zlib OR Apache-2.0 OR MIT.
-Copyright: Mads Marquart <mads@marquart.dk>, Mary <mary@mary.zone>
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 displaydoc 0.2.7 — licensed MIT OR Apache-2.0, a Rust crate
@@ -9043,327 +9118,361 @@ DEALINGS IN THE SOFTWARE.
 objc2 0.6.5 — licensed MIT, a Rust crate
 ==============================================================================
 
-objc2 is licensed under MIT.
-Copyright: Mads Marquart <mads@marquart.dk>
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-app-kit 0.3.2 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-objc2-app-kit is licensed under Zlib OR Apache-2.0 OR MIT.
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-core-foundation 0.3.2 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-objc2-core-foundation is licensed under Zlib OR Apache-2.0 OR MIT.
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-core-graphics 0.3.2 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-objc2-core-graphics is licensed under Zlib OR Apache-2.0 OR MIT.
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-core-services 0.3.2 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-objc2-core-services is licensed under Zlib OR Apache-2.0 OR MIT.
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-encode 4.1.0 — licensed MIT, a Rust crate
 ==============================================================================
 
-objc2-encode is licensed under MIT.
-Copyright: Mads Marquart <mads@marquart.dk>
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-exception-helper 0.1.1 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-objc2-exception-helper is licensed under Zlib OR Apache-2.0 OR MIT.
-Copyright: Mads Marquart <mads@marquart.dk>
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-foundation 0.3.2 — licensed MIT, a Rust crate
 ==============================================================================
 
-use objc2::extern_protocol;
-use objc2::rc::Retained;
-use objc2::runtime::NSZone;
-use objc2::runtime::ProtocolObject;
-use objc2::Message;
+Copyright 2026 Mads Marquart
 
-/// A helper type for implementing [`NSCopying`].
-///
-/// `NSCopying` and `NSMutableCopying` do not in their signatures describe the
-/// result type from the copying operation. This is problematic, as it means
-/// that using them ends up falling back to [`AnyObject`], which makes copying
-/// much less useful and ergonomic.
-///
-/// To properly describe this, we need an associated type which describes the
-/// actual result type from a copy. The associated type can't be present
-/// directly on the protocol traits themselves, however, since we want to use
-/// them as e.g. `ProtocolObject<dyn NSCopying>`, so we introduce this helper
-/// trait instead. See [`MutableCopyingHelper`] for the mutable variant.
-///
-/// We might be able to get rid of this hack once [associated type defaults]
-/// are stabilized.
-///
-/// [`AnyObject`]: objc2::runtime::AnyObject
-/// [associated type defaults]: https://github.com/rust-lang/rust/issues/29661
-///
-///
-/// # Safety
-///
-/// The [`Result`] type must be correct.
-///
-/// [`Result`]: Self::Result
-pub unsafe trait CopyingHelper: Message {
-    /// The immutable counterpart of the type, or `Self` if the type has no
-    /// immutable counterpart.
-    ///
-    /// The implementation for `NSString` has itself (`NSString`) here, while
-    /// `NSMutableString` instead has `NSString`.
-    type Result: Message;
-}
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
 
-/// A helper type for implementing [`NSMutableCopying`].
-///
-/// See [`CopyingHelper`] for the immutable variant, and more details in
-/// general. These traits are split to allow implementing
-/// `MutableCopyingHelper` only when the mutable class is available.
-///
-///
-/// # Safety
-///
-/// The [`Result`] type must be correct.
-///
-/// [`Result`]: Self::Result
-pub unsafe trait MutableCopyingHelper: Message {
-    /// The mutable counterpart of the type, or `Self` if the type has no
-    /// mutable counterpart.
-    ///
-    /// The implementation for `NSString` has `NSMutableString` here, while
-    /// `NSMutableString` has itself (`NSMutableString`).
-    type Result: Message;
-}
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
 
-// SAFETY: Superclasses are not in general required to implement the same
-// traits as their subclasses, but we're not dealing with normal classes and
-// arbitrary protocols, we're dealing with with immutable/mutable class
-// counterparts, and the `NSCopying`/`NSMutableCopying` protocols, which
-// _will_ be implemented on superclasses.
-unsafe impl<P: ?Sized> CopyingHelper for ProtocolObject<P> {
-    type Result = Self;
-}
-
-// SAFETY: Subclasses are required to always implement the same traits as
-// their superclasses, so a mutable subclass is required to implement the same
-// traits too.
-unsafe impl<P: ?Sized> MutableCopyingHelper for ProtocolObject<P> {
-    type Result = Self;
-}
-
-extern_protocol!(
-    /// A protocol to provide functional copies of objects.
-    ///
-    /// This is similar to Rust's [`Clone`] trait, along with sharing a few
-    /// similarities to the [`std::borrow::ToOwned`] trait with regards to the
-    /// output type.
-    ///
-    /// To allow using this in a meaningful way in Rust, we have to "enrich"
-    /// the implementation by also specifying the resulting type, see
-    /// [`CopyingHelper`] for details.
-    ///
-    /// See also [Apple's documentation][apple-doc].
-    ///
-    /// [apple-doc]: https://developer.apple.com/documentation/foundation/nscopying
-    ///
-    ///
-    /// # Examples
-    ///
-    /// Implement `NSCopying` for an externally defined class.
-    ///
-    /// ```
-    /// use objc2::extern_class;
-    /// use objc2_foundation::{CopyingHelper, NSCopying, NSObject};
-    ///
-    /// extern_class!(
-    ///     #[unsafe(super(NSObject))]
-    ///     # #[name = "NSData"]
-    ///     struct ExampleClass;
-    /// );
-    ///
-    /// unsafe impl NSCopying for ExampleClass {}
-    ///
-    /// // Copying ExampleClass returns another ExampleClass.
-    /// unsafe impl CopyingHelper for ExampleClass {
-    ///     type Result = Self;
-    /// }
-    /// ```
-    ///
-    /// Implement `NSCopying` for a custom class.
-    ///
-    /// ```
-    /// use objc2::{define_class, msg_send, AnyThread, DefinedClass};
-    /// use objc2::rc::Retained;
-    /// use objc2::runtime::NSZone;
-    /// use objc2_foundation::{CopyingHelper, NSCopying, NSObject};
-    ///
-    /// define_class!(
-    ///     #[unsafe(super(NSObject))]
-    ///     struct CustomClass;
-    ///
-    ///     unsafe impl NSCopying for CustomClass {
-    ///         #[unsafe(method_id(copyWithZone:))]
-    ///         fn copyWithZone(&self, _zone: *const NSZone) -> Retained<Self> {
-    ///             // Create new class, and transfer ivars
-    ///             let new = Self::alloc().set_ivars(self.ivars().clone());
-    ///             unsafe { msg_send![super(new), init] }
-    ///         }
-    ///     }
-    /// );
-    ///
-    /// // Copying CustomClass returns another CustomClass.
-    /// unsafe impl CopyingHelper for CustomClass {
-    ///     type Result = Self;
-    /// }
-    /// ```
-    #[allow(clippy::missing_safety_doc)]
-    pub unsafe trait NSCopying {
-        /// Returns a new instance that's a copy of the receiver.
-        ///
-        /// The output type is the immutable counterpart of the object, which
-        /// is usually `Self`, but e.g. `NSMutableString` returns `NSString`.
-        #[unsafe(method(copy))]
-        #[unsafe(method_family = copy)]
-        #[optional]
-        fn copy(&self) -> Retained<Self::Result>
-        where
-            Self: CopyingHelper;
-
-        /// Returns a new instance that's a copy of the receiver.
-        ///
-        /// This is only used when implementing `NSCopying`, call
-        /// [`copy`][NSCopying::copy] instead.
-        ///
-        ///
-        /// # Safety
-        ///
-        /// The zone pointer must be valid or NULL.
-        #[unsafe(method(copyWithZone:))]
-        #[unsafe(method_family = copy)]
-        unsafe fn copyWithZone(&self, zone: *mut NSZone) -> Retained<Self::Result>
-        where
-            Self: CopyingHelper;
-    }
-);
-
-extern_protocol!(
-    /// A protocol to provide mutable copies of objects.
-    ///
-    /// Only classes that have an “immutable vs. mutable” distinction should
-    /// adopt this protocol. Use the [`MutableCopyingHelper`] trait to specify
-    /// the return type after copying.
-    ///
-    /// See [Apple's documentation][apple-doc] for details.
-    ///
-    /// [apple-doc]: https://developer.apple.com/documentation/foundation/nsmutablecopying
-    ///
-    ///
-    /// # Example
-    ///
-    /// Implement [`NSCopying`] and [`NSMutableCopying`] for a class pair like
-    /// `NSString` and `NSMutableString`.
-    ///
-    /// ```ignore
-    /// // Immutable copies return NSString
-    ///
-    /// unsafe impl NSCopying for NSString {}
-    /// unsafe impl CopyingHelper for NSString {
-    ///     type Result = NSString;
-    /// }
-    /// unsafe impl NSCopying for NSMutableString {}
-    /// unsafe impl CopyingHelper for NSMutableString {
-    ///     type Result = NSString;
-    /// }
-    ///
-    /// // Mutable copies return NSMutableString
-    ///
-    /// unsafe impl NSMutableCopying for NSString {}
-    /// unsafe impl MutableCopyingHelper for NSString {
-    ///     type Result = NSMutableString;
-    /// }
-    /// unsafe impl NSMutableCopying for NSMutableString {}
-    /// unsafe impl MutableCopyingHelper for NSMutableString {
-    ///     type Result = NSMutableString;
-    /// }
-    /// ```
-    #[allow(clippy::missing_safety_doc)]
-    pub unsafe trait NSMutableCopying {
-        /// Returns a new instance that's a mutable copy of the receiver.
-        ///
-        /// The output type is the mutable counterpart of the object. E.g. both
-        /// `NSString` and `NSMutableString` return `NSMutableString`.
-        #[unsafe(method(mutableCopy))]
-        #[unsafe(method_family = mutableCopy)]
-        #[optional]
-        fn mutableCopy(&self) -> Retained<Self::Result>
-        where
-            Self: MutableCopyingHelper;
-
-        /// Returns a new instance that's a mutable copy of the receiver.
-        ///
-        /// This is only used when implementing `NSMutableCopying`, call
-        /// [`mutableCopy`][NSMutableCopying::mutableCopy] instead.
-        ///
-        ///
-        /// # Safety
-        ///
-        /// The zone pointer must be valid or NULL.
-        #[unsafe(method(mutableCopyWithZone:))]
-        #[unsafe(method_family = mutableCopy)]
-        unsafe fn mutableCopyWithZone(&self, zone: *mut NSZone) -> Retained<Self::Result>
-        where
-            Self: MutableCopyingHelper;
-    }
-);
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-io-surface 0.3.2 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-objc2-io-surface is licensed under Zlib OR Apache-2.0 OR MIT.
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-osa-kit 0.3.2 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-objc2-osa-kit is licensed under Zlib OR Apache-2.0 OR MIT.
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-quartz-core 0.3.2 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-objc2-quartz-core is licensed under Zlib OR Apache-2.0 OR MIT.
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 objc2-web-kit 0.3.2 — licensed Zlib OR Apache-2.0 OR MIT, a Rust crate
 ==============================================================================
 
-objc2-web-kit is licensed under Zlib OR Apache-2.0 OR MIT.
-The package ships no license file of its own.
+Copyright 2026 Mads Marquart
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 once_cell 1.21.4 — licensed MIT OR Apache-2.0, a Rust crate
@@ -11117,9 +11226,28 @@ SOFTWARE.
 rquickjs-core 0.14.0 — licensed MIT, a Rust crate
 ==============================================================================
 
-rquickjs-core is licensed under MIT.
-Copyright: Mees Delzenne <mees.delzenne@gmail.com>, K. <kayo@illumium.org>
-The package ships no license file of its own.
+MIT License
+
+Copyright (c) 2020 Mees Delzenne
+Copyright (c) 2025 Rquickjs Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 rquickjs-sys 0.14.0 — licensed MIT, a Rust crate

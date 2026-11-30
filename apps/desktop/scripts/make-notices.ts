@@ -16,7 +16,8 @@
 //   node scripts/make-notices.ts --check   fails when the file isn't what --write would write
 //
 // Run it in apps/desktop, with Node 24 or later, which runs TypeScript as it is. The crates need
-// Cargo and its downloaded sources, so run it after a build. `src/notices.node.test.ts` holds the
+// Cargo (on the PATH: without it the script stops and says so) and its downloaded sources, so run
+// it after a build. `src/notices.node.test.ts` holds the
 // file to the packages (no Cargo needed for the npm part).
 
 import { spawnSync } from 'node:child_process';
@@ -60,7 +61,8 @@ const LICENSE_FILE = /^(licen[sc]e|copying|unlicense|notice|copyright)/i;
 function licenseFilesIn(dir: string): { file: string; text: string }[] {
   const found: { file: string; text: string }[] = [];
   for (const file of readdirSync(dir).sort()) {
-    if (!LICENSE_FILE.test(file)) continue;
+    // `copying.rs` is code, not a license (objc2-foundation has one).
+    if (!LICENSE_FILE.test(file) || /\.(rs|c|h|js|ts|toml|json)$/i.test(file)) continue;
     const path = join(dir, file);
     if (!statSync(path).isFile()) continue;
     const text = readFileSync(path, 'utf8').replace(/\r\n?/g, '\n').trim();
@@ -290,6 +292,12 @@ function cratesOf(manifest: string): CargoPackage[] {
       ['metadata', '--format-version', '1', '--locked', '--filter-platform', target],
       { cwd: dirname(manifest), encoding: 'utf8', maxBuffer: 1 << 28 },
     );
+    const failure: (Error & { code?: string }) | undefined = run.error;
+    if (failure?.code === 'ENOENT') {
+      throw new Error(
+        "the crates need `cargo` on the PATH (rustup's bin folder, `export PATH=$HOME/.cargo/bin:$PATH`), to read `cargo metadata`",
+      );
+    }
     if (run.status !== 0) {
       throw new Error(`cargo metadata failed for ${manifest}: ${run.stderr || run.error}`);
     }
@@ -331,6 +339,42 @@ function vendoredLicenses(dir: string): { file: string; text: string }[] {
   return found;
 }
 
+/**
+ * Crates whose package ships no license file, and the license text of their repository, kept in
+ * `scripts/notice-texts`: the repository's own `LICENSE-MIT` (the crates list `OR` alternatives, and
+ * the notice shows the first of PREFERRED, MIT). The file is named after the repository.
+ */
+const REPOSITORY_LICENSES: { match: RegExp; file: string; from: string }[] = [
+  {
+    match: /^(objc2(-.+)?|block2|dispatch2)$/,
+    file: 'objc2.LICENSE-MIT',
+    from: 'https://github.com/madsmtm/objc2, LICENSE-MIT.txt',
+  },
+  {
+    match: /^alloc-stdlib$/,
+    file: 'alloc-stdlib.LICENSE',
+    from: 'https://github.com/dropbox/rust-alloc-no-stdlib, LICENSE',
+  },
+  {
+    match: /^defmt-parser$/,
+    file: 'defmt.LICENSE-MIT',
+    from: 'https://github.com/knurling-rs/defmt, LICENSE-MIT',
+  },
+  {
+    match: /^rquickjs-core$/,
+    file: 'rquickjs.LICENSE',
+    from: 'https://github.com/DelSkayn/rquickjs, LICENSE',
+  },
+];
+
+/** The text of the crate's repository license, for a package that ships none. */
+function repositoryLicense(name: string): { file: string; text: string }[] {
+  const source = REPOSITORY_LICENSES.find((entry) => entry.match.test(name));
+  if (!source) return [];
+  const text = readFileSync(join(here, 'notice-texts', source.file), 'utf8').trim();
+  return [{ file: `LICENSE (from ${source.from})`, text }];
+}
+
 /** The crates the app and the `redlines` program ship, with their licenses. */
 export function crates(): Shipped[] {
   const found = new Map<string, Shipped>();
@@ -346,6 +390,7 @@ export function crates(): Shipped[] {
         // Code a crate carries from elsewhere (QuickJS in rquickjs-sys) has its license beside it.
         ...vendoredLicenses(dir),
       ];
+      if (texts.length === 0) texts.push(...repositoryLicense(entry.name));
       found.set(`${entry.name}@${entry.version}`, {
         kind: 'crate',
         name: entry.name,
