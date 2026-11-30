@@ -3710,7 +3710,11 @@ closer the shapes allow but micromark reads as text (in indented code) is not wr
 Otherwise of
 the next larger one: a block, then its list item, its list, and the quote that holds it. A unit holds
 every mark it touches whole: a comment, a highlight or a change that starts in the unit and ends
-outside it takes the blocks it spans into the unit. A unit of more than eight top-level blocks
+outside it takes the blocks it spans into the unit. A half of a move of blocks (§3.14) takes in the
+whole move: its other half, its splits, and the text after each split's break, which deciding the
+split keeps or takes away, so that the move is decided in the old text as it is in the file (#1517).
+Where no unit holds the whole move, the unit that holds the edit is written, and the move's link is
+dropped (§3.14). A unit of more than eight top-level blocks
 (`WIDEN_MOST_BLOCKS`) is not written, and the edit is not tracked (§3.13). Where the edit is in the
 new text of someone else's substitution, the unit is a unit of that new text, written inside it:
 the old text of the second is the new text of the first, and the first's marks stand around it.
@@ -3876,11 +3880,12 @@ accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?", Cancel a
 "Don't ask again" (#1601). The pending changes in the smallest unit that holds the edit (§3.12), the
 person's own and other people's, are accepted, and the edit is made on the text that results, as one
 step, so that one Undo gives back the file as it was. Where accepting those doesn't let the edit be
-made, one change of the unit right before it is tried with them, the nearest first, then one of the
-unit right after; only then all of the unit before, after, and both. So the smallest set is accepted,
-and nothing that isn't in the edit's way: another person's line break at the end of the paragraph
-before is in the way of a heading typed at the start of this one (#107), and is accepted alone,
-while another change in that paragraph stays pending. A blank line between two units is a paragraph
+made, one change of the unit right before it is tried alone, the nearest first, then one of the unit
+right after; then each of them with the unit's own; only then all of the unit before or after, alone
+and with the unit's own, and last all of them. So the smallest set is accepted, and nothing that
+isn't in the edit's way: another person's line break at the end of the paragraph before is in the
+way of a heading typed at the start of this one (#107), and is accepted alone, while another change
+in that paragraph, or in this one, stays pending. A blank line between two units is a paragraph
 break's own (#111), with no unit of its own. The title then says where they are: "next to this
 paragraph", or "here" on a blank line. Where the refusal says what the edit would do to them, the
 title does too: "This edit would hide Bo Chen's pending change inside code. Accept it and make the
@@ -4077,12 +4082,25 @@ deletion.
   deletion too. Where the mark runs out across the copy's end, either half still decides the whole
   move, and accepting a change in the copy still writes the kept copy again, so that every order
   reads alike; where it runs in across the copy's start, the copy can't be read on its own, and each
-  half is decided alone, as in any move with no marks in its copy. A replacement whose old text takes
-  in one half of a move and not the other (§3.12) drops the move's link: the two are an insertion and
-  a deletion from then on, since no decision in the old text could reach the kept copy. What another
-  person writes so is not carried back by rejecting the move, and is listed in #1517: an edit
-  widened over the copy (deleting the whole copy, a format change in it, deleting or moving a row or a
-  column of a moved table); a mark across the copy's edge. Tested: `block-move-carried.test.ts`
+  half is decided alone, as in any move with no marks in its copy.
+  - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
+    the whole move: the kept copy, the copy, the move's splits and the text after their breaks, with
+    the blocks between them. Deleting the whole copy, a format change in it, deleting a row or a
+    column of a moved table, and a deletion across the copy's end are written so. The move stands in
+    the old text with its link, decided there as in the file: rejecting the replacement gives it
+    back pending, and accepting it takes the move with the old text, so the block is never left at
+    both places. Where no unit holds the whole move (more than eight blocks, `WIDEN_MOST_BLOCKS`, or
+    no unit passes), the unit that holds the edit is written, and the move's link is dropped: the
+    two are an insertion and a deletion from then on, since no decision in the old text could reach
+    the kept copy. While the replacement is pending, its new text is what the newest view reads,
+    whatever is decided in the old: rejecting the move there doesn't take the block back to the old
+    place until the replacement is rejected too. An edit written inside the copy, as in a moved row,
+    which the move would carry back, is left in #1517: a format change, a whole-copy deletion, the
+    table operations of a moved table (moving a row or a column of one, and inserting a row in one
+    moved up, are written at their own grain today, and rejecting the move after them is refused),
+    and a mark across the copy's edge.
+
+  Tested: `block-move-carried.test.ts`
   (another person's insertion, deletion and substitution in a moved table, up and down; their
   insertion, deletion, substitution and comment in a moved paragraph, and the mover's own, inside the
   copy and at its edges; another person's typing at the edges of a paragraph, a table and an item,
@@ -4090,7 +4108,10 @@ deletion.
   insertion; a list item; the file's last block, moved up; a paragraph and a table in a CRLF file; in
   every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
   tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,
-  by a third, judged by micromark).
+  by a third, judged by micromark), and `block-move-widened.test.ts` (the whole copy deleted, a word
+  of a paragraph and of a moved table's cell made bold, a row and a column of a moved table deleted,
+  a deletion across the copy's end, and a move past more blocks than a replacement holds; in every
+  order, exactly).
 - **What the move must not break.** A fine write that puts a marker right after a tag alone on its
   line (CommonMark's seventh kind of HTML block, a picture given a size) or a thematic break is not
   used: the line would read as a paragraph, and a closer there goes on the next line (§3.5). The next way is tried, then

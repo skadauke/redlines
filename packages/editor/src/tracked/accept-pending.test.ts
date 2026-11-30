@@ -249,6 +249,22 @@ describe('the changes next to the unit, with Track Changes off (#1601)', () => {
     expect(body(editor.getDoc())).toBe('one \n<!--split w8nn-->\ntwo');
   });
 
+  it("accepts only Bo's line break, and leaves Cy's change in the edit's own paragraph pending", async () => {
+    // Cy's insertion is in the paragraph the heading is typed in, but not in the edit's way.
+    const doc = file('alpha <!--split s3vb-->\n\nbeta <!--ins c7dd-->BOGUS<!--/c7dd--> end', {
+      s3vb: 'bo',
+      c7dd: 'cy',
+    });
+    const { editor, asked } = load(doc, ['make']);
+    edit(editor, { from: doc.indexOf('beta'), to: doc.indexOf('beta'), insert: '## x' }, 'input');
+    await tick();
+    expect(asked.map((a) => a.words?.title)).toEqual([
+      "Making this edit accepts Bo Chen's 1 pending change next to this paragraph. Make the edit?",
+    ]);
+    expect(body(editor.getDoc())).toBe('alpha \n\n## xbeta <!--ins c7dd-->BOGUS<!--/c7dd--> end');
+    expect(editor.getParsed().marks.map((mark) => mark.id)).toEqual(['c7dd']);
+  });
+
   it("accepts only Bo's line break, and leaves Cy's change in that paragraph pending", async () => {
     // Only the change at the paragraph's edge is in the edit's way: the smallest set is accepted.
     const doc = file('alpha <!--ins c7dd-->BOGUS<!--/c7dd--> end <!--split s3vb-->\n\nbeta', {
