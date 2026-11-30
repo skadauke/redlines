@@ -45,7 +45,7 @@ describe("walk seed 597: Tab and Shift-Tab in the new text of the author's own s
       doc: 'plan delta delta⏎⏎* code plan‸⏎  ship delta⏎* note beta⏎  review plan⏎⏎review plan beta',
       keys: ['Tab', 'Enter', 'Tab', 'Enter', 'Shift-Tab'],
       tc: true,
-      expect: { refusal: "The first item of a list can't be indented: there is no item to put it under." },
+      expect: { refusal: 'The first item has no item above it to go under.' },
     },
   ]);
 });

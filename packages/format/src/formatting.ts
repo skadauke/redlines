@@ -2473,7 +2473,9 @@ function inInsertion(text: string, at: number): boolean {
   return ['ins', 'sub'].some((kind) => {
     const opener = text.lastIndexOf(`<!--${kind} `, at);
     if (opener < 0) return false;
-    const id = new RegExp(`^<!--${kind} ([a-z0-9]+)[ -]`).exec(text.slice(opener, opener + 40))?.[1];
+    const id = new RegExp(`^<!--${kind} ([a-z0-9]+)[ -]`).exec(
+      text.slice(opener, opener + 40),
+    )?.[1];
     if (id === undefined) return false;
     const end = text.indexOf('-->', opener);
     const closer = text.indexOf(`<!--/${id}-->`, opener);
