@@ -2,12 +2,13 @@
 // code in a new quote (#1518): a line break before a quote line's `>`, one right after it, and a
 // deleted `>`. The unit's replacement wrote its closer at the end of that line, where micromark
 // reads it as code (`two&lt;!--/zbb9--&gt;`), and the file read otherwise than its newest view.
-// `riskyEnd` now reads the new text's last line as the text itself reads it: no rung writes a
-// closer after code, and each edit is written soundly or refused, in LF and in CRLF files.
+// `riskyEnd` reads the new text's last line as the text itself reads it, so that no rung writes a
+// closer after code (#1692, which refused these), and the quote that holds the item is a rung of
+// its own, tried after the list it spans the same lines as: each edit is written as a replacement of
+// the quote, whose closer stands alone on the line after the code, in LF and in CRLF files.
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
@@ -56,16 +57,10 @@ describe('an edit that ends a quote around an item, with code after it (#1518)',
             insert: edit.insert.replaceAll('\n', '\r\n'),
           };
         }
-        let out: string;
-        try {
-          const ids = ['k3x9', 'q2hw', 'g4hz', 'b5cd', 'm7np', 'r8st'];
-          out = applyChanges(text, trackedEdits(text, [change], context(ada, ids)).changes);
-        } catch (error) {
-          // Refused, with the words of a refusal there is already: the file is as it was.
-          expect(error).toBeInstanceOf(EditError);
-          return;
-        }
-        // Written: no closer after code, and every order of decisions reads alike.
+        const ids = ['k3x9', 'q2hw', 'g4hz', 'b5cd', 'm7np', 'r8st'];
+        const out = applyChanges(text, trackedEdits(text, [change], context(ada, ids)).changes);
+        // Written (refused before, #1692): no closer after code, and every order of decisions reads
+        // alike.
         expect(out).not.toMatch(/\n> {5}\S[^\n]*<!--\/\w+-->/);
         expectSound(label, out);
       }, 60_000);
