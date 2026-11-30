@@ -164,6 +164,51 @@ describe('inline formats', () => {
   });
 });
 
+// A block type the format refuses for what holds the block is grayed with the format's words, not
+// refused after the click (#1601); where the format makes it, it is not grayed.
+describe('block types grayed for their container (#1601)', () => {
+  const INSIDE =
+    "A block inside a list or a quote can't change type. Change the list item or the quote it is in.";
+  const PARAGRAPHS = "A quote of more than one paragraph can't change type.";
+  const cases: [string, string, string, string | undefined][] = [
+    ['> one\n>\n> two\n', 'one', 'block.h1', PARAGRAPHS],
+    ['> one\n>\n> two\n', 'two', 'block.ul', PARAGRAPHS],
+    ['> - a\n> - b\n', 'a', 'block.quote', INSIDE],
+    ['> # Title\n', 'Title', 'block.h2', INSIDE],
+    ['- a\n\n  para\n', 'para', 'block.ol', INSIDE],
+    ['- a\n\n  para\n', 'para', 'block.ul', INSIDE],
+    // Made by the format: not grayed.
+    ['> quoted text\n', 'quoted', 'block.h1', undefined],
+    ['> quoted text\n', 'quoted', 'block.ul', undefined],
+    ['- a\n  - b\n', 'b', 'block.ol', undefined],
+    ['- one\n- two\n', 'two', 'block.ol', undefined],
+  ];
+  for (const tracking of [false, true]) {
+    it.each(cases)(`%j at %s, %s (tracking ${tracking})`, (doc, at, id, reason) => {
+      const { editor, refused, notices } = mount(doc, { tracking });
+      select(editor, doc.indexOf(at) + 1);
+      expect(editor.getUiState().disabledReasons[id]).toBe(reason);
+      const ran = editor.commands.run(id);
+      if (reason) {
+        expect(ran).toBe(false);
+        expect(refused).toEqual([reason]);
+        expect(editor.getDoc()).toBe(doc);
+      } else {
+        expect(ran).toBe(true);
+        expect(notices).toEqual([]);
+      }
+    });
+  }
+
+  it('is not grayed in a list whose items hold a tracked change of type', () => {
+    const { editor } = mount('Intro.\n\n- First.\n- Second.\n', { tracking: true });
+    select(editor, 'Intro.\n\n- F'.length, 'Intro.\n\n- First.\n- Sec'.length);
+    expect(editor.commands.run('block.ol')).toBe(true);
+    select(editor, editor.getDoc().indexOf('First.'), editor.getDoc().indexOf('Second.') + 2);
+    expect(editor.getUiState().disabledReasons['block.task']).toBeUndefined();
+  });
+});
+
 describe('blocks', () => {
   it('makes the caret block a heading, and back to body', () => {
     const { editor } = mount('Title\n\nBody text.\n');
@@ -358,10 +403,18 @@ describe('blocks', () => {
     expect(code.editor.commands.run('block.code')).toBe(false);
     expect(code.refused).toEqual(['This is already a code block.']);
 
+    // Grayed, with its reason as the hint, where it would wrap text in a quote or a list (#1601).
     const quoted = mount('> quoted text\n');
     select(quoted.editor, 2, 8);
+    const inQuote =
+      "A code block can't be made inside a list or a quote yet. Put the caret outside the list or quote to add one.";
+    expect(quoted.editor.getUiState().disabledReasons['block.code']).toBe(inQuote);
     expect(quoted.editor.commands.run('block.code')).toBe(false);
-    expect(quoted.notices).toHaveLength(1);
+    expect(quoted.refused).toEqual([inQuote]);
+    expect(quoted.editor.getDoc()).toBe('> quoted text\n');
+    // A caret in a quote inserts one below it: not grayed.
+    select(quoted.editor, 4);
+    expect(quoted.editor.getUiState().disabledReasons['block.code']).toBeUndefined();
   });
 });
 

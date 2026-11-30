@@ -1077,14 +1077,14 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'plugins/agents/src/ask/index.ts',
     'NOTHING',
-    'info',
-    'a notice that tells, or shows an error that has its own tier',
+    'disable',
+    'Ask is grayed with nothing to ask about, with this as its hint (#1601)',
   ],
   [
     'plugins/agents/src/ask/index.ts',
     'RAW',
-    'widen',
-    'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
+    'disable',
+    'Ask is grayed in Plain, with this as its hint (#1601)',
   ],
   [
     'plugins/agents/src/ask/index.ts',
@@ -1101,8 +1101,8 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'plugins/agents/src/alt-text/index.ts',
     'RAW',
-    'widen',
-    'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
+    'disable',
+    'Edit Image Alt Text is grayed in Plain, with this as its hint (#1601)',
   ],
   [
     'plugins/agents/src/alt-text/index.ts',
@@ -1158,8 +1158,8 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'plugins/formatting/src/index.ts',
     'NO_CODE_IN_CONTAINER',
-    'widen',
-    'a refusal the inventory counted by its constant, or a message of the same kind: written as a replacement of its unit (format §3.12)',
+    'disable',
+    'Code Block is grayed where it would wrap text in a list or a quote, with this as its hint (#1601)',
   ],
   [
     'plugins/formatting/src/index.ts',
