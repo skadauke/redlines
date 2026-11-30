@@ -77,6 +77,10 @@ export function openerPastNewItem(text: string, changes: readonly TextChange[]):
   if (!item || item[1]!.length <= own[1]!.length || !item[1]!.startsWith(own[1]!)) {
     return [...changes];
   }
+  // A nested item with no text of its own (a box and a closer at most) has no text to stand on the
+  // next line: the write stays as it was (the re-review of #1783).
+  const words = item[4]!.replace(/<!--[^]*?-->/g, '').replace(/^\[[ xX]\]/, '');
+  if (words.trim() === '') return [...changes];
   const eol = /\r\n/.test(text) ? '\r\n' : '\n';
   const openers = found[1]!;
   const kept = top.line.slice(0, found.index) + found[2];

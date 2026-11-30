@@ -208,6 +208,24 @@ describe('Return in front of a comment that starts with the line break (#1570)',
     }
   }
 
+  // A nested task item with a box and nothing after it but the closer: no text to move the opener
+  // to, and the write stays as it was, every box read (the re-review of #1783).
+  for (const crlf of [false, true]) {
+    for (const tracked of [false, true]) {
+      it(`a nested task item with no text, Track Changes ${tracked ? 'on' : 'off'}${crlf ? ', CRLF' : ''}`, () => {
+        const eol = crlf ? '\r\n' : '\n';
+        const text = commented(`- [ ] a<!--cmt c3c3-->${eol}  - [ ] <!--/c3c3-->`);
+        const out = typed(text, '- [ ] a', `${eol}- [ ] `, tracked);
+        expect(bodyOf(out)).not.toMatch(/- \[ \] <!--cmt c3c3-->/);
+        expectSound('a nested task item with no text', out);
+        // The closer after the box reads as text to GFM, in the file as it was too: the write adds
+        // no box and takes none.
+        const boxes = (source: string) => (gfm(source).match(/<input /g) ?? []).length;
+        expect(boxes(bodyOf(out))).toBe(boxes(bodyOf(text)));
+      });
+    }
+  }
+
   it('Return at the comment’s end goes after its closer, as before', () => {
     const text = commented('- one <!--cmt c3c3-->two<!--/c3c3-->');
     expect(bodyOf(typed(text, '- one <!--cmt c3c3-->two', '\n- ', false)).trimEnd()).toBe(
