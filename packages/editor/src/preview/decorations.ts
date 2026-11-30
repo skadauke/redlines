@@ -364,20 +364,15 @@ function emptyItemMark(state: Source, node: SyntaxNode): SyntaxNode | null {
 function atxHeading(b: Builder, node: SyntaxNode, level: string): void {
   const line = b.state.doc.lineAt(node.from);
   b.lineClass(line, `rl-h${level}`);
-  // The `#`s show as source only while the caret is in them, as a list's marker does, not
-  // whenever it is on the line: ← at the start of the text goes to the text above in one press,
-  // and what Backspace takes is never drawn as text (design: block editing).
+  // The `#`s show as source while the caret is in them or at the start of the text, as bold's
+  // asterisks do at the start of the bold text (#1579), not whenever it is on the line. A selection
+  // shows them while it lies in them and the space after the opening ones, which goes with them
+  // (`showsSource`).
   const marks = node.getChildren('HeaderMark');
-  // A selection shows them while it lies in them and the space after the opening ones, which goes
-  // with them (`showsSource`).
-  const shown = marks.some((mark) =>
-    revealsSource(
-      b.state,
-      mark.from,
-      mark.to,
-      mark.from === node.from ? spaceAfter(line, mark.to) : mark.to,
-    ),
-  );
+  const shown = marks.some((mark) => {
+    const end = mark.from === node.from ? spaceAfter(line, mark.to) : mark.to;
+    return revealsSource(b.state, mark.from, end, end);
+  });
   let hiddenTo = node.from;
   for (const mark of marks) {
     if (shown) {
