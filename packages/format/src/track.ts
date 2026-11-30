@@ -147,6 +147,7 @@ import {
   atDelimiter,
   breakAfterIndent,
   delimiterBesideBreak,
+  indentAfterQuote,
   ordersDifferNear,
   ordersReadOtherwiseNear,
   readsOtherMicromark,
@@ -6095,8 +6096,9 @@ function takesItemFirstLine(text: string, edit: TextChange): boolean {
   return withoutMarkers(rest).trim() === '';
 }
 
-/** A quote's line with the white space of code after its `>`, and markers and nothing else on it. */
-const MARKERS_AFTER_INDENT = /^[ \t>]*>(?: {5}| ?\t| {1,4}\t)[ \t]*(?:<!--[^]*?-->)+[ \t]*$/;
+/** A quote's line with markers and nothing else after its `>` and white space (whether that white
+ * space is code's is `indentAfterQuote`'s to say). */
+const MARKERS_AFTER_INDENT = /^([ \t>]*>[ \t]*)(?:<!--[^]*?-->)+[ \t]*$/;
 
 /**
  * Whether a line break typed in front of indented text after a quote's `>` (`breakAfterIndent`,
@@ -6113,7 +6115,10 @@ function markersAfterIndent(
   const first = Math.min(...changes.map((change) => change.from));
   const last = Math.max(...changes.map((change) => change.from + change.insert.length));
   const lines = after.slice(lineStart(after, first), lineEnd(after, last)).split(/\r?\n/);
-  return lines.some((line) => MARKERS_AFTER_INDENT.test(line));
+  return lines.some((line) => {
+    const found = MARKERS_AFTER_INDENT.exec(line);
+    return !!found && indentAfterQuote(found[1]!) >= 4;
+  });
 }
 
 /**

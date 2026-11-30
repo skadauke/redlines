@@ -3741,9 +3741,11 @@ read differently than the newest view, the unit is replaced whole instead, toget
 after it where nothing else holds the edit, and an HTML block's or a bare marker's closer is written
 after a blank line (#597, #588, part of #601; a shape of #601 is not covered). A line break typed in
 front of text that four or more columns of white space start after a quote's `>` and its space
+(tabs counted to their stops, as CommonMark counts them)
 (`  >     ‸r` in a quote in an item), leaves that line blank: a fine write whose markers stand on
 it, after the white space of code, reads otherwise in some order of decisions, and is no write. The unit is
-replaced; where none holds the edit (another person's change in it), the edit is asked about (#1765).
+replaced; where none holds the edit (most often another person's change in it, or a blank line
+typed in a quote in a quote), the edit is asked about (#1765).
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
