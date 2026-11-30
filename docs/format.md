@@ -2736,7 +2736,12 @@ this table first", a marker that can't follow), the operation is made as Track C
 on the table as the newest view reads it, and written as the replacement of the table (§3.12), with
 other people's pending changes in its old text. A paste that needs more rows or columns than the table has is written the same
 way, and an operation on a table in the new text of another person's pending replacement is written
-into that text (#726). The words stay for what no unit holds (a table that is the whole text, where
+into that text (#726). So is a change of a table's rows, columns or alignment that rejecting a
+pending split in front of the table would strand (#1775): a table pasted after a paragraph with
+Track Changes on is an insertion with a split in front of it, and accepting the insertion and
+rejecting the split joins the header to the paragraph, where the lines are no table and a row's or a
+column's mark could not be decided. The operation is written at the grain of a row or a column where
+rejecting the split leaves every such mark in a table, as the last row inserted below the table does. The words stay for what no unit holds (a table that is the whole text, where
 the closer would stand alone on its line; a marker inside an unclosed comment; a row with no
 leading pipe; a header alignment while the header's row change is pending), where the person is
 asked and the operation or the paste is made without tracking, as §3.13 says (the app asks; a host
@@ -2967,9 +2972,14 @@ it, one per line:
   rejecting it moves the column itself back, with what was typed in it since and its comments, and
   takes the deletion line away. Either half decides both. Another person's pending changes travel
   with a moved column; their pending insertion or move can't be moved. A column that is your own
-  pending insertion is moved plainly. A column that has no cell in some row of the table (a row
-  shorter than the header) can't be deleted (with Track Changes on) or moved ("A row of this table
-  has fewer cells than its header. Fill it in first."). **With Track Changes off, an edit in a cell
+  pending insertion is moved plainly. A column deleted or moved in a table with a row shorter than the
+  header is made after the cells the short rows lack are written, plain, as typing into a cell a
+  row lacks writes them (below): both versions have the pipes, and GFM reads a missing cell and an
+  empty one alike, so every order of decisions reads as before. Where a short row is the copy of a
+  pending row move, or ends in a marker, its cells are not written (the kept copy would not have
+  them, or they would stand outside the change the marker ends): a column it lacks can't be deleted
+  (with Track Changes on) or moved ("A row of this table has fewer cells than its header. Fill it in
+  first."), and Track Changes writes the operation as a replacement of the table (§3.12). **With Track Changes off, an edit in a cell
   of a pending move's copy (a moved column or a moved row) is written in both halves of the move:**
   the cell at its new place, and the same cell in the kept copy below the table, escaped as the
   payload is. A plain edit changes both views as it says, and the original reads the cell at the old
@@ -3030,10 +3040,16 @@ it, one per line:
   while its opener stands in another row, takes its closer to the point where the row was, as its
   opener does.
 - **A cell is one line.** Text in a row never holds an unescaped `|` or a line break: a pipe in
-  a cell is written `\|`, a line break `<br>`. An edit that changes a table's lines or the
-  unescaped pipes in them, so that it would add a cell, take one away or split a row, is refused:
-  "In a table, write a pipe as \| and a line break as <br>." An agent's `str_replace` is held to
-  the same rule. An edit over the whole table is a change of a block, not of its cells, and is not
+  a cell is written `\|`, a line break `<br>`. Text typed into one cell (an edit whose old text lies
+  between the pipes of one cell of the header or a body row, and takes none of them) is written so,
+  with Track Changes on and off, as the editor writes what goes into a cell: `a|b` typed in `Apples`
+  gives `App<!--ins k3x9-->a\|b<!--/k3x9-->les`, and a line break `<br>`. A pipe that a backslash in
+  front of it escapes already is left. Any other edit that changes a table's lines or the unescaped
+  pipes in them, so that it would add a cell, take one away or split a row (a pipe or a line break
+  deleted, a line break after a row's closing pipe), is refused: "In a table, write a pipe as \| and
+  a line break as <br>." An agent's `str_replace` is held to the rule as it asks: a pipe or a line
+  break it writes in a row is a cell or a row it means to make, and is refused in those words, not
+  written as text. An edit over the whole table is a change of a block, not of its cells, and is not
   held to this: a deletion of a whole table is the block deletion of §3.4 (rule 6 above), and the
   table is the marker's payload. A row whose cells are all dashes is a row like any
   other; with Track Changes on, only the delimiter row takes no change. With it off, a plain edit
@@ -3067,8 +3083,9 @@ it, one per line:
   - **With no text** the operation writes the pipes alone, so that the cell is there to put a caret
     in, and every row then ends in a closing pipe: `| 1 | 2` becomes `| 1 | 2 |  |`. The editor
     does this when an input method starts to compose in the cell.
-  - **Refused:** a pipe or a line break in the text, as in any cell; a cell the row has, and a
-    column the table lacks ("That cell is not one its row lacks."); the header, and a row the
+  - **Refused:** a pipe or a line break in the text, as in any cell; a column the table
+    lacks ("That part of the table is no longer there."); a cell the row has is written as nothing,
+    with no message; the header, and a row the
     table lacks ("That row is no longer there.").
   - **A row at the new place of a move that is not yet decided** (the row with the
     `<!--ins ID row-->` mark, whose old place is kept below the table) would get the pipes in that

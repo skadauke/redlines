@@ -67,6 +67,7 @@ import {
 import { readBlocks, sameBlocks } from './block-read.ts';
 import {
   assertRowsStay,
+  cellEdits,
   checkTableEdits,
   inOwnInsertedCol,
   inOwnInsertedRow,
@@ -5877,7 +5878,7 @@ export function widenedFirstEdits(
 ): TrackedEdits {
   return withDialect(ctx.dialect, () => {
     // Spaces typed at the start of an item's text are left out (format §3.2).
-    const spaced = itemStartSpacesAll(text, edits);
+    const spaced = itemStartSpacesAll(text, cellEdits(text, edits));
     if (spaced.length === 0) return { ...NO_EDITS };
     return widenedAtOnce(text, spaced, ctx) ?? editsWidening(text, spaced, ctx, true);
   });
@@ -5955,6 +5956,13 @@ function editsWidening(
   widening: boolean,
 ): TrackedEdits {
   edits = edits.map((edit) => wholeCharacters(text, edit));
+  // Text typed into a cell is written as a cell holds it, a pipe `\|` and a line break `<br>`
+  // (§3.7), before any form is chosen: the edit is then the one the editor's cell filter sends.
+  const raw = edits;
+  edits = cellEdits(text, edits);
+  // An escape that the format wrote, not the caller: its fine write is held to how a reader of the
+  // file reads it, as a widening write is, so that a pipe the base refused is never written wrong.
+  const escaped = edits.some((edit, i) => edit.insert !== raw[i]?.insert);
   // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
   // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edits = itemStartSpacesAll(text, edits);
@@ -6038,7 +6046,18 @@ function editsWidening(
         if (!widening && hardBreakBesideDeletionReadsOtherwise(text, edits, written.changes)) {
           throw new ReadsOtherwise();
         }
-        if (widening && readsOtherAtBoundary(text, asked, written.changes)) {
+        // A pipe the format escaped beside a backtick can pair the code spans of the cell otherwise
+        // than its newest view does, away from the edit's boundary (`` `c` `` and `` `\|` `` side
+        // by side, #1791): the whole stretch is read.
+        const escapedOther = escaped && readsOtherMicromark(text, written.changes);
+        if (
+          !widening &&
+          escaped &&
+          (escapedOther || readsOtherAtBoundary(text, asked, written.changes))
+        ) {
+          throw new ReadsOtherwise();
+        }
+        if (widening && (escapedOther || readsOtherAtBoundary(text, asked, written.changes))) {
           // A write the format accepts that a reader of the file reads otherwise than the newest
           // view (#597, #601, #588): the unit is replaced, or the fine write is kept where it
           // can't be.
@@ -6050,13 +6069,15 @@ function editsWidening(
             // of decisions, the table that holds the cell is replaced.
             whole ??=
               edits.every((edit) => scopeOf(text, edit.from, edit.to) === 'cell') &&
-              readsOtherInDecisions(text, edits, written.changes)
+              (escapedOther || readsOtherInDecisions(text, edits, written.changes))
                 ? widenedAtOnce(text, edits, again(), true, true)
                 : undefined;
           } catch {
             // no unit holds it: the fine write stays
           }
           if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
+          // The escaped pipe is never written wrong: the base refused it.
+          if (escapedOther) throw new ReadsOtherwise();
           // The whole text of an item's first block, beside another person's change of the block
           // after it, that no unit holds (#1519): that change is decided first.
           const next = itemFirstBeside(text, edits, true);
@@ -6601,6 +6622,8 @@ function editsOnce(
   // (format §3.5).
   const code = codeEdits(plan, edits, views);
   if (code) return code;
+  // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
+  edits = cellEdits(text, edits, plan.parsed);
   checkTableEdits(text, edits, plan.parsed);
   checkAlignGap(text, edits, plan.parsed);
   // Text that starts with a space, typed right after a bare list marker, is written after the
