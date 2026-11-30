@@ -1122,6 +1122,68 @@ body.rl-image-dragging * {
   outline-offset: 1px;
 }
 
+/* Insert Citation (ui/citation-sheet.ts): the sheet with a field, the works found, and a line of status. */
+.rl-cite-sheet {
+  width: min(520px, calc(100% - 32px));
+}
+
+.rl-cite-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  margin-top: 10px;
+  overflow-y: auto;
+}
+
+.rl-cite-result {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--rl-ink);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.rl-cite-result:hover {
+  background: var(--rl-pressed);
+}
+
+.rl-cite-result.rl-cite-picked {
+  border-color: var(--rl-rule);
+  background: var(--rl-pressed);
+}
+
+.rl-cite-result:focus-visible {
+  outline: 2px solid var(--rl-ink-2);
+  outline-offset: 1px;
+}
+
+.rl-cite-result-title {
+  font-weight: 600;
+}
+
+.rl-cite-result-detail {
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-cite-status {
+  min-height: 1.4em;
+  margin-top: 8px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-sheet-button:disabled {
+  opacity: 0.5;
+}
+
 /* Write to Log… (ui/dev-note.ts, dev builds): a note of a few lines, and its screenshots. */
 .rl-dev-note {
   width: min(480px, calc(100% - 32px));

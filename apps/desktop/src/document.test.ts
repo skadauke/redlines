@@ -164,6 +164,12 @@ class FakeHost implements Host {
   readNamed() {
     return Promise.reject(new Error('none'));
   }
+  appendBibliography() {
+    return Promise.reject(new Error('none'));
+  }
+  lookupCitation() {
+    return Promise.reject(new Error('none'));
+  }
   allowImages() {
     return Promise.resolve(false);
   }

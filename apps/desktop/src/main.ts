@@ -76,7 +76,9 @@ import { joinSession, type Session } from './session.ts';
 import type { SyncState } from '@redlines/sync';
 import { tauriSessionPorts } from './session-tauri.ts';
 import { browserSessionPorts, tabsCanShare } from './session-browser.ts';
-import { documentKind } from './file-names.ts';
+import { documentKind, markdownDialect } from './file-names.ts';
+import { addWork, findWorks } from './citation-insert.ts';
+import { createCitationSheet } from './ui/citation-sheet.ts';
 import { createHost, dirname, NOT_A_DOCUMENT, type Host, type ProjectRoot } from './host.ts';
 import { addImages, type ImageAdding } from './image-add.ts';
 import { croppedFile } from './image-crop.ts';
@@ -984,6 +986,57 @@ editor.commands.register([
       const spot = editor.imageSpot();
       if (!spot) return false;
       void insertChosenImages(spot);
+      return true;
+    },
+  },
+]);
+
+/**
+ * Insert Citation… (`citation.insert`, #1603): a work looked up by its DOI or in Crossref, added to
+ * the document's bibliography (`references.bib` beside it, named in the front matter, when it has
+ * none) and cited at the caret as `[@key]`, in one step. The lookup goes out only when the person
+ * presses Look Up (`host.lookupCitation`). The app's own command, since the sheet and the files are.
+ */
+const citationSheet = createCitationSheet({
+  container: app,
+  find: (input) => findWorks(host, input),
+  insert: async (work) => {
+    const added = await addWork({ host, text: () => editor.getDoc(), resolve: includedFile }, work);
+    const { view } = editor;
+    const at = view.state.selection.main.to;
+    const cite = `[@${added.key}]`;
+    view.dispatch({
+      changes: [...(added.field ? [added.field] : []), { from: at, insert: cite }],
+      selection: { anchor: at + cite.length + (added.field?.insert.length ?? 0) },
+      userEvent: 'input.type',
+      scrollIntoView: true,
+    });
+    notice.flash(
+      added.reused
+        ? `Cited ${added.key}, which ${added.file} has already.`
+        : `Added ${added.key} to ${added.file}.`,
+    );
+  },
+  restoreFocus: () => editor.focus(),
+});
+
+editor.commands.register([
+  {
+    id: 'citation.insert',
+    title: 'Citation…',
+    menu: 'insert',
+    group: 'insert',
+    run: () => {
+      const name = controller.state.name;
+      if (markdownDialect(name) !== 'pandoc') {
+        notice.flash('Citations are for Quarto documents (.qmd).');
+        return true;
+      }
+      if (controller.state.path === null) {
+        notice.flash('Save the document first, so that its bibliography has a folder to go in.');
+        return true;
+      }
+      citationSheet.open();
       return true;
     },
   },

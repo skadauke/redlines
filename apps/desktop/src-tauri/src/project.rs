@@ -748,6 +748,88 @@ pub fn read_named_file(app: AppHandle, path: String) -> Result<String, String> {
     named_text(&folders, Path::new(&path))
 }
 
+/// The most bytes one added entry may be (a BibTeX entry is far smaller).
+const MAX_APPENDED_BYTES: usize = 64 * 1024;
+
+/// Adds `text`, a BibTeX entry, to the end of the bibliography at `path`, which is made when it
+/// isn't there: Insert Citation's write. The file must be a `.bib` or `.bibtex` one, as it really
+/// is, inside a project a sidebar shows and neither hidden nor ignored (`shown_in`); a new one is
+/// made in a folder that is. Nothing already in it is changed: the entry goes after a blank line.
+fn append_bibliography(folders: &[PathBuf], path: &Path, text: &str) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let name = path.file_name().map(|name| name.to_string_lossy().to_string());
+    let cannot = || {
+        format!(
+            "Couldn’t add to “{}”.",
+            name.clone().unwrap_or_else(|| path.to_string_lossy().to_string())
+        )
+    };
+    let bibliography = path.extension().is_some_and(|extension| {
+        let own = extension.to_string_lossy().to_lowercase();
+        own == "bib" || own == "bibtex"
+    });
+    if !bibliography || text.is_empty() || text.len() > MAX_APPENDED_BYTES || text.contains('\0') {
+        return Err(cannot());
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).append(true);
+    let (mut file, existing) = if std::fs::symlink_metadata(path).is_ok() {
+        let real = shown_in(folders, path, true).map_err(|_| cannot())?;
+        let file = options.open(&real).map_err(|_| cannot())?;
+        (file, true)
+    } else {
+        // A new file: in a folder the sidebar shows, with a name that isn't hidden.
+        let parent = path.parent().ok_or_else(cannot)?;
+        let real_parent = std::fs::canonicalize(parent).map_err(|_| cannot())?;
+        let hidden_name = name.as_deref().is_none_or(|name| name.starts_with('.'));
+        let inside = folders.iter().any(|folder| {
+            real_parent
+                .strip_prefix(file_scope::real(folder))
+                .is_ok_and(|below| !file_scope::is_hidden_below(below))
+        });
+        if hidden_name || !inside {
+            return Err(cannot());
+        }
+        let file = options
+            .create_new(true)
+            .open(real_parent.join(name.as_deref().unwrap_or_default()))
+            .map_err(|_| cannot())?;
+        (file, false)
+    };
+    let mut before = Vec::new();
+    if existing {
+        let metadata = file.metadata().map_err(|_| cannot())?;
+        if !metadata.is_file() || metadata.len() > MAX_NAMED_BYTES {
+            return Err(cannot());
+        }
+        (&file)
+            .take(MAX_NAMED_BYTES)
+            .read_to_end(&mut before)
+            .map_err(|_| cannot())?;
+    }
+    // A blank line between the entry before and this one.
+    let gap = if before.iter().all(u8::is_ascii_whitespace) || before.ends_with(b"\n\n") {
+        ""
+    } else if before.ends_with(b"\n") {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    let mut entry = format!("{gap}{text}");
+    if !entry.ends_with('\n') {
+        entry.push('\n');
+    }
+    file.write_all(entry.as_bytes()).map_err(|_| cannot())
+}
+
+/// Adds a BibTeX entry to a document's bibliography (`append_bibliography`). Fails with a line to
+/// show the person.
+#[tauri::command(async)]
+pub fn append_bibliography_entry(app: AppHandle, path: String, text: String) -> Result<(), String> {
+    let folders = app.state::<Projects>().folders();
+    append_bibliography(&folders, Path::new(&path), &text)
+}
+
 /// A window asks to load the images of its document's project: it may when it may use the
 /// document (`file_scope::held`), which shows the project and lets the page load them (`images`).
 /// The page asks, and waits for the answer, so that the images it draws next can load.
@@ -2096,5 +2178,50 @@ mod tests {
             serde_json::to_value(entry).unwrap(),
             serde_json::json!({ "name": "docs", "path": "/repo/docs", "isDir": true })
         );
+    }
+
+    #[test]
+    fn adds_an_entry_to_a_bibliography_in_a_shown_project() {
+        let disk = folder("append-bib");
+        make(&disk, &["proj/.git/", "proj/doc.qmd", "proj/refs.bib", "proj/.hidden/"]);
+        let root = disk.join("proj");
+        let folders = vec![root.clone()];
+        // Into a file that is there: after a blank line, the rest untouched.
+        fs::write(root.join("refs.bib"), "@book{a,\n  title = {A}\n}\n").unwrap();
+        append_bibliography(&folders, &root.join("refs.bib"), "@book{b,\n  title = {B}\n}\n")
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("refs.bib")).unwrap(),
+            "@book{a,\n  title = {A}\n}\n\n@book{b,\n  title = {B}\n}\n"
+        );
+        // Into one that isn't: made, with the entry alone.
+        append_bibliography(&folders, &root.join("references.bib"), "@book{c}").unwrap();
+        assert_eq!(fs::read_to_string(root.join("references.bib")).unwrap(), "@book{c}\n");
+        // Not a bibliography, a hidden folder, a name that is hidden, a folder that isn't shown,
+        // and a text that is empty or has a NUL.
+        for (path, text) in [
+            (root.join("doc.qmd"), "x"),
+            (root.join(".hidden/refs.bib"), "x"),
+            (root.join(".refs.bib"), "x"),
+            (disk.join("elsewhere.bib"), "x"),
+            (root.join("..").join("escape.bib"), "x"),
+            (root.join("refs.bib"), ""),
+            (root.join("refs.bib"), "a\0b"),
+        ] {
+            assert!(append_bibliography(&folders, &path, text).is_err(), "{path:?}");
+        }
+        assert!(!disk.join("elsewhere.bib").exists());
+        assert!(!disk.join("escape.bib").exists());
+    }
+
+    #[test]
+    fn an_entry_goes_nowhere_a_link_leads_out_of_the_project() {
+        let disk = folder("append-link");
+        make(&disk, &["proj/.git/", "outside.bib"]);
+        let root = disk.join("proj");
+        symlink(disk.join("outside.bib"), root.join("refs.bib")).unwrap();
+        let folders = vec![root.clone()];
+        assert!(append_bibliography(&folders, &root.join("refs.bib"), "@book{c}").is_err());
+        assert_eq!(fs::read_to_string(disk.join("outside.bib")).unwrap(), "");
     }
 }

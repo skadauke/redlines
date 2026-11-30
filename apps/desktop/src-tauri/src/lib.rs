@@ -54,6 +54,7 @@ mod project;
 // The images the preview loads: those of the project folders the sidebars show.
 mod images;
 // The pictures of a paste from Google Docs, fetched for the page from Google's image hosts.
+mod citation_lookup;
 mod remote_image;
 
 // Images added to a document: dropped on its window, chosen in a panel or pasted, saved beside it.
@@ -548,6 +549,8 @@ pub fn run() {
             images::image_sizes,
             project::allow_document,
             project::read_named_file,
+            project::append_bibliography_entry,
+            citation_lookup::lookup_citation,
             image_files::pick_images,
             image_files::add_images,
             image_files::add_pasted_image,

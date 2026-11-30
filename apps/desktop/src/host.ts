@@ -172,6 +172,18 @@ export interface Host {
    */
   readNamed(path: string): Promise<string>;
   /**
+   * Adds a BibTeX entry to the bibliography at `path` (made when it isn't there), after a blank
+   * line: Insert Citation's write. In the app, only a `.bib` file inside a project a sidebar shows.
+   * Rejects with a line to show the person.
+   */
+  appendBibliography(path: string, text: string): Promise<void>;
+  /**
+   * The text of Crossref's answer at `url` (`https://api.crossref.org/works…`, and no other):
+   * Insert Citation's one question to the network, asked when the person asks. Rejects with a
+   * line to show the person.
+   */
+  lookupCitation(url: string): Promise<string>;
+  /**
    * Lets the page load the images in the project folder of the document at `path`, which the
    * window must hold: true once it may, false when it may not (and no image loads).
    */
@@ -583,6 +595,8 @@ function createTauriHost(): Host {
       await invoke('allow_document', { path });
     },
     readNamed: (path) => invoke<string>('read_named_file', { path }),
+    appendBibliography: (path, text) => invoke('append_bibliography_entry', { path, text }),
+    lookupCitation: (url) => invoke<string>('lookup_citation', { url }),
     allowImages: (path) => invoke<boolean>('show_images', { path }),
     imageUrl: (path) => convertFileSrc(path),
     imageStamps: (paths) => invoke<(string | null)[]>('image_stamps', { paths }),
@@ -864,6 +878,30 @@ function createBrowserHost(): Host {
     // Every file of the folder is the tab's own, and it remembers nothing.
     allowDocument: () => Promise.resolve(),
     readNamed: read,
+    appendBibliography: (path, text) => {
+      const before = files.get(path) ?? '';
+      const gap =
+        before.trim() === '' || before.endsWith('\n\n')
+          ? ''
+          : before.endsWith('\n')
+            ? '\n'
+            : '\n\n';
+      files.set(path, `${before}${gap}${text.endsWith('\n') ? text : `${text}\n`}`);
+      return Promise.resolve();
+    },
+    // A tab asks the page's own network; only Crossref's works are asked, as the app does.
+    lookupCitation: async (url) => {
+      if (!/^https:\/\/api\.crossref\.org\/works(?:[/?]|$)/.test(url)) {
+        throw new Error('That address isn’t one citations are looked up at.');
+      }
+      const reply = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        redirect: 'error',
+      });
+      if (reply.status === 404) throw new Error('Crossref has no work with that DOI.');
+      if (!reply.ok) throw new Error('Crossref didn’t answer.');
+      return reply.text();
+    },
     // The images added in this tab are in its memory, in the folder of the document.
     allowImages: () => Promise.resolve(true),
     imageUrl: (path) => {
