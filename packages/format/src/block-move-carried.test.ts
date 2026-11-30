@@ -375,6 +375,72 @@ describe('a moved block that another person then edits in its copy (#1463)', () 
     }, 60_000);
   }
 
+  // Typing at both edges of the copy, in a CRLF file, and at the end of the item that stands above a
+  // moved item's copy, which is that item's, not the copy's (the review of #1647).
+  const H2 = ['Intro.', '## Roadmap', 'A paragraph.', 'Last.'];
+  const L3 = ['## Notes', '- alpha one\n- beta two\n- gamma three', 'Last.'];
+  const both = (by: typeof ada, find: string, length: number): Step[] => [
+    { by, find, at: 0, insert: 'Hey ', bias: 1 },
+    { by, find, at: length + 4, insert: ' More', bias: -1 },
+  ];
+  const more: [string, string[], string, Step[], boolean, boolean | 'end'][] = [
+    [
+      'Bo at both edges of a paragraph, CRLF',
+      P,
+      'Two old',
+      both(bo, 'Two old words.', 14),
+      true,
+      false,
+    ],
+    [
+      'Ada at both edges of a paragraph, CRLF',
+      P,
+      'Two old',
+      both(ada, 'Two old words.', 14),
+      true,
+      false,
+    ],
+    ['Bo at both edges of a heading, CRLF', H2, 'Roadmap', both(bo, 'Roadmap', 7), true, false],
+    [
+      'Bo at the end of the item above the copy',
+      L3,
+      'beta',
+      [{ by: bo, find: 'gamma three', at: 11, insert: ' More', bias: -1 }],
+      false,
+      false,
+    ],
+    [
+      'Bo at the end of the item that stays above the copy',
+      L3,
+      'beta',
+      [{ by: bo, find: 'beta two', at: 8, insert: ' More', bias: -1 }],
+      false,
+      true,
+    ],
+  ];
+  for (const [label, blocks, target, steps, crlf, up] of more) {
+    it(`${label}: every order alike, and the move's card gives the typing back where it was`, () => {
+      const { after } = scenario(blocks, target, steps, up, crlf);
+      expect(parse(after).warnings).toEqual([]);
+      expectEveryOrderRead(label, after);
+      expectEveryOrderAlike(label, after, exactly);
+      const group = parse(after).marks.find((mark) => mark.entry.move)!.entry.group;
+      const card = parse(after)
+        .marks.filter((mark) => mark.entry.group === group)
+        .map((mark) => mark.id);
+      const others = parse(after)
+        .marks.filter((mark) => mark.entry.group !== group)
+        .map((mark) => mark.id);
+      const view = (t: string) => newestView(t).text.replace(/\r/g, '').trimEnd();
+      // The move rejected, before or after the typing is accepted, reads the same.
+      const rejected = applyChanges(after, rejectMarks(after, card));
+      const accepted = applyChanges(after, acceptMarks(after, others));
+      expect(view(applyChanges(accepted, rejectMarks(accepted, card)))).toBe(
+        view(applyChanges(rejected, acceptMarks(rejected, others))),
+      );
+    }, 60_000);
+  }
+
   // Her typing right before or after another person's insertion in the copy is no edge of the copy:
   // it is a change of its own, and the move stays carried (the re-check of #1512, which joined it to
   // a piece of the move's insertion, so that rejecting the move left Bo's text at the new place).

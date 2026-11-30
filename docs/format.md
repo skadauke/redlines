@@ -3917,7 +3917,13 @@ deletion.
     pieces stand right against the move's insertion, one after another, on the copy's lines (back
     from a first opener that has no carrier of its own, and on from the last closer) is in the copy,
     with what stands between its pieces, so that the copy is the same whichever of them is decided
-    first. Rejecting the move takes it back with the block, pending. Accepting it, the move pending,
+    first. Only typing at the copy's own start or end is its edge: the run back from the first opener
+    starts the copy's block (its first opener has a carrier, or nothing but a container's prefix
+    stands before it on its line), and the run on from the last closer ends it (nothing but markers
+    after it on its line). Text typed at the end of a list item next to a moved item's copy (whose
+    first opener stands at the end of the item above, before the move's split) is that item's, and
+    so is text at the start of the block after the copy, whatever is decided first (the review of
+    #1647). Rejecting the move takes it back with the block, pending. Accepting it, the move pending,
     makes its markers the move's insertion's, joined to the pieces they meet, so that its text is the
     copy's text and the kept copy is written again with it.
 

@@ -79,18 +79,46 @@ function edgeInsertions(text: string, parsed: Parsed, insertion: MarkRange): Mar
   const end = (segment: Segment) => closerRange(text, segment.close!).to;
   const region: Range[] = [];
   // Back from the first opener, where it has no carrier of its own: an insertion's opener took it.
+  // Only typing at the start of the copy's block is its start: the piece's opener has a carrier, or
+  // nothing but a container's prefix and markers stands before it on its line. In a list the first
+  // opener stands at the end of the item above, and what was typed there is that item's, whatever
+  // is decided first (the review of #1647).
+  const startsBlock = (segment: Segment) => {
+    if (segment.carrier) return true;
+    const line = text.lastIndexOf('\n', segment.open.from - 1) + 1;
+    return /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?$/.test(
+      text.slice(line, segment.open.from).replace(/<!--[\s\S]*?-->/g, ''),
+    );
+  };
   for (let at = first.carrier ? -1 : first.open.from; at !== -1;) {
     const piece = pieces.find((segment) => end(segment) === at);
     if (!piece || !oneLine(piece)) break;
     region.push({ from: piece.open.from, to: at });
     at = piece.carrier ? -1 : piece.open.from;
   }
-  // On from the last closer.
+  // The run back from the first opener is the copy's only where it starts the block.
+  const back = region.at(-1);
+  if (back) {
+    const head = pieces.find((segment) => segment.open.from === back.from);
+    if (!head || !startsBlock(head)) region.length = 0;
+  }
+  // On from the last closer, where the run ends the copy's block: nothing but markers after it on its
+  // line. Text typed at the start of the block after the copy, joined to it by a decision of the
+  // move's split, is that block's (the review of #1647, a CRLF file).
+  const forward = region.length;
   for (let at = end(last); ;) {
     const piece = pieces.find((segment) => segment.open.from === at && !segment.carrier);
     if (!piece || !oneLine(piece)) break;
     region.push({ from: at, to: end(piece) });
     at = end(piece);
+  }
+  const tail = region.at(-1);
+  if (region.length > forward && tail) {
+    const eol = text.indexOf('\n', tail.to);
+    const rest = text
+      .slice(tail.to, eol === -1 ? text.length : eol)
+      .replace(/<!--[\s\S]*?-->/g, '');
+    if (rest.trim() !== '') region.length = forward;
   }
   if (region.length === 0) return [];
   const own = { from: first.open.from, to: end(last) };
