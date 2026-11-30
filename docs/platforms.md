@@ -33,7 +33,7 @@ Linux do today.
 | --- | --- | --- | --- |
 | Installing from the disk image | `install.rs`, `install/macos.rs` | `hdiutil`, `xattr`, translocation, the install question's window | Nothing yet (#1448) |
 | Updating | `updates.rs` | A release build in an Applications folder updates itself | No updates yet (#1448) |
-| The default app for Markdown | `default_app.rs` | NSWorkspace | Says nothing yet (#1449) |
+| The default app for Markdown and `.qmd` files | `default_app.rs` | NSWorkspace | Says nothing yet (#1449) |
 | File types | `document-types.plist` | Info.plist's document types | None declared yet (#1449) |
 | The command line | `command_line.rs`, `command_line/administrator.rs` | `/usr/local/bin`, through `osascript`, or `~/.local/bin` | Linux: `/usr/local/bin` or `~/.local/bin`, with no administrator's prompt; Windows: not yet (#1448) |
 | Quick Look | `apps/desktop/quicklook` (Swift, about 1,000 lines), `quick_look.rs` | The preview and thumbnail extension | No preview yet (#1450) |

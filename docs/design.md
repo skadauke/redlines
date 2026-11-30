@@ -245,10 +245,19 @@ The window, on the desktop:
   Redlines. R Markdown, Quarto, text and code files it never takes, even where nothing else owns them:
   for those Redlines is only an alternative, since people who write R Markdown, Quarto or code
   have an editor of their choice.
-  Preferences › General › Default app for Markdown says which app opens Markdown files, and Make
-  Redlines the Default asks macOS to open them in Redlines, whichever copy of it. It refuses a copy
-  that won't stay where it runs, as the command line's Install does (§6.3), and says what macOS
-  did. Finder's Get Info changes the choice again.
+  Preferences › General › Default app for Markdown says which app opens Markdown files and which
+  opens `.qmd` files, and Make Redlines the Default asks macOS to open both in Redlines, whichever
+  copy of it. An app opens a type of file, not an extension. `.md` files have Apple's Markdown type;
+  `.qmd` has none of Apple's, so the button asks for the type that this Mac gives `.qmd` when it
+  runs: Quarto's own where no app claims the extension, another app's where one does, which names
+  no app in the code. Another app's type covers that app's other extensions too, and Redlines
+  becomes the app for those files as well, so the row lists them (from the type's own extensions,
+  those whose files really have it) before the button is pressed, and which of them Redlines
+  opens, since it opens only Markdown and text files: ".qmd files open in Example Editor. Their
+  file type is shared with .mdx and .rmd files, which would open in Redlines too, though it opens
+  only .rmd of them." The row says what became of each kind, and asks no more of macOS where the
+  person said no to the first, or macOS refused it with an error. It refuses a copy that won't stay where it runs, as the command line's Install does
+  (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
   Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
   of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
   that doesn't take the link there opens the page nearest to it. The line is drawn only where
@@ -369,7 +378,7 @@ The window, on the desktop:
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
   and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
-  documents) and The app (automatic updates, the default app for Markdown, the Quick Look preview of
+  documents) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
   Markdown files, installing the `redlines` command line, the Dock icon's rotation); Editor has
   Writing (spell check, smart quotes and dashes, closing brackets, the emoji list), Display
   (whether line breaks show their marks, §5.5, whether the word count shows, whether the toolbar is
@@ -1740,11 +1749,14 @@ Export as PDF are built.
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
-  nested items keep their own markers. A loose list stays as loose as it was. With Track Changes
+  nested items keep their own markers. A loose list stays as loose as it was, and the items of a
+  loose list pasted into a tight one are tight there, as any pasted item takes the target's
+  spacing (#1566: cut from a loose list and pasted into an empty item, they went in as text, two
+  markers on one line). With Track Changes
   on the new items are one insertion, written as Return and typing write them, and every order of
   decisions reads alike. One Undo takes back the whole paste, the selection's deletion with it.
-  Pasting list items into a paragraph outside any list, a paste with a blank line between its
-  items, one with items that hold more than text and nested items, a selection over a marker, and
+  Pasting list items into a paragraph outside any list, one with items that hold more than text
+  and nested items (a second paragraph, code), a selection over a marker, and
   places where Return itself works another way (inside a code span's marks, at a line break inside
   an item's text) go in as text, as they did.
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
