@@ -1040,6 +1040,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/agents/src/chat/index.ts',
+    'Couldn’t attach the chats.',
+    'info',
+    'a notice that tells: the chats of a document that moved could not be attached (#1592)',
+  ],
+  [
+    'plugins/agents/src/chat/index.ts',
+    'Couldn’t delete the chats.',
+    'info',
+    'a notice that tells: the chats of a document that moved could not be deleted (#1592)',
+  ],
+  [
+    'plugins/agents/src/chat/index.ts',
+    'added.length === 1 ? `Attached 1 chat from ${set.name}.` : `',
+    'info',
+    'a notice that tells what Attach did (#1592)',
+  ],
+  [
+    'plugins/agents/src/chat/index.ts',
     'Copied the answer.',
     'info',
     'a notice that tells, or shows an error that has its own tier',

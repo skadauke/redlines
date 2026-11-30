@@ -479,7 +479,13 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     root.append(box);
     const place = root.getBoundingClientRect();
     const at = anchor.getBoundingClientRect();
-    box.style.top = `${Math.round(at.bottom - place.top + 4)}px`;
+    // Under the anchor, or over it when the anchor is in the lower part of the column, where a
+    // menu would run out of the window.
+    if (at.bottom - place.top > place.height * 0.6) {
+      box.style.bottom = `${Math.round(place.bottom - at.top + 4)}px`;
+    } else {
+      box.style.top = `${Math.round(at.bottom - place.top + 4)}px`;
+    }
     box.style.right = '10px';
     const away = (event: Event) => {
       if (!box.contains(event.target as Node)) closeMenu();
