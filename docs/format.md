@@ -870,12 +870,13 @@ away.
   rejecting gives back the bytes. A quote whose lines don't all start with `> `, a quote that holds
   a list or another quote, a heading with closing `#`s, a setext heading and a paragraph indented by
   spaces don't change type with a mark. With Track Changes off three of them do, as the person would
-  write them: a paragraph indented by one to three spaces (not a tab) loses them, a heading's
+  write them: a paragraph of one line indented by one to three spaces (not a tab) loses them, a heading's
   closing `#`s go where text comes before them, and a quote's `>` with no space after it goes as
   `> ` does (`>One` made a paragraph is `One`). Tracked, the first two are a replacement of the
-  block (§3.12), which rejecting gives back byte for byte. A paragraph indented by spaces keeps the
-  refusal where a pending change stands in it or in the block after it, whose decisions could read
-  the lines around it otherwise. The end of the block is held to the rule of a closer's place with
+  block (§3.12), which rejecting gives back byte for byte. Each keeps the refusal where a pending
+  change stands in the block or in the block after it, whose decisions could read the lines around
+  it otherwise, and an indented paragraph of more lines keeps it too: a line under it would be read
+  against the new syntax's column (` a⏎    - [ ] c` made a numbered item would nest the box). The end of the block is held to the rule of a closer's place with
   Track Changes off too, since the tracked replacement is written from that change: after a hard
   break's backslash, a closer on a line of its own would end the list the block is in.
 - Old syntax must be what its type writes: `[-+*]` and spaces for `ul`, `\d{1,9}[.)]` and spaces for
