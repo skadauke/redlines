@@ -552,7 +552,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/formatting.ts', 'STRAY_TAG', 'widen', 'inventory #153'],
   [
     'packages/format/src/formatting.ts',
-    "This address can't be written in a link.",
+    "This address can't be used in a link.",
     'keep',
     'inventory #160',
   ],
@@ -692,7 +692,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/table-ops.ts',
-    'Insert at least one row.',
+    'Choose at least 1.',
     'keep',
     'an argument error: an index or a place that is not there (design §5)',
   ],
@@ -730,19 +730,14 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/table-ops.ts',
-    'There is no such place in this table.',
+    'That part of the table is no longer there.',
     'keep',
     'an argument error: an index or a place that is not there (design §5)',
   ],
+  ['packages/format/src/table-ops.ts', 'That row is no longer there.', 'keep', 'inventory #114'],
   [
     'packages/format/src/table-ops.ts',
-    'There is no such row in this table.',
-    'keep',
-    'inventory #114',
-  ],
-  [
-    'packages/format/src/table-ops.ts',
-    'There is no table there.',
+    'That table is no longer there.',
     'keep',
     'an argument error: an index or a place that is not there (design §5)',
   ],
@@ -980,7 +975,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'inventory #70',
   ],
-  ['packages/format/src/track.ts', 'WRAPPED_LINE_START', 'widen', 'inventory #55'],
+  [
+    'packages/format/src/track.ts',
+    'WRAPPED_LINE_START',
+    'widen',
+    'inventory #55: a deletion from a wrapped line into the blocks after it that ends where a block does starts at the end of the line above (#1601); one that ends inside a block is widened, else asked about',
+  ],
   [
     'packages/format/src/track.ts',
     'backslashBeforeAt(parsed, at, ctx.author)',

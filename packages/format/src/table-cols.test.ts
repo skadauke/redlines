@@ -206,7 +206,7 @@ describe('inserting columns, tracked (format §3.7)', () => {
     const above = edit(start, { kind: 'insertRows', after: -1 }).after;
     widened(above, () => edit(above, { kind: 'insertCols', after: 1 }, bo), 'bo');
     expect(said(() => edit(start, { kind: 'insertCols', after: 9 }))).toBe(
-      'There is no such place in this table.',
+      'That part of the table is no longer there.',
     );
   });
 

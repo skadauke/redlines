@@ -218,7 +218,7 @@ describe('typing into a cell the row lacks', () => {
     const text = file(`${HEAD}| 1 |`);
     expect(() =>
       tableEdit(text, { kind: 'fillCells', table: 3, row: 1, col: 1 }, context(ada)),
-    ).toThrow('There is no table there.');
+    ).toThrow('That table is no longer there.');
   });
 
   it('writes the text of the author’s own inserted row as part of the row, with no mark', () => {

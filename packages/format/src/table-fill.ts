@@ -26,7 +26,7 @@ import type { UntrackedContext } from './untracked.ts';
 import { newestView } from './views.ts';
 import type { EditContext, Parsed, TextChange } from './types.ts';
 
-const NO_SUCH_ROW = 'There is no such row in this table.';
+const NO_SUCH_ROW = 'That row is no longer there.';
 const NOT_MISSING = 'That cell is not one its row lacks.';
 
 /** Which cell of which row: `col` is a column the row doesn't have, of a body row (the header has them
