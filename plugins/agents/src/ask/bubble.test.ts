@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LiveLine } from '../runs.ts';
 import { TAB_HINT } from '../field.ts';
 import { type Bubble, type BubbleView, createBubble } from './bubble.ts';
+import { fakeLayout } from './fake-layout.ts';
 import type { AskTurn } from './session.ts';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   document.body.replaceChildren();
   document.head.replaceChildren();
 });
@@ -350,5 +352,120 @@ describe('the bubble’s agent menu (#507, #1379)', () => {
     expect(bubble.el.querySelector<HTMLElement>('.rl-qa-who')?.hidden).toBe(false);
     bubble.render(view({ choice: choice(), pending: 'Q' }));
     expect(bubble.el.querySelector<HTMLButtonElement>('.rl-qa-who')?.disabled).toBe(true);
+  });
+});
+
+describe('the bubble’s least height (#1589)', () => {
+  const answered = view({ turns: [turn('When does it ship?', 'In April, after the review.')] });
+  /** Three and four lines of the exchange, at the theme's own size: the least the bubble holds of it. */
+  const THREE_LINES = 54;
+  const FOUR_LINES = 72;
+  const PADDING = 9;
+
+  /** A bubble with an answer, laid out as `parts` say, and measured as it is when it changes. */
+  function laidOut(parts: Parameters<typeof fakeLayout>[1], view = answered) {
+    const bubble = make();
+    bubble.el.style.paddingBottom = `${PADDING}px`;
+    bubble.render(view);
+    const chrome = fakeLayout(bubble.el, parts);
+    bubble.render(view);
+    return { bubble, chrome };
+  }
+  const floor = (px: number) => `min(${px}px, calc(100vh - 32px))`;
+
+  it('holds its field, its agent row and four lines of its answer, however small it was made', () => {
+    // The exchange is squeezed away (`shown` 0) in a box made too small for it, as Stephan saw.
+    const { bubble, chrome } = laidOut({ all: 300, shown: 0, actions: 28, composer: 80 });
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + FOUR_LINES + PADDING));
+  });
+
+  it('holds the same when its answer is shown at its full height, which it never exceeds', () => {
+    const { bubble, chrome } = laidOut({ all: 300, shown: 300, actions: 28, composer: 80 });
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + FOUR_LINES + PADDING));
+  });
+
+  it('holds the whole of an exchange that is shorter than four lines', () => {
+    const { bubble, chrome } = laidOut({ all: 30, shown: 30, actions: 28, composer: 80 });
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + 30 + PADDING));
+  });
+
+  it('holds only its field and agent row before there is an exchange', () => {
+    const { bubble, chrome } = laidOut({ all: 0, shown: 0, composer: 80 }, view());
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + PADDING));
+  });
+
+  it('grows as what it holds does: a field of more lines, a live line', () => {
+    const { bubble, chrome } = laidOut({ all: 300, shown: 120, actions: 28, composer: 80 });
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + FOUR_LINES + PADDING));
+    // The person types a longer question: the field is 40 higher, and the bubble must be too.
+    const taller = fakeLayout(bubble.el, { all: 300, shown: 120, actions: 28, composer: 120 });
+    bubble.el.querySelector('textarea')!.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(bubble.el.style.minHeight).toBe(floor(taller + FOUR_LINES + PADDING));
+    expect(taller).toBe(chrome + 40);
+    // The agent starts on the next question: a live line of two lines' height.
+    const working = view({ turns: answered.turns, pending: 'And then?', line: running('Reading') });
+    bubble.render(working);
+    const live = fakeLayout(bubble.el, { all: 300, shown: 120, live: 36, composer: 0 });
+    bubble.render(working);
+    expect(bubble.el.style.minHeight).toBe(floor(live + FOUR_LINES + PADDING));
+  });
+
+  it('holds four lines of the exchange where half the window has room, and three where it has less', () => {
+    // happy-dom's window is 768 high: half of it is 384.
+    expect(window.innerHeight).toBe(768);
+    // The parts that are not the exchange are 137 with the padding: half the window has room.
+    const roomy = laidOut({ all: 300, shown: 0, actions: 28, composer: 80 });
+    expect(roomy.bubble.el.style.minHeight).toBe(floor(roomy.chrome + PADDING + FOUR_LINES));
+    // They are 337: half the window leaves 47, and three lines are held (54), not the 47.
+    const tight = laidOut({ all: 300, shown: 0, actions: 28, composer: 280 });
+    expect(tight.bubble.el.style.minHeight).toBe(floor(tight.chrome + PADDING + THREE_LINES));
+    // They are 557, more than half the window: the field and the agent row are held, and three
+    // lines of the exchange with them.
+    const over = laidOut({ all: 300, shown: 0, actions: 28, composer: 500 });
+    expect(over.chrome + PADDING).toBeGreaterThan(384);
+    expect(over.bubble.el.style.minHeight).toBe(floor(over.chrome + PADDING + THREE_LINES));
+  });
+
+  it('follows the text size, as every length of the bubble does', () => {
+    const { bubble } = laidOut({ all: 300, shown: 0, actions: 28, composer: 80 });
+    // The note scale is 2: every length is twice the theme's own. happy-dom reads no custom
+    // property from a style, so the one that is read is said.
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+      getPropertyValue: (name: string) => (name === '--rl-note-scale' ? '2' : ''),
+      paddingBottom: `${PADDING}px`,
+    } as unknown as CSSStyleDeclaration);
+    const chrome = fakeLayout(bubble.el, { all: 300, shown: 0, actions: 28, composer: 80 });
+    bubble.render(answered);
+    expect(bubble.el.style.minHeight).toBe(floor(chrome + FOUR_LINES * 2 + PADDING));
+  });
+});
+
+describe('the bubble’s field when the bubble is made narrower (#1589)', () => {
+  /** Drags the right edge of the bubble by `dx`. */
+  function dragRight(bubble: Bubble, dx: number): void {
+    const grip = bubble.el.querySelector<HTMLElement>('.rl-qa-edge-right')!;
+    const at = (type: string, x: number) =>
+      grip.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 100 }),
+      );
+    at('pointerdown', 100);
+    at('pointermove', 100 + dx);
+    at('pointerup', 100 + dx);
+  }
+
+  it('is as high as its text again at the new width, so that a suggestion that now wraps is not cut off', () => {
+    const bubble = make();
+    bubble.render(view({ turns: [{ ...turn('Q', 'A.'), next: 'Who decides when it ships?' }] }));
+    const box = bubble.el.querySelector('textarea')!;
+    // happy-dom reads a unitless line height as pixels: the field's own is said.
+    box.style.lineHeight = '20px';
+    // At this width the suggestion is one line; at the next it is two.
+    let wrapped = 24;
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => wrapped });
+    bubble.render(view({ turns: [{ ...turn('Q', 'A.'), next: 'Who decides when it ships?' }] }));
+    expect(box.style.height).toBe('24px');
+    wrapped = 48;
+    dragRight(bubble, -40);
+    expect(box.style.height).toBe('48px');
   });
 });

@@ -15,6 +15,7 @@ import { attachSuggestion, fitField } from '../field.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
+import { leastHeight } from './least.ts';
 import { renderAnswer } from './render.ts';
 import { EXPLAIN, type AskChoice, type AskTurn } from './session.ts';
 import { noteScale } from './place.ts';
@@ -121,6 +122,7 @@ const shownQuestion = (question: string) => (question.trim() === '' ? EXPLAIN : 
 export function createBubble(handlers: BubbleHandlers): Bubble {
   addStyle();
   const root = el('div', 'rl-qa');
+  const win = root.ownerDocument.defaultView ?? window;
   root.id = `rl-qa-${++count}`;
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Ask');
@@ -203,7 +205,6 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   function drag(event: PointerEvent, edge: HTMLElement, across: boolean, down: boolean): void {
     if (event.button !== 0) return;
     event.preventDefault();
-    const win = root.ownerDocument.defaultView ?? window;
     const box = root.getBoundingClientRect();
     const scale = noteScale(root);
     const start = { x: event.clientX, y: event.clientY };
@@ -215,6 +216,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     }
     const clamp = (value: number, least: number, most: number) =>
       Math.min(Math.max(value, least), Math.max(least, most));
+    // What the bubble holds now, for the lowest it can be made (#1589).
+    holdLeast();
     const move = (moved: PointerEvent) => {
       const next: BubbleSize = { ...(chosen ?? from) };
       if (across) {
@@ -226,10 +229,18 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
             Math.min(BUBBLE_MAX_WIDTH, room),
           ),
         );
+        chosen = next;
+        applySize();
+        // At the new width the field's text wraps again, and what the bubble holds with it.
+        refit();
       }
       if (down) {
         next.height = Math.round(
-          clamp(box.height + moved.clientY - start.y, BUBBLE_MIN_HEIGHT, win.innerHeight - 32),
+          clamp(
+            box.height + moved.clientY - start.y,
+            Math.max(BUBBLE_MIN_HEIGHT, least),
+            win.innerHeight - 32,
+          ),
         );
       }
       chosen = next;
@@ -253,11 +264,35 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     size();
     handlers.submit(text);
   };
-  /** As high as the text, up to its most lines, and no scroll bar until it passes them (#1380). */
-  const size = () => {
+  /**
+   * The least height the bubble can have now (#1589): the room its field, its agent row and the
+   * rest need, and a few lines of its exchange. It is the box's `min-height`, which wins over the
+   * most the bubble grows to: made smaller than that, it keeps its question and answer in view
+   * and its field and agent row inside, instead of squeezing the exchange away and letting them
+   * hang out over the text behind. It is the lowest a drag of the bottom edge goes.
+   */
+  let least = 0;
+  const holdLeast = () => {
+    least = leastHeight(
+      root,
+      exchange,
+      [live, actions, composer],
+      noteScale(root),
+      win.innerHeight / 2,
+    );
+    root.style.minHeight = least > 0 ? `min(${least}px, calc(100vh - 32px))` : '';
+  };
+  /** The field as high as its text, up to its most lines, and no scroll bar until it passes them (#1380). */
+  const refit = () => {
     fitField(field, FIELD_LINES);
+    holdLeast();
+  };
+  const size = () => {
+    refit();
     handlers.resized();
   };
+  // A window of another size or zoom wraps the text again.
+  win.addEventListener('resize', refit);
   field.addEventListener('input', () => {
     size();
     handlers.typing?.(field.value);
@@ -491,6 +526,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       applySize();
     },
     destroy() {
+      win.removeEventListener('resize', refit);
       suggestion.destroy();
       detachField?.();
       picker.destroy();

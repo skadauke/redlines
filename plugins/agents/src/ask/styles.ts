@@ -17,6 +17,14 @@ export const BUBBLE_MIN_WIDTH = 200;
 export const BUBBLE_MAX_WIDTH = 720;
 /** The lowest the person can make the bubble, in pixels of the window. */
 export const BUBBLE_MIN_HEIGHT = 120;
+/**
+ * What the bubble holds of its exchange, at the theme's own size (#1589): four lines, enough for a
+ * question that wraps, the agent's name over its answer, and the start of the answer, where half
+ * the window has the room; three where it has less. With its field and its agent row, it is the
+ * lowest the bubble goes.
+ */
+export const BUBBLE_EXCHANGE_FIT = 72;
+export const BUBBLE_EXCHANGE_LEAST = 54;
 /** How high the bubble grows before its exchange scrolls: about half the window (#1378). */
 export const BUBBLE_MAX_HEIGHT = '50vh';
 
