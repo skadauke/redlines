@@ -138,6 +138,13 @@ export function embeddedText(n: number): string {
     : `This document has ${n} pictures inside its text. They don’t show on GitHub, and they cost an agent many tokens to read. Files beside the document don’t.`;
 }
 
+/** Where a picture is, in words: its place among the document's pictures. */
+function placeText(place: number): string {
+  const n = place + 1;
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `the ${n}${n % 10 > 3 ? 'th' : suffix} picture`;
+}
+
 /** What the notification says of pictures that were saved as files. */
 export function savedAsFilesText(
   saved: number,
@@ -157,7 +164,7 @@ export function savedAsFilesText(
       : []),
     ...(unsaved.length > 0
       ? [
-          `${count(unsaved.length, 'picture', 'pictures')} couldn’t be saved, and ${unsaved.length === 1 ? 'stays' : 'stay'} inside the text: ${unsaved.map((name) => `“${name}”`).join(', ')}.`,
+          `${count(unsaved.length, 'picture', 'pictures')} couldn’t be saved, and ${unsaved.length === 1 ? 'stays' : 'stay'} inside the text: ${unsaved.join(', ')}.`,
         ]
       : []),
     ...refused,
@@ -235,7 +242,7 @@ export async function saveEmbeddedAsFiles(parts: FilesParts): Promise<number> {
   // The pictures whose save failed (by name, or by the data that stays) and those that couldn't be read.
   const unsaved: { name: string | null; uri: string }[] = [];
   let number = 0;
-  for (const uri of embedded) {
+  for (const [place, uri] of embedded.entries()) {
     const picture = fromDataUri(uri);
     if (!picture) {
       refused.push('One picture’s data couldn’t be read, and stays inside the text.');
@@ -253,11 +260,11 @@ export async function saveEmbeddedAsFiles(parts: FilesParts): Promise<number> {
       const path = added.paths[0];
       if (path === undefined) {
         refused.push(...added.refused);
-        unsaved.push({ name, uri });
+        unsaved.push({ name: placeText(place), uri });
       } else links.set(uri, path);
     } catch (error) {
       refused.push(error instanceof Error ? error.message : String(error));
-      unsaved.push({ name, uri });
+      unsaved.push({ name: placeText(place), uri });
     }
   }
   const changed = links.size > 0 ? setImageSrcs(parts.view, links, { tracked: false }) : 0;
@@ -268,7 +275,7 @@ export async function saveEmbeddedAsFiles(parts: FilesParts): Promise<number> {
   const failed = unsaved.reduce((n, { uri }) => n + left.split(uri).length - 1, 0);
   const pending = saved > 0 ? Math.max(0, (left.match(/data:image\//g) ?? []).length - failed) : 0;
   const unsavedNames = unsaved.flatMap(({ name }) => (name === null ? [] : [name]));
-  const clean = refused.length === 0 && pending === 0 && saved > 0;
+  const clean = refused.length === 0 && unsaved.length === 0 && pending === 0 && saved > 0;
   parts.show({
     key: 'pictures-embedded',
     kind: clean ? 'news' : 'warning',
