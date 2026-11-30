@@ -998,6 +998,9 @@ describe('the Agents pane', () => {
       // What it leaves out, and the exception.
       expect(note).toContain('Hidden files and folders and ~/Library are left out');
       expect(note).toContain('cloud folders');
+      // The names that are left out, and that an agent is told of the first 30 folders (#382).
+      expect(note).toContain('one of the characters * ? [ ] { } ! " or \\ is left out too');
+      expect(note).toContain('told of the first 30 folders');
       // Writes don't change.
       expect(note).toContain('change only the document');
       // The risk, in words: text someone else wrote, a private file, a comment that travels.

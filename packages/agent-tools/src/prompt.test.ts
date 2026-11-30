@@ -116,6 +116,22 @@ describe('agentPrompt', () => {
     const cut = agentPrompt({ ...base, scope: 'everything', home: { ...home, roots: many } });
     expect(cut).toContain('and 15 more');
     expect(cut).not.toContain('f44');
+    // And says that the list is cut and not closed: the folders not named are readable too (#382).
+    expect(cut).toContain('The list is cut, not closed');
+    expect(cut).toContain('if the person names one, look in it');
+    expect(prompt).not.toContain('The list is cut');
+  });
+
+  it('says which folder names are left out of the home folder, since the list cannot show what is missing (#382)', () => {
+    const home = { folder: '/Users/ada', roots: ['/Users/ada/Documents'] };
+    const prompt = agentPrompt({ ...base, scope: 'everything', home });
+    expect(prompt).toContain(
+      'A folder whose name has one of the characters * ? [ ] { } ! " \\ is not available either.',
+    );
+    // Only at the scope that has a home folder.
+    expect(agentPrompt({ ...base, scope: 'folder', folder: '/x' })).not.toContain(
+      'one of the characters',
+    );
   });
 
   it('tells the agent which folders macOS is holding back, so that its reply does not guess', () => {

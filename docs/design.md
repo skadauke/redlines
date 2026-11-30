@@ -3036,7 +3036,10 @@ first time, and the pane says plainly what the choice means:
 - **A read that fails inside the scope** is said in a notification as it happens: which file, the
   likely cause, and what to do. macOS isn't letting Redlines read a folder (a button to System
   Settings); the file's own permissions refuse it; the agent's own settings, or an organization's,
-  do; or the agent's own words with Show Log, where they read as a refusal or a failed read. A
+  do; or, for a read that failed some other way, a reason in Redlines' own words where the system
+  gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
+  none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
+  doesn't repeat, and the log holds. A
   refusal outside the scope, or of what the scope leaves out (hidden names and `.env` files by any
   name), is a limit doing its work, and is never told of, nor is a failure that is no refusal: a
   file that isn't there, a folder, a file too large. It is read from Claude's tool results, and
@@ -3048,7 +3051,13 @@ Not done: search that skips files not downloaded from a cloud folder (macOS mark
 which the agents' own search tools decide; the agents are not stopped from downloading a file they
 read; and a message of its own for a cloud file that isn't on the Mac, which reads as the agent's
 own words where the agent says it timed out. Search skips links in both agents, and the prompt says
-so, so that the agent names a folder that is a link.
+so, so that the agent names a folder that is a link. The prompt names the first 30 folders of the
+home folder, and says when that list is cut and not closed (the others are readable too, if the
+person names one); and it, and the pane's note, say which names are left out whatever the folder
+(a name with one of `* ? [ ] { } ! "` or a backslash). Not done, for want of a Mac to try it on: the
+message that names the folder macOS asked about when the folder in the home folder is a link (a
+Documents that is a link into Dropbox says "your Documents folder"). An `EACCES` is already the file's
+own permissions, never macOS's privacy, which is `EPERM`.
 
 **The log.** Every run writes a log, one JSON Lines file, in `~/Library/Logs/md.redlines.editor/
 agents/`: what was started (the agent, its version, the flags, the folder), each event the agent

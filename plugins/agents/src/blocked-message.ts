@@ -47,6 +47,19 @@ export function privacyMessage(path: string, place?: string): BlockedMessage {
   };
 }
 
+/**
+ * Why a read failed, in Redlines' own words, for the few reasons the system gives. What the agent
+ * wrote of it is its own text, which a notification of the app's isn't the place to repeat as it
+ * is (#382): it stays in the run's log, which the card offers.
+ */
+function reasonOf(words: string | undefined): string | undefined {
+  if (words === undefined || words === '') return undefined;
+  if (/\bETIMEDOUT\b|timed out|timeout/i.test(words)) return 'it took too long';
+  if (/\bEIO\b|i\/o error|input\/output/i.test(words)) return 'the disk reported an error';
+  if (/\bEDEADLK\b|\bECANCELED\b|cancell?ed/i.test(words)) return 'the system cancelled the read';
+  return undefined;
+}
+
 export function blockedMessage(notice: BlockedNotice): BlockedMessage {
   const { agentName, path, place, words, logPath } = notice;
   switch (notice.cause) {
@@ -58,10 +71,12 @@ export function blockedMessage(notice: BlockedNotice): BlockedMessage {
       return {
         text: `${agentName}’s settings don’t allow reading ${shown(path)}. An organization’s settings can do this.`,
       };
-    case 'other':
+    case 'other': {
+      const why = reasonOf(words);
       return {
-        text: `${agentName} couldn’t read ${shown(path)}${words ? `: ${words.replace(/[.\s]+$/, '')}` : ''}.`,
+        text: `${agentName} couldn’t read ${shown(path)}${why === undefined ? '' : `: ${why}`}.`,
         ...(logPath === undefined ? {} : { action: { label: 'Show log', do: 'log' as const } }),
       };
+    }
   }
 }

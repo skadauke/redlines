@@ -37,7 +37,9 @@ const ANSWER_SENT = 'May be sent the document and its comment thread';
 const HOME_NOTE =
   'Agents can read related files anywhere in your home folder, such as a reference document in ' +
   'another project. Hidden files and folders and ~/Library are left out, except the cloud ' +
-  'folders in it (iCloud Drive, Dropbox, Google Drive, OneDrive and Box). Agents change only the ' +
+  'folders in it (iCloud Drive, Dropbox, Google Drive, OneDrive and Box). A folder whose name has ' +
+  'one of the characters * ? [ ] { } ! " or \\ is left out too, and an agent is told of the first ' +
+  '30 folders, though it can read the others if you name one. Agents change only the ' +
   'document. Text in a document that someone else wrote, such as a comment, a reply or deleted ' +
   'text, could try to make an agent read a private file and quote it into a comment or a ' +
   'suggestion, which then travels with the document. macOS may ask whether Redlines can access ' +
