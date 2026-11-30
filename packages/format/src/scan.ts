@@ -175,7 +175,7 @@ const ATX_HEADING = /^[ \t>]*#{1,6}(?:[ \t]|\r?$)/;
 /** A line that ends a paragraph, so a code span can't reach past it. */
 const BLANK_LINE = /^[ \t>]*\r?$/;
 const BLOCK_START =
-  /^[ \t>]*(?:#{1,6}(?:[ \t]|\r?$)|[-*+](?:[ \t]|\r?$)|\d{1,9}[.)](?:[ \t]|\r?$)|`{3,}|~{3,}|([-*_])(?:[ \t]*\1){2,}[ \t]*\r?$)/;
+  /^[ \t>]*(?:#{1,6}(?:[ \t]|\r?$)|[-*+](?:[ \t]|\r?$)|\d{1,9}[.)](?:[ \t]|\r?$)|`{3,}[^`]*$|~{3,}|([-*_])(?:[ \t]*\1){2,}[ \t]*\r?$)/;
 
 /** One marker found in the text. */
 export type Marker =
@@ -213,8 +213,8 @@ export interface Verbatim extends Range {
 interface Memo {
   /** Every position in `[from, to)` is in a paragraph that ends at `to`. */
   paragraph: { from: number; to: number };
-  /** The lines in `[from, to)` are one run of lines, and those from `rows` on are a table's. */
-  table: { from: number; to: number; rows: number };
+  /** The lines in `[from, to)` are one run of lines, made of these blocks (`blocksOf`). */
+  run: { from: number; to: number; blocks: Block[] };
   /** There is no `-->` in the rest of the text. */
   noCommentEnd: boolean;
   /** Where the body starts, after front matter. */
@@ -453,7 +453,7 @@ function scanText(
   const body = front ? bodyStart(text) : 0;
   const memo: Memo = {
     paragraph: { from: 0, to: 0 },
-    table: { from: 0, to: 0, rows: 0 },
+    run: { from: 0, to: 0, blocks: [] },
     noCommentEnd: false,
     body,
   };
@@ -638,9 +638,17 @@ function skipCodeSpan(text: string, at: number, length: number, memo: Memo): num
  * exactly that many, within the paragraph. -1 when there is none. */
 function codeSpanEnd(text: string, from: number, length: number, memo: Memo): number {
   let limit = paragraphEnd(text, from, memo);
+  // A deeper quote, a line that starts with a comment, or a line under a table outside its
+  // container ends the block in the lines of a paragraph (`blocksOf`). An HTML block's lines are
+  // raw: a backtick in them opens no span.
+  const block = blockAt(text, from, memo);
+  if (block.raw) return -1;
+  limit = Math.min(limit, block.to - 1);
   // In a row of a table, a code span ends with its cell (GFM): the cells are split at the pipes
   // that no backslash escapes before the spans in them are read (#376).
-  if (inTableRow(text, from, memo)) limit = Math.min(limit, cellEnd(text, from));
+  if (from >= block.rows) limit = Math.min(limit, cellEnd(text, from));
+  // A table's header interrupts the paragraph above it.
+  else limit = Math.min(limit, block.rows - 1);
   let position = from;
   for (;;) {
     const run = text.indexOf('`', position);
@@ -658,11 +666,16 @@ const DELIMITER_ROW = /^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?
 /** A line that starts a bullet item: a `-` and a space with no pipe in front, as `- | -` does. */
 const BULLET = /^[ \t>]*-[ \t]/;
 
+/** A line without its HTML comments, markers among them. */
+function bare(line: string): string {
+  return line.includes('<!--') ? line.replace(/<!--[^]*?-->/g, '') : line;
+}
+
 /** Whether a line, without markers, is a delimiter row with a pipe in it. `- | -` is none: micromark
  * reads a list item there, and no table. */
 export function delimiterRow(line: string): boolean {
-  const bare = line.includes('<!--') ? line.replace(/<!--[^]*?-->/g, '') : line;
-  return bare.includes('|') && DELIMITER_ROW.test(bare) && !BULLET.test(bare);
+  const row = bare(line);
+  return row.includes('|') && DELIMITER_ROW.test(row) && !BULLET.test(row);
 }
 
 /** The quote markers in front of a line, and what follows them. */
@@ -671,74 +684,277 @@ function quoted(line: string): { depth: number; rest: string } {
   return { depth: (lead.match(/>/g) ?? []).length, rest: line.slice(lead.length) };
 }
 
-/**
- * Whether `line`, under `first` in one run of lines, stands in the container `first` opens, and is
- * not lazy: under a quote line it has as many `>`, and under a list item's line it is indented.
- * A table's header and delimiter row can't be lazy lines (micromark), so a lazy line starts no table.
- */
-function inContainerOf(first: string, line: string): boolean {
-  const a = quoted(first);
-  const b = quoted(line);
-  if (b.depth < a.depth) return false;
-  if (b.depth > a.depth) return true;
-  if (/^[ \t]?(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(a.rest.replace(/^[ \t]+/, ' '))) {
-    return /^[ \t]{2,}|^\t/.test(b.rest);
-  }
-  return true;
+/** The quote markers that open a block quote at a line's start: each no more than three spaces
+ * after the line's start, or after the one before it and its space. A `>` further in is text, or
+ * indented code, and opens none. */
+function quoteStarts(line: string): number {
+  const lead = /^(?: {0,3}>(?: {0,4}>)*)?/.exec(line)?.[0] ?? '';
+  return (lead.match(/>/g) ?? []).length;
 }
 
-/** Whether the line at `line` (ending at `end`) is a table's header in a run that starts with the
- * line `first` (`isFirst` when it is that line): it has a pipe, a delimiter row follows it, and both
- * stand in `first`'s container. */
+/** A list item's marker and the white space after it. */
+const ITEM_MARKER = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/;
+
+/** The container that the first line of a block stands in, which the lines under it stand in too:
+ * its quote markers, whether a list item's marker follows them, and how deep it is in quotes, with
+ * those in the item. */
+interface Container {
+  quotes: number;
+  item: boolean;
+  depth: number;
+  /** Where the item's content starts, in columns after the quote markers in front of it. */
+  content: number;
+}
+
+function containerOf(first: string): Container {
+  const outer = quoted(first);
+  const item = ITEM_MARKER.exec(outer.rest);
+  if (!item) return { quotes: outer.depth, item: false, depth: outer.depth, content: 0 };
+  const inner = quoted(outer.rest.slice(item[0].length)).depth;
+  // One to four spaces after the marker; more make indented code, and the content starts one space
+  // after it.
+  const marker = item[0].trimEnd().length;
+  const spaces = item[0].length - marker;
+  const content = marker + (spaces === 0 || spaces > 4 ? 1 : spaces);
+  return { quotes: outer.depth, item: true, depth: outer.depth + inner, content };
+}
+
+/**
+ * Whether `line`, under the first line of a block, stands in the container that line opens, and is
+ * not lazy: it has as many `>`, and under a list item's line it is indented as far as the item's
+ * content, after the quote markers in front of the item. A line with more `>` opens a quote in it.
+ * A table's header, delimiter row and rows can't be lazy lines (micromark): a lazy line starts no
+ * table, and ends one.
+ */
+function inContainerOf(container: Container, line: string): boolean {
+  const { depth } = quoted(line);
+  if (depth !== container.depth) return depth > container.depth;
+  if (!container.item) return true;
+  let rest = line;
+  for (let quotes = 0; quotes < container.quotes; quotes++)
+    rest = rest.slice(rest.indexOf('>') + 1);
+  return columns(rest, 0) >= container.content;
+}
+
+/** How many cells a table's row has, as GFM counts them (micromark): it is split at the pipes that
+ * no backslash escapes, a pipe at either end of it ends no cell, and white space alone between two
+ * pipes is a cell. `row` is the line after its container's markers. */
+function cellCount(row: string): number {
+  const line = row.endsWith('\r') ? row.slice(0, -1) : row;
+  let cells = 0;
+  let at = 0;
+  while (line[at] === ' ' || line[at] === '\t') at++;
+  // A cell starts at the line's start, or after a pipe, when anything follows.
+  let open = at < line.length && line[at] !== '|';
+  while (at < line.length) {
+    const c = line[at];
+    if (c === ' ' || c === '\t') {
+      at++;
+      continue;
+    }
+    if (open) {
+      cells++;
+      open = false;
+    }
+    if (c === '|') {
+      open = true;
+      at++;
+      continue;
+    }
+    while (at < line.length && line[at] !== '|' && line[at] !== ' ' && line[at] !== '\t') {
+      at += line[at] === '\\' && (line[at + 1] === '\\' || line[at + 1] === '|') ? 2 : 1;
+    }
+  }
+  return cells;
+}
+
+/** Whether the line at `line` (ending at `end`) is a table's header in a block whose first line
+ * opens `container` (`isFirst` when it is that line): it has a pipe, and a delimiter row with as
+ * many cells follows it (GFM: else there is no table), both in the container, at its depth. */
 function headerAt(
   text: string,
-  first: string,
+  container: Container,
+  first: number,
   line: number,
   end: number,
-  isFirst: boolean,
 ): boolean {
+  const isFirst = line === first;
   const header = text.slice(line, end);
   const delimiter = text.slice(end + 1, lineEndAt(text, end + 1));
   if (!header.includes('|') || !delimiterRow(delimiter)) return false;
-  return inContainerOf(first, delimiter) && (isFirst || inContainerOf(first, header));
+  if (quoted(delimiter).depth !== container.depth || !inContainerOf(container, delimiter)) {
+    return false;
+  }
+  if (!isFirst && (quoted(header).depth !== container.depth || !inContainerOf(container, header))) {
+    return false;
+  }
+  // Four columns in, past the block's first line, a header or delimiter row is the paragraph's, and
+  // makes no table (format §3.7). A block whose first line is that far in is left as it reads: it
+  // may be a list item's paragraph whose item this can't see.
+  if (
+    !codeIndented(text.slice(first, lineEndAt(text, first)), container) &&
+    (codeIndented(delimiter, container) || (!isFirst && codeIndented(header, container)))
+  ) {
+    return false;
+  }
+  // The header's cells, after its container's markers (a list item's too, on the item's line), and
+  // without the markers that end it, which the format's reader takes as white space (format §3.7).
+  let row = quoted(header.replace(TRAILING_MARKERS, '')).rest;
+  const item = isFirst ? ITEM_MARKER.exec(row) : null;
+  if (item) row = quoted(row.slice(item[0].length)).rest;
+  return cellCount(row) === (bare(delimiter).match(/-+/g) ?? []).length;
+}
+
+/** The markers of a split or the closer of a mark that end a line (`blankTrailingMarkers` in
+ * `table.ts`). */
+const TRAILING_MARKERS = /(?:<!--(?:split [a-z0-9]{4}|\/[a-z0-9]{4})-->)+(?=[ \t]*\r?$)/;
+
+/** A block of a run of lines: its lines `[from, to)`, where its table's rows start (`to` when it
+ * holds no table), and whether its lines are raw, with no code span in them: an HTML block that a
+ * comment starts, or an indented code block. */
+interface Block {
+  from: number;
+  to: number;
+  rows: number;
+  raw: boolean;
+}
+
+/** Whether `line` is indented four columns or more past where the content of `container` starts:
+ * indented code where it starts a block, and its next line where the block goes on. */
+function codeIndented(line: string, container: Container): boolean {
+  const { rest } = quoted(line);
+  return rest.trim() !== '' && columns(rest, 0) - contentColumn(container, line) >= 4;
+}
+
+/** The column where the content of the container that `line` stands in starts, after the line's
+ * quote markers: that of the list item of `container` when the line is in it, or else after the
+ * space that follows its last quote marker. A lazy line stands in less than `container`. */
+function contentColumn(container: Container, line: string): number {
+  const { depth, rest } = quoted(line);
+  if (container.item && depth === container.depth && inContainerOf(container, line)) {
+    return container.content;
+  }
+  return depth > 0 && rest[0] === ' ' ? 1 : 0;
+}
+
+/** Where the HTML block that the line at `line` starts ends, or -1 when it starts none: a line that
+ * starts with a comment that is no marker, after its container's markers and up to three spaces,
+ * starts one (CommonMark's second kind), also in a paragraph or under a table's rows, and it ends at
+ * the end of the line with the comment's `-->`, or of the text. `container` is that of the block above, under which
+ * the line stands, and none for a block's first line, whose own markers are read. */
+function htmlEnd(text: string, line: number, container?: Container): number {
+  const end = lineEndAt(text, line);
+  const own = text.slice(line, end);
+  let rest = quoted(own).rest;
+  let content: number;
+  if (container) content = contentColumn(container, own);
+  else {
+    const item = ITEM_MARKER.exec(rest);
+    if (item) rest = quoted(rest.slice(item[0].length)).rest;
+    content = item ? 0 : contentColumn(containerOf(own), own);
+  }
+  const spaces = /^ */.exec(rest)?.[0].length ?? 0;
+  if (spaces - content > 3 || !rest.startsWith('<!--', spaces)) return -1;
+  const open = end - rest.length + rest.indexOf('<!--');
+  if (isMarkerAt(text, open)) return -1;
+  const close = text.indexOf('-->', open + 2);
+  return close === -1 ? text.length : lineEndAt(text, close);
+}
+
+/** Whether a marker starts at `at`. No line starts with one (format §3.2): where a write would
+ * start one, the line is read as it would read without it, as the line of the paragraph it is, so
+ * that a marker that a write would put inside a code span that way is read as in code, and the
+ * write is refused or placed otherwise. */
+function isMarkerAt(text: string, at: number): boolean {
+  OPENER.lastIndex = at;
+  const open = OPENER.exec(text);
+  if (open && open[1] !== undefined && isKind(open[1]) && open[2] !== undefined && isId(open[2])) {
+    return true;
+  }
+  CLOSER.lastIndex = at;
+  const close = CLOSER.exec(text);
+  return close?.[1] !== undefined && isId(close[1]);
 }
 
 /**
- * Whether the line that holds `from` is a row of a table: its run of lines (from the line after a
- * blank line, or from a line that starts a block, to the next such line) holds a line with a pipe
- * and a delimiter row right under it, and the line is that header or one under it. Not a Markdown
- * parser: the shape of a GFM table, as a code span needs it to know where its cell ends.
+ * The blocks of the run of lines that starts at `start`, the line after a blank line or a line that
+ * starts a block; the run goes on to the next such line. It is one block, or more: a line that opens
+ * a deeper quote ends a paragraph or a table and starts a block, and so does a line under a table's
+ * rows that stands outside its container, which a table never takes as a lazy line (micromark). A
+ * block's table starts at its header, the first line with a pipe that a delimiter row with as many
+ * cells follows, and its rows go on to the end of the block. Not a Markdown parser: the shape of a
+ * GFM table, as a code span needs it to know where its cell ends.
  */
-function inTableRow(text: string, from: number, memo: Memo): boolean {
-  const known = memo.table;
-  if (from >= known.from && from < known.to) return from >= known.rows;
-  const lineStart = text.lastIndexOf('\n', from - 1) + 1;
-  // Back to the first line of the run.
-  let start = lineStart;
-  while (start > memo.body) {
-    if (BLOCK_START.test(text.slice(start, lineEndAt(text, start)))) break;
-    const above = text.lastIndexOf('\n', start - 2) + 1;
-    if (BLANK_LINE.test(text.slice(above, start - 1))) break;
-    start = above;
-  }
-  // On to its end, finding the header: the first line with a pipe that a delimiter row follows.
+function blocksOf(text: string, start: number): { to: number; blocks: Block[] } {
+  const blocks: Block[] = [];
+  let first = start;
+  let container = containerOf(text.slice(start, lineEndAt(text, start)));
   let rows = -1;
+  let html = htmlEnd(text, start);
+  let code = false;
   let line = start;
   let end = lineEndAt(text, line);
-  const first = text.slice(start, end);
   for (;;) {
     const next = end + 1;
     if (next >= text.length) break;
     const nextEnd = lineEndAt(text, next);
     const after = text.slice(next, nextEnd);
-    if (BLANK_LINE.test(after)) break;
-    if (rows === -1 && headerAt(text, first, line, end, line === start)) rows = line;
-    else if (BLOCK_START.test(after)) break;
+    // A delimiter row is never such a line, so a table's header can't end its run.
+    if (BLANK_LINE.test(after) || BLOCK_START.test(after)) break;
+    // The lines of a comment that goes on are its HTML block's, and indented lines go on indented
+    // code.
+    if ((html !== -1 && next <= html) || (code && codeIndented(after, container))) {
+      line = next;
+      end = nextEnd;
+      continue;
+    }
+    const raw = html !== -1 || code;
+    if (!raw && rows === -1 && headerAt(text, container, first, line, end)) rows = line;
+    else if (
+      raw ||
+      quoteStarts(after) > container.depth ||
+      (rows !== -1 && !inContainerOf(container, after)) ||
+      htmlEnd(text, next, container) !== -1
+    ) {
+      blocks.push({ from: first, to: next, rows: rows === -1 ? next : rows, raw });
+      // A block after an HTML block, or a deeper quote's, or the line that ends a table, opens no
+      // paragraph above it: indented, it is indented code.
+      const same = quoted(after).depth === container.depth && inContainerOf(container, after);
+      if (!same) container = containerOf(after);
+      first = next;
+      rows = -1;
+      html = htmlEnd(text, next, container);
+      code = html === -1 && codeIndented(after, container);
+    }
     line = next;
     end = nextEnd;
   }
-  memo.table = { from: start, to: end + 1, rows: rows === -1 ? end + 1 : rows };
-  return rows !== -1 && from >= rows;
+  blocks.push({
+    from: first,
+    to: end + 1,
+    rows: rows === -1 ? end + 1 : rows,
+    raw: html !== -1 || code,
+  });
+  return { to: end + 1, blocks };
+}
+
+/** The block that holds `from`, of its run, which is read once. */
+function blockAt(text: string, from: number, memo: Memo): Block {
+  let run = memo.run;
+  if (from < run.from || from >= run.to) {
+    // Back to the first line of the run.
+    let start = text.lastIndexOf('\n', from - 1) + 1;
+    while (start > memo.body) {
+      if (BLOCK_START.test(text.slice(start, lineEndAt(text, start)))) break;
+      const above = text.lastIndexOf('\n', start - 2) + 1;
+      if (BLANK_LINE.test(text.slice(above, start - 1))) break;
+      start = above;
+    }
+    const { to, blocks } = blocksOf(text, start);
+    run = memo.run = { from: start, to, blocks };
+  }
+  for (const block of run.blocks) if (from < block.to) return block;
+  return run.blocks[run.blocks.length - 1]!;
 }
 
 /** Where the cell that holds `from` ends: at the next pipe that no backslash escapes, or at the end
@@ -753,34 +969,26 @@ export function cellEnd(text: string, from: number): number {
   return end;
 }
 
-/** The rows of the tables in a text, each from its header to the end of its run of lines (a blank
- * line, a line that starts another block, or the end of the text), as `inTableRow` reads them. */
+/** The rows of the tables in a text, each from its header to the end of its block (a blank line, a
+ * line that starts another block, a deeper quote, a line outside the table's container, or the end
+ * of the text), as the scan reads them. */
 export function tableRows(text: string): Range[] {
   const found: Range[] = [];
   if (!text.includes('|') || !text.includes('-')) return found;
-  /** Where the run of lines started, and where its table's rows start (-1: none yet). */
-  let run = -1;
-  let rows = -1;
-  const close = (at: number) => {
-    if (rows !== -1) found.push({ from: rows, to: at });
-    run = -1;
-    rows = -1;
-  };
   for (let line = 0; line < text.length;) {
     const end = lineEndAt(text, line);
-    const here = text.slice(line, end);
-    if (BLANK_LINE.test(here)) close(line);
-    else {
-      if (run !== -1 && BLOCK_START.test(here)) close(line);
-      if (run === -1) run = line;
-      if (rows === -1 && end < text.length) {
-        const first = text.slice(run, lineEndAt(text, run));
-        if (headerAt(text, first, line, end, line === run)) rows = line;
+    if (BLANK_LINE.test(text.slice(line, end))) {
+      line = end + 1;
+      continue;
+    }
+    const run = blocksOf(text, line);
+    for (const block of run.blocks) {
+      if (block.rows < block.to) {
+        found.push({ from: block.rows, to: Math.min(block.to, text.length) });
       }
     }
-    line = end + 1;
+    line = run.to;
   }
-  close(text.length);
   return found;
 }
 

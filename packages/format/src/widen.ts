@@ -1369,6 +1369,40 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
 }
 
 /**
+ * Whether an edit types a line break in front of text that four or more columns of white space
+ * start after a quote's `>` and its space, tabs counted to their stops (`  >     ‸r`, a quote in an
+ * item, #1765; `>⇥‸r` has two): the
+ * line it leaves holds only that syntax and white space, a blank line to micromark that ends the
+ * paragraph or the code the text was in, and a fine write's markers on it read otherwise in some
+ * order of decisions. Only these are looked at for it (`readsOtherAtBoundary`).
+ */
+export function breakAfterIndent(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    if (!edit.insert.includes('\n')) return false;
+    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
+    return /^[ \t>]*$/.test(before) && indentAfterQuote(before) >= 4;
+  });
+}
+
+/**
+ * How many columns of white space a quote line's content starts after its last `>`, as CommonMark
+ * counts them: a tab goes to the next stop of four columns from the line's start, and one column
+ * after the `>` is the quote's own (`>⇥r` has two, `>     r` four). -1 where `line` has no `>`.
+ */
+export function indentAfterQuote(line: string): number {
+  const last = line.lastIndexOf('>');
+  if (last < 0) return -1;
+  let column = 0;
+  for (let i = 0; i <= last; i++)
+    column = line[i] === '\t' ? column + 4 - (column % 4) : column + 1;
+  const start = column;
+  for (let i = last + 1; i < line.length && (line[i] === ' ' || line[i] === '\t'); i++) {
+    column = line[i] === '\t' ? column + 4 - (column % 4) : column + 1;
+  }
+  return Math.max(0, column - start - 1);
+}
+
+/**
  * Whether the text before `at` ends in pending deletions that, put back, leave its line a bare list
  * marker (`alpha<!--del k3x9 ⏎*-->`): rejecting them would put whatever is written there behind it.
  */

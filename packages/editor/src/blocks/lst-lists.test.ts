@@ -5,7 +5,7 @@ import { describe } from 'vitest';
 import { type Script, scriptRows, type Step } from './script.ts';
 
 const ABSORBED =
-  "This item can't go up a level: the line after it would read as part of its text, since a number other than 1, an empty item or an underline can't start a block right under text. Put a blank line between them first.";
+  "This item can't go up a level: the line after it would become part of its text. Put a blank line between them first.";
 
 const both = (
   name: string,
