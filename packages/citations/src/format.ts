@@ -25,6 +25,38 @@ export function styleOfCsl(csl: string): StyleName | undefined {
   return undefined;
 }
 
+/** A style's `subsequent-author-substitute`: what takes the place of an author the entry before repeats. */
+export interface Substitute {
+  text: string;
+  /** CSL's `subsequent-author-substitute-rule`; `complete-all` where the style names none. */
+  rule: 'complete-all' | 'complete-each' | 'partial-each' | 'partial-first';
+}
+
+/**
+ * What a CSL file's `<bibliography>` puts in place of a repeated author, or `undefined` where it sets
+ * nothing (the author is printed again, as Pandoc's default style does).
+ */
+export function substituteOfCsl(csl: string): Substitute | undefined {
+  const tag = /<bibliography\b[^>]*>/.exec(csl)?.[0];
+  if (!tag) return undefined;
+  const text = /\bsubsequent-author-substitute\s*=\s*(["'])(.*?)\1/s.exec(tag)?.[2];
+  if (text === undefined || text === '') return undefined;
+  const rule = /\bsubsequent-author-substitute-rule\s*=\s*(["'])(.*?)\1/s.exec(tag)?.[2];
+  const unescaped = text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+  return {
+    text: unescaped,
+    rule:
+      rule === 'complete-each' || rule === 'partial-each' || rule === 'partial-first'
+        ? rule
+        : 'complete-all',
+  };
+}
+
 /** One cited work of a citation: `see @knuth1984, p. 4`, or `-@knuth1984`. */
 export interface Item {
   key: string;
@@ -64,6 +96,8 @@ export interface Context {
   suffixes: Map<string, string>;
   /** The number of each work in the order it is first cited, for numbers. */
   numbers: Map<string, number>;
+  /** The style's substitute for a repeated author in the list of works cited; none prints it again. */
+  substitute?: Substitute;
 }
 
 function authorsOf(entry: Entry, style: StyleName): string {
@@ -81,7 +115,12 @@ function authorsOf(entry: Entry, style: StyleName): string {
 }
 
 /** The context for citing `cited` (every key of the document, in order) from `bib`. */
-export function makeContext(bib: Bibliography, style: StyleName, cited: string[]): Context {
+export function makeContext(
+  bib: Bibliography,
+  style: StyleName,
+  cited: string[],
+  substitute?: Substitute,
+): Context {
   const numbers = new Map<string, number>();
   const groups = new Map<string, Entry[]>();
   for (const key of cited) {
@@ -98,7 +137,7 @@ export function makeContext(bib: Bibliography, style: StyleName, cited: string[]
       .sort((a, b) => (a.title ?? '').toLowerCase().localeCompare((b.title ?? '').toLowerCase()))
       .forEach((entry, i) => suffixes.set(entry.key, String.fromCharCode(97 + (i % 26))));
   }
-  return { bib, style, suffixes, numbers };
+  return { bib, style, suffixes, numbers, ...(substitute ? { substitute } : {}) };
 }
 
 const year = (entry: Entry, ctx: Context) =>
