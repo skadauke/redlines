@@ -3782,8 +3782,15 @@ payload, whoever's they are.
   typed after the replacement's end on its line), the rejection is widened to them: they are rejected
   first, in the old text, and the decision is not refused (#936). The two spaces of a hard break typed at a line's end, where another person's mark starts the next line, are written this way: a substitution whose old text holds that mark.
 - Accepting it leaves the new text. The marks in the payload go with the old text, with their
-  entries; a comment in it becomes a point comment at the start of the new text, as for a deleted
-  block (§3.4, §3.7); a highlight goes.
+  entries; a highlight goes. A comment in it stays on the words it was on, where the new text has
+  them unchanged (#1313): the old text as the newest view reads it and the new text are the same up
+  to the comment's end, or from its start on, so that the edit was elsewhere, and each marker
+  stands as it stood, at the start of a line's text or in it, at its end or before more of it. Its
+  markers are written there as they were, an opener alone on its line before a block's text with
+  the line break after it (§3.3). Otherwise (the edit changed its words, or the line a marker stands
+  on, or the comment is in an old text inside the old text), and where the decision would read
+  otherwise with the markers there, it becomes a point comment at the start of the new text, as for
+  a deleted block (§3.4, §3.7).
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all
