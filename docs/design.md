@@ -151,7 +151,8 @@ otherwise.
   document. Markdown syntax appears only around the caret, while you edit that spot: a heading's
   `#`s show as soon as the caret reaches the start of its text, by the arrows, Home, ⌘←, a click
   or a move from the line above or below, as bold's asterisks do at the start of the bold text, and
-  go when it moves on (#1579). A selection
+  go when it moves on (#1579); when a tracked change's hidden mark follows the space (`## <!--ins k3x9-->Title`),
+  the first visible letter is the start of the text, and they show with the caret there (#1713). A selection
   across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
   stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
   block. Only a selection made inside one element, such as a word chosen in a link's text, shows
