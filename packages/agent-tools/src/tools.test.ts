@@ -4,6 +4,7 @@ import {
   acceptAll,
   addComment,
   applyChanges,
+  newestView,
   parse,
   reject,
   reply,
@@ -649,5 +650,100 @@ describe('str_replace of all the text of a bold', () => {
     const result = await callTool(ctx, 'str_replace', { old_str: 'now', new_str: '' });
     expect(result.isError).toBe(false);
     expect(applyChanges(doc.text, acceptAll(doc.text))).not.toContain('*');
+  });
+});
+
+describe('a picture embedded as a data: address (#1622)', () => {
+  /** About 72 KB of base64, which a model reads as tens of thousands of tokens. */
+  const picture = `data:image/png;base64,${'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'.repeat(3000)}`;
+  const text = `# Plan\n\nA ![A red caret](${picture}) in the plan.\n\nThe tests run in CI.\n`;
+  const STAND_IN = /data:image\/png;base64,…\(\d+ KB #[0-9a-f]{6}\)/;
+
+  /** The stand-in that a view shows for the picture, as an agent copies it. */
+  async function standIn(ctx: ReturnType<typeof fakeContext>): Promise<string> {
+    const shown = (await callTool(ctx, 'view', {})).text;
+    return STAND_IN.exec(shown)![0];
+  }
+
+  it('is shown by view as a short stand-in, not as its base64', async () => {
+    const result = await callTool(fakeContext(fakeDocument(text)), 'view', {});
+    expect(result.isError).toBe(false);
+    expect(result.text).toMatch(
+      /!\[A red caret\]\(data:image\/png;base64,…\(72 KB #[0-9a-f]{6}\)\) in the plan\./,
+    );
+    expect(result.text).not.toContain('iVBORw0KGgo');
+    expect(result.text.length).toBeLessThan(600);
+    // The lines are numbered as they were.
+    expect(result.text).toContain('     3\tA ![A red caret](');
+  });
+
+  it('is kept by an edit made through its stand-in: the alt text changes, the picture stays', async () => {
+    const doc = fakeDocument(text);
+    const ctx = fakeContext(doc);
+    const stand = await standIn(ctx);
+    const result = await callTool(ctx, 'str_replace', {
+      old_str: `![A red caret](${stand})`,
+      new_str: `![A red caret, drawn in pen](${stand})`,
+    });
+    expect(result.isError).toBe(false);
+    expect(newestView(doc.text).text).toBe(
+      text.replace('![A red caret]', '![A red caret, drawn in pen]'),
+    );
+    // Nothing of the stand-in is in the file.
+    expect(doc.text).not.toContain('…(');
+  });
+
+  it('is kept where the text around it is edited and the stand-in is in the old text only as context', async () => {
+    const doc = fakeDocument(text);
+    const ctx = fakeContext(doc);
+    const stand = await standIn(ctx);
+    const result = await callTool(ctx, 'str_replace', {
+      old_str: `![A red caret](${stand}) in the plan.`,
+      new_str: `![A red caret](${stand}) in the new plan.`,
+    });
+    expect(result.isError).toBe(false);
+    expect(newestView(doc.text).text).toBe(text.replace('in the plan.', 'in the new plan.'));
+  });
+
+  it('can be the quote of a comment', async () => {
+    const doc = fakeDocument(text);
+    const ctx = fakeContext(doc);
+    const stand = await standIn(ctx);
+    const result = await callTool(ctx, 'comment', {
+      quote: `![A red caret](${stand})`,
+      text: 'Is this the right picture?',
+    });
+    expect(result.isError).toBe(false);
+    expect(parse(doc.text).ledger.comments).toHaveLength(1);
+    expect(doc.text).toContain(picture);
+  });
+
+  it('is told to the agent as a problem where a stand-in is of a picture the document does not hold', async () => {
+    const doc = fakeDocument(text);
+    const ctx = fakeContext(doc);
+    const result = await callTool(ctx, 'str_replace', {
+      old_str: 'The tests run in CI.',
+      new_str: 'The tests run in CI. ![](data:image/png;base64,…(96 KB #000000))',
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('not in this document');
+    expect(doc.writes).toBe(0);
+    const comment = await callTool(ctx, 'comment', {
+      quote: '![](data:image/png;base64,…(96 KB #000000))',
+      text: 'No.',
+    });
+    expect(comment.isError).toBe(true);
+    expect(comment.text).toContain('not in this document');
+  });
+
+  it('leaves a document with no picture as it was: nothing is hidden, nothing is expanded', async () => {
+    const result = await callTool(fakeContext(fakeDocument(PLAN)), 'view', {});
+    expect(result.text).toContain('     3\tWe will ship the importer in March.');
+  });
+
+  it('is described to the agent where view is: what the stand-in is, and how to keep the picture', () => {
+    const view = TOOL_DEFINITIONS.find((tool) => tool.name === 'view')!;
+    expect(view.description).toContain('stand-in');
+    expect(view.description).toContain('data:');
   });
 });

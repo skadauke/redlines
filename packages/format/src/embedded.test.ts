@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  embeddedPictures,
-  expandStandIns,
-  hideEmbedded,
-  standInOf,
-  withoutEmbedded,
-} from './embedded.ts';
+import { suggestReplaceAsOne } from './agent.ts';
+import { applyChanges } from './changes.ts';
+import { embeddedPictures, hideEmbedded, lighten, standInOf, withoutEmbedded } from './embedded.ts';
+import { newestView } from './views.ts';
 
 /** A base64 payload of `bytes` bytes that is not all one letter. */
 function payload(bytes: number, seed = 0): string {
@@ -99,28 +96,110 @@ describe('pictures embedded as data: addresses (#1622)', () => {
     expect(size(1_500_000)).toBe('1.5 MB');
   });
 
-  it('come back from their stand-ins in text that an agent wrote, so that an edit keeps the picture', () => {
+  it('come back from their stand-ins in the text an agent wrote, as the light document has them', () => {
     const doc = `Before ![](${PNG}) after.\nAnd ![](${OTHER}).\n`;
+    const light = lighten(doc);
     const shown = hideEmbedded(doc);
-    expect(expandStandIns(shown, doc)).toEqual({ text: doc });
+    expect(light.lightenText(shown)).toEqual({ text: light.text });
+    expect(light.heavy(light.text)).toBe(doc);
     // A piece of it, as an edit passes it.
     const piece = shown.slice(shown.indexOf('![](data'), shown.indexOf(' after'));
-    expect(expandStandIns(piece, doc)).toEqual({ text: `![](${PNG})` });
-    // Text with no stand-in is itself, and no copy is made.
-    expect(expandStandIns('no pictures here', doc)).toEqual({ text: 'no pictures here' });
+    expect(light.heavy((light.lightenText(piece) as { text: string }).text)).toBe(`![](${PNG})`);
+    // Text with no stand-in is itself.
+    expect(light.lightenText('no pictures here')).toEqual({ text: 'no pictures here' });
   });
 
   it('are given back by a stand-in that the document does not hold, or one that was changed, as a problem', () => {
     const doc = `A ![](${PNG}) b`;
     const shown = hideEmbedded(doc);
     const elsewhere = hideEmbedded(`![](${OTHER})`);
-    const missing = expandStandIns(elsewhere, doc);
+    const missing = lighten(doc).lightenText(elsewhere);
     expect(missing).toHaveProperty('error');
     expect((missing as { error: string }).error).toContain('not in this document');
     // A stand-in that says another media type than the picture has is not that picture's.
     const changed = shown.replace('image/png', 'image/jpeg');
-    expect(expandStandIns(changed, doc)).toHaveProperty('error');
-    // Not the problem's text: what the agent wrote isn't repeated in full.
+    expect(lighten(doc).lightenText(changed)).toHaveProperty('error');
+    // Not the text of what the agent wrote: it isn't repeated in full.
     expect((missing as { error: string }).error.length).toBeLessThan(300);
+  });
+});
+
+describe('a document with its pictures made light (#1622)', () => {
+  // The same ids for the edit made to the light document and the one made to the document.
+  const ctx = {
+    author: { handle: 'claude-ada', name: 'Claude' },
+    time: '2026-11-05T10:30Z',
+    random: (n: number) => Uint8Array.from({ length: n }, (_, i) => i + 3),
+  };
+  const small = (seed: number) => `data:image/png;base64,${payload(300, seed)}`;
+  const A = small(1);
+  const B = small(2);
+  const doc = `# Plan\n\nA ![A red caret](${A}) in the plan.\n\nAnd ![](${B}) too, and ${A} again.\n`;
+
+  it('has a short base64 in place of each, and the rest as it was', () => {
+    const light = lighten(doc);
+    expect(light.text).toMatch(
+      /^# Plan\n\nA !\[A red caret\]\(data:image\/png;base64,RL[0-9a-f]{6}\) in the plan\.\n\nAnd !\[\]\(data:image\/png;base64,RL[0-9a-f]{6}\) too, and data:image\/png;base64,RL[0-9a-f]{6} again\.\n$/,
+    );
+    // The same picture, the same short base64; another, another.
+    const marks = light.text.match(/RL[0-9a-f]{6}/g)!;
+    expect(marks[0]).toBe(marks[2]);
+    expect(marks[0]).not.toBe(marks[1]);
+    // A document with no picture is itself.
+    expect(lighten('# Plan\n').text).toBe('# Plan\n');
+  });
+
+  it('takes the stand-ins in an agent’s text as its own short pictures, or says which it cannot', () => {
+    const light = lighten(doc);
+    const shown = hideEmbedded(doc);
+    const line = shown.split('\n')[2]!;
+    expect(light.lightenText(line)).toEqual({ text: light.text.split('\n')[2]! });
+    const unknown = light.lightenText(hideEmbedded(`![](${small(9)})`));
+    expect(unknown).toHaveProperty('error');
+    expect((unknown as { error: string }).error).toContain('not in this document');
+  });
+
+  it('gives an edit made to it back as an edit to the document, the pictures whole', () => {
+    const light = lighten(doc);
+    const old = light.lightenText(hideEmbedded(doc).split('\n')[2]!);
+    const next = light.lightenText(
+      hideEmbedded(doc).split('\n')[2]!.replace('A red caret', 'A red caret, drawn in pen'),
+    );
+    expect(old).toHaveProperty('text');
+    const edit = suggestReplaceAsOne(
+      light.text,
+      (old as { text: string }).text,
+      (next as { text: string }).text,
+      ctx,
+    );
+    const changes = light.toDocument(edit.changes);
+    const written = applyChanges(doc, changes);
+    // The edit that the document itself would have been given, picture and all: the same file.
+    const heavy = suggestReplaceAsOne(
+      doc,
+      doc.split('\n')[2]!,
+      doc.split('\n')[2]!.replace('A red caret', 'A red caret, drawn in pen'),
+      ctx,
+    );
+    expect(written).toBe(applyChanges(doc, heavy.changes));
+    expect(written).toContain(`![A red caret, drawn in pen](${A})`);
+    expect(written).not.toContain('RL');
+  });
+
+  it('gives back an edit that takes a picture away, or puts one where another is', () => {
+    const light = lighten(doc);
+    // Taking the whole picture's line out.
+    const first = /data:image\/png;base64,RL[0-9a-f]{6}/.exec(light.text)![0];
+    const gone = suggestReplaceAsOne(
+      light.text,
+      `A ![A red caret](${first}) in the plan.`,
+      'Nothing here.',
+      ctx,
+    );
+    const written = applyChanges(doc, light.toDocument(gone.changes));
+    expect(newestView(written).text).toContain('Nothing here.');
+    expect(newestView(written).text).not.toContain('A red caret');
+    // The picture that is left is whole.
+    expect(written).toContain(`![](${B})`);
   });
 });
