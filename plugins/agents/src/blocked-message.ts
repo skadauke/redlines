@@ -52,12 +52,28 @@ export function privacyMessage(path: string, place?: string): BlockedMessage {
  * wrote of it is its own text, which a notification of the app's isn't the place to repeat as it
  * is (#382): it stays in the run's log, which the card offers.
  */
-function reasonOf(words: string | undefined): string | undefined {
+function reasonOf(words: string | undefined, path: string): string | undefined {
   if (words === undefined || words === '') return undefined;
-  if (/\bETIMEDOUT\b|timed out|timeout/i.test(words)) return 'it took too long';
-  if (/\bEIO\b|i\/o error|input\/output/i.test(words)) return 'the disk reported an error';
-  if (/\bEDEADLK\b|\bECANCELED\b|cancell?ed/i.test(words)) return 'the system cancelled the read';
-  return undefined;
+  // Only the start of the words, where the system's own error stands, and with the file's path
+  // taken out first: a word in a file name ("timeout-notes.md") is no reason. The home folder's
+  // `~` form and the name alone go too, since agents quote a path both ways.
+  const name = path.split('/').filter(Boolean).at(-1);
+  let head = words.split(path).join(' ').split(path.replace(HOME, '~')).join(' ');
+  if (name) head = head.split(name).join(' ');
+  const start = head
+    .trim()
+    .match(/^(?:\w*Error:\s*)?(ETIMEDOUT|EIO|ECANCELED|input\/output error)\b/i);
+  switch (start?.[1]?.toUpperCase()) {
+    case 'ETIMEDOUT':
+      return 'it took too long';
+    case 'EIO':
+    case 'INPUT/OUTPUT ERROR':
+      return 'the disk reported an error';
+    case 'ECANCELED':
+      return 'the system cancelled the read';
+    default:
+      return undefined;
+  }
 }
 
 export function blockedMessage(notice: BlockedNotice): BlockedMessage {
@@ -72,7 +88,7 @@ export function blockedMessage(notice: BlockedNotice): BlockedMessage {
         text: `${agentName}’s settings don’t allow reading ${shown(path)}. An organization’s settings can do this.`,
       };
     case 'other': {
-      const why = reasonOf(words);
+      const why = reasonOf(words, path);
       return {
         text: `${agentName} couldn’t read ${shown(path)}${why === undefined ? '' : `: ${why}`}.`,
         ...(logPath === undefined ? {} : { action: { label: 'Show log', do: 'log' as const } }),

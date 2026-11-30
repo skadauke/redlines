@@ -68,6 +68,24 @@ describe('blockedMessage', () => {
     expect(said('ECANCELED: operation canceled')).toBe(
       'Claude couldn’t read ~/code/a.md: the system cancelled the read.',
     );
+    // A word in the file's name, or in what the agent wrote around it, is no reason.
+    const notes = { ...other, path: '/Users/ada/code/timeout-notes.md' };
+    expect(blockedMessage({ ...notes, words: `Sandbox blocked reading ${notes.path}` }).text).toBe(
+      'Claude couldn’t read ~/code/timeout-notes.md.',
+    );
+    const orders = { ...other, path: '/Users/ada/code/cancelled-orders.md' };
+    expect(
+      blockedMessage({ ...orders, words: `Read blocked: ${orders.path} is outside the sandbox` })
+        .text,
+    ).toBe('Claude couldn’t read ~/code/cancelled-orders.md.');
+    // The code is the reason only where the system's error starts the words, and EDEADLK is none.
+    expect(said('The agent said the read timed out, ETIMEDOUT')).toBe(
+      'Claude couldn’t read ~/code/a.md.',
+    );
+    expect(said('EDEADLK: resource deadlock avoided')).toBe('Claude couldn’t read ~/code/a.md.');
+    expect(said('Error: ETIMEDOUT: connection timed out')).toBe(
+      'Claude couldn’t read ~/code/a.md: it took too long.',
+    );
     expect(blockedMessage({ ...other, words: 'EIO' }).action).toEqual({
       label: 'Show log',
       do: 'log',
