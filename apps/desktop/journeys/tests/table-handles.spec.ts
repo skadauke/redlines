@@ -329,6 +329,64 @@ test.describe('table handles @tables', () => {
     }
   });
 
+  // Test Drive step 8.3 (#1569, #1463): the Roadmap table, with Bo's change in its Q3 row, dragged
+  // past the Picture section (a picture whose replacement is pending, and an HTML <img>) to the gap
+  // above "Third block". Tracked with no question, its copy carrying Bo's change; rejecting the move
+  // from its card puts everything back.
+  test('with Track Changes on a table dragged past the Picture section carries another person’s change', async ({
+    start,
+  }) => {
+    const row = '| Q3 | Quarto | <!--sub q4dg Ada-->Bo<!--/q4dg--> |';
+    const roadmap = `| Quarter | Theme | Lead |\n| --- | --- | --- |\n| Q2 | Sync | Bo |\n${row}\n| Q4 | Word | Ada |`;
+    const picture =
+      '<!--sub x7vz ![A sketch](sketch.png)-->\n\n<img src="sketch.png" alt="A sketch" width="120">\n<!--/x7vz-->\n\n<img src="sketch.png" alt="Resized" width="80">';
+    const body = `## Roadmap\n\n${roadmap}\n\nA paragraph under the Roadmap table.\n\n## Picture\n\n${picture}\n\n## Blocks\n\nFirst block to drag.\n\nSecond block to drag.\n\nThird block to drag.\n`;
+    const doc = `${body}\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\n  cy: {name: Cy}\nmarks:\n  q4dg: {by: bo, at: 2026-11-19T14:05Z}\n  x7vz: {by: cy, at: 2026-11-19T14:05Z}\n-->\n`;
+    for (const scheme of ['light', 'dark'] as const) {
+      const j = await start({ doc, tracking: true, view: 'redlines', scheme });
+      await j.settle();
+      await j.hover('Q2');
+      await expect(j.page.locator('.rl-table-select')).toBeVisible();
+      const handle = (await j.page.locator('.rl-table-select').boundingBox())!;
+      await j.page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+      await j.page.mouse.down();
+      await j.page.mouse.move(handle.x + 10, handle.y + 60, { steps: 6 });
+      // Past the picture, which scrolls the window: aim at the third block once it is in view.
+      const third = j.page.locator('.cm-content .cm-line', { hasText: 'Third block to drag.' });
+      await third.scrollIntoViewIfNeeded();
+      const box = (await third.boundingBox())!;
+      await j.page.mouse.move(box.x + 40, box.y - 6, { steps: 12 });
+      await j.settle();
+      await j.page.mouse.up();
+      await j.settle();
+      await expect(j.page.locator('.rl-sheet'), 'no question').toHaveCount(0);
+      const file = await j.text();
+      expect(file, 'tracked').toMatch(/<!--del /);
+      expect(file, 'Bo’s change, carried in the copy').toContain(row);
+      expect(file, 'Cy’s replacement untouched').toContain(picture);
+      await j.page
+        .locator('.cm-content .cm-line', { hasText: 'Second block to drag.' })
+        .scrollIntoViewIfNeeded();
+      await j.settle();
+      await j.shot(`table-carried-moved-${scheme}`);
+      // The old place: the table as it read before Bo's change, deleted.
+      await j.page
+        .locator('.cm-content .cm-line', { hasText: 'Roadmap' })
+        .first()
+        .scrollIntoViewIfNeeded();
+      await j.page.mouse.move(5, 5);
+      await j.settle();
+      await j.shot(`table-carried-old-place-${scheme}`);
+      await j.page.evaluate(() => window.__redlines!.editor.setViewMode('clean'));
+      const shown = await j.page.locator('.cm-content').innerText();
+      expect(shown.indexOf('Second block'), 'the table is above the third block').toBeLessThan(
+        shown.indexOf('Quarter'),
+      );
+      expect(shown.indexOf('Quarter')).toBeLessThan(shown.indexOf('Third block'));
+      await expect(j.page.locator('.rl-tbl'), 'drawn as a table').toHaveCount(1);
+    }
+  });
+
   test('with Track Changes on a table moves to a far gap, as one tracked move that reads as a table', async ({
     start,
   }) => {

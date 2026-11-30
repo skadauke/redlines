@@ -5,7 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { blockRunAt, moveBlockEdits, trackedBlockMove } from './block-move.ts';
-import { rejectMarks } from './decide.ts';
+import { acceptMarks, rejectMarks } from './decide.ts';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import { expectEveryOrderRead, readsAsNewest } from './oracle.ts';
@@ -83,9 +83,10 @@ describe('the tracked move of blocks on random documents', () => {
     }, 600_000);
   }
 
-  // A table that holds another person's pending change, among paragraphs and headings (some with
-  // their changes too), moved to any gap (#1373): where written, the table's row with Bo's change
-  // is in the file as he left it, and every order of decisions reads alike.
+  // A table that holds another person's pending change, among paragraphs, headings and HTML blocks
+  // (some with their changes too), moved to any gap (#1373, #1463): where written, the table's row
+  // with Bo's change is as he left it once the move is accepted (the copy carries it, #1569), and
+  // every order of decisions reads alike.
   it(`a table that holds another person's change: sound where written (${runs} documents)`, () => {
     const marks = [
       (id: string) => `Bo<!--ins ${id}--> and Ada<!--/${id}-->`,
@@ -100,6 +101,8 @@ describe('the tracked move of blocks on random documents', () => {
       // The mover's own pending changes (#1052: a move of them asks).
       () => 'Her <!--ins q6rs-->own<!--/q6rs--> words.',
       () => 'Her <!--del r7st gone -->words.',
+      // An HTML block, which takes the next line as its own (#1463).
+      () => '<img src="a.png" alt="A picture">',
     ];
     let written = 0;
     for (let seed = 1; seed <= runs; seed++) {
@@ -151,7 +154,6 @@ describe('the tracked move of blocks on random documents', () => {
       if (after === undefined) continue;
       written++;
       expect(parse(after).warnings, label).toEqual([]);
-      expect(after, `${label}: Bo's row`).toContain(row);
       expect(originalView(after).text, label).toBe(originalView(text).text);
       // The move's card rejects it byte for byte: Ada's own changes are as they were.
       const card = (from: string, to: string) => {
@@ -162,6 +164,11 @@ describe('the tracked move of blocks on random documents', () => {
           )
           .map((m) => m.id);
       };
+      // Accepted from its card, the move leaves Bo's row as he left it, markers and all.
+      expect(
+        applyChanges(after, acceptMarks(after, card(text, after))),
+        `${label}: Bo's row`,
+      ).toContain(row);
       const bodyOf = (t: string) => t.slice(0, parse(t).ledgerRange?.from ?? t.length);
       expect(bodyOf(applyChanges(after, rejectMarks(after, card(text, after)))), label).toBe(
         bodyOf(text),
@@ -173,7 +180,12 @@ describe('the tracked move of blocks on random documents', () => {
           bodyOf(applyChanges(again, rejectMarks(again, card(after, again)))),
           `${label} again`,
         ).toBe(bodyOf(after));
-        expect(again, `${label} again: Bo's row`).toContain(row);
+        const adas = parse(again)
+          .marks.filter((m) => m.entry.by === 'ada')
+          .map((m) => m.id);
+        expect(applyChanges(again, acceptMarks(again, adas)), `${label} again: Bo's row`).toContain(
+          row,
+        );
       }
       // Every order, where the decisions are few enough to try them all here (a deeper draw on
       // GitHub's runners tries more documents).
