@@ -968,3 +968,149 @@ fn import_docx_says_when_a_file_is_no_word_file_or_isnt_there() {
     assert_eq!(done.code, Some(1), "{}", done.stderr);
     assert!(done.stderr.contains("Cannot read"), "{}", done.stderr);
 }
+
+/// Text as a JSON string.
+fn json_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A running Redlines, as far as a command sees it (#1351): it listens on `socket`, answers the
+/// first line, `{"open": <path>}`, with `answer(path)`, and the line after it, an edit, with
+/// `{"ok": true, "dropped": 0}`. It gives back every line it heard.
+fn fake_app(
+    socket: &Path,
+    answer: impl Fn(&str) -> String + Send + 'static,
+) -> thread::JoinHandle<Vec<String>> {
+    let listener = UnixListener::bind(socket).unwrap();
+    thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut heard = Vec::new();
+        loop {
+            let mut line = String::new();
+            if std::io::BufRead::read_line(&mut reader, &mut line).unwrap_or(0) == 0 {
+                return heard;
+            }
+            let reply = if heard.is_empty() {
+                answer(line.trim_end())
+            } else {
+                "{\"ok\":true,\"dropped\":0}".to_owned()
+            };
+            heard.push(line.trim_end().to_owned());
+            writer.write_all(format!("{reply}\n").as_bytes()).unwrap();
+        }
+    })
+}
+
+/// Runs a command with the app at `socket`.
+fn redlines_with_app(socket: &Path, file: &Path, command: &str, args: &[&str]) -> Done {
+    let mut call = program();
+    call.env("REDLINES_APP_SOCKET", socket)
+        .arg(command)
+        .arg(file)
+        .args(args)
+        .stdin(Stdio::null());
+    call.output().unwrap().into()
+}
+
+#[test]
+fn an_edit_to_a_file_open_in_the_app_goes_to_the_app_and_leaves_the_file() {
+    let folder = Folder::new();
+    let file = folder.file("plan.md", PLAIN);
+    let socket = folder.at("s");
+    // The window shows an unsaved edit of the person's.
+    let shown = PLAIN.replace("importer", "new importer");
+    let expected = file.to_str().unwrap().to_owned();
+    let app = fake_app(&socket, move |line| {
+        assert_eq!(line, format!("{{\"open\":{}}}", json_string(&expected)));
+        format!("{{\"text\":{}}}", json_string(&shown))
+    });
+    let args = [
+        &["--old", "March", "--new", "April", "--note", "It moved"],
+        &AS_CLAUDE[..],
+    ]
+    .concat();
+    let done = redlines_with_app(&socket, &file, "str-replace", &args);
+    assert_eq!(done.code, Some(0), "{}", done.stderr);
+    assert!(
+        done.stdout.starts_with("Suggested 1 change: "),
+        "{}",
+        done.stdout
+    );
+    assert!(
+        done.stderr.contains("The file is open in Redlines"),
+        "{}",
+        done.stderr
+    );
+    // The file is as it was, byte for byte, and nothing else was written beside it.
+    assert_eq!(fs::read_to_string(&file).unwrap(), PLAIN);
+    assert_eq!(folder.names(), ["plan.md", "s"]);
+    let heard = app.join().unwrap();
+    assert_eq!(heard.len(), 2, "{heard:?}");
+    // The edit, made from what the window shows, as Claude's.
+    assert!(heard[1].starts_with("{\"apply\":"), "{}", heard[1]);
+    assert!(heard[1].contains("new importer"), "{}", heard[1]);
+    assert!(heard[1].contains("April"), "{}", heard[1]);
+    assert!(heard[1].ends_with(",\"agent\":\"Claude\"}"), "{}", heard[1]);
+}
+
+#[test]
+fn a_view_of_a_file_open_in_the_app_is_what_its_window_shows() {
+    let folder = Folder::new();
+    let file = folder.file("plan.md", PLAIN);
+    let socket = folder.at("s");
+    let shown = PLAIN.replace("March", "May");
+    let answer = shown.clone();
+    let app = fake_app(&socket, move |_| {
+        format!("{{\"text\":{}}}", json_string(&answer))
+    });
+    let done = redlines_with_app(&socket, &file, "view", &[]);
+    assert_eq!(done.code, Some(0), "{}", done.stderr);
+    assert_eq!(done.stdout, shown);
+    assert_eq!(app.join().unwrap().len(), 1);
+}
+
+#[test]
+fn an_edit_to_a_file_the_app_has_not_open_writes_the_file() {
+    let folder = Folder::new();
+    let file = folder.file("plan.md", PLAIN);
+    let socket = folder.at("s");
+    let app = fake_app(&socket, |_| "{\"open\":false}".to_owned());
+    let args = [&["--old", "March", "--new", "April"], &AS_CLAUDE[..]].concat();
+    let done = redlines_with_app(&socket, &file, "str-replace", &args);
+    assert_eq!(done.code, Some(0), "{}", done.stderr);
+    assert!(fs::read_to_string(&file).unwrap().contains("April"));
+    assert!(!done.stderr.contains("open in Redlines"), "{}", done.stderr);
+    assert_eq!(app.join().unwrap().len(), 1);
+}
+
+#[test]
+fn an_edit_writes_the_file_when_the_app_isnt_running() {
+    let folder = Folder::new();
+    let file = folder.file("plan.md", PLAIN);
+    // Nothing listens: a socket left behind, or none at all.
+    let left = folder.at("left");
+    drop(UnixListener::bind(&left).unwrap());
+    for socket in [left, folder.at("none")] {
+        fs::write(&file, PLAIN).unwrap();
+        let args = [&["--old", "March", "--new", "April"], &AS_CLAUDE[..]].concat();
+        let done = redlines_with_app(&socket, &file, "str-replace", &args);
+        assert_eq!(done.code, Some(0), "{}", done.stderr);
+        assert!(fs::read_to_string(&file).unwrap().contains("April"));
+    }
+}

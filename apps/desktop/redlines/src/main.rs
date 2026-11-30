@@ -1,12 +1,14 @@
 //! The `redlines` program, which goes inside the app so that nobody needs Node:
 //!
-//! - `redlines view|str-replace|comment|reply|accept|reject <file> …` act on the file on disk. The
-//!   logic is the TypeScript of `packages/cli`, bundled and run in QuickJS (`engine.rs`). Exit
+//! - `redlines view|str-replace|comment|reply|accept|reject <file> …` act on the file on disk, or,
+//!   when it is open in Redlines, on its window, which the app is asked about (`app.rs`, #1351).
+//!   The logic is the TypeScript of `packages/cli`, bundled and run in QuickJS (`engine.rs`). Exit
 //!   codes: 0 it worked, 1 refused, 2 the command line was wrong, 70 the program itself failed.
 //! - `redlines mcp --relay <socket>` is the pipe from an agent to the app (`relay.rs`).
 //!
 //! It runs on the Mac and on Linux, which CI builds on.
 
+mod app;
 mod engine;
 mod relay;
 

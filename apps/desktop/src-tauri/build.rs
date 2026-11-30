@@ -97,6 +97,7 @@ const COMMANDS: &[&str] = &[
     "relay_answer",
     "relay_close",
     "relay_open",
+    "command_line_answer",
     "chat_delete",
     "chat_move",
     "chat_read",

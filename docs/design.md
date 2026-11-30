@@ -1965,6 +1965,14 @@ the format. It does two things:
   reach the live editor through it, so the app is the only writer to an open document and an
   agent's edit can't race the person's typing.
 
+A command on a file that is open in Redlines goes through the app too (#1351). The app listens on a
+socket of its own in its support folder (`cli/s`, `0600` in a folder only its user enters), and the
+command asks it first: when a window holds the file, the command reads what the window shows,
+unsaved edits and all, and hands it the edit, which lands as the agent's step, placed on what the
+person typed meanwhile, as the agent's tracked changes; the file is written when it is saved there,
+and the command says so on stderr. When the app isn't running or no window holds the file, the
+command reads and writes the file as before. `REDLINES_APP_SOCKET` names another socket, or none.
+
 Preferences › General › Command line › Install links `/usr/local/bin/redlines` to the app's copy,
 and makes that folder if it is missing. macOS puts `/usr/local/bin` on every shell's `PATH`
 (`/etc/paths`), so `redlines` then works in any new Terminal window, and the pane says so and where
