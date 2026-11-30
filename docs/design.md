@@ -1801,7 +1801,11 @@ Export as PDF are built.
   asks for files in the system's panel) all do the same. The file is copied into the folder for
   images, never moved, and a link to the copy goes in, relative to
   the document (`![](images/screenshot.png)`), so it works on GitHub and in other editors. A paste
-  goes in at the caret. A dropped file lands between blocks (#674): a block of its own at the gap
+  goes in at the caret. Where the caret is somewhere no image would be drawn (front matter, an HTML
+  block or tag, an HTML comment, display math, a link's address, inside another image's link, a
+  pending change's marker), the image goes on a line of its own after the block the caret is in,
+  the nearest place where it is drawn, and nothing is said (#1601). In code it is refused, with the
+  reason. A dropped file lands between blocks (#674): a block of its own at the gap
   between top-level blocks nearest the pointer, never in the middle of a paragraph, with a gray drop
   line while files are dragged over the text (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop

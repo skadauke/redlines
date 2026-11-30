@@ -9,7 +9,7 @@ import { Facet, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { ImageSpot } from './api.ts';
 import { pageScroller } from './edge-scroll.ts';
-import { dropLine, nearestGap, PROJECT_IMAGE_TYPE } from './image-drop.ts';
+import { dropLine, gapAfter, nearestGap, PROJECT_IMAGE_TYPE } from './image-drop.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
 import { untrackedAskFacet } from './tracked/ask.ts';
@@ -18,7 +18,7 @@ import { RAW_READ_ONLY, rawIsReadOnly, refusedEditEffect } from './tracked/typin
 /** Why an image doesn't go where the caret is in code, which would show the link as it is. */
 export const IMAGE_IN_CODE = "A picture can't go inside code. Put the caret outside it.";
 
-/** Why an image doesn't go where it would never be drawn: front matter, HTML, a comment, display math, the inside of a link's address or of another image. */
+/** Why an image doesn't go where it would never be drawn: front matter, HTML, a comment, display math, the inside of a link's address or of another image. Such a place takes it on its own line after its block (`holdSpot`); this is said only where no such line is. */
 export const IMAGE_NOT_DRAWN = 'An image can’t go here: it wouldn’t be drawn.';
 
 /**
@@ -331,6 +331,17 @@ function holdSpot(
   if (!plugin) return null;
   const { state } = view;
   const reason = refusal(state, range.from, range.to);
+  // Where it wouldn't be drawn, the image goes on its own line after the block it was put in, the
+  // nearest place where it is (#1601), and nothing is said.
+  if (reason === IMAGE_NOT_DRAWN && !wrap) {
+    const gap = gapAfter(state, range.to);
+    if (gap && refusal(state, gap.pos, gap.pos) === null) {
+      return holdSpot(view, { from: gap.pos, to: gap.pos }, notice, {
+        before: gap.before,
+        after: gap.after,
+      });
+    }
+  }
   if (reason !== null) {
     notice?.(reason);
     return null;

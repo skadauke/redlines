@@ -1,17 +1,11 @@
 // @vitest-environment happy-dom
 import { forceParsing } from '@codemirror/language';
 import type { WidgetType } from '@codemirror/view';
-import { parse } from '@redlines/format';
+import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor, type EditorOptions, type ImageSpot } from './index.ts';
 import { previewDecorations } from './preview/decorations.ts';
-import {
-  DOCUMENT_CHANGED,
-  IMAGE_IN_CODE,
-  IMAGE_NOT_DRAWN,
-  imageFiles,
-  imageLink,
-} from './images.ts';
+import { DOCUMENT_CHANGED, IMAGE_IN_CODE, imageFiles, imageLink } from './images.ts';
 import { RAW_READ_ONLY } from './tracked/typing.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
@@ -644,25 +638,63 @@ describe('where the editor takes no image', () => {
     return notices;
   }
 
-  it('refuses where an image is never drawn, and says so (#375)', () => {
-    const cases: [string, string][] = [
-      ['---\ntitle: Plan\n---\n\nText\n', 'title: P'],
-      ['<div>\nsome html\n</div>\n\nText\n', 'some '],
-      ['Text <!-- a comment --> more\n', '<!-- a '],
+  it('puts it on its own line after the block where it would never be drawn, and says nothing (#375, #1601)', () => {
+    const cases: [string, string, string][] = [
+      [
+        '---\ntitle: Plan\n---\n\nText\n',
+        'title: P',
+        '---\ntitle: Plan\n---\n\n![](shot.png)\n\nText\n',
+      ],
+      [
+        '<div>\nsome html\n</div>\n\nText\n',
+        'some ',
+        '<div>\nsome html\n</div>\n\n![](shot.png)\n\nText\n',
+      ],
+      [
+        'Text <!-- a comment --> more\n',
+        '<!-- a ',
+        'Text <!-- a comment --> more\n\n![](shot.png)\n',
+      ],
       [
         'See https://example.com/page now\n\n[a link](https://exa.com/x) here\n',
         '[a link](https://e',
+        'See https://example.com/page now\n\n[a link](https://exa.com/x) here\n\n![](shot.png)\n',
       ],
-      ['![an image](cat.png) after\n', '![an ima'],
-      ['![an image](cat.png) after\n', '![an image](ca'],
-      ['Before\n\n$$\nx = 1\n$$\n\nAfter\n', 'x ='],
-      ['A <script>tag</script> here\n', '<scri'],
+      [
+        '![an image](cat.png) after\n\nNext\n',
+        '![an ima',
+        '![an image](cat.png) after\n\n![](shot.png)\n\nNext\n',
+      ],
+      [
+        'Before\n\n$$\nx = 1\n$$\n\nAfter\n',
+        'x =',
+        'Before\n\n$$\nx = 1\n$$\n\n![](shot.png)\n\nAfter\n',
+      ],
+      ['A <script>tag</script> here\n', '<scri', 'A <script>tag</script> here\n\n![](shot.png)\n'],
     ];
-    for (const [doc, before] of cases) {
-      expect(pasteAfter(doc, before), `${JSON.stringify(doc)} after ${before}`).toEqual([
-        IMAGE_NOT_DRAWN,
-      ]);
+    for (const [doc, before, after] of cases) {
+      const label = `${JSON.stringify(doc)} after ${before}`;
+      const { editor, given, notices } = load(doc);
+      editor.view.dispatch({ selection: { anchor: doc.indexOf(before) + before.length } });
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      pasteFiles(editor, [png()]);
+      expect(notices, label).toEqual([]);
+      expect(given.length, label).toBe(1);
+      expect(given[0]!.spot.insert(['shot.png']), label).toBe(true);
+      expect(editor.getDoc(), label).toBe(after);
     }
+  });
+
+  it('puts it on its own line with Track Changes on too, as a tracked insertion (#1601)', () => {
+    const doc = 'Text <!-- a comment --> more\n\nNext\n';
+    const { editor, given, notices } = load(doc, { tracking: true });
+    editor.view.dispatch({ selection: { anchor: doc.indexOf('<!-- a ') + 7 } });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    pasteFiles(editor, [png()]);
+    expect(notices).toEqual([]);
+    expect(given[0]!.spot.insert(['shot.png'])).toBe(true);
+    expect(newestView(editor.getDoc()).text).toContain('more\n\n![](shot.png)\n\nNext');
+    expect(editor.getDoc()).toContain('<!--ins ');
   });
 
   it('takes one where nothing is undrawn though a rule might say so (review of #375)', () => {
@@ -681,10 +713,8 @@ describe('where the editor takes no image', () => {
     for (const [doc, before] of cases) {
       expect(pasteAfter(doc, before), `${JSON.stringify(doc)} after ${before}`).toEqual([]);
     }
-    // But inside a marker, an image still doesn't go.
-    expect(pasteAfter('<!--ins k3x9-->hello<!--/k3x9--> more\n', '<!--ins k3')).toEqual([
-      IMAGE_NOT_DRAWN,
-    ]);
+    // Inside a marker, an image goes on its own line after the block, and nothing is said.
+    expect(pasteAfter('<!--ins k3x9-->hello<!--/k3x9--> more\n', '<!--ins k3')).toEqual([]);
   });
 
   it('still takes one at the edges of those, and in the text of a link', () => {
