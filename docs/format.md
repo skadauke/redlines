@@ -3895,6 +3895,15 @@ that the edit would hide in code), is asked about in the same way, never made wi
 edit would take in Bo Chen's pending line break. Accept it and make the edit?" Make Edit accepts the
 changes around it, as above, and tracks the edit on the text that results, as one step.
 
+A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
+the same way, with Track Changes on or off, where accepting the pending changes around the caret
+(in the same order: its unit, then the units next to it) lets the key be made: Delete before an item
+whose only text is Bo Chen's deletion, Tab in an empty item that his line break made. Make Edit
+accepts them and makes the key on the text they leave, tracked with Track Changes on, as one step.
+This question comes before the one of making the key without tracking: a change whose acceptance
+lets the key be made was what it was refused for. Where accepting doesn't let the key be made (an
+item emptied under a line of text still reads as that text's underline), the refusal stands.
+
 ### 3.14 Moving blocks
 
 A move of whole blocks to another place among their siblings (⌥↑ and ⌥↓, a drag to a drop line) is

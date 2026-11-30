@@ -96,6 +96,26 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     expect((await j.text()).startsWith('alpha \n\n# beta\n')).toBe(true);
   });
 
+  test('with Track Changes off, Delete before an item of Bo’s deletion asks to accept it', async ({
+    start,
+  }) => {
+    // The key's own plan is refused while the deletion is pending (#1601).
+    const doc = `- one\n- <!--del k3x9 x-->\n- two\n${BO}`;
+    const j = await start({ doc, tracking: false, view: 'redlines' });
+    await j.caretAfter('- one');
+    await j.press('Delete');
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet).toContainText(
+      "Making this edit accepts Bo Chen's 1 pending change next to this list item. Make the edit?",
+    );
+    expect(await j.text()).toBe(doc);
+    await j.shot('sheet-accept-key');
+    await j.page.waitForTimeout(200);
+    await sheet.getByRole('button', { name: 'Make Edit' }).click();
+    await expect(sheet).toBeHidden();
+    expect(await j.text()).toBe('- one\n- two\n');
+  });
+
   test('with Track Changes on, a key that takes in Bo’s line break asks to accept it', async ({
     start,
   }) => {

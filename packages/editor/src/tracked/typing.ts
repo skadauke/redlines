@@ -1335,7 +1335,7 @@ const UNIT_WORDS: Record<UnitKind, string> = {
 function unitAround(
   text: string,
   parsed: Parsed,
-  edits: readonly Edit[],
+  edits: readonly { from: number; to: number }[],
 ): { range: Range; word: string | null; before?: Range; after?: Range } {
   const from = Math.min(...edits.map((edit) => edit.from));
   const to = Math.max(...edits.map((edit) => edit.to));
@@ -1365,7 +1365,14 @@ function unitAround(
   all.forEach(visit);
   return {
     range,
-    word: !first ? null : units.length === 1 ? UNIT_WORDS[first.kind] : 'selection',
+    word: !first
+      ? null
+      : units.length > 1
+        ? 'selection'
+        : // The text of a list item is its paragraph: the person sees an item.
+          first.kind === 'block' && first.parent?.kind === 'item'
+          ? UNIT_WORDS.item
+          : UNIT_WORDS[first.kind],
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
   };
@@ -1454,6 +1461,23 @@ function acceptPlan(
   why?: EditError,
   tracking = false,
 ): { tracked: Tracked; words: UntrackedWords } | null {
+  for (const { marks, where } of acceptLadder(text, parsed, edits)) {
+    const made = acceptedThen(state, text, marks, edits, backward, tracking);
+    if (made) return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
+  }
+  return null;
+}
+
+/**
+ * The pending changes an edit can be made after, in the order they are tried: those of its unit,
+ * then with those of the unit before it, after it, and both. Each with where they are, as the
+ * question says it ("in this paragraph", "next to this paragraph", or "here" on a blank line).
+ */
+function acceptLadder(
+  text: string,
+  parsed: Parsed,
+  edits: readonly { from: number; to: number }[],
+): { marks: MarkRange[]; where: string }[] {
   const unit = unitAround(text, parsed, edits);
   const { range, before, after } = unit;
   const tries: Range[] = [
@@ -1464,21 +1488,47 @@ function acceptPlan(
   ];
   const inUnit = new Set(pendingIn(parsed, range).map((mark) => mark.id));
   const tried = new Set<string>();
+  const ladder: { marks: MarkRange[]; where: string }[] = [];
   for (const around of tries) {
     const marks = pendingIn(parsed, around);
     const key = marks.map((mark) => mark.id).join(' ');
     if (marks.length === 0 || tried.has(key)) continue;
     tried.add(key);
-    const made = acceptedThen(state, text, marks, edits, backward, tracking);
-    if (!made) continue;
     const where = !unit.word
       ? 'here'
       : marks.every((mark) => inUnit.has(mark.id))
         ? `in this ${unit.word}`
         : `next to this ${unit.word}`;
-    return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
+    ladder.push({ marks, where });
   }
-  return null;
+  return ladder;
+}
+
+/**
+ * For a key whose plan the pending changes around the selection are in the way of (`blocks/keys.ts`,
+ * #1601): the changes to accept, in the order `acceptPlan` tries them, each as the changes that
+ * accept them and the words of the question. The key is planned again on the text they leave.
+ */
+export function acceptChoices(state: EditorState): { changes: ChangeSet; words: UntrackedWords }[] {
+  const { main } = state.selection;
+  const text = state.doc.toString();
+  const parsed = state.field(parsedField);
+  const choices: { changes: ChangeSet; words: UntrackedWords }[] = [];
+  for (const { marks, where } of acceptLadder(text, parsed, [main])) {
+    try {
+      const decided = acceptMarks(
+        text,
+        marks.map((mark) => mark.id),
+      );
+      choices.push({
+        changes: ChangeSet.of(decided, text.length),
+        words: acceptWords(state, parsed, marks, where),
+      });
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+  }
+  return choices;
 }
 
 /** The edits made after `marks` are accepted, tracked or not, as one change of `text`; nothing when
