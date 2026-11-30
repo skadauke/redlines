@@ -1,0 +1,63 @@
+// A comment over list items is one band per line, with no boxes at the markers (#1570): the
+// comment's own tint and the darker one of its selected note began at each line's start and were
+// drawn as two boxes over the indent of each nested item, beside the bands of text.
+
+import { expect, test } from '../src/journey.ts';
+
+const LEDGER = [
+  '<!-- redlines',
+  'version: 1',
+  'people:',
+  '  ada: {name: Ada Lovelace}',
+  '  bo: {name: Bo Chen}',
+  'comments:',
+  '  c2dk:',
+  '    by: bo',
+  '    at: 2026-11-27T09:41Z',
+  '    quote: |-',
+  '      Connection worked!',
+  '    text: |-',
+  '      Is this the default?',
+  '-->',
+].join('\n');
+
+/** A comment that starts at the end of an item's line and covers the nested items after it. */
+const DOC = `A paragraph before the list.\n\n- OpenClaw<!--cmt c2dk-->\n  - Connection worked!\n  - We should of course now be able to ask OpenClaw as well, and the onboarding should ask if it should be the default.\n  - Third item<!--/c2dk-->\n  - When it is available it must be an option.\n\n${LEDGER}\n`;
+
+test.describe('a comment over list items @lists @review', () => {
+  test('is one band per line, with no boxes at the markers', async ({ start }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
+    // A click in the commented text selects its note, which tints its anchor again.
+    await j.click('Connection', { button: 'left' });
+    await j.settle();
+    const bands = await j.page
+      .locator('.rl-cmt, .rl-anchor')
+      .evaluateAll((all) => all.map((band) => band.textContent ?? ''));
+    expect(bands.length, 'the comment is tinted').toBeGreaterThan(0);
+    // Every band begins at its line's text: never with an indent or a marker.
+    for (const band of bands) expect(band).not.toMatch(/^(?:\s|(?:[-*+]|\d+[.)])\s)/);
+    // Each commented item has a band over its words.
+    for (const words of ['Connection worked!', 'We should of course', 'Third item']) {
+      expect(
+        bands.some((band) => band.includes(words)),
+        `a band over "${words}"`,
+      ).toBe(true);
+    }
+    // And none lies left of the bullets: the tinted boxes are the text's alone.
+    const outside = await j.page.evaluate(() => {
+      const bullets = [...document.querySelectorAll<HTMLElement>('.cm-line')]
+        .filter((line) => /Connection|We should|Third item/.test(line.textContent ?? ''))
+        .map((line) => line.getBoundingClientRect().left);
+      const left = Math.min(
+        ...[...document.querySelectorAll('.rl-cmt, .rl-anchor')].flatMap((band) =>
+          [...band.getClientRects()].map((box) => box.left),
+        ),
+      );
+      return { left, lines: bullets };
+    });
+    // The leftmost tinted box starts well in from the line's own left edge (the indent and the
+    // bullet are in between).
+    expect(outside.left).toBeGreaterThan(Math.min(...outside.lines) + 20);
+    await j.shot('list-tint', { clip: { x: 100, y: 60, width: 760, height: 330 } });
+  });
+});

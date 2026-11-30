@@ -1,5 +1,6 @@
-// The local images of a preview (#344): the image files that a document links to, loaded from beside
-// it for the page to show. The extension is sandboxed and may read one file, the document, so it has
+// The images of a preview (#344): the image files that a document links to, loaded from beside it,
+// and the pictures that it embeds as base64 (`data:image/png;base64,…`, #1622), decoded from its own
+// text, for the page to show. The extension is sandboxed and may read one file, the document, so it has
 // the read-only exception for files (RedlinesPreview.entitlements); everything that this file asks
 // of the exception is here, so that what it may be used for is read in one place. It loads an image
 // by the rule that the app serves them by (src-tauri/src/images.rs, src/images.ts): a file inside
@@ -8,7 +9,9 @@
 // no link leads out of the project to. A project that is too broad (the disk's root, the home
 // folder, a folder above it) is its document's own folder alone, with no subfolder, as the app
 // treats it (src-tauri/src/project.rs). It loads no more than a preview can hold, and reads nothing
-// that the document didn't name. Shared by the extension and by the command line that tests it.
+// that the document didn't name. An embedded picture reads no file, and is held to what a file is:
+// its bytes say that it is an image the preview shows, whatever its address says, and it counts in the
+// same limits. Shared by the extension and by the command line that tests it.
 
 import Foundation
 
@@ -95,14 +98,22 @@ enum PreviewImages {
     }
 
     /// The images that the document at `document` links to, by the paths `sources` that it wrote, in
-    /// order, as many as may be loaded. A source that may not be loaded, and one that isn't there, is
-    /// left out: the page shows its alt text instead.
+    /// order, and the pictures that it embeds, by their whole addresses (`data:image/png;base64,…`),
+    /// as many as may be loaded. A source that may not be loaded, and one that isn't there, is left
+    /// out: the page shows its alt text instead.
     static func load(_ sources: [String], from document: URL, home: String? = PreviewImages.homeFolder()) -> [Loaded] {
         let project = project(of: document, home: home)
         let folder = realPath(document.deletingLastPathComponent().path) ?? document.deletingLastPathComponent().path
         var loaded: [Loaded] = []
         var total = 0
         for source in sources.prefix(maxImages) {
+            // An address that holds its picture is no path, whatever it holds.
+            if isDataAddress(source) {
+                guard let image = dataPicture(source, name: "img-\(loaded.count)", budget: maxTotalBytes - total) else { continue }
+                total += image.data.count
+                loaded.append(Loaded(source: source, image: image))
+                continue
+            }
             guard let path = candidate(source, in: folder),
                   let real = realPath(path),
                   isInside(real, project: project),
@@ -113,6 +124,49 @@ enum PreviewImages {
         }
         return loaded
     }
+
+    // MARK: Embedded pictures
+
+    /// Whether `source` is a `data:` address. Only its start is looked at: a picture's address can be
+    /// hundreds of kilobytes.
+    static func isDataAddress(_ source: String) -> Bool {
+        source.prefix(5).lowercased() == "data:"
+    }
+
+    /// The extension of a file that a picture's media type stands for, so that an embedded picture is
+    /// held to the rule that a file is held to by its name (`mimeType(ofExtension:head:)`).
+    private static let dataExtensions: [String: String] = [
+        "png": "png", "apng": "apng", "jpeg": "jpg", "jpg": "jpg", "pjpeg": "jpg", "gif": "gif",
+        "webp": "webp", "avif": "avif", "jxl": "jxl", "heic": "heic", "heif": "heif",
+        "bmp": "bmp", "x-ms-bmp": "bmp", "x-icon": "ico", "vnd.microsoft.icon": "ico",
+        "tiff": "tif", "svg+xml": "svg",
+    ]
+
+    /// The picture that the `data:` address `source` holds, if the preview shows it: the media type of
+    /// an image that has a name here, base64 that decodes (a browser takes it without its padding,
+    /// and so does this), no more than an image may be and than there is room for, and bytes that say
+    /// what it is, as a file's do. Nothing for anything else.
+    static func dataPicture(_ source: String, name: String, budget: Int) -> PreviewImage? {
+        guard let comma = source.firstIndex(of: ",") else { return nil }
+        let head = source[..<comma].lowercased()
+        guard head.hasPrefix("data:image/"), head.hasSuffix(";base64") else { return nil }
+        let media = head.dropFirst("data:image/".count).dropLast(";base64".count)
+        guard let subtype = media.split(separator: ";", omittingEmptySubsequences: false).first,
+              let ext = dataExtensions[String(subtype)]
+        else { return nil }
+        let letters = source[source.index(after: comma)...]
+        // No more letters than an image of the most that may be loaded makes, before any is decoded.
+        let room = min(maxImageBytes, budget)
+        guard room > 0, letters.utf8.count <= (room / 3 + 1) * 4 else { return nil }
+        let missing = (4 - letters.utf8.count % 4) % 4
+        guard missing != 3, let data = Data(base64Encoded: String(letters) + String(repeating: "=", count: missing)),
+              !data.isEmpty, data.count <= room,
+              let mime = mimeType(ofExtension: ext, head: data.prefix(headBytes))
+        else { return nil }
+        return PreviewImage(name: name, mimeType: mime, data: data)
+    }
+
+    // MARK: Local images
 
     /// The path that a document in `folder` means by `source`: a path from the folder, or an
     /// absolute one. Nothing that isn't a plain path.
@@ -179,7 +233,12 @@ enum PreviewImages {
     /// its bytes. An SVG is shown in an `<img>`, where nothing in it runs and nothing it names is
     /// loaded, and the page's policy allows only `cid:`.
     static func mimeType(ofFileNamed path: String, head: Data) -> String? {
-        let ext = (path as NSString).pathExtension.lowercased()
+        mimeType(ofExtension: (path as NSString).pathExtension.lowercased(), head: head)
+    }
+
+    /// `mimeType(ofFileNamed:head:)` for a name that is its extension, lowercase: a file's, or the one
+    /// that the media type of an embedded picture stands for.
+    static func mimeType(ofExtension ext: String, head: Data) -> String? {
         let bytes = [UInt8](head.prefix(headBytes))
         if ext == "svg" { return svgMarkup(bytes) ? "image/svg+xml" : nil }
         guard rasterNames.contains(ext) else { return nil }

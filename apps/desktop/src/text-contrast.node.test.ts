@@ -2,7 +2,8 @@
 // page in every theme, and WCAG exempts only the text of inactive controls: so --rl-ink-3 may color
 // a disabled control's text and a decorative glyph, and nothing else. Hints, placeholders,
 // captions, timestamps, empty states and the labels of controls at rest are --rl-ink-2 (which
-// plugins/themes holds to 4.5:1 on the page, the tint and the card) or darker. The style sources
+// plugins/themes holds to 4.5:1 on the page, the tint and the card) or darker. One placeholder is
+// the exception, by Stephan's choice (#1591): Ask's suggested question, below. The style sources
 // are read as files, because tests don't process CSS, as interface-text.node.test.ts does for sizes.
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -12,6 +13,18 @@ const repo = new URL('../../../', import.meta.url);
 
 /** Selectors whose text is decorative, not read: a glyph that is drawn, never a word. */
 const DECORATIVE = new Set<string>([]);
+
+/**
+ * Ask's suggested question in an empty field, drawn lighter than a placeholder, in the tertiary
+ * gray, so that it reads as a suggestion and not as typed text: Stephan's choice (#1591). The
+ * person never has to read it to use the field, and a screen reader is told it, with the key that
+ * takes it, as the field's description (`plugins/agents/src/field.ts`). Every other placeholder
+ * keeps 4.5:1.
+ */
+const SUGGESTION = new Set<string>([
+  '.rl-chat-field[data-suggestion]::placeholder',
+  '.rl-qa-composer textarea[data-suggestion]::placeholder',
+]);
 
 function sources(): string[] {
   const folders = [
@@ -90,7 +103,10 @@ describe('text contrast (#578)', () => {
   it('colors text with --rl-ink-3 only in a disabled control or a decorative glyph', () => {
     const wrong = all.flatMap(({ file, uses }) =>
       uses
-        .filter((selector) => !disabledOnly(selector) && !DECORATIVE.has(selector))
+        .filter(
+          (selector) =>
+            !disabledOnly(selector) && !DECORATIVE.has(selector) && !SUGGESTION.has(selector),
+        )
         .map((selector) => `${file}: ${selector}`),
     );
     expect(

@@ -11,7 +11,9 @@
 //   so is any note an author left in the text (GitHub and a copy hide them too).
 // - An image is its alt text, unless it is a file beside the document that the host (the extension)
 //   has loaded and says so, by the path the document wrote and a name to show it by: then it is
-//   `<img src="cid:name">`, which Quick Look answers from the attachments of its reply.
+//   `<img src="cid:name">`, which Quick Look answers from the attachments of its reply. A picture
+//   that the document embeds as base64 (`data:image/png;base64,…`) is the same, named by its
+//   address, which the host decodes (data-pictures.ts).
 //   An `<img>` tag of the document (html.ts) is the same image, at its `width` and `height` if it
 //   wrote them (#629).
 // - A chunk of R Markdown or Quarto, a fence whose info string is written in braces
@@ -26,6 +28,7 @@
 import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 import type { CompileContext, HtmlExtension } from 'micromark-util-types';
+import { dataPictureOf, keepDataPictures } from './data-pictures.ts';
 import { markDivs } from './divs.ts';
 import { Html } from './html.ts';
 
@@ -153,19 +156,24 @@ function extension(html: Html): HtmlExtension {
 const IMAGE =
   /<img src="([^"]*)" alt="([^"]*)"(?: title="[^"]*")?(?: width="(\d{1,5}%?)")?(?: height="(\d{1,5}%?)")? \/>/g;
 
-/** The most local images that a document is asked about: a preview shows no more. */
+/** The most images that a document is asked about, local and embedded: a preview shows no more. */
 const MAX_IMAGES = 40;
+
+/** An image's `src` as the document wrote it: micromark escapes its quotes and ampersands. */
+function unescaped(src: string): string {
+  return src
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
 
 /** The file path that an image's `src` stands for, as the document wrote it: micromark writes it
  * percent-encoded and with its quotes and ampersands escaped. Null for an address that isn't a path:
  * one with a scheme (`https:`, `data:`, `file:`, a drive letter), a network path (`//host/x`) or
  * none. A query or a fragment is not part of a path. */
 export function localImagePath(src: string): string | null {
-  const written = src
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
+  const written = unescaped(src);
   if (/^(?:[A-Za-z][A-Za-z0-9+.-]*:|\/\/)/.test(written)) return null;
   const path = written.split(/[?#]/, 1)[0] ?? '';
   try {
@@ -176,20 +184,27 @@ export function localImagePath(src: string): string | null {
   }
 }
 
-/** The paths of the local images in a document's HTML, in the order they come, each once, as many as
- * a preview asks about. */
-export function localImageSources(html: string): string[] {
+/** What the host is asked for, and answers by, for an image's `src`: its path, or the address of the
+ * picture that the document embeds as base64 (data-pictures.ts). */
+function imageKey(src: string): string | null {
+  return localImagePath(src) ?? dataPictureOf(unescaped(src));
+}
+
+/** The images in a document's HTML that the host may be asked for, in the order they come, each
+ * once, as many as a preview asks about: the paths of the local ones, as the document wrote them
+ * (`localImagePath`), and the addresses of those embedded as base64 (`dataPictureOf`), whole. */
+export function imageSources(html: string): string[] {
   const found = new Set<string>();
   for (const [, src] of html.matchAll(IMAGE)) {
-    const path = localImagePath(src ?? '');
-    if (path !== null) found.add(path);
+    const key = imageKey(src ?? '');
+    if (key !== null) found.add(key);
     if (found.size >= MAX_IMAGES) break;
   }
   return [...found];
 }
 
-/** The images that the host loaded, by the path that the document wrote, and the name that the page
- * shows each by (`cid:name`). */
+/** The images that the host loaded, by the path or the `data:` address that the document wrote, and
+ * the name that the page shows each by (`cid:name`). */
 export type LoadedImages = ReadonlyMap<string, string>;
 
 /** A name that is safe to put in a URL and an attribute: the host makes them, and no more is trusted. */
@@ -210,22 +225,26 @@ function classOfItems(html: string): string {
 /** micromark's HTML of Markdown `source`, with nothing changed: where its images are. */
 function rawHtml(source: string, pandoc = false): string {
   const html = new Html();
-  const divs = markDivs(source);
+  // micromark writes no address for a `data:` image: the pictures embedded as base64 are marked, so
+  // that it keeps theirs, and the marks go from its HTML (data-pictures.ts).
+  const kept = keepDataPictures(source);
+  const divs = markDivs(kept.text);
   const drawn = micromark(divs.text, {
     // One tilde is a subscript in Pandoc (quarto.ts) and a strikethrough in GitHub's Markdown.
     extensions: [gfm({ singleTilde: !pandoc })],
     htmlExtensions: [gfmHtml(), extension(html)],
   });
-  return divs.finish(drawn + html.end());
+  return kept.finish(divs.finish(drawn + html.end()));
 }
 
-/** The local images that Markdown `source` links to (`localImageSources`). */
+/** The images that Markdown `source` links to or embeds, for the host to load (`imageSources`). */
 export function markdownImages(source: string): string[] {
-  return localImageSources(rawHtml(source));
+  return imageSources(rawHtml(source));
 }
 
 /** The HTML of Markdown `source`, to go inside the page's document. Each image is its alt text,
- * except those in `images`, which the host loaded: those are the pictures. */
+ * except those in `images`, which the host loaded (or decoded, for a picture embedded as a `data:`
+ * address): those are the pictures. */
 export function markdownToHtml(
   source: string,
   images: LoadedImages = new Map(),
@@ -233,8 +252,8 @@ export function markdownToHtml(
 ): string {
   return classOfItems(rawHtml(source, pandoc))
     .replace(IMAGE, (_, src: string, alt: string, width?: string, height?: string) => {
-      const path = localImagePath(src);
-      const name = path === null ? undefined : images.get(path);
+      const key = imageKey(src);
+      const name = key === null ? undefined : images.get(key);
       return name !== undefined && NAME.test(name)
         ? `<img class="rl-image" src="cid:${name}" alt="${alt}"${width ? ` width="${width}"` : ''}${height ? ` height="${height}"` : ''}>`
         : `<span class="rl-image">${alt}</span>`;

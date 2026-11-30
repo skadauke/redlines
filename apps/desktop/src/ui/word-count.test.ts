@@ -139,6 +139,30 @@ describe('the lines and characters', () => {
   });
 });
 
+describe('a picture embedded as a data: address (#1622)', () => {
+  /** Hundreds of letters that a reader never sees: words to a program that splits on spaces. */
+  const picture = `data:image/png;base64,${'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'.repeat(500)}`;
+  const doc = `Three words here ![A red caret](${picture}) and two.\n\nA second ![](${picture}) paragraph.\n`;
+  const bare = doc.replaceAll(picture, '');
+
+  it('is no word, and none of its letters is a character', () => {
+    const none = { from: 0, to: 0 };
+    expect(wordsIn(doc, none)).toEqual(wordsIn(bare, none));
+    expect(wordsIn(doc, none).parts.characters).toBeLessThan(120);
+  });
+
+  it('is none of a selection’s words or characters, in a selection that holds it whole', () => {
+    const from = doc.indexOf('here');
+    const to = doc.indexOf(' and');
+    const bareFrom = bare.indexOf('here');
+    const bareTo = bare.indexOf(' and');
+    const counted = wordsIn(doc, { from, to });
+    expect(counted).toEqual(wordsIn(bare, { from: bareFrom, to: bareTo }));
+    expect(counted.selected).toBeGreaterThan(0);
+    expect(counted.parts.selectedCharacters).toBeLessThan(40);
+  });
+});
+
 describe('createWordCount', () => {
   const setup = (visible = true, total = 1204) => {
     const parent = document.createElement('div');
