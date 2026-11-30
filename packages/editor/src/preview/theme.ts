@@ -1,7 +1,8 @@
 // The editor's look (design §5.1, §6.6), entirely through the tokens of @redlines/themes: a
 // centered column on the page, text in the theme's ink and fonts, and Markdown drawn as the
 // finished document. Syntax shown around the caret is in the quiet syntax gray. Color is kept
-// for people: the caret is yours, in your author color unless the host sets --rl-caret.
+// for people: the caret is yours, in your author color (the one you picked, `--rl-author-me`)
+// unless the host sets --rl-caret.
 
 import { EditorView } from '@codemirror/view';
 
@@ -125,7 +126,7 @@ export const baseThemeSpec: ThemeSpec = {
     // to its width and the page scroll sideways.
     minWidth: '0',
     padding: `${s(32)} var(--rl-margin, 24px) 30vh`,
-    caretColor: 'var(--rl-caret, var(--rl-author-1))',
+    caretColor: 'var(--rl-caret, var(--rl-author-me, var(--rl-author-1)))',
     // The text cursor, also in hosts whose chrome sets the default arrow.
     cursor: 'text',
   },
@@ -780,7 +781,7 @@ export const baseThemeSpec: ThemeSpec = {
     left: '0',
     top: '0.12em',
     bottom: '0.12em',
-    borderLeft: '1px solid var(--rl-caret, var(--rl-author-1))',
+    borderLeft: '1px solid var(--rl-caret, var(--rl-author-me, var(--rl-author-1)))',
   },
   '.cm-line:has(> .rl-tc-active)': { caretColor: 'transparent' },
   // CodeMirror's buffers beside a widget and its line-end break are inline boxes in the row, each of

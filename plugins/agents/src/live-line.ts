@@ -621,10 +621,11 @@ export function createLiveLines(deps: LiveLinesDeps): LiveLines {
     const handle = agentHandle(agent, me);
     const parsed = deps.getParsed();
     const met = deps.getMet?.() ?? null;
-    let colors = assignColors(parsed, me, met);
+    const picked = deps.author.color;
+    let colors = assignColors(parsed, me, met, picked);
     if (!colors.has(handle)) {
       const people = [...parsed.ledger.people, { handle, name: '' }];
-      colors = assignColors({ ...parsed, ledger: { ...parsed.ledger, people } }, me, met);
+      colors = assignColors({ ...parsed, ledger: { ...parsed.ledger, people } }, me, met, picked);
     }
     return { color: `rl-author-${colors.get(handle) ?? 0}` };
   }

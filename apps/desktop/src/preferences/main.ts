@@ -551,6 +551,10 @@ async function startWelcome(): Promise<void> {
       saveIdentity: (name, handle) => {
         settings = updateSettings({ identity: { name, handle } });
       },
+      color: settings.authorColor,
+      saveColor: (color) => {
+        settings = updateSettings({ authorColor: color });
+      },
       agents: noAgentsHere ? () => Promise.resolve([]) : found,
       ...(noAgentsHere ? { agentsUnavailable: noAgentsHere } : {}),
       defaultAgent: settings.defaultAgent,

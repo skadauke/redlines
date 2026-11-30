@@ -15,6 +15,8 @@ function setup(over: Partial<WelcomeDeps> = {}) {
     container,
     identity: { name: 'Ada Lovelace', handle: 'ada' },
     saveIdentity: vi.fn(),
+    color: 1,
+    saveColor: vi.fn(),
     agents: () =>
       Promise.resolve([
         { id: 'claude', name: 'Claude Code' },
@@ -148,6 +150,92 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     await tick();
     expect(deps.install.skills).not.toHaveBeenCalled();
     expect(deps.install.commandLine).toHaveBeenCalledOnce();
+  });
+});
+
+describe('your color, on the first screen (#1316)', () => {
+  const swatch = (container: HTMLElement, name: string) =>
+    container.querySelector<HTMLButtonElement>(`.rl-colors button[aria-label="${name}"]`)!;
+  const checked = (container: HTMLElement) =>
+    container.querySelector('.rl-colors [aria-checked="true"]')?.getAttribute('aria-label');
+
+  it('offers the theme’s eight author colors, red chosen, and a line that shows it', () => {
+    const { container, deps } = setup();
+    void runWelcome(deps);
+    const names = [...container.querySelectorAll('.rl-colors button')].map((b) =>
+      b.getAttribute('aria-label'),
+    );
+    expect(names).toEqual([
+      'Red',
+      'Violet',
+      'Teal',
+      'Blue',
+      'Magenta',
+      'Green',
+      'Gold',
+      'Sky blue',
+    ]);
+    expect(checked(container)).toBe('Red');
+    const group = container.querySelector('.rl-colors')!;
+    expect(group.getAttribute('role')).toBe('radiogroup');
+    expect(group.getAttribute('aria-label')).toBe('Your color');
+    expect(container.querySelector('.rl-color-sample')?.textContent).toBe(
+      'Your changes will look like this and this.',
+    );
+  });
+
+  it('starts with the color Preferences hold', () => {
+    const { container, deps } = setup({ color: 5 });
+    void runWelcome(deps);
+    expect(checked(container)).toBe('Magenta');
+  });
+
+  it('saves the color chosen with Continue, with or without a new name', () => {
+    const { container, deps, click } = setup();
+    void runWelcome(deps);
+    swatch(container, 'Blue').click();
+    expect(checked(container)).toBe('Blue');
+    // The line is drawn in it.
+    expect(
+      container
+        .querySelector<HTMLElement>('.rl-color-sample')!
+        .style.getPropertyValue('--rl-swatch'),
+    ).toBe('var(--rl-author-4)');
+    expect(deps.saveColor).not.toHaveBeenCalled();
+    click('Continue');
+    expect(deps.saveColor).toHaveBeenCalledExactlyOnceWith(4);
+  });
+
+  it('saves the first color too, so that the answer is kept as it was made', () => {
+    const { deps, click } = setup();
+    void runWelcome(deps);
+    click('Continue');
+    expect(deps.saveColor).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('saves nothing on Skip, whatever was chosen', () => {
+    const { container, deps, click, step } = setup();
+    void runWelcome(deps);
+    swatch(container, 'Gold').click();
+    click('Skip');
+    expect(step()).toBe('2');
+    expect(deps.saveColor).not.toHaveBeenCalled();
+    expect(deps.saveIdentity).not.toHaveBeenCalled();
+  });
+
+  it('chooses a swatch with the arrow keys, and Return there does not go on', () => {
+    const { container, deps, step } = setup();
+    void runWelcome(deps);
+    const red = swatch(container, 'Red');
+    red.focus();
+    red.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(checked(container)).toBe('Violet');
+    expect(document.activeElement).toBe(swatch(container, 'Violet'));
+    swatch(container, 'Violet').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    expect(step()).toBe('1');
+    expect(deps.saveColor).not.toHaveBeenCalled();
   });
 });
 
