@@ -3867,8 +3867,8 @@ refused where the edit can be made without tracking (#1601). The refusals that s
 write sets right: an unreadable ledger, a file that ends inside unclosed code or a comment, Redlines'
 own markup in the new text, and an author nobody named. Another person's pending change in the
 edit's way (their line break taken in or changed with other text, their changes the edit would hide
-in code) is theirs to accept, not to edit around without tracking: it stays a refusal, until the
-question of accepting it covers Track Changes on too. An edit that can't be made without tracking
+in code) is theirs to accept, not to edit around without tracking: the person is asked whether to
+accept it, and the edit is tracked after (below, "With Track Changes on"). An edit that can't be made without tracking
 either is refused in the same words, so that nobody is asked a question whose yes would be refused.
 A block key (Return, Shift-Return, Backspace, Delete, Tab and Shift-Tab, and Indent and Outdent)
 that Track Changes refuses asks the same, in the words of its refusal ("Taking this item out of its
@@ -3895,16 +3895,43 @@ ask again" covers every question of an edit that can't be tracked: a person who 
 want any of them asked.
 
 **With Track Changes off** an edit that §3.10 refuses, because it can't be made without changing the
-pending changes around it, is asked about in the same way, with its own title, "This edit can't be
-made without accepting Bo Chen's 2 pending changes in this paragraph. Make the edit?", Cancel and
-Make Edit, and no "Don't ask again". The pending changes in the smallest unit that holds the edit
-(§3.12), the person's own and other people's, are accepted, and the edit is made on the text that
-results, as one step, so that one Undo gives back the file as it was. It is asked only where that
-unit holds a change to accept: comments and highlights are not changes, and an edit beside them
-alone is written without a question. Rejecting is never chosen for
-the person. It is asked every time, since no answer to it stands for the next edit: the changes are
-gone after the first. Where accepting them doesn't let the edit be made either, the refusal stands as
-before. The same words are used for an input method's composition, asked about when it ends.
+pending changes around it, is asked about in the same way, with its own title, "Making this edit
+accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?", Cancel and Make Edit, and no
+"Don't ask again" (#1601). The pending changes in the smallest unit that holds the edit (§3.12), the
+person's own and other people's, are accepted, and the edit is made on the text that results, as one
+step, so that one Undo gives back the file as it was. Where accepting those doesn't let the edit be
+made, one change of the unit right before it is tried alone, the nearest first, then one of the unit
+right after; then each of them with the unit's own; only then all of the unit before or after, alone
+and with the unit's own, and last all of them. So the smallest set is accepted, and nothing that
+isn't in the edit's way: another person's line break at the end of the paragraph before is in the
+way of a heading typed at the start of this one (#107), and is accepted alone, while another change
+in that paragraph, or in this one, stays pending. A blank line between two units is a paragraph
+break's own (#111), with no unit of its own. The title then says where they are: "next to this
+paragraph", or "here" on a blank line. Where the refusal says what the edit would do to them, the
+title does too: "This edit would hide Bo Chen's pending change inside code. Accept it and make the
+edit?" for a backtick that would make code of them, and "This edit would accept a pending change
+whose author is unknown in this paragraph. Make the edit?" for a change that no ledger entry names.
+It is asked only where those units hold a change to accept: comments and highlights are not changes,
+and an edit beside them alone is written without a question, or refused, as a backslash in front of
+a comment's marker is. Rejecting is never chosen for the person. It is asked every time, since no
+answer to it stands for the next edit: the changes are gone after the first. Where accepting them
+doesn't let the edit be made either, the refusal stands as before. The same words are used for an
+input method's composition, asked about when it ends.
+
+**With Track Changes on** an edit that another person's pending change is in the way of, which no
+unit holds either (their line break taken in or changed together with other text, or their changes
+that the edit would hide in code), is asked about in the same way, never made without tracking: "This
+edit would take in Bo Chen's pending line break. Accept it and make the edit?" Make Edit accepts the
+changes around it, as above, and tracks the edit on the text that results, as one step.
+
+A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
+the same way, with Track Changes on or off, where accepting the pending changes around the caret
+(in the same order: its unit, then the units next to it) lets the key be made: Delete before an item
+whose only text is Bo Chen's deletion, Tab in an empty item that his line break made. Make Edit
+accepts them and makes the key on the text they leave, tracked with Track Changes on, as one step.
+This question comes before the one of making the key without tracking: a change whose acceptance
+lets the key be made was what it was refused for. Where accepting doesn't let the key be made (an
+item emptied under a line of text still reads as that text's underline), the refusal stands.
 
 ### 3.14 Moving blocks
 
