@@ -167,7 +167,14 @@ test.describe('a code block in a list item @blocks', () => {
             const starts = tops.map((top) =>
               Math.min(...rects.filter((rect) => Math.round(rect.top) === top).map((r) => r.left)),
             );
-            return { box: line.getBoundingClientRect().left, starts };
+            const style = getComputedStyle(line);
+            return {
+              box: line.getBoundingClientRect().left,
+              // What the box puts before its text: its bar, which keeps its size at every text
+              // size, and its padding, which follows it.
+              before: parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft),
+              starts,
+            };
           };
           return { code: find(code), quote: find(words) };
         },
@@ -178,16 +185,17 @@ test.describe('a code block in a list item @blocks', () => {
     // Each wraps to a second line at least.
     expect(closed.code.starts.length, 'the code wraps').toBeGreaterThan(1);
     expect(closed.quote.starts.length, 'the quote wraps').toBeGreaterThan(1);
-    // Code: a first line and a wrapped line start at the padding, 16px in the box.
+    // Code: a first line and a wrapped line start at the padding.
     for (const start of closed.code.starts) {
-      expect(Math.abs(start - closed.code.box - 16), 'code starts at its padding').toBeLessThan(
-        1.5,
-      );
+      expect(
+        Math.abs(start - closed.code.box - closed.code.before),
+        'code starts at its padding',
+      ).toBeLessThan(1.5);
     }
-    // A quote: after its bar (2px) and its padding (18px), on every line.
+    // A quote: after its bar and its padding, on every line.
     for (const start of closed.quote.starts) {
       expect(
-        Math.abs(start - closed.quote.box - 20),
+        Math.abs(start - closed.quote.box - closed.quote.before),
         'the quote’s words start after its bar',
       ).toBeLessThan(1.5);
     }
