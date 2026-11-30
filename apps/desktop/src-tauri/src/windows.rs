@@ -435,7 +435,9 @@ impl Windows {
     }
 
     /// The window whose document is the file at `path`, the frontmost first, whatever links lead
-    /// to it: both sides are compared as their real paths (#1351).
+    /// to it: both sides are compared as their real paths (#1351). The command line reaches the
+    /// windows on Unix alone (`command_line/documents.rs`).
+    #[cfg(unix)]
     pub fn holding(&self, path: &std::path::Path) -> Option<String> {
         let held: Vec<(String, String)> = self
             .lock()
