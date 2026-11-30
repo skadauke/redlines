@@ -120,6 +120,7 @@ import {
 } from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage, printTitle } from './print.ts';
 import { exportToWord } from './word-export.ts';
+import { isQuartoFile, renderWithQuarto } from './quarto-render.ts';
 import {
   embeddedSources,
   embeddedText,
@@ -283,6 +284,10 @@ let ui: EditorUiState | null = null;
 let zoom: PageZoom | null = null;
 /** What the menu bar was last told, which ⌘+ typed as "+" asks whether its row is enabled. */
 let menuState: MenuState | null = null;
+/** Whether Quarto is installed where the app looks for it (File › Render with Quarto…, #1605). */
+let quartoFound = false;
+/** Whether a render with Quarto is under way in this window: it renders one document at a time. */
+let quartoRendering = false;
 /** Whether comments being written wait a moment to be kept (`ReviewOptions.onDraftsPending`). */
 let draftsPending = false;
 
@@ -2400,6 +2405,35 @@ const commands: MenuCommands = {
       notice.flash('Couldn’t export the PDF.');
     });
   },
+  renderWithQuarto: () => {
+    const path = controller.state.path;
+    // One render at a time in a window: the app refuses another, and says so in words no one needs.
+    if (!isQuartoFile(path) || quartoRendering) return;
+    quartoRendering = true;
+    void renderWithQuarto({
+      host,
+      path,
+      name: controller.state.name,
+      // The text as the file has it, with its pending changes: the render takes them accepted.
+      text: editor.getDoc(),
+      working: (cancel) =>
+        notifications.show({
+          key: 'quarto-render',
+          text: 'Rendering with Quarto…',
+          // Its one button, and Esc on it, stop Quarto and all it started.
+          dismissLabel: 'Cancel',
+          onDismiss: cancel,
+        }),
+      say: (words) => notice.flash(words),
+    })
+      .catch((error: unknown) => {
+        console.error('Could not render with Quarto', error);
+        notice.flash('Couldn’t render with Quarto.');
+      })
+      .finally(() => {
+        quartoRendering = false;
+      });
+  },
   openDocx: () =>
     void openWord({
       host,
@@ -2583,6 +2617,18 @@ let nativeMenu: NativeMenu | null = null;
 /** The documents of Open Recent that are still there: the list the menu shows. */
 let recentShown: readonly string[] = [];
 
+/** Asks whether Quarto is installed, again each time the window comes to the front. */
+function checkQuarto(): void {
+  void host
+    .findQuarto?.()
+    .then((found) => {
+      if (found === quartoFound) return;
+      quartoFound = found;
+      render();
+    })
+    .catch(() => {});
+}
+
 /**
  * Looks again at which of the recent documents are still there, and redraws the menu if that
  * changed. Called when the list changes, anywhere, and when the window gets focus.
@@ -2667,6 +2713,7 @@ function render(): void {
     zoom: zoom?.level() ?? null,
     textSize: settings.textSize,
     hasFile: doc.path !== null,
+    quartoRender: quartoFound && isQuartoFile(doc.path),
     recent: recentShown,
     activeCommands: ui.activeCommands,
     enabledCommands: ui.enabledCommands,
@@ -2987,10 +3034,12 @@ window.addEventListener('focus', () => {
   void sidebar.refresh();
   void refreshRecent();
   void refreshSavedImages();
+  checkQuarto();
 });
 // Undo and Redo are the document's or a field's, by where the keys are: the menu follows them,
 // also when they go to another window, Preferences.
 for (const type of ['focus', 'blur', 'focusin', 'focusout']) window.addEventListener(type, render);
 void refreshRecent();
+checkQuarto();
 render();
 focusEditor();

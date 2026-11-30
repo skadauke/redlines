@@ -193,6 +193,7 @@ import {
 
 export type * from './api.ts';
 export { followText } from './anchor.ts';
+export { blockStartAt } from './blocks/structure.ts';
 export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
