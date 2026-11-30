@@ -977,6 +977,16 @@ function outdent(state: EditorState, block: Block): KeyEdit {
   );
 }
 
+/** The prefix and number of a numbered item on `line`, or of an empty item (no number): an item
+ * that reads as text of a paragraph right above it, unless it is numbered 1. Null for any other
+ * line. */
+function itemNumberedOn(line: { text: string }): RegExpExecArray | null {
+  return (
+    /^([ \t>]*)(\d{1,9})[.)](?:[ \t]|$)/.exec(line.text) ??
+    /^([ \t>]*)(?:[-+*]|(\d{1,9})[.)])[ \t]*$/.exec(line.text)
+  );
+}
+
 /**
  * The first item of a list at the top level, out of the list: a paragraph. A one-item list as the
  * format's block change; otherwise the break and the item's marker replaced by a blank line, as a
@@ -1028,7 +1038,13 @@ function outOfList(
   // empty; an underline), which the format's reading of them would also differ on (#248).
   const bodyFirst =
     line.number === 1 || (matter && doc.lineAt(above.lines.to).number === line.number - 1);
-  if (!prev && bodyFirst && state.field(trackingField, false)) {
+  // (An item numbered other than 1, or an empty one, right under it takes the blank line below, in
+  // one replacement of the item's line, which the format writes as a replacement of the list where
+  // no finer form reads alike: the lines below are the list's then, #291.)
+  const numberBelow =
+    ownEnd.number < doc.lines ? itemNumberedOn(doc.line(ownEnd.number + 1)) : null;
+  const blankBelow = numberBelow !== null && numberBelow[2] !== '1';
+  if (!prev && bodyFirst && !blankBelow && state.field(trackingField, false)) {
     for (let n = line.number + 1; n <= doc.lines; n++) {
       const row = doc.line(n).text;
       if (/^[ \t>]*$/.test(row)) break;
@@ -1053,10 +1069,7 @@ function outOfList(
   // The next item, numbered other than 1, right under it would be read into the paragraph.
   const last = ownEnd;
   if (last.number < doc.lines) {
-    const next = doc.line(last.number + 1);
-    const number =
-      /^([ \t>]*)(\d{1,9})[.)](?:[ \t]|$)/.exec(next.text) ??
-      /^([ \t>]*)(?:[-+*]|(\d{1,9})[.)])[ \t]*$/.exec(next.text);
+    const number = itemNumberedOn(doc.line(last.number + 1));
     if (number && number[2] !== '1') {
       // The first line of the file, Track Changes on: the format takes the marker out as a change
       // of its own, and has no place for the blank line that this item's number needs after it
@@ -1072,7 +1085,12 @@ function outOfList(
         };
       }
       const words = holdsOthersChange(state, first.from, last.to);
-      if (words && !state.field(trackingField, false)) return { ...nothing(state), refusal: words };
+      // (At the body's first line with Track Changes on, the blank line can't go beside the
+      // marker's removal as an edit of its own: the item's line is written again, which their
+      // change in it can't be.)
+      if (words && (!state.field(trackingField, false) || (!prev && bodyFirst))) {
+        return { ...nothing(state), refusal: words };
+      }
       if (words) {
         changes.push({ from: last.to + 1, insert: `${blankOf(number[1]!)}\n` });
       } else {
@@ -1117,6 +1135,18 @@ function outOfList(
     if (first.to > block.text.from && 'insert' in first) {
       const rest = { ...done };
       delete rest.caretAt;
+      // At the body's first line with Track Changes on, the item numbered other than 1 below takes
+      // the blank line, and the format writes the replacement of the list, whose opener stands
+      // alone on its line in front of the new text: the caret goes to the start of that text,
+      // after the first line break and the quote's prefix (#291). (Kept from the replacement's
+      // end, it would stand after the text, in front of the new blank line.)
+      if (blankBelow && bodyFirst && state.field(trackingField, false)) {
+        return {
+          ...rest,
+          selection: EditorSelection.single(first.from),
+          caretAfterText: { from: first.from, text: `\n${outer}` },
+        };
+      }
       return {
         ...rest,
         selection: EditorSelection.single(first.from),

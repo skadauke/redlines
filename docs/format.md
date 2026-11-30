@@ -1695,7 +1695,11 @@ those lines in front of such an item. Another person's pending insertion on thos
 to the newest view and none to the original, is no reason to refuse where none of the lines is one
 of those; a split of theirs is, where the three readings differ, because rejecting it would leave the
 indentation of the line after it behind (#291). The first item may follow front matter and the blank
-lines after it. A refusal says that the changes below are to be decided first,
+lines after it. Where the line right below the first item is an item numbered other than 1, or an
+empty item, the editor's Backspace writes the marker's removal and the blank line that keeps that item
+apart as one replacement of the item's line, which no finer form holds: the list is replaced (§3.12),
+its new text a paragraph and the rest of the list (`<!--sub k3x9 1. one\n2. two-->`⏎`one`⏎⏎`2. two`),
+and every order reads alike (#291). A refusal says that the changes below are to be decided first,
 or that the marker can be taken out with Track Changes off. The editor keeps the first item of a
 list in its list while a line below it would read as text of it, and says so. The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
@@ -3631,7 +3635,8 @@ at that rung. That line is then a line of the newest view, so the closer has a p
 blank line follows the unit already; with text right after the code, the unit is not written at
 that rung, and the next one decides. A list whose container holds any blocks, at the top of the
 document or in quotes and nothing else, may become several lists in its new text (an outdent out of
-a nested list splits its parent), so the list around the item takes the change there, its closer
+a nested list splits its parent), or a paragraph followed by lists (its first item out of the list,
+#291), so the list around the item takes the change there, its closer
 after the text that follows the code; that write is kept only where micromark reads its file as
 the newest view, since a closer alone at the margin in front of the next item of the list would
 start a new list there. The columns are counted after the quote markers in a quote (a CRLF break
