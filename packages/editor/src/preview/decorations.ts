@@ -856,6 +856,34 @@ export function keptPreviewDecorations(state: EditorState): DecorationSet {
   return state.field(previewField).decorations;
 }
 
+/** How far from the ends of a selection the syntax that its keys step over is looked for. */
+const NEAR = 64;
+
+/**
+ * The syntax the preview hides near the ends of a selection, for the keys that extend it to step
+ * over in one press (#1571). A selection shows no mark: an end that walked into hidden characters
+ * would select nothing a press at a time, and a deletion there would split the mark. A caret is no
+ * selection: it goes in, which shows the syntax.
+ */
+function hiddenNearSelection(state: EditorState, decorations: DecorationSet): DecorationSet {
+  if (state.selection.ranges.every((range) => range.empty)) return Decoration.none;
+  const found: Range<Decoration>[] = [];
+  const { length } = state.doc;
+  for (const { head } of state.selection.ranges) {
+    decorations.between(
+      Math.max(0, head - NEAR),
+      Math.min(length, head + NEAR),
+      (from, to, value) => {
+        // A replaced range with no widget is hidden syntax; one of a character has no inside.
+        if (value.point && !(value.spec as { widget?: unknown }).widget && to - from > 1) {
+          found.push(HIDDEN.range(from, to));
+        }
+      },
+    );
+  }
+  return Decoration.set(found, true);
+}
+
 const previewField = StateField.define<Preview>({
   create: (state) => previewOf(previewDecorations(state)),
   update: updatePreview,
@@ -863,6 +891,9 @@ const previewField = StateField.define<Preview>({
   provide: (field) => [
     EditorView.decorations.from(field, (value) => value.decorations),
     EditorView.atomicRanges.of((view) => view.state.field(field).breaks),
+    EditorView.atomicRanges.of((view) =>
+      hiddenNearSelection(view.state, view.state.field(field).decorations),
+    ),
   ],
 });
 

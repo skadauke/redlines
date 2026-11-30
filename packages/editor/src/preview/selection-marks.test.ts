@@ -3,6 +3,7 @@
 // of a formula and the source of a chip stay hidden, as they are away from the caret. Only a caret
 // in an element, or a selection made inside it, shows its source.
 
+import { selectCharLeft, selectCharRight } from '@codemirror/commands';
 import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
@@ -340,6 +341,30 @@ describe('the marks that start a block', () => {
     },
     60_000,
   );
+});
+
+describe('extending a selection over hidden syntax', () => {
+  const head = (editor: Editor) => editor.view.state.selection.main.head;
+
+  it('steps over the marks a selection hides in one press, and into those it shows', async () => {
+    // Shift-← from the text of a heading, whose #s are hidden: past them in one press, not three.
+    const heading = at(TEXT, '## Heading two');
+    const text = heading + 3;
+    const left = await editorOf(TEXT, text + 'Heading two'.length, text);
+    selectCharLeft(left.view);
+    expect(head(left), 'the #s are one step').toBe(heading);
+    // Shift-→ from the text of a link, past the hidden destination in one press.
+    const link = at(TEXT, '[link](https://example.com)');
+    const right = await editorOf(TEXT, link - 3, link + 5);
+    selectCharRight(right.view);
+    expect(head(right), 'the destination is one step').toBe(
+      link + '[link](https://example.com)'.length,
+    );
+    // From a caret, which shows what it is at, a press goes in a character.
+    const caret = await editorOf(TEXT, link);
+    selectCharRight(caret.view);
+    expect(head(caret), 'a caret goes in').toBe(link + 1);
+  });
 });
 
 describe('a callout folded as written', () => {
