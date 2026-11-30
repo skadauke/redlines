@@ -1768,13 +1768,15 @@ doesn't know the markers, and the item would be tight in the file and loose in t
 As one split the blank line is a line of the file as it is, and rejecting the split takes the blank
 line and the item away with it, the item above tight again.
 
-The same holds at the top level for a `-` item (#443): Return or Shift-Return at the start of the
+The same holds at the top level for a `-` item (#443): Return at the start of the
 first item of a `- ` list right under a line of text, with Track Changes on, is one split of the
 same form (`Fruit:<!--split k3x9-->\n\n- \n- apples`). Written as two changes, the blank line
 and the new item, an order of decisions that keeps the item and rejects the blank line would put
 an empty `-` right under the text, which Markdown reads as the text's underline. A bullet of `+`
 or `*`, and a number, read as text there, and keep the two changes. Backspace right after the key
-takes it back whole.
+takes it back whole. Shift-Return there is no new item but a line break in the item (#1568), as
+it is at the start of any item's text: `- \⏎  apples` (micromark 4.0.2: `<li><br />apples</li>`),
+with Track Changes on the item's text replaced (§3.12).
 
 **Tab under the empty item a Return just left (#1202).** Where the author's own Return made an empty
 item whose split's break holds a blank line before the next item, Tab on that next item would put

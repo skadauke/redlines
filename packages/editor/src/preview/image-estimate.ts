@@ -43,9 +43,8 @@ const SETTLE_MS = 250;
 
 /**
  * The text column's width in px as drawn, the text size, a line of text's height, and what a drawn
- * picture's line holds besides the picture (the space above its block, its padding, and the line
- * boxes CodeMirror's buffers around its widget make), as measured on a picture drawn now, or, before
- * one is, as it is worked out.
+ * picture's line holds besides the picture (the space above its block and its padding), as measured
+ * on a picture drawn now, or, before one is, as it is worked out.
  */
 interface Column {
   width: number;
@@ -227,7 +226,7 @@ const roomsPlugin = ViewPlugin.fromClass(
           }
           if (!Number.isFinite(around)) {
             const space = parseFloat(style.getPropertyValue('--rl-space-block')) || BLOCK_SPACE;
-            around = (space + 2 * OWN_PADDING) * scale + 2 * line;
+            around = (space + 2 * OWN_PADDING) * scale;
           }
           return { width, scale, line, around };
         },
