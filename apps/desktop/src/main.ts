@@ -740,12 +740,13 @@ const editor = createEditor(element('#editor'), {
   includes: {
     // Its bibliography and style are read by the same path (named-files.ts).
     read: readNamed,
-    open: (path) => {
+    // A ⇧-click on Open asks for a window of its own (#1587).
+    open: (path, options) => {
       const file = includedFile(path);
       if (file === null) return;
       host
         .allowDocument(file)
-        .then(() => controller.open(file))
+        .then(() => (options?.newWindow ? openInNewWindow(file) : controller.open(file)))
         .catch((error: unknown) => {
           notice.flash(typeof error === 'string' ? error : 'Couldn’t open the included file.');
         });
