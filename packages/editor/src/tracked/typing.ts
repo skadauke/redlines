@@ -1083,6 +1083,69 @@ export function untrackedWrite(
 }
 
 /** The author's edits as tracked changes, or nothing, with the reason, when they can't be. */
+/**
+ * The open empty item (`blocks/open.ts`): an empty list item that Markdown can't hold at its level
+ * yet, as the empty sub-item that Return and Tab open under a line of text, which the file reads as
+ * that text's setext underline. Its line, from start to end, and the changes that take it back out
+ * of the document with the Returns that opened it. Null when none is open. Provided by the block
+ * keys, which keep the open block.
+ */
+export const openItemFacet = Facet.define<OpenItemOf>();
+
+/** The open empty item of a state, as `openItemFacet` gives it. */
+type OpenItemOf = (state: EditorState) => { back: ChangeSet; from: number; to: number } | null;
+
+/** What an edit typed in the open empty item is, as an edit of the text without it (`throughOpenItem`). */
+interface OpenItemEdit {
+  /** The changes that take the open item back, from the document to `text`. */
+  back: ChangeSet;
+  /** The document's text without the open item: the file's. */
+  text: Text;
+  /** The edit, in the offsets of `text`: the item's line typed again with what was typed in it. */
+  edit: Edit;
+}
+
+/**
+ * An edit typed in the open empty item, with Track Changes on, as the file sees it (#1567): the
+ * line of the item, and the line break before it, typed with the edit as one insertion at the end of
+ * the line above, in the text without the open item. The document holds the item's line after the
+ * Return's split, where the file would read it as the underline of the text above (a split's break
+ * then reaches past it, to the next block), so the edit is written against the file's text, as the
+ * text of an input method is against the text before it. Null for any other edit.
+ */
+function throughOpenItem(state: EditorState, edits: readonly Edit[]): OpenItemEdit | null {
+  const edit = edits.length === 1 ? edits[0] : undefined;
+  if (!edit || edit.insert === '') return null;
+  const open = state
+    .facet(openItemFacet)
+    .reduce<ReturnType<OpenItemOf>>((found, of) => found ?? of(state), null);
+  if (!open || edit.from < open.from || edit.to > open.to) return null;
+  // The take-back deletes the line with what the Returns wrote before it (and the ledger's entries
+  // for them, which is elsewhere): that deletion is where the line goes again.
+  const found: { from: number; to: number; deleted: boolean }[] = [];
+  open.back.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    if (fromA <= open.from && toA >= open.to) {
+      found.push({ from: fromA, to: toA, deleted: inserted.length === 0 });
+    }
+  });
+  const range = found[0];
+  if (!range?.deleted) return null;
+  const { doc } = state;
+  // The Return's own split goes with the take-back; anything else in the line is no open item's.
+  const line = (
+    doc.sliceString(range.from, edit.from) +
+    edit.insert +
+    doc.sliceString(edit.to, range.to)
+  ).replace(/<!--split [^>]*-->/g, '');
+  if (line.includes('<!--')) return null;
+  const at = open.back.mapPos(range.from, -1);
+  return {
+    back: open.back,
+    text: open.back.apply(doc),
+    edit: { from: at, to: at, insert: line, main: edit.main },
+  };
+}
+
 function trackedSpec(
   tr: Transaction,
   edits: Edit[],
@@ -1090,16 +1153,31 @@ function trackedSpec(
 ): TransactionSpec | readonly (Transaction | TransactionSpec)[] {
   const start = tr.startState;
   let tracked: Tracked;
-  const track = (widening: boolean | 'first') =>
-    trackEdits(
+  // Typed in the open empty item: written against the text without it, then put after its take-back.
+  const through = throughOpenItem(start, edits);
+  const text = through ? through.text.toString() : start.doc.toString();
+  const parsed = through ? parse(text, start.field(parsedField)) : start.field(parsedField);
+  const track = (widening: boolean | 'first') => {
+    const made = trackEdits(
       start,
-      start.doc.toString(),
-      start.field(parsedField),
-      edits,
+      text,
+      parsed,
+      through ? [through.edit] : edits,
       backward,
       tr.annotation(editGroupAnnotation) === true,
       widening,
     );
+    if (!through) return made;
+    const revert: TextChange[] = [];
+    through.back.iterChanges((from, to, _fromB, _toB, inserted) => {
+      revert.push({ from, to, insert: inserted.toString() });
+    });
+    return {
+      ...made,
+      changes: through.back.compose(made.changes),
+      ...(made.intent ? { intent: { ...made.intent, revert } } : {}),
+    };
+  };
   try {
     try {
       tracked = tr.annotation(widenFirstAnnotation) === true ? track('first') : track(false);
