@@ -206,7 +206,7 @@ fn check_names(from: &Path, to: &Path) -> Result<(), String> {
 /// Renames `from` to `to`, failing with `AlreadyExists` where a file would be replaced. A name that
 /// differs from the old one only in case (on a file system that doesn't tell them apart) is the same
 /// file, and is allowed.
-fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     // The same file when `to` is no link and leads to `from`: a link to it is another file, which a
     // rename would replace.
     let to_is_link = std::fs::symlink_metadata(to).is_ok_and(|meta| meta.is_symlink());
