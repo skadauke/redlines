@@ -104,6 +104,7 @@ import { includeFacet, quartoIncludes } from './preview/quarto-include.ts';
 import { linkCardsOnHover } from './preview/quarto-hover.ts';
 import { quartoOutputs } from './preview/quarto-output.ts';
 import { readingFacet } from './preview/reading.ts';
+import { readOnlyDocument } from './read-only.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
 import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
@@ -239,6 +240,7 @@ export {
 export { indentItems } from './blocks/keys.ts';
 export { indentReason } from './blocks/tab.ts';
 export { disabledReasonOf } from './commands.ts';
+export { READ_ONLY_DOCUMENT } from './read-only.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 export type { TwinHere } from './blocks/twin.ts';
 export { checkNow as checkSpellingNow } from './spelling/spelling.ts';
@@ -424,6 +426,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   const lineBreakMarksCompartment = new Compartment();
   const plainOnlyCompartment = new Compartment();
   const dialectCompartment = new Compartment();
+  /** Whether the document in the window is read-only (`setReadOnly`): per document, so `setDoc` ends it. */
+  const readOnlyCompartment = new Compartment();
   let dialect: MarkdownDialect = options.dialect ?? 'gfm';
   let kind: DocumentKind = options.kind ?? 'markdown';
   let author = options.author;
@@ -662,6 +666,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         loaded.extension,
         plainOnlyCompartment.of(plainOnlyFacet.of(kind === 'plain-only')),
         dialectCompartment.of(dialectFacet.of(dialect)),
+        readOnlyCompartment.of([]),
         markupViewCompartment.of(markupViewFacet.of(markupView)),
         view ? viewModeField.init(() => view) : [],
         tracking === undefined ? [] : trackingField.init(() => tracking),
@@ -1084,6 +1089,11 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     setTyping: (next: EditorTyping) => {
       typing = next;
       view.dispatch({ effects: typingCompartment.reconfigure(typingNow()) });
+    },
+    setReadOnly: (on) => {
+      view.dispatch({ effects: readOnlyCompartment.reconfigure(on ? readOnlyDocument() : []) });
+      // The commands that would change the text are off, or on again.
+      report();
     },
     setShowLineBreakMarks: (show) => {
       // As when another setting changed: nothing to redraw.

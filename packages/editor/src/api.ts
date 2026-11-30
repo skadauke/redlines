@@ -710,6 +710,14 @@ export interface Editor {
    * Switching views never calls it: only a save does.
    */
   recordView(): void;
+  /**
+   * Makes the document the person reads and can't edit, or editable again (#1597). No change goes
+   * into the text then, whoever makes it, and the commands that would make one are off, each with
+   * the reason `READ_ONLY_DOCUMENT`. The commands that only read it (find, the outline, copy) work
+   * as ever. The editor says nothing of a key that does nothing: the host, which chose to show the
+   * document so, does. It belongs to this document: opening another (`setDoc`) is editable.
+   */
+  setReadOnly(on: boolean): void;
   /** Changes how typing helps, in this document and the ones opened later. */
   setTyping(typing: EditorTyping): void;
   /**
