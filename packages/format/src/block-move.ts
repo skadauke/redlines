@@ -253,9 +253,15 @@ function build(
     : before
       ? { from: before.to, to: lastUnit.to }
       : { from: firstUnit.lineFrom, to: lastUnit.to };
-  // The break that stands between siblings here, as the first two of them have it.
+  // The break that stands between siblings here, as the first two of them have it, with one blank
+  // line at most: a second (the two line breaks that Return at a soft line break writes with Track
+  // Changes on, which read as one after its split) would go into the moved text as a stray blank
+  // line (walk seed 307, #1321).
   const [left, right] = siblings;
-  const between = left && right ? view.slice(left.to, right.lineFrom) : '\n\n';
+  const between =
+    left && right
+      ? view.slice(left.to, right.lineFrom).replace(/^(\n[ \t>]*\n)(?:[ \t>]*\n)+/, '$1')
+      : '\n\n';
   const target = siblings[g];
   const above = siblings[g - 1];
   // A block put right below or above an HTML block is put apart from it by a blank line, where the siblings

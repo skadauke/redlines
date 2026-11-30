@@ -1103,9 +1103,10 @@ at the outer edge of a whole inline construct. A marker never goes:
    its variation selector) and is two UTF-16 units outside the first plane: a position inside one
    is on the whole of it, as inside an entity, so that a change that starts inside one takes all of
    it as a substitution (`<!--sub k3x9 👨‍👩‍👧-->👨<!--/k3x9-->`). A change that starts or ends between
-   the two units of one character, or inserts half of one, is refused, in words that say so: it
-   would leave half a character in the file, which no tool reads back (the editor never makes one;
-   a program that counts in code units can). A shortcode is `:name:` of gemoji's kind: lowercase
+   the two units of one character takes the whole character, and text typed between them goes
+   after it (#1601): half a character in the file is something no tool reads back. A change that
+   inserts half of one is refused, in words that say so, since no edit could hold it (the editor
+   never makes either; a program that counts in code units can). A shortcode is `:name:` of gemoji's kind: lowercase
    letters, digits, `_` and `-` with a letter among them, `+1`, `-1`, `100` and `1234`, and the
    six names of one letter (`:x:`), whichever of them GitHub knows. The construct is read as it is when pending deletions are rejected, too: a comment's or a
    highlight's marker never stands between the pieces of an entity, a tag or a link's syntax that
@@ -3978,7 +3979,9 @@ deletion.
   Track Changes on, and moves the closed block, in one step to undo (#1203). Where the closed block
   would have nowhere to go either (it is the only block), nothing is written.
 - **The text.** The moved text is the newest view of the blocks, with the break that the siblings
-  have between them. Ordered lists keep their written numbers.
+  have between them, with one blank line at most: a second blank line between them (as the two
+  line breaks a tracked Return at a soft line break writes, §3.4) is not carried into the moved
+  text. Ordered lists keep their written numbers.
 - **The blocks' own marks go with them (#1569).** Where the blocks hold marks wholly inside them
   (another person's insertion, deletion, replacement, comment or highlight, or the mover's own), the
   copy carries them: the move is written as it would be of the blocks as the original view reads
