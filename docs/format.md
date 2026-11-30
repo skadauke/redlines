@@ -1358,10 +1358,13 @@ marker has white space after it already (on either side of the edit, a space or 
 one after a bare marker, which needs it; an edit that is nothing but such spaces writes nothing.
 A deletion there, from the start of the text (the first word selected and deleted, or replaced by
 spaces), takes the spaces right after it too, which would otherwise start the text (#1639):
-`-    two words` without `two` is `-    words`. It takes them only for a deletion of text on the one
-line (a selection of only the marker's own spaces takes no more than it holds), and a deletion that
-ends on a later line leaves that line's indentation when it is four or more past the text's column,
-which is the next block's: `- one⏎⏎      code` without `one⏎⏎` is still code.
+`-    two words` without `two` is `-    words`. It takes them only for a deletion that holds text
+(a selection of only the marker's own spaces takes no more than it holds), and a deletion that
+ends on a later line from the first line of the text leaves that line's indentation only where the
+line starts an indented code block of the item (a blank line before it, the deletion ending at the
+line's start, and four columns or more past the text's own column, a tab counting to the next tab
+stop): `- one⏎⏎      code` without `one⏎⏎` is still code. A lazy line, or one in a quote, loses
+its spaces like any other (`- one⏎        lazy` without `one⏎` is `- lazy`).
 The rule holds where nothing but the line's containers, the item's marker, white space and the
 markers of changes stand before the edit on its line, and the edit may reach on into later lines
 (a selection replaced by a space and a word). Front matter, code, an HTML block and a comment take

@@ -71,6 +71,31 @@ function inHtmlBlock(text: string, start: number, markers: readonly MarkerRange[
   return TAG.test(first) || HTML_STARTS.some(([opens]) => opens.test(first));
 }
 
+/** White space as columns (a tab goes to the next multiple of four). */
+function columns(white: string): number {
+  let width = 0;
+  for (const c of white) width = c === '\t' ? width + 4 - (width % 4) : width + 1;
+  return width;
+}
+
+/** Whether the line that holds `at` starts an indented code block inside the item whose marker
+ * and white space (`lead`, with the containers before it) end the line it is joined to: the line
+ * above it is blank, and it is indented four columns or more past the item's text. A line in a
+ * quote is not measured: its edit takes the spaces (a tracked one that kept them would put its
+ * marker in front of code, which is refused). */
+function startsCode(text: string, at: number, lead: string): boolean {
+  const start = startOfLine(text, at);
+  // A deletion that ends inside the indentation leaves a part of it, which is not the code's.
+  if (start === 0 || at !== start) return false;
+  let end = start - 1;
+  if (text[end] === '\n' && text[end - 1] === '\r') end--;
+  const above = text.slice(startOfLine(text, end), end);
+  if (!/^[ \t]*$/.test(above)) return false;
+  const line = text.slice(start, endOfLine(text, at));
+  const column = columns(lead);
+  return columns(/^[ \t]*/.exec(line)![0]) - column >= 4;
+}
+
 /**
  * `edit` without the spaces it starts with, where it starts the text of a list item whose marker
  * has white space after it already: nothing but containers, the marker and white space (and markers
@@ -99,15 +124,13 @@ export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   // The spaces right after a deletion from the start of the text go with it, where the marker has
   // white space of its own: they would stand where the text starts.
   const left = /^[ \t]*/.exec(text.slice(edit.to, endOfLine(text, edit.to)))![0].length;
-  // A deletion that reaches a later line leaves that line's indentation where it is when it is
-  // four or more past the text's own column: it is the next block's, indented code that stays code
-  // (`- one⏎⏎      code` without `one⏎⏎`). Less than that it is the item's own white space, and goes.
-  const lineBreak = /[\r\n]/.test(text.slice(edit.from, edit.to));
-  const indent = /^[ \t]*/.exec(
-    text.slice(startOfLine(text, edit.to), endOfLine(text, edit.to)),
-  )![0].length;
-  const column = (before[1] ?? '').length + (before[2] ?? '').length;
-  const codeBelow = lineBreak && indent - column >= 4;
+  // A deletion that reaches a later line leaves that line's indentation where it is when the line
+  // starts an indented code block of the item: a blank line before it, and four or more past the
+  // text's own column (`- one⏎⏎      code` without `one⏎⏎`). Otherwise it is the item's own white
+  // space or a lazy line's, and goes.
+  const codeBelow =
+    /[\r\n]/.test(text.slice(edit.from, edit.to)) &&
+    startsCode(text, edit.to, before[1]! + before[2]!);
   const take = clears && !codeBelow && (before[2] ?? '').length > 0 ? left : 0;
   if (keep >= lead && take === 0) return edit;
   // Front matter, code, raw HTML and comments take every space as typed.

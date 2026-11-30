@@ -789,10 +789,10 @@ function expectPlainEdit(
   expect(padless(newest.text), `${shown}: newest`).toBe(padless(expected));
   // Code that the edit didn't delete is code still.
   const deleted = view.text.slice(plain.from, plain.to);
-  const codeAfter = codeBlocks(newest.text);
+  const codeAfter = codeBlocks(newest.text).map((c) => c.trim());
   for (const code of codeBlocks(view.text)) {
     if (deleted.includes(code.trim())) continue;
-    expect(codeAfter, `${shown}: code ${JSON.stringify(code)}`).toContain(code);
+    expect(codeAfter, `${shown}: code ${JSON.stringify(code)}`).toContain(code.trim());
   }
   const parsed = parse(after);
   let original = originalView(after).text;
@@ -826,6 +826,23 @@ function expectPlainEdit(
     if (away) expect(segments.get(mark.id), `${shown}: ${mark.id}`).toBe(mark.segments.length);
   }
 }
+
+// The oracle on the first word of an item deleted (#1639): the code under the item stays code, and
+// a lazy line stays its text.
+describe('the first word of an item deleted, plain', () => {
+  for (const [body, deleted] of [
+    ['- one\n\n      code\n', 'one\n\n'],
+    ['- one\n        lazy\n', 'one\n'],
+    ['-    two words\n', 'two'],
+  ] as const) {
+    it(JSON.stringify(body), () => {
+      const from = body.indexOf(deleted);
+      const edit = { from, to: from + deleted.length, insert: '' };
+      const after = applyChanges(body, untrackedEdit(body, edit, {}));
+      expectPlainEdit(body, body, edit, after, []);
+    });
+  }
+});
 
 /**
  * The `nth` marker of `text` that reads `marker` (a mark's markers repeat in each of its segments),

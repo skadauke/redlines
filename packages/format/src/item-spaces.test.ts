@@ -169,6 +169,8 @@ describe('deleting the first word of an item’s text (#1639)', () => {
   const blocks: [body: string, deleted: string][] = [
     ['- one\n\n      code\n', 'one\n\n'],
     ['1. one\n\n       code\n', 'one\n\n'],
+    // Tabs for the indentation.
+    ['- one\n\n\t\tcode\n', 'one\n\n'],
   ];
   for (const [body, deleted] of blocks) {
     it(`${JSON.stringify(body)}, ${JSON.stringify(deleted)} deleted keeps the code`, () => {
@@ -184,6 +186,24 @@ describe('deleting the first word of an item’s text (#1639)', () => {
       const at = text.indexOf(deleted);
       const on = tracked(text, { from: at, to: at + deleted.length, insert: '' });
       expect(micromark(newestView(on).text), on).toContain('<pre>');
+      expectSound('on', on);
+    });
+  }
+
+  // A lazy line (no blank line before it) is the item's text, not code, however far it is indented.
+  for (const eol of ['\n', '\r\n']) {
+    it(`a lazy line stays text${eol === '\n' ? '' : ' (CRLF)'}`, () => {
+      const body = `- one${eol}        lazy${eol}`;
+      const deleted = `one${eol}`;
+      const from = body.indexOf(deleted);
+      const off = untracked(body, { from, to: from + deleted.length, insert: '' });
+      noCode(off);
+      expect(newestView(off).text.trimEnd()).toBe('- lazy');
+      const text = file(body);
+      const at = text.indexOf(deleted);
+      const on = tracked(text, { from: at, to: at + deleted.length, insert: '' });
+      noCode(on);
+      expect(newestView(on).text.trimEnd()).toBe('- lazy');
       expectSound('on', on);
     });
   }

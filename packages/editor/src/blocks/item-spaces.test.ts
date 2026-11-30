@@ -129,6 +129,8 @@ describe('deleting the first word of an item’s text (#1639)', () => {
     ['-    Parent⏎     -    ⟦two⟧ words', '-    Parent⏎     -    words'],
     ['-    ⟦two⟧ words⏎-    three', '-    words⏎-    three'],
     ['- ⟦two⟧ words', '- words'],
+    // A lazy line is the item's text, however far it is indented.
+    ['- ⟦one⏎⟧        lazy', '- lazy'],
   ];
   for (const tc of [false, true]) {
     for (const [doc, want] of rows) {
