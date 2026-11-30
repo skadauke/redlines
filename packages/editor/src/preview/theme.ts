@@ -492,6 +492,12 @@ export const baseThemeSpec: ThemeSpec = {
   '.cm-content img': { pointerEvents: 'none', WebkitUserDrag: 'none' },
   '.rl-image img': { maxWidth: '100%', height: 'auto', verticalAlign: 'middle' },
   '.rl-image-own': { display: 'block', textAlign: 'center', padding: `${s(6)} 0`, textIndent: '0' },
+  // CodeMirror's zero-width buffers beside a widget each made a line box of their own next to a picture
+  // that is a block: an empty line above it, so that in a column it started a line below the text
+  // beside it, and another below (#1552). Out of the flow, they make none.
+  '.cm-line .cm-widgetBuffer:has(+ .rl-image-own), .cm-line .rl-image-own + .cm-widgetBuffer': {
+    position: 'absolute',
+  },
   '.rl-image-own.rl-image-left': { textAlign: 'left' },
   '.rl-image-own.rl-image-right': { textAlign: 'right' },
   '.rl-image-frame': {
