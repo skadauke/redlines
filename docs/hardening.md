@@ -135,8 +135,16 @@ the move gives the body back byte for byte, accepting it the file's own text mov
 view the file's), and otherwise writes the move as before. `block-move-carry.test.ts` holds every
 order alike, exactly, for another person's insertion, deletion, replacement, comment and highlight
 in a moved paragraph, table, list item and heading, up and down, with either half rejecting the
-whole move and his decision kept by rejecting it. A widened move that reaches a carried copy asks
-instead (a second move of the copy), since its old text would hold the copy in no form.
+whole move and his decision kept by rejecting it, and his deletion of a block's last words, whose
+marker stands after its last text. A widened move that reaches a carried copy asks instead, since
+its old text would hold the copy in no form. A second move among the mover's own pending move is
+one move from the old place (`moveAgain`: the first taken back, the order reached from there by one
+move or none, kept only where every other mark stays a mark). Every fine write of a move is kept only
+where its card decides it as one change (`decidesAsAMove`), and none that touches a carried copy
+(`touchesCarried`): the review of #1617 found a second move written into the first one's insertion,
+whose rejection glued a heading to the paragraph, and its differential probes (1,073 single moves,
+344 sequences, 414 random documents, against epic/1563) hold that no move sound there is written
+wrong here; `block-move-carry.test.ts` holds the sequences it found, decided by cards in every order.
 
 Where the copy can't carry them, a block that holds a pending change (a table another person's) is
 moved by moving the blocks it passes the other way, and is never itself deleted and written again

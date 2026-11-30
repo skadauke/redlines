@@ -3841,8 +3841,9 @@ deletion.
   are put back live in the copy, the move's insertion split around an insertion (§3.6). That is the
   shape of a move whose copy someone edits afterwards, and it is decided so (Changes in the copy,
   below): rejecting the move puts everything back exactly, accepting it leaves the marks pending at
-  the new place, and the marks stay their authors', decided on their own. The write is kept only
-  where it is decided so: the copy reads as one that carries its marks, rejecting the move gives the
+  the new place, and the marks stay their authors', decided on their own. A mark of the blocks' own
+  starts in their text and ends there, or with the markers right after their last text on its line
+  (a deletion of their last words). The write is kept only where it is decided so: the copy reads as one that carries its marks, rejecting the move gives the
   body back byte for byte, accepting it gives the file's own text moved, marks and all, and the
   original view is the file's. It isn't tried, and the move is written by the rules below, where a
   mark reaches out of the blocks, starts or ends at the copy's edge (an insertion there stands beside
@@ -3891,8 +3892,23 @@ deletion.
   table that holds another person's change asks first, as above (#1463): since its copy carries
   their change, that is left for a table moved past a fence, where a table with no marks is widened
   too, for the blocks it passes holding a pending change where the copy can't carry it, and for a
-  second move of a table whose copy carries marks: a replacement that took in that copy would hold it
-  in no old text, so a widened move that reaches a carried copy asks, whatever block moves.
+  a widened move that reaches the copy of a move that carries marks, whatever block moves: a
+  replacement that took in that copy would hold it in no old text.
+- **A second move among the mover's own pending move** is one move from where the blocks stood
+  before it, with one card. Where the mover moves blocks again among the siblings of a pending move of
+  her own, and that move's copy carries marks or another mark lies among the blocks the two moves
+  reach, her move is taken back (its copy at the old place again, with its marks), and the order she
+  asks for is reached from there: by no move at all, where it is the order before (a move back, the
+  copy moved back to the old place or a block moved back past it), the first move taken back; by one
+  move of a run of the blocks, those she moved where they can be, written by the rules above. It is
+  kept only where every other mark is still a mark there, which no move from the old place would
+  decide; otherwise, and where the order is no one move from the old one, the move is written as any
+  other. Any move is kept as a fine write only where its card decides it as one change (a write into
+  an earlier move's insertion is not), and a fine write that touches the copy of a move that carries
+  marks is not used, since that move's decisions read it otherwise in some orders: such a move is
+  widened, or asked about where no unit holds it, as a block moved past a list item whose copy
+  carries another person's change is (the review of #1617, where rejecting a second move written
+  into the first left a heading glued to the paragraph).
 - **Pending changes in the blocks.** Where the blocks a move takes out hold a pending change (an
   insertion, deletion, replacement, split or format change, whoever made it) that neither rule above
   writes, the move is written as the widened replacement at once: the fine write would put the deletions among the markers of
@@ -3951,8 +3967,8 @@ deletion.
   tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,
   by a third, judged by micromark).
 - **What the move must not break.** A fine write that puts a marker right after a tag alone on its
-  line (CommonMark's seventh kind of HTML block, a picture given a size) is not used: the line would
-  read as a paragraph, and a closer there goes on the next line (§3.5). The next way is tried, then
+  line (CommonMark's seventh kind of HTML block, a picture given a size) or a thematic break is not
+  used: the line would read as a paragraph, and a closer there goes on the next line (§3.5). The next way is tried, then
   the widened one. A move writes a blank line above a list where it makes an item that
   can't start a list under a line of text the first of its siblings (an empty item, or a number other
   than 1), and between an HTML block and the block it is put beside (an HTML block takes the next line

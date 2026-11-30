@@ -150,13 +150,14 @@ describe('a table that holds another person’s pending change moves tracked (#1
     }
   });
 
-  it('two moves in a row: the second is a move of its own, or asks', () => {
+  it('two moves in a row: the second is one move from the old place, with one card', () => {
     // ⌥↓ twice on a held table: the second move's paragraph was written into the first move's
     // insertion, so that neither card decided its own move (rejecting the first lost "P two.", and
-    // rejecting the second joined "P one.P two.", in the review of #1459), and the card guard asked.
-    // The first move's copy is no insertion of Ada's to join now (format §3.14, #1463), so the
-    // second move is written apart from it where a fine form holds: its card gives the first
-    // move's file back, and every order reads alike. Where none holds, the person is asked.
+    // rejecting the second joined "P one.P two.", in the review of #1459), and written apart from it
+    // a second move went into the first one's insertion again (the review of #1617). A second move of
+    // the copy that carries Bo's change is the first taken back and the table moved from its old
+    // place (format §3.14): one card, which gives the file before both back; moved back, the first
+    // move is taken back. Every order of the decisions reads alike.
     const body = `## H\n\n${table(IN_TABLE['sub']!)}\n\nP one.\n\nP two.\n\nP three.\n\nLast.\n`;
     const text = file(body, { k3x9: 'bo' });
     const once = step(text, 'down', 7);
@@ -165,33 +166,22 @@ describe('a table that holds another person’s pending change moves tracked (#1
     expect(bodyOf(applyChanges(once, rejectMarks(once, ids))), 'its card rejects it').toBe(
       bodyOf(text),
     );
-    for (const second of ['down', 'up'] as const) {
-      let twice: string;
-      try {
-        twice = step(once, second, 11);
-      } catch (error) {
-        if (error instanceof Untrackable) continue;
-        throw error;
-      }
-      const card = cardOf(once, twice);
-      expect(card.length, `then ${second}: a card`).toBeGreaterThan(0);
-      expect(bodyOf(applyChanges(twice, rejectMarks(twice, card))), `then ${second}`).toBe(
-        bodyOf(once),
-      );
-      // The two cards in either order, rejected and accepted, read alike (every order of the seven
-      // marks, one by one, is more than a test can try here).
-      const first = cardOf(text, once);
-      const decide = (t: string, ids: string[], how: 'a' | 'r') =>
-        applyChanges(t, how === 'a' ? acceptMarks(t, ids) : rejectMarks(t, ids));
-      for (const how of ['a', 'r'] as const) {
-        for (const other of ['a', 'r'] as const) {
-          const one = decide(decide(twice, first, how), card, other);
-          const two = decide(decide(twice, card, other), first, how);
-          expect(newestView(one).text, `then ${second}: ${how}${other}`).toBe(newestView(two).text);
-        }
-      }
-    }
-  });
+    const twice = step(once, 'down', 11);
+    expect(
+      parse(twice).marks.some((mark) => ids.includes(mark.id)),
+      'the first taken back',
+    ).toBe(false);
+    const card = cardOf(once, twice);
+    expect(bodyOf(applyChanges(twice, rejectMarks(twice, card))), 'its card').toBe(bodyOf(text));
+    const accepted = bodyOf(applyChanges(twice, acceptMarks(twice, card)));
+    expect(accepted.indexOf('P two.'), 'past two blocks').toBeLessThan(
+      accepted.indexOf('| Quarter'),
+    );
+    expect(accepted).toContain(IN_TABLE['sub']!);
+    expectEveryOrderRead('twice down', twice);
+    // Moved back up, the first move is taken back.
+    expect(bodyOf(step(once, 'up', 11)), 'moved back').toBe(bodyOf(text));
+  }, 60_000);
 
   // The cases #1463 listed, which asked before the copy carried Bo's change (#1569).
   it('carries the table past a rule or an HTML block, as the first or last block, and up to a heading', () => {

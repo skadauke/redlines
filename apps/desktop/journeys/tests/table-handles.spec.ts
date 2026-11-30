@@ -331,8 +331,8 @@ test.describe('table handles @tables', () => {
 
   // Test Drive step 8.3 (#1569, #1463): the Roadmap table, with Bo's change in its Q3 row, dragged
   // past the Picture section (a picture whose replacement is pending, and an HTML <img>) to the gap
-  // above "Third block". Tracked with no question, its copy carrying Bo's change; rejecting the move
-  // from its card puts everything back.
+  // above "Third block". Tracked with no question, its copy carrying Bo's change, beside a plain
+  // paragraph moved first (⌥↓), whose look it shares. The format's tests decide the move.
   test('with Track Changes on a table dragged past the Picture section carries another person’s change', async ({
     start,
   }) => {
@@ -344,6 +344,10 @@ test.describe('table handles @tables', () => {
     const doc = `${body}\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\n  cy: {name: Cy}\nmarks:\n  q4dg: {by: bo, at: 2026-11-19T14:05Z}\n  x7vz: {by: cy, at: 2026-11-19T14:05Z}\n-->\n`;
     for (const scheme of ['light', 'dark'] as const) {
       const j = await start({ doc, tracking: true, view: 'redlines', scheme });
+      await j.settle();
+      // A sibling: the first block moved down one place, a moved paragraph with no marks.
+      await j.caretAfter('First block to');
+      await j.press('Alt+ArrowDown');
       await j.settle();
       await j.hover('Q2');
       await expect(j.page.locator('.rl-table-select')).toBeVisible();

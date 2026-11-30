@@ -176,10 +176,19 @@ describe('the tracked move of blocks on random documents', () => {
       // A second move, of the table again, is one change of its own too, or asks.
       const again = moveOnce(after);
       if (again !== undefined) {
-        expect(
-          bodyOf(applyChanges(again, rejectMarks(again, card(after, again)))),
-          `${label} again`,
-        ).toBe(bodyOf(after));
+        // A second move of a copy that carries Bo's change is one move from the old place, the
+        // first taken back (format §3.14): its card gives the file before both back. Any other is a
+        // move of its own, whose card gives the first move's file back.
+        const first = card(text, after);
+        const rewritten = !parse(again).marks.some((m) => first.includes(m.id));
+        const ids = card(after, again);
+        if (ids.length > 0) {
+          expect(bodyOf(applyChanges(again, rejectMarks(again, ids))), `${label} again`).toBe(
+            bodyOf(rewritten ? text : after),
+          );
+        } else expect(bodyOf(again), `${label} again: moved back`).toBe(bodyOf(text));
+        if (readsAsNewest(text) && marksIn(again) <= 5)
+          expectEveryOrderRead(`${label} again`, again);
         const adas = parse(again)
           .marks.filter((m) => m.entry.by === 'ada')
           .map((m) => m.id);
