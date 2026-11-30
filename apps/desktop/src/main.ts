@@ -170,15 +170,9 @@ import { createNotice } from './ui/notice.ts';
 import { createNoticeRoom } from './ui/notice-room.ts';
 import { installContextMenus } from './ui/context-menu.ts';
 import { fieldSpelling } from './ui/field-spelling.ts';
-import {
-  createDevLog,
-  documentHash,
-  tauriDevLogLink,
-  type EventContext,
-  type MarkState,
-} from './dev-log.ts';
+import { createDevLog, tauriDevLogLink, type MarkState } from './dev-log.ts';
 import { noteCommands, showBugMenu } from './dev-log-menu.ts';
-import { textAround } from './dev-log-context.ts';
+import { eventContext, logNotices } from './dev-log-notices.ts';
 import { runTour } from './onboarding.ts';
 import { requestWelcome, watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
@@ -302,14 +296,10 @@ installContextMenus(document, {
 // The dev log, in a build that isn't a release (dev-log.ts, #1205): what the person is told, and
 // what the editor refuses, is kept in it, and so are errors and agent runs below.
 const devLog = await createDevLog(isTauri ? tauriDevLogLink() : null);
-if (devLog.enabled) {
-  const flash = notice.flash.bind(notice);
-  notice.flash = (text) => {
-    devLog.log('alert', text);
-    flash(text);
-  };
-  devLog.watchKeys(document);
-}
+// Each notice is a line of it, and a refusal, whoever says it, is an entry too (dev-log-notices.ts,
+// #1561): the editor's own through `onNotice`, and a command's through `refuse`.
+const notices = logNotices(notice, devLog, () => eventContext(editor, controller.state.name));
+if (devLog.enabled) devLog.watchKeys(document);
 // The warnings and refusals that stay are cards at the top center, in the notice's column; news and
 // questions are in the lower right (ui/messages.ts, #1556).
 const notifications = createNotifications(app, { top: notice.column });
@@ -685,25 +675,6 @@ if (isTauri) {
   window.addEventListener('focus', askPeriod);
 }
 
-/**
- * Where a refusal or a question happened, for the dev log (#1388): the text around the selection,
- * with its marks and their entries, the selection, Track Changes, the view and the document's hash.
- */
-async function eventContext(): Promise<EventContext> {
-  const { state } = editor.view;
-  const { anchor, head } = state.selection.main;
-  const source = state.doc.toString();
-  const ui = editor.getUiState();
-  return {
-    hash: await documentHash(editor.getDoc()),
-    document: { name: controller.state.name, length: source.length },
-    selection: { anchor, head },
-    tracking: ui.tracking,
-    view: ui.view,
-    around: textAround(source, { anchor, head }),
-  };
-}
-
 /** The "Make edit?" question, each asked and answered as a dev log entry (#1388). */
 function loggedQuestions(asker: UntrackedAsker): UntrackedAsker {
   if (!devLog.enabled) return asker;
@@ -711,7 +682,7 @@ function loggedQuestions(asker: UntrackedAsker): UntrackedAsker {
     skip: (reason) => asker.skip(reason),
     ask: async (reason, words) => {
       // The text as it is when the question is asked (read at once), before the answer changes it.
-      const context = eventContext();
+      const context = eventContext(editor, controller.state.name);
       const answer = await asker.ask(reason, words);
       const question = words.detail ? `${words.title} ${words.detail}` : words.title;
       void context.then((read) =>
@@ -853,12 +824,9 @@ const editor = createEditor(element('#editor'), {
     // A run whose comment is gone, taken back with Undo or however, stops.
     runsSawChange();
   },
-  // An edit the editor refuses, such as a tracked change inside code, says why.
-  onNotice: (message) => {
-    if (devLog.enabled)
-      void eventContext().then((context) => devLog.writeRefusal(message, context));
-    notice.flash(message);
-  },
+  // An edit the editor refuses, such as a tracked change inside code, says why; so does one it
+  // widened, which refuses nothing (#1188).
+  onNotice: notices.fromEditor,
   // Image files pasted into the document, or dropped on it where the page gets the drop itself (a
   // browser tab): saved in the project’s folder for images, and linked at the place they came to.
   onImageFiles: (files, spot, pasted) =>
@@ -1042,7 +1010,11 @@ const attachAgentPicker = (field: HTMLTextAreaElement, agentsOnly = false) => {
 };
 
 // The formatting commands are the Insert, Format and Paragraph menus.
-createFormatting(editor, { author, notice: (message) => notice.flash(message) });
+createFormatting(editor, {
+  author,
+  notice: (message) => notice.flash(message),
+  refuse: notices.refuse,
+});
 createTables(editor, { tooltipMs: TOOLTIP_MS });
 // Emoji shortcodes: the ones in a file are drawn as their emoji, and a colon with two letters lists
 // matching emoji, as Preferences allow (asked each time).
@@ -1178,6 +1150,7 @@ const review = createReview(editor, {
   author,
   // Why the toolbar's Accept or Reject was refused: a line that doesn't interrupt.
   notice: (message) => notice.flash(message),
+  refuse: notices.refuse,
   showResolved: settings.showResolved,
   // The comments being written are kept for their document, and come back when it opens again.
   documentData: documentData.forPlugin(reviewManifest),
@@ -2121,7 +2094,7 @@ const acceptAllAndStopTracking = () => {
     if (!editor.acceptAllAndStopTracking()) return;
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
-    return notice.flash(error.message);
+    return notices.refuse(error.message);
   }
   controller.dismissNotice(TRACKING_FOR_EVERYONE);
   const accepted = editor.getDoc();
@@ -2870,6 +2843,7 @@ function markState(): MarkState {
 activatePlugins(editor, {}, DESKTOP_PLUGINS, {
   author,
   notice: (message) => notice.flash(message),
+  refuse: notices.refuse,
   toast: ({ text, action }) =>
     notifications.show({
       text,

@@ -229,7 +229,8 @@ export function createAgentUpdates(deps: AgentUpdatesDeps): AgentUpdates {
   let waiting: Offer[] = [];
   let working = false;
 
-  const pass = (text: string) => notifications.show({ key: KEY, text, timeout: PASSING_MS });
+  const pass = (text: string) =>
+    notifications.show({ key: KEY, kind: 'news', text, timeout: PASSING_MS });
 
   /** Takes updates away from what was found, once they are done. */
   const forgetOffers = (done: readonly Offer[]) => {
@@ -276,6 +277,7 @@ export function createAgentUpdates(deps: AgentUpdatesDeps): AgentUpdates {
     const shown = offers;
     card = notifications.show({
       key: KEY,
+      kind: 'ask',
       text: offerText(shown),
       action: {
         label: 'Update',
