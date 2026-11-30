@@ -25,6 +25,7 @@ import {
   siblingAfter,
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
+import { openerPastNewItem } from './opener-nested.ts';
 import { itemStartSpaces } from './item-spaces.ts';
 import { accept, changesIn, reject } from './decide.ts';
 import { encodePayload } from './payload.ts';
@@ -669,7 +670,9 @@ function edited(
   half: boolean,
 ): TextChange[] {
   return withDialect(ctx.dialect, () => {
-    const changes = editedIn(text, edit, ctx, half);
+    // A new item between a range's opener and items nested deeper: the opener goes to them, as
+    // Track Changes on writes it (#1570).
+    const changes = openerPastNewItem(text, editedIn(text, edit, ctx, half));
     // A delimiter (`*`, `_`, `~`) taken out or put in a paragraph that holds marks can leave a run that
     // a reader of the file reads otherwise than the newest view, where the same edit in the plain text
     // would not (a marker between a `*` and its neighbor, #265). The format has no fine write then,
