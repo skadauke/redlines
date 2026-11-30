@@ -1113,7 +1113,9 @@ mode has no counterpart in the desktop app.
 - **Your own comments and replies can be edited and deleted** (#1375), as format §4 allows their
   author alone. Each of yours has a ⋯ at the end of its first line (the comment's after Reply and
   Resolve), shown with the note's other actions; nobody else's has one. Its menu has Edit and
-  Delete.
+  Delete. The review card that the toolbar stacks above its bar has them in the same places
+  (#1577): each entry's ⋯ ends its own first line, the comment's too, and the card's last row is
+  Resolve and Reply alone.
   - **Edit** opens the text in place, in a box whose Save (⌘↩) writes the new text and the time in
     `edited`; Escape and Cancel leave it as it was, and empty text can't be saved (Save is off: to
     take a comment away is to delete it). The text then ends with "(edited)", whose hint says

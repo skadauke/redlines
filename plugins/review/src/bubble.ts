@@ -205,7 +205,8 @@ export function threadBubble(
   };
 
   const text = textOf(host.renderText?.(thread) ?? thread.text, thread.edited);
-  card.append(authorLine('rl-bubble', byline(parsed, thread.by, ctx.author), thread.at), text);
+  const head = authorLine('rl-bubble', byline(parsed, thread.by, ctx.author), thread.at);
+  card.append(head, text);
   for (const reply of thread.replies) {
     const item = element('div', 'rl-bubble-reply');
     // Each reply's dot in its author's color, as in the note; the card's is the comment's author's.
@@ -231,8 +232,9 @@ export function threadBubble(
     done(card.closest<HTMLElement>('.rl-toolbar') ?? card);
     host.reply(thread.id);
   });
-  // The comment's ⋯ is the last of the card's actions, as it is of the note's.
-  if (yours(thread.by)) actions.append(menuOf(undefined, text, thread.text).dom);
+  // The comment's ⋯ ends its own first line, as each reply's ends its own (#1577), and as the
+  // note's does: the card's last row is Resolve and Reply alone.
+  if (yours(thread.by)) head.append(menuOf(undefined, text, thread.text).dom);
   card.append(actions, error);
   // Escape closes an open menu, with the keyboard back on its ⋯, or the question, with it on the
   // comment's ⋯, and the card stays, as in the note.
@@ -360,8 +362,8 @@ const STYLE = `
 .rl-bubble-action:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--rl-ink-3); }
 .rl-bubble-action[aria-disabled='true'] { opacity: 0.5; }
 .rl-bubble-error { color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
-/* Your comment's and replies' ⋯ (#1375), as the note has them: an icon among the actions, and at
-   the end of a reply's first line. Its menu is a small card above it, as the toolbar's menus are.
+/* Your comment's and replies' ⋯ (#1375), as the note has them: at the end of the first line of
+   each entry (#1577). Its menu is a small card above it, as the toolbar's menus are.
    The note's own styles are the editor's theme, which doesn't reach the toolbar: these are theirs,
    in the card's sizes. */
 .rl-bubble-more { padding: 0 7px; }
