@@ -11,6 +11,7 @@ import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { type EditorView, keymap, type KeyBinding } from '@codemirror/view';
 import type { CommandKeys, CommandRegistry, Editor, EditorCommand } from './api.ts';
 import { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
+import { readOnlyDocumentFacet, readOnlyReason } from './read-only.ts';
 import { plainOnlyFacet } from './tracked/field.ts';
 import { trackingField } from './tracked/typing.ts';
 
@@ -37,6 +38,11 @@ export const disabledReasonOf = (
   command: EditorCommand,
   state: EditorState,
 ): string | undefined => {
+  // A read-only document (#1597) has only the commands that read it.
+  if (state.facet(readOnlyDocumentFacet)) {
+    const reason = readOnlyReason(command.id);
+    if (reason !== undefined) return reason;
+  }
   if (state.facet(plainOnlyFacet) && !PLAIN_ONLY_COMMANDS.some((id) => command.id.startsWith(id))) {
     return plainOnlyReason(command.id);
   }

@@ -10,7 +10,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 /** The app's event that a word was learned, in any window (`LEARNED_EVENT` in spelling.rs). */
-export const LEARNED_EVENT = 'spelling-learned';
+const LEARNED_EVENT = 'spelling-learned';
 
 export function systemSpellChecker(bundled: () => SpellChecker): SpellChecker {
   /** The bundled checker, once the app said it has no checker of the system's. */

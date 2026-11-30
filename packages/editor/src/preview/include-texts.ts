@@ -31,7 +31,7 @@ export function includePath(line: string): string | null {
 }
 
 /** An include line of a document: where it is, and the path it names. */
-export interface IncludeLine {
+interface IncludeLine {
   from: number;
   to: number;
   path: string;
@@ -108,7 +108,7 @@ export function sameTexts(a: IncludeTexts, b: IncludeTexts): boolean {
 }
 
 /** The document with its includes in it, and where each place of it is in the document. */
-export interface Expansion {
+interface Expansion {
   doc: Text;
   /** The place in the document of a place in the expansion: an include's text is its line. */
   toDocument(pos: number): number;

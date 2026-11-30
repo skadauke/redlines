@@ -22,7 +22,7 @@ export interface UpdateRecord {
 }
 
 /** A new epoch began (a takeover). Replay takes the largest one. */
-export interface EpochRecord {
+interface EpochRecord {
   kind: 'epoch';
   epoch: number;
 }

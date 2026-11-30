@@ -10,20 +10,11 @@ export {
   history,
   joinsNewestStep,
   joinsStep,
-  historyField,
-  historyKeymap,
-  type HistoryConfig,
   redo,
   redoDepth,
-  redoSelection,
   remoteStep,
-  type DeletedText,
-  type LedgerNote,
-  type StepInfo,
-  type StepMeta,
   undo,
   undoDepth,
-  undoSelection,
 } from './history.ts';
 export {
   changedOutside,
@@ -41,5 +32,4 @@ export {
   undoKeys,
   undoSayingWhy,
 } from './guard.ts';
-export { agentCaretFacet } from './caret-facet.ts';
-export { labelOf, redoName, type StepLabel, undoName } from './names.ts';
+export { redoName, undoName } from './names.ts';
