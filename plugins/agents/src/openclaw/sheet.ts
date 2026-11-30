@@ -1,4 +1,4 @@
-// The setup sheet of Preferences › Agents › Connect OpenClaw
+// The setup sheet of Preferences › Agents › Add Agent… › OpenClaw on another computer
 // (docs/research/openclaw-connection.md, "The journey", and its mockups): Start, Check this Mac,
 // Choose the computer, Ask your agent, Approval, Test and Done, with a gray card for every way it
 // can fail. It draws from what its `deps` give, so that the same screens run in the app, in a plain
@@ -92,6 +92,16 @@ export interface SheetDeps {
    */
   test?: {
     run(handle: string): Promise<{ answered: boolean; usedTools: boolean; line: string }>;
+  };
+  /**
+   * The agent Ask and the chat go to when the person picks none, which the last screen offers to make
+   * of the new agent (#1595). Absent where the app keeps none: the screen asks nothing.
+   */
+  defaultAgent?: {
+    /** The id Preferences chose, or null. */
+    current(): string | null;
+    /** Makes the agent `id` the default: the connection's handle, which is its id in the app. */
+    set(id: string): void;
   };
   /** Waits, in milliseconds; the tests make them short. */
   poll?: { tailscale?: number; node?: number; install?: number };
@@ -255,6 +265,8 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
   let sawChat = false;
   let testing:
     { answered: boolean; usedTools: boolean; line: string } | 'running' | 'failed' | null = null;
+  /** What the person said to making the new agent the default agent, once they have (#1595). */
+  let defaultAnswer: 'yes' | 'no' | null = null;
   let probingConnect = false;
   /** The connection has been made and shown to work, or the sheet was finished: it stays. */
   let settled = false;
@@ -1344,6 +1356,60 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
     );
   }
 
+  /**
+   * Whether the new agent should answer Ask and the chat when the person picks none (#1595), asked
+   * once, as soon as the connection is known to work: where the agent is already the default, or the
+   * app keeps none, nothing is asked. What the person said is shown in its place.
+   */
+  function defaultQuestion(name: string): HTMLElement[] {
+    const choice = deps.defaultAgent;
+    const agent = handle;
+    if (!choice || !agent) return [];
+    if (defaultAnswer === 'yes') {
+      return [
+        row({
+          mark: 'ok',
+          title: `${name} is your default agent`,
+          detail: `Ask and the chat go to ${name} unless you pick another agent. Preferences › Agents changes it.`,
+        }),
+      ];
+    }
+    if (defaultAnswer === 'no') {
+      return [
+        row({
+          mark: 'no',
+          title: 'Your default agent stays as it was',
+          detail: 'Preferences › Agents changes it any time.',
+        }),
+      ];
+    }
+    if (choice.current() === agent) return [];
+    const box = el('div', 'rl-oc-section rl-oc-question');
+    box.dataset['question'] = 'default-agent';
+    box.append(
+      el('h2', undefined, `Make ${name} your default agent?`),
+      el(
+        'p',
+        'rl-oc-sub',
+        'Ask and the chat go to your default agent when you don’t pick one. OpenClaw agents often take a minute or more to answer, so Claude or Codex may suit a quick question better: pick one in Ask’s menu, or @mention one in a comment. You can change this in Preferences › Agents.',
+      ),
+    );
+    const buttons = el('div', 'rl-oc-inline');
+    buttons.append(
+      button(`Make ${name} the Default`, () => {
+        choice.set(agent);
+        defaultAnswer = 'yes';
+        draw();
+      }),
+      button('Not Now', () => {
+        defaultAnswer = 'no';
+        draw();
+      }),
+    );
+    box.append(buttons);
+    return [box];
+  }
+
   function drawTest(): HTMLElement[] {
     const nodes: HTMLElement[] = [stepLine('Test')];
     const name = agentName.trim() || 'Your agent';
@@ -1353,7 +1419,7 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
         el(
           'p',
           'rl-oc-sub',
-          `${name} can see the Redlines tools on its Gateway. Asking ${name} from a comment through this connection comes in a later version of Redlines.`,
+          `${name} can see the Redlines tools on its Gateway. Write @${name} in a comment, or ask it in Ask or the chat.`,
         ),
       );
       nodes.push(
@@ -1363,6 +1429,7 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
           detail: 'Redlines connects again by itself if the connection drops.',
         }),
       );
+      nodes.push(...defaultQuestion(name));
       nodes.push(
         foot(
           'Folders and the level can be changed in Preferences › Agents.',
@@ -1401,6 +1468,8 @@ export function openSheet(deps: SheetDeps, options: SheetOptions): Sheet {
         }),
       );
       if (!testing.usedTools) nodes.push(card('tools-unavailable'));
+      // It answered: the connection works, and what it works for is asked once.
+      if (testing.answered) nodes.push(...defaultQuestion(name));
     }
     nodes.push(
       foot(

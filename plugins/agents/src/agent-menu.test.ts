@@ -279,4 +279,57 @@ describe('the agent menu (#1379)', () => {
     menu.button.click();
     expect(list().textContent).toBe('No agent is set up. Install Claude Code or Codex.');
   });
+
+  describe('an OpenClaw agent, which has no toolbox (#1595)', () => {
+    /** As the host lists an agent of a Gateway: it answers in text, and its Gateway chooses the model. */
+    const MOBY: AgentInfo = {
+      id: 'moby',
+      name: 'Moby',
+      toolbox: false,
+      nodeTools: true,
+      state: ready,
+    } as unknown as AgentInfo;
+
+    it('is in the menu with the others, a plain choice', () => {
+      const { menu } = setup({ agents: [CLAUDE, CODEX, MOBY] });
+      menu.button.click();
+      const names = [...list().querySelectorAll('.rl-agent-item-name')].map((n) => n.textContent);
+      expect(names).toEqual(['Claude', 'Codex', 'Moby']);
+      expect(rowOf('Moby').getAttribute('role')).toBe('menuitemradio');
+      expect(rowOf('Moby').getAttribute('aria-disabled')).toBeNull();
+    });
+
+    it('is picked with a click, with Preferences’ model, which is none', () => {
+      const { menu, picks } = setup({ agents: [CLAUDE, MOBY] });
+      menu.button.click();
+      rowOf('Moby').click();
+      expect(picks).toEqual([['moby', null]]);
+      expect(menu.isOpen).toBe(false);
+    });
+
+    it('is the agent that answers, named on the button with no model, and marked Default when it is', () => {
+      const { menu } = setup({
+        agents: [CLAUDE, MOBY],
+        choice: { agent: { id: 'moby', name: 'Moby' }, models: [], model: undefined },
+        defaultAgent: 'moby',
+      });
+      expect(menu.button.querySelector('.rl-agent-name')?.textContent).toBe('Moby');
+      expect(menu.button.querySelector('.rl-agent-model')?.textContent).toBe('');
+      menu.button.click();
+      expect(rowOf('Moby').querySelector('.rl-agent-check svg')).not.toBeNull();
+      expect(rowOf('Moby').textContent).toContain('Default');
+      expect(rowOf('Claude').textContent).not.toContain('Default');
+      expect(document.activeElement).toBe(rowOf('Moby'));
+    });
+
+    it('is the only agent listed, when it is the only one there is, rather than "No agent is set up"', () => {
+      const { menu } = setup({
+        agents: [MOBY],
+        choice: { agent: { id: 'moby', name: 'Moby' }, models: [], model: undefined },
+      });
+      menu.button.click();
+      expect(list().textContent).not.toContain('No agent is set up');
+      expect(rowOf('Moby')).toBeDefined();
+    });
+  });
 });

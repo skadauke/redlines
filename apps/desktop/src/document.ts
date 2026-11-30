@@ -37,6 +37,7 @@ import {
   NotUtf8Error,
   type Host,
 } from './host.ts';
+import type { Message, MessageKind } from './ui/messages.ts';
 
 export interface DocumentState {
   /** The file, or null for a document that was never saved. */
@@ -46,6 +47,11 @@ export interface DocumentState {
   dirty: boolean;
   /** A message for the person, such as a conflict with the file on disk. */
   notice: string | null;
+  /**
+   * What the notice is (#1556), which decides where it shows: news (the file asks everyone to track
+   * changes, or it changed on disk), what was refused, or a warning. Set with the notice.
+   */
+  noticeKind?: MessageKind;
   /**
    * An agent's edits are being written to the file: nothing is unsaved, but it isn't on disk yet,
    * so quitting must wait for it.
@@ -167,6 +173,11 @@ export interface DocumentSession {
   readonly members: number;
   /** Has the file written, by the leader: the text it holds, or null when it couldn't. */
   save(): Promise<string | null>;
+  /**
+   * This window, the leader, wrote the file by its own Save: tells the other windows what it holds,
+   * for none of them asked, and each shows the document as edited until told (#1596).
+   */
+  shareSaved(text: string): void;
 }
 
 /** Line breaks as the session keeps them, for a window that has only the session's text. */
@@ -311,7 +322,7 @@ export class DocumentController {
    * isn't a document opens nothing, and says so: nothing is asked of the document that is open.
    */
   async open(path: string): Promise<void> {
-    if (!isDocument(path)) return this.#fail(NOT_A_DOCUMENT, path);
+    if (!isDocument(path)) return this.#fail({ kind: 'refusal', text: NOT_A_DOCUMENT }, path);
     if (!(await this.#confirmReplace())) return;
     const before = this.#editor.getDoc();
     let text: string;
@@ -332,7 +343,7 @@ export class DocumentController {
    */
   couldNotOpen(path: string, reason: unknown): void {
     if (isDocument(path) && reason !== NOT_A_DOCUMENT) this.#failToOpen(basename(path), reason);
-    else this.#fail(NOT_A_DOCUMENT, reason);
+    else this.#fail({ kind: 'refusal', text: NOT_A_DOCUMENT }, reason);
   }
 
   /**
@@ -351,7 +362,8 @@ export class DocumentController {
     if (!file) return;
     // The panel lets through any file of a type that conforms to plain text's, which the host
     // refuses before reading it; the same for a host that reads it anyway.
-    if (!isDocument(file.path)) return this.#fail(NOT_A_DOCUMENT, file.path);
+    if (!isDocument(file.path))
+      return this.#fail({ kind: 'refusal', text: NOT_A_DOCUMENT }, file.path);
     if (this.untouched) {
       this.#load(file.path, file.text);
       return;
@@ -403,7 +415,7 @@ export class DocumentController {
     if (this.#session && !this.#session.leading) {
       const text = await this.#session.save();
       if (text === null) {
-        this.#say(`Couldn’t save ${this.#state.name}.`);
+        this.#say({ kind: 'warning', text: `Couldn’t save ${this.#state.name}.` });
         return options.tell ? this.#saveFailed(SESSION_DID_NOT_SAVE) : false;
       }
       this.savedBySession(text);
@@ -425,10 +437,12 @@ export class DocumentController {
     try {
       await this.#host.write(path, text);
     } catch (error) {
-      this.#fail(`Couldn’t save ${this.#state.name}.`, error);
+      this.#fail({ kind: 'warning', text: `Couldn’t save ${this.#state.name}.` }, error);
       return options.tell ? this.#saveFailed(whyNotWritten(error)) : false;
     }
     this.#saved(path, text);
+    // The other windows of the document didn't ask: they hear it from here (#1596).
+    this.#session?.shareSaved(text);
     return true;
   }
 
@@ -463,7 +477,7 @@ export class DocumentController {
       // A name that isn't a document's says so, and nothing was written.
       const why =
         error instanceof NotADocumentError ? error.message : `Couldn’t save ${this.#state.name}.`;
-      this.#fail(why, error);
+      this.#fail({ kind: 'warning', text: why }, error);
       // A Save As… the person chose, from the menu or the sheet, says why in a sheet again.
       return options.tell ? this.#saveFailed(whyNotWritten(error)) : false;
     }
@@ -483,7 +497,7 @@ export class DocumentController {
       if (relinked && this.#state.path === path) {
         if (await this.save()) return true;
         // The file holds the old links: said, and Save writes them once it can.
-        this.#update({ notice: PICTURE_LINKS_NOT_SAVED });
+        this.#update({ notice: PICTURE_LINKS_NOT_SAVED, noticeKind: 'warning' });
         return false;
       }
     }
@@ -501,14 +515,20 @@ export class DocumentController {
     const typed = newName.trim();
     if (typed === '') return false;
     if (!isFileName(typed)) {
-      this.#update({ notice: `“${typed}” isn’t a name a file can have.` });
+      this.#update({
+        notice: `“${typed}” isn’t a name a file can have.`,
+        noticeKind: 'refusal',
+      });
       return false;
     }
     const wanted = withExtension(typed, this.#state.name);
     if (wanted === this.#state.name) return true;
     // The other windows of the document would go on with the old name (#1350).
     if (this.#inOtherWindows()) {
-      this.#update({ notice: 'Close the document’s other windows to rename it.' });
+      this.#update({
+        notice: 'Close the document’s other windows to rename it.',
+        noticeKind: 'refusal',
+      });
       return false;
     }
     const folder = dirname(path);
@@ -517,9 +537,12 @@ export class DocumentController {
       await this.#host.rename(path, target);
     } catch (error) {
       if (error instanceof FileExistsError) {
-        this.#update({ notice: `There is already a file called ${wanted}.` });
+        this.#update({
+          notice: `There is already a file called ${wanted}.`,
+          noticeKind: 'refusal',
+        });
       } else {
-        this.#fail(`Couldn’t rename ${this.#state.name}.`, error);
+        this.#fail({ kind: 'refusal', text: `Couldn’t rename ${this.#state.name}.` }, error);
       }
       return false;
     }
@@ -544,19 +567,22 @@ export class DocumentController {
     if (path === null) return this.saveAs();
     // The other windows of the document would go on at the old place (#1350).
     if (this.#inOtherWindows()) {
-      this.#update({ notice: 'Close the document’s other windows to move it.' });
+      this.#update({
+        notice: 'Close the document’s other windows to move it.',
+        noticeKind: 'refusal',
+      });
       return false;
     }
     let target: string | null;
     try {
       target = await this.#host.chooseMoveTarget(path);
     } catch (error) {
-      this.#fail(`Couldn’t move ${this.#state.name}.`, error);
+      this.#fail({ kind: 'refusal', text: `Couldn’t move ${this.#state.name}.` }, error);
       return false;
     }
     if (target === null || target === path || this.#state.path !== path) return false;
     if (!isDocument(target)) {
-      this.#update({ notice: SAVES_DOCUMENTS_ONLY_TO_MOVE });
+      this.#update({ notice: SAVES_DOCUMENTS_ONLY_TO_MOVE, noticeKind: 'refusal' });
       return false;
     }
     // An agent's edit being written goes to the file where it is now.
@@ -566,16 +592,23 @@ export class DocumentController {
       left = await this.#host.moveFile(path, target);
     } catch (error) {
       if (error instanceof FileExistsError) {
-        this.#update({ notice: `There is already a file called ${basename(target)} there.` });
+        this.#update({
+          notice: `There is already a file called ${basename(target)} there.`,
+          noticeKind: 'refusal',
+        });
       } else {
-        this.#fail(`Couldn’t move ${this.#state.name}.`, error);
+        this.#fail({ kind: 'refusal', text: `Couldn’t move ${this.#state.name}.` }, error);
       }
       return false;
     }
     if (this.#state.path !== path) return true;
     const clean = !this.#state.dirty;
     // Copied across volumes with the original left behind: the document is the copy, and says so.
-    this.#update({ path: target, name: basename(target), ...(left ? { notice: left } : {}) });
+    this.#update({
+      path: target,
+      name: basename(target),
+      ...(left ? { notice: left, noticeKind: 'warning' } : {}),
+    });
     this.#editor.setKind(documentKind(target) ?? 'markdown', markdownDialect(target) ?? 'gfm');
     this.#watch(target);
     if (dirname(path) === dirname(target) || !this.#carryPictures) return true;
@@ -585,7 +618,7 @@ export class DocumentController {
     });
     if (!relinked || this.#state.path !== target) return true;
     if (clean && (await this.save())) return true;
-    this.#update({ notice: PICTURE_LINKS_NOT_SAVED });
+    this.#update({ notice: PICTURE_LINKS_NOT_SAVED, noticeKind: 'warning' });
     return true;
   }
 
@@ -632,7 +665,10 @@ export class DocumentController {
     if (text === GONE || text === NOT_UTF8) {
       // The document stays as it is, with or without edits, and Save writes it back.
       this.#disk = null;
-      this.#update({ notice: text === GONE ? DELETED_ON_DISK : CHANGED_NOT_UTF8 });
+      this.#update({
+        notice: text === GONE ? DELETED_ON_DISK : CHANGED_NOT_UTF8,
+        noticeKind: 'warning',
+      });
       return;
     }
     // The echo of our own save, or nothing new.
@@ -649,7 +685,11 @@ export class DocumentController {
       // A file that newly asks everyone to track changes is read as one that is opened: the editor
       // turns Track Changes on (`reloadDoc`), and the person is told why (design §5.4, #364).
       const newlyAsks = this.#takeFromDisk(text);
-      this.#update({ dirty: false, notice: newlyAsks ? TRACKING_FOR_EVERYONE : null });
+      this.#update({
+        dirty: false,
+        notice: newlyAsks ? TRACKING_FOR_EVERYONE : null,
+        noticeKind: 'news',
+      });
     } else if (text === this.#base) {
       // A file changed back to the base is no conflict.
       this.#update({ notice: null });
@@ -662,9 +702,13 @@ export class DocumentController {
       // since: that change is taken back, rather than another put on it that undoes it.
       this.#update({ notice: null });
     } else {
+      // What came in, or that the change on disk stays apart from the edits: news either way.
       const merged = this.#mergeFromDisk(text);
-      this.#update({ notice: merged ?? CHANGED_ON_DISK });
+      this.#update({ notice: merged ?? CHANGED_ON_DISK, noticeKind: 'news' });
     }
+    // What came in is what the file holds: the other windows hear it, as after a save (#1596), or
+    // each would go on saying Edited. One with edits of its own stays Edited.
+    if (this.#base === text) this.#session?.shareSaved(text);
   }
 
   /**
@@ -802,6 +846,10 @@ export class DocumentController {
       this.#applyToEditor(next, step, base);
       return Promise.resolve();
     }
+    // A window that doesn't lead never writes the file: the leader does, once, for all of them, as
+    // for a Save, and every window hears it (#1625).
+    const session = this.#session;
+    if (session && !session.leading) return this.#applyThroughLeader(session, next, step, base);
     // Set first: the edit reports an edit, which compares against it, and must find a write
     // pending.
     const before = this.#base;
@@ -817,6 +865,34 @@ export class DocumentController {
     }
     const written = this.#agentWrites.then(() => this.#writeAgentEdit(path, next));
     // A write that went wrong doesn't hold up the next, or Save.
+    this.#agentWrites = written.catch(() => {});
+    return written;
+  }
+
+  /** An agent's edit in a window that doesn't lead: shown here, then written by the leader. */
+  #applyThroughLeader(
+    session: DocumentSession,
+    next: string,
+    step: AgentStep,
+    base?: string,
+  ): Promise<void> {
+    this.#pending(1);
+    try {
+      this.#applyToEditor(next, step, base);
+    } catch (error) {
+      this.#pending(-1);
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+    const written = this.#agentWrites.then(async () => {
+      try {
+        const text = await session.save();
+        if (text === null)
+          this.#say({ kind: 'warning', text: `Couldn’t save ${this.#state.name}.` });
+        else this.savedBySession(text);
+      } finally {
+        this.#pending(-1);
+      }
+    });
     this.#agentWrites = written.catch(() => {});
     return written;
   }
@@ -848,11 +924,14 @@ export class DocumentController {
       this.#update({ dirty: this.#editor.getDoc() !== this.#base });
     } catch (error) {
       if (this.#state.path === path && this.#disk !== null) this.#base = this.#disk;
-      this.#fail(`Couldn’t save ${this.#state.name}.`, error);
+      this.#fail({ kind: 'warning', text: `Couldn’t save ${this.#state.name}.` }, error);
       this.#update({ dirty: this.#editor.getDoc() !== this.#base });
     } finally {
       this.#pending(-1);
     }
+    // After the try, as Save does: a throw here is no failed write. The other windows didn't ask for
+    // it: they hear what the file holds (#1625), and one with edits of its own stays edited.
+    if (this.#disk === next) this.#session?.shareSaved(next);
   }
 
   /** Counts an agent edit waiting to be written, or one that no longer is, and says when it's busy. */
@@ -1098,11 +1177,15 @@ export class DocumentController {
     const everyone = this.#editor.getParsed().ledger.tracking === 'everyone';
     // A document to read: made so before the window is told what it holds.
     if (readOnlyAs !== undefined) this.#editor.setReadOnly(true);
+    // A file that asks everyone to track changes says so, as news (#1556).
+    const told = everyone
+      ? { notice: TRACKING_FOR_EVERYONE, noticeKind: 'news' as const }
+      : { notice: null };
     this.#state = {
       path,
       name: readOnlyAs ?? (path === null ? UNTITLED : basename(path)),
       dirty: text !== saved,
-      notice: everyone ? TRACKING_FOR_EVERYONE : null,
+      ...told,
       writing: this.#agentPending > 0,
       ...(readOnlyAs !== undefined ? { readOnly: true } : {}),
     };
@@ -1141,19 +1224,25 @@ export class DocumentController {
         },
         (error: unknown) => {
           console.error(NOT_WATCHED, error);
-          if (this.#state.path === path) this.#update({ notice: NOT_WATCHED });
+          if (this.#state.path === path) {
+            this.#update({ notice: NOT_WATCHED, noticeKind: 'warning' });
+          }
         },
       );
   }
 
   #failToOpen(name: string, error: unknown): void {
     const said = error instanceof NotUtf8Error || error instanceof NotADocumentError;
-    this.#fail(said ? error.message : `Couldn’t open ${name}.`, error);
+    this.#fail({ kind: 'refusal', text: said ? error.message : `Couldn’t open ${name}.` }, error);
   }
 
-  /** Says in a notice what didn't work; the details, often technical, go to the console. */
-  #fail(message: string, error: unknown): void {
-    console.error(message, error);
+  /**
+   * Says in a notice what didn't work; the details, often technical, go to the console. A failed
+   * Save is a warning, since the edits may be lost; a failed open, rename or move is a refusal:
+   * what the person tried didn't happen (#1556).
+   */
+  #fail(message: Message, error: unknown): void {
+    console.error(message.text, error);
     this.#say(message);
   }
 
@@ -1161,13 +1250,14 @@ export class DocumentController {
    * Shows `message` as the document's notice. The same one again, such as a second failed Save, is
    * shown anew: the notice goes for a moment, so that its card comes back if it was closed.
    */
-  #say(message: string): void {
-    if (this.#state.notice === message) this.#update({ notice: null });
-    this.#update({ notice: message });
+  #say({ text, kind }: Message): void {
+    if (this.#state.notice === text) this.#update({ notice: null });
+    this.#update({ notice: text, noticeKind: kind });
   }
 
   #update(change: Partial<DocumentState>): void {
     this.#state = { ...this.#state, ...change };
+    if (this.#state.notice === null) delete this.#state.noticeKind;
     this.#onState(this.#state);
   }
 }

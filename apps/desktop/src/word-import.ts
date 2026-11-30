@@ -151,6 +151,12 @@ export async function openWord(parts: WordImportParts): Promise<boolean> {
     }
   }
   const { text, kept } = importMessage(file.name, messages, lost);
-  parts.show({ key: 'word-import', text, ...(kept ? {} : { timeout: PASSING_MS }) });
+  // What didn't come in stays until it is read, as a warning; a plain import passes by, as news.
+  parts.show({
+    key: 'word-import',
+    kind: kept ? 'warning' : 'news',
+    text,
+    ...(kept ? {} : { timeout: PASSING_MS }),
+  });
   return true;
 }

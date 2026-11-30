@@ -95,6 +95,8 @@ describe('Open .docx', () => {
     expect(opened).toHaveLength(1);
     expect(shown[0]?.text).toContain('The pictures were not added');
     expect(shown[0]?.timeout).toBeUndefined();
+    // What didn't come in stays until it is read: a warning.
+    expect(shown[0]?.kind).toBe('warning');
   });
 
   it('opens the file as the text of a new document, and passes by when nothing was lost', async () => {
@@ -115,6 +117,7 @@ describe('Open .docx', () => {
     expect(opened[0]).toContain('Hello **world**.');
     expect(shown[0]?.text).toBe('Opened “plan.docx” as a new document.');
     expect(shown[0]?.timeout).toBeDefined();
+    expect(shown[0]?.kind).toBe('news');
   });
 
   it('does nothing when the panel is cancelled', async () => {

@@ -30,7 +30,14 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from '../tracked/field.ts';
-import { heldEditEffect, untrackedAnswerAnnotation, untrackedAskFacet } from '../tracked/ask.ts';
+import {
+  answeredAlready,
+  heldEditEffect,
+  runOf,
+  untrackedAnswerAnnotation,
+  untrackedAskFacet,
+  untrackedTitle,
+} from '../tracked/ask.ts';
 import {
   authoredWrite,
   contextFor,
@@ -279,9 +286,10 @@ function compute(
   return { total: rows.compose(cells), steps };
 }
 
-/** The sheet's question for a paste that no tracked write holds. */
-const PASTE_UNTRACKED =
-  "This paste can't be tracked while another person's change is pending in the table. Make it without tracking?";
+/** The sheet's question for a paste that no tracked write holds (#1601). */
+const PASTE_UNTRACKED = untrackedTitle(
+  "This paste can't be tracked beside another person's pending change in the table.",
+);
 
 function write(view: EditorView, plan: Plan): boolean {
   const { state } = view;
@@ -334,13 +342,19 @@ function write(view: EditorView, plan: Plan): boolean {
     isolateHistory.of('full'),
     ...(intent ? [recordedAs(intent)] : []),
   ];
+  let ran: ReturnType<typeof runOf>[] = [];
   if (untracked) {
     const asker = state.facet(untrackedAskFacet);
-    if (asker) {
+    const now = Date.now();
+    if (asker && answeredAlready(state, 'untrackable', now, PASTE_UNTRACKED)) {
+      // Answered already ("Don't ask again", or Make Edit a moment ago): made at once, in the same run.
+      annotations.push(untrackedAnswerAnnotation.of(true));
+      ran = [runOf('untrackable', now, PASTE_UNTRACKED)];
+    } else if (asker) {
       // Held for the sheet: Make Edit makes the same paste without tracking, Cancel drops it.
       view.dispatch({
         effects: heldEditEffect.of({
-          reason: 'accept-pending',
+          reason: 'untrackable',
           words: { title: PASTE_UNTRACKED },
           doc: state.doc,
           changes: total,
@@ -350,18 +364,21 @@ function write(view: EditorView, plan: Plan): boolean {
         }),
       });
       return true;
+    } else {
+      annotations.push(untrackedAnswerAnnotation.of(true));
     }
-    annotations.push(untrackedAnswerAnnotation.of(true));
   }
   view.dispatch({
     changes: total,
     userEvent: 'input.paste',
     annotations,
     // A tracked change made in Clean shows in the markup view, as typing's do.
-    effects:
-      tracked && !untracked && state.field(viewModeField) === 'clean'
+    effects: [
+      ...(tracked && !untracked && state.field(viewModeField) === 'clean'
         ? [setViewModeEffect.of(state.facet(markupViewFacet))]
-        : [],
+        : []),
+      ...ran,
+    ],
     scrollIntoView: true,
   });
   // What was pasted stays selected.

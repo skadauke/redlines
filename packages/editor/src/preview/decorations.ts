@@ -1,7 +1,8 @@
 // The live preview (design §5.1): the document looks finished while you write it, and Markdown
 // syntax appears only around the caret. Syntax characters stay in the text. Away from the caret
 // they are hidden by replace decorations; inline marks show, in the syntax color, while the
-// selection touches their element, and block prefixes while the selection is on their line.
+// caret is in their element, and block prefixes while it is on their line. A selection shows them
+// only when it is made inside the element, not when it covers or crosses it (`reveal.ts`, #1571).
 // Code, URLs and front matter are drawn with spellcheck="false": the platform's spell check
 // underlines nothing there, and WebKit, which reads the attribute on the text it checks, corrects
 // and replaces nothing there either (tracked/smart-typing.ts).
@@ -26,7 +27,10 @@ import { dialectFacet, imageOfNode } from '../image-size.ts';
 import { htmlBreak, htmlChip, htmlElement, htmlHeading, htmlWbr } from './html-draw.ts';
 import { htmlBlock, htmlBlocks, openedField } from './html-block.ts';
 import { imageDecoration, refreshImagesEffect, selectionInside } from './image.ts';
+import { revealsSource, showsSource } from './reveal.ts';
 import { quartoCalloutBoxes, quartoCallouts } from './quarto-callout.ts';
+import { attrsOpen, drawnFrom, pictureOf } from './quarto-figure.ts';
+import { ChipWidget } from './quarto-heading-attrs.ts';
 import { readTree, spacings, type Spacing } from './spacing.ts';
 import { space } from './theme.ts';
 import {
@@ -89,11 +93,6 @@ const INLINE: Record<string, { className: string; mark: string; unchecked?: true
 /** Nodes whose URL is part of their own syntax rather than a bare link. */
 const URL_OWNERS = new Set(['Link', 'Image', 'Autolink', 'LinkReference']);
 
-/** Whether any selection range touches `from`–`to`, ends included. */
-function touches(state: EditorState, from: number, to: number): boolean {
-  return state.selection.ranges.some((range) => range.from <= to && range.to >= from);
-}
-
 /**
  * Whether a caret is at `from`–`to`, ends included. A selection over text is no caret: a list
  * item's marker and box are drawn the same with a selection over them (#668).
@@ -105,7 +104,7 @@ function caretTouches(state: EditorState, from: number, to: number): boolean {
 }
 
 function onLine(state: EditorState, line: Line): boolean {
-  return touches(state, line.from, line.to);
+  return revealsSource(state, line.from, line.to);
 }
 
 /** The end of the spaces and tabs at `pos`. */
@@ -113,6 +112,12 @@ function spaceAfter(line: Line, pos: number): number {
   let i = pos - line.from;
   while (line.text[i] === ' ' || line.text[i] === '\t') i++;
   return line.from + i;
+}
+
+/** The end of the comments (the marks of tracked changes) that start at `pos`, or `pos`. */
+function markersAfter(line: Line, pos: number): number {
+  const comment = /^(?:<!--[^]*?-->)+/.exec(line.text.slice(pos - line.from));
+  return comment ? pos + comment[0].length : pos;
 }
 
 /** The start of the spaces and tabs that end at `pos`. */
@@ -192,7 +197,8 @@ interface LineStyle {
   hang?: number;
   /** The monospace columns the line's leading whitespace is drawn as wide as, if it is indented. */
   indent?: number;
-  /** The monospace columns a callout's box in a list item starts at, the item's text's. */
+  /** The monospace columns a box in a list item starts at, the item's text's: a callout's, a code
+   * block's or a quote's. */
   box?: number;
 }
 
@@ -299,7 +305,28 @@ class Builder {
     const { doc } = this.state;
     const hang = this.lines.get(doc.line(open).from)?.hang;
     if (!hang) return;
-    for (let n = open; n <= close; n++) this.style(doc.line(n)).box = hang;
+    for (let n = open; n <= close; n++) this.boxLine(doc.line(n), hang);
+  }
+
+  /** A line of a box in a list item, which starts `columns` monospace columns in (`box`). */
+  boxLine(line: Line | { from: number }, columns: number): void {
+    this.style(line).box = columns;
+  }
+
+  /**
+   * The monospace columns at which the text of the list item that holds `node` starts, as drawn,
+   * where `node` is a block directly in it, one that starts a line of its own (#1551). Undefined
+   * for a block outside a list, and for an item that draws no hang of its own: one in a quote.
+   */
+  itemTextColumn(node: SyntaxNode): number | undefined {
+    const item = node.parent;
+    if (item?.name !== 'ListItem') return undefined;
+    const { doc } = this.state;
+    const line = doc.lineAt(node.from);
+    // The item's first line holds its marker, and a block that starts there is drawn with it.
+    if (line.number === doc.lineAt(item.from).number) return undefined;
+    if (!/^[ \t]*$/.test(doc.sliceString(line.from, node.from))) return undefined;
+    return this.lines.get(doc.lineAt(item.from).from)?.hang || undefined;
   }
 
   /**
@@ -318,13 +345,13 @@ class Builder {
   finish(): DecorationSet {
     for (const [from, { classes, hang, indent, box }] of this.lines) {
       if (hang) classes.add('rl-hang');
-      if (box) classes.add('rl-callout-in-item');
+      if (box) classes.add('rl-box-in-item');
       if (indent !== undefined) this.drawIndent(this.state.doc.lineAt(from), indent);
       if (!classes.size) continue;
       const spec = { class: [...classes].join(' ') };
-      let style = hang ? `--rl-hang: ${hang}` : '';
-      if (box) style += `; --rl-box: ${box}`;
-      const attributes: Record<string, string> = style ? { style } : {};
+      const style = [hang ? `--rl-hang: ${hang}` : '', box ? `--rl-box: ${box}` : ''];
+      const declarations = style.filter(Boolean).join('; ');
+      const attributes: Record<string, string> = declarations ? { style: declarations } : {};
       // The lines of code and front matter are never spell checked.
       if (classes.has('rl-codeblock') || classes.has('rl-frontmatter')) {
         Object.assign(attributes, UNCHECKED);
@@ -367,11 +394,21 @@ function emptyItemMark(state: Source, node: SyntaxNode): SyntaxNode | null {
 function atxHeading(b: Builder, node: SyntaxNode, level: string): void {
   const line = b.state.doc.lineAt(node.from);
   b.lineClass(line, `rl-h${level}`);
-  // The `#`s show as source only while the caret is in them, as a list's marker does, not
-  // whenever it is on the line: ← at the start of the text goes to the text above in one press,
-  // and what Backspace takes is never drawn as text (design: block editing).
+  // The `#`s show as source while the caret is in them or at the start of the text, as bold's
+  // asterisks do at the start of the bold text (#1579), not whenever it is on the line. A selection
+  // shows them while it lies in them and the space after the opening ones, which goes with them
+  // (`showsSource`).
   const marks = node.getChildren('HeaderMark');
-  const shown = marks.some((mark) => touches(b.state, mark.from, mark.to));
+  const shown = marks.some((mark) => {
+    const end = mark.from === node.from ? spaceAfter(line, mark.to) : mark.to;
+    // A caret past the hidden marks of tracked changes that follow the space (`## <!--ins k3x9-->`)
+    // is before the first visible letter: it shows them as a caret at the start of the text does
+    // (#1713). A selection reaches only the space, as before.
+    const start = mark.from === node.from ? markersAfter(line, end) : end;
+    return b.state.selection.ranges.some((range) =>
+      range.empty ? showsSource(range, mark.from, start) : showsSource(range, mark.from, end, end),
+    );
+  });
   let hiddenTo = node.from;
   for (const mark of marks) {
     if (shown) {
@@ -414,7 +451,7 @@ function setextHeading(b: Builder, node: SyntaxNode, level: string): void {
   if (!mark) return;
   const underline = doc.lineAt(mark.from);
   b.eachLine(node.from, underline.from - 1, (line) => b.lineClass(line, `rl-h${level}`));
-  if (touches(b.state, node.from, node.to)) b.syntax(mark.from, mark.to, true);
+  if (revealsSource(b.state, node.from, node.to)) b.syntax(mark.from, mark.to, true);
   // The line break before the underline goes too, so the underline takes no space.
   else b.syntax(underline.from - 1, underline.to, false);
 }
@@ -426,7 +463,7 @@ function setextHeading(b: Builder, node: SyntaxNode, level: string): void {
  */
 function calloutBox(b: Builder, node: SyntaxNode, callout: Callout): void {
   const { state } = b;
-  const active = touches(state, node.from, node.to);
+  const active = revealsSource(state, node.from, node.to);
   b.eachLine(node.from, node.to, (line, first, last) => {
     b.lineClass(line, 'rl-callout');
     b.lineClass(line, `rl-callout-${callout.type}`);
@@ -438,7 +475,7 @@ function calloutBox(b: Builder, node: SyntaxNode, callout: Callout): void {
     if (last) b.lineClass(line, 'rl-callout-last');
   });
   b.titled.add(callout.from);
-  if (touches(state, callout.from, callout.to)) b.syntax(callout.from, callout.to, true);
+  if (revealsSource(state, callout.from, callout.to)) b.syntax(callout.from, callout.to, true);
   else {
     const widget = new CalloutTitleWidget(callout, pendingCallout(state, callout.from));
     b.push(Decoration.replace({ widget }).range(callout.from, callout.to));
@@ -453,8 +490,9 @@ function quoteMark(b: Builder, node: SyntaxNode): void {
   if (b.titled.has(node.from)) return;
   const line = b.state.doc.lineAt(node.from);
   // Shown only while the caret is at the marker, as a heading's `#`s.
-  if (touches(b.state, node.from, node.to)) b.syntax(node.from, node.to, true);
-  else b.syntax(node.from, Math.min(spaceAfter(line, node.to), node.to + 1), false);
+  const hiddenTo = Math.min(spaceAfter(line, node.to), node.to + 1);
+  if (revealsSource(b.state, node.from, node.to, hiddenTo)) b.syntax(node.from, node.to, true);
+  else b.syntax(node.from, hiddenTo, false);
 }
 
 /**
@@ -548,15 +586,18 @@ function listItem(b: Builder, node: SyntaxNode, numbers: ReadonlyMap<number, str
 }
 
 function codeBlock(b: Builder, node: SyntaxNode): void {
-  // Runs after any list item around the block, so it can take back that item's hang.
+  // Runs after any list item around the block, so it can take back that item's hang, and start the
+  // box where the item's text does, as a callout's does (#1551).
+  const box = b.itemTextColumn(node);
   b.eachLineStart(node.from, node.to, (line, first, last) => {
     b.lineClass(line, 'rl-codeblock');
     if (first) b.lineClass(line, 'rl-codeblock-first');
     if (last) b.lineClass(line, 'rl-codeblock-last');
     b.unhang(line);
+    if (box) b.boxLine(line, box);
   });
   // Fences, with the language, show while the selection is in the block.
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   for (const mark of node.getChildren('CodeMark')) {
     b.syntax(mark.from, b.state.doc.lineAt(mark.from).to, shown);
   }
@@ -576,7 +617,7 @@ function inline(
   unchecked = false,
 ): void {
   b.mark(node.from, node.to, className, unchecked);
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   for (const mark of node.getChildren(markName)) b.syntax(mark.from, mark.to, shown);
 }
 
@@ -584,37 +625,69 @@ function link(b: Builder, node: SyntaxNode): void {
   const [open, close] = node.getChildren('LinkMark');
   // A bracketed phrase with no destination or reference, such as "[sic]", stays text.
   if (!open || !close || !(node.getChild('URL') || node.getChild('LinkLabel'))) return;
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   b.mark(open.to, close.from, 'rl-link');
   b.syntax(open.from, open.to, shown);
   b.syntax(close.from, node.to, shown);
 }
 
 function autolink(b: Builder, node: SyntaxNode): void {
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   for (const mark of node.getChildren('LinkMark')) b.syntax(mark.from, mark.to, shown);
   const url = node.getChild('URL');
   if (url) b.mark(url.from, url.to, 'rl-link', true);
 }
 
-/** An image drawn in place of its syntax, while the selection is elsewhere. */
-function image(b: Builder, node: SyntaxNode): void {
+/**
+ * An image drawn in place of its syntax, while the selection is elsewhere. True where a figure's
+ * words are left as text in the line (#1585), which the marks in them are drawn in (#1626).
+ */
+function image(b: Builder, node: SyntaxNode): boolean {
   // A tag that is no image, or a block that holds more than one, stays source.
   const element = imageOfNode(b.state, node);
-  if (!element) return;
+  if (!element) return false;
+  // A picture with attributes has them as a chip after it, and a figure has its caption (#1585,
+  // #1586): its words are text, and a caret in them or in the attributes leaves the picture drawn.
+  const picture = pictureOf(b.state, node, element);
   // The image stays drawn while it is selected or the caret is beside it (a click selects it, #675);
   // only a selection with an end inside its syntax shows the source.
-  if (selectionInside(b.state, element.from, element.to)) {
+  if (
+    selectionInside(b.state, element.from, element.to, picture ? drawnFrom(picture) : undefined)
+  ) {
     // Its source shows, and the spell check leaves the path alone.
     const url = node.getChild('URL');
     if (url) b.unchecked(url.from, url.to);
-    return;
+    return false;
   }
   // The ledger is hidden, and what it holds is never fetched.
   const ledger = b.state.field(parsedField).ledgerRange;
-  if (ledger && element.from < ledger.to && element.to > ledger.from) return;
+  if (ledger && element.from < ledger.to && element.to > ledger.from) return false;
   const decoration = imageDecoration(b.state, node);
-  if (decoration) b.push(decoration.range(element.from, element.to));
+  if (!decoration) return false;
+  if (!picture) {
+    b.push(decoration.range(element.from, element.to));
+    return false;
+  }
+  // The picture stands for `![`, or for `![alt](src)` where there is no caption; a figure's words
+  // stay text, and `](sketch.png)` is hidden. The attributes are a chip, or their source while the
+  // caret is in them (quarto-figure.ts draws the label).
+  const { figure, attrs } = picture;
+  b.push(decoration.range(element.from, figure ? figure.words.from : attrs.from));
+  if (figure) {
+    b.mark(figure.words.from, figure.words.to, 'rl-figure-words');
+    b.push(Decoration.replace({ imageAtom: true }).range(figure.words.to, attrs.from));
+  }
+  if (attrsOpen(b.state, picture)) b.mark(attrs.from, attrs.to, 'rl-attr-source', true);
+  else {
+    b.push(
+      Decoration.replace({ widget: new ChipWidget(attrs.chip), imageAtom: true }).range(
+        attrs.from,
+        attrs.to,
+      ),
+    );
+  }
+  b.lineClass(b.state.doc.lineAt(element.from), figure ? 'rl-figure' : 'rl-picture-attrs');
+  return figure !== null;
 }
 
 /**
@@ -628,7 +701,7 @@ function frontMatter(b: Builder, node: SyntaxNode): void {
     if (first) b.lineClass(line, 'rl-frontmatter-first');
     if (last) b.lineClass(line, 'rl-frontmatter-last');
   });
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   for (const mark of node.getChildren('FrontMatterMark')) {
     b.syntax(mark.from, b.state.doc.lineAt(mark.from).to, shown);
   }
@@ -686,7 +759,15 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
       else if (name === 'Blockquote') {
         const callout = calloutOf(state, node);
         if (callout) calloutBox(b, node, callout);
-        else b.eachLine(node.from, node.to, (line) => b.lineClass(line, 'rl-quote'));
+        else {
+          // A quote in a list item stands under the item's text, its bar there (#1551): so does the
+          // alert that GitHub reads only at the left edge, which is a plain quote anywhere else.
+          const box = b.itemTextColumn(node);
+          b.eachLine(node.from, node.to, (line) => {
+            b.lineClass(line, 'rl-quote');
+            if (box) b.boxLine(line, box);
+          });
+        }
       } else if (name === 'QuoteMark') quoteMark(b, node);
       else if (name === 'OrderedList' && live) countedNumbers(state, node, numbers);
       else if (name === 'ListItem') {
@@ -703,15 +784,18 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
           b.push(decoration.range(node.from, node.to));
         }
       } else if (name === 'HtmlDropped')
-        b.syntax(node.from, node.to, touches(state, node.from, node.to));
+        b.syntax(node.from, node.to, revealsSource(state, node.from, node.to));
       else if (name === 'HtmlChip') htmlChip(b, node);
       else if (name === 'HTMLBlock' && htmlHeading(b, node.node)) return false;
       else if (name === 'HTMLBlock' && htmlBlock(b, node.node)) return false;
       else if (name === 'Image' || name === 'HTMLTag' || name === 'HTMLBlock') {
+        // An image inside a figure's words is text of the caption, as it is written.
+        if (name === 'Image' && node.parent?.name === 'Image') return false;
         // An `<img>` tag is an image too (#526: it is what an image with a size is written as).
         if (imageOfNode(state, node.node)) {
-          image(b, node.node);
-          return false;
+          // The words of a figure are text: the marks in them are visited, and drawn as a
+          // paragraph's are (#1626).
+          return image(b, node.node);
         }
         return true;
       } else if (name === 'URL') {
@@ -721,7 +805,7 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
         if (!URL_OWNERS.has(owner)) b.mark(node.from, node.to, 'rl-link', true);
         else if (owner !== 'Autolink') b.unchecked(node.from, node.to);
       } else if (name === 'Escape')
-        b.syntax(node.from, node.from + 1, touches(state, node.from, node.to));
+        b.syntax(node.from, node.from + 1, revealsSource(state, node.from, node.to));
       // Entities in table cells are drawn by the table widget, not here (out of scope for now).
       else if (name === 'Entity') {
         // A paragraph of `&nbsp;` alone is a line of room: an empty line, with the caret in it too.
@@ -729,12 +813,12 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
           b.push(roomDecoration().range(node.from, node.to));
           return true;
         }
-        const decoration = touches(state, node.from, node.to)
+        const decoration = revealsSource(state, node.from, node.to)
           ? null
           : entityDecoration(state, node.from, node.to);
         if (decoration) b.push(decoration.range(node.from, node.to));
       } else if (name === 'Emoji') {
-        const decoration = touches(state, node.from, node.to)
+        const decoration = revealsSource(state, node.from, node.to)
           ? null
           : emojiDecoration(state, node.from, node.to);
         if (decoration) b.push(decoration.range(node.from, node.to));
@@ -849,6 +933,34 @@ export function keptPreviewDecorations(state: EditorState): DecorationSet {
   return state.field(previewField).decorations;
 }
 
+/** How far from the ends of a selection the syntax that its keys step over is looked for. */
+const NEAR = 64;
+
+/**
+ * The syntax the preview hides near the ends of a selection, for the keys that extend it to step
+ * over in one press (#1571). A selection shows no mark: an end that walked into hidden characters
+ * would select nothing a press at a time, and a deletion there would split the mark. A caret is no
+ * selection: it goes in, which shows the syntax.
+ */
+function hiddenNearSelection(state: EditorState, decorations: DecorationSet): DecorationSet {
+  if (state.selection.ranges.every((range) => range.empty)) return Decoration.none;
+  const found: Range<Decoration>[] = [];
+  const { length } = state.doc;
+  for (const { head } of state.selection.ranges) {
+    decorations.between(
+      Math.max(0, head - NEAR),
+      Math.min(length, head + NEAR),
+      (from, to, value) => {
+        // A replaced range with no widget is hidden syntax; one of a character has no inside.
+        if (value.point && !(value.spec as { widget?: unknown }).widget && to - from > 1) {
+          found.push(HIDDEN.range(from, to));
+        }
+      },
+    );
+  }
+  return Decoration.set(found, true);
+}
+
 const previewField = StateField.define<Preview>({
   create: (state) => previewOf(previewDecorations(state)),
   update: updatePreview,
@@ -856,6 +968,9 @@ const previewField = StateField.define<Preview>({
   provide: (field) => [
     EditorView.decorations.from(field, (value) => value.decorations),
     EditorView.atomicRanges.of((view) => view.state.field(field).breaks),
+    EditorView.atomicRanges.of((view) =>
+      hiddenNearSelection(view.state, view.state.field(field).decorations),
+    ),
   ],
 });
 

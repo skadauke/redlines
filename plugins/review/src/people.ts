@@ -58,7 +58,10 @@ export function formatTime(at: Time, now: Date = new Date(), short = false): str
  */
 export function authorLine(prefix: string, who: Byline, at: Time, short = false): HTMLElement {
   const line = element('div', `${prefix}-head`);
-  line.append(element('span', 'rl-dot'), element('span', `${prefix}-name`, who.name));
+  // A long name is cut with an ellipsis, so the whole of it is the hint.
+  const name = element('span', `${prefix}-name`, who.name);
+  name.title = who.name;
+  line.append(element('span', 'rl-dot'), name);
   if (who.for) line.append(element('span', `${prefix}-for`, `for ${who.for}`));
   const shown = formatTime(at, new Date(), short);
   if (shown) {

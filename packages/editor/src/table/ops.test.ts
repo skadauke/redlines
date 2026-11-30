@@ -328,7 +328,68 @@ describe('an operation that no tracked write holds', () => {
     // Not refused: the edit is held for the sheet, and the file is as it was until it answers.
     expect(asked.filter((line) => line.startsWith('notice:'))).toEqual([]);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(asked).toEqual(["This change to the table can't be tracked. Make it without tracking?"]);
+    expect(asked).toEqual([
+      "This change to the table can't be tracked. Make the edit without tracking?",
+    ]);
     expect(editor.getDoc()).toBe(UNCLOSED);
+  });
+  /** An editor on the unclosed header that answers `answers`, and asks `skip` whether to ask at all. */
+  function asking(answers: ('make' | 'cancel')[], skip: () => boolean) {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const asked: string[] = [];
+    const editor = createEditor(parent, {
+      doc: UNCLOSED,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking: true,
+      askUntracked: {
+        ask: (_reason, words) => {
+          asked.push(words?.title ?? '');
+          return Promise.resolve(answers.shift() ?? 'cancel');
+        },
+        skip,
+      },
+    });
+    mounted.push(editor);
+    forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+    editor.view.dispatch({ selection: { anchor: UNCLOSED.indexOf('a1') + 1 } });
+    return { editor, asked };
+  }
+
+  it("is made at once, unasked, after Don't ask again", async () => {
+    let skipping = false;
+    const { editor, asked } = asking(['cancel'], () => skipping);
+    alignCols(editor.view, 'center');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked).toHaveLength(1);
+    expect(editor.getDoc()).toBe(UNCLOSED);
+    // The person ticked it on a sheet (this one, or any other of the document).
+    skipping = true;
+    alignCols(editor.view, 'center');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked).toHaveLength(1);
+    expect(editor.getDoc()).not.toBe(UNCLOSED);
+    expect(parse(editor.getDoc()).marks).toEqual([]);
+  });
+
+  it('is not asked when the host skips the question', async () => {
+    const { editor, asked } = asking([], () => true);
+    expect(alignCols(editor.view, 'center')).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked).toEqual([]);
+    expect(editor.getDoc()).not.toBe(UNCLOSED);
+  });
+
+  it('is asked once for the run: the next operation within it is made unasked', async () => {
+    const { editor, asked } = asking(['make'], () => false);
+    alignCols(editor.view, 'center');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked).toHaveLength(1);
+    const first = editor.getDoc();
+    expect(first).not.toBe(UNCLOSED);
+    alignCols(editor.view, 'right');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked).toHaveLength(1);
+    expect(editor.getDoc()).not.toBe(first);
   });
 });

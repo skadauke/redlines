@@ -1,21 +1,33 @@
 // Ask (issue #324): select text, choose Ask, and type a question in a small box at the selection. The
 // default agent answers in a bubble beside the selection, citing the passages it used; the @ picks
-// another agent, as in a comment. Nothing is written to the file or its ledger: the agent is given
-// tools that read, and the document it reads refuses a write (session.ts); the bubble stays until Esc
-// or its close button (#1378), and what the person keeps of an answer, as a comment, a document or
-// text, is kept only when they ask (actions.ts).
+// another agent, as in a comment. Nothing is written to the file or its ledger for a question: the
+// agent is given tools that read, and the document it reads refuses a write (session.ts), unless the
+// host writes its edits (#1593): then the agent may suggest changes, tracked in its name, in the
+// selection, and the bubble lists them to accept, reject or show; a change past the selection asks
+// first, with the passages marked in the text. The bubble stays until Esc or its close button
+// (#1378), and what the person keeps of an answer, as a comment, a document or text, is kept only
+// when they ask (actions.ts).
 
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { type Editor, pastHidden, viewModeField } from '@redlines/editor';
-import { EditError } from '@redlines/format';
+import { colorsOf, type Editor, pastHidden, viewModeField } from '@redlines/editor';
+import { EditError, newestView } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
-import type { PinnedElement } from '@redlines/review';
+import { type PinnedElement, visibleSpace } from '@redlines/review';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
-import { type Bubble, type BubbleSize, createBubble } from './bubble.ts';
-import { placeBubble } from './place.ts';
-import { type AskDeps, type AskSession, type AskTurn, createAskSession } from './session.ts';
+import { type AskChangesView, type Bubble, type BubbleSize, createBubble } from './bubble.ts';
+import { agentHandle } from '../runs.ts';
+import { placeCaret } from './decisions.ts';
+import { askHeld, setHeld } from './held.ts';
+import { EDGE, GRIP_REACH, holdToMargin, placeBubble } from './place.ts';
+import {
+  type AskChange,
+  type AskDeps,
+  type AskSession,
+  type AskTurn,
+  createAskSession,
+} from './session.ts';
 import { askTheme, RAILED } from './styles.ts';
 import { askTarget, setTarget, targetOf } from './target.ts';
 
@@ -53,10 +65,11 @@ export interface AskOptions extends AskDeps {
   /** Puts text on the clipboard. Default: the page's own. */
   copy?: (text: string) => Promise<void> | void;
   /**
-   * Opens the sidebar at the document's chat, where every Ask's turn is kept (#1194). Without it,
-   * Open in Chat is not offered. The bubble goes once it is called.
+   * Opens the sidebar at the document's chat, where every Ask's turn is kept (#1194), at this
+   * Ask's own conversation, which `conversation` names (#1592). Without it, Open in Chat is not
+   * offered. The bubble goes once it is called.
    */
-  openInChat?: () => void;
+  openInChat?: (conversation: string) => void;
   /** Shows a failed run's log. */
   showLog?: (path: string) => void;
   /**
@@ -109,6 +122,9 @@ function capped(quote: string): string {
   return `${(space > QUOTE_LIMIT / 2 ? cut.slice(0, space) : cut).trimEnd()} …`;
 }
 
+/** Counts the bubbles opened, for the ids of their conversations. */
+let asks = 0;
+
 /** One open question. */
 interface Open {
   session: AskSession;
@@ -124,8 +140,22 @@ interface Open {
   opening: boolean;
   /** The rail's hold on the bubble, while the rail lays it out among its notes. */
   pin: PinnedElement | null;
+  /**
+   * Where the person put the bubble by its top edge (#1590), in the editor's scroller: it stays
+   * there while it is open, whatever the text, the window or the rail does. The next bubble is
+   * placed by its text again.
+   */
+  moved: { left: number; top: number } | null;
   /** Where the text it is about starts, following the edits: what a question kept is found by. */
   at: number;
+  /** The conversation this Ask is in the chat (#1592): its turns carry it. */
+  id: string;
+  /** What the person did with the changes the bubble lists, until they are decided again. */
+  decided: 'accepted' | 'rejected' | null;
+  /** The change Show went to last, so that the next press goes on to the one after it. */
+  shown: number;
+  /** The passages marked in the text as held, to mark them again only when they change. */
+  heldKey: string;
   unsubscribe: () => void;
 }
 
@@ -212,10 +242,65 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     );
   };
 
+  /**
+   * The changes the bubble lists whose marks are in the text still, which no one has decided: an
+   * accepted or rejected mark leaves the text, and so does one that Undo took back.
+   */
+  const pendingChanges = (mine: Open): AskChange[] => {
+    const standing = new Set(editor.getParsed().marks.map(({ id }) => id));
+    return mine.session.state.changes.filter(({ ids }) => ids.some((id) => standing.has(id)));
+  };
+
+  /** The turn whose agent the changes are the work of: the newest that made some, else the newest. */
+  const changesBy = (mine: Open) => {
+    const { turns } = mine.session.state;
+    return turns.findLast((turn) => (turn.changes?.length ?? 0) > 0) ?? turns.at(-1);
+  };
+
+  /** What the bubble says of the changes: how many are undecided, or what was done with them. */
+  const changesOf = (mine: Open): AskChangesView | null => {
+    const { state } = mine.session;
+    if (state.changes.length === 0) return null;
+    const pending = pendingChanges(mine).length;
+    return {
+      agentName: changesBy(mine)?.agent.name ?? state.choice?.agent.name ?? 'The agent',
+      pending,
+      decided: pending === 0 ? mine.decided : null,
+    };
+  };
+
+  /** The author color the document gives the agent of the changes: its marks have it, else gray. */
+  const colorOfChanges = (mine: Open): number => {
+    const { reach } = mine.session.state;
+    const by = changesBy(mine);
+    const handle = reach?.handle ?? (by ? agentHandle(by.agent.id, options.author.handle) : null);
+    return (handle && colorsOf(view.state).get(handle)) || 0;
+  };
+
+  /** Marks in the text the passages the agent wants to change past the selection, or none. */
+  const markHeld = (mine: Open) => {
+    const reach = mine.session.state.reach;
+    const key = reach === null ? '' : JSON.stringify([reach.handle, reach.quotes]);
+    if (key === mine.heldKey) return;
+    mine.heldKey = key;
+    if (reach === null) {
+      if (view.state.field(askHeld, false)) view.dispatch({ effects: setHeld.of(null) });
+      return;
+    }
+    const ranges = reach.quotes.flatMap((quote) => {
+      const found = find(quote);
+      return found ? [{ from: found.from, to: found.to }] : [];
+    });
+    const color = colorsOf(view.state).get(reach.handle) ?? 0;
+    view.dispatch({ effects: setHeld.of(ranges.length === 0 ? null : { ranges, color }) });
+  };
+
   /** What the open bubble shows: the session's state, drawn, and the bubble put in its place. */
   const render = () => {
     if (!open) return;
     const { state } = open.session;
+    // A new question is about changes that are not decided yet.
+    if (state.pending !== null) open.decided = null;
     open.bubble.render({
       turns: state.turns,
       pending: state.pending,
@@ -226,8 +311,45 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       draft: state.turns.length > open.lastQuestion.answers ? '' : open.lastQuestion.text,
       canOpenWindow: options.openInNewWindow !== undefined,
       canOpenChat: options.openInChat !== undefined,
+      reach: state.reach,
+      changes: changesOf(open),
+      agentColor: colorOfChanges(open),
     });
+    markHeld(open);
     place();
+  };
+
+  /** Accept or Reject on the changes the bubble lists: all that stand, in one step Undo takes back. */
+  const decide = (decision: 'accept' | 'reject') => {
+    const mine = open;
+    if (!mine) return;
+    const decidable = new Set(editor.getUiState().changes.map(({ id }) => id));
+    const ids = pendingChanges(mine)
+      .flatMap((change) => change.ids)
+      .filter((id) => decidable.has(id));
+    if (ids.length === 0) return render();
+    try {
+      if (decision === 'accept') editor.accept(ids);
+      else editor.reject(ids);
+      mine.decided = decision === 'accept' ? 'accepted' : 'rejected';
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      options.notice(error.message);
+    }
+    render();
+  };
+
+  /** Show on the changes: the text where the next undecided one is, going round. */
+  const showChange = () => {
+    const mine = open;
+    if (!mine) return;
+    const { marks } = editor.getParsed();
+    const wanted = pendingChanges(mine).flatMap((change) => {
+      const first = marks.find(({ id }) => change.ids.includes(id));
+      return first?.segments[0] ? [first.segments[0].open.from] : [];
+    });
+    if (wanted.length === 0) return;
+    placeCaret(view, wanted.sort((a, b) => a - b)[mine.shown++ % wanted.length]!);
   };
 
   /**
@@ -261,12 +383,60 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     roomAdded = 0;
   };
 
-  /** Places the bubble: the rail lays it out among its notes, or it hangs by the selection. */
+  /**
+   * Where a bubble the person moved goes: where they put it, kept in the window, with its top
+   * edge in view where they can take hold of it again (#1590).
+   */
+  const clampMoved = (at: { left: number; top: number }, el: HTMLElement) => {
+    const scroller = view.scrollDOM;
+    const box = el.getBoundingClientRect();
+    const space = visibleSpace(view);
+    const originTop = scroller.getBoundingClientRect().top - scroller.scrollTop;
+    const keep = (value: number, least: number, most: number) =>
+      Math.round(Math.min(Math.max(value, least), Math.max(least, most)));
+    return {
+      left: keep(at.left, EDGE, scroller.clientWidth - box.width - EDGE),
+      top: keep(
+        at.top,
+        Math.max(0, space.top + EDGE - originTop),
+        space.bottom - GRIP_REACH - originTop,
+      ),
+    };
+  };
+
+  /** The person is moving the bubble by its top edge: it is theirs to place, and the rail's no more. */
+  const moveTo = (at: { left: number; top: number }) => {
+    const mine = open;
+    if (!mine) return;
+    if (!mine.moved) {
+      // The rail lays out what it holds among its notes: the notes go back to their places.
+      mine.pin?.release();
+      mine.pin = null;
+      mine.bubble.el.classList.remove(RAILED);
+      // It is no longer in the margin, which held it to what the margin left: it is as wide as it
+      // wants, and the window's own limit is all that bounds it, so that its edge can widen it.
+      mine.bubble.el.style.maxWidth = '';
+    }
+    mine.moved = clampMoved(at, mine.bubble.el);
+    place();
+  };
+
+  /** Places the bubble: where the person put it, or the rail lays it out among its notes, or it hangs by the selection. */
   const placeOnce = () => {
     const range = targetOf(view.state);
     if (!open || !range) return;
+    if (open.moved) {
+      // Again in the window, which may be another size: it is where the person left it.
+      open.moved = clampMoved(open.moved, open.bubble.el);
+      open.bubble.el.style.left = `${open.moved.left}px`;
+      open.bubble.el.style.top = `${open.moved.top}px`;
+      return makeRoom(open.bubble.el);
+    }
     // The rail lays out what it holds, among its notes, and is told that the bubble changed.
-    if (open.pin) return open.pin.resized();
+    if (open.pin) {
+      holdToMargin(view, open.bubble.el);
+      return open.pin.resized();
+    }
     const mine = open;
     const pin = options.pinToRail?.(
       mine.bubble.el,
@@ -286,6 +456,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     giveRoomBack();
     mine.pin = pin;
     mine.bubble.el.classList.add(RAILED);
+    holdToMargin(view, mine.bubble.el);
   };
 
   const place = () => {
@@ -346,6 +517,9 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     doc.removeEventListener('keydown', onKey);
     win.removeEventListener('resize', place);
     if (view.state.field(askTarget, false)) view.dispatch({ effects: setTarget.of(null) });
+    if (closing.heldKey !== '' && view.state.field(askHeld, false)) {
+      view.dispatch({ effects: setHeld.of(null) });
+    }
     if (refocus) view.focus();
   }
 
@@ -380,15 +554,29 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       return false;
     }
     close();
+    // This Ask is a conversation of its own in the chat, whatever it is asked and followed up.
+    const conversationId = `ask-${Date.now().toString(36)}-${(asks++).toString(36)}`;
     const session = createAskSession(
       {
         ...options,
         // Every answered turn goes into the document's chat too, with the passage it was about.
         ...(options.onTurn
-          ? { onTurn: (turn: AskTurn) => options.onTurn?.({ ...turn, about: quote }) }
+          ? {
+              onTurn: (turn: AskTurn) =>
+                options.onTurn?.({ ...turn, about: quote, conversation: conversationId }),
+            }
           : {}),
       },
-      { quote: capped(quote) },
+      {
+        quote: capped(quote),
+        // The words that are selected as the agent works: a change it made is in them now.
+        selection: () => {
+          const range = targetOf(view.state);
+          if (!range) return null;
+          const newest = newestView(view.state.doc.toString());
+          return { from: newest.map.fromSource(range.from), to: newest.map.fromSource(range.to) };
+        },
+      },
     );
     const bubble = createBubble({
       submit: (text) => {
@@ -409,6 +597,12 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       typing: (text) => session.draft(text),
       consent: (answer) => session.answerConsent(answer),
       dismiss: () => session.dismiss(),
+      // The agent that failed is never answered for: the failure offers the built-in agent, and
+      // the question is asked again of it only when the person presses (#1595).
+      askInstead: (agent) => session.askInstead(agent),
+      answerReach: (answer) => session.answerReach(answer),
+      decideChanges: decide,
+      showChange,
       ...(options.showLog ? { showLog: options.showLog } : {}),
       ...(options.openPreferences ? { openPreferences: options.openPreferences } : {}),
       makeComment,
@@ -416,7 +610,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
         const turns = session.state.turns;
         if (!open || turns.length === 0) return;
         close();
-        options.openInChat?.();
+        options.openInChat?.(conversationId);
       },
       openWindow: () => {
         const turns = session.state.turns;
@@ -460,6 +654,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       },
       resized: place,
       sized: saveSize,
+      moved: moveTo,
       ...(options.attachToField ? { attachToField: options.attachToField } : {}),
       focusDocument: () => view.focus(),
     });
@@ -473,8 +668,13 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       // A question typed in an earlier bubble on this text, and not sent, is in the field again.
       lastQuestion: { text: drafts[draftAt(quote, range.from)]?.text ?? '', answers: 0 },
       at: range.from,
+      id: conversationId,
+      decided: null,
+      shown: 0,
+      heldKey: '',
       opening: false,
       pin: null,
+      moved: null,
       unsubscribe: session.subscribe(render),
     };
     open = opened;
@@ -495,6 +695,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
 
   const removeExtension = editor.addExtension([
     askTarget,
+    askHeld,
     askTheme,
     EditorView.updateListener.of((update) => {
       // The places of the questions kept, and of the open one, follow the edits.
@@ -511,6 +712,8 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       }
       // The target went with its text, or the layout moved: the bubble keeps up.
       if (!targetOf(update.state)) return close(false, true);
+      // The changes it listed are decided, taken back or typed away: the list says what is left.
+      if (update.docChanged && open.session.state.changes.length > 0) return render();
       if (update.docChanged || update.geometryChanged || update.viewportChanged) place();
     }),
   ]);

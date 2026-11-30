@@ -67,7 +67,7 @@ and when, and the comment threads, are in a block at the end of the file.
   chosen with Insert › Image… is saved in the project’s `images` folder and linked, as a tracked insertion when
   Track Changes is on. ⌘-click on a link opens it in the browser. GitHub alerts show as boxes with a
   type menu, `<sub>` and `<sup>` as subscript and superscript (⌥⌘, and ⌥⌘.), and emoji shortcodes
-  as emoji, with a list after a colon. With two or more headings, a column of lines in the left
+  as emoji, with a list after a colon. With a heading, a column of lines in the left
   margin is the outline: hover to open it, click a heading to go there, ⌃⌘O for the keyboard.
 - **The window.** The title bar is the page: the text scrolls under it, the document icon next to
   the name drags the file, a double-click on the name renames it, and the view button (a page that shows the view) and the pen switch
@@ -87,15 +87,19 @@ and when, and the comment threads, are in a block at the end of the file.
   thread: one gray line shows what it is doing (with Stop), then a short reply appears in the
   thread, and any change it makes is a tracked change in its name, for you to accept or reject. An
   agent is your own Claude Code or Codex, signed in the way you signed it in; Redlines never
-  handles those credentials. Preferences › Agents shows each one's state, its version and where it
-  is installed, and offers the next step: Update when it is too old, Sign In when it is signed out
-  (each runs the agent's own command), or the command that installs it. A run that fails for one of
+  handles those credentials. Preferences › Agents lists the agents, each with its state (Ready, Not
+  signed in, Needs an update, Not installed), and a row opens that agent's sheet with its version
+  and the next step: Update when it is too old, Sign In when it is signed out (each runs the agent's
+  own command), or the command that installs it; where each program is installed is under Advanced.
+  A run that fails for one of
   those reasons says so in its line, which offers to open Preferences. The first time an agent runs
-  in a folder it asks whether it may read the folder, or only the document, or, if Preferences
-  allow it, the folder and your home folder (never hidden files and folders, or `~/Library` but
-  its cloud folders). A document it cites,
+  in a folder it asks, once for every agent, whether it may read the folder or only the document;
+  Preferences › Agents › Agents may read answers that in advance: only the document, its folder, its
+  project (the git repository) or your home folder (which leaves out hidden files and folders, and
+  `~/Library` but its cloud folders). A document it cites,
   such as `plan.md:42`, opens at that line, and an image or a PDF in its default app.
-  An OpenClaw agent, added in Preferences › Agents, answers a comment that names it with a reply.
+  An OpenClaw agent, added in Preferences › Agents with Add Agent…, answers a comment that names it
+  with a reply.
   Every run writes a log, which Help › Show Agent Logs opens.
 - **Quick Look.** Space on a Markdown file in Finder, Mail, Spotlight or the Open dialog shows it
   as the Clean view does: every change accepted, in the Default theme, under one line that says
@@ -225,7 +229,7 @@ cp integrations/openclaw/skills/redlines/SKILL.md ~/.openclaw/skills/redlines/SK
 An agent with a name of its own writes in it: an OpenClaw agent called Moby writes as `moby-ada`,
 where Claude writes as `claude-ada`. The [integrations README](integrations/README.md) has the
 rest: the plugin, changing the skill, publishing it on ClawHub, and asking an OpenClaw agent from a
-comment (Preferences › Agents › OpenClaw), which answers in a reply through its Gateway.
+comment (Preferences › Agents › Add Agent…), which answers in a reply through its Gateway.
 
 Install the command line from the app (Redlines › Preferences › General › Command line), then:
 

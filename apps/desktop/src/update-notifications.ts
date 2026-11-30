@@ -7,6 +7,7 @@
 // each window shows the ready update in a card of its own, and Later in one takes the card away in
 // all.
 
+import type { Message } from './ui/messages.ts';
 import { PASSING_MS, type Notification, type Notifications } from './ui/notifications.ts';
 import type { CheckResult, Unavailable, Updates } from './updates.ts';
 
@@ -45,7 +46,9 @@ export function presentUpdates(options: {
 }): UpdatePresenter {
   const { updates, notifications, restart } = options;
 
-  const pass = (text: string) => notifications.show({ key: KEY, text, timeout: PASSING_MS });
+  /** Says something that passes by: news, or what didn't happen (a refusal), or what went wrong. */
+  const pass = (message: Message) =>
+    notifications.show({ key: KEY, timeout: PASSING_MS, ...message });
 
   const restartFrom = async (card: Notification) => {
     card.setBusy(true);
@@ -54,7 +57,7 @@ export function presentUpdates(options: {
     } catch (error) {
       console.warn('Could not install the update', error);
       card.close();
-      pass('Redlines couldn’t update itself. It will try again later.');
+      pass({ kind: 'warning', text: 'Redlines couldn’t update itself. It will try again later.' });
     }
   };
 
@@ -68,6 +71,7 @@ export function presentUpdates(options: {
   const showReady = (version: string) => {
     const card = notifications.show({
       key: KEY,
+      kind: 'ask',
       text: `Redlines ${version} is ready to install.`,
       action: { label: 'Restart to update', run: (card) => void restartFrom(card) },
       dismissLabel: 'Later',
@@ -95,15 +99,18 @@ export function presentUpdates(options: {
   const answer = (result: CheckResult) => {
     switch (result.kind) {
       case 'up-to-date':
-        return pass('Redlines is up to date.');
+        return pass({ kind: 'news', text: 'Redlines is up to date.' });
       case 'downloading':
-        return pass(`Downloading Redlines ${result.version}…`);
+        return pass({ kind: 'news', text: `Downloading Redlines ${result.version}…` });
       case 'ready':
         return showReady(result.version);
       case 'failed':
-        return pass('Redlines couldn’t check for updates. Try again later.');
+        return pass({
+          kind: 'refusal',
+          text: 'Redlines couldn’t check for updates. Try again later.',
+        });
       case 'unavailable':
-        return pass(unavailableText(result.reason));
+        return pass({ kind: 'refusal', text: unavailableText(result.reason) });
     }
   };
 

@@ -206,7 +206,7 @@ fn check_names(from: &Path, to: &Path) -> Result<(), String> {
 /// Renames `from` to `to`, failing with `AlreadyExists` where a file would be replaced. A name that
 /// differs from the old one only in case (on a file system that doesn't tell them apart) is the same
 /// file, and is allowed.
-fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     // The same file when `to` is no link and leads to `from`: a link to it is another file, which a
     // rename would replace.
     let to_is_link = std::fs::symlink_metadata(to).is_ok_and(|meta| meta.is_symlink());
@@ -317,6 +317,24 @@ fn run(command: &mut std::process::Command) -> io::Result<()> {
 }
 
 /// Opens the print dialog for the window's page. The page makes itself ready first (`src/print.ts`).
+/// On the Mac the print operation is the app's own (`src/pdf.rs`), with the page's margin in its
+/// print info as Export as PDF has it: Tauri's `print` gives it none (#1598).
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn print_window(window: WebviewWindow) -> Result<(), String> {
+    let (started, outcome) = std::sync::mpsc::channel();
+    window
+        .with_webview(move |webview| {
+            let _ = started.send(crate::pdf::print_with_panel(webview.inner()));
+        })
+        .map_err(|error| error.to_string())?;
+    outcome
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .map_err(|_| "Timed out opening the print dialog".to_string())?
+}
+
+/// Opens the print dialog for the window's page. The page makes itself ready first (`src/print.ts`).
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn print_window(window: WebviewWindow) -> Result<(), String> {
     window.print().map_err(|error| error.to_string())

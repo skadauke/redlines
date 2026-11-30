@@ -6,7 +6,9 @@
 // blocks and images the page holds against the document's own, that no mark of Redlines is in it,
 // and the print rules found in the sheets: matchMedia can't switch to print), then
 // `PRINT-CHECK done <passed> passed, <failed> failed`. In the app, a debug build started with
-// `REDLINES_EXPORT_PDF=<path>` also writes the paginated PDF there.
+// `REDLINES_EXPORT_PDF=<path>` also writes the paginated PDF there. It also prints a Quarto file
+// (the shape of Build 23's: callouts, columns, citations, references, an include) and reads what
+// the page holds of it.
 
 import { editorDocumentHtml, type Editor } from '@redlines/editor';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -82,7 +84,8 @@ async function check(editor: Editor): Promise<void> {
   const breaks = await checkBreaks(editor);
   const lists = await checkLists(editor);
   const drawn = await checkDrawn(editor);
-  const passed = ok && breaks && lists && drawn;
+  const quarto = await checkQuarto(editor);
+  const passed = ok && breaks && lists && drawn && quarto;
   console.warn(`PRINT-CHECK done ${passed ? 1 : 0} passed, ${passed ? 0 : 1} failed`);
 }
 
@@ -287,5 +290,125 @@ async function checkBreaks(editor: Editor): Promise<boolean> {
     result.shortBlocksWhole === 1 &&
     result.longBlocksSplit === 1 &&
     result.keptAlone === 0
+  );
+}
+
+/** The bibliography and the included file of the Quarto document, which the page's folder holds. */
+const QUARTO_BIB =
+  '@book{knuth1984, author = {Knuth, Donald E.}, title = {The TeXbook}, year = {1984}}';
+const QUARTO_PART = [
+  'The include, which points back to @sec-methods and cites @knuth1984.',
+  '',
+  '::: {.callout-tip}',
+  '## A tip from the include',
+  '',
+  'Its callout too.',
+  ':::',
+  '',
+].join('\n');
+const QUARTO_DOC = [
+  '---',
+  'title: "Print check"',
+  'bibliography: refs.bib',
+  '---',
+  '',
+  '# Introduction {#sec-intro}',
+  '',
+  '::: {.callout-note}',
+  '## A note',
+  '',
+  'A note says something the reader should know.',
+  ':::',
+  '',
+  '::: {.callout-warning collapse="true"}',
+  'A warning, folded in the editor and printed open.',
+  ':::',
+  '',
+  '::: {.columns}',
+  '::: {.column width="40%"}',
+  'The left column.',
+  ':::',
+  '::: {.column}',
+  '- one',
+  '- two',
+  ':::',
+  ':::',
+  '',
+  '# Methods {#sec-methods}',
+  '',
+  'See @sec-intro and @tbl-owners, as Knuth [@knuth1984] says, H~2~O and x^2^.',
+  '',
+  '| Milestone | Owner |',
+  '|-----------|-------|',
+  '| Review    | Ada   |',
+  '',
+  ': Who owns what {#tbl-owners}',
+  '',
+  '{{< include _part.qmd >}}',
+  '',
+  '::: {#refs}',
+  ':::',
+  '',
+].join('\n');
+
+/**
+ * A Quarto file's page (#1484), as the editor draws it: the callouts are boxes with their titles, the
+ * columns stand in their widths, no fence, id or chip shows, a citation is printed from the
+ * bibliography the window read and a cross-reference is its target's name, `H~2~O` is lowered, the
+ * include is the included file's text and the list of works cited stands where `{#refs}` is. The
+ * window reads its bibliography and its include after the file opens: the page waits for them.
+ */
+async function checkQuarto(editor: Editor): Promise<boolean> {
+  window.__redlinesFiles?.write('refs.bib', QUARTO_BIB);
+  window.__redlinesFiles?.write('_part.qmd', QUARTO_PART);
+  editor.setDoc(QUARTO_DOC, 'markdown', 'pandoc');
+  let html = editorDocumentHtml(editor.view);
+  for (
+    let waited = 0;
+    waited < 5000 && !/\(Knuth 1984\)[^]*Its callout/.test(html);
+    waited += 100
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    html = editorDocumentHtml(editor.view);
+  }
+  const release = await fillPrintPage(html);
+  const page = printContainer();
+  const text = page.textContent ?? '';
+  const column = Array.from(page.querySelectorAll<HTMLElement>('.rl-columns > .rl-column'));
+  const result = {
+    source: /:::|\{#|\{\{<|\[@|@sec-|@tbl-|~2~|\^2\^|collapse=/.test(text),
+    callouts: Array.from(page.querySelectorAll('blockquote.rl-callout > .rl-callout-title')).map(
+      (title) => title.textContent,
+    ),
+    columns: column.map((each) => each.style.width),
+    cites: Array.from(page.querySelectorAll('.rl-cite')).map((cite) => cite.textContent),
+    xrefs: Array.from(page.querySelectorAll('.rl-xref')).map((link) => link.textContent),
+    scripts: [page.querySelectorAll('sub').length, page.querySelectorAll('sup').length],
+    caption: page.querySelector('.rl-table-caption')?.textContent ?? null,
+    included: text.includes('The include, which points back to Methods and cites Knuth (1984).'),
+    works: page.querySelectorAll('.rl-refs .rl-ref').length,
+    columnsRule: printRule('#rl-print .rl-columns')?.style.display ?? null,
+    cellRule: printRule('#rl-print .rl-column')?.style.display ?? null,
+    narrowRule: Array.from(document.styleSheets)
+      .flatMap((sheet) => Array.from(sheet.cssRules))
+      .some(
+        (rule) => rule instanceof CSSMediaRule && /max-width: 420px/.test(rule.media.mediaText),
+      ),
+  };
+  console.warn(`PRINT-CHECK quarto ${JSON.stringify(result)}`);
+  release();
+  return (
+    !result.source &&
+    result.callouts.join('|') === 'A note|Warning|A tip from the include' &&
+    result.columns.join() === '40%,60%' &&
+    result.cites.join('|') === '(Knuth 1984)|Knuth (1984)' &&
+    result.xrefs.join('|') === 'Introduction|Table 1|Methods' &&
+    result.scripts.join() === '1,1' &&
+    result.caption === 'Table 1: Who owns what' &&
+    result.included &&
+    result.works === 1 &&
+    result.columnsRule === 'table' &&
+    result.cellRule === 'table-cell' &&
+    result.narrowRule
   );
 }

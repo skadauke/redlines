@@ -9,7 +9,7 @@
 import type { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { Editor } from '@redlines/editor';
-import { newestView } from '@redlines/format';
+import { newestView, withoutEmbedded } from '@redlines/format';
 import { wordCount } from './titlebar.ts';
 
 /** How long after the last change to the text the words are counted. */
@@ -60,7 +60,10 @@ function wordsOf(view: Newest, selection: { from: number; to: number }): Words {
   // The whole text is counted once for each reading of it, not for each place the selection moves to.
   let whole = counted.get(view);
   if (!whole) {
-    whole = { total: wordCount(view.text), ...linesAndCharacters(view.text) };
+    // A picture embedded as a data: address is no text of the reader's: its base64 is neither words
+    // nor characters (#1622).
+    const text = withoutEmbedded(view.text);
+    whole = { total: wordCount(text), ...linesAndCharacters(text) };
     counted.set(view, whole);
   }
   const { total, lines, characters } = whole;
@@ -68,7 +71,7 @@ function wordsOf(view: Newest, selection: { from: number; to: number }): Words {
   if (selection.from === selection.to) return { total, selected: null, parts };
   const from = view.map.fromSource(selection.from);
   const to = view.map.fromSource(selection.to);
-  const chosen = view.text.slice(from, to);
+  const chosen = withoutEmbedded(view.text.slice(from, to));
   const inside = linesAndCharacters(chosen);
   if (inside.characters > 0) {
     parts.selectedLines = inside.lines;

@@ -61,7 +61,10 @@ function setup() {
     if (!(found instanceof HTMLButtonElement)) throw new Error(`no ${label} button`);
     return found;
   };
-  return { updates, become, dismissedElsewhere, restart, presented, texts, button };
+  /** What the cards on show are (`data-kind`): news, a question, a refusal or a warning (#1556). */
+  const kinds = () =>
+    [...document.querySelectorAll<HTMLElement>('.rl-notification')].map((c) => c.dataset['kind']);
+  return { updates, become, dismissedElsewhere, restart, presented, texts, kinds, button };
 }
 
 beforeEach(() => {
@@ -116,31 +119,36 @@ describe('update notifications', () => {
   });
 
   it('say briefly when the update could not be installed', async () => {
-    const { become, restart, texts, button } = setup();
+    const { become, restart, texts, kinds, button } = setup();
     restart.mockRejectedValueOnce(new Error('permission denied'));
     become({ phase: 'ready', version: '0.2.0' });
+    expect(kinds()).toEqual(['ask']);
     button('Restart to update').click();
     await vi.advanceTimersByTimeAsync(0);
     const said = 'Redlines couldn’t update itself. It will try again later.';
     expect(texts()).toEqual([said]);
+    // Something went wrong: a warning.
+    expect(kinds()).toEqual(['warning']);
     // It stays as long as it takes to read.
     await vi.advanceTimersByTimeAsync(stayMs(said, PASSING_MS));
     expect(texts()).toEqual([]);
   });
 
   it('answer Check for Updates… in a card that passes by', async () => {
-    const { updates, presented, texts } = setup();
-    const answers: [CheckResult, string][] = [
-      [{ kind: 'up-to-date' }, 'Redlines is up to date.'],
-      [{ kind: 'downloading', version: '0.2.0' }, 'Downloading Redlines 0.2.0…'],
-      [{ kind: 'failed' }, 'Redlines couldn’t check for updates. Try again later.'],
-      [{ kind: 'unavailable', reason: 'disk-image' }, unavailableText('disk-image')],
+    const { updates, presented, texts, kinds } = setup();
+    const answers: [CheckResult, string, string][] = [
+      [{ kind: 'up-to-date' }, 'Redlines is up to date.', 'news'],
+      [{ kind: 'downloading', version: '0.2.0' }, 'Downloading Redlines 0.2.0…', 'news'],
+      // What the person asked for didn't happen: a refusal.
+      [{ kind: 'failed' }, 'Redlines couldn’t check for updates. Try again later.', 'refusal'],
+      [{ kind: 'unavailable', reason: 'disk-image' }, unavailableText('disk-image'), 'refusal'],
     ];
-    for (const [result, text] of answers) {
+    for (const [result, text, kind] of answers) {
       updates.checkNow.mockResolvedValueOnce(result);
       await presented.checkForUpdates();
       // One answer at a time: each replaces the one before.
       expect(texts()).toEqual([text]);
+      expect(kinds()).toEqual([kind]);
     }
     await vi.advanceTimersByTimeAsync(stayMs(unavailableText('disk-image'), PASSING_MS));
     expect(texts()).toEqual([]);

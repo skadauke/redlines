@@ -24,7 +24,7 @@ import {
   setFind,
   step,
 } from './search.ts';
-import { BAR_INSET, BAR_ROOM, findTheme } from './styles.ts';
+import { BAR_INSET, BAR_ROOM, FIND_BAR_EVENT, findTheme } from './styles.ts';
 
 /** The room kept between a moved bar and the window's edge. */
 const EDGE = 8;
@@ -386,12 +386,20 @@ class FindBar {
     root.style.left = `${moved.left}px`;
     root.style.top = `${moved.top}px`;
     root.style.right = 'auto';
+    this.announce(root.ownerDocument);
+  }
+
+  /** Tells the host where the bar is now, for what floats over the page beside it (`FIND_BAR_EVENT`). */
+  private announce(doc: Document): void {
+    doc.dispatchEvent(new Event(FIND_BAR_EVENT));
   }
 
   private hide(): void {
     this.wasOpen = false;
+    const doc = this.root?.ownerDocument;
     this.root?.remove();
     this.root = null;
+    if (doc) this.announce(doc);
   }
 
   private replaceAll(): void {
@@ -515,6 +523,7 @@ class FindBar {
         this.root.style.left = '';
         this.root.style.top = `${top}px`;
         this.root.style.right = `${right}px`;
+        this.announce(this.root.ownerDocument);
       },
     });
   }
@@ -532,7 +541,10 @@ class FindBar {
 function hostRoom(view: EditorView): number {
   let room = 0;
   for (const margins of view.state.facet(EditorView.scrollMargins)) {
-    if (margins !== barRoom) room = Math.max(room, margins(view)?.top ?? 0);
+    // The bar sits below the title bar's room, not below what floats beside it and gives way to it.
+    if (margins !== barRoom && !(margins as { rlBelowFind?: boolean }).rlBelowFind) {
+      room = Math.max(room, margins(view)?.top ?? 0);
+    }
   }
   return room;
 }

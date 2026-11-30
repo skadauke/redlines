@@ -158,8 +158,7 @@ describe('Return in a list item', () => {
         off: { caret: '- One⏎  Beta\\⏎⏎  + ⏎  + ‸delta' },
         on: {
           caret: '- One⏎  Beta\\⏎  + ‸delta',
-          refusal:
-            "A blank line can't be put right after a hard line break while Track Changes is on. Take the hard break out first (Backspace at the start of the next line), or turn Track Changes off.",
+          refusal: "A blank line right after a hard line break can't be tracked.",
         },
       },
       {
@@ -236,12 +235,15 @@ describe('Return in a list item', () => {
         off: { file: 'Fruit:⏎⏎- ⏎- apples⏎- cherries', caret: 'Fruit:⏎⏎- ⏎- ‸apples⏎- cherries' },
         on: { caret: 'Fruit:<split>⏎⏎- ⏎- ‸apples⏎- cherries' },
       },
+      // Shift-Return there is a line break in the item, not a new item (#1568): the bullet on a
+      // line of its own, the text under it (`<li><br />apples</li>`); tracked, the item's text is
+      // replaced, with no split on the line of text above.
       {
-        name: 'the same with Shift-Return (#443)',
+        name: 'Shift-Return there: a line break in the item (#1568)',
         doc: 'Fruit:⏎- ‸apples⏎- cherries',
         keys: ['Shift-Enter'],
-        off: { file: 'Fruit:⏎⏎- ⏎- apples⏎- cherries', caret: 'Fruit:⏎⏎- ⏎- ‸apples⏎- cherries' },
-        on: { caret: 'Fruit:<split>⏎⏎- ⏎- ‸apples⏎- cherries' },
+        off: { file: 'Fruit:⏎- \\⏎  apples⏎- cherries', caret: 'Fruit:⏎- \\⏎  ‸apples⏎- cherries' },
+        on: { newest: 'Fruit:⏎- \\⏎  apples⏎- cherries', original: 'Fruit:⏎- apples⏎- cherries' },
       },
       {
         name: 'the same, taken back by Backspace (#443)',
@@ -256,11 +258,11 @@ describe('Return in a list item', () => {
         on: { caret: 'Fruit:<split>⏎⏎- [ ] ⏎- [ ] ‸apples' },
       },
       {
-        name: 'the same, then text typed in the item above (#443)',
+        name: 'the same, then text typed on the bullet’s line (#1568)',
         doc: 'Fruit:⏎- ‸apples',
         keys: ['Shift-Enter', 'ArrowLeft', { type: 'X' }],
-        off: { file: 'Fruit:⏎⏎- X⏎- apples' },
-        on: { newest: 'Fruit:⏎⏎- X⏎- apples' },
+        off: { file: 'Fruit:⏎- X\\⏎  apples' },
+        on: { newest: 'Fruit:⏎- X\\⏎  apples' },
       },
       {
         name: 'under front matter, no split is written after it (#443 review)',

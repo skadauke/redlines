@@ -8,12 +8,10 @@
 // rounded up, and the field takes `overflow: hidden` until its text passes its most lines.
 //
 // The suggestion is the field's placeholder, in its gray, while the field is empty: Tab takes it
-// into the field, and Esc or typing puts it away. While one shows, Tab never leaves the field.
-// With none, what Tab does is the host's: the chat's field lets it move on, and Ask's bubble keeps
-// it in the field (`bubble.ts`).
-
-/** The words a suggestion is followed by, so that Tab is known to take it. */
-export const TAB_HINT = ' — Tab';
+// into the field, and Esc or typing puts it away. It is the suggestion alone, with no word about
+// the key (#1591): a screen reader is told that Tab takes it (`aria-description`). While one
+// shows, Tab never leaves the field. With none, what Tab does is the host's: the chat's field lets
+// it move on, and Ask's bubble keeps it in the field (`bubble.ts`).
 
 /**
  * Sizes `field` to its text, or to its placeholder while it is empty (a suggestion that would
@@ -60,13 +58,15 @@ export function attachSuggestion(
   const shown = () => (offered !== null && !putAway && field.value === '' ? offered : null);
   const paint = () => {
     const text = shown();
-    const want = text === null ? options.placeholder() : `${text}${TAB_HINT}`;
+    const want = text === null ? options.placeholder() : text;
     if (field.placeholder !== want) {
       field.placeholder = want;
       options.changed?.();
     }
     if (text === null) field.removeAttribute('aria-description');
     else field.setAttribute('aria-description', `Suggested: ${text}. Press Tab to use it.`);
+    // A suggestion is drawn lighter than a placeholder, in the tertiary gray (#1591).
+    field.toggleAttribute('data-suggestion', text !== null);
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;

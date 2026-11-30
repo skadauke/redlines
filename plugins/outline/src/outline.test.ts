@@ -5,8 +5,15 @@
 
 import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor, includeTextsField } from '@redlines/editor';
+import { CONTEXT_MENU_EVENT, type ContextMenuOffer } from '@redlines/plugin-api/context-menu';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createOutline, type OutlineGeometry, type OutlineOptions } from './outline.ts';
+import {
+  createOutline,
+  HEADINGS_EVENT,
+  NO_HEADINGS,
+  type OutlineGeometry,
+  type OutlineOptions,
+} from './outline.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
 
@@ -144,15 +151,44 @@ describe('the outline', () => {
     expect(outline.hidden).toBe(false);
   });
 
-  it('hides for a document with fewer than two headings, and comes when a second is written', () => {
-    const { nav, editor } = mount('# Only\n\nText.\n');
+  it('is there for one heading, which is outline enough (#1581)', () => {
+    const { nav } = mount('# Only\n\nText.\n');
+    expect(nav()!.hidden).toBe(false);
+    expect(names(nav()!)).toEqual(['Only']);
+    expect(nav()!.querySelector('.rl-outline-ticks')?.children).toHaveLength(1);
+  });
+
+  it('hides for a document with no heading, and comes when the first is written', () => {
+    const { nav, editor } = mount('Just text.\n');
     expect(nav()!.hidden).toBe(true);
-    editor.view.dispatch({ changes: { from: editor.view.state.doc.length, insert: '\n## Two\n' } });
+    editor.view.dispatch({ changes: { from: editor.view.state.doc.length, insert: '\n# One\n' } });
     // Not at each keystroke: after a pause.
     expect(nav()!.hidden).toBe(true);
     settle();
     expect(nav()!.hidden).toBe(false);
-    expect(names(nav()!)).toEqual(['Only', 'Two']);
+    expect(names(nav()!)).toEqual(['One']);
+  });
+
+  it('tells the page when there is something to outline and when there is not (#1581)', () => {
+    const heard: number[] = [];
+    const hear = (event: Event) => heard.push((event as CustomEvent<number>).detail);
+    document.addEventListener(HEADINGS_EVENT, hear);
+    try {
+      const { nav, editor } = mount('Just text.\n');
+      expect(heard).toEqual([0]);
+      expect(nav()!.dataset['headings']).toBe('0');
+      editor.view.dispatch({
+        changes: { from: editor.view.state.doc.length, insert: '\n# One\n\n## Two\n' },
+      });
+      settle();
+      expect(heard).toEqual([0, 2]);
+      expect(nav()!.dataset['headings']).toBe('2');
+      // Said when the count changes, not at every read.
+      settle();
+      expect(heard).toEqual([0, 2]);
+    } finally {
+      document.removeEventListener(HEADINGS_EVENT, hear);
+    }
   });
 
   it('follows the text: a heading renamed, added or taken away', () => {
@@ -455,15 +491,40 @@ describe('a long outline', () => {
 describe('the outline hidden for want of headings', () => {
   it('says why when the command is run, where the outline has somewhere to say it', () => {
     const notice = vi.fn();
-    const { editor } = mount('# Only\n\nText.\n', { notice });
+    const { editor } = mount('Just text.\n', { notice });
     expect(editor.commands.run('outline.focus')).toBe(true);
     expect(notice).toHaveBeenCalledTimes(1);
-    expect(notice.mock.calls[0]![0]).toMatch(/two headings/);
+    expect(notice.mock.calls[0]![0]).toBe(NO_HEADINGS);
+    expect(NO_HEADINGS).toBe('The outline needs a heading.');
   });
 
   it('is a command that does nothing, as any, where it has no way to say so', () => {
-    const { editor } = mount('# Only\n\nText.\n');
+    const { editor } = mount('Just text.\n');
     expect(editor.commands.run('outline.focus')).toBe(false);
+  });
+
+  it('says it as a refusal where the host keeps its refusals (#1561), and not as a notice', () => {
+    const notice = vi.fn();
+    const refuse = vi.fn();
+    const { editor } = mount('Just text.\n', { notice, refuse });
+    expect(editor.commands.run('outline.focus')).toBe(true);
+    expect(refuse).toHaveBeenCalledOnce();
+    expect(refuse.mock.calls[0]![0]).toBe(NO_HEADINGS);
+    expect(notice).not.toHaveBeenCalled();
+  });
+
+  it('is a command that said something where the host has only `refuse`', () => {
+    const refuse = vi.fn();
+    const { editor } = mount('Just text.\n', { refuse });
+    expect(editor.commands.run('outline.focus')).toBe(true);
+    expect(refuse).toHaveBeenCalledOnce();
+  });
+
+  it('shows one heading when asked for, with the focus on it', () => {
+    const notice = vi.fn();
+    const { editor } = mount('# Only\n\nText.\n', { notice });
+    expect(editor.commands.run('outline.focus')).toBe(true);
+    expect(notice).not.toHaveBeenCalled();
   });
 });
 
@@ -708,5 +769,67 @@ describe('the outline in the margin', () => {
     expect(() => vi.advanceTimersByTime(1000)).not.toThrow();
     host.querySelector('.rl-scroller')!.dispatchEvent(new Event('scroll'));
     expect(() => vi.advanceTimersByTime(1000)).not.toThrow();
+  });
+});
+
+describe('a right-click on an entry (#1575)', () => {
+  /** A right-click on `entry`, as WebKit sends it; the app, if there is one, is the listener. */
+  const rightClick = (entry: Element) => {
+    const event = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 50,
+      clientY: 80,
+      button: 2,
+    });
+    entry.dispatchEvent(event);
+    return event;
+  };
+
+  it('offers Go to, where the pointer is, to the app that draws its menus, and answers it', () => {
+    const { nav } = mount();
+    const offers: ContextMenuOffer[] = [];
+    const stop = new AbortController();
+    document.addEventListener(
+      CONTEXT_MENU_EVENT,
+      (offer) => {
+        offers.push((offer as CustomEvent<ContextMenuOffer>).detail);
+        offer.preventDefault();
+      },
+      { signal: stop.signal },
+    );
+    const event = rightClick(buttons(nav()!)[2]!);
+    stop.abort();
+    expect(event.defaultPrevented, 'the system’s menu does not show').toBe(true);
+    expect(offers).toHaveLength(1);
+    expect([offers[0]?.x, offers[0]?.y]).toEqual([50, 80]);
+    expect(offers[0]?.entries.map((row) => (row === 'divider' ? row : row.label))).toEqual([
+      'Go to',
+    ]);
+  });
+
+  it('goes to the heading when Go to is chosen, as the click does: the caret at its line', () => {
+    const { nav, editor } = mount();
+    let go: (() => void) | undefined;
+    const stop = new AbortController();
+    document.addEventListener(
+      CONTEXT_MENU_EVENT,
+      (offer) => {
+        const [row] = (offer as CustomEvent<ContextMenuOffer>).detail.entries;
+        go = row === undefined || row === 'divider' ? undefined : () => row.run();
+        offer.preventDefault();
+      },
+      { signal: stop.signal },
+    );
+    rightClick(buttons(nav()!)[2]!);
+    stop.abort();
+    expect(editor.view.state.selection.main.head).not.toBe(DOC.indexOf('### Nested'));
+    go?.();
+    expect(editor.view.state.selection.main.head).toBe(DOC.indexOf('### Nested'));
+  });
+
+  it('leaves the right-click alone where no app is listening, as in a page that embeds the editor', () => {
+    const { nav } = mount();
+    expect(rightClick(buttons(nav()!)[0]!).defaultPrevented).toBe(false);
   });
 });

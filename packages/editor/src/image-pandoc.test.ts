@@ -103,13 +103,17 @@ describe('an image in a pandoc file', () => {
     ).toBeUndefined();
   });
 
-  it('is drawn as one image, its block hidden with it', () => {
+  it('is drawn as the picture, and its block as a chip after it (#1586)', () => {
     const { view } = load('![A cat](cat.png){width=120px}\n');
     const ranges: [number, number][] = [];
     previewDecorations(view.state).between(0, view.state.doc.length, (from, to, value) => {
       if ((value.spec as { imageAtom?: true }).imageAtom) ranges.push([from, to]);
     });
-    expect(ranges).toEqual([[0, 30]]);
+    // The caret steps over each: the picture, and the braces' chip.
+    expect(ranges).toEqual([
+      [0, 17],
+      [17, 30],
+    ]);
   });
 
   it('writes a size as a substitution of the whole image with Track Changes on', () => {
@@ -161,7 +165,8 @@ describe('an image in a .md file', () => {
     previewDecorations(editor.view.state).between(0, 27, (from, to, value) => {
       if ((value.spec as { imageAtom?: true }).imageAtom) ranges.push([from, to]);
     });
-    expect(ranges).toEqual([[0, 27]]);
+    // The caret is beside the block, which opens it as source (#1586): the picture stays drawn.
+    expect(ranges).toEqual([[0, 15]]);
   });
 
   it('takes a dialect change, as a rename to .qmd does', () => {

@@ -30,6 +30,8 @@ describe('the review card of a place, for the toolbar', () => {
     const card = review.bubbleAt({ pos: at(editor, 'new ') + 1 });
     expect(card).not.toBeNull();
     expect(card?.querySelector('.rl-bubble-name')?.textContent).toBe('Ada Lovelace');
+    // A long name is cut with an ellipsis, so the whole of it is its hint.
+    expect(card?.querySelector<HTMLElement>('.rl-bubble-name')?.title).toBe('Ada Lovelace');
     expect(card?.querySelector('.rl-bubble-what')?.textContent).toBe('Inserted “new”');
     expect([...(card?.querySelectorAll('button') ?? [])].map((b) => b.textContent)).toEqual([
       'Accept',
@@ -188,9 +190,9 @@ describe('your own comment and replies in the toolbar’s card (#1465)', () => {
   };
   const threadOf = (editor: { getParsed(): Parsed }, id: string) =>
     editor.getParsed().ledger.comments.find((each) => each.id === id);
-  /** Whether the comment (among the actions) and each reply (in its first line) have a ⋯. */
+  /** Whether the comment (in its first line) and each reply (in its own) have a ⋯. */
   const mores = (card: HTMLElement) => ({
-    comment: card.querySelector('.rl-bubble-actions .rl-bubble-more') !== null,
+    comment: card.querySelector(':scope > .rl-bubble-head .rl-bubble-more') !== null,
     replies: [...card.querySelectorAll('.rl-bubble-reply')].map(
       (reply) => reply.querySelector('.rl-bubble-head .rl-bubble-more') !== null,
     ),
@@ -205,20 +207,44 @@ describe('your own comment and replies in the toolbar’s card (#1465)', () => {
       .click();
   };
   const commentMore = (card: HTMLElement) =>
-    card.querySelector<HTMLButtonElement>('.rl-bubble-actions .rl-bubble-more')!;
+    card.querySelector<HTMLButtonElement>(':scope > .rl-bubble-head .rl-bubble-more')!;
 
-  it('has a ⋯ on yours alone, the comment’s last of its actions, which the arrow keys reach', () => {
+  it('has a ⋯ on yours alone, at the right of the header of its own entry, which the arrow keys reach', () => {
     const { card } = cardAt('importer');
     expect(mores(card)).toEqual({ comment: true, replies: [false, true] });
-    // The toolbar's arrow keys walk the card's `.rl-bubble-action` buttons.
+    // The comment's ⋯ is not among the actions: Resolve and Reply, the card's last row, have it no more.
     const actions = [...card.querySelectorAll('.rl-bubble-actions .rl-bubble-action')];
     expect(actions.map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual([
       'Resolve',
       'Reply',
-      'More',
     ]);
+    // The toolbar's arrow keys walk the card's `.rl-bubble-action` buttons, top to bottom: the
+    // comment's ⋯, the reply's, then Resolve and Reply.
+    expect(
+      [...card.querySelectorAll('.rl-bubble-action')].map(
+        (b) => b.textContent || b.getAttribute('aria-label'),
+      ),
+    ).toEqual(['More', 'More', 'Resolve', 'Reply']);
     const { card: bos } = cardAt('April');
     expect(mores(bos)).toEqual({ comment: false, replies: [true] });
+  });
+
+  it('ends the header row of each of your entries with its ⋯, the comment’s as a reply’s (#1577)', () => {
+    const { card } = cardAt('importer');
+    /** The header's parts in order, by class. */
+    const parts = (head: Element) =>
+      [...head.children].map((el) =>
+        el.classList.contains('rl-note-more') ? 'more' : el.className,
+      );
+    const heads = [...card.querySelectorAll('.rl-bubble-head')];
+    // The comment's header, then Bo's reply's, then yours: the ⋯ after the time, last.
+    expect(heads).toHaveLength(3);
+    expect(parts(heads[0]!).at(-1)).toBe('more');
+    expect(parts(heads[0]!)).toContain('rl-bubble-time');
+    expect(parts(heads[1]!)).not.toContain('more');
+    expect(parts(heads[2]!).at(-1)).toBe('more');
+    // Nothing of the actions row holds a ⋯.
+    expect(card.querySelector('.rl-bubble-actions .rl-note-more')).toBeNull();
   });
 
   it('edits your comment in place: Save writes it, and the card is done', async () => {

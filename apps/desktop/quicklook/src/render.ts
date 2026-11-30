@@ -66,9 +66,10 @@ function prepare(source: string, cut: boolean): Prepared {
 }
 
 /**
- * The local images that the page for a file would draw, as the document wrote their paths: what the
- * host (the extension) may load from beside the file, to give back to `renderPreview`. None, and
- * quickly, for a document with no image in it.
+ * The images that the page for a file would draw, as the document wrote them: the paths of the local
+ * ones, which the host (the extension) may load from beside the file, and the whole addresses of
+ * those embedded as base64 (`data:image/png;base64,…`), which it decodes, to give back to
+ * `renderPreview`. None, and quickly, for a document with no image in it.
  */
 export function previewImages(source: string, cut = false): string[] {
   const { shown } = prepare(source, cut);
@@ -78,7 +79,7 @@ export function previewImages(source: string, cut = false): string[] {
 /**
  * The page for the file `name`, whose text is `source`. `cut` says that the host gave only the start
  * of a long file: its ledger is not in `source`, so who changed what can't be said. `images` are
- * the local images that the host loaded, which the page draws; any other is its alt text.
+ * the images that the host loaded or decoded, which the page draws; any other is its alt text.
  */
 export function renderPreview(
   source: string,

@@ -131,6 +131,12 @@ export interface Session {
   readonly confirmed: boolean;
   /** Tells every other window of the document that Track Changes is now on or off. */
   shareTracking(on: boolean): Promise<void>;
+  /**
+   * Tells every other window of the document what the file holds now. The leader's own Save writes
+   * it with no other window asking, and each of them counts what it shows as saved only when told
+   * (#1596). Only the leader tells: it knows the windows.
+   */
+  shareSaved(text: string): void;
   /** Has the file written, by the leader, and resolves to the text it holds or null. */
   save(): Promise<string | null>;
   /** Leaves the session. The editor keeps its text. */
@@ -435,6 +441,18 @@ export async function joinSession(
     return made;
   };
 
+  /** What the other windows were last told the file holds, so that one save tells them once. */
+  let told: string | null = null;
+  /** Tells every other window of the session what the file holds: they count it as saved. */
+  const tellSaved = (text: string): void => {
+    told = text;
+    for (const label of new Set(windowOf.values())) {
+      if (label !== ports.label) {
+        void ports.send(label, EVENTS.saved, { text }).catch(() => {});
+      }
+    }
+  };
+
   const saveNow = (): Promise<string | null> => {
     saving ??= (async () => {
       try {
@@ -447,14 +465,12 @@ export async function joinSession(
           if (settled) break;
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
+        told = null;
         const text = await options.save();
         if (text !== null) {
           options.onSaved?.(text);
-          for (const label of new Set(windowOf.values())) {
-            if (label !== ports.label) {
-              void ports.send(label, EVENTS.saved, { text }).catch(() => {});
-            }
-          }
+          // A save made through this window's own document has told them already (`shareSaved`).
+          if (told !== text) tellSaved(text);
         }
         return text;
       } finally {
@@ -665,24 +681,34 @@ export async function joinSession(
       const others = (await ports.members(path).catch(() => [])).filter((l) => l !== ports.label);
       await Promise.all(others.map((l) => ports.send(l, EVENTS.tracking, { on }).catch(() => {})));
     },
+    shareSaved: (text) => {
+      if (leading) tellSaved(text);
+    },
     save: () => {
       if (leading) return saveNow();
       const id = ++saveIds;
-      return new Promise<string | null>((resolve) => {
-        const timer = setTimeout(() => {
-          waitingSaves.delete(id);
-          resolve(null);
-        }, TIMEOUT);
-        waitingSaves.set(id, (text) => {
-          clearTimeout(timer);
-          resolve(text);
-        });
-        ports.send(leader, EVENTS.save, { from: ports.label, id }).catch(() => {
-          clearTimeout(timer);
-          waitingSaves.delete(id);
-          resolve(null);
-        });
-      });
+      // What this window shows reaches the leader first, or it writes a file that lacks it (#1625).
+      return binding
+        .settled()
+        .catch(() => {})
+        .then(
+          () =>
+            new Promise<string | null>((resolve) => {
+              const timer = setTimeout(() => {
+                waitingSaves.delete(id);
+                resolve(null);
+              }, TIMEOUT);
+              waitingSaves.set(id, (text) => {
+                clearTimeout(timer);
+                resolve(text);
+              });
+              ports.send(leader, EVENTS.save, { from: ports.label, id }).catch(() => {
+                clearTimeout(timer);
+                waitingSaves.delete(id);
+                resolve(null);
+              });
+            }),
+        );
     },
     stop: async () => {
       stopped = true;

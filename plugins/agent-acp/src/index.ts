@@ -424,7 +424,7 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
         // More than one agent at the Gateway, and none named: say where to name one (#401).
         const hint =
           why && /agent-prefixed session key|select an agent explicitly/i.test(why)
-            ? ' Name the agent in Preferences › Agents › OpenClaw.'
+            ? ' Name the agent when you add it, in Preferences › Agents.'
             : '';
         return {
           type: 'error',

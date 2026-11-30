@@ -70,17 +70,31 @@ export interface Item {
   suppress: boolean;
 }
 
-const KEY = /(-)?@([\w][\w:.#$%&+?<>~/-]*)(?<![:.#$%&+?<>~/-])/;
+const KEY = /(-)?@([\w][\w:.#$%&+?<>~/-]*)(?<![:.#$%&+?<>~/-])/g;
+
+/** Whether the character at `at` is escaped, as pandoc reads it: an odd number of backslashes before it. */
+export function isEscaped(text: string, at: number): boolean {
+  let n = 0;
+  while (at - 1 - n >= 0 && text[at - 1 - n] === '\\') n++;
+  return n % 2 === 1;
+}
+
+/** A text with each escaped `@` as the `@` it stands for: `see \@a` is "see @a". */
+export const unescapeAt = (text: string): string =>
+  text.replace(/(\\+)@/g, (all, run: string) =>
+    run.length % 2 === 1 ? `${run.slice(0, -1)}@` : all,
+  );
 
 /** The items of a citation in brackets, `[see @a, p. 4; @b]`, or undefined where it names none. */
 export function parseBracket(bracket: string): Item[] | undefined {
   const items: Item[] = [];
   for (const part of bracket.slice(1, -1).split(';')) {
-    const found = KEY.exec(part);
-    if (!found || found.index === undefined) continue;
+    // An escaped `@` (`\@a`) is text, part of the prefix, and no key.
+    const found = [...part.matchAll(KEY)].find((each) => !isEscaped(part, each.index));
+    if (!found) continue;
     items.push({
       key: found[2] ?? '',
-      prefix: part.slice(0, found.index).trim(),
+      prefix: unescapeAt(part.slice(0, found.index).trim()),
       suffix: part
         .slice(found.index + found[0].length)
         .trim()

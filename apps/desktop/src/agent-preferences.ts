@@ -12,7 +12,6 @@ import {
   openClawCommand,
   type OpenClawAgent,
   type OpenClawInput,
-  type SetupResult,
   type SkillInstalled,
   type SkillState,
 } from '@redlines/agents';
@@ -20,6 +19,7 @@ import type { OpenClawChange, OpenClawConnection } from '@redlines/agents';
 import type { HostProcesses } from '@redlines/plugin-api';
 import { invoke } from '@tauri-apps/api/core';
 import { acpAgents, findProgram, homeAccess, runProgram, type AcpAgent } from './agent-programs.ts';
+import { setupResult, type SetupOutcome } from './agent-setup-result.ts';
 
 export const acpAgentEdits = {
   add: (name: string, command: string) => invoke<AcpAgent[]>('acp_agent_add', { name, command }),
@@ -47,41 +47,7 @@ export const openClawEdits = {
 /** Opens System Settings at Privacy & Security › Files and Folders (agents/mod.rs). */
 export const openFilesAndFoldersSettings = () => invoke<void>('open_files_and_folders_settings');
 
-/** How an update or a sign-in ended (`Outcome` in agents/setup.rs). */
-interface SetupOutcome {
-  /** What was run, as typed: `brew upgrade --cask codex`. */
-  ran: string;
-  ok: boolean;
-  code: number | null;
-  /** The last thing it printed, with nothing in it that could be a secret. */
-  last_line: string;
-  timed_out: boolean;
-  /** The person asked for it to stop, or the window closed. */
-  stopped: boolean;
-  /** It failed at once, as a login that wants a terminal does. */
-  quick: boolean;
-}
-
-/**
- * What the pane shows of an outcome. A login that failed at once, `terminal`, wants a terminal;
- * what else failed says its last line, or how it ended.
- */
-export function setupResult(outcome: SetupOutcome, terminal: boolean): SetupResult {
-  // What an update that ended well said last: the pane quotes it when nothing changed.
-  if (outcome.ok) return { ok: true, message: outcome.last_line };
-  if (outcome.stopped) return { ok: false, message: '', stopped: true };
-  const message = outcome.timed_out
-    ? `${outcome.ran} took too long, and Redlines stopped it.`
-    : outcome.last_line ||
-      (outcome.code === null
-        ? `${outcome.ran} was stopped.`
-        : `${outcome.ran} ended with code ${outcome.code}.`);
-  return {
-    ok: false,
-    message,
-    ...(terminal && outcome.quick && !outcome.timed_out ? { needsTerminal: true } : {}),
-  };
-}
+export { setupResult, type SetupOutcome };
 
 /** Updating and signing in Claude and Codex, each with its own command, by the agent's id. */
 export const agentSetup = {
