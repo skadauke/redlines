@@ -65,7 +65,13 @@ export {
   rejectMarks,
 } from './decide.ts';
 export { suggestionOf, suggestions } from './suggestion.ts';
-export { formatChange, NUMBERED_CHILD as OUTDENT_NUMBERED_CHILD } from './format-blocks.ts';
+export {
+  formatChange,
+  INSIDE as TYPE_INSIDE,
+  NUMBERED_CHILD as OUTDENT_NUMBERED_CHILD,
+  QUOTE_BLOCKS as TYPE_QUOTE_BLOCKS,
+  QUOTE_PARAGRAPHS as TYPE_QUOTE_PARAGRAPHS,
+} from './format-blocks.ts';
 export { parseFormatOps } from './format-ops.ts';
 export { ALERT_LINE, GITHUB_TYPES, calloutWord, typeOfWord } from './callout.ts';
 export { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
