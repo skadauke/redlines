@@ -55,6 +55,7 @@ import {
   type Person,
   type Range,
   rangeEdge,
+  SYNTAX_ONLY,
   type TextChange,
   fineEdit,
   fineEdits,
@@ -1083,6 +1084,34 @@ export function untrackedWrite(
 }
 
 /** The author's edits as tracked changes, or nothing, with the reason, when they can't be. */
+/**
+ * An edit in an empty list item's line right under a line of text (`  - t⏎    - ‸`), which the
+ * editor reads as an item and the file as that text's setext underline, so that the format answers
+ * it as a line of syntax alone: the same edit as the item's line typed again from the end of the
+ * line above, which a replacement of the unit that holds both can write (#1652). Null for any other
+ * edit.
+ */
+function underlineItemEdit(state: EditorState, edit: Edit | undefined): Edit | null {
+  // Text typed or pasted there; a deletion in the line is the keys' to answer, as before.
+  if (!edit || edit.from !== edit.to || edit.insert === '') return null;
+  const { doc } = state;
+  const line = doc.lineAt(edit.from);
+  if (line.number === 1 || edit.to > line.to) return null;
+  const bare = line.text.replace(/<!--[^]*?-->/g, '');
+  if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]*$/.test(bare)) return null;
+  if (doc.line(line.number - 1).text.trim() === '') return null;
+  return {
+    from: line.from - 1,
+    to: line.to,
+    insert:
+      `\n${doc.sliceString(line.from, edit.from)}${edit.insert}${doc.sliceString(edit.to, line.to)}`.replace(
+        /[ \t]+$/,
+        '',
+      ),
+    main: edit.main,
+  };
+}
+
 function trackedSpec(
   tr: Transaction,
   edits: Edit[],
@@ -1090,12 +1119,12 @@ function trackedSpec(
 ): TransactionSpec | readonly (Transaction | TransactionSpec)[] {
   const start = tr.startState;
   let tracked: Tracked;
-  const track = (widening: boolean | 'first') =>
+  const track = (widening: boolean | 'first', these: readonly Edit[] = edits) =>
     trackEdits(
       start,
       start.doc.toString(),
       start.field(parsedField),
-      edits,
+      these,
       backward,
       tr.annotation(editGroupAnnotation) === true,
       widening,
@@ -1109,7 +1138,19 @@ function trackedSpec(
       if (!(error instanceof EditError) || tr.annotation(probeAnnotation) === true) throw error;
       // (Several edits are composed by position, which a replacement moves: they stay refused.)
       if (edits.length > 1) throw error;
-      tracked = track(true);
+      try {
+        tracked = track(true);
+      } catch (wider) {
+        // Typed in an empty item the file reads as the underline of the text above (#1652): the
+        // edit is the item's line typed again after that text's end, which the unit's replacement
+        // holds.
+        const again =
+          wider instanceof EditError && wider.message === SYNTAX_ONLY
+            ? underlineItemEdit(start, edits[0])
+            : null;
+        if (!again) throw wider;
+        tracked = track(true, [again]);
+      }
     }
   } catch (error) {
     if (error instanceof EditError) {
