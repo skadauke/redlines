@@ -947,17 +947,20 @@ mode has no counterpart in the desktop app.
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
   paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
-  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet asks "This edit
-  can't be tracked. Make it without tracking?", with a line that says why, Cancel, Make Edit and
-  "Don't ask again in this document" (Return and Esc are Cancel; the answer is the app's, kept by
-  the file's path and never in the file, and Preferences › Editor › Alerts takes every one back).
-  One answer holds for the edits of the same kind that follow within five seconds. With Track
+  or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
+  tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
+  with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are
+  Cancel; the answer is the app's, kept by the file's path and never in the file, and Preferences ›
+  Editor › Alerts takes every one back). Every such edit asks, except where no write sets it right
+  (an unreadable ledger, Redlines' own markup pasted in) and where it can't be made without tracking
+  either. One answer holds for the edits of the same kind that follow within five seconds. With Track
   Changes off, an edit that can't be made beside the pending changes around it asks "This edit
   can't be made without accepting Bo Chen's 2 pending changes in this paragraph. Make the edit?":
   Make Edit accepts them (never rejects) and makes the edit, as one step to undo, and it is asked
   every time. A host with no sheet refuses as before, and an agent's edit is never made untracked.
-  A refusal is kept only where every write would leave the file wrong, and, for now, where the
-  unit a widened edit would replace has another person's pending mark at its edge ([hardening](hardening.md)).
+  A refusal is kept only where every write would leave the file wrong. Where the unit a widened
+  edit would replace has another person's pending mark at its edge, which no replacement holds yet
+  ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.
 - **Track changes for everyone,** like Word's "For Everyone", is what the setting means: everyone
   who opens such a file starts with Track Changes on, and a notification in the lower-right corner
   says so, as all news that must not interrupt does; like the others a document gives of itself
@@ -2555,7 +2558,7 @@ turns their edits into tracked changes in the agent's name, or applies them dire
 
 | Command       | Parameters                           | On a Redlines document                                                                                                                       |
 | ------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `view`        | `path`, `view_range`                 | Returns the newest view with numbered lines. Markers, deleted text and the ledger are not in it                                               |
+| `view`        | `path`, `view_range`                 | Returns the newest view with numbered lines. Markers, deleted text and the ledger are not in it, and a picture embedded as a `data:` address is a short stand-in (below) |
 | `str_replace` | `path`, `old_str`, `new_str`         | `old_str` must match the newest view once. A rewrite is one change, a small fix stays small ([§3.11](format.md#311-changes-from-a-new-text)). Deleting all the text of a wrapped line takes its line break too, so that the paragraph does not part ([§3.2](format.md#32-line-starts)) |
 | `insert`      | `path`, `insert_line`, `insert_text` | Inserts after a line of the newest view. Refused if the document changed since the agent's last `view`, because line numbers may have moved    |
 | `create`      | `path`, `file_text`                  | Creates a new document. Refused for an existing one, whose edits must be tracked                                                              |
@@ -2565,6 +2568,17 @@ turns their edits into tracked changes in the agent's name, or applies them dire
   lists the new mark ids.
 - **`str_replace` is the main command.** It finds text by content, not position, so it stays
   correct while other people type.
+- **A picture embedded as a `data:` address** (`![logo](data:image/png;base64,…)`, from a file of
+  another app) is a stand-in in every view an agent reads (`view`, the review view and the
+  original): `data:image/png;base64,…(96 KB #3fa9c1)`, the head as written, what the picture weighs
+  and a mark of its bytes, so that two pictures of one size are told apart. Its base64 is tens of
+  thousands of tokens on every read, and the agent can do nothing with it. An edit that holds the
+  stand-in, as the view showed it, keeps the picture: `str_replace` and `comment` find their text in
+  a light document, where each base64 is a few letters (a comparison of words is slow in the length
+  of its longest word, and one picture is a word of a hundred thousand letters), and the edit is
+  written to the file as an edit to the document, whose pictures are whole. A stand-in that no
+  picture of the file has is an error that says so ("is not in this document"), and nothing is
+  written (#1622).
 - **Batches** apply several edits atomically: if one fails, none is applied.
 - **Reading who changed what:** `review/plan.md` is the review view of `plan.md`
   ([format §8](format.md#8-views)), and `original/plan.md` its original. Both are read-only.

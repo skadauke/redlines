@@ -10,6 +10,8 @@ import {
   commentOnQuote,
   describeEdits,
   dialectOfName,
+  hideEmbedded,
+  lighten,
   newestView,
   originalView,
   parse,
@@ -19,7 +21,7 @@ import {
   suggestReplaceAsOne,
   warningNotes,
 } from '@redlines/format';
-import type { EditContext, Person, TextChange } from '@redlines/format';
+import type { EditContext, LightDocument, Person, TextChange } from '@redlines/format';
 
 /** A command line that can't be understood: an option or an argument is wrong or missing. */
 export class UsageError extends Error {
@@ -137,20 +139,40 @@ function view(text: string, input: Input): Outcome {
   // Every view says that the text is not from the agent's person: deleted text, comments and HTML
   // comments are hidden from people but not from agents, and a prompt injection hides there.
   const notes = [...warningNotes(parsed), UNTRUSTED_NOTE];
-  if (review) return { output: reviewView(text), notes };
-  return { output: original ? originalView(text).text : newestView(text).text, notes };
+  // A picture embedded as a data: address is a short stand-in in every view: its base64 is tens of
+  // thousands of tokens to read, on every read (#1622). An edit made of the stand-in keeps the picture.
+  if (review) return { output: hideEmbedded(reviewView(text)), notes };
+  return {
+    output: hideEmbedded(original ? originalView(text).text : newestView(text).text),
+    notes,
+  };
+}
+
+/**
+ * Text that an agent wrote from a view, as the light document has it (`lighten`): each stand-in for
+ * a picture embedded as a `data:` address is that picture's address with a short base64, so that
+ * the text is found in the light document and compared with its words, which a hundred thousand
+ * letters of base64 would take minutes to do. A stand-in of a picture the file doesn't hold is a
+ * problem the agent is told.
+ */
+function lightened(light: LightDocument, written: string): string {
+  const found = light.lightenText(written);
+  if ('error' in found) throw new EditError(found.error, 'no-match');
+  return found.text;
 }
 
 function strReplace(text: string, input: Input): Outcome {
+  // The edit is made to the light document, and written to the file, which keeps its pictures.
+  const light = lighten(text);
   const { changes, markIds, extendedIds } = suggestReplaceAsOne(
-    text,
-    need(input, 'old'),
-    need(input, 'new'),
+    light.text,
+    lightened(light, need(input, 'old')),
+    lightened(light, need(input, 'new')),
     contextOf(text, input),
   );
   if (changes.length === 0) return { output: 'Suggested 0 changes.\n' };
   return {
-    text: applyChanges(text, changes),
+    text: applyChanges(text, light.toDocument(changes)),
     output: `${describeEdits({ markIds, extendedIds }).join('\n')}\n`,
   };
 }
@@ -158,8 +180,14 @@ function strReplace(text: string, input: Input): Outcome {
 function commentOn(text: string, input: Input): Outcome {
   const quote = need(input, 'quote');
   const body = bodyOf(input, 'comment');
-  const { changes, id } = commentOnQuote(text, quote, body, contextOf(text, input));
-  return { text: applyChanges(text, changes), output: `Added comment ${id}\n` };
+  const light = lighten(text);
+  const { changes, id } = commentOnQuote(
+    light.text,
+    lightened(light, quote),
+    body,
+    contextOf(text, input),
+  );
+  return { text: applyChanges(text, light.toDocument(changes)), output: `Added comment ${id}\n` };
 }
 
 function replyTo(text: string, input: Input): Outcome {

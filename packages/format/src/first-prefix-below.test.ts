@@ -45,7 +45,9 @@ describe('the marker of a file’s first item taken out with Track Changes on (#
     try {
       backspace(text);
     } catch (error) {
-      expect((error as Error).message).toMatch(/^The next lines would read as part of this text/);
+      expect((error as Error).message).toMatch(
+        /^Taking out this bullet can't be tracked, because the lines under it/,
+      );
     }
   });
 });
