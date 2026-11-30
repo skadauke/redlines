@@ -48,6 +48,7 @@ import {
 } from './edits.ts';
 import { joinsStep } from '../history/index.ts';
 import { nextTextStart, planBackspace, planDelete } from './joins.ts';
+import { wrapCaret } from './wrap-caret.ts';
 import {
   atBlockEnd,
   atTextEnd,
@@ -860,6 +861,8 @@ export function blockKeys(): Extension {
       ]),
     ),
     blockMotion({ paragraph: returnKey, line: shiftReturnKey }),
+    // Before `keyCaret`: the filters run from the last up, and this one reads what the others made.
+    wrapCaret,
     keyCaret,
     blockDrag(),
     Prec.lowest(openLineSpaces),

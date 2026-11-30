@@ -10,15 +10,25 @@ const STYLE_ID = 'rl-qa-style';
 
 const px = (n: number) => `calc(${n}px * var(--rl-note-scale, 1))`;
 
-/** The width of the rail's notes, which the bubble has too, at the theme's own size. */
-export const BUBBLE_WIDTH = 248;
+/**
+ * The width the bubble opens at, at the theme's own size (#1590): wider than a note of the rail,
+ * since a good deal of text comes through it. Where the margin beside the column leaves it less,
+ * it is as wide as the margin is.
+ */
+export const BUBBLE_WIDTH = 400;
+/**
+ * The least room beside the column that the bubble hangs there in, at the theme's own size: the
+ * width of a note of the rail, which the bubble had before it was wider. With less, it goes under
+ * the selection.
+ */
+export const BUBBLE_BESIDE_LEAST = 248;
 /** The narrowest and widest the person can make the bubble, at the theme's own size (#1378). */
 export const BUBBLE_MIN_WIDTH = 200;
 export const BUBBLE_MAX_WIDTH = 720;
 /** The lowest the person can make the bubble, in pixels of the window. */
 export const BUBBLE_MIN_HEIGHT = 120;
 /** How high the bubble grows before its exchange scrolls: about half the window (#1378). */
-export const BUBBLE_MAX_HEIGHT = '50vh';
+const BUBBLE_MAX_HEIGHT = '50vh';
 
 /** The class of the bubble while the rail lays it out among its notes (`AskOptions.pinToRail`). */
 export const RAILED = 'rl-qa-railed';
@@ -77,8 +87,22 @@ export const ASK_STYLE = `
 }
 /* The close button, in the corner; the first line of the bubble stops short of it. */
 .rl-qa > .rl-qa-close.rl-note-icon { position: absolute; top: ${px(3)}; right: ${px(3)}; }
+/*
+ * Its hint hangs from the bubble's right edge. Centered over the button, 3 px from that edge, it
+ * reached past it: hidden, it is laid out all the same, and next to the window's edge it made the
+ * page scroll across (#1590).
+ */
+.rl-qa > .rl-qa-close .rl-hint { left: auto; right: 0; transform: none; }
 .rl-qa-exchange > .rl-qa-turn:first-child > .rl-qa-question { padding-right: ${px(16)}; }
 .rl-qa-fresh .rl-qa-composer textarea { width: calc(100% - ${px(18)}); }
+/*
+ * The top edge takes hold of the bubble and moves it, as a part of Find's bar that is no control
+ * does: a band across the top, over the padding and a little of the border, that stops short of
+ * the close button and above the first line of the question (#1590).
+ */
+.rl-qa-grip { position: absolute; z-index: 1; touch-action: none; top: -3px; left: ${px(8)}; right: ${px(28)}; height: calc(${px(7)} + 3px); cursor: grab; }
+.rl-qa-moving { user-select: none; }
+.rl-qa-moving .rl-qa-grip { cursor: grabbing; }
 /* The edges that resize the bubble: the right, the bottom, and their corner. */
 .rl-qa-edge { position: absolute; z-index: 1; touch-action: none; }
 .rl-qa-edge-right { top: ${px(8)}; right: -3px; bottom: ${px(8)}; width: 6px; cursor: ew-resize; }
@@ -145,6 +169,58 @@ export const ASK_STYLE = `
 }
 .rl-qa-actions .rl-note-icon { flex: none; }
 .rl-qa-live { margin-top: ${px(2)}; }
+/* The question of changes outside the selection: a card under the answer (#1593). */
+.rl-qa-reach {
+  margin-top: ${px(8)};
+  padding: ${px(8)} ${px(10)} ${px(10)};
+  border: 1px solid var(--rl-ink-3);
+  border-radius: ${px(8)};
+}
+.rl-qa-reach[hidden] { display: none; }
+.rl-qa-reach-title { display: flex; gap: ${px(6)}; font-weight: 700; color: var(--rl-ink); overflow-wrap: anywhere; }
+.rl-qa-reach-title .rl-dot { flex: none; margin-top: ${px(6)}; }
+.rl-qa-reach-note { margin-top: ${px(4)}; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small-scaled); overflow-wrap: anywhere; }
+.rl-qa-reach-answers { display: flex; flex-wrap: wrap; gap: ${px(6)}; margin-top: ${px(8)}; }
+.rl-qa-reach-answers button,
+.rl-qa-changes-row .rl-qa-decide {
+  min-height: ${px(26)};
+  padding: ${px(3)} ${px(12)};
+  border: 1px solid var(--rl-ink-3);
+  border-radius: ${px(6)};
+  background: var(--rl-page);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.06);
+  color: var(--rl-ink);
+  font: inherit;
+  font-size: var(--rl-size-ui-scaled);
+  cursor: default;
+}
+.rl-qa-reach-answers .rl-qa-reach-allow { border-color: var(--rl-ink-2); font-weight: 700; }
+.rl-qa-reach-answers button:hover, .rl-qa-reach-answers button:focus-visible,
+.rl-qa-changes-row button:hover, .rl-qa-changes-row button:focus-visible { background: color-mix(in srgb, var(--rl-pressed) 55%, transparent); outline: none; }
+/* The changes the agent suggested, under the answer, to accept or reject (#1593). */
+.rl-qa-changes {
+  margin-top: ${px(8)};
+  padding-top: ${px(8)};
+  border-top: 1px solid var(--rl-rule);
+}
+.rl-qa-changes[hidden] { display: none; }
+.rl-qa-changes-title { display: flex; align-items: center; gap: ${px(6)}; font-weight: 700; color: var(--rl-ink); overflow-wrap: anywhere; }
+.rl-qa-changes-title .rl-dot { flex: none; }
+.rl-qa-changes-title svg { flex: none; }
+.rl-qa-changes-row { display: flex; flex-wrap: wrap; align-items: center; gap: ${px(6)}; margin-top: ${px(6)}; }
+.rl-qa-changes-row .rl-qa-decide { display: inline-flex; align-items: center; gap: ${px(5)}; padding: ${px(3)} ${px(10)}; }
+.rl-qa-changes-row .rl-qa-changes-show {
+  margin-left: auto;
+  padding: ${px(3)} ${px(6)};
+  border: 0;
+  border-radius: ${px(6)};
+  background: none;
+  color: var(--rl-ink-2);
+  font: inherit;
+  font-size: var(--rl-size-ui-scaled);
+  cursor: default;
+}
+.rl-qa-changes-note { margin-top: ${px(6)}; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small-scaled); overflow-wrap: anywhere; }
 .rl-qa-composer { display: flex; flex-direction: column; }
 /* The field is drawn first, over its row, which comes first in the keyboard's order. */
 .rl-qa-composer > textarea { order: -1; }
@@ -152,6 +228,7 @@ export const ASK_STYLE = `
 .rl-qa .rl-qa-who.rl-agent-button { height: ${px(22)}; margin: 0 auto 0 ${px(-4)}; padding: 0 ${px(5)} 0 ${px(4)}; border-radius: ${px(6)}; font-size: var(--rl-size-ui-small-scaled); }
 .rl-qa .rl-qa-who[hidden] { display: none; }
 .rl-qa-composer textarea { min-height: ${px(24)}; }
+.rl-qa-composer textarea[data-suggestion]::placeholder { color: var(--rl-ink-3); }
 .rl-qa-composer-follow { margin-top: ${px(6)}; }
 @media print { .rl-qa { display: none !important; } }
 `;
@@ -168,4 +245,27 @@ export function addStyle(): void {
 /** The tint of the text the question is about, while the bubble is open. */
 export const askTheme = EditorView.baseTheme({
   '.rl-qa-target': { backgroundColor: 'color-mix(in srgb, var(--rl-ink) 14%, transparent)' },
+  // The paragraphs the agent wants to change past the selection (#1593): a tint in its color, which
+  // reaches a little left of the text, and a dashed bar beyond it, never over the words.
+  '.cm-line.rl-qa-held': {
+    position: 'relative',
+    backgroundColor: 'color-mix(in srgb, var(--rl-color, var(--rl-ink-2)) 9%, transparent)',
+  },
+  '.cm-line.rl-qa-held::before': {
+    content: '""',
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '-10px',
+    width: '10px',
+    backgroundColor: 'color-mix(in srgb, var(--rl-color, var(--rl-ink-2)) 9%, transparent)',
+  },
+  '.cm-line.rl-qa-held::after': {
+    content: '""',
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '-18px',
+    borderLeft: '2px dashed var(--rl-color, var(--rl-ink-2))',
+  },
 });

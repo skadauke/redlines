@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createEditor, type Editor, undo } from '@redlines/editor';
+import { colorsOf, createEditor, type Editor, undo } from '@redlines/editor';
 import { newestView, parse } from '@redlines/format';
 import type { AgentScope, ProjectRoot } from '@redlines/plugin-api';
 import type { PinnedElement } from '@redlines/review';
@@ -57,6 +57,8 @@ interface Options {
   closed?: AskOptions['closed'];
   bubbleSize?: AskOptions['bubbleSize'];
   keepInChat?: AskOptions['keepInChat'];
+  /** The host writes an agent's edit, as the app does (#1593). */
+  edits?: boolean;
 }
 
 function mount(options: Options = {}) {
@@ -124,6 +126,15 @@ function mount(options: Options = {}) {
     },
     ...(options.pinToRail ? { pinToRail: options.pinToRail } : {}),
     ...(options.closed ? { closed: options.closed } : {}),
+    ...(options.edits
+      ? {
+          edits: {
+            apply: (next: string, step: { group: string; agent: string }, base?: string) => {
+              editor.applyAgentEdit(next, step, base);
+            },
+          },
+        }
+      : {}),
     ...(options.bubbleSize ? { bubbleSize: options.bubbleSize } : {}),
     ...(options.keepInChat ? { keepInChat: options.keepInChat } : {}),
     ...(options.chat === true
@@ -1842,5 +1853,460 @@ describe('the bubble’s size (#1378)', () => {
     const before = heardOf(rail.pins[0]!.held).resized;
     dragEdge('bottom', 0, 80);
     expect(heardOf(rail.pins[0]!.held).resized).toBeGreaterThan(before);
+  });
+});
+
+const geometry = (left: number, top: number, right: number, bottom: number) =>
+  ({ left, top, right, bottom, width: right - left, height: bottom - top }) as DOMRect;
+
+/**
+ * Gives the editor a window `width` wide, with its text column from 260 to 940 and 24 of padding
+ * either side, and the bubble a box of 400 by 200: happy-dom lays nothing out. What it returns is
+ * what a test changes to change the window. One stand-in answers for every element, since a
+ * second one on the same prototype would take the first one's place.
+ */
+function lay(editor: Editor, width: number) {
+  const page = { width, bubble: { width: 400, height: 200 } };
+  const { scrollDOM, contentDOM } = editor.view;
+  Object.defineProperty(scrollDOM, 'clientWidth', { configurable: true, get: () => page.width });
+  contentDOM.style.paddingLeft = '24px';
+  contentDOM.style.paddingRight = '24px';
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this === scrollDOM) return geometry(0, 52, page.width, 652);
+    if (this === contentDOM) return geometry(260, 0, 940, 3000);
+    if (this.classList.contains('rl-qa')) {
+      return geometry(0, 0, page.bubble.width, page.bubble.height);
+    }
+    return geometry(0, 0, 0, 0);
+  });
+  return page;
+}
+
+describe('the bubble’s width in the margin (#1590)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is held to the margin where the rail lays it out, which a window of this size leaves 324', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    lay(editor, 1300);
+    start(editor);
+    expect(rail.pins).toHaveLength(1);
+    // The column ends at 916, the rail starts at 960, and 16 are left to the window's edge.
+    expect(bubble()?.style.maxWidth).toBe('324px');
+  });
+
+  it('is whole where the margin has the room, and is held again when the window narrows', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    const page = lay(editor, 1500);
+    start(editor);
+    expect(bubble()?.style.maxWidth).toBe('');
+    page.width = 1250;
+    window.dispatchEvent(new Event('resize'));
+    expect(bubble()?.style.maxWidth).toBe('274px');
+    // And whole again where the window is wide again.
+    page.width = 1500;
+    window.dispatchEvent(new Event('resize'));
+    expect(bubble()?.style.maxWidth).toBe('');
+  });
+
+  it('is as wide as the margin where Ask places it itself, beside the column', () => {
+    const { editor } = mount();
+    lay(editor, 1300);
+    start(editor);
+    expect(bubble()?.style.left).toBe('960px');
+    expect(bubble()?.style.maxWidth).toBe('324px');
+  });
+});
+
+describe('the bubble moves by its top edge (#1590)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Drags the bubble's top edge by `dx`, `dy`, as a pointer does. */
+  function dragTop(dx: number, dy: number, button = 0): void {
+    const grip = document.querySelector<HTMLElement>('.rl-qa-grip')!;
+    const at = (target: EventTarget, type: string, x: number, y: number) =>
+      target.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button }),
+      );
+    at(grip, 'pointerdown', 500, 300);
+    at(window, 'pointermove', 500 + dx / 2, 300 + dy / 2);
+    at(window, 'pointermove', 500 + dx, 300 + dy);
+    at(window, 'pointerup', 500 + dx, 300 + dy);
+  }
+  const spot = () => [bubble()!.style.left, bubble()!.style.top];
+
+  it('follows the pointer from its top edge, and keeps its place while it is open', async () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    start(editor);
+    // Beside the column: 960, level with the selection's top (the editor's own top is 52).
+    expect(bubble()!.style.left).toBe('960px');
+    const [left, top] = [parseFloat(bubble()!.style.left), parseFloat(bubble()!.style.top)];
+    dragTop(-300, 90);
+    expect(spot()).toEqual([`${left - 300}px`, `${top + 90}px`]);
+    // The text moves, the window is resized, an answer comes: it stays where it was left.
+    editor.view.dispatch({ changes: { from: 0, insert: 'Added line.\n\n' } });
+    window.dispatchEvent(new Event('resize'));
+    ask('Q');
+    await answered();
+    expect(spot()).toEqual([`${left - 300}px`, `${top + 90}px`]);
+  });
+
+  it('is kept inside the window, and its top edge in view', () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    start(editor);
+    dragTop(-5000, -5000);
+    // 16 from the left edge; at the top of the page, which is what shows under the editor's top.
+    expect(spot()).toEqual(['16px', '0px']);
+    dragTop(9000, 9000);
+    // 1500 less its 400 and 16: the right edge; and its top edge a grip's reach above the window's
+    // foot: 768 less 32, less the 52 that the editor starts at.
+    expect(spot()).toEqual(['1084px', '684px']);
+  });
+
+  it('is as wide as it wants once it is moved: the cap of the margin it was in is taken away', () => {
+    const { editor } = mount();
+    lay(editor, 1300);
+    start(editor);
+    // Beside the column the margin leaves it 324 of its 400, and the cap holds it to that.
+    expect(bubble()!.style.maxWidth).toBe('324px');
+    dragTop(-300, 60);
+    // In the text column it is no longer in the margin: the cap is gone, and the window's own
+    // limit is all that is left, so that its resize edge can make it wider than the margin was.
+    expect(bubble()!.style.maxWidth).toBe('');
+    // A later place of it (the window's size, the text) does not put the cap back.
+    window.dispatchEvent(new Event('resize'));
+    editor.view.dispatch({ changes: { from: 0, insert: 'Added line.\n\n' } });
+    expect(bubble()!.style.maxWidth).toBe('');
+  });
+
+  it('is as wide as it wants once it is moved off the rail, which held it to the margin', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    lay(editor, 1300);
+    start(editor);
+    expect(bubble()!.style.maxWidth).toBe('324px');
+    dragTop(-300, 60);
+    expect(bubble()!.style.maxWidth).toBe('');
+  });
+
+  it('is not moved by another button than the main one', () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    start(editor);
+    const before = spot();
+    dragTop(-200, 50, 2);
+    expect(spot()).toEqual(before);
+  });
+
+  it('lets the rail go when it is moved, and the rail does not take it back', () => {
+    const rail = fakeRail();
+    const { editor } = mount({ pinToRail: rail.pinToRail });
+    lay(editor, 1500);
+    start(editor);
+    const held = rail.pins[0]!.held;
+    expect(bubble()!.classList).toContain('rl-qa-railed');
+    // The rail wrote its place, as it does.
+    bubble()!.style.left = '960px';
+    bubble()!.style.top = '295px';
+    // A press on the strip is not a move: the rail keeps it.
+    const grip = document.querySelector<HTMLElement>('.rl-qa-grip')!;
+    grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 500, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 500 }));
+    expect(heardOf(held).release).toBe(0);
+    dragTop(-200, 40);
+    expect(heardOf(held).release).toBe(1);
+    expect(spot()).toEqual(['760px', '335px']);
+    expect(bubble()!.classList).not.toContain('rl-qa-railed');
+    // It is its own again: the rail is not asked, and not told of a layout, whatever changes.
+    const asked = rail.pinToRail.mock.calls.length;
+    const told = heardOf(held).resized;
+    window.dispatchEvent(new Event('resize'));
+    editor.view.dispatch({ changes: { from: 0, insert: 'Added line.\n\n' } });
+    expect(rail.pinToRail.mock.calls.length).toBe(asked);
+    expect(heardOf(held).resized).toBe(told);
+    expect(spot()).toEqual(['760px', '335px']);
+    // The rail is let go once: closing the bubble does not release it again.
+    key('Escape');
+    expect(heardOf(held).release).toBe(1);
+  });
+
+  it('asks the editor’s scroller for the room under it, where it is moved below a short document', () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    const scroller = editor.view.scrollDOM;
+    vi.spyOn(scroller, 'clientHeight', 'get').mockImplementation(
+      () => 400 + (parseFloat(scroller.style.paddingBottom) || 0),
+    );
+    start(editor);
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(380);
+    dragTop(0, 200);
+    // 300 + 380 + 16 is 296 more than the scroller's 400.
+    expect(scroller.style.paddingBottom).toBe('296px');
+    key('Escape');
+    expect(scroller.style.paddingBottom).toBe('');
+  });
+
+  it('is placed by the text again for the next question, and not where the last was left', () => {
+    const { editor } = mount();
+    lay(editor, 1500);
+    start(editor);
+    const placedBy = spot();
+    dragTop(-300, 120);
+    expect(spot()).not.toEqual(placedBy);
+    key('Escape');
+    start(editor);
+    expect(spot()).toEqual(placedBy);
+  });
+});
+
+describe('an Ask that suggests changes (#1593)', () => {
+  /** An agent that reads the document, makes the changes, and answers. */
+  const changes = (...edits: [string, string][]): FakeScript =>
+    async function* ({ tools }) {
+      await tools.initialize();
+      await tools.call('view', {});
+      for (const [old_str, new_str] of edits) await tools.call('str_replace', { old_str, new_str });
+      yield { type: 'done', finalText: 'Done: the changes are in the text.' };
+    };
+  const SENIOR: [string, string] = ['first lien', 'senior lien'];
+  const OUTSIDE: [string, string] = [
+    'The Borrower shall pay on time.',
+    'The Borrower shall pay on time, in full.',
+  ];
+
+  const list = () => document.querySelector<HTMLElement>('.rl-qa-changes');
+  const listTitle = () => document.querySelector('.rl-qa-changes-title')?.textContent;
+  const reachCard = () => document.querySelector<HTMLElement>('.rl-qa-reach');
+  const held = (editor: Editor) =>
+    [...editor.view.dom.querySelectorAll('.rl-qa-held')].map((el) => el.textContent);
+
+  /** Opens an Ask on `text`, asks, and waits for the answer. */
+  async function asked(
+    text: string,
+    script: FakeScript,
+    options: Options = {},
+    question = 'Can you tighten this?',
+  ) {
+    const mounted = mount({ edits: true, ...options, script });
+    select(mounted.editor, text);
+    mounted.editor.commands.run('ask.start');
+    ask(question);
+    await answered();
+    return mounted;
+  }
+
+  it('leaves the agent’s change in the text as a tracked change in its name, and lists it', async () => {
+    const { editor, ask: asking } = await asked('first lien', changes(SENIOR));
+    const marks = parse(editor.getDoc()).marks;
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toMatchObject({ kind: 'sub' });
+    expect(marks[0]?.entry.by).toBe('claude-ada');
+    expect(marks[0]?.payload).toBe('first');
+    // The bubble stays, the text it is about is tinted still, and the change is listed.
+    expect(asking.isOpen()).toBe(true);
+    expect(editor.view.dom.querySelector('.rl-qa-target')).not.toBeNull();
+    expect(listTitle()).toBe('1 suggested change');
+    expect(reachCard()?.hidden).toBe(true);
+  });
+
+  it('says in the first-run question that it may suggest changes to the selection, and not that it changes nothing', async () => {
+    const { editor } = mount({ edits: true, scope: 'folder' });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('What?');
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-qa .rl-ask-note')?.textContent).toBe(
+        'Claude reads files here to answer, and may suggest changes to your selection.',
+      ),
+    );
+  });
+
+  it('draws the list’s dot in the color the document gives the agent', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    const color = colorsOf(editor.view.state).get('claude-ada');
+    expect(color).toBeGreaterThan(0);
+    expect(document.querySelector('.rl-qa-changes-title')?.classList).toContain(
+      `rl-author-${color}`,
+    );
+  });
+
+  it('writes nothing for a question that suggests nothing, and offers nothing to decide', async () => {
+    const { editor } = await asked('first lien', answers('A lien is a claim.'));
+    expect(parse(editor.getDoc()).marks).toEqual([]);
+    expect(list()?.hidden).toBe(true);
+  });
+
+  it('writes nothing, as before, where the host does not write', async () => {
+    const mounted = mount({ script: changes(SENIOR) });
+    select(mounted.editor, 'first lien');
+    mounted.editor.commands.run('ask.start');
+    ask('Can you tighten this?');
+    await answered();
+    expect(mounted.editor.getDoc()).toBe(DOC);
+    expect(list()?.hidden).toBe(true);
+  });
+
+  it('accepts the change from the bubble, in one step that Undo takes back, and says so', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    button('Accept')?.click();
+    expect(parse(editor.getDoc()).marks).toEqual([]);
+    expect(editor.getDoc()).toContain('senior lien');
+    expect(listTitle()).toBe('Accepted');
+    // Undo takes the decision back, and the change is there to decide again.
+    expect(undo(editor.view)).toBe(true);
+    expect(parse(editor.getDoc()).marks).toHaveLength(1);
+    expect(listTitle()).toBe('1 suggested change');
+  });
+
+  it('rejects the change from the bubble: the words are as they were', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    button('Reject')?.click();
+    expect(editor.getDoc()).toBe(DOC);
+    expect(listTitle()).toBe('Rejected');
+  });
+
+  it('has Undo take the change back whole, and the list goes with it', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    expect(undo(editor.view)).toBe(true);
+    expect(editor.getDoc()).toBe(DOC);
+    expect(list()?.hidden).toBe(true);
+  });
+
+  it('leaves the list when the change is decided elsewhere, and says nothing of it', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    editor.accept(parse(editor.getDoc()).marks.map(({ id }) => id));
+    expect(list()?.hidden).toBe(true);
+  });
+
+  it('shows the change: the caret goes to it', async () => {
+    const { editor } = await asked('first lien', changes(SENIOR));
+    editor.view.dispatch({ selection: { anchor: 0 } });
+    button('Show')?.click();
+    const [mark] = parse(editor.getDoc()).marks;
+    const first = mark!.segments[0]!.open.from;
+    const last = mark!.segments.at(-1)!;
+    const head = editor.view.state.selection.main.head;
+    expect(head).toBeGreaterThanOrEqual(first);
+    expect(head).toBeLessThanOrEqual(last.close?.to ?? last.content.to);
+  });
+
+  it('lists the changes of a follow-up with the first, and accepts them together', async () => {
+    let turn = 0;
+    const { editor } = await asked('The Lender shall hold a first lien', async function* (run) {
+      yield* (turn++ === 0 ? changes(SENIOR) : changes(['Lender', 'Mortgagee']))(run);
+    });
+    expect(listTitle()).toBe('1 suggested change');
+    ask('And the Lender?');
+    await vi.waitFor(() => expect(listTitle()).toBe('2 suggested changes'), { timeout: 2000 });
+    button('Accept')?.click();
+    expect(parse(editor.getDoc()).marks).toEqual([]);
+    expect(editor.getDoc()).toContain('Mortgagee shall hold a senior lien');
+    expect(listTitle()).toBe('Accepted');
+  });
+
+  it('judges a change by the words that are selected now: a second edit of the words it just wrote is inside', async () => {
+    const { editor } = await asked(
+      'first lien',
+      changes(SENIOR, ['senior lien', 'senior secured lien']),
+    );
+    expect(reachCard()?.hidden).toBe(true);
+    expect(editor.getDoc()).toContain('secured');
+    for (const mark of parse(editor.getDoc()).marks) expect(mark.entry.by).toBe('claude-ada');
+  });
+
+  it('keeps the bubble when the agent changes all the words it was asked about', async () => {
+    const { ask: asking } = await asked(
+      'first lien',
+      changes(['first lien', 'senior secured lien']),
+    );
+    expect(asking.isOpen()).toBe(true);
+    expect(listTitle()).toBe('1 suggested change');
+  });
+
+  it('keeps each turn’s changes for the chat, by their marks', async () => {
+    const { editor, turns } = await asked('first lien', changes(SENIOR), { chat: true });
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.changes).toEqual([
+      expect.objectContaining({
+        kind: 'replace',
+        // The change is as the text records it, word by word.
+        old: 'first',
+        new: 'senior',
+        ids: parse(editor.getDoc()).marks.map(({ id }) => id),
+      }),
+    ]);
+  });
+
+  describe('where it reaches past the selection', () => {
+    const both = () => changes(SENIOR, OUTSIDE);
+
+    it('asks first, writes nothing outside, and marks in the text what it wants to change', async () => {
+      const { editor } = await asked('first lien', both());
+      // The change inside the selection is made; the one outside is not.
+      expect(parse(editor.getDoc()).marks).toHaveLength(1);
+      expect(editor.getDoc()).not.toContain(', in full');
+      expect(reachCard()?.hidden).toBe(false);
+      expect(reachCard()?.textContent).toContain('Claude wants to change 1 more paragraph. Allow?');
+      expect(held(editor).join('')).toContain('The Borrower shall pay on time.');
+      expect(held(editor).join('')).not.toContain('Lender');
+      // It is in the color the document gives the agent, which the card's dot has too.
+      const color = colorsOf(editor.view.state).get('claude-ada');
+      expect(editor.view.dom.querySelector('.rl-qa-held')?.classList).toContain(
+        `rl-author-${color}`,
+      );
+      expect(document.querySelector('.rl-qa-reach-title')?.classList).toContain(
+        `rl-author-${color}`,
+      );
+      expect(listTitle()).toBe('1 suggested change');
+    });
+
+    it('writes it when the person allows, joined to the question’s step, and the marking goes', async () => {
+      const { editor } = await asked('first lien', both());
+      button('Allow')?.click();
+      await vi.waitFor(() => expect(reachCard()?.hidden).toBe(true), { timeout: 2000 });
+      expect(editor.getDoc()).toContain(', in full');
+      for (const mark of parse(editor.getDoc()).marks) expect(mark.entry.by).toBe('claude-ada');
+      expect(held(editor)).toEqual([]);
+      expect(listTitle()).toBe('2 suggested changes');
+      // One Undo takes back all the question’s changes.
+      expect(undo(editor.view)).toBe(true);
+      expect(editor.getDoc()).toBe(DOC);
+    });
+
+    it('drops it when the person says Only the Selection, and the marking goes', async () => {
+      const { editor } = await asked('first lien', both());
+      button('Only the Selection')?.click();
+      expect(reachCard()?.hidden).toBe(true);
+      expect(held(editor)).toEqual([]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(editor.getDoc()).not.toContain(', in full');
+      expect(listTitle()).toBe('1 suggested change');
+    });
+
+    it('takes the marking away when the bubble goes, and with it what was held', async () => {
+      const { editor } = await asked('first lien', both());
+      key('Escape');
+      expect(held(editor)).toEqual([]);
+      expect(editor.getDoc()).not.toContain(', in full');
+    });
+
+    it('marks the whole paragraph, as many lines as it has, and follows the text as it is edited', async () => {
+      const doc = '# Loan\n\nThe Lender holds a first lien.\n\nThe Borrower shall\npay on time.\n';
+      const { editor } = await asked(
+        'first lien',
+        changes(['The Borrower shall\npay on time.', 'The Borrower shall pay on time, in full.']),
+        { doc },
+      );
+      expect(reachCard()?.hidden).toBe(false);
+      expect(held(editor)).toEqual(['The Borrower shall', 'pay on time.']);
+      editor.view.dispatch({ changes: { from: 0, insert: 'Added.\n\n' } });
+      expect(held(editor)).toEqual(['The Borrower shall', 'pay on time.']);
+    });
   });
 });

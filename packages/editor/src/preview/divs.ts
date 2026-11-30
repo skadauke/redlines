@@ -29,11 +29,32 @@ export interface QuartoCallout extends Div {
   collapse: boolean | null;
 }
 
-const OPEN = /^( {0,3})(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/;
-const CLOSE = /^ {0,3}:{3,}[ \t]*$/;
+const OPEN = /^( *)(:{3,})[ \t]*(.*?)[ \t]*:*[ \t]*$/;
+const CLOSE = /^( *):{3,}[ \t]*$/;
 // A code fence may be indented, as in a list item.
 const CODE_FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const MAY_MATTER = /^[ \t]*[`~:]/;
+/** A line that starts a list item: its indent, its marker, and the spaces before its text, if it
+ * has any (an item with nothing on its line has none). */
+const ITEM_START = /^( *)([-+*]|\d{1,9}[.)])(?:( +)(?=\S)|[ \t]*$)/;
+
+/**
+ * The column at which a line that starts a list item has its text: after its marker and the spaces
+ * that follow, one to four of them (five or more are the start of code in the item, whose text then
+ * starts one space after the marker, as an empty item's does). Null for a line that starts no item.
+ */
+function itemText(text: string): number | null {
+  const found = ITEM_START.exec(text);
+  if (!found) return null;
+  const spaces = found[3]?.length ?? 0;
+  return (
+    (found[1] ?? '').length + (found[2] ?? '').length + (spaces === 0 || spaces > 4 ? 1 : spaces)
+  );
+}
+
+/** How many columns of indent a fence may have past the text of the item it is in, and no more:
+ * four are code (CommonMark's rule, and pandoc's, which counts from the item's text, #1550). */
+const FENCE_INDENT = 3;
 
 /** The attributes of an opening fence: `{.class #id key="value"}`, or one bare class (`::: warning`). */
 function readAttributes(text: string): {
@@ -77,9 +98,29 @@ export function divsOf(doc: Text): Div[] {
   const divs: Div[] = [];
   const open: Div[] = [];
   let code: string | null = null;
+  // Where the text of each list item that the line is in starts, the outermost first: a fence is
+  // indented from there, not from the margin, so that one in a nested item is a fence (#1550).
+  const items: number[] = [];
   const last = doc.lines;
   for (let n = bodyStart(doc); n <= last; n++) {
     const text = doc.line(n).text;
+    if (code === null) {
+      // A line that is less indented than an item's text is outside the item; a blank line is not.
+      const indent = text.search(/\S/);
+      if (indent >= 0) {
+        while (items.length > 0 && indent < items[items.length - 1]!) items.pop();
+        // An item that starts four columns or more past its container is code, not an item.
+        const here = items[items.length - 1] ?? 0;
+        const c = text.charCodeAt(indent);
+        if (
+          indent - here <= FENCE_INDENT &&
+          (c === 45 || c === 43 || c === 42 || (c >= 48 && c <= 57))
+        ) {
+          const at = itemText(text);
+          if (at !== null) items.push(at);
+        }
+      }
+    }
     if (!MAY_MATTER.test(text)) continue;
     const fence = CODE_FENCE.exec(text);
     if (code !== null) {
@@ -97,6 +138,10 @@ export function divsOf(doc: Text): Div[] {
       code = fence[1];
       continue;
     }
+    // A fence is indented by three columns at most past the text of the item it is in.
+    const margin = items[items.length - 1] ?? 0;
+    const indented = text.length - text.trimStart().length - margin > FENCE_INDENT;
+    if (indented) continue;
     if (CLOSE.test(text)) {
       const div = open.pop();
       if (div) div.close = n;

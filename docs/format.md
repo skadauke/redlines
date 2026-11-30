@@ -1529,6 +1529,14 @@ Alpha one <!--del k3x9 two three.\n\n## Middle heading\n\nGamma four -->five six
 
 The merged block keeps the first block's type, as in Word. Rejecting puts the exact bytes back.
 
+A deletion of whole lines, from the start of a block's line to the start of a later block's, merges
+nothing: the lines go, and the block after them keeps its own type, as in Word when whole paragraphs
+are deleted with their marks. A write of it that the newest view reads with other line prefixes
+than the edit asked for (the deletion of a bullet list and the first item of a numbered list after
+it, written from the bullet's text to the next item's, which keeps the bullet and takes the number)
+is no write: the unit is replaced (§3.12), or, where no unit can be, the change is refused with words
+(#438).
+
 **A join** is a deletion of the break and the second block's prefix:
 `Para<!--del j7mm \n\n## -->Heading text`. A change that starts at the first column of a line with
 a prefix (`- `, `> `, `## `) and goes on past it changes the text after the prefix, and the prefix
@@ -1746,13 +1754,15 @@ doesn't know the markers, and the item would be tight in the file and loose in t
 As one split the blank line is a line of the file as it is, and rejecting the split takes the blank
 line and the item away with it, the item above tight again.
 
-The same holds at the top level for a `-` item (#443): Return or Shift-Return at the start of the
+The same holds at the top level for a `-` item (#443): Return at the start of the
 first item of a `- ` list right under a line of text, with Track Changes on, is one split of the
 same form (`Fruit:<!--split k3x9-->\n\n- \n- apples`). Written as two changes, the blank line
 and the new item, an order of decisions that keeps the item and rejects the blank line would put
 an empty `-` right under the text, which Markdown reads as the text's underline. A bullet of `+`
 or `*`, and a number, read as text there, and keep the two changes. Backspace right after the key
-takes it back whole.
+takes it back whole. Shift-Return there is no new item but a line break in the item (#1568), as
+it is at the start of any item's text: `- \⏎  apples` (micromark 4.0.2: `<li><br />apples</li>`),
+with Track Changes on the item's text replaced (§3.12).
 
 **Tab under the empty item a Return just left (#1202).** Where the author's own Return made an empty
 item whose split's break holds a blank line before the next item, Tab on that next item would put
@@ -2041,6 +2051,16 @@ with it, where:
 - the range takes the item's marker too;
 - no fine form of the change is written that way: it is written as before, and where that reads
   otherwise than its newest view (micromark), the change is widened (§3.12).
+
+Where the form above isn't taken, the write as before is read too, as any deletion of the whole
+text of an item's first line is (#1519): with all its changes pending in micromark, and beside
+another person's change on that line or in the block after it, in every order of deciding. A task
+item, a rule under the item, or a heading as its first block, which read otherwise that way, are
+widened to a replacement of their unit (§3.12). Where the unit holds another person's change, as
+their deletion of the block after it with a sibling after that, or their insertion at the end of
+the text, no replacement is written either: the deletion is refused, in the words that name whose
+change to decide first ("Decide Bo Chen's change to the block next to this one first."), with
+Track Changes on in the editor as in the library.
 
 **Text typed at the marker of a text that is only deleted blocks** (a table deleted with nothing else
 in the file) is written after the marker, never before it: the newest view has nothing there, so
@@ -3584,6 +3604,16 @@ included), and after every marker of a line of items (`- - x` is two items, the 
 content after both), but for a thematic break (`- * * *` is one item that holds a rule). The opener's scaffold, a blank
 line or none, follows the tightness that the new text gives what is left of the container, which
 the outdent may change: the gate reads it both ways and keeps the one that reads as intended.
+
+The same holds where the new text ends the quote or the item its first line stands in (#1518): a
+line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the
+new text's last line, `>     two`, stands in a new quote with no item around it, where its
+indentation is code. The new text is read with the unit's prefix in front of its first line, as
+CommonMark and micromark read code in their containers, and a closer at the end of a line of code
+is no place at that rung either. No rung in the quote has a place for one, so such an edit is
+written by a finer form where one reads alike (with CRLF line breaks, the line break right after a
+`>`), and refused otherwise, in the words of the refusal its fine form meets; before, the closer
+was written after the code, which micromark showed as text.
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of

@@ -171,7 +171,7 @@ class FakeHost implements Host {
     return Promise.reject(new Error('none'));
   }
   allowImages() {
-    return Promise.resolve(false);
+    return Promise.resolve(null);
   }
   imageStamps() {
     return Promise.resolve([]);

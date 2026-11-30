@@ -16,7 +16,7 @@ import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
 import { renderAnswer } from './render.ts';
-import { EXPLAIN, type AskChoice, type AskTurn } from './session.ts';
+import { EXPLAIN, type AskChoice, type AskReach, type AskTurn } from './session.ts';
 import { noteScale } from './place.ts';
 import { addStyle, BUBBLE_MAX_WIDTH, BUBBLE_MIN_HEIGHT, BUBBLE_MIN_WIDTH } from './styles.ts';
 
@@ -49,6 +49,25 @@ export interface BubbleView {
   canOpenWindow: boolean;
   /** Whether Open in Chat is offered: the document's chat is in the window (#1194). */
   canOpenChat?: boolean;
+  /** The question of changes outside the selection, while it waits for the person (#1593). */
+  reach?: AskReach | null;
+  /** The changes the agent suggested, for the person to decide (#1593); null shows none. */
+  changes?: AskChangesView | null;
+  /**
+   * The author color the document gives the agent whose changes these are (#1593), for the dots
+   * of the question and the list: the slot of `rl-author-N`; gray (0) where it is not known.
+   */
+  agentColor?: number;
+}
+
+/** What the bubble says of the changes its agents suggested: those undecided, or what was done. */
+export interface AskChangesView {
+  /** Whose changes they are, for the note under them. */
+  agentName: string;
+  /** How many are left to decide. */
+  pending: number;
+  /** With none left, what the person did with them, or null when that is not known to Ask. */
+  decided: 'accepted' | 'rejected' | null;
 }
 
 interface BubbleHandlers {
@@ -56,6 +75,12 @@ interface BubbleHandlers {
   submit(text: string): void;
   /** The close button. */
   close(): void;
+  /** The answer to the question of changes outside the selection (#1593). */
+  answerReach?: (answer: 'allow' | 'selection') => void;
+  /** Accept or Reject on the changes listed, all of them (#1593). */
+  decideChanges?: (decision: 'accept' | 'reject') => void;
+  /** Show on the changes listed: the text where the next one is. */
+  showChange?: () => void;
   stop(): void;
   /** An agent and its model were picked in the menu; undefined is the agent's default model. */
   pick?: (agent: string, model: string | undefined | null) => void;
@@ -79,6 +104,12 @@ interface BubbleHandlers {
   show(quote: string): void;
   /** The bubble changed size: the host places it again. */
   resized(): void;
+  /**
+   * The person is moving the bubble by its top edge (#1590): where it goes, in the editor's
+   * scroller, from where it was when they took hold of it, by how far the pointer has gone. The
+   * host puts it there and keeps it there.
+   */
+  moved?: (at: { left: number; top: number }) => void;
   /** The person let go of an edge they resized the bubble by: the size to keep. */
   sized?: (size: BubbleSize) => void;
   /** Gives the field its helpers, such as the @ picker; returns a function that takes them away. */
@@ -106,6 +137,9 @@ let count = 0;
 /** The lines the question field grows to before it scrolls. */
 const FIELD_LINES = 8;
 
+/** What takes back the agent's changes, as the person's keyboard names it. */
+const UNDO_KEY = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘Z' : 'Ctrl+Z';
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
@@ -130,7 +164,17 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   // An answer is said when it comes, to VoiceOver as to the eye.
   exchange.setAttribute('aria-live', 'polite');
   const live = el('div', 'rl-qa-live');
+  // The question of changes outside the selection, under the answer (#1593).
+  const reachCard = el('div', 'rl-qa-reach');
+  reachCard.setAttribute('role', 'group');
+  reachCard.hidden = true;
   const actions = el('div', 'rl-qa-actions');
+  // The changes the agent suggested, which the person decides here (#1593).
+  const changesBox = el('div', 'rl-qa-changes');
+  changesBox.setAttribute('role', 'group');
+  changesBox.setAttribute('aria-label', 'Suggested changes');
+  changesBox.setAttribute('aria-live', 'polite');
+  changesBox.hidden = true;
   const composer = el('div', 'rl-note-box rl-qa-composer');
   const field = el('textarea');
   field.rows = 1;
@@ -174,7 +218,21 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   closeButton.append(icon('close', 14), closeHint);
   closeButton.addEventListener('mousedown', (event) => event.preventDefault());
   closeButton.addEventListener('click', () => handlers.close());
-  root.append(closeButton, exchange, live, actions, composer, ...edges());
+  // The top edge takes hold of the bubble to move it, and has the grabbing hand while it is held.
+  const grip = el('div', 'rl-qa-grip');
+  grip.setAttribute('aria-hidden', 'true');
+  grip.addEventListener('pointerdown', (event) => grab(event, grip));
+  root.append(
+    closeButton,
+    exchange,
+    live,
+    reachCard,
+    actions,
+    changesBox,
+    composer,
+    ...edges(),
+    grip,
+  );
 
   /** The size the person gave the bubble, or null for its own. */
   let chosen: BubbleSize | null = null;
@@ -247,6 +305,39 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     win.addEventListener('pointercancel', end, true);
   }
 
+  /**
+   * The bubble moves with the pointer from its top edge, as Find's bar does from any part of it
+   * that isn't a control. It says where it goes, in the scroller's coordinates, and the host
+   * keeps it there (#1590).
+   */
+  function grab(event: PointerEvent, edge: HTMLElement): void {
+    if (event.button !== 0 || !handlers.moved) return;
+    event.preventDefault();
+    const win = root.ownerDocument.defaultView ?? window;
+    const start = { x: event.clientX, y: event.clientY };
+    const from = { left: parseFloat(root.style.left) || 0, top: parseFloat(root.style.top) || 0 };
+    try {
+      edge.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer that is gone already: the window hears its moves all the same.
+    }
+    root.classList.add('rl-qa-moving');
+    const move = (moved: PointerEvent) =>
+      handlers.moved?.({
+        left: from.left + moved.clientX - start.x,
+        top: from.top + moved.clientY - start.y,
+      });
+    const end = () => {
+      win.removeEventListener('pointermove', move, true);
+      win.removeEventListener('pointerup', end, true);
+      win.removeEventListener('pointercancel', end, true);
+      root.classList.remove('rl-qa-moving');
+    };
+    win.addEventListener('pointermove', move, true);
+    win.addEventListener('pointerup', end, true);
+    win.addEventListener('pointercancel', end, true);
+  }
+
   const submit = () => {
     const text = field.value;
     field.value = '';
@@ -313,6 +404,75 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     const note = el('div', 'rl-qa-web');
     note.textContent = 'Used the web for this answer.';
     return note;
+  };
+
+  /** What the card shows now, to draw it again only when it changes. */
+  let reachShown = '';
+  /** The question of changes the agent made outside the selection, which are held (#1593). */
+  const drawReach = (reach: AskReach | null, color: number) => {
+    reachCard.hidden = reach === null;
+    const wanted = reach === null ? '' : `${reach.agentName}\n${reach.count}\n${color}`;
+    if (wanted === reachShown) return;
+    reachShown = wanted;
+    if (reach === null) return reachCard.replaceChildren();
+    const title = el('div', `rl-qa-reach-title rl-author-${color}`);
+    const dot = el('span', 'rl-dot');
+    const words = el('span');
+    words.textContent = `${reach.agentName} wants to change ${reach.count} more ${reach.count === 1 ? 'paragraph' : 'paragraphs'}. Allow?`;
+    title.append(dot, words);
+    const note = el('div', 'rl-qa-reach-note');
+    note.textContent = 'They are outside your selection. Changes stay suggestions you can reject.';
+    const answers = el('div', 'rl-qa-reach-answers');
+    answers.append(
+      button('Allow', () => handlers.answerReach?.('allow'), 'rl-qa-reach-allow'),
+      button('Only the Selection', () => handlers.answerReach?.('selection'), ''),
+    );
+    reachCard.replaceChildren(title, note, answers);
+  };
+
+  /** What the list shows now, to draw it again only when it changes. */
+  let changesShown = '';
+  /** The changes the agent suggested: how many are left, with Accept, Reject and Show (#1593). */
+  const drawChanges = (changes: AskChangesView | null, color: number) => {
+    const shown = changes !== null && (changes.pending > 0 || changes.decided !== null);
+    changesBox.hidden = !shown;
+    const wanted = !shown
+      ? ''
+      : `${changes.agentName}\n${changes.pending}\n${changes.decided}\n${color}`;
+    if (wanted === changesShown) return;
+    changesShown = wanted;
+    if (!shown) return changesBox.replaceChildren();
+    const title = el('div', 'rl-qa-changes-title');
+    const note = el('div', 'rl-qa-changes-note');
+    if (changes.pending === 0) {
+      title.append(
+        icon(changes.decided === 'rejected' ? 'reject' : 'accept', 14),
+        document.createTextNode(changes.decided === 'rejected' ? 'Rejected' : 'Accepted'),
+      );
+      note.textContent = `${UNDO_KEY} takes it back.`;
+      return changesBox.replaceChildren(title, note);
+    }
+    const many = changes.pending !== 1;
+    title.classList.add(`rl-author-${color}`);
+    title.append(
+      el('span', 'rl-dot'),
+      document.createTextNode(`${changes.pending} suggested ${many ? 'changes' : 'change'}`),
+    );
+    const row = el('div', 'rl-qa-changes-row');
+    const decide = (label: string, name: 'accept' | 'reject') => {
+      const made = button('', () => handlers.decideChanges?.(name), 'rl-qa-decide');
+      made.append(icon(name, 14), document.createTextNode(label));
+      return made;
+    };
+    row.append(
+      decide('Accept', 'accept'),
+      decide('Reject', 'reject'),
+      button('Show', () => handlers.showChange?.(), 'rl-qa-changes-show'),
+    );
+    note.textContent = many
+      ? `${changes.agentName}’s changes are tracked changes in the text. ${UNDO_KEY} takes them back.`
+      : `${changes.agentName}’s change is a tracked change in the text. ${UNDO_KEY} takes it back.`;
+    changesBox.replaceChildren(title, row, note);
   };
 
   /** The agent's name over its answer, and the answer: what a question is answered with. */
@@ -446,9 +606,16 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
         disabled: working,
       });
 
-      // The actions, once there is an answer to keep and nothing is going on.
+      // The question of changes outside the selection, once the answer is there (#1593).
+      const reach = view.reach ?? null;
+      drawReach(reach, view.agentColor ?? 0);
+
+      // The changes it suggested, under the answer, for the person to decide (#1593).
+      drawChanges(view.changes ?? null, view.agentColor ?? 0);
+
+      // The actions, once there is an answer to keep and nothing is going on (and no question).
       actions.replaceChildren();
-      if (answered && !working && next === null) {
+      if (answered && !working && next === null && reach === null) {
         actions.append(
           action('Make Comment', 'comment', () => handlers.makeComment()),
           ...(view.canOpenChat === true

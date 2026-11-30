@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./context-menu": "./src/context-menu.ts"
   },
   "scripts": {
     "typecheck": "tsc"
