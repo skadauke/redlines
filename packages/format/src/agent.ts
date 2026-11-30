@@ -22,8 +22,6 @@ import { closerRange } from './blocks.ts';
 import { emptiedFormats } from './emptied-formats.ts';
 import { newestView, originalView } from './views.ts';
 
-export type { Hunk } from './join.ts';
-
 /** The text editor tool's messages, which models are trained on. */
 const NO_MATCH = 'No match found for replacement. Please check your text and try again.';
 const manyMatches = (n: number) =>

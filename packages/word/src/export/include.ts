@@ -19,7 +19,7 @@ import {
 import type { ReportEntry } from '../shared/report.ts';
 
 /** How the export reads a file the document names. */
-export interface IncludeReaders {
+interface IncludeReaders {
   files?: (path: string) => string | undefined | Promise<string | undefined>;
   images?: (path: string) => Uint8Array | undefined | Promise<Uint8Array | undefined>;
 }

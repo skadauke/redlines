@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { attachSuggestion, fitField, TAB_HINT } from './field.ts';
+import { attachSuggestion, fitField } from './field.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -79,8 +79,12 @@ describe('a suggestion in the field (#1380)', () => {
     const { field, suggestion, changed } = setup();
     expect(field.placeholder).toBe('Ask a follow-up');
     suggestion.set('Who signs the loan?');
-    expect(field.placeholder).toBe(`Who signs the loan?${TAB_HINT}`);
-    expect(field.getAttribute('aria-description')).toContain('Press Tab');
+    // The suggestion alone, in the placeholder's gray, with no word about the key (#1591): a
+    // screen reader is told that Tab takes it, as it was.
+    expect(field.placeholder).toBe('Who signs the loan?');
+    expect(field.getAttribute('aria-description')).toBe(
+      'Suggested: Who signs the loan?. Press Tab to use it.',
+    );
     expect(suggestion.shown).toBe('Who signs the loan?');
     expect(changed).toHaveBeenCalled();
   });
