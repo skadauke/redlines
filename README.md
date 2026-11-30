@@ -105,7 +105,7 @@ and when, and the comment threads, are in a block at the end of the file.
   General says when it does for `.qmd`). It comes with the
   app and needs nothing installed (macOS 13.3 or later; System Settings turns it off, with the
   other Quick Look extensions, and Preferences › General has a button that opens System Settings
-  there); Finder's thumbnails of those files are macOS's own. It draws no script and loads nothing from a server. An image that is a file in the
+  there); Finder's thumbnails of those files are the page's first blocks, from a second extension. It draws no script and loads nothing from a server. An image that is a file in the
   document's project is drawn, and any other is its alt text.
 - **The `redlines` command line** is inside the app, and needs no Node. Preferences › General ›
   Command line › Install links it at `/usr/local/bin/redlines`, so that it works in any new

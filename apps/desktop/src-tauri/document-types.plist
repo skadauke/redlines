@@ -15,7 +15,7 @@
     and Finder opens it with Redlines (#1177, #1359). The name is Quarto's, not Redlines': other
     Quarto tools declare it the same way, and the app exports no type, since a type it exported
     would claim the extension from them. Where another app exports a type of its own for `.qmd`,
-    macOS gives the file that type, which the app can't change; the Quick Look extension lists the
+    macOS gives the file that type, which the app can't change; the Quick Look extensions list the
     ones that can take `.qmd` (QUARTO_TYPE and the lists after it in scripts/build-quicklook), and
     Make Redlines the Default also covers the type a Mac gives `.qmd` (#1559). R Markdown, which
     macOS has no type for, and the Plain-only documents (text, data and config, web and source
