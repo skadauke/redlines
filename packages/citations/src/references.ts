@@ -355,10 +355,17 @@ export function referenceList(ctx: Context, cited: string[], nocite: string[] = 
   const namesOf = (entry: Entry) => (entry.authors.length > 0 ? entry.authors : entry.editors);
   const same = (a: Name, b: Name) => a.family === b.family && (a.given ?? '') === (b.given ?? '');
   let previous: Name[] = [];
+  let previousEdited = false;
   return entries.map((entry) => {
     const names = namesOf(entry);
-    const swap = ctx.style === 'numeric' ? undefined : substitution(ctx, previous, names, same);
+    const edited = entry.authors.length === 0;
+    // Authors and editors are never the same names: an edited work isn't dashed under its author's.
+    const swap =
+      ctx.style === 'numeric' || edited !== previousEdited
+        ? undefined
+        : substitution(ctx, previous, names, same);
     previous = names;
+    previousEdited = edited;
     return { key: entry.key, runs: formatReference(entry, ctx, swap) };
   });
 }

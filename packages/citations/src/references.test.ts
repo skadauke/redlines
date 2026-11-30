@@ -164,6 +164,29 @@ describe('the list of works cited, Chicago author-date', () => {
     ).toBeUndefined();
   });
 
+  it('finds the bibliography tag past a comment and a > in an attribute (#1602)', () => {
+    expect(
+      substituteOfCsl(
+        '<!-- <bibliography x> --><style><bibliography note="a > b" subsequent-author-substitute="&amp;&gt;"><layout/></bibliography></style>',
+      ),
+    ).toEqual({ text: '&>', rule: 'complete-all' });
+  });
+
+  it('does not match an editor with an author of the same name (#1602)', () => {
+    const mixed = parseBibtex(
+      '@book{w, author = {Knuth, Donald E.}, title = {Written}, year = {1989}}\n@book{e, editor = {Knuth, Donald E.}, title = {Edited}, year = {1990}}',
+    );
+    const dashes: Substitute = { text: '———', rule: 'complete-all' };
+    const lines = referenceList(makeContext(mixed, 'chicago-author-date', ['w', 'e'], dashes), [
+      'w',
+      'e',
+    ]).map((each) => said(each.runs));
+    expect(lines).toEqual([
+      'Knuth, Donald E. 1989. *Written*.',
+      'Knuth, Donald E., ed. 1990. *Edited*.',
+    ]);
+  });
+
   it('lists each work once, leaves out a key the bibliography lacks, and adds what nocite names', () => {
     expect(list(['knuth1984', 'knuth1984', 'nobody'])).toHaveLength(1);
     expect(list(['knuth1984'], 'chicago-author-date', ['org'])).toEqual([

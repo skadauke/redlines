@@ -37,7 +37,10 @@ export interface Substitute {
  * nothing (the author is printed again, as Pandoc's default style does).
  */
 export function substituteOfCsl(csl: string): Substitute | undefined {
-  const tag = /<bibliography\b[^>]*>/.exec(csl)?.[0];
+  // A comment may mention the tag, and a `>` may stand inside an attribute's value.
+  const tag = /<bibliography\b(?:[^>"']|"[^"]*"|'[^']*')*>/.exec(
+    csl.replace(/<!--[\s\S]*?-->/g, ''),
+  )?.[0];
   if (!tag) return undefined;
   const text = /\bsubsequent-author-substitute\s*=\s*(["'])(.*?)\1/s.exec(tag)?.[2];
   if (text === undefined || text === '') return undefined;
