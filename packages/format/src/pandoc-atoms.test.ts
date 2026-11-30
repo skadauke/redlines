@@ -246,6 +246,31 @@ describe('a div typed in a list item (§9.4, #1234)', () => {
       `\n> >\n> >   ${deeper(D, '> >   ')}`,
       '> > - one<!--ins k3x9-->\n> >\n> >   ::: {.callout-tip}\n> >   A.\n> >   :::\n> >   <!--/k3x9-->\n> > - two\n\nAfter.',
     ],
+    // #1300: a list nested in a list in a quote, with more of the list after the item. The break
+    // before the callout's line took the quote's markers alone, and the item's indentation was
+    // read as the text's, so no div was found: each line was split, a marker on the fence line,
+    // and the closer started a new empty item. The nested list is replaced, as without the quote.
+    [
+      'under a nested item of a list in a quote, with another after it',
+      '> - one\n>   - two\n>   - three\n\nAfter.',
+      '> - one\n>   - two',
+      `\n>     ${deeper(D, '>     ')}`,
+      '> - one\n>   <!--sub k3x9 - two\\n>   - three-->\n>   - two\n>     ::: {.callout-tip}\n>     A.\n>     :::\n>   - three<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'the same in a quote in a quote',
+      '> > - one\n> >   - two\n> >   - three\n\nAfter.',
+      '> > - one\n> >   - two',
+      `\n> >     ${deeper(D, '> >     ')}`,
+      '> > - one\n> >   <!--sub k3x9 - two\\n> >   - three-->\n> >   - two\n> >     ::: {.callout-tip}\n> >     A.\n> >     :::\n> >   - three<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'the same after a blank line',
+      '> - one\n>   - two\n>   - three\n\nAfter.',
+      '> - one\n>   - two',
+      `\n>\n>     ${deeper(D, '>     ')}`,
+      '> - one\n>   - two<!--ins k3x9-->\n>\n>     ::: {.callout-tip}\n>     A.\n>     :::\n>     <!--/k3x9-->\n>   - three\n\nAfter.',
+    ],
     [
       'the same under the last item of a list in a quote',
       '> - one\n> - two\n\nAfter.',

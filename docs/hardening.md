@@ -376,8 +376,10 @@ its case; each is a bug. The list is what has been found, not a count of what is
   reads alike; files that already hold another person's widened replacement with an empty item
   under the text, which new edits no longer write, are not checked.
 - A tracked edit that ends a quote around a list item writes its closer into indented code (#1518).
-- A callout in a list two levels inside a quote, or a lone fence line in an item, reads otherwise
-  (#1300).
+- A lone fence line typed in a list item (`- one` and `⏎  :::`) is written with the closer on a
+  new item's line, which the newest view reads as an empty item the person never typed (#1300).
+  (A callout in a list nested in a quote is written since the break before its line takes the
+  item's indentation with the quote's markers.)
 - Two seeds of `track.test.ts`'s random suites fail at `REDLINES_FUZZ=3000` (#438).
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals

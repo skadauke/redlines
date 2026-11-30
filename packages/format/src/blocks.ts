@@ -325,6 +325,19 @@ export function breakLength(linePrefix: string, rest: string, underline = true):
   // The space after a bullet or a `>` is one space; more of them are the text's own.
   const prefix = BREAK_PREFIX.exec(line)?.[0] ?? '';
   let container = prefix;
+  // In a list in a quote, a line of an item's text has the quote's markers and the item's
+  // indentation after them, as the item's continuation (`>     ` under `>   - `): all of it is the
+  // break's, not the quote's markers alone, which left the indentation as the text's own and the
+  // line read as more of the item only by chance (#1300).
+  if (
+    />/.test(prefix) &&
+    !/[-*+\d\]]/.test(prefix) &&
+    indent.length > prefix.length &&
+    indent.startsWith(prefix) &&
+    line.startsWith(indent)
+  ) {
+    container = indent;
+  }
   if (!/[>\-*+\d\]]/.test(prefix)) {
     container = indent !== '' && line.startsWith(indent) ? indent : '';
     // In a quote in a list item, a line of the item without the quote's markers has the item's

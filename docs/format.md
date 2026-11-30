@@ -582,7 +582,10 @@ that paragraph. In a list under review that is most of them. A mark is apart whe
   the line ends there.
 
 A mark touches what its decisions take away or bring back, and a split stands for its break: the
-line break, a blank line and the prefix of the next line, which rejecting it takes away. So a split
+line break, a blank line and the prefix of the next line, which rejecting it takes away. In a list
+in a quote, the prefix of a line of an item's text is the quote's markers and the item's indentation
+after them (`>     ` under `>   - `), as the item's lines are indented to its text outside a quote
+(#1300): the indentation is no text of the next line. So a split
 at the end of the line before a paragraph, or before the blank line above it, touches the paragraph,
 and its marks are not apart: rejecting the split would join the paragraph to the block before it.
 
