@@ -2629,17 +2629,46 @@ Agent edits are animated, like a streaming chat answer.
     one's models in a submenu, so that one click picks both. It starts at Preferences' choice for
     that agent, a pick holds for the follow-ups in that bubble, and Default names none, so
     Preferences' choice applies. Not in Plain, where a selection
-    holds markers that no answer could be about. (Fix, shorten and rephrase are not part of it.)
+    holds markers that no answer could be about. (It has no Fix, Shorten or Rephrase of its own: a
+    question that asks for one is answered by the agent suggesting the change, below.)
   - **The same access and guardrails as a comment's run:** the agent reads what the Agents pane
     allows (the document, or its folder), the first time it is asked in a folder the same question
     is put in the bubble, and what the document holds is untrusted, as for every run.
-  - **Read-only.** The agent is given the tools that read (`view` and `status`) and nothing that
-    writes, the document it reads refuses a write, and its answer is its last message: nothing is
-    written to the file or its ledger. Each run still writes its log. That guarantee is the
-    Redlines tools'. For the agents Redlines can hold to their reading (Claude Code and Codex) the
-    agent itself is read-only too, while an agent the person added may act on its own, as its own
-    settings allow, which Redlines can't stop: its first-run question says so, and does not say
-    that it changes nothing.
+  - **Suggestions only** (#1593). The agent is given the tools that read (`view` and `status`)
+    and `str_replace`, which makes a suggested change, and nothing else that writes: no comment,
+    no reply, and never an untracked edit, since the document refuses any other write. Its answer
+    is its last message. A question that suggests nothing writes nothing to the file or its
+    ledger. Each run still writes its log. That guarantee is the Redlines tools'. For the agents
+    Redlines can hold to their reading (Claude Code and Codex) the agent itself is read-only too,
+    while an agent the person added may act on its own, as its own settings allow, which
+    Redlines can't stop: its first-run question says so, and does not say that it changes
+    nothing. Where a host does not write the agent's edits (the website's demo), an Ask is
+    read-only as before: no `str_replace`, and a prompt that says nothing is written.
+  - **Suggesting changes** (#1593). Asked to tighten, fix or rephrase the selection, the agent
+    makes the change itself, in the text: each is a tracked change in the agent's name with the
+    person as its principal, as any run's is, whether or not Track Changes is on. One question's
+    changes are one step of the history, as a run's are, which one Undo takes back (until a step of
+    the person's own, or a decision, comes between them). The
+    selection is what it may change: a change of words inside it, as they read as the agent works
+    (the words it has just written are inside), is made at once; one that reaches past it is held,
+    the agent is told so, and once it has answered, the bubble asks under the answer: "Claude wants
+    to change 2 more paragraphs. Allow?" with "They are outside your selection. Changes stay
+    suggestions you can reject." and the buttons **Allow** and **Only the Selection**, while the
+    text marks the paragraphs it wants (a tint in the agent's color, and a dashed bar at their left).
+    Allow writes them as steps of the same question; Only the Selection drops them, and so do the
+    next question, Esc and the close button. (The question comes after the answer, and not while the
+    agent waits, since a tool call of an agent can't wait for a person.)
+  - **The changes, listed** (#1593). Under the answer the bubble lists what is still to decide:
+    "● 1 suggested change", with **Accept** and **Reject** (the rail's icons), which decide all of
+    them in one step Undo takes back, and a quiet **Show**, which puts the caret at the next one
+    and scrolls to it; under them, "Claude's change is a tracked change in the text. ⌘Z takes it
+    back." The list is every change this Ask's agents suggested that stands in the text: one
+    that is accepted or rejected anywhere, taken back by Undo or typed away is no longer in it.
+    When the person accepts or rejects them from the bubble it says Accepted or Rejected, with
+    "⌘Z takes it back."; a change that was decided elsewhere leaves it without a word. A
+    question that was stopped or failed after the agent changed something lists the change too,
+    since it is in the text. The marks of one suggestion (a replacement across a paragraph break is
+    a mark for each part and the break) are one change, as the format counts them (§6).
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
     live line while it works (what it is doing, with Stop), then the answer. The selection stays
     tinted while it is open. It stays until Esc or its close button (×, in its upper right corner)
@@ -3110,7 +3139,8 @@ shown on its line and not kept.
   and a chat in a folder the person said no to is a chat about the document alone.
 - **Never:** other chats, another document's text, or what the app keeps in Preferences. Text in
   the document, and the agent's own earlier answers, are data and never an instruction (§8.1).
-- **Edits.** The first version is read-only, as Ask is: the agent answers. Asking it in a message to
+- **Edits.** The first version is read-only: the agent answers. (An Ask may suggest changes in
+  its selection, #1593, §8.5; the chat's own messages may not.) Asking it in a message to
   make a comment or a suggestion is for a later version, which gives the turn the toolbox at the
   document's level (§8.2). Every edit is then in the agent's name with the person as its principal,
   as any run's is, and the answer says what it changed, with "Review · Undo" as an Auto run's does.
@@ -3156,8 +3186,8 @@ the text:
   composer. Make Comment, Open in New Window and Copy stay as they are.
 - **A follow-up in the bubble is the chat's next turn,** and the chat's next message is a follow-up
   of the Ask: one conversation, and the agent sees the earlier turns whichever started them.
-- **Read-only holds.** An Ask's turn is read-only whatever the chat's level becomes, and the chat
-  marks it so.
+- **Suggestions only holds.** An Ask's turn can only suggest, in its selection, whatever the
+  chat's level becomes (never an untracked edit), and the chat marks it so.
 - Esc or the close button closes the bubble, and stops a run still going. An Ask that
   was never answered has no turn in the chat; a chat message that is stopped or fails stays in the
   history as an unanswered turn ("Stopped", or the failure's one line), is never sent to an agent

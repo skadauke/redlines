@@ -1765,9 +1765,11 @@ function openFilesAndFoldersSettings(): void {
   });
 }
 
-// Ask: a question about the selection, answered in a bubble beside it, which writes nothing to the
-// file. It runs the agents as a comment's run does, with the tools that read; registered here, after
-// the review interface, it follows Add Comment and Highlight in the Format menu.
+// Ask: a question about the selection, answered in a bubble beside it. It runs the agents as a
+// comment's run does, with the tools that read, and one that suggests a change (#1593): a tracked
+// change in the agent's name, in the selection, which the bubble lists to accept or reject. Nothing
+// else is written to the file. Registered here, after the review interface, it follows Add Comment
+// and Highlight in the Format menu.
 const ask = createAsk(editor, {
   agents,
   author,
@@ -1776,6 +1778,8 @@ const ask = createAsk(editor, {
     generation: () => controller.generation,
     read: () => editor.getDoc(),
   },
+  // An agent's change goes in as a comment's run's does: a step to undo, tracked in its name.
+  edits: { apply: (next, step, base) => controller.applyAgentEdit(next, step, base) },
   projectRoot: projectOf,
   settings: agentSettings,
   // An Ask that names no agent goes to the one the person chose in Preferences (#528).

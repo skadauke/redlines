@@ -279,9 +279,10 @@ async function checks(
       1500,
     );
     if (allow) {
+      // The page's Ask may suggest changes to its selection (#1593), and says so.
       report(
-        'first-run-question-says-it-changes-nothing',
-        /changes nothing/.test(query('.rl-ask-note')?.textContent ?? ''),
+        'first-run-question-says-what-it-may-do',
+        /may suggest changes to your selection/.test(query('.rl-ask-note')?.textContent ?? ''),
         query('.rl-ask-note')?.textContent,
       );
       allow.click();
