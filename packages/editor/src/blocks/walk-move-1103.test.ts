@@ -69,7 +69,7 @@ describe('the walks’ reductions (#1103)', () => {
       keys: ['Alt-ArrowDown', 'ArrowLeft', 'Alt-ArrowUp', { type: 'new words ' }, 'Tab'],
       tc: false,
       expect: {
-        refusal: "The first item of a list can't be indented: there is no item to put it under.",
+        refusal: 'The first item has no item above it to go under.',
       },
     },
     {
