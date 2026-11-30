@@ -370,7 +370,9 @@ function holdersIn(planning: Planning, layout: Layout): Holder[] {
       if (segment.content.to <= layout.range.from || start >= layout.range.to) continue;
       holders.push({
         mark,
-        own: mark.entry.by === planning.me,
+        // A move's copy is no insertion of the mover's own (format §3.14): her format change there is
+        // a mark of its own, which rejecting the move takes back with the copy (#1517).
+        own: mark.entry.by === planning.me && !isCopy(mark),
         from: indexAt(layout, start),
         to: indexAt(layout, segment.content.to),
       });
@@ -1318,17 +1320,57 @@ function othersIn(planning: Planning, range: Range): boolean {
  * take the mark away and write the delimiter row, so they can't change how the cell's syntax reads. The
  * walk that tries every order of the decisions still holds it, and judges what is written beside it.
  */
-function othersMark(planning: Planning, range: Range): MarkRange | undefined {
+function othersMark(
+  planning: Planning,
+  range: Range,
+  /** The group of a move of blocks whose copy holds `range`, whose marks are not in the way. */
+  carrier?: string,
+): MarkRange | undefined {
   return planning.parsed.marks.find(
     (mark) =>
       CHANGE_KINDS.has(mark.kind) &&
       mark.entry.by !== planning.owner &&
       !isAlignPoint(mark) &&
+      (carrier === undefined || mark.entry.group !== carrier) &&
       mark.segments.some((segment) => {
         const span = segmentSpan(mark, segment, planning);
         return span.from <= range.to && range.from <= span.to;
       }),
   );
+}
+
+/** Whether a mark is the copy of a move of blocks (format §3.14): an insertion linked to a deletion
+ * by `move`, in a group, and no table's row or column. */
+function isCopy(mark: MarkRange): boolean {
+  return (
+    mark.kind === 'ins' &&
+    mark.payload === undefined &&
+    mark.entry.move !== undefined &&
+    mark.entry.group !== undefined
+  );
+}
+
+/**
+ * The group of a move of blocks (format §3.14) whose copy holds all of `range`: the copy is the
+ * insertion of a move, and a format change in it is a mark of its own there, as in a moved row
+ * (§3.7), which rejecting the move takes back with the copy (#1517). Its marks, the copy's insertion
+ * and the move's splits, are not in the way of the change.
+ */
+function copyHolding(planning: Planning, range: Range): string | undefined {
+  for (const mark of planning.parsed.marks) {
+    const group = mark.entry.group;
+    if (!isCopy(mark) || group === undefined) continue;
+    const first = mark.segments[0];
+    const last = mark.segments.at(-1);
+    if (!first || !last?.close) continue;
+    const end = closerRange(planning.text, last.close).to;
+    // The block's text in the copy: what is on its line after the copy's last closer is markers
+    // only (the move's split).
+    const after = planning.text.slice(end, Math.max(end, range.to));
+    if (first.open.from <= range.from && range.from < end && /^(?:<!--[\s\S]*?-->)*$/.test(after))
+      return group;
+  }
+  return undefined;
 }
 
 function planFormat(
@@ -1460,8 +1502,10 @@ function planFormat(
     if (!typing) {
       // A cell in another person's inserted row is theirs as long as the row is pending.
       const row = cell?.table.rows[cell.row]?.insertion;
+      const carrier = copyHolding(planning, cell?.content ?? paragraph);
       const mark =
-        othersMark(planning, near) ?? (row && row.entry.by !== planning.owner ? row : undefined);
+        othersMark(planning, near, carrier) ??
+        (row && row.entry.by !== planning.owner ? row : undefined);
       if (mark) {
         throw refused(
           cell
@@ -2153,9 +2197,14 @@ function selfCheck(
       const local = fileOf(before, []);
       const after = fileOf(ledger, touching);
       const marks = parse(after).marks;
+      const carriers = carriersOf(after, marks, created);
       const others = marks
         .filter(
-          (mark) => mark.kind !== 'cmt' && !created.includes(mark.id) && !elsewhere.has(mark.id),
+          (mark) =>
+            mark.kind !== 'cmt' &&
+            !created.includes(mark.id) &&
+            !elsewhere.has(mark.id) &&
+            !carriers.has(mark.entry.group ?? ''),
         )
         .map((mark) => mark.id);
       const apart =
@@ -2178,6 +2227,37 @@ function selfCheck(
       }
     }
   }
+}
+
+/**
+ * The groups of the moves of blocks whose copy holds a new mark (format §3.14, #1517). The move's
+ * decisions are not tried with the change: either half decides the whole move, which takes the copy
+ * back to the old place with the change in it or leaves it at the new, so no decision of it can make
+ * the change's syntax read otherwise; and the move is decided so only where the copy can go back as
+ * it is (`moved-blocks.ts`). Here, without the rest of the file, a half of it would be decided alone.
+ */
+function carriersOf(
+  text: string,
+  marks: readonly MarkRange[],
+  created: readonly string[],
+): Set<string> {
+  const carriers = new Set<string>();
+  const fresh = marks.filter((mark) => created.includes(mark.id));
+  for (const mark of marks) {
+    const group = mark.entry.group;
+    const first = mark.segments[0];
+    const last = mark.segments.at(-1);
+    if (!isCopy(mark) || group === undefined || !first || !last?.close) continue;
+    const from = first.open.from;
+    const to = closerRange(text, last.close).to;
+    const holds = fresh.some((made) =>
+      made.segments.every(
+        (segment) => segment.open.from >= from && (segment.close ?? segment.open).to <= to,
+      ),
+    );
+    if (holds) carriers.add(group);
+  }
+  return carriers;
 }
 
 /**
