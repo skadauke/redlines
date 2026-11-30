@@ -263,6 +263,8 @@ describe('the items', () => {
     mounted.at(-1)?.toolbar.show();
     const comment = tops()[0]!;
     expect(comment.getAttribute('aria-disabled')).toBe('true');
+    // Heard too, not only seen (#1601).
+    expect(comment.getAttribute('aria-description')).toBe('Comments can’t be made here.');
     pointer(comment, 'pointerenter');
     vi.advanceTimersByTime(400);
     expect(tipOf()?.textContent).toBe('Comments can’t be made here.');
@@ -996,8 +998,10 @@ describe('Cut, Copy and Paste', () => {
     expect(itemFor('edit.cut')?.getAttribute('aria-disabled')).toBe('true');
     expect(itemFor('edit.copy')?.getAttribute('aria-disabled')).toBe('true');
     expect(itemFor('edit.paste')?.getAttribute('aria-disabled')).toBe('false');
+    expect(itemFor('edit.cut')?.getAttribute('aria-description')).toBeTruthy();
     editor.view.dispatch({ selection: { anchor: 0, head: 5 } });
     expect(itemFor('edit.cut')?.getAttribute('aria-disabled')).toBe('false');
+    expect(itemFor('edit.cut')?.hasAttribute('aria-description')).toBe(false);
     expect(itemFor('edit.copy')?.getAttribute('aria-disabled')).toBe('false');
   });
 
