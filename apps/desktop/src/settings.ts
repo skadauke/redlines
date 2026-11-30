@@ -370,16 +370,20 @@ function peopleOf(value: unknown): readonly MetPerson[] {
 
 /**
  * What agents may read, from what is stored. A build before #1594 kept a scope, the most an answer
- * could give: Only the document is that scope, and This folder and the home folder asked at the
- * first run as This folder did, which is Ask the first time (an answer for the home folder stands).
- * Its answers are then held to that scope, so that nothing reads wider than it did (`held`); once
- * the level is stored, they are the person's own as they stand.
+ * could give: This document is the level Only the document, which holds the answers to it as the
+ * scope did, and they stand again if it is widened. This folder, and This folder and the home
+ * folder, asked at the first run as This folder did, which is Ask the first time (an answer for the
+ * home folder stands). Ask the first time holds nothing, so the answers of This folder are held to
+ * it here, once (`held`), so that nothing reads wider than it did; once the level is stored, the
+ * answers are the person's own as they stand.
  */
 function accessOf(value: Record<string, unknown>): { level: AgentAccess; held: AgentScope } {
   if (isAgentAccess(value['agentAccess']))
     return { level: value['agentAccess'], held: 'everything' };
   const scope = isAgentScope(value['agentScope']) ? value['agentScope'] : 'folder';
-  return { level: scope === 'document' ? 'document' : 'ask', held: scope };
+  return scope === 'document'
+    ? { level: 'document', held: 'everything' }
+    : { level: 'ask', held: scope };
 }
 
 /** The scope an earlier build reads of what agents may read: never wider than the level gives. */

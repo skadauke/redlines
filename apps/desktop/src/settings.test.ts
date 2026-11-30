@@ -664,11 +664,12 @@ describe('settings', () => {
         'ask',
         { '*|/a': 'everything', '*|/b': 'folder', '*|/c': 'document', 'moby|/a': 'folder' },
       ],
-      // This document: nothing of a folder was read, whatever was answered.
+      // This document: nothing of a folder was read, whatever was answered, and the level holds
+      // the answers as the scope did: they stand again if it is widened.
       [
         'document',
         'document',
-        { '*|/a': 'document', '*|/b': 'document', '*|/c': 'document', 'moby|/a': 'folder' },
+        { '*|/a': 'everything', '*|/b': 'folder', '*|/c': 'document', 'moby|/a': 'folder' },
       ],
     ];
     for (const [agentScope, access, consent] of held) {

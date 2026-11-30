@@ -481,6 +481,9 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
     else if (remembered) remembered.remove();
     else if (next) logs.before(next);
     remembered = next;
+    // An answer changed or forgotten here is no longer one that stands again: what the setting says
+    // it brought back is counted again, while it says so.
+    if (again.firstChild) showAgain(chosenAccess());
   };
   const list = (entries: [string, AgentsPaneSettings['consent'][string]][]): HTMLElement => {
     const items = el('div', 'rl-pref-list');

@@ -2843,11 +2843,11 @@ count. At Ask the first time nothing is held: an answer stands as it was given. 
 lists each folder's answer, for all agents or for one that answered for itself, with a choice that
 changes it (Only the document, The folder, The folder and my home folder) and Forget. A document with
 no file, or in the home folder itself or in the disk's root, has no folder to read, and is read as
-Only the document. Settings from before the level (a scope of This document, This folder, or This
-folder and my home folder) read as Only the document and Ask the first time twice: the answers that
-Claude and Codex had each been asked for became one for the folder, the narrower of them, and an answer
-wider than the old scope was held to it, so that nothing reads wider than it did. The question no
-longer offers the home folder, which is a level Preferences give.
+Only the document. Settings from before the level read as follows: a scope of This document is Only
+the document, and a scope of This folder, or of This folder and my home folder, is Ask the first
+time. The answers that Claude and Codex had each been asked for became one for the folder, the
+narrower of the two, and one wider than the old scope was held to it, so that nothing reads wider than
+it did. The question no longer offers the home folder, which is a level Preferences give.
 **Web access** is one switch for every agent, Web access in Preferences › Agents, off by default.
 Off, Claude Code's web tools and Codex's search are not allowed to the run, and an agent that reaches
 for the web (a call to a web tool; for Codex, a `curl` or `wget` command, which its profile holds back)

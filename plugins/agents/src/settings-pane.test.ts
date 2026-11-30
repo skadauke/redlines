@@ -810,6 +810,32 @@ describe('the Agents pane', () => {
       expect(row(container, 'Agents may read').textContent).not.toContain('allowed before');
     });
 
+    it('counts again when an answer is changed or forgotten where it is listed, and never says what is no longer so', () => {
+      const { deps, container } = setup({}, { agentAccess: 'document', consent: { ...consent } });
+      renderAgentsPane(container, deps);
+      const line = () => row(container, 'Agents may read').textContent;
+      widen(container, 'folder');
+      expect(line()).toContain('2 folders you allowed before are readable again.');
+      // Narrowed where it is listed, one is no longer an answer that stands again.
+      const answer = container.querySelector<HTMLSelectElement>('[data-key="*|/a"] select')!;
+      answer.value = 'document';
+      answer.dispatchEvent(new Event('change'));
+      expect(line()).toContain('1 folder you allowed before is readable again.');
+      // Forgotten, there is nothing left to say, and nothing to forget.
+      container.querySelector<HTMLButtonElement>('[data-key="*|/b"] button')!.click();
+      expect(line()).not.toContain('allowed before');
+      expect(buttons(container, 'Agents may read')).not.toContain('Forget them');
+    });
+
+    it('says nothing where an answer is changed and no setting was widened', () => {
+      const { deps, container } = setup({}, { agentAccess: 'project', consent: { ...consent } });
+      renderAgentsPane(container, deps);
+      const answer = container.querySelector<HTMLSelectElement>('[data-key="*|/b"] select')!;
+      answer.value = 'everything';
+      answer.dispatchEvent(new Event('change'));
+      expect(row(container, 'Agents may read').textContent).not.toContain('allowed before');
+    });
+
     it('counts what Ask the first time gives back, where an answer is held by nothing', () => {
       const { deps, container } = setup({}, { agentAccess: 'project', consent: { ...consent } });
       renderAgentsPane(container, deps);
