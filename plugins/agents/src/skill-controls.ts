@@ -64,6 +64,8 @@ interface SkillControls {
   nodes: HTMLElement[];
   /** Looks at the skill's folder where the agent is found; says nothing of it where it isn't. */
   look(found: boolean): void;
+  /** The skill's folder, once it has been looked at: what Advanced lists. */
+  folder(): string | undefined;
 }
 
 export function skillControls(options: {
@@ -75,6 +77,8 @@ export function skillControls(options: {
   canGeneral: boolean;
   /** Where the focus goes when the button that had it goes, if no button of the controls is left. */
   fallbackFocus: () => HTMLElement | null;
+  /** Called each time the controls are drawn: a row that holds them shows only while they say something. */
+  changed?: () => void;
 }): SkillControls {
   const { agent, alive } = options;
   const skillLine = el('div', 'rl-pref-note');
@@ -103,6 +107,10 @@ export function skillControls(options: {
   let skillAsked = 0;
 
   const drawSkill = () => {
+    drawSkillNow();
+    options.changed?.();
+  };
+  const drawSkillNow = () => {
     if (installing && skill !== null && skill !== 'failed') {
       // The button that was pressed stays, with the focus on it, until the skill is written.
       skillLine.textContent = 'Installing the Redlines skill…';
@@ -230,5 +238,9 @@ export function skillControls(options: {
     (skillActions.querySelector('button') ?? options.fallbackFocus())?.focus();
   };
 
-  return { nodes: [skillLine, skillActions, skillSaid], look: lookAtSkill };
+  return {
+    nodes: [skillLine, skillActions, skillSaid],
+    look: lookAtSkill,
+    folder: () => (skill !== null && skill !== 'failed' ? skill.folder : undefined),
+  };
 }

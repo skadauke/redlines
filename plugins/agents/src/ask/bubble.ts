@@ -93,6 +93,11 @@ interface BubbleHandlers {
   showLog?: (path: string) => void;
   /** Opens Preferences › Agents, for a failure they can put right. */
   openPreferences?: () => void;
+  /**
+   * Asks the question that failed again, of the built-in agent the failure offers (#1595): returns
+   * the question it asked, or null when there was none.
+   */
+  askInstead?: (agent: string) => string | null;
   makeComment(): void;
   openWindow(): void;
   /** Opens the sidebar at the chat, where this exchange is. */
@@ -383,6 +388,19 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     dismiss: () => handlers.dismiss(),
     ...(handlers.showLog ? { showLog: (path) => handlers.showLog?.(path) } : {}),
     ...(handlers.openPreferences ? { openPreferences: () => handlers.openPreferences?.() } : {}),
+    ...(handlers.askInstead
+      ? {
+          askInstead: (agent: string) => {
+            const asked = handlers.askInstead?.(agent) ?? null;
+            // The question came back into the field when it failed, to be asked once more: it is
+            // asked, so it goes, and is not asked twice. What the person has written since stays.
+            if (asked !== null && field.value.trim() === asked.trim()) {
+              field.value = '';
+              size();
+            }
+          },
+        }
+      : {}),
     focusDocument: () => handlers.focusDocument(),
   };
 
@@ -405,6 +423,16 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     note.textContent = 'Used the web for this answer.';
     return note;
   };
+
+  /** The agents the menu lists now, which name the models an answer was written with. */
+  let agentsNow: readonly AgentInfo[] = [];
+
+  /** The model that wrote an answer, as its agent lists it, for the line over the answer (#1595). */
+  const modelOf = ({ agent, model }: AskTurn): string | null =>
+    model === undefined
+      ? null
+      : (agentsNow.find(({ id }) => id === agent.id)?.models?.find(({ id }) => id === model)
+          ?.name ?? model);
 
   /** What the card shows now, to draw it again only when it changes. */
   let reachShown = '';
@@ -475,12 +503,17 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     changesBox.replaceChildren(title, row, note);
   };
 
-  /** The agent's name over its answer, and the answer: what a question is answered with. */
-  const answerOf = ({ answer, agent, web }: AskTurn): Node[] => {
+  /**
+   * The agent's name over its answer, with the model that wrote it, and the answer: what a question
+   * is answered with. Who answered is said on every answer, whichever agent the next one goes to.
+   */
+  const answerOf = (turn: AskTurn): Node[] => {
+    const { answer, agent, web } = turn;
     const head = el('div', 'rl-note-head rl-author-0');
     const dot = el('span', 'rl-dot');
     const name = el('span', 'rl-note-name');
-    name.textContent = agent.name;
+    const model = modelOf(turn);
+    name.textContent = model === null ? agent.name : `${agent.name} · ${model}`;
     head.append(dot, name);
     return [
       head,
@@ -569,6 +602,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       return field.value;
     },
     render(view) {
+      agentsNow = view.agents ?? [];
       // The keyboard was in the bubble, or was lost when the field went away to make room for the
       // answer: it goes back to the field when it returns.
       const active = root.ownerDocument.activeElement;
@@ -595,6 +629,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
         live.replaceChildren(...(next ? [renderLiveLine(next, liveActions)] : []));
       }
       liveLine = next;
+      // The first-run question scrolls where it is taller than the bubble (#1595).
+      root.classList.toggle('rl-qa-asking', next?.kind === 'asking');
 
       // The agent and its model, and the menu that picks them.
       const choice = view.choice ?? null;

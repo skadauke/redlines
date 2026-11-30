@@ -66,7 +66,7 @@ neither the website nor installed copies take any notice of it.
 
 By hand, on a Mac that has the agent programs installed and Claude signed in, never in CI: a Claude
 run costs a cent or two and needs a sign-in, and CI has neither. It shows that what an agent may
-read at "This folder and my home folder" still holds with the current versions of the programs
+read at "My home folder" (Preferences › Agents › Agents may read) still holds with the current versions of the programs
 (a newer one may change how a limit reads). Nothing in it reads a credential.
 
 1. Install, or update to, the version each provider names as its minimum

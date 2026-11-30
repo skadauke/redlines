@@ -1,7 +1,8 @@
-// Preferences › Agents (#557, #558): a card for each agent with its Handle, and a handle that
-// changes what the @ picker of a comment box offers. The page has a scripted agent with the id
-// `claude` where the app has Claude Code, and no programs to look for, so the cards say they
-// couldn't check; what is looked at here is the handle.
+// Preferences › Agents (#557, #558, #1382): a sheet for each agent with its Handle, and a handle
+// that changes what the @ picker of a comment box offers. The page has a scripted agent with the id
+// `claude` where the app has Claude Code, and no programs to look for, so the rows say what the
+// page's scripted look found; what is looked at here is the handle, the update, the model and the
+// default agent, each in the agent's sheet.
 
 import { expect, test } from '../src/journey.ts';
 import { shotName, writeShot } from '../src/shots.ts';
@@ -17,21 +18,30 @@ test.describe('the agents pane @views', () => {
     await prefs.emulateMedia({ colorScheme: j.options.scheme });
     const shot = (name: string) => writeShot(prefs, j.info, shotName(name, j.options));
     await prefs.getByRole('tab', { name: 'Agents' }).click();
+    // The list first: a row for each agent, with its state and its model.
+    const rows = prefs.locator('.rl-agent-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('Claude Code');
+    await shot('agents-pane');
+    const done = prefs.getByRole('button', { name: 'Done' });
+
+    // A row opens the agent's sheet, with its handle.
+    await rows.first().click();
     const claude = prefs.locator('[data-handle-of="claude"]');
     await expect(claude).toBeVisible();
-    await expect(claude.getByLabel('Handle')).toHaveValue('claude');
+    await expect(claude.getByLabel('Handle for Claude Code')).toHaveValue('claude');
     await expect(claude).toContainText('Shown as Claude');
-    await shot('agents-pane');
+    await shot('agents-pane-sheet');
 
     // Another agent's handle is refused, with a note, and the old one comes back.
-    await claude.getByLabel('Handle').fill('codex');
-    await claude.getByLabel('Handle').blur();
+    await claude.getByLabel('Handle for Claude Code').fill('codex');
+    await claude.getByLabel('Handle for Claude Code').blur();
     await expect(claude).toContainText('Another agent is @codex.');
-    await expect(claude.getByLabel('Handle')).toHaveValue('claude');
+    await expect(claude.getByLabel('Handle for Claude Code')).toHaveValue('claude');
     await shot('agents-pane-handle-refused');
 
-    await claude.getByLabel('Handle').fill('ada');
-    await claude.getByLabel('Handle').blur();
+    await claude.getByLabel('Handle for Claude Code').fill('ada');
+    await claude.getByLabel('Handle for Claude Code').blur();
     await expect(claude).toContainText('Shown as Ada');
     await shot('agents-pane-handle-ada');
 
@@ -44,24 +54,28 @@ test.describe('the agents pane @views', () => {
     await expect(row).toContainText('Ada');
     await j.shot('agents-picker-ada');
 
-    // Update shows only for an agent with a newer version out (#527): the page's Codex has one.
-    await expect(prefs.getByRole('button', { name: 'Update Codex' })).toBeVisible();
-    await expect(prefs.getByRole('button', { name: 'Update Claude Code' })).toHaveCount(0);
-    await expect(prefs.locator('[data-row="Codex"]')).toContainText('Version 0.41.0 is available.');
-    await shot('agents-pane-update');
-
     // The Model of an agent (#530): Default, then the models its program takes.
+    await prefs.bringToFront();
     const model = prefs.getByLabel('Model for Claude Code');
     await expect(model.locator('option')).toHaveText(['Default', 'Opus', 'Sonnet', 'Haiku']);
     await model.selectOption('opus');
     await shot('agents-pane-model');
+    await done.click();
+    await expect(rows.first()).toContainText('Opus');
 
-    // The Default agent (#528): the first control of the pane, once two agents are set up.
-    await prefs.bringToFront();
-    const chooser = prefs.getByLabel('Default agent');
-    await expect(chooser).toBeVisible();
-    await expect(chooser.locator('option')).toHaveText(['Ada', 'Codex']);
-    await chooser.selectOption('codex');
+    // Update shows only for an agent with a newer version out (#527): the page's Codex has one.
+    await rows.nth(1).click();
+    await expect(prefs.getByRole('button', { name: 'Update Codex' })).toBeVisible();
+    await expect(prefs.getByRole('button', { name: 'Update Claude Code' })).toHaveCount(0);
+    await expect(prefs.locator('.rl-pref-sheet')).toContainText('Version 0.41.0 is available.');
+    await shot('agents-pane-update');
+
+    // The default agent (#528, #1382): a box in each sheet, which moves it from the other.
+    await expect(rows.first()).toContainText('Answers Ask when no agent is named');
+    await prefs.getByLabel('Use Codex when no agent is named').check();
+    await done.click();
+    await expect(rows.nth(1)).toContainText('Answers Ask when no agent is named');
+    await expect(rows.first()).not.toContainText('Answers Ask when no agent is named');
     await shot('agents-pane-default-agent');
   });
 
