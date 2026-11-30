@@ -538,6 +538,7 @@ describe('DocumentController', () => {
       confirmed: true,
       members,
       save: () => Promise.resolve(null),
+      shareSaved: () => {},
     });
     for (const [leading, members] of [
       [true, 2],
@@ -1366,6 +1367,7 @@ describe('the view a save records (format §5.6)', () => {
       confirmed: true,
       members: 2,
       save: () => Promise.resolve(null),
+      shareSaved: () => {},
     });
     editor.type('Two\n');
     host.write = () => Promise.reject(new Error('No space left on device'));
@@ -2610,6 +2612,7 @@ describe('a document in a session of windows', () => {
     confirmed: true,
     members: 2,
     save: vi.fn(() => Promise.resolve<string | null>('Saved text\n')),
+    shareSaved: vi.fn(),
     ...over,
   });
 
@@ -2629,6 +2632,32 @@ describe('a document in a session of windows', () => {
     expect(state()?.dirty).toBe(true);
     editor.type('Saved text\n');
     expect(state()?.dirty).toBe(false);
+  });
+
+  it('tells the session what it wrote when its own Save wrote the file (#1596)', async () => {
+    const { host, editor, controller } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    const shareSaved = vi.fn();
+    controller.enterSession(session(true, { shareSaved }));
+    // Nothing to write, so nothing to tell.
+    await controller.save();
+    expect(shareSaved).not.toHaveBeenCalled();
+    editor.type('One\nTwo\n');
+    expect(await controller.save()).toBe(true);
+    expect(host.writes).toEqual([{ path: '/docs/plan.md', text: 'One\nTwo\n' }]);
+    expect(shareSaved).toHaveBeenCalledExactlyOnceWith('One\nTwo\n');
+  });
+
+  it('does not tell the session of a write that failed (#1596)', async () => {
+    const { host, editor, controller } = setup({ '/docs/plan.md': 'One\n' });
+    await controller.open('/docs/plan.md');
+    const shareSaved = vi.fn();
+    controller.enterSession(session(true, { shareSaved }));
+    editor.type('One\nTwo\n');
+    host.write = () => Promise.reject(new Error('No space left on device'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await controller.save()).toBe(false);
+    expect(shareSaved).not.toHaveBeenCalled();
   });
 
   it('says so when the leader could not save', async () => {
