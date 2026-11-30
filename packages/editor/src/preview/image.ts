@@ -15,8 +15,10 @@ import {
   imageAt,
   imageOfNode,
   noticeFacet,
+  readMarkdown,
   setImageLook,
 } from '../image-size.ts';
+import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
 
@@ -702,6 +704,46 @@ function isLinked(node: SyntaxNode): boolean {
   );
 }
 
+/**
+ * The alt text of a Markdown image as a screen reader should read it (#1651): the words as the
+ * page shows them, with no marker of a change, no mark of emphasis, code or a link, no address and no
+ * escape: `A *very* [link](x)` is "A very link", and a formula is its TeX. Null for no words' place.
+ */
+export function plainAlt(state: EditorState, node: SyntaxNode): string | null {
+  const [open, close] = node.getChildren('LinkMark');
+  if (!open || !close) return null;
+  const from = open.to;
+  const to = close.from;
+  // What is no part of the words: marks, addresses and titles, in the order of the text.
+  const apart: [number, number][] = [];
+  syntaxTree(state).iterate({
+    from,
+    to,
+    enter(child) {
+      if (child.from < from || child.to > to) return undefined;
+      if (/Mark$/.test(child.name) || ['URL', 'LinkTitle', 'LinkLabel'].includes(child.name)) {
+        apart.push([child.from, child.to]);
+        return false;
+      }
+      return undefined;
+    },
+  });
+  let text = '';
+  for (const run of shownRuns(state, from, to)) {
+    let at = run.from;
+    for (const [start, end] of apart) {
+      if (end <= at || start >= run.to) continue;
+      if (start > at) text += state.sliceDoc(at, start);
+      at = Math.max(at, Math.min(end, run.to));
+    }
+    if (at < run.to) text += state.sliceDoc(at, run.to);
+  }
+  return readMarkdown(text)
+    .replace(/\$(\S(?:[^$]*\S)?)\$/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** The decoration that draws an image node, or null for one that stays source. */
 export function imageDecoration(state: EditorState, node: SyntaxNode): Decoration | null {
   const image = imageOfNode(state, node);
@@ -722,9 +764,11 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
     (range) => !range.empty && range.from === image.from && range.to === image.to,
   );
   // The caret steps over the image as one unit (`imageAtom`), as over a hard break's spaces.
+  // A Markdown image's alt text, as a screen reader reads it: no marks, markers or addresses.
+  const alt = image.form === 'markdown' ? (plainAlt(state, node) ?? image.alt) : image.alt;
   return Decoration.replace({
     widget: new ImageWidget(
-      image.alt,
+      alt,
       url,
       own,
       image.width,
@@ -823,12 +867,19 @@ export function localImageAt(state: EditorState): string | null {
  * Whether the selection has an end strictly inside the image's syntax, which only a click in
  * hidden text or an edit can bring about: the source shows then, so that it can be read and
  * mended. A caret at either end of the image, or a selection of the whole image, does not show it.
+ * An end in `except`, the words of a figure's caption (#1585), is none that shows it: they are text
+ * in the line, edited where they are.
  */
-export function selectionInside(state: EditorState, from: number, to: number): boolean {
+export function selectionInside(
+  state: EditorState,
+  from: number,
+  to: number,
+  except?: { from: number; to: number },
+): boolean {
+  const inside = (pos: number) =>
+    pos > from && pos < to && !(except && pos >= except.from && pos <= except.to);
   return state.selection.ranges.some((range) =>
-    range.empty
-      ? range.head > from && range.head < to
-      : (range.from > from && range.from < to) || (range.to > from && range.to < to),
+    range.empty ? inside(range.head) : inside(range.from) || inside(range.to),
   );
 }
 

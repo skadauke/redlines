@@ -54,6 +54,8 @@ interface Target {
   text: string;
   pos: number;
   end: number;
+  /** Where the label was first written: its attribute block's `{`, or a chunk's `#| label:` line. */
+  at: number;
   /** A section is shown from its heading down, as far as the window goes. */
   section?: boolean;
 }
@@ -140,9 +142,16 @@ function read(doc: Text): Read {
     // Front matter that is never closed is not front matter.
     if (n === 1) numbered = false;
   }
-  const add = (label: string, text: string, pos: number, end: number, section = false) => {
+  const add = (
+    label: string,
+    text: string,
+    pos: number,
+    end: number,
+    at: number,
+    section = false,
+  ) => {
     if (!targets.has(label))
-      targets.set(label, { text, pos, end, ...(section ? { section } : {}) });
+      targets.set(label, { text, pos, end, at, ...(section ? { section } : {}) });
   };
   /** The first and last line of the block of text lines that line `at` is in. */
   const blockOf = (at: number): [number, number] => {
@@ -184,7 +193,7 @@ function read(doc: Text): Read {
         const chunk = CHUNK_LABEL.exec(line.text);
         if (chunk?.[1]) {
           const kind = chunk[1].slice(0, chunk[1].indexOf('-'));
-          add(chunk[1], `${KINDS[kind]} ${next(kind)}`, chunkFrom, doc.length);
+          add(chunk[1], `${KINDS[kind]} ${next(kind)}`, chunkFrom, doc.length, line.from);
           const made = targets.get(chunk[1]);
           if (made && made.pos === chunkFrom) chunkTargets.push(made);
         }
@@ -221,13 +230,13 @@ function read(doc: Text): Read {
           .trim();
         const named = sectionNumber !== '' ? `Section ${sectionNumber}` : title;
         if (named !== '') {
-          add(label, named, line.from, doc.length, true);
+          add(label, named, line.from, doc.length, line.from + (found.index ?? 0), true);
           const made = targets.get(label);
           if (made && made.pos === line.from && depth >= 0) sections.push({ target: made, depth });
         }
       } else {
         const [from, to] = extentOf(n);
-        add(label, `${KINDS[kind]} ${next(kind)}`, from, to);
+        add(label, `${KINDS[kind]} ${next(kind)}`, from, to, line.from + (found.index ?? 0));
       }
     }
     if (text.includes('@')) {
@@ -553,10 +562,25 @@ function targetsIn(state: EditorState): Map<string, Target> {
       ...target,
       pos: expansion.toDocument(target.pos),
       end: expansion.toDocument(target.end),
+      at: expansion.toDocument(target.at),
     });
   }
   mapped.set(expansion.doc, targets);
   return targets;
+}
+
+/**
+ * The label that the references of `state` print for the target `id`, "Figure 2": numbered as
+ * Quarto numbers it, across the document's includes. Undefined where the document has no such target.
+ * With `at`, the place of the attribute block that carries the id, it is undefined for a duplicate:
+ * a later block that repeats an id, which Quarto warns of and the references don't reach, they
+ * reach the first. (In a reading view the places are the outer document's, and only the label counts.)
+ */
+export function labelOf(state: EditorState, id: string, at?: number): string | undefined {
+  const target = targetsIn(state).get(id);
+  if (!target) return undefined;
+  if (at !== undefined && !state.facet(outerFacet) && target.at !== at) return undefined;
+  return target.text;
 }
 
 /** The chips of the references in `state`; none outside a pandoc file or in Plain. */
