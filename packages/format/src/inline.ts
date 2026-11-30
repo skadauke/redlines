@@ -8,6 +8,7 @@ import { HTML_STARTS } from './block-read.ts';
 import { isOlderPunctuation, isPunctuation, runRole } from './flanking.ts';
 import { isBodyStart, lineEnd, lineStart, lineStartKind, prefixLength } from './blocks.ts';
 import { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
+import { cellEnd, tableRows } from './scan.ts';
 import { isTableRowAt } from './table-rules.ts';
 import type { Range } from './types.ts';
 
@@ -146,6 +147,8 @@ export interface Hit {
   refuse?: string;
   /** The refusal is a marker right after a backslash at the end of a line. */
   backslash?: boolean;
+  /** The refusal is a marker right in front of a www. address, which would stop it being a link. */
+  www?: boolean;
   kind?:
     | 'symbol'
     /** An emoji of several code points, or outside the first plane: no marker goes in it, and it
@@ -258,10 +261,14 @@ function isEscaped(text: string, index: number): boolean {
   return backslashes % 2 === 1;
 }
 
-/** The text with the inside of every code span replaced by `x`, so that nothing in it is read. */
-function maskCode(text: string): { masked: string; code: Range[] } {
+/** The text with the inside of every code span replaced by `x`, so that nothing in it is read. In
+ * the rows of a table a code span ends with its cell (GFM), as the scan reads it (#376): the rows
+ * the text holds, or all of it, a row of a table read alone (`row`). */
+function maskCode(text: string, row = false): { masked: string; code: Range[] } {
   const code: Range[] = [];
   let masked = text;
+  const rows = row ? [{ from: 0, to: text.length }] : tableRows(text);
+  const inRow = (at: number) => rows.some((range) => range.from <= at && at < range.to);
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '\\') {
       i++;
@@ -273,7 +280,7 @@ function maskCode(text: string): { masked: string; code: Range[] } {
     const close = new RegExp(`(?<!\`)\`{${run}}(?!\`)`, 'g');
     close.lastIndex = i + run;
     const found = close.exec(text);
-    if (!found) {
+    if (!found || (inRow(i) && found.index >= cellEnd(text, i + run))) {
       i += run - 1;
       continue;
     }
@@ -331,8 +338,13 @@ function normalizeLabel(label: string): string {
 const ATTRIBUTE_BLOCK = /\{[^{}<>\r\n]*\}/y;
 
 /** Everything in the paragraph that takes no marker inside it. `v` is its visible text. */
-export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } {
-  const { masked: w, code } = maskCode(v);
+export function hitsIn(
+  v: string,
+  file: string,
+  /** `v` is one row of a table, read alone. */
+  row = false,
+): { hits: Hit[]; code: Range[] } {
+  const { masked: w, code } = maskCode(v, row);
   const hits: Hit[] = [];
   const inside = (from: number, to: number, kind?: Hit['kind']) => {
     const hit: Hit = { lo: from + 1, hi: to - 1, from, to };
@@ -374,6 +386,7 @@ export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } 
       from: m.index,
       to: end,
       refuse: "A change right in front of a www. address can't be tracked.",
+      www: true,
     });
   }
   if (isPandoc()) {
@@ -724,7 +737,40 @@ export function inspectPlace(
     }
   }
 
-  const { hits, code } = hitsIn(v, text);
+  // In a row of a table, `\|` is one character, in code too (GFM): a marker between the backslash
+  // and the pipe would leave the pipe to end the cell. The marker goes around both (#376).
+  const inRow = v.includes('|') && isTableRowAt(text, position);
+  if (inRow && v[index] === '|' && isEscaped(v, index)) {
+    return { kind: 'construct', from: offsetAt(index - 1), to: offsetAt(index) + 1 };
+  }
+  // A row of a table with a pipe at its start is a block of its own, read alone: its code spans
+  // end with their cells.
+  const { hits, code } = hitsIn(v, text, inRow && !v.includes('\n'));
+  // Where the widenings of an edit's markers next to a www. address or a shortcode (#1601) hold: no
+  // emphasis delimiter near the place or in the change, whose runs a marker so moved could stand in,
+  // and the marker not at the start of a line's text, where a space typed after a heading's #s or a
+  // task item's box would be read as text in the file. Elsewhere the place is refused as before, and
+  // the writer that asked widens the edit to its unit (§3.12).
+  const textStart = (() => {
+    const rest = lineText.slice(prefix);
+    const lead = /^(?:#{1,6}[ \t]+|\[[ xX]\][ \t]+)?/.exec(rest)?.[0].length ?? 0;
+    return start + prefix + lead;
+  })();
+  const calm = (): boolean => {
+    const near =
+      v.slice(Math.max(0, index - 40), index + 40) +
+      (around.before ?? '').slice(-40) +
+      (around.after ?? '').slice(0, 40);
+    if (/[*_~]/.test(near)) return false;
+    if (index <= textStart) return false;
+    // Typed at the start of a line's text: only white space in front of the closer on its line.
+    if (around.before !== undefined) {
+      const line = around.before.slice(around.before.lastIndexOf('\n') + 1);
+      const own = line.slice(prefixLength(line)).replace(/^(?:#{1,6}[ \t]+|\[[ xX]\][ \t]+)/, '');
+      if (own.trim() === '') return false;
+    }
+    return true;
+  };
   if (code.some((c) => c.from < index && index < c.to)) return { kind: 'ok' };
   let widest: Hit | undefined;
   for (const hit of hits) {
@@ -734,6 +780,21 @@ export function inspectPlace(
       // change replaces, and a backslash right before the closer is for the caller to see, in the
       // text as it will be.
       if (hit.backslash && around.before !== undefined) continue;
+      // (In `<www.…>` a marker after the `<` would make a tag of a changed address: as before.)
+      if (hit.www && calm() && v[hit.from - 1] !== '<' && !around.before?.endsWith('<')) {
+        // A closer after text that is written with it takes the whole address into the change, as
+        // it takes a shortcode: the address is then in the old text and the new, and no marker
+        // stands in front of it (#1601). An opener whose change leaves no address after it stands
+        // in front of none.
+        if (around.before !== undefined) {
+          return { kind: 'construct', from: position, to: offsetAt(hit.to - 1) + 1 };
+        }
+        if (around.after !== undefined && !around.after.startsWith('www.')) continue;
+        // One whose change starts with an address goes in front of the character before it.
+        if (around.after !== undefined && index - 1 >= start + prefixLength(lineText)) {
+          return { kind: 'construct', from: offsetAt(index - 1), to: position };
+        }
+      }
       return {
         kind: 'refuse',
         reason: hit.refuse,
@@ -766,8 +827,26 @@ export function inspectPlace(
       // A closer, which has the text of the change before it (`around.before`), takes the shortcode
       // into the change, as a closer inside any construct does: the shortcode is then in the old text
       // and the new, and no marker stands between it and the letter. An opener, or a format's edge,
-      // has no such way, and is refused.
-      if (around.before === undefined) return { kind: 'refuse', reason: STUCK_SHORTCODE };
+      // has no such way: the opener of an edit's text (`around.after`) takes the word in front of
+      // it into the change, so that it stands after the white space before the word, and the
+      // closer then takes the shortcode (#1601). It goes back over no other marker, which would put
+      // another person's mark in the change. A format's edge has no such way, and is refused.
+      if (around.before === undefined) {
+        const floor = start + prefixLength(lineText);
+        const at = (i: number) => (i === index ? position : offsetAt(i));
+        let back = index;
+        while (
+          back > floor &&
+          !/[\s[\])<>]/.test(v[back - 1] ?? ' ') &&
+          at(back) === offsetAt(back - 1) + 1
+        ) {
+          back--;
+        }
+        if (around.after !== undefined && back < index && calm() && back > textStart - 1) {
+          return { kind: 'construct', from: offsetAt(back), to: position };
+        }
+        return { kind: 'refuse', reason: STUCK_SHORTCODE };
+      }
       return {
         kind: 'construct',
         from: offsetAt(index),

@@ -28,7 +28,7 @@ export { trackChanges } from './ask/decisions.ts';
 export type { ChangeState, ChangeTracker } from './ask/decisions.ts';
 export type { BubbleSize } from './ask/index.ts';
 export { createChat, documentPassages, memoryStore } from './chat/index.ts';
-export type { ChatStore } from './chat/index.ts';
+export type { ChatStore, MovedChat } from './chat/index.ts';
 export { documentKeeper } from './chat/keep.ts';
 export type { ChatKeeper } from './chat/keep.ts';
 export { createAltText } from './alt-text/index.ts';
