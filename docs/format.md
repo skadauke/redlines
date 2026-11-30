@@ -1631,9 +1631,16 @@ is no write (#438). Where the lines the deletion starts and ends at begin with t
 selection from the blank line above a block to the blank line under it, or from the end of a line
 to the end of another), the same deletion a line break later or earlier leaves the same text: that
 one is written, where it makes the newest view the edit asked for and reads alike in every order of
-deciding the marks of its paragraphs and the paragraph on either side (#1675). Otherwise the unit is
-replaced (§3.12): a deletion that starts or ends on a blank line between blocks is held by the
-blocks on both sides of the blank lines. Only where no unit can be is the change refused with words.
+deciding the marks of its paragraphs and the paragraph on either side (#1675). Two line breaks
+earlier is tried too, where both ends follow a blank line: from the end of the text above the blank
+line, the join form, which keeps the blank line under the deleted lines. The deleted blocks in the
+form of §3.3, their opener on a line of its own, are no write where micromark reads the file
+otherwise than its newest view, or two orders of deciding leave different texts: that line is an HTML
+block, which ends a list that the newest view goes on with after the deleted blocks (a paragraph
+between two items of one list), and the item after it would start a list of its own. Otherwise the
+unit is replaced (§3.12): a deletion that starts at a line's start or ends on a blank line between
+blocks is held by the blocks on both sides of it, which the newest view may read as one. Only where
+no unit can be is the change refused with words.
 
 **A join** is a deletion of the break and the second block's prefix:
 `Para<!--del j7mm \n\n## -->Heading text`. A change that starts at the first column of a line with

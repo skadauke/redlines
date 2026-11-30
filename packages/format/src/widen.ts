@@ -482,15 +482,17 @@ function widenIn(
 }
 
 /**
- * The source range `[from, to]` with an end that stands at the start of a blank line moved over the
- * blank lines to the text beside them: back to the end of the text above, or on to the start of the
- * text below. Undefined where neither end is on a blank line.
+ * The source range `[from, to]` with a start at the start of a line moved back over the line breaks
+ * and blank lines to the end of the text above, and an end at the start of a blank line moved on over
+ * the blank lines to the start of the text below: the blocks on both sides of what is deleted, which
+ * the newest view may read as one (a paragraph deleted between two items of one list, #1675).
+ * Undefined where neither end moves.
  */
 function acrossGap(text: string, from: number, to: number): Range | undefined {
   const blank = (at: number) =>
     (at === 0 || text[at - 1] === '\n') && /^[ \t]*\r?\n/.test(text.slice(at, at + 80));
   let a = from;
-  if (blank(from)) while (a > 0 && /\s/.test(text[a - 1] ?? '')) a--;
+  if (from > 0 && text[from - 1] === '\n') while (a > 0 && /\s/.test(text[a - 1] ?? '')) a--;
   let b = to;
   if (blank(to)) while (b < text.length && /\s/.test(text[b] ?? '')) b++;
   return a === from && b === to ? undefined : { from: a, to: b };

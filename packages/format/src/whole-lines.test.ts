@@ -114,3 +114,30 @@ describe('a deletion of whole lines from the blank line above a block (#1675)', 
     expect(newestView(after).text).toBe('> a one\n> c three\n');
   });
 });
+
+describe('a deletion of whole lines between two items of one list (#1675)', () => {
+  // The deleted blocks in the form of §3.3, their opener on a line of its own, are an HTML block
+  // that ends the list in the file, where the newest view goes on with it: the item after them
+  // started a list of its own, numbered from itself, without a word. Each was written so before.
+
+  it('a paragraph between two numbered items is deleted from the end of the item above', () => {
+    const text = file('- a one\n\n- b two\n3) c three\n\nd four\n\n5) e five');
+    const after = deleted(text, lines(text, 5, 7));
+    expect(bodyOf(after).trimEnd()).toBe(
+      '- a one\n\n- b two\n3) c three<!--del k3x9 \\n\\nd four-->\n\n5) e five',
+    );
+  });
+
+  it('a paragraph between two bullets of one list is replaced with the list', () => {
+    const text = file('- a one\n- b two\n\nc three\n- d four');
+    const after = deleted(text, lines(text, 3, 4));
+    expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+    expect(newestView(after).text).toBe('- a one\n- b two\n\n- d four\n');
+  });
+
+  it('a numbered item between two bullets', () => {
+    const text = file('- a one\n- b two\n\n3. c three\n- d four\n\n- e five');
+    deleted(text, lines(text, 3, 4));
+    deleted(text, lines(text, 3, 6));
+  });
+});
