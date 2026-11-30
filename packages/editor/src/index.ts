@@ -351,6 +351,8 @@ export type { FormatIntent, FormatRequest, FormatWriter } from './tracked/format
 export { agentIntentAnnotation, agentIntentOf } from './tracked/agent-intent.ts';
 export type { AgentIntent } from './tracked/agent-intent.ts';
 export { anchorChanges, rebaseAgentEdit } from './tracked/agent-rebase.ts';
+export { CHANGED_ON_DISK_NAME, outsideChange, placedWhole } from './tracked/outside-change.ts';
+export type { OutsideChange, OutsideChangeOptions } from './tracked/outside-change.ts';
 export { anchorIntent, rederiveIntent } from './tracked/rederive.ts';
 export type { AnchoredIntent, Part, Rederived } from './tracked/rederive.ts';
 export { addLineBreakStyles, docFileText, fileLineBreak, loadFile } from './line-breaks.ts';
@@ -987,7 +989,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         trackingChosen = null;
       }
     },
-    applyAgentEdit: (written, step, base) => {
+    applyAgentEdit: (written, step, base, given) => {
       const was = fileText(view.state);
       let doc = written;
       let dropped: AgentEditOutcome['dropped'] = [];
@@ -996,7 +998,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       if (base !== undefined && written === base) return { rebased: false, dropped: [] };
       const rebased = base !== undefined && base !== was;
       if (rebased) {
-        const placed = rebaseAgentEdit(was, base, written);
+        const placed = given ?? rebaseAgentEdit(was, base, written);
         doc = placed.text;
         dropped = placed.dropped.map(({ removed, insert }) => ({ removed, insert }));
       }

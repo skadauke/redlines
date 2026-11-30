@@ -22,6 +22,25 @@ const replace = (text: string, from: string, to: string) => {
 };
 
 describe('rebasing an agent edit', () => {
+  it('never places a change inside a marker: the words it takes away are gone from the view (#1620)', () => {
+    // Both sides delete the same words: the agent's deletion finds them only in the payload of the
+    // other's deletion, which is no place for it.
+    const plan = 'It reads CSV files and nothing else.\n';
+    const time = '2026-11-30T10:00Z';
+    const by = (handle: string, name: string) => ({ author: { handle, name }, time });
+    const taken = (author: ReturnType<typeof by>) =>
+      applyChanges(plan, suggestReplace(plan, ' and nothing else.', '.', author).changes);
+    const typed = taken(by('ada', 'Ada'));
+    const next = taken(by('unknown', 'Changed on disk'));
+    const out = rebaseAgentEdit(typed, plan, next);
+    expect(out.dropped).toHaveLength(1);
+    // The body and the marks are the other's alone (the ledger may name the agent still).
+    const body = (text: string) => text.slice(0, text.indexOf('<!-- redlines'));
+    expect(body(out.text)).toBe(body(typed));
+    expect(parse(out.text).marks.map((mark) => mark.entry.by)).toEqual(['ada']);
+    expect(parse(out.text).warnings).toEqual([]);
+  });
+
   it('at the base, is the agent text byte for byte', () => {
     const next = replace(base, 'Charlie three', 'Charlie 3');
     expect(rebaseAgentEdit(base, base, next)).toEqual({ text: next, applied: 0, dropped: [] });
