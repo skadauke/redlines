@@ -84,6 +84,18 @@ describe('the command', () => {
     expect(command.disabledReason?.(editor.view.state)).toBeUndefined();
   });
 
+  it('is grayed in Plain, with its hint, on an image too (#1601)', () => {
+    const { editor, notices } = mount();
+    editor.setViewMode('raw');
+    at(editor, 'A red');
+    expect(editor.getUiState().disabledReasons['image.altText']).toBe(
+      'Alt text works in Clean or Redlines.',
+    );
+    expect(editor.commands.run('image.altText')).toBe(false);
+    expect(notices).toEqual(['Alt text works in Clean or Redlines.']);
+    expect(bubble()).toBeNull();
+  });
+
   it('opens the bubble with the alt text the image has, selected, and says so where none is picked', () => {
     const { editor, notices } = mount();
     at(editor, 'Before');

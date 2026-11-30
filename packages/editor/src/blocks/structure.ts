@@ -351,9 +351,12 @@ function past(node: SyntaxNode | null, back = false): SyntaxNode | null {
 
 /**
  * Whether an item holds nothing but its text (and a list of lines that are text of it too): a
- * block under it (`- c`, code, a second paragraph) is read by the parse, as before.
+ * block under it (`- c`, code, a second paragraph) is read by the parse, as before. `column` is
+ * where the text of the paragraph above the item starts, when the item is a candidate for text of
+ * it: a list under the item whose markers stand four columns or more past that is text of that
+ * paragraph too, as no item can start there (walk seed 483, #1321).
  */
-function onlyText(state: EditorState, item: SyntaxNode): boolean {
+function onlyText(state: EditorState, item: SyntaxNode, column?: number): boolean {
   let text: SyntaxNode | null = null;
   for (let child = item.firstChild; child; child = child.nextSibling) {
     if (child.name === 'ListMark' || child.name === 'QuoteMark') continue;
@@ -361,12 +364,24 @@ function onlyText(state: EditorState, item: SyntaxNode): boolean {
     else if (
       !text ||
       child.name !== 'OrderedList' ||
-      textualItems(state, text, false).length !== child.getChildren('ListItem').length
+      (textualItems(state, text, false).length !== child.getChildren('ListItem').length &&
+        !(column !== undefined && indentedPast(state, child, column + 4)))
     ) {
       return false;
     }
   }
   return text !== null;
+}
+
+/** The column where a node starts on its line. */
+const columnOf = (state: EditorState, node: SyntaxNode) =>
+  node.from - state.doc.lineAt(node.from).from;
+
+/** Whether every item of a list has its marker at `column` or past it. */
+function indentedPast(state: EditorState, list: SyntaxNode, column: number): boolean {
+  return list
+    .getChildren('ListItem')
+    .every((item) => columnOf(state, item.getChild('ListMark') ?? item) >= column);
 }
 
 /**
@@ -400,7 +415,7 @@ function textualItems(state: EditorState, head: SyntaxNode, whole = true): Synta
       !mark?.nextSibling ||
       doc.lineAt(item.from).number !== line + 1 ||
       /^1[.)]$/.test(state.sliceDoc(mark.from, mark.to)) ||
-      (whole && !onlyText(state, item))
+      (whole && !onlyText(state, item, columnOf(state, head)))
     ) {
       break;
     }

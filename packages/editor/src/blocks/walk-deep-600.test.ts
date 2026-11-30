@@ -53,3 +53,113 @@ describe("walk seed 405: an item indented from the margin, its lines' column", (
     },
   ]);
 });
+
+describe('walk seed 376: Shift-Return at the end of a paragraph, taken back, then ⌘Z', () => {
+  scriptRows([
+    {
+      // ⌘Z gives the empty line back without the record of the Shift-Return, so the line is taken
+      // out of the file by what it holds: the hard break, the no-break space, and the split.
+      name: "at the end of another person's insertion",
+      doc: 'café <ins>delta éclair x <del x></ins>‸',
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z'],
+      tc: true,
+      others: 'bo',
+      expect: { file: 'café <ins>delta éclair x <del x></ins>' },
+    },
+    {
+      // Another insertion on the line, which holds markers of its own: it isn't the one that holds
+      // the break, and rejecting it took its text out of the file.
+      name: 'with an insertion that holds markers earlier on the line',
+      doc: 'café <ins><sub éclair> café</sub> alpha</ins> <ins>delta x <del x></ins>‸',
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z'],
+      tc: true,
+      others: 'bo',
+      expect: { file: 'café <ins><sub éclair> café</sub> alpha</ins> <ins>delta x <del x></ins>' },
+    },
+    {
+      // The break goes into the author's own insertion, which ends in another person's deletion:
+      // the insertion's closer stands on the empty line, and stays when the line goes.
+      name: "inside the author's own insertion",
+      doc: `café <!--ins p3mh-->delta x <!--del fk96 x--><!--/p3mh-->‸⏎⏎<!-- redlines⏎version: 1⏎people:⏎  ada: {name: Ada Lovelace}⏎  bo: {name: Bo Chen}⏎marks:⏎  p3mh: {by: ada, at: 2026-10-13T22:30Z}⏎  fk96: {by: bo, at: 2026-10-13T22:30Z}⏎-->⏎`,
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z'],
+      tc: true,
+      expect: { file: 'café <ins>delta x <del x></ins>' },
+    },
+    {
+      name: 'the walk: inside it, then Shift-Return, and Delete',
+      doc: `café <!--ins p3mh-->delta x <!--del fk96 x--><!--/p3mh-->‸⏎⏎<!-- redlines⏎version: 1⏎people:⏎  ada: {name: Ada Lovelace}⏎  bo: {name: Bo Chen}⏎marks:⏎  p3mh: {by: ada, at: 2026-10-13T22:30Z}⏎  fk96: {by: bo, at: 2026-10-13T22:30Z}⏎-->⏎`,
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z', 'Shift-Enter', 'Delete'],
+      tc: true,
+      expect: {},
+    },
+    {
+      name: 'the walk: then Shift-Return, and Delete',
+      doc: 'café <ins><sub éclair> café</sub> alpha</ins> <ins>delta x <del x></ins>‸',
+      keys: ['Shift-Enter', 'Backspace', 'Mod-z', 'Shift-Enter', 'Delete'],
+      tc: true,
+      others: 'bo',
+      expect: {},
+    },
+  ]);
+});
+
+describe('walk seed 307: ⌥↑ after Return at a soft line break, with Track Changes on', () => {
+  scriptRows([
+    {
+      // Return there writes two line breaks that read as one after its split: the move put the
+      // paragraphs apart by both, a stray blank line in the moved text.
+      name: 'the paragraph below the break moves up',
+      doc: 'éclair delta‸⏎42 gamma',
+      keys: ['Enter', 'Alt-ArrowUp'],
+      tc: true,
+      expect: { file: '<sub éclair delta⏎42 gamma>⏎⏎42 gamma⏎⏎éclair delta</sub>' },
+    },
+    {
+      name: "the walk: in another person's insertion, twice Return, then ⌥↑",
+      doc: 'éclair <ins>delta‸⏎42</ins> gamma',
+      keys: ['Enter', 'Enter', 'Alt-ArrowUp'],
+      tc: true,
+      others: 'bo',
+      expect: {},
+    },
+  ]);
+});
+
+describe('walk seed 374: a decision while the empty paragraph Return opened in a quote is open', () => {
+  scriptRows([
+    {
+      // In a quote the Return writes its split on the empty line. The decision ends the record of
+      // the Return, and the line, which holds the split, stayed in the file as an empty paragraph.
+      name: 'the file is without the empty line and its split',
+      doc: '> [!IMPORTANT]⏎> 42 <ins>a</ins>⏎>⏎> ‸x alpha⏎> éclair <ins>beta</ins>',
+      keys: ['Enter', { decide: 'accept' }],
+      tc: true,
+      others: 'bo',
+      expect: { file: '> [!IMPORTANT]⏎> 42 a⏎>⏎> x alpha⏎> éclair <ins>beta</ins>' },
+    },
+    {
+      name: 'the walk: then ⌥↑',
+      doc: '> [!IMPORTANT]⏎> 42 <ins>a</ins>⏎>⏎> ‸x alpha⏎> éclair <ins>beta</ins>',
+      keys: ['Enter', { decide: 'accept' }, 'Alt-ArrowUp'],
+      tc: true,
+      others: 'bo',
+      expect: {},
+    },
+  ]);
+});
+
+describe('walk seed 483: a numbered line that is text, with a deeper numbered line under it', () => {
+  scriptRows([
+    {
+      // `2.` can't interrupt the text of item 1, so it is text, and so is the `1.` under it, which
+      // stands five columns past item 1's text, where no item can start. The `1.` read as a list
+      // of `2.`'s own kept `2.` from being read as text, and Return wrote `3.` under it, which is
+      // text too.
+      name: 'Return at the end of the `2.` line, then Shift-Tab',
+      doc: '* plan text⏎    1. beta code alpha text⏎        2. text plan beta‸⏎            1. delta delta',
+      keys: ['Enter', 'Shift-Tab'],
+      tc: false,
+      expect: {},
+    },
+  ]);
+});

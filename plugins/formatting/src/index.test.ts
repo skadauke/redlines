@@ -164,6 +164,104 @@ describe('inline formats', () => {
   });
 });
 
+// A block type the format refuses for what holds the block is grayed with the format's words, not
+// refused after the click (#1601); where the format makes it, it is not grayed.
+describe('block types grayed for their container (#1601)', () => {
+  const INSIDE =
+    "A block inside a list or a quote can't change type. Change the list item or the quote it is in.";
+  const PARAGRAPHS = "A quote of more than one paragraph can't change type.";
+  const cases: [string, string, string, string | undefined][] = [
+    ['> one\n>\n> two\n', 'one', 'block.h1', PARAGRAPHS],
+    ['> one\n>\n> two\n', 'two', 'block.ul', PARAGRAPHS],
+    ['> - a\n> - b\n', 'a', 'block.quote', INSIDE],
+    ['> # Title\n', 'Title', 'block.h2', INSIDE],
+    ['- a\n\n  para\n', 'para', 'block.ol', INSIDE],
+    ['- a\n\n  para\n', 'para', 'block.ul', INSIDE],
+    // Made by the format: not grayed.
+    ['> quoted text\n', 'quoted', 'block.h1', undefined],
+    ['> quoted text\n', 'quoted', 'block.ul', undefined],
+    ['- a\n  - b\n', 'b', 'block.ol', undefined],
+    ['- one\n- two\n', 'two', 'block.ol', undefined],
+  ];
+  for (const tracking of [false, true]) {
+    it.each(cases)(`%j at %s, %s (tracking ${tracking})`, (doc, at, id, reason) => {
+      const { editor, refused, notices } = mount(doc, { tracking });
+      select(editor, doc.indexOf(at) + 1);
+      expect(editor.getUiState().disabledReasons[id]).toBe(reason);
+      const ran = editor.commands.run(id);
+      if (reason) {
+        expect(ran).toBe(false);
+        expect(refused).toEqual([reason]);
+        expect(editor.getDoc()).toBe(doc);
+      } else {
+        expect(ran).toBe(true);
+        expect(notices).toEqual([]);
+      }
+    });
+  }
+
+  // A selection is judged by what the format does with it: items selected together are a list
+  // that changes kind; Body and the edges of a line are grayed where the format refuses them.
+  const ranged: [string, number, number, string, string | undefined][] = [
+    ['- one\n- two\n', 0, 12, 'block.ol', undefined],
+    ['- one\n- two\n', 0, 5, 'block.ol', undefined],
+    ['- one\n- two\n', 6, 11, 'block.task', undefined],
+    ['Intro.\n\n- First.\n- Second.\n\nOutro.\n', 8, 16, 'block.ol', undefined],
+    ['Intro.\n\n- First.\n- Second.\n\nOutro.\n', 8, 16, 'block.task', undefined],
+    ['- a\n  more\n', 0, 3, 'block.ol', undefined],
+    ['> one\n>\n> two\n', 3, 3, 'block.body', PARAGRAPHS],
+    ['> one\n>\n> two\n', 0, 14, 'block.body', PARAGRAPHS],
+    ['> - a\n> - b\n', 4, 4, 'block.body', INSIDE],
+    ['> one\n>\n> two\n', 0, 0, 'block.h1', PARAGRAPHS],
+    ['> one\n>\n> two\n', 8, 8, 'block.h1', PARAGRAPHS],
+    ['- a\n\n  para\n', 5, 11, 'block.ol', INSIDE],
+    ['- a\n\n  para\n', 6, 6, 'block.ul', INSIDE],
+  ];
+  for (const tracking of [false, true]) {
+    it.each(ranged)(`%j %i..%i, %s (tracking ${tracking})`, (doc, anchor, head, id, reason) => {
+      const { editor, refused } = mount(doc, { tracking });
+      select(editor, anchor, head);
+      expect(editor.getUiState().disabledReasons[id]).toBe(reason);
+      const ran = editor.commands.run(id);
+      if (reason) {
+        expect(ran).toBe(false);
+        expect(refused).toEqual([reason]);
+      } else expect(ran).toBe(true);
+    });
+  }
+
+  it('never grays a block type the format makes, at any caret or selection (a sweep)', () => {
+    // Each command run past its gray (its own `run`) on every place: what is grayed is refused.
+    const docs = ['- one\n- two\n', '> one\n>\n> two\n', '> - a\n> - b\n', '- a\n\n  para\n'];
+    const ids = ['block.body', 'block.h1', 'block.quote', 'block.ul', 'block.ol', 'block.task'];
+    for (const doc of docs) {
+      for (const id of ids) {
+        const { editor } = mount(doc);
+        const command = editor.commands.list().find((one) => one.id === id)!;
+        for (let anchor = 0; anchor <= doc.length; anchor += 2) {
+          for (let head = anchor; head <= doc.length; head += 3) {
+            if (editor.getDoc() !== doc) editor.setDoc(doc);
+            select(editor, anchor, head);
+            const reason = editor.getUiState().disabledReasons[id];
+            if (reason === undefined || !/can't change type/.test(reason)) continue;
+            expect(command.run(editor), `${JSON.stringify(doc)} ${anchor}..${head} ${id}`).toBe(
+              false,
+            );
+          }
+        }
+      }
+    }
+  }, 60_000);
+
+  it('is not grayed in a list whose items hold a tracked change of type', () => {
+    const { editor } = mount('Intro.\n\n- First.\n- Second.\n', { tracking: true });
+    select(editor, 'Intro.\n\n- F'.length, 'Intro.\n\n- First.\n- Sec'.length);
+    expect(editor.commands.run('block.ol')).toBe(true);
+    select(editor, editor.getDoc().indexOf('First.'), editor.getDoc().indexOf('Second.') + 2);
+    expect(editor.getUiState().disabledReasons['block.task']).toBeUndefined();
+  });
+});
+
 describe('blocks', () => {
   it('makes the caret block a heading, and back to body', () => {
     const { editor } = mount('Title\n\nBody text.\n');
@@ -358,10 +456,18 @@ describe('blocks', () => {
     expect(code.editor.commands.run('block.code')).toBe(false);
     expect(code.refused).toEqual(['This is already a code block.']);
 
+    // Grayed, with its reason as the hint, where it would wrap text in a quote or a list (#1601).
     const quoted = mount('> quoted text\n');
     select(quoted.editor, 2, 8);
+    const inQuote =
+      "A code block can't be made inside a list or a quote yet. Put the caret outside the list or quote to add one.";
+    expect(quoted.editor.getUiState().disabledReasons['block.code']).toBe(inQuote);
     expect(quoted.editor.commands.run('block.code')).toBe(false);
-    expect(quoted.notices).toHaveLength(1);
+    expect(quoted.refused).toEqual([inQuote]);
+    expect(quoted.editor.getDoc()).toBe('> quoted text\n');
+    // A caret in a quote inserts one below it: not grayed.
+    select(quoted.editor, 4);
+    expect(quoted.editor.getUiState().disabledReasons['block.code']).toBeUndefined();
   });
 });
 
