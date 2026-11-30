@@ -149,8 +149,7 @@ const BOX_START =
 const STRADDLES =
   'This formatting starts and ends on different sides of a pending change. Accept or reject that change first.';
 
-const REFERENCE =
-  "This text has a reference, whose address is defined elsewhere in the file, so a link can't be changed or added here.";
+const REFERENCE = "This link's address is defined elsewhere in the file. Change it there.";
 
 const DEFINES = 'This line defines a link.';
 /** How far above a paragraph a pending change is looked for, for one that brings back what makes
@@ -619,7 +618,7 @@ function writtenUrl(url: string, layout: Layout): string {
 function assertWritableUrl(url: string): void {
   assertNoMarkup(url);
   if (/<!--|-->|[\r\n]/.test(url)) {
-    throw new EditError("This address can't be written in a link.", 'markup');
+    throw new EditError("This address can't be used in a link.", 'markup');
   }
 }
 
