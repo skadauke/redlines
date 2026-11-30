@@ -7,7 +7,7 @@
 import { foldComment } from '@redlines/agent-tools';
 import type { Person } from '@redlines/format';
 
-export interface Citation {
+interface Citation {
   /** Where the citation starts and ends in the text, the line number included. */
   from: number;
   to: number;
@@ -86,7 +86,7 @@ export interface CommentTextDeps {
   cannotOpen(path: string): void;
 }
 
-export interface CommentTextEntry {
+interface CommentTextEntry {
   /** The comment's or reply's id, which More is remembered by. */
   id?: string;
   by: string;
