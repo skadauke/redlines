@@ -620,4 +620,33 @@ describe('a comment in a row that moves (#371)', () => {
     }
     expect(made).toBeGreaterThan(10);
   });
+
+  it('is anchored inside one row where no rows that are not pending hold its ends (#1601)', () => {
+    // A row moved to the header's place, in a table with no text around it: no row above the moved
+    // one is not pending, and no line of text is there to take the start to. The comment was refused,
+    // asking for one inside one row; it is now made on the part of the range in the row it starts in.
+    for (const layout of Object.keys(LAYOUTS)) {
+      const { lines } = LAYOUTS[layout] as (typeof LAYOUTS)[string];
+      const { text } = moved(file(lines.join('\n')), 2, 0);
+      const rows = readTables(text, parse(text))[0]?.rows ?? [];
+      const [header, next] = [rows[0], rows[1]];
+      const first = header?.cells[1];
+      const second = next?.cells[0];
+      if (!first || !second) throw new Error(`${layout}: no cells`);
+      const wanted = { from: first.textFrom, to: second.textFrom + 2 };
+      const { changes, id } = addComment(text, wanted, 'Why?', context(bo, ['d4rs', 'e5st']));
+      const done = applyChanges(text, changes);
+      const opener = done.indexOf(`<!--cmt ${id}-->`);
+      const closer = done.indexOf(`<!--/${id}-->`);
+      expect(opener, layout).toBeGreaterThan(-1);
+      // Both ends in the header's line: the comment runs into no other row.
+      expect(done.slice(opener, closer), layout).not.toMatch(/\n/);
+      expect(
+        parse(done).ledger.comments.map((thread) => thread.quote),
+        layout,
+      ).toEqual(['x']);
+      expectEveryOrderRead(layout, done);
+      expect(expectNoDecisionRefused(layout, done), layout).toBeGreaterThan(0);
+    }
+  });
 });
