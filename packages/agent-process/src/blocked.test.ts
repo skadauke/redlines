@@ -72,6 +72,22 @@ describe('protectedFolder', () => {
     expect(protectedFolder('/Users/ada/DocumentsOld/a.md')).toBeUndefined();
     expect(protectedFolder('/tmp/a.md')).toBeUndefined();
   });
+
+  it('is the folder a link really leads to, where the host says where it leads (#382)', () => {
+    const links = [
+      { from: '/Users/ada/Documents', to: '/Users/ada/Library/CloudStorage/Dropbox/Documents' },
+      { from: '/Users/ada/Notes', to: '/Users/ada/code/notes' },
+    ];
+    // macOS asked about Dropbox, not about a folder called Documents.
+    expect(protectedFolder('/Users/ada/Documents/a.md', links)).toBe('Dropbox');
+    expect(protectedFolder('/Users/ada/Documents', links)).toBe('Dropbox');
+    // A link that leads where macOS asks nothing is no protected folder, whatever it is called.
+    expect(protectedFolder('/Users/ada/Notes/a.md', links)).toBeUndefined();
+    // A name that only starts like a link's is not that link.
+    expect(protectedFolder('/Users/ada/DocumentsOld/a.md', links)).toBeUndefined();
+    // Without the links, the name is all there is.
+    expect(protectedFolder('/Users/ada/Documents/a.md')).toBe('Documents');
+  });
 });
 
 describe('blockedRead', () => {
@@ -90,6 +106,25 @@ describe('blockedRead', () => {
       cause: 'privacy',
       place: 'Documents',
     });
+  });
+
+  it('names the folder macOS asked about when the read went through a link (#382)', () => {
+    const linked: AgentRequest = {
+      ...home,
+      homeLinks: [
+        { from: '/Users/ada/Documents', to: '/Users/ada/Library/CloudStorage/Dropbox/Documents' },
+      ],
+    };
+    const said = 'EPERM: operation not permitted, open';
+    expect(blockedRead('/Users/ada/Documents/plan.md', said, linked)).toEqual({
+      path: '/Users/ada/Documents/plan.md',
+      cause: 'privacy',
+      place: 'Dropbox',
+    });
+    // A file's permission is still the file's, link or not.
+    expect(
+      blockedRead('/Users/ada/Documents/plan.md', 'EACCES: permission denied', linked)?.cause,
+    ).toBe('permission');
   });
 
   it('says the file’s permissions for a permission denied', () => {

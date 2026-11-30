@@ -367,12 +367,13 @@ type ClaudeProviderOptions = FolderOptions;
 
 /** What the request lets the agent read, for the stream to tell a refused read from a limit. */
 function reachOf(request: AgentRequest): RunReach {
-  const { scope, folder, documentPath, homeRoots } = request;
+  const { scope, folder, documentPath, homeRoots, homeLinks } = request;
   return {
     scope,
     ...(folder === undefined ? {} : { folder }),
     ...(documentPath === undefined ? {} : { documentPath }),
     ...(homeRoots === undefined ? {} : { homeRoots }),
+    ...(homeLinks === undefined ? {} : { homeLinks }),
   };
 }
 

@@ -6,7 +6,10 @@
 import type { AgentRequest, BlockedRead } from '@redlines/plugin-api';
 
 /** What of a run decides what the agent may read: its scope, folder and the home folders. */
-export type RunReach = Pick<AgentRequest, 'scope' | 'folder' | 'documentPath' | 'homeRoots'>;
+export type RunReach = Pick<
+  AgentRequest,
+  'scope' | 'folder' | 'documentPath' | 'homeRoots' | 'homeLinks'
+>;
 
 /** Whether `path` is inside `folder` by its name: absolute, never climbing out, and under it. */
 function under(path: string, folder: string): boolean {
@@ -41,9 +44,21 @@ const PROTECTED_AT_HOME = ['Desktop', 'Documents', 'Downloads'];
  * Downloads, iCloud Drive, a cloud folder (Dropbox, Google Drive, OneDrive, Box) and a removable or
  * network volume. The first read there makes macOS ask whether Redlines may read it, and a refusal
  * is `Operation not permitted`, whoever reads, because Redlines is the program responsible.
+ *
+ * A path through a link is the folder the link really leads to: `~/Documents`, a link into Dropbox,
+ * is Dropbox as far as macOS is concerned (`links`, from the host, say where each leads).
  */
-export function protectedFolder(path: string): string | undefined {
-  const parts = path.split('/');
+export function protectedFolder(
+  path: string,
+  links: readonly { from: string; to: string }[] = [],
+): string | undefined {
+  // The longest link the path goes through, so that a link inside a link is followed as far as it
+  // is known.
+  const through = links
+    .filter((link) => under(path, link.from))
+    .sort((one, other) => other.from.length - one.from.length)[0];
+  const real = through === undefined ? path : through.to + path.slice(through.from.length);
+  const parts = real.split('/');
   // /Users/<name>/<folder>/…
   if (parts[1] === 'Users' && parts[2] && parts[3] !== undefined) {
     if (PROTECTED_AT_HOME.includes(parts[3])) return parts[3];
@@ -104,7 +119,7 @@ export function blockedRead(path: string, words: string, run: RunReach): Blocked
   // A file that isn't there, a folder, a file too large: an ordinary failure, and no news.
   if (NOT_A_REFUSAL.test(words)) return undefined;
   // `Operation not permitted` is macOS's privacy where it asks, and anything else is the agent's.
-  const place = protectedFolder(path);
+  const place = protectedFolder(path, run.homeLinks);
   if (/\b(?:EPERM|operation not permitted)\b/i.test(words) && place !== undefined) {
     return { path, cause: 'privacy', place };
   }
