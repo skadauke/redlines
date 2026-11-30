@@ -1653,6 +1653,17 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   While the document is open in another window too, Move To… and Rename say "Close the
   document's other windows to move it" (or rename it): the other window would go on at the old
   place.
+- **Pictures stay files; a copy can hold them inside** (#1604). A picture Redlines adds is a file
+  beside the document, never a `data:` address in the text: files show on GitHub (which removes the
+  `src` of a picture inside a file, in a file, an issue and a comment), cost an agent nothing to
+  read, and change one line of a diff. File › Save a Copy with Pictures Inside… writes one file for
+  sending, each local picture written inside it, through a save panel (`Report (Pictures Inside).md`),
+  and says that GitHub won't show them and an agent reads every byte; the document is unchanged and
+  the copy holds no tracked change of its own. When a document opens with pictures already inside
+  its text, a quiet notification says that they don't show on GitHub and cost an agent many tokens,
+  and offers **Save as Files**: each picture becomes a file in the folder for images, named
+  `picture-<n>`, and the text points at it, as one edit that one Undo takes back. Track Changes
+  doesn't mark it, since the pictures don't change, and the notification says so.
 - **Find Pictures… mends a move made elsewhere** (#1350). When a document opens with local
   pictures that aren't where its links say, as after a move in Finder, a notification says how
   many and offers Find Pictures…. It looks first at each link's own path from the folders the
@@ -2512,7 +2523,14 @@ Agent edits are animated, like a streaming chat answer.
     drawn, in the theme's grays; the question, the live line, the actions and the field stay in
     view. The bubble is resized by its right edge, its bottom edge and their corner, between 200
     and 720 px wide at the theme's size (it follows the text size, as the notes do) and at least
-    120 px high, never past the window, and the app keeps the size for the next bubble. The first
+    120 px high, never past the window, and the app keeps the size for the next bubble. It opens
+    400 px wide (#1590), as wide as the margin beside the text column leaves it where that is
+    less, and under the selection, within the column, where the margin leaves less than a note's
+    width. It is moved by its top edge, where the pointer is a hand, as Find's bar is moved by
+    any part that is no control: it follows the pointer, stays in the window with its top edge in
+    view, and keeps its place until it is closed, whatever the text, the window or the rail
+    does; the next bubble is placed by its text again. A bubble the comment rail lays out is
+    let go of by the rail when it is moved, and the notes go back to their places. The first
     time a person closes a bubble that has an answer, the sidebar opens if it is closed and a tip
     in the onboarding tour's look points at its Chat tab: "Every ask is kept in Chat.", with OK.
     It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no

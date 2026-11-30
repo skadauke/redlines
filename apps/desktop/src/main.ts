@@ -119,6 +119,12 @@ import {
 } from './pictures-along.ts';
 import { fillPrintPage, plainPageHtml, printPage, printTitle } from './print.ts';
 import { exportToWord } from './word-export.ts';
+import {
+  embeddedSources,
+  embeddedText,
+  saveCopyWithPictures,
+  saveEmbeddedAsFiles,
+} from './pictures-inside.ts';
 import { openWord } from './word-import.ts';
 import { addRecent, dropRecent, shownRecent } from './recent.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
@@ -1215,6 +1221,41 @@ async function lookForMissingPictures(path: string): Promise<void> {
 }
 
 /**
+ * A document that opens with pictures inside its text (#1604): they don't show on GitHub and cost
+ * an agent many tokens to read, so a quiet notification offers to save them as files.
+ */
+function offerPicturesAsFiles(path: string): void {
+  const embedded = embeddedSources(imageSources(editor.view.state)).length;
+  if (embedded === 0 || doc?.path !== path) return;
+  notifications.show({
+    text: embeddedText(embedded),
+    key: 'pictures-embedded',
+    action: {
+      label: 'Save as Files',
+      run: (card) => {
+        card.setBusy(true);
+        void saveEmbeddedAsFiles({
+          host,
+          view: editor.view,
+          path,
+          folderName: () => loadSettings().imageFolderName,
+          show: (options) => void notifications.show(options),
+        })
+          .then((saved) => {
+            if (saved > 0) {
+              imageWatch.forget();
+              imageSizes.forget();
+              editor.refreshImages();
+            }
+          })
+          .finally(() => card.close());
+      },
+    },
+    dismissLabel: 'Not Now',
+  });
+}
+
+/**
  * Find Pictures…: the app looks for the missing pictures in the folders the document was in before
  * and in its project, and copies them beside it or links them where they are; the links that
  * changed are pointed at them as one edit, one Undo, tracked as any edit is. A notification says
@@ -1536,7 +1577,10 @@ async function findProject(path: string): Promise<void> {
     editor.refreshImages();
     imageWatch.settle();
     // A document moved elsewhere may have left its pictures behind (#1350).
-    if (isTauri) void lookForMissingPictures(path);
+    if (isTauri) {
+      void lookForMissingPictures(path);
+      offerPicturesAsFiles(path);
+    }
   } catch (error) {
     console.warn('Could not allow the images of the document', error);
   }
@@ -2296,6 +2340,18 @@ const commands: MenuCommands = {
   // The person asked: a failure is said in a sheet too (#1443).
   save: () => void controller.save({ tell: true }),
   saveAs: () => void controller.saveAs({ tell: true }),
+  saveCopyWithPictures: () =>
+    void saveCopyWithPictures({
+      host,
+      state: editor.view.state,
+      name: doc?.name ?? 'Untitled',
+      path: doc?.path ?? null,
+      images: readImageForWord,
+      show: (options) => void notifications.show(options),
+    }).catch((error: unknown) => {
+      console.error('Could not save a copy with pictures inside', error);
+      notice.flash('Couldn’t save the copy.');
+    }),
   moveTo: () => void controller.moveTo(),
   rename: renameDocument,
   openAnotherWindow: () => void openAnotherWindow(),
