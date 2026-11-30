@@ -1,5 +1,6 @@
-// The OpenClaw section of the Agents pane (design §8.6, OpenClaw): the agents of an OpenClaw Gateway
-// that the person added, and the form that adds one. An OpenClaw agent answers through its Gateway,
+// The OpenClaw agents added by command in the Agents pane (design §8.6, OpenClaw): the agents of an
+// OpenClaw Gateway that the person added, which the pane lists with the others, and the form that
+// adds one, which is under Advanced. An OpenClaw agent answers through its Gateway,
 // which may run on another machine, by `openclaw acp`: the person gives its name (what they write
 // after an @), the Gateway's address and the path of the file that holds its token. Redlines passes
 // the path to `openclaw` and never reads the file, and the app asks the person before it keeps
@@ -7,9 +8,8 @@
 // `openClawCommand`) and says no, with a line to show, to what it won't run.
 // Its classes are the Preferences window's (apps/desktop/src/preferences/preferences.css).
 
-import type { OpenClawConnection } from './openclaw/connection.ts';
-import { renderGuided, type GuidedDeps } from './openclaw/guided.ts';
-import { button, el, reasonOf, row, textField } from './pane-dom.ts';
+import type { GuidedDeps } from './openclaw/guided.ts';
+import { button, el, reasonOf, textField } from './pane-dom.ts';
 import { skillControls, type PaneSkill } from './skill-controls.ts';
 
 /** An OpenClaw agent the person added, as the pane shows it. */
@@ -107,12 +107,30 @@ export function openClawAgents(
   });
 }
 
+/** The agents added by command, and the form that adds one, as the pane uses them. */
+export interface OpenClawSection {
+  /** For Advanced: the form that adds one, what it means, and the skill for a Gateway on this Mac. */
+  advanced: HTMLElement;
+  /** The agents the host lists, as it last did; none until it has. */
+  agents(): readonly OpenClawAgent[];
+  /** Called whenever the list changes. */
+  subscribe(listener: () => void): void;
+  /** Removes one, which the host may refuse: the reason is said in `problem`. True when it is gone. */
+  remove(id: string): Promise<boolean>;
+  /** The line for what went wrong in a change. */
+  problem: HTMLElement;
+  /** Whether one of the agents has its Gateway on this Mac, which the skill is for. */
+  hasLocal(): boolean;
+  /** The skill's controls, for an OpenClaw on this Mac, where the host offers it. */
+  skill: ReturnType<typeof skillControls> | undefined;
+}
+
 /**
- * The section: the agents, Add OpenClaw Agent… with its form, and what it means, said plainly. A
- * change shows only once the host has made it. `alive` stops late answers from being drawn once the
- * pane is gone.
+ * The agents added by command, and Add OpenClaw Agent… with its form, and what it means, said
+ * plainly. A change shows only once the host has made it. `alive` stops late answers from being
+ * drawn once the pane is gone.
  */
-export function renderOpenClaw(
+export function openClawSection(
   deps: OpenClawDeps,
   options: {
     alive: () => boolean;
@@ -121,16 +139,10 @@ export function renderOpenClaw(
     forgetAnswers?: (id: string) => void;
     /** The handles of the agents Redlines runs itself: an OpenClaw agent's name can't be one. */
     handles?: () => readonly string[];
-    /**
-     * The connections of the guided setup, each time they are looked at (#1595): they are agents
-     * too, which the Default agent row lists.
-     */
-    connections?: (list: readonly OpenClawConnection[]) => void;
   },
-): HTMLElement {
+): OpenClawSection {
   const { alive } = options;
-  const control = el('div', 'rl-pref-list');
-  const items = el('div', 'rl-pref-list');
+  const advanced = el('div', 'rl-pref-list');
   const adding = el('div');
   const problem = el('div', 'rl-pref-note rl-pref-failure');
   problem.setAttribute('role', 'status');
@@ -154,7 +166,7 @@ export function renderOpenClaw(
         alive,
         showGeneral: () => options.showGeneral?.(),
         canGeneral: options.showGeneral !== undefined,
-        fallbackFocus: () => items.querySelector('button') ?? adding.querySelector('button'),
+        fallbackFocus: () => adding.querySelector('button'),
       })
     : undefined;
 
@@ -169,48 +181,25 @@ export function renderOpenClaw(
   );
   const skillWhere = el('div');
 
-  const show = (list: OpenClawAgent[]) => {
+  let list: OpenClawAgent[] = [];
+  const listeners: (() => void)[] = [];
+  const show = (next: OpenClawAgent[]) => {
     if (!alive()) return;
-    items.replaceChildren(
-      ...list.map((agent) => {
-        const item = el('div', 'rl-pref-item');
-        item.dataset['agent'] = agent.id;
-        const what = el('div', 'rl-pref-item-text');
-        what.append(
-          el('span', undefined, agent.name),
-          el('span', 'rl-pref-note', agent.url),
-          el('span', 'rl-pref-note', agent.tokenFile),
-          ...(agent.agent === undefined
-            ? []
-            : [el('span', 'rl-pref-note', `OpenClaw agent: ${agent.agent}`)]),
-        );
-        const remove = button('Remove', `Remove ${agent.name}`);
-        remove.addEventListener('click', () => {
-          void change(() => deps.remove(agent.id)).then((done) => {
-            if (!done) return;
-            options.forgetAnswers?.(agent.id);
-            if (alive()) keepFocus('agents');
-          });
-        });
-        item.append(what, remove);
-        return item;
-      }),
-    );
+    list = next;
     const local = list.some((agent) => isLocalGateway(agent.url));
     skill?.look(local);
     skillWhere.replaceChildren(...(skill && local ? [skillNote] : []));
+    for (const listener of listeners) listener();
   };
 
   /**
    * A button that has the focus goes when the list or the form is drawn again: the focus goes to
-   * another button of the section, the next agent's Remove or Add, and never falls to the page.
+   * another button of the section, never to the page.
    */
-  const keepFocus = (prefer: 'agents' | 'add') => {
+  const keepFocus = () => {
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
-    const agents = items.querySelector('button');
-    const add = adding.querySelector('button');
-    (prefer === 'agents' ? (agents ?? add) : (add ?? agents))?.focus();
+    adding.querySelector('button')?.focus();
   };
 
   /** Makes a change through the host, which asks the person, and shows the list it then has. */
@@ -272,7 +261,7 @@ export function renderOpenClaw(
         if (!alive()) return;
         if (done) {
           adding.replaceChildren(...closed());
-          keepFocus('add');
+          keepFocus();
         } else {
           ready();
         }
@@ -281,7 +270,7 @@ export function renderOpenClaw(
     cancel.addEventListener('click', () => {
       problem.textContent = '';
       adding.replaceChildren(...closed());
-      keepFocus('add');
+      keepFocus();
     });
     const pairs = el('div', 'rl-pref-list');
     const first = el('div', 'rl-pref-pair');
@@ -296,23 +285,21 @@ export function renderOpenClaw(
   };
 
   adding.append(...closed());
-  control.append(
-    ...(deps.guided
-      ? [
-          renderGuided(deps.guided, {
-            alive,
-            ...(options.connections ? { changed: options.connections } : {}),
-          }),
-        ]
-      : []),
-    items,
-    adding,
-    problem,
-    note,
-    ...(skill ? [...skill.nodes, skillWhere] : []),
-  );
+  advanced.append(adding, problem, note, ...(skill ? [...skill.nodes, skillWhere] : []));
   void deps.list().then(show, (error: unknown) => {
     if (alive()) problem.textContent = `Couldn’t list the OpenClaw agents: ${reasonOf(error)}`;
   });
-  return row('OpenClaw', control);
+  return {
+    advanced,
+    agents: () => list,
+    subscribe: (listener) => void listeners.push(listener),
+    remove: (id) =>
+      change(() => deps.remove(id)).then((done) => {
+        if (done) options.forgetAnswers?.(id);
+        return done;
+      }),
+    problem,
+    hasLocal: () => list.some((agent) => isLocalGateway(agent.url)),
+    skill,
+  };
 }

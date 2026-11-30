@@ -5,7 +5,12 @@
 import { agentsUnavailable } from '../agents-available.ts';
 import { createClaudeProvider } from '@redlines/agent-claude';
 import { createCodexProvider } from '@redlines/agent-codex';
-import { renderAgentsPane, type GuidedDeps, type OpenClawDeps } from '@redlines/agents';
+import {
+  renderAgentsPane,
+  type GuidedDeps,
+  type OpenClawAgent,
+  type OpenClawDeps,
+} from '@redlines/agents';
 import type { AgentProvider, AgentState } from '@redlines/plugin-api';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -166,11 +171,26 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
   const query = new URLSearchParams(location.search);
   if (!import.meta.env.DEV || query.get('oc') === null) return {};
   const refuse = () => Promise.reject(new Error('Only the app adds agents.'));
+  // `?oc=command` lists one agent added by command, for a look at its row and its sheet.
+  let added: OpenClawAgent[] =
+    query.get('oc') === 'command'
+      ? [
+          {
+            id: 'aria',
+            name: 'Aria',
+            url: 'wss://gateway.example.org',
+            tokenFile: '/Users/ada/gateway-token',
+          },
+        ]
+      : [];
   return {
     openclaw: {
-      list: () => Promise.resolve([]),
+      list: () => Promise.resolve(added),
       add: refuse,
-      remove: refuse,
+      remove: (id) => {
+        added = added.filter((agent) => agent.id !== id);
+        return Promise.resolve(added);
+      },
       guided: devGuided(query),
     },
   };
@@ -336,7 +356,7 @@ watchSettings((next) => {
       : null;
   const editing =
     (active instanceof HTMLInputElement && !ownFilter) || active instanceof HTMLSelectElement;
-  if (!editing && !pane?.querySelector('[data-waiting], .rl-pref-krec')) {
+  if (!editing && !pane?.querySelector('[data-waiting], .rl-pref-krec, .rl-pref-sheet-backdrop')) {
     if (filter.hidden) show(current);
     else showFilter(true);
     if (ownFilter) {

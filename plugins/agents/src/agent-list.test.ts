@@ -1,0 +1,186 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { addAgent, agentList, type ListRow } from './agent-list.ts';
+
+afterEach(() => document.body.replaceChildren());
+
+const claude = (over: Partial<ListRow> = {}): ListRow => ({
+  key: 'claude',
+  icon: 'claude',
+  name: 'Claude Code',
+  subtitle: '@claude · Answers Ask when no agent is named',
+  chip: { text: 'Ready', kind: 'ready' },
+  model: 'Default model',
+  open: () => {},
+  ...over,
+});
+const codex = (over: Partial<ListRow> = {}): ListRow => ({
+  key: 'codex',
+  icon: 'codex',
+  name: 'Codex',
+  subtitle: '@codex · Version 0.40',
+  chip: { text: 'Not signed in', kind: 'attention' },
+  model: 'Default model',
+  open: () => {},
+  ...over,
+});
+
+describe('the list of agents', () => {
+  it('is a list with a button for each agent: its name, what it is, its state and its model', () => {
+    const list = agentList();
+    document.body.append(list.element);
+    list.show([claude(), codex()]);
+    expect(list.element.getAttribute('role')).toBe('list');
+    const rows = [...list.element.querySelectorAll('.rl-agent-row')];
+    expect(rows.map((row) => row.querySelector('.rl-agent-name')?.textContent)).toEqual([
+      'Claude Code',
+      'Codex',
+    ]);
+    expect(rows[0]?.querySelector('.rl-agent-sub')?.textContent).toBe(
+      '@claude · Answers Ask when no agent is named',
+    );
+    expect(rows[1]?.querySelector('.rl-agent-chip')?.textContent).toBe('Not signed in');
+    expect(rows[1]?.querySelector('.rl-agent-chip')?.getAttribute('data-state')).toBe('attention');
+    expect(rows[0]?.querySelector('.rl-agent-model')?.textContent).toBe('Default model');
+    expect(rows[0]?.getAttribute('aria-haspopup')).toBe('dialog');
+    // A screen reader hears the whole row.
+    expect(rows[1]?.getAttribute('aria-label')).toBe(
+      'Codex, @codex · Version 0.40, Not signed in, Default model',
+    );
+    // Each has its icon, drawn from the kind.
+    expect(rows[0]?.querySelector('.rl-agent-icon svg')).not.toBeNull();
+  });
+
+  it('opens an agent from its row', () => {
+    const open = vi.fn();
+    const list = agentList();
+    document.body.append(list.element);
+    list.show([claude({ open })]);
+    list.element.querySelector<HTMLButtonElement>('.rl-agent-row')!.click();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes a row in place, so that the row a person is on keeps its focus', () => {
+    const list = agentList();
+    document.body.append(list.element);
+    list.show([claude(), codex()]);
+    const row = list.rowOf('codex')!;
+    row.focus();
+    list.show([claude(), codex({ chip: { text: 'Ready', kind: 'ready' }, model: 'GPT' })]);
+    expect(list.rowOf('codex')).toBe(row);
+    expect(document.activeElement).toBe(row);
+    expect(row.querySelector('.rl-agent-chip')?.textContent).toBe('Ready');
+    expect(row.querySelector('.rl-agent-chip')?.getAttribute('data-state')).toBe('ready');
+    expect(row.querySelector('.rl-agent-model')?.textContent).toBe('GPT');
+  });
+
+  it('adds, orders and removes rows by their keys', () => {
+    const list = agentList();
+    document.body.append(list.element);
+    list.show([claude()]);
+    list.show([codex(), claude()]);
+    expect([...list.element.querySelectorAll('.rl-agent-name')].map((n) => n.textContent)).toEqual([
+      'Codex',
+      'Claude Code',
+    ]);
+    list.show([claude()]);
+    expect(list.rowOf('codex')).toBeNull();
+    expect(list.element.querySelectorAll('.rl-agent-row')).toHaveLength(1);
+  });
+
+  it('has no chip for an agent that has no state to show', () => {
+    const list = agentList();
+    document.body.append(list.element);
+    list.show([claude({ chip: null })]);
+    expect(list.element.querySelector<HTMLElement>('.rl-agent-chip')?.hidden).toBe(true);
+  });
+});
+
+describe('Add Agent…', () => {
+  const setup = () => {
+    const run = vi.fn<(kind: string) => void>();
+    const root = addAgent(
+      () => [
+        { label: 'Claude Code', run: () => run('claude') },
+        { label: 'Codex', run: () => run('codex') },
+        { label: 'OpenClaw on another computer…', run: () => run('openclaw') },
+      ],
+      'Claude Code, Codex, or OpenClaw on another computer.',
+    );
+    document.body.append(root);
+    const open = root.querySelector<HTMLButtonElement>('button')!;
+    const menu = root.querySelector<HTMLElement>('[role="menu"]')!;
+    return { run, root, open, menu };
+  };
+
+  it('is a button that says what it adds, with a line beside it', () => {
+    const { root, open, menu } = setup();
+    expect(open.textContent).toBe('Add Agent…');
+    expect(open.getAttribute('aria-haspopup')).toBe('menu');
+    expect(open.getAttribute('aria-expanded')).toBe('false');
+    expect(menu.hidden).toBe(true);
+    expect(root.textContent).toContain('Claude Code, Codex, or OpenClaw on another computer.');
+  });
+
+  it('opens a menu of the kinds of agent, with the first one focused, and runs the one chosen', () => {
+    const { run, open, menu } = setup();
+    open.click();
+    expect(menu.hidden).toBe(false);
+    expect(open.getAttribute('aria-expanded')).toBe('true');
+    const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Claude Code',
+      'Codex',
+      'OpenClaw on another computer…',
+    ]);
+    expect(document.activeElement).toBe(items[0]);
+    items[2]!.click();
+    expect(run).toHaveBeenCalledExactlyOnceWith('openclaw');
+    expect(menu.hidden).toBe(true);
+  });
+
+  it('moves with the arrow keys, round, and closes with Esc to the button, never closing what is under it', () => {
+    const { open, menu } = setup();
+    open.click();
+    const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    const key = (name: string) => {
+      const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+      document.activeElement?.dispatchEvent(event);
+      return event;
+    };
+    key('ArrowDown');
+    expect(document.activeElement).toBe(items[1]);
+    key('ArrowUp');
+    key('ArrowUp');
+    expect(document.activeElement).toBe(items[2]);
+    key('ArrowDown');
+    expect(document.activeElement).toBe(items[0]);
+    const escape = key('Escape');
+    expect(escape.defaultPrevented).toBe(true);
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(open);
+  });
+
+  it('opens with the down arrow from the button, and closes when the person clicks elsewhere', () => {
+    const { open, menu } = setup();
+    open.focus();
+    open.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    );
+    expect(menu.hidden).toBe(false);
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(menu.hidden).toBe(true);
+    // A press inside it is not elsewhere.
+    open.click();
+    menu.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(menu.hidden).toBe(false);
+  });
+
+  it('closes when the button is pressed again, and puts the focus back on it', () => {
+    const { open, menu } = setup();
+    open.click();
+    open.click();
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(open);
+  });
+});
