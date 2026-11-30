@@ -5,7 +5,11 @@ import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import type { BlockType, FormatOp } from './format-ops.ts';
 import { formatChange } from './format-blocks.ts';
-import { fineFormat as trackedFormat, untrackedFormat } from './formatting.ts';
+import {
+  fineFormat as trackedFormat,
+  trackedFormat as trackedFormatOne,
+  untrackedFormat,
+} from './formatting.ts';
 import { parse } from './parse.ts';
 import { fineEdit as trackedEdit, fineEdits as trackedEdits } from './track.ts';
 import {
@@ -534,6 +538,47 @@ describe('block types (format §2.6)', () => {
         message(() => changed(text, rangeOf(text, word), block('h2'))),
         text,
       ).toMatch(/inside a list or a quote/);
+    }
+  });
+
+  it('takes an item at the left edge out of its list to be a heading or a quote (#1601)', () => {
+    // With Track Changes off the item's bullet goes and the heading's #s or the quote's > take its
+    // place: a heading starts a block of its own after any line, and the items after it start a
+    // list again. Tracked, the list is replaced where a unit holds it.
+    for (const [text, word, to, out] of [
+      ['- One\n- Two\n', 'One', 'h2', '## One\n- Two\n'],
+      ['- One\n- Two\n', 'Two', 'h2', '- One\n## Two\n'],
+      ['1. One\n2. Two\n3. Three\n', 'Two', 'h3', '1. One\n### Two\n3. Three\n'],
+      ['- [ ] One\n- [x] Two\n', 'Two', 'h1', '- [ ] One\n# Two\n'],
+      ['Intro.\n\n- One\n- Two\n', 'One', 'quote', 'Intro.\n\n> One\n- Two\n'],
+      ['- One\r\n- Two\r\n', 'Two', 'h2', '- One\r\n## Two\r\n'],
+    ] as const) {
+      expect(untypedAt(text, word, to), JSON.stringify(text)).toBe(out);
+    }
+    const first = '- One\n- Two\n';
+    const { changes, markIds } = trackedFormatOne(first, rangeOf(first, 'One'), block('h2'), ctx());
+    const after = applyChanges(first, changes);
+    expectEveryDecision('h2', first, after, markIds, { structure: block('h2') });
+    expect(rejected(after, markIds[0]!)).toBe(first);
+    // Not an item with lines under it, nor one nested in another; not a quote right under a line,
+    // which a quote above would take in; nor a number from 2 right under text, which is that text.
+    for (const [text, word, to] of [
+      ['- One\n  - sub\n- Two\n', 'One', 'h2'],
+      ['- One\n  - Two\n', 'Two', 'h2'],
+      ['* eff\n > q\n* see\n', 'see', 'quote'],
+      ['- One\n- Two\n', 'Two', 'quote'],
+      ['text a\n10. bee\n', 'bee', 'h2'],
+      ['- One\n\n- Two\n2. Three\n', 'Two', 'quote'],
+      // Nor under indented code, after which a number from 2 starts no list, and the lines are text
+      // (#1813 review).
+      ['    - w0\n10. w1\n3) w2\n3) w3\n', 'w3', 'h2'],
+      ['    - w0\n10. w1\n3) w2\n', 'w2', 'h2'],
+      ['## Title\n    code\n10. w1\n3) w2\n', 'w2', 'h2'],
+    ] as const) {
+      expect(
+        message(() => untypedAt(text, word, to)),
+        JSON.stringify(text),
+      ).not.toBe('no error');
     }
   });
 
