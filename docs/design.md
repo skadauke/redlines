@@ -140,7 +140,12 @@ finished document while you write it. Controls appear when they are needed and s
 otherwise.
 
 - **Rendering.** Headings, lists, tables, math and diagrams look as they will in the final
-  document. Markdown syntax appears only around the caret, while you edit that spot.
+  document. Markdown syntax appears only around the caret, while you edit that spot. A selection
+  across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
+  stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
+  block. Only a selection made inside one element, such as a word chosen in a link's text, shows
+  that element's source, as the caret does; one that covers an element, reaches into it from
+  beside it or is exactly the element leaves it drawn.
 - **Speed.** Large documents open quickly, typing never lags, and long documents scroll smoothly.
 - **Native text behavior.** Each platform's text conventions work as they do in its other apps: on
   the Mac, dictation and input methods through WebKit, and the system's autocorrection and text

@@ -26,6 +26,7 @@ import { mathFacet, mathOf } from './math.ts';
 import { printedCitations } from './quarto-cites.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
 import { outerDoc, outerFacet } from './reading.ts';
+import { revealsSource } from './reveal.ts';
 
 /** The kinds of target whose chips are drawn, with the word before the number. */
 const KINDS: Readonly<Record<string, string>> = {
@@ -470,7 +471,7 @@ export function refDecorations(state: EditorState): DecorationSet {
     const target = targets.get(label);
     if (!target) continue;
     if (ledger && from >= ledger.from) break;
-    if (state.selection.ranges.some((range) => range.from <= to && range.to >= from)) continue;
+    if (revealsSource(state, from, to)) continue;
     ranges.push(
       Decoration.replace({ widget: new RefWidget(target.text, target, to - from) }).range(from, to),
     );

@@ -1,7 +1,8 @@
 // The live preview (design §5.1): the document looks finished while you write it, and Markdown
 // syntax appears only around the caret. Syntax characters stay in the text. Away from the caret
 // they are hidden by replace decorations; inline marks show, in the syntax color, while the
-// selection touches their element, and block prefixes while the selection is on their line.
+// caret is in their element, and block prefixes while it is on their line. A selection shows them
+// only when it is made inside the element, not when it covers or crosses it (`reveal.ts`, #1571).
 // Code, URLs and front matter are drawn with spellcheck="false": the platform's spell check
 // underlines nothing there, and WebKit, which reads the attribute on the text it checks, corrects
 // and replaces nothing there either (tracked/smart-typing.ts).
@@ -26,6 +27,7 @@ import { dialectFacet, imageOfNode } from '../image-size.ts';
 import { htmlBreak, htmlChip, htmlElement, htmlHeading, htmlWbr } from './html-draw.ts';
 import { htmlBlock, htmlBlocks, openedField } from './html-block.ts';
 import { imageDecoration, refreshImagesEffect, selectionInside } from './image.ts';
+import { revealsSource } from './reveal.ts';
 import { quartoCalloutBoxes, quartoCallouts } from './quarto-callout.ts';
 import { readTree, spacings, type Spacing } from './spacing.ts';
 import { space } from './theme.ts';
@@ -89,11 +91,6 @@ const INLINE: Record<string, { className: string; mark: string; unchecked?: true
 /** Nodes whose URL is part of their own syntax rather than a bare link. */
 const URL_OWNERS = new Set(['Link', 'Image', 'Autolink', 'LinkReference']);
 
-/** Whether any selection range touches `from`–`to`, ends included. */
-function touches(state: EditorState, from: number, to: number): boolean {
-  return state.selection.ranges.some((range) => range.from <= to && range.to >= from);
-}
-
 /**
  * Whether a caret is at `from`–`to`, ends included. A selection over text is no caret: a list
  * item's marker and box are drawn the same with a selection over them (#668).
@@ -105,7 +102,7 @@ function caretTouches(state: EditorState, from: number, to: number): boolean {
 }
 
 function onLine(state: EditorState, line: Line): boolean {
-  return touches(state, line.from, line.to);
+  return revealsSource(state, line.from, line.to);
 }
 
 /** The end of the spaces and tabs at `pos`. */
@@ -371,7 +368,7 @@ function atxHeading(b: Builder, node: SyntaxNode, level: string): void {
   // whenever it is on the line: ← at the start of the text goes to the text above in one press,
   // and what Backspace takes is never drawn as text (design: block editing).
   const marks = node.getChildren('HeaderMark');
-  const shown = marks.some((mark) => touches(b.state, mark.from, mark.to));
+  const shown = marks.some((mark) => revealsSource(b.state, mark.from, mark.to));
   let hiddenTo = node.from;
   for (const mark of marks) {
     if (shown) {
@@ -414,7 +411,7 @@ function setextHeading(b: Builder, node: SyntaxNode, level: string): void {
   if (!mark) return;
   const underline = doc.lineAt(mark.from);
   b.eachLine(node.from, underline.from - 1, (line) => b.lineClass(line, `rl-h${level}`));
-  if (touches(b.state, node.from, node.to)) b.syntax(mark.from, mark.to, true);
+  if (revealsSource(b.state, node.from, node.to)) b.syntax(mark.from, mark.to, true);
   // The line break before the underline goes too, so the underline takes no space.
   else b.syntax(underline.from - 1, underline.to, false);
 }
@@ -426,7 +423,7 @@ function setextHeading(b: Builder, node: SyntaxNode, level: string): void {
  */
 function calloutBox(b: Builder, node: SyntaxNode, callout: Callout): void {
   const { state } = b;
-  const active = touches(state, node.from, node.to);
+  const active = revealsSource(state, node.from, node.to);
   b.eachLine(node.from, node.to, (line, first, last) => {
     b.lineClass(line, 'rl-callout');
     b.lineClass(line, `rl-callout-${callout.type}`);
@@ -438,7 +435,7 @@ function calloutBox(b: Builder, node: SyntaxNode, callout: Callout): void {
     if (last) b.lineClass(line, 'rl-callout-last');
   });
   b.titled.add(callout.from);
-  if (touches(state, callout.from, callout.to)) b.syntax(callout.from, callout.to, true);
+  if (revealsSource(state, callout.from, callout.to)) b.syntax(callout.from, callout.to, true);
   else {
     const widget = new CalloutTitleWidget(callout, pendingCallout(state, callout.from));
     b.push(Decoration.replace({ widget }).range(callout.from, callout.to));
@@ -453,7 +450,7 @@ function quoteMark(b: Builder, node: SyntaxNode): void {
   if (b.titled.has(node.from)) return;
   const line = b.state.doc.lineAt(node.from);
   // Shown only while the caret is at the marker, as a heading's `#`s.
-  if (touches(b.state, node.from, node.to)) b.syntax(node.from, node.to, true);
+  if (revealsSource(b.state, node.from, node.to)) b.syntax(node.from, node.to, true);
   else b.syntax(node.from, Math.min(spaceAfter(line, node.to), node.to + 1), false);
 }
 
@@ -556,7 +553,7 @@ function codeBlock(b: Builder, node: SyntaxNode): void {
     b.unhang(line);
   });
   // Fences, with the language, show while the selection is in the block.
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   for (const mark of node.getChildren('CodeMark')) {
     b.syntax(mark.from, b.state.doc.lineAt(mark.from).to, shown);
   }
@@ -576,7 +573,7 @@ function inline(
   unchecked = false,
 ): void {
   b.mark(node.from, node.to, className, unchecked);
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   for (const mark of node.getChildren(markName)) b.syntax(mark.from, mark.to, shown);
 }
 
@@ -584,14 +581,14 @@ function link(b: Builder, node: SyntaxNode): void {
   const [open, close] = node.getChildren('LinkMark');
   // A bracketed phrase with no destination or reference, such as "[sic]", stays text.
   if (!open || !close || !(node.getChild('URL') || node.getChild('LinkLabel'))) return;
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   b.mark(open.to, close.from, 'rl-link');
   b.syntax(open.from, open.to, shown);
   b.syntax(close.from, node.to, shown);
 }
 
 function autolink(b: Builder, node: SyntaxNode): void {
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   for (const mark of node.getChildren('LinkMark')) b.syntax(mark.from, mark.to, shown);
   const url = node.getChild('URL');
   if (url) b.mark(url.from, url.to, 'rl-link', true);
@@ -628,7 +625,7 @@ function frontMatter(b: Builder, node: SyntaxNode): void {
     if (first) b.lineClass(line, 'rl-frontmatter-first');
     if (last) b.lineClass(line, 'rl-frontmatter-last');
   });
-  const shown = touches(b.state, node.from, node.to);
+  const shown = revealsSource(b.state, node.from, node.to);
   for (const mark of node.getChildren('FrontMatterMark')) {
     b.syntax(mark.from, b.state.doc.lineAt(mark.from).to, shown);
   }
@@ -703,7 +700,7 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
           b.push(decoration.range(node.from, node.to));
         }
       } else if (name === 'HtmlDropped')
-        b.syntax(node.from, node.to, touches(state, node.from, node.to));
+        b.syntax(node.from, node.to, revealsSource(state, node.from, node.to));
       else if (name === 'HtmlChip') htmlChip(b, node);
       else if (name === 'HTMLBlock' && htmlHeading(b, node.node)) return false;
       else if (name === 'HTMLBlock' && htmlBlock(b, node.node)) return false;
@@ -721,7 +718,7 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
         if (!URL_OWNERS.has(owner)) b.mark(node.from, node.to, 'rl-link', true);
         else if (owner !== 'Autolink') b.unchecked(node.from, node.to);
       } else if (name === 'Escape')
-        b.syntax(node.from, node.from + 1, touches(state, node.from, node.to));
+        b.syntax(node.from, node.from + 1, revealsSource(state, node.from, node.to));
       // Entities in table cells are drawn by the table widget, not here (out of scope for now).
       else if (name === 'Entity') {
         // A paragraph of `&nbsp;` alone is a line of room: an empty line, with the caret in it too.
@@ -729,12 +726,12 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
           b.push(roomDecoration().range(node.from, node.to));
           return true;
         }
-        const decoration = touches(state, node.from, node.to)
+        const decoration = revealsSource(state, node.from, node.to)
           ? null
           : entityDecoration(state, node.from, node.to);
         if (decoration) b.push(decoration.range(node.from, node.to));
       } else if (name === 'Emoji') {
-        const decoration = touches(state, node.from, node.to)
+        const decoration = revealsSource(state, node.from, node.to)
           ? null
           : emojiDecoration(state, node.from, node.to);
         if (decoration) b.push(decoration.range(node.from, node.to));

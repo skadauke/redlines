@@ -164,6 +164,25 @@ function struckBeside(
   return found;
 }
 
+/**
+ * The blocks drawn as widgets in place of their lines (a display formula) that lie in the run
+ * `from`–`to` and are marked whole (`rl-sel-whole`): they have no line to name them.
+ */
+function wholeWidgets(view: EditorView, from: number, to: number): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  for (const el of view.contentDOM.children) {
+    if (!(el instanceof HTMLElement) || el.classList.contains('cm-line')) continue;
+    if (!el.classList.contains('rl-sel-whole')) continue;
+    try {
+      const at = view.posAtDOM(el);
+      if (at >= from && at <= to) found.push(el);
+    } catch {
+      // Not in the document.
+    }
+  }
+  return found;
+}
+
 /** A band across the text column for each run of whole blocks, under its text. */
 const bands = layer({
   above: false,
@@ -204,6 +223,14 @@ const bands = layer({
         top = Math.min(top, rect.top + (parseFloat(lineStyle.paddingTop) || 0));
         bottom = Math.max(bottom, rect.bottom - (parseFloat(lineStyle.paddingBottom) || 0));
       }
+      // A block drawn as a widget in the run (a display formula) has no line: its own box is in
+      // the band.
+      for (const widget of wholeWidgets(view, run.from, run.to)) {
+        const rect = widget.getBoundingClientRect();
+        if (rect.height === 0) continue;
+        top = Math.min(top, rect.top);
+        bottom = Math.max(bottom, rect.bottom);
+      }
       // A struck block beside the run, inside the selection (a deleted paragraph after it), is drawn
       // in its band: it is a widget between lines, which no run's lines hold.
       for (const struck of struckBeside(view, lines, run === runs[0])) {
@@ -237,7 +264,7 @@ const theme = EditorView.baseTheme({
   [`${UNFOCUSED} .rl-sel-band`]: { backgroundColor: INACTIVE_SELECTION },
   // Its parts get no tint of their own, and nothing in it draws a box of its own over the band.
   // A struck block between two lines of a run (a deleted item in its list) is in the band too.
-  '.cm-line.rl-sel-whole::selection, .cm-line.rl-sel-whole *::selection, .rl-sel-whole + .rl-struck-blocks *::selection, .rl-struck-blocks:has(+ .rl-sel-whole) *::selection':
+  '.rl-sel-whole::selection, .rl-sel-whole *::selection, .rl-sel-whole + .rl-struck-blocks *::selection, .rl-struck-blocks:has(+ .rl-sel-whole) *::selection':
     {
       backgroundColor: 'transparent',
     },
