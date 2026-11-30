@@ -118,4 +118,9 @@ export interface AgentsPaneDeps {
   update(change: Partial<AgentsPaneSettings>): void;
   /** Opens the folder of agent logs. */
   openLogs(): Promise<void>;
+  /**
+   * What the palette asked of the pane when it opened it, once: to open Add Agent…, or to look at
+   * every agent again. Without it, the pane is as it opens.
+   */
+  takeAction?(): 'add' | 'check' | null;
 }

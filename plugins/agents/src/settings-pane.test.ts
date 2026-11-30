@@ -2705,6 +2705,38 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
     });
   });
 
+  describe('what the palette asks of the pane in opening it', () => {
+    it('opens the menu of Add Agent…', async () => {
+      const { deps, container } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => 'add';
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(false);
+      expect(
+        [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
+      ).toEqual(['Claude', 'Codex']);
+    });
+
+    it('looks at every agent again, asking fresh', async () => {
+      const { deps, container, detect } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => 'check';
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(detect).toHaveBeenCalledWith('claude', true);
+      expect(detect).toHaveBeenCalledWith('codex', true);
+      expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(true);
+    });
+
+    it('does nothing more when it asks for nothing', async () => {
+      const { deps, container, detect } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => null;
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(detect.mock.calls.every(([, fresh]) => fresh === undefined)).toBe(true);
+      expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(true);
+    });
+  });
+
   it('puts what agents may do between the list and Advanced', async () => {
     const { deps, container } = setup({ claude: ready, codex: signedOut });
     renderAgentsPane(container, deps);

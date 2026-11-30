@@ -101,10 +101,8 @@ export function agentList(): AgentList {
         cell.name.textContent = row.name;
         cell.sub.textContent = row.subtitle;
         cell.chip.hidden = row.chip === null;
-        if (row.chip) {
-          cell.chipText.textContent = row.chip.text;
-          cell.chip.dataset['state'] = row.chip.kind;
-        }
+        cell.chipText.textContent = row.chip?.text ?? '';
+        if (row.chip) cell.chip.dataset['state'] = row.chip.kind;
         cell.model.textContent = row.model;
         cell.click = row.open;
         cell.open.setAttribute('aria-label', label(row));
@@ -127,8 +125,14 @@ export interface AddItem {
   run: () => void;
 }
 
+/** Add Agent…, and a way to open its menu, which the palette's Add Agent… does. */
+export interface AddAgent {
+  element: HTMLElement;
+  open: () => void;
+}
+
 /** Add Agent…: a button that opens a short menu of the kinds of agent, and the line beside it. */
-export function addAgent(items: () => readonly AddItem[], note: string): HTMLElement {
+export function addAgent(items: () => readonly AddItem[], note: string): AddAgent {
   const root = el('div', 'rl-agent-add');
   const open = button('Add Agent…');
   open.setAttribute('aria-haspopup', 'menu');
@@ -195,5 +199,5 @@ export function addAgent(items: () => readonly AddItem[], note: string): HTMLEle
       close(false);
     }
   });
-  return root;
+  return { element: root, open: () => (menu.hidden ? show() : undefined) };
 }

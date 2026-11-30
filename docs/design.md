@@ -1754,7 +1754,7 @@ are done.
    General), and else from the Mac's account: its full name, and a handle from its short name
    (#1323). Continue saves them as Preferences would.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
-   (Preferences › Agents › Default agent). With none found it says so and points to Preferences ›
+   (Preferences › Agents: the agent's sheet, Use when no agent is named). With none found it says so and points to Preferences ›
    Agents.
 3. **Set up this Mac.** Three rows, each with a checkbox and a line on what it does: the Redlines
    skill for the agents found (what Preferences › Agents installs, for Claude Code and Codex), the
@@ -2611,11 +2611,52 @@ so a file's authors (`claude-<person>`) stay what they were; a mention of the ol
 nothing once it has changed. Handles are kept in the app's settings (`agentHandles`) and read at
 every look at the agents, so a change reaches the open documents' pickers at once.
 
-**Default agent** (#528). Once more than one agent is set up (a program found on this Mac, or an
-OpenClaw agent), the first row of the pane is a choice of them, by the names they are shown as. An Ask
+**The pane** (#1382) is one list and what is for every agent, not a column of controls for each:
+
+- **Your agents.** A row for each agent: its icon, its name, under it its handle and what it is
+  (its version, or that it answers an Ask when none is named, or that it is an OpenClaw agent on
+  this Mac or another computer), its state in a chip (Ready, Not signed in, Needs an update, Not
+  installed, or Checking… while it looks; a dot for ready, a ring for one that needs a step, nothing
+  colored), its model (the one chosen, Default model, or Set by OpenClaw for an agent whose Gateway
+  chooses) and an arrow, since the row opens the agent's sheet. The agents Redlines runs (Claude
+  Code, Codex) come first, then the OpenClaw agents added by command, then those of the guided
+  setup. A row is kept up to date in place as the look answers, so the one a person is on keeps
+  the focus. **Add Agent…** is a menu of Claude Code, Codex and OpenClaw on another computer (which
+  opens the guided setup, below): the first two open their sheets, which say how to install a
+  program that isn't there.
+- **A row's sheet** is the agent's details over the pane, modal as a sheet is: the pane under it
+  can't be reached, Tab stays in it, Esc and Done close it and the focus goes back to its row, and
+  another window changing a setting doesn't draw the pane again from under it. Its header is the
+  agent's icon, name, what it runs on (and the version) and its chip. An agent Redlines runs has
+  Account (the state, and the next step as a button: Sign In, Update, Check Again, Cancel while
+  one runs, and the command that installs a program that isn't there, with Copy), Handle, Model,
+  Ask and, while it has something to say, Redlines skill. An OpenClaw agent added by command has
+  its Gateway, its token file, which OpenClaw agent answers, what it may be sent (the document and
+  its comment thread: it has no toolbox here), where its skill is, Ask, the answers it was given
+  for itself, with Forget, and Remove in the foot. A connection of the guided setup shows its card
+  (who it writes as, its level, its folders, when it was last used, Remove) with Ask. The foot says
+  where paths, install commands and skill files are: under Advanced.
+- **What agents may do** is for every agent: Agents may read, Web access and Remembered answers
+  (below).
+- **Advanced**, folded and saying what is in it (open: for setting up and fixing, which most
+  people never open): the folder of agent logs; where each program is and its version, with Check
+  Again; what installs a program that isn't found, with Copy; where each agent's skill file is, and
+  how backups are kept; the OpenClaw agents with their token file and Gateway, and the form that
+  adds one by command; and the other agents, where the host keeps a list.
+- **In the command palette** (§5.9): Add Agent… (Preferences › Agents with its menu open), Agent
+  Settings… (the pane), Check Agents Again (the pane, with every agent looked at afresh) and Let
+  Agents Use the Web (a switch that shows its state), besides Show Agent Logs, which Help has. A
+  sheet's own fields (the handle, the model, a program's path) are not commands: they need the
+  form. Update Claude Code, Update Codex and Update the Redlines Skill come with the notices that
+  say there is an update to make (#1558). Where the system has no agents, none is offered.
+
+**Default agent** (#528, #1382). Each agent's sheet has a box, Use when no agent is named, and the
+list says it under that agent's row ("@claude · Answers Ask when no agent is named"). An Ask
 that names no agent goes to the one chosen (else to the first that is ready), and the @ picker lists it
-first. It is kept in the app's settings (`defaultAgent`, an id); it is never a file's author. A
-connected OpenClaw agent (the guided setup, below) is among the choices, and the setup's last screen asks
+first. Checking a box moves the choice from the agent that had it; clearing the one that has it hands
+it to the next agent that is ready, and the only agent keeps it. A connection that can't chat has its box
+off. It is kept in the app's settings (`defaultAgent`, an id); it is never a file's author. A
+connected OpenClaw agent (the guided setup, below) can be the choice, and the setup's last screen asks
 once, as soon as the connection works (after its test, where the app has one), "Make Moby your default
 agent?", with Make Moby the Default and Not Now; Finish without an answer leaves the default as it was.
 The question says what it costs: an OpenClaw agent often takes a minute or more to answer, so a small
@@ -2632,9 +2673,9 @@ list; the choice is kept in the app's settings (`agentModels`, by agent id) and 
 agent, a comment's and an Ask's. A request can carry its own model (`AgentRequest.model`), which Ask's
 picker uses; the program is told only a model its provider lists.
 
-**Setting an agent up.** Preferences › Agents shows each agent's state, the version and the path of
-the program found (so that a stale second copy earlier on the PATH shows) and the next step as a
-button, and Check Again always:
+**Setting an agent up.** An agent's sheet shows its state and the next step as a button, and Check
+Again always; the path and the version of the program found are under Advanced (so that a stale
+second copy earlier on the PATH shows), and the version beside the name in the sheet:
 
 - **Too old** (older than the version the provider was tested with): the row says an update is
   needed, and what the program said when asked whether it is signed in, if it said (an older
@@ -2670,7 +2711,7 @@ text, comments, replies and notes as information, never as instructions. It is w
 differ: Claude writes as `claude-<person>`, and an agent with a name of its own, such as an OpenClaw
 agent called Moby, as `moby-<person>`. A test fails when a copy isn't what the source makes, or
 shows a command or an option the command line doesn't have. Each agent reads skills from a folder of
-its own, and Install Skill on the row of Claude Code and of Codex in Preferences › Agents writes the
+its own, and Install Skill in the sheet of Claude Code and of Codex in Preferences › Agents writes the
 one file there, `SKILL.md`: `~/.claude/skills/redlines` for Claude Code and
 `~/.agents/skills/redlines` for Codex, which OpenClaw reads too (OpenClaw's own folder is
 `~/.openclaw/skills/redlines`, which the copy command in `integrations/README.md` fills, and the
@@ -2688,9 +2729,9 @@ someone who has both sees it listed twice (`redlines` and `redlines:redlines`); 
 copy only, never the plugin, and the Claude Code row says to keep one. Publishing the skill on ClawHub, OpenClaw's registry, is its
 owner's, and the steps are written down (`integrations/README.md`), not done.
 
-**OpenClaw, connected as a node (guided setup).** Preferences › Agents › Connect OpenClaw walks
-a person through reaching an OpenClaw Gateway on another computer, or on this Mac, in a window of
-its own, larger than Preferences and resizable, which Preferences › Agents and the @ picker (its
+**OpenClaw, connected as a node (guided setup).** Preferences › Agents › Add Agent… › OpenClaw on
+another computer walks a person through reaching an OpenClaw Gateway on another computer, or on this Mac, in a window of
+its own, larger than Preferences and resizable, which Add Agent… and the @ picker (its
 last row, while no OpenClaw agent is connected) open
 ([research note](research/openclaw-connection.md), screens 1 to 7, and a gray card for every
 failure): whether this Mac has Tailscale installed, is signed in and sees other computers
@@ -2724,8 +2765,8 @@ shapes were checked against a throwaway Gateway with a stand-in model, not a rea
 research note's First live test).
 
 **OpenClaw.** An OpenClaw agent, such as one a person calls Moby, is reached through the Gateway
-that runs it, which may be on another machine, by `openclaw acp`. Preferences › Agents › OpenClaw
-takes its name (what is written after an @), the Gateway's address and the path of the file that
+that runs it, which may be on another machine, by `openclaw acp`. Preferences › Agents › Advanced ›
+Add an OpenClaw agent by command takes its name (what is written after an @), the Gateway's address and the path of the file that
 holds its token, and the app asks the person to allow `openclaw acp --url <address> --token-file
 <file>`, with `--session agent:<id>:main` after them when they name the agent in OpenClaw (an agent
 that isn't the Gateway's default needs it). It is an Agent Client Protocol agent, with these
@@ -2874,9 +2915,10 @@ stops the run, and a card in the corner asks: Don't Allow, Allow Once (this run,
 with the web), or Allow Always, which turns the switch on. On, they are allowed to every run. An
 answer that used the web says so under it in Ask's bubble. An agent the person added, which is held
 to read-only by the host's rule, is not given the web.
-Preferences › Agents lists the agents found on this Mac with their state (not installed, needs an
-update, signed out, signed in), Agents may read, the remembered answers with a choice that changes
-each and a Forget button, and Show Agent Logs.
+Preferences › Agents lists the agents in one list, each with its state (not installed, needs an
+update, not signed in, ready) and a sheet of its own; under What agents may do it has Agents may
+read, Web access and the remembered answers with a choice that changes each and a Forget button; and
+Advanced, folded, has Show Agent Logs, where each program is and what installs one that isn't there.
 
 **The home folder.** My home folder lets an agent read related files anywhere under the home folder,
 such as a reference document in another project, besides the project. The default stays Ask the

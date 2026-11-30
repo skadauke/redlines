@@ -38,7 +38,12 @@ import { setAppearance } from '../appearance-command.ts';
 import { followTheme } from '../window-theme.ts';
 import { applyZoom, followZoom, initialZoom, tauriZoomLink } from '../zoom.ts';
 import { startsFilter } from './filter-key.ts';
-import { takePaneRequest, watchPaneRequests } from './pane-request.ts';
+import {
+  takePaneRequest,
+  takeRequestedAction,
+  watchPaneRequests,
+  type RequestedAction,
+} from './pane-request.ts';
 import { runWelcome, type InstallResult } from '../onboarding.ts';
 import { noteFinished } from '../onboarding-state.ts';
 import { reportWelcome, takeWelcomeRequest, watchWelcomeRequests } from '../welcome-request.ts';
@@ -74,6 +79,8 @@ const noAgentsHere = isTauri ? agentsUnavailable() : null;
 installTitleHints();
 
 let settings = loadSettings();
+/** What the palette asked of the Agents pane besides showing it, until the pane takes it. */
+let agentsAction: RequestedAction | null = null;
 // The theme, and the window itself in its appearance, as in every window (window-theme.ts). The
 // other windows' changes reach it by themselves; this one's are shown as it makes them.
 const theme = followTheme(document.documentElement, settings, {
@@ -172,17 +179,16 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
   if (!import.meta.env.DEV || query.get('oc') === null) return {};
   const refuse = () => Promise.reject(new Error('Only the app adds agents.'));
   // `?oc=command` lists one agent added by command, for a look at its row and its sheet.
-  let added: OpenClawAgent[] =
-    query.get('oc') === 'command'
-      ? [
-          {
-            id: 'aria',
-            name: 'Aria',
-            url: 'wss://gateway.example.org',
-            tokenFile: '/Users/ada/gateway-token',
-          },
-        ]
-      : [];
+  let added: OpenClawAgent[] = (query.get('oc') ?? '').split(',').includes('command')
+    ? [
+        {
+          id: 'aria',
+          name: 'Aria',
+          url: 'wss://gateway.example.org',
+          tokenFile: '/Users/ada/gateway-token',
+        },
+      ]
+    : [];
   return {
     openclaw: {
       list: () => Promise.resolve(added),
@@ -319,6 +325,12 @@ const deps: PaneDeps = {
       // No `others`: the row of other agents (Agent Client Protocol) stays off until it works.
       settings: () => settings,
       update: (change) => deps.update(change),
+      // What the palette asked of the pane in opening it (Add Agent…, Check Agents Again), once.
+      takeAction: () => {
+        const action = agentsAction;
+        agentsAction = null;
+        return action;
+      },
       openLogs: async () => {
         if (!isTauri) throw new Error('The logs are opened from the app.');
         if (noAgentsHere) throw new Error(noAgentsHere);
@@ -499,12 +511,12 @@ window.addEventListener('keydown', (event) => {
 });
 
 // In development, `?oc=card` is a look at the OpenClaw agent's card (dev-openclaw.ts), in the Agents pane.
-show(
-  takePaneRequest() ??
-    (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'),
-);
+const requested = takePaneRequest();
+agentsAction = takeRequestedAction();
+show(requested ?? (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'));
 watchPaneRequests((id) => {
   clearFilter();
+  agentsAction = takeRequestedAction();
   show(id);
 });
 

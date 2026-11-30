@@ -105,7 +105,11 @@ import {
   type NativeMenu,
 } from './native-menu.ts';
 import { activatePlugins, DESKTOP_PLUGINS } from './plugins.ts';
-import { requestPane, type RequestedPane } from './preferences/pane-request.ts';
+import {
+  requestPane,
+  type RequestedAction,
+  type RequestedPane,
+} from './preferences/pane-request.ts';
 import { menuPaletteCommands } from './menu-palette.ts';
 import {
   carriedText,
@@ -1839,10 +1843,13 @@ function openAgentPreferences(): void {
   openPreferencesPane('agents');
 }
 
-/** Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above). */
-function openPreferencesPane(pane: RequestedPane): void {
+/**
+ * Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above), with
+ * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
+ */
+function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
   if (!isTauri) return notice.flash('Preferences are in the app.');
-  requestPane(pane);
+  requestPane(pane, Date.now(), action);
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
     notice.flash('Couldn’t open Preferences.');
@@ -2037,6 +2044,43 @@ function toolbarCommands(): AppCommand[] {
       run: () => commands.checkForUpdates(),
       available: () => updateNotifications !== undefined,
     },
+    // The agents (#1382): the pane's own buttons, which the palette reaches by name. Updating an
+    // agent and its skill is offered where there is an update to make (#1558). Where the system
+    // has no agents, none of them is offered.
+    ...(noAgentsHere
+      ? []
+      : ([
+          {
+            id: 'app.agents.add',
+            title: 'Add Agent…',
+            synonyms: ['agent', 'claude', 'codex', 'openclaw', 'connect', 'new'],
+            run: () => openPreferencesPane('agents', 'add'),
+          },
+          {
+            id: 'app.agents.settings',
+            title: 'Agent Settings…',
+            synonyms: ['agents', 'claude', 'codex', 'openclaw', 'preferences'],
+            run: () => openPreferencesPane('agents'),
+          },
+          {
+            id: 'app.agents.check',
+            title: 'Check Agents Again',
+            synonyms: ['agents', 'claude', 'codex', 'sign in', 'update', 'version'],
+            run: () => openPreferencesPane('agents', 'check'),
+          },
+          {
+            id: 'app.agents.web',
+            title: 'Let Agents Use the Web',
+            synonyms: ['web', 'internet', 'search', 'online'],
+            control: {
+              kind: 'switch',
+              get: () => settings.webAccess,
+              set: (on) => {
+                if (on !== settings.webAccess) changeSettings({ webAccess: on });
+              },
+            },
+          },
+        ] satisfies AppCommand[])),
     // Each pane of Preferences, to go to it by name (the Preferences window has its own search).
     ...PREFERENCE_PANES.map(([pane, label]): AppCommand => ({
       id: `app.preferences.${pane}`,

@@ -99,7 +99,7 @@ describe('the list of agents', () => {
 describe('Add Agent…', () => {
   const setup = () => {
     const run = vi.fn<(kind: string) => void>();
-    const root = addAgent(
+    const added = addAgent(
       () => [
         { label: 'Claude Code', run: () => run('claude') },
         { label: 'Codex', run: () => run('codex') },
@@ -107,10 +107,11 @@ describe('Add Agent…', () => {
       ],
       'Claude Code, Codex, or OpenClaw on another computer.',
     );
+    const root = added.element;
     document.body.append(root);
     const open = root.querySelector<HTMLButtonElement>('button')!;
     const menu = root.querySelector<HTMLElement>('[role="menu"]')!;
-    return { run, root, open, menu };
+    return { run, root, open, menu, added };
   };
 
   it('is a button that says what it adds, with a line beside it', () => {
@@ -173,6 +174,15 @@ describe('Add Agent…', () => {
     // A press inside it is not elsewhere.
     open.click();
     menu.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(menu.hidden).toBe(false);
+  });
+
+  it('can be opened by code, as the palette’s Add Agent… does', () => {
+    const { added, menu } = setup();
+    added.open();
+    expect(menu.hidden).toBe(false);
+    // Asked again, it stays open.
+    added.open();
     expect(menu.hidden).toBe(false);
   });
 

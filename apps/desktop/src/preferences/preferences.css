@@ -534,7 +534,7 @@ button.rl-pref-key:focus-visible {
 
 .rl-agent-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto minmax(96px, auto) 14px;
+  grid-template-columns: 36px minmax(0, 1fr) auto auto 14px;
   align-items: center;
   column-gap: 12px;
   box-sizing: border-box;
@@ -546,6 +546,13 @@ button.rl-pref-key:focus-visible {
   font: inherit;
   font-size: var(--rl-size-ui);
   text-align: left;
+}
+
+/* In a window that is wide enough, the states and the models stand in columns. */
+@media (min-width: 720px) {
+  .rl-agent-row {
+    grid-template-columns: 36px minmax(0, 1fr) 144px 128px 14px;
+  }
 }
 
 .rl-agent-row:hover {
@@ -598,8 +605,14 @@ button.rl-pref-key:focus-visible {
   white-space: nowrap;
 }
 
+/* A row with no state keeps the place of its chip, so that the models stand in a column. */
 .rl-agent-chip[hidden] {
-  display: none;
+  display: inline-flex;
+  visibility: hidden;
+}
+
+.rl-agent-row .rl-agent-chip {
+  justify-self: start;
 }
 
 .rl-agent-dot {
@@ -628,7 +641,7 @@ button.rl-pref-key:focus-visible {
 
 .rl-agent-chevron {
   display: inline-flex;
-  color: var(--rl-ink-3);
+  color: var(--rl-ink-2);
 }
 
 .rl-agent-add {
@@ -748,6 +761,11 @@ button.rl-pref-key:focus-visible {
 
 .rl-pref-sheet-card {
   margin-bottom: 14px;
+}
+
+/* A connection's card in its sheet: the sheet's header says who it is and how it is. */
+.rl-pref-sheet-card .rl-oc-card > .rl-oc-line:first-child {
+  display: none;
 }
 
 .rl-pref-sheet-foot {

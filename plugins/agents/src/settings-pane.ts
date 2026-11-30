@@ -480,7 +480,7 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
       ? 'Claude Code, Codex, or OpenClaw on another computer.'
       : 'Claude Code and Codex.',
   );
-  yours.append(yoursHead, list.element, add);
+  yours.append(yoursHead, list.element, add.element);
   if (guided) yours.append(guided.problem);
 
   const mayDo = mayDoSection({
@@ -527,6 +527,10 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
     // that is already under way is followed instead.
     card.start();
   }
+  // What the palette asked for in opening the pane: the menu of Add Agent…, or another look.
+  const action = deps.takeAction?.();
+  if (action === 'add') add.open();
+  else if (action === 'check') for (const { card } of providers) card.check(true);
 
   return () => {
     alive = false;

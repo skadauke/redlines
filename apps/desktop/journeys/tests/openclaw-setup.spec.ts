@@ -255,7 +255,7 @@ test.describe('the OpenClaw setup window @views', () => {
     await shot('setup-no-gateway-no-https');
   });
 
-  test('Preferences › Agents has the card and a button for the setup, and no sheet', async ({
+  test('Preferences › Agents has the agent in its list and Add Agent… for the setup, and no sheet', async ({
     start,
   }) => {
     const j = await start({ doc: 'Hello\n', tracking: false });
@@ -263,13 +263,18 @@ test.describe('the OpenClaw setup window @views', () => {
     await prefs.setViewportSize({ width: 560, height: 700 });
     await prefs.emulateMedia({ colorScheme: j.options.scheme });
     await prefs.goto('/preferences.html?oc=card');
-    const connect = prefs.getByRole('button', { name: 'Connect OpenClaw…' });
-    await expect(connect).toBeVisible();
-    await expect(prefs.locator('.rl-oc-card')).toBeVisible();
+    const moby = prefs.locator('.rl-agent-row', { hasText: 'Moby' });
+    await expect(moby).toBeVisible();
     await writeShot(prefs, j.info, shotName('prefs-agents-openclaw', j.options));
-    // In the app the button opens the window; in a page it opens the setup page in a tab.
+    // The agent's card is in its sheet.
+    await moby.click();
+    await expect(prefs.locator('.rl-pref-sheet .rl-oc-card')).toBeVisible();
+    await prefs.getByRole('button', { name: 'Done' }).click();
+    // In the app Add Agent… › OpenClaw on another computer opens the window; in a page it opens
+    // the setup page in a tab.
     const opened = prefs.context().waitForEvent('page');
-    await connect.click();
+    await prefs.getByRole('button', { name: 'Add Agent…' }).click();
+    await prefs.getByRole('menuitem', { name: 'OpenClaw on another computer…' }).click();
     const setup = await opened;
     await expect(setup.locator('.rl-oc-sheet')).toBeVisible();
     await expect(prefs.locator('.rl-oc-sheet')).toHaveCount(0);
