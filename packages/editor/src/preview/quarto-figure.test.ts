@@ -7,8 +7,8 @@
 
 import { forceParsing } from '@codemirror/language';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createEditor, type Editor } from '../index.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createEditor, type Editor, type IncludeHost } from '../index.ts';
 import { setViewModeEffect } from '../tracked/field.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -36,7 +36,7 @@ const DOC = [
 
 function editorOf(
   doc: string,
-  options: { dialect?: 'gfm' | 'pandoc'; tracking?: boolean } = {},
+  options: { dialect?: 'gfm' | 'pandoc'; tracking?: boolean; includes?: IncludeHost } = {},
 ): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
@@ -46,6 +46,7 @@ function editorOf(
     dialect: options.dialect ?? 'pandoc',
     tracking: options.tracking ?? false,
     resolveImage: (src) => `file:///project/${src}`,
+    ...(options.includes ? { includes: options.includes } : {}),
   });
   forceParsing(editor.view, editor.view.state.doc.length, 10_000);
   editor.view.dispatch({ selection: { anchor: doc.length } });
@@ -139,6 +140,38 @@ describe('a figure with an id', () => {
     expect(markdown.view.contentDOM.querySelector('.rl-figure-label')).toBeNull();
   });
 
+  it('leaves a duplicate id without its label: the first figure has it, as the reference reads', () => {
+    const doc = [
+      'See @fig-x and @fig-y.',
+      '',
+      '![First](a.png){#fig-x}',
+      '',
+      '![Second, with the same id](b.png){#fig-x}',
+      '',
+      '![Third](c.png){#fig-y}',
+      '',
+      'End.',
+      '',
+    ].join('\n');
+    const editor = editorOf(doc);
+    const [first, second, third] = figures(editor);
+    // The reference reaches the first, and only the first is its label's.
+    expect(first?.querySelector('.rl-figure-label')?.textContent).toBe('Figure 1: ');
+    expect(second?.querySelector('.rl-figure-label')).toBeNull();
+    // The duplicate is still the picture with its words and its chip.
+    expect(second?.querySelector('.rl-image img')).not.toBeNull();
+    expect(second?.textContent).toBe('Second, with the same id#fig-x');
+    // A figure after it keeps the number the references give it: the reader counts the duplicate.
+    expect(third?.querySelector('.rl-figure-label')?.textContent).toBe('Figure 3: ');
+    expect(
+      [...editor.view.contentDOM.querySelectorAll('.rl-xref')].map((link) => link.textContent),
+    ).toEqual(['Figure 1', 'Figure 3']);
+    // Taking the first away hands the label to the next one with the id.
+    const at = doc.indexOf('![First]');
+    editor.view.dispatch({ changes: { from: at, to: doc.indexOf('![Second'), insert: '' } });
+    expect(figures(editor)[0]?.querySelector('.rl-figure-label')?.textContent).toBe('Figure 1: ');
+  });
+
   it('has an empty caption read as its label alone, and edits there', () => {
     const doc = '![](empty.png){#fig-empty}\n\nEnd.\n';
     const editor = editorOf(doc);
@@ -148,6 +181,54 @@ describe('a figure with an id', () => {
     editor.view.dispatch(editor.view.state.replaceSelection('Words'), { userEvent: 'input.type' });
     expect(editor.getDoc()).toBe('![Words](empty.png){#fig-empty}\n\nEnd.\n');
     expect(figures(editor)[0]?.textContent).toBe('Figure 1: Words#fig-empty');
+  });
+});
+
+describe('a figure in a document with includes', () => {
+  const PART = [
+    '![In the part](part.png){#fig-part}',
+    '',
+    '![Its twin](twin.png){#fig-twin}',
+    '',
+  ].join('\n');
+  const host = (text: string): IncludeHost => ({
+    read: () => Promise.resolve(text),
+    open: vi.fn(),
+  });
+  const drawn = (editor: Editor) =>
+    vi.waitFor(() =>
+      expect(editor.view.contentDOM.querySelector('.rl-include-body .cm-content')).not.toBeNull(),
+    );
+  /** The labels of the figures drawn in the editor itself, not in the include's block. */
+  const outside = (editor: Editor) =>
+    figures(editor)
+      .filter((line) => !line.closest('.rl-include'))
+      .map((line) => line.querySelector('.rl-figure-label')?.textContent ?? null);
+
+  it('numbers its own figures after the include’s, and labels each', async () => {
+    const doc = '{{< include _part.qmd >}}\n\n![In the host](host.png){#fig-host}\n\nEnd.\n';
+    const editor = editorOf(doc, { includes: host(PART) });
+    editor.view.dispatch({ selection: { anchor: doc.length } });
+    await drawn(editor);
+    // The include has two figures: the host's is the third, as Quarto numbers the expanded file.
+    expect(outside(editor)).toEqual(['Figure 3: ']);
+  });
+
+  it('leaves the label off a figure that repeats an id the include has first', async () => {
+    const doc = [
+      '{{< include _part.qmd >}}',
+      '',
+      '![Again](again.png){#fig-part}',
+      '',
+      '![Once](once.png){#fig-once}',
+      '',
+      'End.',
+      '',
+    ].join('\n');
+    const editor = editorOf(doc, { includes: host(PART) });
+    editor.view.dispatch({ selection: { anchor: doc.length } });
+    await drawn(editor);
+    expect(outside(editor)).toEqual([null, 'Figure 4: ']);
   });
 });
 

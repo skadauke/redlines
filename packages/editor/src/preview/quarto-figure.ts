@@ -47,6 +47,8 @@ export interface Figure {
   id: string;
   /** The caption's words: the alt text, between `![` and `](`. */
   words: { from: number; to: number };
+  /** Where the attribute block starts, the `{`: what says which figure carries a label. */
+  at: number;
   /**
    * What follows the words, which is hidden and stands as the chip: `](sketch.png){#fig-sketch}`,
    * from the closing bracket to the end of the attribute block, and what the block holds
@@ -75,6 +77,7 @@ export function figureOf(state: EditorState, node: SyntaxNode, image: ImageEleme
   return {
     id,
     words: { from: open.to, to: close.from },
+    at: node.to,
     tail: { from: close.from, to: node.to + block.length, inner: block.slice(1, -1).trim() },
   };
 }
@@ -129,7 +132,8 @@ function draw(view: EditorView): DecorationSet {
         const image = imageOfNode(state, ref.node);
         const figure = image && figureOf(state, ref.node, image);
         if (!image || !figure || !figureDrawn(state, image, figure)) return;
-        const label = labelOf(state, figure.id);
+        // A duplicate of an id is no label's: the first figure with it is.
+        const label = labelOf(state, figure.id, figure.at);
         if (label === undefined) return;
         // A caption with no words is its label alone, with no colon after it.
         const text = figure.words.from < figure.words.to ? `${label}: ` : label;
