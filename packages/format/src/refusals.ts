@@ -465,7 +465,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/format-blocks.ts',
-    '"${type}" is not a type of alert: a type is a wo',
+    'An alert type can use lowercase letters, digits ',
     'disable',
     'inventory #46',
   ],

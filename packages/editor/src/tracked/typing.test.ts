@@ -37,6 +37,7 @@ import {
 import { list, visibleText, withoutBlankLines } from './test-helpers.ts';
 
 import { widenedNotice } from './intent.ts';
+import { UNDO_IN_PLAIN } from '../history/index.ts';
 import { editSourceFacet, RAW_READ_ONLY } from './typing.ts';
 
 // A path rather than a URL: under happy-dom, `URL` is the DOM's class, which node:fs rejects.
@@ -652,7 +653,7 @@ describe('tracked typing', () => {
     dispatch(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
     expect(said()).toEqual([RAW_READ_ONLY]);
     press(editor, 'Mod-z');
-    expect(said()).toEqual([RAW_READ_ONLY]);
+    expect(said()).toEqual([UNDO_IN_PLAIN]);
     expect(editor.getDoc()).toBe(doc);
 
     // With tracking off, Plain takes edits, and says nothing.
