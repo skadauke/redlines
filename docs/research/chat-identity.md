@@ -20,18 +20,19 @@ identifier stand on, on APFS), and the birth time. Run on an APFS volume of this
 | Renamed in Finder (same folder)                                           | yes                    | yes                       | no                          |
 | Moved to another folder, same volume                                      | yes                    | yes                       | no                          |
 | `git mv`                                                                  | yes                    | yes                       | no                          |
-| Saved in place (an editor that writes the open file)                      | yes                    | yes                       | the same                    |
+| Saved in place (Redlines' own Save, an editor that writes the open file)  | yes                    | yes                       | the same                    |
 | Duplicated (Finder copy)                                                  | **no**                 | no                        | the original                |
-| Saved atomically (temp file, rename over: Redlines, the CLI, most editors) | **no**                 | no                        | another file                |
+| Saved atomically (temp file, rename over: the command line, most editors) | **no**                 | no                        | another file                |
 | Deleted and written again (a sync client, a script)                       | **no**                 | no                        | another file                |
 | `git checkout -- plan.md` after an edit                                   | **no**                 | no                        | another file                |
 | Renamed, then saved atomically, before anyone looked                      | **no**                 | no                        | nothing                     |
 
 ## What it says
 
-- **A rename or a move keeps the file, and an atomic save does not.** Redlines saves atomically, and so
-  does its command line, git and most editors, so the inode of a document changes all the time. A
-  chat keyed by identity alone would be lost the first time the document is saved.
+- **A rename or a move keeps the file, and an atomic save does not.** Redlines' own Save writes the
+  file in place and keeps its inode, but its command line (and every agent that edits through it),
+  git, sync clients and most editors save atomically, so the inode of a document changes all the
+  time. A chat keyed by identity alone would be lost the first time one of them saves it.
 - **So the path stays the first key, and the identity is the second.** What finds a document after
   Finder renamed it is the identity the app saw the last time it looked at the file, and every save
   by the app or by an agent (which the watcher sees) is such a look. A rename in Finder is then the
@@ -48,7 +49,7 @@ identifier stand on, on APFS), and the birth time. Run on an APFS volume of this
 1. A chat file keeps, beside the path it is kept under, the identity of the file it is about: the inode and
    the birth time. Not the device number, which macOS gives a volume when it mounts it, and which is not
    the same after a restart. Not in the document: a plain Markdown file stays byte for byte as it was
-   written (§5.6, §9.2).
+   written (format §5.6, §9.2).
 2. When a document is opened: the chat of its path; else the chat whose identity is this file's, when
    its path no longer holds that file; else none. A match by identity is moved to the new path.
 3. The identity is written again whenever the chat is, and whenever the document is opened, saved by the

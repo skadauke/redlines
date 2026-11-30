@@ -91,7 +91,7 @@ row('saved in place (an editor that writes the open file)', (_folder, path) => {
   return path;
 });
 row(
-  'saved atomically (write a temp file, rename it over: Redlines, the CLI, most editors)',
+  'saved atomically (write a temp file, rename it over: the redlines CLI, most editors)',
   (folder, path) => {
     const temp = join(folder, '.plan.md.tmp');
     writeFileSync(temp, '# Plan\n\nThe importer ships in May.\n');
