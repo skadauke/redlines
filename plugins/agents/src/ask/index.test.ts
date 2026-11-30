@@ -57,6 +57,8 @@ interface Options {
   closed?: AskOptions['closed'];
   bubbleSize?: AskOptions['bubbleSize'];
   keepInChat?: AskOptions['keepInChat'];
+  /** The host writes an agent's edit, as the app does (#1593). */
+  edits?: boolean;
 }
 
 function mount(options: Options = {}) {
@@ -124,6 +126,15 @@ function mount(options: Options = {}) {
     },
     ...(options.pinToRail ? { pinToRail: options.pinToRail } : {}),
     ...(options.closed ? { closed: options.closed } : {}),
+    ...(options.edits
+      ? {
+          edits: {
+            apply: (next: string, step: { group: string; agent: string }, base?: string) => {
+              editor.applyAgentEdit(next, step, base);
+            },
+          },
+        }
+      : {}),
     ...(options.bubbleSize ? { bubbleSize: options.bubbleSize } : {}),
     ...(options.keepInChat ? { keepInChat: options.keepInChat } : {}),
     ...(options.chat === true
