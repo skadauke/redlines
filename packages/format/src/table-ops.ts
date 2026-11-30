@@ -298,19 +298,19 @@ function headerCheck(op: TableOp & { kind: 'insertRows' }, table: TableRead, par
 /** Where the new rows go: the end of the line of the row they go below. */
 function insertionPoint(table: TableRead, text: string, after: number): number {
   if (!Number.isInteger(after) || after < 0 || after >= table.rows.length) {
-    throw new EditError('There is no such row in this table.');
+    throw new EditError('That row is no longer there.');
   }
   if (after === 0) return table.delimiter.to;
   return lineEnd(text, table.rows[after]?.from ?? table.to);
 }
 
-const NO_SUCH_ROW = 'There is no such row in this table.';
+const NO_SUCH_ROW = 'That row is no longer there.';
 
 function tableOf(text: string, parsed: Parsed, op: TableOp): TableRead {
   const table = readTables(text, parsed).find((t) => t.from === op.table);
-  if (!table) throw new EditError('There is no table there.');
+  if (!table) throw new EditError('That table is no longer there.');
   if (op.kind === 'insertRows' && (!Number.isInteger(op.count) || op.count < 1)) {
-    throw new EditError('Insert at least one row.');
+    throw new EditError('Choose at least 1.');
   }
   if (op.kind === 'insertCols' && (!Number.isInteger(op.count) || op.count < 1)) {
     throw new EditError('Insert at least one column.');
@@ -573,7 +573,7 @@ function moveRows(
   ctx: EditContext | null,
 ): TableEdit {
   if (!Number.isInteger(to) || to < 0 || to > table.rows.length) {
-    throw new EditError('There is no such place in this table.');
+    throw new EditError('That part of the table is no longer there.');
   }
   const pending = pendingOf(table, parsed);
   const refusal = ruleTwo('moveRows', pending, ctx !== null);
@@ -1002,7 +1002,7 @@ function insertCols(
   }
   const columns = table.aligns.length;
   if (!Number.isInteger(op.after) || op.after < 0 || op.after > columns) {
-    throw new EditError('There is no such place in this table.');
+    throw new EditError('That part of the table is no longer there.');
   }
   const grid = gridOf(text, table, parsed);
   const shape = newColumnShape(text, grid);
@@ -1196,7 +1196,7 @@ function moveCols(
 ): TableEdit {
   const columns = table.aligns.length;
   if (!Number.isInteger(to) || to < 0 || to > columns) {
-    throw new EditError('There is no such place in this table.');
+    throw new EditError('That part of the table is no longer there.');
   }
   const pending = pendingOf(table, parsed);
   const refusal = ruleTwo('moveCols', pending, ctx !== null);

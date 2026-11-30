@@ -48,7 +48,7 @@ import {
 } from './history.ts';
 import { labelOf } from './names.ts';
 
-export const UNDO_AFTER_RELOAD = 'Undo isn’t available after the file changed on disk.';
+export const UNDO_AFTER_RELOAD = 'Undo starts again after the file reloads from disk.';
 export const REDO_AFTER_RELOAD = 'Redo isn’t available after the file changed on disk.';
 
 /** An empty history, which the history starts over with. */
