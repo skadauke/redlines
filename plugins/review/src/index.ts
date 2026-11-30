@@ -193,7 +193,7 @@ export interface ReviewOptions extends RailOptions {
   refuse?: (message: string) => void;
 }
 
-const NO_CHANGE = 'Put the caret in a tracked change to decide it.';
+const NO_CHANGE = 'Put the caret in a change first.';
 const NO_CHANGES = 'There are no changes to review.';
 
 /** Why Add Comment can't run where the selection is, or undefined: Plain shows markers as text, and
