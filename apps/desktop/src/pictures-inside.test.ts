@@ -198,4 +198,49 @@ describe('a CRLF file and a pending deletion', () => {
     expect(shown[0]!.text).toContain('1 picture in a pending change stays inside the text');
     expect(shown[0]!.timeout).toBeUndefined();
   });
+
+  it('counts a picture whose save failed apart from one in a pending change, and names it', async () => {
+    const uri = toDataUri(PNG, 'image/png');
+    const other = toDataUri(new Uint8Array([...PNG, 1]), 'image/png');
+    const editor = load(`A ![x](${uri}) B ![y](${other}) <!--del k3x9 ![z](${uri})-->\n`);
+    const shown: NotificationOptions[] = [];
+    const addImages = vi
+      .fn()
+      .mockResolvedValueOnce({ paths: ['images/picture-1.png'], refused: [] })
+      .mockResolvedValueOnce({ paths: [], refused: ['Too large.'] });
+    await saveEmbeddedAsFiles({
+      host: { addImages },
+      view: editor.view,
+      path: '/d/a.md',
+      folderName: () => 'images',
+      show: (options) => shown.push(options),
+    });
+    const text = shown[0]!.text;
+    expect(text).toContain('1 picture in a pending change stays inside the text');
+    expect(text).toContain(
+      '1 picture couldn’t be saved, and stays inside the text: “picture-2.png”.',
+    );
+    expect(text).toContain('Too large.');
+  });
+
+  it('does not call a picture whose save failed a pending change', async () => {
+    const uri = toDataUri(PNG, 'image/png');
+    const other = toDataUri(new Uint8Array([...PNG, 1]), 'image/png');
+    const editor = load(`A ![x](${uri}) B ![y](${other})\n`);
+    const shown: NotificationOptions[] = [];
+    await saveEmbeddedAsFiles({
+      host: {
+        addImages: vi
+          .fn()
+          .mockResolvedValueOnce({ paths: ['images/picture-1.png'], refused: [] })
+          .mockRejectedValueOnce(new Error('Disk full.')),
+      },
+      view: editor.view,
+      path: '/d/a.md',
+      folderName: () => 'images',
+      show: (options) => shown.push(options),
+    });
+    expect(shown[0]!.text).not.toContain('pending change');
+    expect(shown[0]!.text).toContain('“picture-2.png”');
+  });
 });
