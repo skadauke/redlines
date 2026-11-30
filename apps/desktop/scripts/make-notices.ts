@@ -361,6 +361,13 @@ const REPOSITORY_LICENSES: { match: RegExp; file: string; from: string }[] = [
     from: 'https://github.com/knurling-rs/defmt, LICENSE-MIT',
   },
   {
+    // The Servo project's repository has no license file; this is MPL-2.0's canonical text, which
+    // is the same for every project under it (the copy cssparser ships).
+    match: /^selectors$/,
+    file: 'mpl-2.0.LICENSE',
+    from: 'the MPL-2.0 text, as the cssparser crate ships it',
+  },
+  {
     match: /^rquickjs-core$/,
     file: 'rquickjs.LICENSE',
     from: 'https://github.com/DelSkayn/rquickjs, LICENSE',

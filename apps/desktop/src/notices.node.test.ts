@@ -121,7 +121,7 @@ describe('the acknowledgements list what the app ships', () => {
         /\n(\S+) is licensed under [^\n]*\.\n(?:Copyright: [^\n]*\n)?The package ships no license file/g,
       ),
     ].map((match) => match[1]);
-    expect(bare).toEqual(['selectors']);
+    expect(bare).toEqual([]);
     // objc2-foundation has a `copying.rs`, which is code, not a license.
     expect(FILE).not.toContain('use objc2::extern_protocol;');
     expect(FILE).toContain('Copyright 2026 Mads Marquart');
