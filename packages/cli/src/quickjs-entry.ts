@@ -5,6 +5,7 @@
 
 import { run } from './run.ts';
 import type { CliIo, OpenDocument } from './run.ts';
+import { EditError } from '@redlines/format';
 import { notUtf8 } from './files.ts';
 
 /** What the program gives the logic. A method may return its result or a promise of it, and a
@@ -66,8 +67,8 @@ function attempt<T>(call: () => T): Promise<T> {
 
 /**
  * The file at `path` as a window of the running Redlines holds it, or null. The app answers
- * `{"open": path}` with `{"text": …}` for a file it has open (and with anything else for one it
- * hasn't), and `{"apply": next, "agent": name}` with `{"ok": true, "dropped": n}` or
+ * `{"open": path}` with `{"text": …}` for a file it has open, `{"error": why}` when the window
+ * holding it doesn't answer, and anything else for a file it hasn't open, and `{"apply": next, "agent": name}` with `{"ok": true, "dropped": n}` or
  * `{"error": why}` (`src-tauri/src/command_line/documents.rs`).
  */
 function openInApp(
@@ -76,7 +77,10 @@ function openInApp(
 ): OpenDocument | null {
   const answer = call(JSON.stringify({ open: path }));
   if (answer === null || answer === undefined) return null;
-  const read = JSON.parse(answer) as { text?: unknown };
+  const read = JSON.parse(answer) as { text?: unknown; error?: unknown };
+  // A window holds the file and can't say what it shows: the command fails rather than write the
+  // file behind it.
+  if (typeof read.error === 'string') throw new EditError(`${read.error} Run the command again.`);
   if (typeof read.text !== 'string') return null;
   return {
     text: read.text,

@@ -27,9 +27,11 @@ const IDENTIFIER: &str = "md.redlines.editor";
 const SOCKET_IN_SUPPORT: &str = "cli/s";
 
 /// How long the app may take to answer a line: a window may be busy, but a command doesn't wait
-/// for ever.
+/// for ever. Longer than the app waits for a window to take an edit (`APPLY_PATIENCE`, 30 s, in
+/// `src-tauri/src/command_line/documents.rs`), so that the app always answers first: a command that
+/// says the edit wasn't taken never leaves it to land later, and twice once run again.
 #[cfg(unix)]
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(45);
 
 /// The socket the app listens on, or none to ask.
 #[cfg(unix)]

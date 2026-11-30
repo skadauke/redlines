@@ -1114,3 +1114,19 @@ fn an_edit_writes_the_file_when_the_app_isnt_running() {
         assert!(fs::read_to_string(&file).unwrap().contains("April"));
     }
 }
+
+#[test]
+fn an_edit_fails_and_writes_nothing_when_the_window_holding_the_file_doesnt_answer() {
+    let folder = Folder::new();
+    let file = folder.file("plan.md", PLAIN);
+    let socket = folder.at("s");
+    let app = fake_app(&socket, |_| {
+        "{\"error\":\"The window is busy.\"}".to_owned()
+    });
+    let args = [&["--old", "March", "--new", "April"], &AS_CLAUDE[..]].concat();
+    let done = redlines_with_app(&socket, &file, "str-replace", &args);
+    assert_eq!(done.code, Some(1), "{}", done.stderr);
+    assert_eq!(done.stderr, "The window is busy. Run the command again.\n");
+    assert_eq!(fs::read_to_string(&file).unwrap(), PLAIN);
+    assert_eq!(app.join().unwrap().len(), 1);
+}

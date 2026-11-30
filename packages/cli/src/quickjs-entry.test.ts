@@ -91,6 +91,20 @@ describe('a file open in the running Redlines (#1351)', () => {
     }
   });
 
+  it('fails, and writes nothing, when the window holding the file doesn’t answer', async () => {
+    const files = { 'plan.md': PLAIN };
+    const out: string[] = [];
+    const appCall = () => JSON.stringify({ error: 'The window is busy.' });
+    Object.assign(globalThis, { __host: { ...host(files, out), appCall } });
+    const code = await globalThis.redlinesMain([
+      ...['str-replace', 'plan.md', '--old', 'March', '--new', 'April'],
+      ...['--as', 'claude-ada', '--for', 'ada'],
+    ]);
+    expect(code).toBe(1);
+    expect(out.join('')).toBe('The window is busy. Run the command again.\n');
+    expect(files['plan.md']).toBe(PLAIN);
+  });
+
   it('fails when the app answers the edit with why it can’t take it', async () => {
     const files = { 'plan.md': PLAIN };
     const out: string[] = [];

@@ -83,6 +83,16 @@ describe('a file open in Redlines', () => {
     expect(result.operations).toEqual([]);
   });
 
+  it('fails, and writes nothing, when the window holding the file doesn’t answer', async () => {
+    const busy =
+      'The window that has the file open in Redlines didn’t answer. Run the command again.';
+    const running = app({ 'plan.md': PLAIN }, { busy });
+    const result = await redlines(SUGGEST, { 'plan.md': PLAIN }, { app: running });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe(`${busy}\n`);
+    expect(result.operations).toEqual([]);
+  });
+
   it('names the command line for a decision, which names nobody', async () => {
     const suggested = await redlines(SUGGEST, { 'plan.md': PLAIN });
     const text = suggested.files['plan.md']!;

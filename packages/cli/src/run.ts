@@ -64,7 +64,8 @@ export interface CliIo {
   ): Promise<{ bytes: Uint8Array; notes: string[] }>;
   /**
    * The file at `path` (its real path) as a window of the running Redlines holds it, or null when
-   * the app isn't running or the file isn't open in it. Absent where no app can be asked.
+   * the app isn't running or the file isn't open in it. Rejects with an `EditError` when a window
+   * holds it but doesn't say what it shows. Absent where no app can be asked.
    */
   openDocument?(path: string): Promise<OpenDocument | null>;
 }
@@ -74,12 +75,14 @@ export const IN_THE_APP =
   'The file is open in Redlines: the edit is in its window, and the file is written when it is saved there.';
 
 /** The window that holds `file`, or null: the app is asked by the file's real path, and an app that
- * can't be asked holds nothing. */
+ * can't be asked holds nothing. An app that says a window holds it but can't tell what it shows
+ * (an `EditError`) fails the command: the file isn't to be written behind that window. */
 async function openIn(io: CliIo, file: string): Promise<OpenDocument | null> {
   if (!io.openDocument) return null;
   try {
     return await io.openDocument(await io.realpath(file));
-  } catch {
+  } catch (error) {
+    if (error instanceof EditError) throw error;
     return null;
   }
 }

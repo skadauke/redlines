@@ -49,8 +49,15 @@ const SOCKET_PATH_LIMIT: usize = 104;
 const MAX_LINE: u64 = 256 * 1024 * 1024;
 
 /// How long a window may take to say what it shows, and to take an edit.
+/// The program waits longer for each answer (`PATIENCE`, 45 s, in `redlines/src/app.rs`), so that
+/// these always end first.
 const READ_PATIENCE: Duration = Duration::from_secs(10);
 const APPLY_PATIENCE: Duration = Duration::from_secs(30);
+
+/// Why a command can't go on with a window that holds its file but doesn't answer: the file isn't
+/// to be written behind it, so the command is to run again.
+const BUSY: &str =
+    "The window that has the file open in Redlines didn't answer: it may be opening or busy.";
 
 /// How long a command may leave the app waiting for its next line.
 const COMMAND_PATIENCE: Duration = Duration::from_secs(60);
@@ -180,12 +187,14 @@ pub fn serve(stream: UnixStream, windows: &dyn Windowing) -> io::Result<()> {
         return Ok(());
     };
     let path = PathBuf::from(open);
-    let shown = windows.holding(&path).and_then(|label| {
-        let read = windows.ask(&label, READ_PATIENCE, &|id| Asked::Read { id })?;
-        Some((label, read.text?))
-    });
-    let Some((label, base)) = shown else {
+    let Some(label) = windows.holding(&path) else {
         return say(json!({ "open": false }));
+    };
+    // A window that holds the file and doesn't say what it shows (it is opening, or busy) is no
+    // reason to write the file behind it: the command fails, and runs again.
+    let read = windows.ask(&label, READ_PATIENCE, &|id| Asked::Read { id });
+    let Some(base) = read.and_then(|read| read.text) else {
+        return say(json!({ "error": BUSY }));
     };
     say(json!({ "text": base }))?;
     let Some(Line::Apply { apply, agent }) = read_line(&mut reader) else {
@@ -208,6 +217,43 @@ pub fn serve(stream: UnixStream, windows: &dyn Windowing) -> io::Result<()> {
         Some(answer) => say(json!({ "ok": true, "dropped": answer.dropped.unwrap_or(0) })),
         None => say(json!({ "error": "The window didn't answer." })),
     }
+}
+
+/// Whether the program at the other end of `stream` runs as this app's user. The socket's folder
+/// lets nobody else in already; this asks the system as well.
+fn same_user(stream: &UnixStream) -> bool {
+    use std::os::fd::AsRawFd;
+    let fd = stream.as_raw_fd();
+    #[cfg(target_os = "linux")]
+    let peer = {
+        let mut credentials = libc::ucred {
+            pid: 0,
+            uid: 0,
+            gid: 0,
+        };
+        let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        // SAFETY: `credentials` and `length` are ours, of the size the call is told, and live
+        // through it.
+        let got = unsafe {
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                std::ptr::from_mut(&mut credentials).cast(),
+                &mut length,
+            )
+        };
+        (got == 0).then_some(credentials.uid)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let peer = {
+        let (mut uid, mut gid) = (0, 0);
+        // SAFETY: `uid` and `gid` are ours, and live through the call.
+        let got = unsafe { libc::getpeereid(fd, &mut uid, &mut gid) };
+        (got == 0).then_some(uid)
+    };
+    // SAFETY: `geteuid` reads the process's own id, and can't fail.
+    peer == Some(unsafe { libc::geteuid() })
 }
 
 /// The app's windows, as a command reaches them.
@@ -284,6 +330,10 @@ pub fn set_up(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            // Another user's program is never served.
+            if !same_user(&stream) {
+                continue;
+            }
             let windows = AppWindows(app.clone());
             thread::spawn(move || {
                 let _ = serve(stream, &windows);
@@ -386,14 +436,19 @@ mod tests {
     }
 
     #[test]
-    fn says_no_window_holds_a_file_that_none_does_or_that_doesnt_answer() {
+    fn says_no_window_holds_a_file_that_none_does() {
         let windows = Fake::new(vec![]);
         let said = talk(&windows, &[r#"{"open":"/docs/other.md"}"#]);
         assert_eq!(said, [r#"{"open":false}"#]);
         assert!(windows.asked.borrow().is_empty());
+    }
+
+    #[test]
+    fn says_a_window_that_holds_the_file_and_doesnt_answer_is_busy_never_that_none_holds_it() {
+        // The command is not to write the file behind it.
         let silent = Fake::new(vec![None]);
         let said = talk(&silent, &[r#"{"open":"/docs/plan.md"}"#]);
-        assert_eq!(said, [r#"{"open":false}"#]);
+        assert_eq!(said, [json!({ "error": BUSY }).to_string()]);
     }
 
     #[test]
@@ -475,6 +530,12 @@ mod tests {
         );
         assert_eq!(got.and_then(|answer| answer.text).as_deref(), Some("Mine"));
         assert!(pending.lock().is_empty());
+    }
+
+    #[test]
+    fn serves_a_program_of_its_own_user() {
+        let (app, _command) = UnixStream::pair().unwrap();
+        assert!(same_user(&app));
     }
 
     #[test]

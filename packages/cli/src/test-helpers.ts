@@ -1,5 +1,6 @@
 // Helpers shared by the tests of the command line. They are not part of the package.
 
+import { EditError } from '@redlines/format';
 import { run } from './run.ts';
 import type { CliIo } from './run.ts';
 
@@ -17,6 +18,8 @@ export interface FakeApp {
   refuse?: string;
   /** Whether it can't be reached at all. */
   unreachable?: boolean;
+  /** Why the window holding the file can't say what it shows, if it can't. */
+  busy?: string;
 }
 
 /** The time of every test, with the seconds and milliseconds that the ledger leaves out. */
@@ -120,6 +123,7 @@ export async function redlines(
       later(() => {
         if (app.unreachable) throw new Error('ECONNREFUSED');
         app.asked.push(path);
+        if (app.busy !== undefined) throw new EditError(app.busy);
         const text = app.open[path];
         if (text === undefined) return null;
         return {

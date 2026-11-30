@@ -1971,7 +1971,13 @@ command asks it first: when a window holds the file, the command reads what the 
 unsaved edits and all, and hands it the edit, which lands as the agent's step, placed on what the
 person typed meanwhile, as the agent's tracked changes; the file is written when it is saved there,
 and the command says so on stderr. When the app isn't running or no window holds the file, the
-command reads and writes the file as before. `REDLINES_APP_SOCKET` names another socket, or none.
+command reads and writes the file as before. A window that holds the file and doesn't answer (it is
+opening, or busy) fails the command, which says to run it again: the file is never written behind
+an open window. The app serves only programs of its own user, and the program waits longer for an
+answer than the app waits for a window, so a command that says its edit wasn't taken never has it
+land later. A socket's path is limited to 103 bytes on the Mac: where the support folder's path is
+longer (a very long account name), the app doesn't listen, and every command writes the file as
+before. `REDLINES_APP_SOCKET` names another socket, or none.
 
 Preferences › General › Command line › Install links `/usr/local/bin/redlines` to the app's copy,
 and makes that folder if it is missing. macOS puts `/usr/local/bin` on every shell's `PATH`
