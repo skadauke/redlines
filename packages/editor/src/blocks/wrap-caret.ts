@@ -14,7 +14,8 @@
 // tracked layer has written the deletion (at the highest precedence the filters run last, as
 // `keyCaret`'s does), finds it by that state.
 import { type Extension, EditorSelection, EditorState, Prec } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, RectangleMarker, layer } from '@codemirror/view';
+import { pastHidden } from '../tracked/decorations.ts';
 
 /** Where the caret's row starts, for a state in which Backspace was pressed with the caret on a wrapped row. */
 const rowStarts = new WeakMap<EditorState, number>();
@@ -64,5 +65,95 @@ const keepRow = Prec.highest(
   }),
 );
 
+// With Track Changes on the deleted character is a hidden range, and CodeMirror draws it as a widget
+// with a zero-width buffer image on each side. The buffer in front of it stays at the end of the row
+// above when the widget starts the next one, so that every place in front of the widget is, to the
+// browser, the end of the row above: no side of the offset reaches the row below (#1703). When the
+// caret is at such an offset and asks for the lower side, the editor draws its own caret at the start
+// of the lower row (a layer), and the browser's is made clear for as long as it does.
+
+/** The editor's own caret, drawn when the browser's would be at the end of the row above. */
+const OWN = 'rl-own-caret';
+const SHOWN = 'rl-own-caret-on';
+
+/** The rectangle of what is drawn at `end` (the widget before it, or its text), where the caret belongs, if that is a row below the caret's. */
+function lowerRow(view: EditorView, head: number, end: number): DOMRect | null {
+  let node: Node | null;
+  try {
+    const at = view.domAtPos(end, 1);
+    node = at.node.nodeType === Node.TEXT_NODE ? at.node : (at.node.childNodes[at.offset] ?? null);
+    const above = view.coordsAtPos(head, -1);
+    if (!node || !above) return null;
+    // The hidden range's widget stands before `end`, between buffers: what is drawn of it is where
+    // the caret is, and when it draws nothing (Simple and Clean) the text after it.
+    let rect: DOMRect | null = null;
+    for (let sibling = node.previousSibling; sibling; sibling = sibling.previousSibling) {
+      if (sibling instanceof HTMLImageElement) continue;
+      if (sibling instanceof HTMLElement) {
+        const box = sibling.getBoundingClientRect();
+        if (box.width > 0) rect = box;
+      }
+      break;
+    }
+    if (!rect) {
+      const range = document.createRange();
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (!(node as Text).length) return null;
+        range.setStart(node, 0);
+        range.setEnd(node, 1);
+      } else range.selectNode(node);
+      rect = range.getBoundingClientRect();
+    }
+    if (!rect.height) return null;
+    return (rect.top + rect.bottom) / 2 > above.bottom ? rect : null;
+  } catch {
+    // No layout to ask (the view isn't shown).
+    return null;
+  }
+}
+
+const ownCaret = layer({
+  above: true,
+  class: 'rl-own-caret-layer',
+  markers(view) {
+    const { main } = view.state.selection;
+    let rect: DOMRect | null = null;
+    if (view.hasFocus && view.state.selection.ranges.length === 1 && main.empty && main.assoc > 0) {
+      const end = pastHidden(view.state, main.head, true);
+      if (end > main.head) rect = lowerRow(view, main.head, end);
+    }
+    view.contentDOM.classList.toggle(SHOWN, rect !== null);
+    if (!rect) return [];
+    const base = view.scrollDOM.getBoundingClientRect();
+    return [
+      new RectangleMarker(
+        OWN,
+        rect.left - base.left + view.scrollDOM.scrollLeft,
+        rect.top - base.top + view.scrollDOM.scrollTop,
+        null,
+        rect.height,
+      ),
+    ];
+  },
+  update: (update) =>
+    update.docChanged ||
+    update.selectionSet ||
+    update.focusChanged ||
+    update.geometryChanged ||
+    update.viewportChanged ||
+    update.transactions.length > 0,
+});
+
+const ownCaretTheme = EditorView.baseTheme({
+  [`.${SHOWN}`]: { caretColor: 'transparent' },
+  [`.${OWN}`]: {
+    position: 'absolute',
+    width: '0',
+    borderLeft: '1.5px solid var(--rl-caret, var(--rl-author-me, var(--rl-author-1)))',
+    animation: 'rl-own-caret-blink 1.2s steps(1) infinite',
+  },
+  '@keyframes rl-own-caret-blink': { '50%': { opacity: '0' } },
+});
+
 /** Backspace's caret stays on the row it was on. */
-export const wrapCaret: Extension = [keepRow, noteRow];
+export const wrapCaret: Extension = [keepRow, noteRow, ownCaret, ownCaretTheme];

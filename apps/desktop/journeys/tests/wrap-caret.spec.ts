@@ -4,7 +4,7 @@
 // that row, where the character was, and not at the end of the row above. WebKit draws the caret, and
 // `j.caretBox()` finds it in a screenshot, since `coordsAtPos` can't say which side it is on.
 import type { Journey } from '../src/journey.ts';
-import { expect, known, test } from '../src/journey.ts';
+import { expect, test } from '../src/journey.ts';
 
 // A paragraph that wraps at the window's width, twice.
 const LONG =
@@ -122,18 +122,42 @@ test.describe('Backspace at the start of a wrapped row (#1555)', () => {
   // With Track Changes on the deleted character is a hidden range, drawn as a widget with a
   // zero-width buffer on each side (a struck character in Redlines, nothing in Simple and Clean). The
   // buffer in front stays at the end of the row above, and every place in front of the widget is
-  // there: no side of the offset reaches the row below (#1703). A click on the left edge of the
-  // struck character in Redlines is drawn there too.
+  // there for the browser: the editor draws its own caret at the start of the second row (#1703).
   for (const view of ['redlines', 'simple', 'clean'] as const) {
-    known(
-      1703,
-      `does the same with Track Changes on, in ${view}`,
-      /the caret is drawn on the second row/,
-      async ({ start }) => {
-        const j = await start({ doc: `Intro.\n\n${LONG}\n\nOutro.\n`, tracking: true, view });
-        await backspaceAtTheWrap(j, 'The quick');
-      },
-    );
+    test(`does the same with Track Changes on, in ${view}`, async ({ start }) => {
+      const j = await start({ doc: `Intro.\n\n${LONG}\n\nOutro.\n`, tracking: true, view });
+      await backspaceAtTheWrap(j, 'The quick');
+    });
+  }
+
+  // A click on either side of the wrap, with the deletion there, lands where it was clicked.
+  for (const view of ['redlines', 'simple'] as const) {
+    test(`a click on either side of the tracked deletion lands where it was clicked, in ${view}`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: `Intro.\n\n${LONG}\n\nOutro.\n`, tracking: true, view });
+      const { wrap, first, second } = await wrapAfter(j, 'The quick');
+      await clickAfterFirstOfSecondRow(j, wrap);
+      await j.press('Backspace');
+      const right = await j.page.evaluate(
+        () => window.__redlines!.editor.view.contentDOM.getBoundingClientRect().right,
+      );
+      await j.page.mouse.click(
+        Math.min(right - 2, first.left + 30),
+        (first.top + first.bottom) / 2,
+      );
+      expect(
+        sits(await j.caretBox(), first, first.left),
+        'a click at the end of the first row is drawn there',
+      ).toBe(true);
+      // In Simple the hidden character has no left edge to click on: the click lands after it.
+      if (view !== 'redlines') return;
+      await j.page.mouse.click(second.left + 1, (second.top + second.bottom) / 2);
+      expect(
+        sits(await j.caretBox(), second, second.left),
+        'a click at the start of the second row is drawn there',
+      ).toBe(true);
+    });
   }
 });
 

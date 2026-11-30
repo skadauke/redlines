@@ -177,6 +177,14 @@ export class Journey {
    */
   async caretBox(): Promise<{ left: number; top: number; right: number; bottom: number } | null> {
     await this.settle();
+    // The editor's own caret, drawn where the browser's would be at the end of the row above (#1703).
+    const own = await this.page.evaluate(() => {
+      const el = document.querySelector('.rl-own-caret');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    if (own) return own;
     const clip = await this.page.evaluate(() => {
       const box = window.__redlines!.editor.view.scrollDOM.getBoundingClientRect();
       const x = Math.max(0, Math.floor(box.left));
