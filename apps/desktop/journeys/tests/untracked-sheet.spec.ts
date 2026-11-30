@@ -111,6 +111,26 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     expect(await j.text()).not.toContain('<!--');
   });
 
+  test('a table operation that no tracked write holds asks the same question', async ({
+    start,
+  }) => {
+    // An unclosed `<!--` in the header: no mark can be written in the table, tracked or widened.
+    const doc = '| A | B <!-- x |\n| - | - |\n| a1 | b1 |\n';
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    await j.caretAfter('a1');
+    expect(await j.menu('Align Center')).toBe(true);
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet.locator('.rl-sheet-title')).toHaveText(
+      "This change to the table can't be tracked. Make the edit without tracking?",
+    );
+    await expect(sheet.locator('.rl-sheet-detail')).toHaveText(
+      'Without tracking, the edit leaves no change to accept or reject.',
+    );
+    await expect(sheet.getByRole('checkbox')).toHaveCount(1);
+    expect(await j.text()).toBe(doc);
+    await j.shot('sheet-table');
+  });
+
   test('Plain asks once for a word, and the answer holds for the run', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: true, view: 'raw' });
     await j.caretAfter('then more');

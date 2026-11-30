@@ -328,7 +328,9 @@ describe('an operation that no tracked write holds', () => {
     // Not refused: the edit is held for the sheet, and the file is as it was until it answers.
     expect(asked.filter((line) => line.startsWith('notice:'))).toEqual([]);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(asked).toEqual(["This change to the table can't be tracked. Make the edit without tracking?"]);
+    expect(asked).toEqual([
+      "This change to the table can't be tracked. Make the edit without tracking?",
+    ]);
     expect(editor.getDoc()).toBe(UNCLOSED);
   });
 });
