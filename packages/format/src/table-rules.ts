@@ -462,6 +462,68 @@ export function pastRowMark(table: TableRead, text: string, at: number): number 
   return at;
 }
 
+/** The marker of an inserted row or column, at the end of the text it is matched against. */
+const TABLE_MARK_BEFORE = /<!--ins ([a-z0-9]+) (?:row|col)-->$/;
+/** The marker of an inserted row or column after the spaces at the start of the text. */
+const TABLE_MARK_AFTER = /^[ \t]*<!--ins ([a-z0-9]+) (?:row|col)-->/;
+
+/**
+ * `edits` with each that starts at an inserted row's or column's marker made past the marker and
+ * the one space after it (format §3.7), where the text of the cell starts. Accepting the row or
+ * column takes the marker and the space after it, whatever follows; with a mark between the two
+ * it took only the marker, and the orders of deciding the two wrote other spaces (#1787). So text
+ * typed right after the marker, or in front of it at the start of its cell, goes after the space,
+ * with a space after it where the cell's text follows, so that it reads as it was typed; a deletion
+ * or a replacement from the marker leaves the space out, and the space alone writes nothing.
+ */
+export function pastTableMarks(text: string, edits: readonly TextChange[]): TextChange[] {
+  // Cheap first, for a key anywhere in the file: a marker is right at the edit.
+  const near = edits.map((edit) => {
+    const before = TABLE_MARK_BEFORE.exec(text.slice(Math.max(0, edit.from - 40), edit.from));
+    if (before && /^[ \t]/.test(text.charAt(edit.from))) {
+      return { id: before[1] ?? '', past: edit.from + 1 };
+    }
+    if (edit.from !== edit.to) return null;
+    // In front of the marker, at the start of its cell: only spaces after the cell's pipe.
+    if (!/\|[ \t]*$/.test(text.slice(lineStart(text, edit.from), edit.from))) return null;
+    const after = TABLE_MARK_AFTER.exec(text.slice(edit.from, edit.from + 60));
+    if (!after) return null;
+    const end = edit.from + after[0].length;
+    return /^[ \t]/.test(text.charAt(end)) ? { id: after[1] ?? '', past: end + 1 } : null;
+  });
+  if (near.every((found) => found === null)) return [...edits];
+  const marks = parse(text).marks;
+  const isTableMark = (id: string) =>
+    marks.some(
+      (mark) =>
+        mark.id === id && mark.kind === 'ins' && (mark.payload === 'row' || mark.payload === 'col'),
+    );
+  const out: TextChange[] = [];
+  edits.forEach((edit, i) => {
+    const found = near[i];
+    if (!found || !isTableMark(found.id)) {
+      out.push(edit);
+      return;
+    }
+    const { past } = found;
+    // Typed in front of the space, the text was a word apart from the cell's text after it.
+    const apart =
+      edit.from === edit.to && edit.insert !== '' && /^[^\s|]/.test(text.slice(past, past + 1));
+    const moved = {
+      from: past,
+      to: Math.max(edit.to, past),
+      insert: apart ? `${edit.insert} ` : edit.insert,
+    };
+    // Where the edit made past the space would touch another of the edits, it stays as it was.
+    const touches = edits.some(
+      (other, k) => k !== i && other.from <= moved.to && moved.from <= other.to,
+    );
+    if (touches) out.push(edit);
+    else if (moved.from !== moved.to || moved.insert !== '') out.push(moved);
+  });
+  return out;
+}
+
 /**
  * `at`, or the place before the closing pipe of the header row that it is after: a marker after the pipe
  * is a cell more than the delimiter row has, and the header and the table are no longer read (#955,

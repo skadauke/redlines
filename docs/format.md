@@ -429,7 +429,10 @@ Your own pending changes don't count:
     end of the line rest in front of it, #434). The block is read by its text, not by the side of a
     marker.
   - *What is all your own.* Every character of the line or lines the change reads or writes is inside
-    insertions of yours, the syntax of the block included. A paragraph you typed qualifies, and so
+    insertions of yours, or the new text of substitutions of yours (which is typed text too, as above:
+    rejecting the substitution gives back its old text, the block change with the rest, and a
+    replacement of a list that Tab or Shift-Tab wrote is edited further in place, not replaced again
+    inside itself, #1321), the syntax of the block included. A paragraph you typed qualifies, and so
     does any paragraph of a document you typed in one go, which is one insertion with your split
     between its paragraphs: the title, the first of them, as the last. A block that is only partly
     yours, such as words typed in front of or behind older text, or into a heading, an item or a quote
@@ -2693,7 +2696,13 @@ that the text of a cell a mark ends is the text in front of the closer.
 - The row's own text carries no marks. Every character outside other people's marks belongs to
   the row's insertion, including text its author types later. Other people's typing, deletions
   and format changes in the row are marked as usual, and accepting one leaves its text in the row,
-  still pending with the row. Typing at the start of the first cell goes after the marker.
+  still pending with the row. Typing at the start of the first cell goes after the marker and the
+  one space after it, where the cell's text starts, whether it is typed right after the marker or
+  in front of it: accepting the row takes the marker and that space, and a mark between the two
+  would leave that space to decide otherwise in some order (#1787). Text typed right after the
+  marker, in front of the cell's text, keeps a space after it, so that it reads as typed; a
+  deletion or a replacement from the marker leaves the marker's space out, and that space alone
+  deleted writes nothing. The same holds for a column's marker in its header cell.
 - Accepting the row removes the marker; other pending marks inside stay pending. Rejecting the row
   removes it with everything in it, and a highlight with a marker in it and the other outside the
   row would be left with one: while a row is pending, a highlight is not made across rows or out
