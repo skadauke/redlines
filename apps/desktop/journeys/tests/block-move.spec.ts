@@ -101,6 +101,60 @@ test.describe('moving blocks @blocks', () => {
     });
   }
 
+  // #1517: Bo typed " More." at the end of the copy of Ada's moved paragraph, beside the move's
+  // insertion. Rejecting the move from its card takes the paragraph back with his text in it,
+  // pending, where his text was left at the new place before, glued to the next paragraph.
+  const EDGE = [
+    '## Notes',
+    '',
+    '<!--del p9kt Two old words.\\n\\n-->',
+    '',
+    'Next paragraph.',
+    '',
+    '<!--ins jk7d-->',
+    '',
+    'Two old words.<!--/jk7d--><!--ins bbdp--> More.<!--/bbdp--><!--split zktk-->',
+    '',
+    'Last.',
+    '',
+    '',
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    '  p9kt: {by: ada, at: 2026-10-31T09:00Z, group: s77m, move: jk7d}',
+    '  jk7d: {by: ada, at: 2026-10-31T09:00Z, group: s77m, move: p9kt}',
+    '  bbdp: {by: bo, at: 2026-10-31T09:00Z}',
+    '  zktk: {by: ada, at: 2026-10-31T09:00Z, group: s77m}',
+    '-->',
+    '',
+  ].join('\n');
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`rejecting a move takes text typed at its copy's end back with the block, ${scheme} (#1517)`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: EDGE, tracking: true, view: 'redlines', scheme });
+      await j.settle();
+      await j.shot(`copy-edge-before-${scheme}`);
+      await j.page.locator('.rl-ins.rl-moved').first().click();
+      await j.settle();
+      const card = j.page.locator('.rl-card', { hasText: 'Moved block' });
+      await expect(card).toBeVisible();
+      await card.getByRole('button', { name: 'Reject' }).click();
+      await j.settle();
+      await j.page.mouse.move(5, 5);
+      await j.settle();
+      await j.shot(`copy-edge-rejected-${scheme}`);
+      const file = await j.text();
+      expect(body(file), 'the paragraph at its old place, with Bo’s text pending').toContain(
+        '## Notes\n\nTwo old words.<!--ins bbdp--> More.<!--/bbdp-->\n\nNext paragraph.',
+      );
+      expect(body(file), 'nothing left at the new place').toContain('Next paragraph.\n\nLast.');
+    });
+  }
+
   test('a click in selected blocks puts the caret there, and Escape lets a drag go', async ({
     start,
   }) => {

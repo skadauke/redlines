@@ -246,10 +246,19 @@ The window, on the desktop:
   Redlines. R Markdown, Quarto, text and code files it never takes, even where nothing else owns them:
   for those Redlines is only an alternative, since people who write R Markdown, Quarto or code
   have an editor of their choice.
-  Preferences › General › Default app for Markdown says which app opens Markdown files, and Make
-  Redlines the Default asks macOS to open them in Redlines, whichever copy of it. It refuses a copy
-  that won't stay where it runs, as the command line's Install does (§6.3), and says what macOS
-  did. Finder's Get Info changes the choice again.
+  Preferences › General › Default app for Markdown says which app opens Markdown files and which
+  opens `.qmd` files, and Make Redlines the Default asks macOS to open both in Redlines, whichever
+  copy of it. An app opens a type of file, not an extension. `.md` files have Apple's Markdown type;
+  `.qmd` has none of Apple's, so the button asks for the type that this Mac gives `.qmd` when it
+  runs: Quarto's own where no app claims the extension, another app's where one does, which names
+  no app in the code. Another app's type covers that app's other extensions too, and Redlines
+  becomes the app for those files as well, so the row lists them (from the type's own extensions,
+  those whose files really have it) before the button is pressed, and which of them Redlines
+  opens, since it opens only Markdown and text files: ".qmd files open in Example Editor. Their
+  file type is shared with .mdx and .rmd files, which would open in Redlines too, though it opens
+  only .rmd of them." The row says what became of each kind, and asks no more of macOS where the
+  person said no to the first, or macOS refused it with an error. It refuses a copy that won't stay where it runs, as the command line's Install does
+  (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
   Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
   of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
   that doesn't take the link there opens the page nearest to it. The line is drawn only where
@@ -319,7 +328,9 @@ The window, on the desktop:
   works cited stands where the editor draws it. It is drawn again as clean HTML (`documentHtml` of `@redlines/editor`, which Copy
   for Word and the Word export share) into a container that only paper shows, not printed from the
   editor, which draws only the lines in view. Export as PDF writes the same pages to a file chosen
-  in a save panel, with no print dialog. Saving a
+  in a save panel, with no print dialog. Both give WebKit's print operation one page setup, the
+  page's inch of margin in the print info as well as in the page, so that the dialog's preview shows
+  each page as the PDF has it (#1598). Saving a
   document that has no file yet opens the Save dialog in the default folder for new documents
   (Preferences › General), when one is set and still there; otherwise where macOS last saved. Save
   As of a saved document starts in that document's own folder.
@@ -370,7 +381,7 @@ The window, on the desktop:
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
   and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
-  documents) and The app (automatic updates, the default app for Markdown, the Quick Look preview of
+  documents) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
   Markdown files, installing the `redlines` command line, the Dock icon's rotation); Editor has
   Writing (spell check, smart quotes and dashes, closing brackets, the emoji list), Display
   (whether line breaks show their marks, §5.5, whether the word count shows, whether the toolbar is
@@ -1504,10 +1515,14 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   go. The press must go 24 px before the table can drop anywhere, so that a shaking hand moves
   nothing. A Quarto or Pandoc caption (a `:` paragraph after the table) moves with it. With Track
   Changes on it goes to any gap too: a tracked move of a table is written with its rows unsplit
-  (format §3.14, #1279). A table that holds another person's pending change stays where it is, and
-  the blocks it passes move the other way (#1373): the same file once accepted, so the card and the
-  double underline are the moved paragraph's, not the table's, for now; #1463 will draw it as the
-  table moving. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
+  (format §3.14, #1279). A table that holds another person's pending change moves with it: the copy
+  carries their change, which stays theirs, and rejecting the move puts it all back (#1569). Where
+  the copy can't carry it, the table stays where it is, as any block that holds a pending change
+  does, and the blocks it passes move the other way (#1373): the same file once accepted, so the
+  card and the double underline are the moved paragraph's, not the table's. Moved again, a table
+  whose copy carries their change is one move from where it first stood, with one card; moved back
+  there, the move is taken back. A block moved past such a copy is widened, or asks where no unit
+  holds it. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
   A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
   the pointer, Return runs it and Escape closes the menu.
 - **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (no default key:
@@ -1741,11 +1756,14 @@ Export as PDF are built.
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
   is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
-  nested items keep their own markers. A loose list stays as loose as it was. With Track Changes
+  nested items keep their own markers. A loose list stays as loose as it was, and the items of a
+  loose list pasted into a tight one are tight there, as any pasted item takes the target's
+  spacing (#1566: cut from a loose list and pasted into an empty item, they went in as text, two
+  markers on one line). With Track Changes
   on the new items are one insertion, written as Return and typing write them, and every order of
   decisions reads alike. One Undo takes back the whole paste, the selection's deletion with it.
-  Pasting list items into a paragraph outside any list, a paste with a blank line between its
-  items, one with items that hold more than text and nested items, a selection over a marker, and
+  Pasting list items into a paragraph outside any list, one with items that hold more than text
+  and nested items (a second paragraph, code), a selection over a marker, and
   places where Return itself works another way (inside a code span's marks, at a line break inside
   an item's text) go in as text, as they did.
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
@@ -2550,8 +2568,9 @@ one session on one Mac, with no network, no account and no invitation.
 - **Nothing saves on its own** (#1347). The windows talk to each other as sessions on two
   computers would, and the file is written only when someone saves. Until then the unsaved edits
   live in the authority's log, in the app's support folder, and every window of the document shows
-  "Edited". Save in any window saves for all of them: a window that doesn't lead asks the leader,
-  which writes the file once and tells every window what it holds, so that "Edited" clears in each.
+  "Edited". Save in any window saves for all of them: the leader writes the file once, whether
+  its own window saved or another asked it to (a window that doesn't lead asks), and tells every
+  other window what it holds, so that "Edited" clears in each (#1596).
 - **Closing asks once, at the last window.** A window closes without a question while another
   window of the document stays open, and the authority has everything it made: the leader too,
   which writes nothing and hands the log to the next window. The last window with unsaved edits

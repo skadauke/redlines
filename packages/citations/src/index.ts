@@ -14,6 +14,21 @@ export {
   substituteOfCsl,
 } from './format.ts';
 export type { Context, Item, Piece, StyleName, Substitute } from './format.ts';
+export {
+  CROSSREF,
+  bibliographyFieldEdit,
+  bibtexOf,
+  crossrefSearchUrl,
+  crossrefWorkUrl,
+  describeWork,
+  doiOf,
+  inlineReferenceIds,
+  keyOfDoi,
+  parseCrossrefSearch,
+  parseCrossrefWork,
+  suggestKey,
+} from './lookup.ts';
+export type { TextEdit, Work } from './lookup.ts';
 export { formatReference, referenceList } from './references.ts';
 export type { Reference, Run } from './references.ts';
 
