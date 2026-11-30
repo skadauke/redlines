@@ -59,7 +59,7 @@ interface Target {
 }
 
 /** A reference in the text: where it is, and the label it names. */
-interface Reference {
+export interface Reference {
   from: number;
   to: number;
   label: string;
@@ -251,6 +251,11 @@ function read(doc: Text): Read {
 /** The targets of a document by their label (`fig-plot`), the first of each label. */
 export function targetsOf(doc: Text): Map<string, Target> {
   return read(doc).targets;
+}
+
+/** The references of a document (`@fig-plot`), in order, with the label each names. */
+export function referencesOf(doc: Text): readonly Reference[] {
+  return read(doc).references;
 }
 
 /**
