@@ -183,3 +183,32 @@ describe('pasting into an empty item the file reads as an underline (#1706)', ()
     expect(problems).toEqual([]);
   }, 60_000);
 });
+
+// The reviews of #1706 and #1732: text that starts with a line break, pasted there with Track
+// Changes on, was written by the retry as a split under the item's line (`t⏎    - ⏎x`), which
+// leaves `x` out of the list, and next to another person's mark in `t` reads otherwise than the
+// newest view. The retry takes no such text: it falls back to the answer before it, as Return then
+// typing does.
+describe('pasting text that starts with a line break there (#1706, #1732)', () => {
+  const docs = [
+    '- o⏎  - <ins>t</ins>⏎    - ‸⏎',
+    '- o⏎  - <sub t>u</sub>⏎    - ‸⏎',
+    '- o⏎  - t⏎    - ‸⏎',
+    '- o⏎  - t⏎    - ‸⏎- z⏎',
+  ];
+  for (const doc of docs) {
+    for (const paste of ['⏎x', '⏎⏎x', ' ⏎x']) {
+      it(`${doc} + ${paste}`, () => {
+        const result = runScript(
+          { name: doc, doc, keys: [{ paste: paste.replaceAll('⏎', '\n') }], tc: true, expect: {} },
+          { light: true },
+        );
+        if (result.refusals.length > 0) return;
+        expect(
+          Object.entries(invariantProblems(result)).filter(([, found]) => found.length > 0),
+          notation(result.file),
+        ).toEqual([]);
+      });
+    }
+  }
+});
