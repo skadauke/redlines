@@ -453,6 +453,10 @@ describe('blocks', () => {
     select(code.editor, 6);
     expect(code.editor.commands.run('block.code')).toBe(false);
     expect(code.refused).toEqual(['This is already a code block.']);
+    // The command is grayed with that reason as its hint, so the click is never made (#1601).
+    expect(code.editor.getUiState().disabledReasons['block.code']).toBe(
+      'This is already a code block.',
+    );
 
     // Grayed, with its reason as the hint, where it would wrap text in a quote or a list (#1601).
     const quoted = mount('> quoted text\n');
@@ -756,8 +760,46 @@ describe('link popover, keeping the address', () => {
 });
 
 describe('what formatting says when it does nothing', () => {
-  it('says so for a selection of only a marker', () => {
-    const doc = 'One <!--ins k3x9-->two<!--/k3x9--> three.\n';
+  it('formats the text of a change whose marker is all the selection holds (#1601)', () => {
+    // Ada's own insertion, as the ledger says.
+    const doc =
+      'One <!--ins k3x9-->two<!--/k3x9--> three.\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\nmarks:\n  k3x9: {by: ada, at: 2026-11-30T09:00Z}\n-->\n';
+    const { editor, refused } = mount(doc, { tracking: true });
+    select(editor, 6, 14);
+    expect(editor.getUiState().disabledReasons['format.bold']).toBeUndefined();
+    expect(editor.commands.run('format.bold')).toBe(true);
+    expect(refused).toEqual([]);
+    expect(editor.getDoc()).toContain('**two**');
+    // The closer's marker takes the same text.
+    const again = mount(doc, { tracking: true });
+    select(again.editor, doc.indexOf('<!--/k3x9') + 3, doc.indexOf('<!--/k3x9') + 6);
+    expect(again.editor.commands.run('format.italic')).toBe(true);
+    expect(again.editor.getDoc()).toContain('*two*');
+  });
+
+  it('toggles the format of a change whose marker is all the selection holds (#1813 review)', () => {
+    // Ada's own insertion of bold text: Bold on its marker takes the bold off, as Bold on the text
+    // does, with Track Changes on and off.
+    const ledger =
+      '\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\nmarks:\n  k3x9: {by: ada, at: 2026-11-30T09:00Z}\n-->\n';
+    const doc = `One <!--ins k3x9-->**two**<!--/k3x9--> three.${ledger}`;
+    for (const tracking of [true, false]) {
+      const { editor, refused } = mount(doc, { tracking });
+      select(editor, 6, 14);
+      expect(editor.commands.run('format.bold'), String(tracking)).toBe(true);
+      expect(refused, String(tracking)).toEqual([]);
+      expect(editor.getDoc(), String(tracking)).toContain('<!--ins k3x9-->two<!--/k3x9-->');
+    }
+    // And on text that is not bold yet, it puts it on.
+    const plain = `One <!--ins k3x9-->*two*<!--/k3x9--> three.${ledger}`;
+    const { editor } = mount(plain, { tracking: true });
+    select(editor, 6, 14);
+    expect(editor.commands.run('format.italic')).toBe(true);
+    expect(editor.getDoc()).toContain('<!--ins k3x9-->two<!--/k3x9-->');
+  });
+
+  it('says so for a selection of only the marker of a deletion, which holds no text', () => {
+    const doc = 'One <!--del k3x9 two--> three.\n';
     const { editor, refused } = mount(doc, { tracking: true });
     select(editor, 6, 14);
     expect(editor.commands.run('format.bold')).toBe(false);
@@ -765,19 +807,33 @@ describe('what formatting says when it does nothing', () => {
     expect(editor.getDoc()).toBe(doc);
   });
 
-  it('says a list item cannot become a heading or a quote', () => {
-    const { editor, refused } = mount('- One\n- Two\n');
+  it('takes a list item out of its list to be a heading or a quote (#1601)', () => {
+    const heading = mount('- One\n- Two\n');
+    select(heading.editor, 3);
+    expect(heading.editor.getUiState().disabledReasons['block.h2']).toBeUndefined();
+    expect(heading.editor.commands.run('block.h2')).toBe(true);
+    expect(heading.editor.getDoc()).toBe('## One\n- Two\n');
+    const quote = mount('Intro.\n\n- One\n- Two\n');
+    select(quote.editor, 11);
+    expect(quote.editor.commands.run('block.quote')).toBe(true);
+    expect(quote.editor.getDoc()).toBe('Intro.\n\n> One\n- Two\n');
+    const under = mount('- One\n- Two\n- Three\n');
+    select(under.editor, 9);
+    expect(under.editor.commands.run('block.h3')).toBe(true);
+    expect(under.editor.getDoc()).toBe('- One\n### Two\n- Three\n');
+    // Tracked, the list is replaced where a unit holds the change: one change, which rejecting
+    // takes back.
+    const tracked = mount('- One\n- Two\n', { tracking: true });
+    select(tracked.editor, 3);
+    expect(tracked.editor.commands.run('block.h2')).toBe(true);
+    expect(tracked.editor.getDoc()).toContain('<!--sub ');
+    // Where the format can't write it, the old words say how to do it by hand.
+    const { editor, refused, notices } = mount('- One\n  - sub\n- Two\n');
     select(editor, 3);
     expect(editor.commands.run('block.h2')).toBe(false);
-    expect(editor.commands.run('block.quote')).toBe(false);
-    expect(refused).toEqual([
+    expect([...refused, ...notices]).toEqual([
       "A list item can't be made into a heading. Take it out of the list first (Shift-Tab, or Backspace at the start of the item).",
-      "A list item can't be made into a quote. Take it out of the list first (Shift-Tab, or Backspace at the start of the item).",
     ]);
-    // The reasons are the hints of the grayed commands.
-    expect(Object.keys(editor.getUiState().disabledReasons)).toEqual(
-      expect.arrayContaining(['block.h2', 'block.quote']),
-    );
   });
 });
 

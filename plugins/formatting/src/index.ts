@@ -50,6 +50,7 @@ import {
   idsIn,
   type InlineFormat,
   newId,
+  parse,
   type Person,
   type Range,
   type TextChange,
@@ -275,15 +276,12 @@ function headingAs(markdown: string, to: BlockType): string | null {
 }
 
 /** Why the Paragraph menu's block types can't apply where the caret is, or undefined. */
-function blockReason(state: EditorState, to: BlockType, id: string): string | undefined {
+function blockReason(state: EditorState, to: BlockType): string | undefined {
   const { from, empty } = state.selection.main;
   // On an empty paragraph the menu writes the block's syntax there; Body does nothing.
   if (empty && onEmptyLineAt(state)) return undefined;
-  const toggledOff = to !== 'p' && activeBlocks(state).has(id);
-  const what = /^h[1-6]$/.test(to) ? 'a heading' : to === 'quote' ? 'a quote' : null;
-  if (what && !toggledOff && atSelection(state).some(({ name }) => name === 'ListItem')) {
-    return NOT_IN_ITEM(what);
-  }
+  // An item nested in another is grayed for what holds it (`containerReason`); one at the left edge
+  // is taken out of its list where the format can (#1601), and the click says why where it can't.
   if (EMPTY_ITEM.test(state.doc.lineAt(from).text)) return ITEM_NEEDS_TEXT_HINT;
   return containerReason(state, to);
 }
@@ -348,8 +346,8 @@ function containerAt(
  * rather than refused after the click (#1601). A place in a line's indentation or quote marks is
  * read at the line's text, and a caret on either side of it. A selection is grayed where both its
  * ends are in the one container that the format refuses, or where it stays in one list item and
- * reaches a block of the item after its first; a selection of several items, which the format
- * changes as a list, never is.
+ * reaches a block of the item after its first, for any type but another kind of list; a selection
+ * of several items, which the format changes as a list, never is.
  */
 function containerReason(state: EditorState, type: BlockType): string | undefined {
   const body = type === 'p';
@@ -374,7 +372,9 @@ function containerReason(state: EditorState, type: BlockType): string | undefine
   const head = containerAt(first, body, list);
   const tail = containerAt(last, body, list);
   if (head && tail && head.reason === tail.reason && head.at === tail.at) return head.reason;
-  // One item, from its first block into a later one.
+  // One item, from its first block into a later one: but for another kind of list, which changes
+  // the item with every block under it (format §2.6).
+  if (list) return undefined;
   const lastItem = last.find(({ name }) => name === 'ListItem');
   if (tail?.reason === TYPE_INSIDE && lastItem && lastItem.from <= start) return tail.reason;
   const firstItem = first.find(({ name }) => name === 'ListItem');
@@ -472,12 +472,32 @@ function inlineReason(state: EditorState): string | undefined {
   if (inFrontMatter(state, true)) return FRONT_MATTER_HINT;
   const verbatim = nodes.find(({ name }) => CODE_BLOCK.has(name) || name === 'HTMLBlock');
   if (verbatim && range.to <= verbatim.to) return IN_CODE_HINT;
-  if (inMarker(state, range)) return MARKER_ONLY;
+  if (inMarker(state, range) && !changeTextOf(state, range)) return MARKER_ONLY;
   const span = nodes.find(({ name }) => name === 'InlineCode');
   if (span && range.to <= span.to && !(range.from <= span.from && range.to >= span.to)) {
     return IN_CODE_SPAN_HINT;
   }
   if (nodes.some(({ name }) => name === 'LinkReference')) return DEFINES_HINT;
+  return undefined;
+}
+
+/**
+ * The text of the change whose marker holds `range`, which a format command takes in its place
+ * (#1601): a selection of a marker is an accident of selecting. Undefined where the change has no
+ * text there, as a deletion's marker holds its text in the comment.
+ */
+function changeTextOf(state: EditorState, range: Range): Range | undefined {
+  const text = state.doc.toString();
+  for (const mark of parse(text).marks) {
+    for (const segment of mark.segments) {
+      const markers = [segment.open, ...(segment.close ? [segment.close] : [])];
+      if (!markers.some((m) => m.from <= range.from && range.to <= m.to)) continue;
+      const { content } = segment;
+      if (mark.kind === 'del' || content.from >= content.to) return undefined;
+      if (/^\s*$/.test(text.slice(content.from, content.to))) return undefined;
+      return { from: content.from, to: content.to };
+    }
+  }
   return undefined;
 }
 
@@ -752,13 +772,21 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         const on = !texts.every((cell) => wholeIn(view.state, cell, INLINE_NODE[format_]));
         return formatCells({ kind: 'inline', format: format_, on }, `format.${format_}`);
       }
-      const range = target();
-      if (!range) return false;
-      if (inMarker(view.state, range)) {
-        notice(MARKER_ONLY);
-        return false;
+      const picked = target();
+      if (!picked) return false;
+      let range = picked;
+      if (inMarker(view.state, picked)) {
+        const text = changeTextOf(view.state, picked);
+        if (!text) {
+          notice(MARKER_ONLY);
+          return false;
+        }
+        range = text;
       }
-      const on = !atSelection(view.state).some(({ name }) => name === INLINE_NODE[format_]);
+      // On unless the text it takes has the format: where the selection is only a change's marker,
+      // that is the change's text, read at its start as a selection of it would be.
+      const nodes = range === picked ? atSelection(view.state) : around(view.state, range.from, 1);
+      const on = !nodes.some(({ name }) => name === INLINE_NODE[format_]);
       const saidBefore = noticed;
       const done = format(range, { kind: 'inline', format: format_, on }, `format.${format_}`);
       // The parse says the format is on and the format's reader finds none to take off, as it can
@@ -781,17 +809,19 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       }
       const toggledOff = to !== 'p' && activeBlocks(view.state).has(id);
       const what = /^h[1-6]$/.test(to) ? 'a heading' : to === 'quote' ? 'a quote' : null;
-      if (what && !toggledOff && atSelection(view.state).some(({ name }) => name === 'ListItem')) {
-        notice(NOT_IN_ITEM(what));
-        return false;
-      }
+      // A list item is taken out of its list to be a heading or a quote, where the format can write
+      // it (#1601); where it can't, the old words say how to do it by hand.
+      const inItem =
+        what !== null &&
+        !toggledOff &&
+        atSelection(view.state).some(({ name }) => name === 'ListItem');
       // An item with no text can't change type, and the library's words are about another thing.
       const emptyItem = EMPTY_ITEM.test(view.state.doc.lineAt(from).text);
       return format(
         { from, to: end },
         { kind: 'block', to: toggledOff ? 'p' : to },
         'format.block',
-        emptyItem ? () => WRITE_ITEM : undefined,
+        emptyItem ? () => WRITE_ITEM : inItem ? () => NOT_IN_ITEM(what) : undefined,
       );
     };
 
@@ -1166,7 +1196,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       structure: ['heading', 'quote', 'list'],
       twinAs: (twin) => (twin.kind === 'heading' ? headingAs(twin.markdown, to) : null),
       run: block(to, id),
-      disabledReason: (state) => blockReason(state, to, id),
+      disabledReason: (state) => blockReason(state, to),
       isActive: (state) => activeBlocks(state).has(id),
     });
 
