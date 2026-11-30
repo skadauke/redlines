@@ -2906,12 +2906,19 @@ it, one per line:
   highlight that would leave one row for another or the table (below), is first widened: its start is taken
   to the text of a row above that is not pending, its end to one below, or past the table to the
   line of text before or after it, so that no decision of a row takes a marker away (§3.12, #726).
-  Where no such place holds the markers, the comment is refused, naming its author ("Bo Chen's comment runs from one row of this table into the next.
+  Where no such place holds the markers of a comment made while rows are moved (a row moved to the
+  header's place, in a table with no text around it), the comment is anchored inside one row, as
+  the old refusal asked ("Decide the move first, or comment inside one row."): on the part of the
+  range in the row it starts in, or else in the row it ends in, or in a row between (#1601). Only a
+  range that holds no text of any row (pipes and the delimiter row alone) is still refused, naming
+  the person who moved the rows. A move of rows made over a comment already in the file that crosses
+  rows, where it can't be carried, is refused, naming the comment's author ("Bo Chen's comment runs from one row of this table into the next.
   Delete or resolve it first, or turn off Track Changes."). A comment that starts a row with no pipe
   at its start has its opener at the end of the row above, so it crosses the line break, and moving
   rows beside it could be accepted but not rejected, which is why the move is then a replacement of the
   table (above). For the same reason, adding such a comment in a
-  table with a row move pending is refused, naming the person who moved the rows. A highlight is
+  table with a row move pending is anchored inside one row where it can be (above), and else refused,
+  naming the person who moved the rows. A highlight is
   refused more widely, as deciding a row takes away or moves the markers in it and a highlight has
   no point form to be left as (a comment becomes one): in a table with a row inserted or moved and
   pending, adding a highlight whose markers are in different rows, or one in a row, or among the
@@ -5120,8 +5127,17 @@ A file changes only when its content does.
   (a line of the div that leaves the item, which has no form), the person is asked before it is made
   without tracking, "A div in a list item can't be tracked here, since more of the list follows it.
   Make the edit without tracking?" (§3.13), and an agent, which can't be asked, is told the same
-  words. A div in a list in a quote
-  nested two levels deep, with more of the list after it, is not built.
+  words. In a list in a quote the item's lines have the quote's markers and the item's indentation
+  after them (`>     ` under `>   - `), and the typed div is read after all of it, so that its fence
+  starts its line's text, as outside a quote (#1300); the splits before the div still stand for the
+  quote's markers alone, as everywhere. A blank line with fewer of the quote's markers ends the quote
+  and the list in it, so the closer stands at the quote's prefix there whatever follows. A lone fence
+  line typed in an item (`- one` and `⏎  :::`) that closes no div opened above it in the item is text
+  to pandoc too, and takes the closer at its end (`- one<!--ins k3x9--><!--split m4zp-->⏎  :::<!--/k3x9-->`):
+  behind the bullet of the line the typing started on the closer would start an item nobody typed,
+  and alone behind the item's indentation it would leave a line of spaces in the newest view. One
+  that closes a div opened above it in the item stands as a typed div does, its closer outside the
+  list, or in the item after a blank line, or the list replaced (#1300).
 - knitr runs code it finds inside HTML comments, in payloads and in the ledger alike, so both
   escape every backtick (§2.5). This was verified with knitr 1.51.
 - No Redlines comment starts with `#`, which Jupytext's cell markers and Quarto's editing comments

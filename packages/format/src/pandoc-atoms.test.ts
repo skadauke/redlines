@@ -8,7 +8,8 @@ import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
 import { acceptAll, rejectAll } from './decide.ts';
 import { addHighlight } from './highlights.ts';
-import { expectEveryOrderRead } from './oracle.ts';
+import { EditError } from './errors.ts';
+import { expectEveryOrderRead, readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
@@ -332,6 +333,31 @@ describe('a div typed in a list item (§9.4, #1234)', () => {
       `\n> >\n> >   ${deeper(D, '> >   ')}`,
       '> > - one<!--ins k3x9-->\n> >\n> >   ::: {.callout-tip}\n> >   A.\n> >   :::\n> >   <!--/k3x9-->\n> > - two\n\nAfter.',
     ],
+    // #1300: a list nested in a list in a quote, with more of the list after the item. The break
+    // before the callout's line took the quote's markers alone, and the item's indentation was
+    // read as the text's, so no div was found: each line was split, a marker on the fence line,
+    // and the closer started a new empty item. The nested list is replaced, as without the quote.
+    [
+      'under a nested item of a list in a quote, with another after it',
+      '> - one\n>   - two\n>   - three\n\nAfter.',
+      '> - one\n>   - two',
+      `\n>     ${deeper(D, '>     ')}`,
+      '> - one\n>   <!--sub k3x9 - two\\n>   - three-->\n>   - two\n>     ::: {.callout-tip}\n>     A.\n>     :::\n>   - three<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'the same in a quote in a quote',
+      '> > - one\n> >   - two\n> >   - three\n\nAfter.',
+      '> > - one\n> >   - two',
+      `\n> >     ${deeper(D, '> >     ')}`,
+      '> > - one\n> >   <!--sub k3x9 - two\\n> >   - three-->\n> >   - two\n> >     ::: {.callout-tip}\n> >     A.\n> >     :::\n> >   - three<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'the same after a blank line',
+      '> - one\n>   - two\n>   - three\n\nAfter.',
+      '> - one\n>   - two',
+      `\n>\n>     ${deeper(D, '>     ')}`,
+      '> - one\n>   - two<!--ins k3x9-->\n>\n>     ::: {.callout-tip}\n>     A.\n>     :::\n>     <!--/k3x9-->\n>   - three\n\nAfter.',
+    ],
     [
       'the same under the last item of a list in a quote',
       '> - one\n> - two\n\nAfter.',
@@ -362,9 +388,8 @@ describe('a div typed in a list item (§9.4, #1234)', () => {
     });
   }
 
-  it('a lone fence line has no line to read the container from: written as before, never asked about', () => {
+  it('a lone opening fence has no line to read the container from: written as before, never asked about', () => {
     for (const [doc, before, typed] of [
-      ['- one\n\nAfter.', '- one', '\n  :::'],
       ['- \n\nAfter.', '- ', '::: {.callout-tip}'],
       ['- one\n- two\n\nAfter.', '- one', '\n  ::: {.callout-tip}'],
     ] as const) {
@@ -378,4 +403,133 @@ describe('a div typed in a list item (§9.4, #1234)', () => {
       expect(applyChanges(start, done.changes)).toContain('<!--ins');
     }
   });
+
+  // #1300, shape 2: a lone `:::` typed in an item. Its closer stood behind the prefix of the line
+  // the typing started on, a bullet, which started an empty item in the newest view that nobody
+  // typed. A fence that closes no div is text to pandoc and takes the closer at its end; one that
+  // closes a div opened above it in the item stands as a typed div does (§9.4).
+  // And #1763's review: what reading a div after the item's indentation in a quote must leave as it
+  // was, or write soundly where it refused (findings 1 to 4). [name, doc, before, typed, the body
+  // written, or undefined where the base refused and still does]
+  const kept: [string, string, string, string, string | undefined][] = [
+    [
+      'a lone fence that closes nothing, under the only item',
+      '- one\n\nAfter.',
+      '- one',
+      '\n  :::',
+      '- one<!--ins k3x9--><!--split m4zp-->\n  :::<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'the same with another item after it',
+      '- one\n- two\n\nAfter.',
+      '- one',
+      '\n  :::',
+      '- one<!--ins k3x9--><!--split m4zp-->\n  :::<!--/k3x9-->\n- two\n\nAfter.',
+    ],
+    [
+      'the same in a list in a quote',
+      '> - one\n> - two\n\nAfter.',
+      '> - one',
+      '\n>   :::',
+      '> - one<!--ins k3x9--><!--split m4zp-->\n>   :::<!--/k3x9-->\n> - two\n\nAfter.',
+    ],
+    [
+      'a lone fence that closes a div opened above it in the item: the closer outside the list',
+      '- one\n  ::: {.callout-tip}\n  A.\n\nAfter.',
+      '- one\n  ::: {.callout-tip}\n  A.',
+      '\n  :::',
+      '- one\n  ::: {.callout-tip}\n  A.<!--ins k3x9--><!--split m4zp-->\n  :::\n<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'the same with another item after it: the list is replaced',
+      '- one\n  ::: {.callout-tip}\n  A.\n- two\n\nAfter.',
+      '- one\n  ::: {.callout-tip}\n  A.',
+      '\n  :::',
+      '<!--sub k3x9 - one\\n  ::: {.callout-tip}\\n  A.\\n- two-->\n- one\n  ::: {.callout-tip}\n  A.\n  :::\n- two<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'the same after a blank line: the closer in the item',
+      '- one\n\n  ::: {.callout-tip}\n  A.\n\nAfter.',
+      '- one\n\n  ::: {.callout-tip}\n  A.',
+      '\n\n  :::',
+      '- one\n\n  ::: {.callout-tip}\n  A.<!--ins k3x9-->\n\n  :::\n  <!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'the same in a list in a quote: the closer at the quote prefix',
+      '> - one\n>   ::: {.callout-tip}\n>   A.\n\nAfter.',
+      '> - one\n>   ::: {.callout-tip}\n>   A.',
+      '\n>   :::',
+      '> - one\n>   ::: {.callout-tip}\n>   A.<!--ins k3x9--><!--split m4zp-->\n>   :::\n> <!--/k3x9-->\n\nAfter.',
+    ],
+    // Finding 1: Return and the item's continuation at the end of an item with a nested list in a
+    // quote below it is a line break, as it was: the list is replaced.
+    [
+      'Return and the continuation after an item with a nested list, in a quote',
+      '> - one\n>   - two\n>   - three\n\nAfter.',
+      '> - one',
+      '\n>   ',
+      '> - <!--sub k3x9 one\\n>   - two\\n>   - three-->\n>   one\n>   \n>   - two\n>   - three<!--/k3x9-->\n\nAfter.',
+    ],
+    // Finding 2: a callout or text typed after a line break at the start of a nested item, at the
+    // parent's indentation, leaves an empty bullet that reads as a setext underline: refused, as
+    // it was, never written.
+    [
+      'a callout typed after a line break at the start of a nested item',
+      '> - one\n>   - two\n>   - three\n\nAfter.',
+      '> - one\n>   - ',
+      '\n>   ::: {.callout-tip}\n>   A.\n>   :::',
+      undefined,
+    ],
+    [
+      'text typed after a line break at the start of a nested item',
+      '> - one\n>   - two\n>   - three\n\nAfter.',
+      '> - one\n>   - ',
+      '\n>   X.\n>   Y.',
+      undefined,
+    ],
+    // Finding 3: a blank line with no `>` ends the quote and the list in it, so the callout's
+    // closer stands at the quote's prefix whatever the next quote holds; and text typed at an
+    // item's start in a quote is written as it was.
+    [
+      'a callout under a nested item before a blank line that ends the quote',
+      '> - one\n>   - two\n\n>   - three\n\nAfter.',
+      '> - one\n>   - two',
+      `\n>     ${deeper(D, '>     ')}`,
+      '> - one\n>   - two<!--ins k3x9--><!--split m4zp-->\n>     ::: {.callout-tip}\n>     A.\n>     :::\n> <!--/k3x9-->\n\n>   - three\n\nAfter.',
+    ],
+    [
+      'text typed at the start of an item in a quote',
+      '> 1. one\n>    two more\n> 2. two\n\nAfter.',
+      '> 1. ',
+      '\n>\n>   X.\n>   Y.',
+      '> 1. <!--ins k3x9--><!--split m4zp-->\n>\n>   X.<!--split fqrw-->\n>   Y.<!--/k3x9-->one\n>    two more\n> 2. two\n\nAfter.',
+    ],
+    // Finding 4: Return and the continuation at the end of an item before more of it replaces the
+    // item, as it did; no line of white space is written without a mark.
+    [
+      'Return and the continuation at the end of an item before more of it, in a quote',
+      '> - one\n>   para\n\nAfter.',
+      '> - one',
+      '\n>   ',
+      '> - <!--sub k3x9 one\\n>   para-->\n>   one\n>   \n>   para<!--/k3x9-->\n\nAfter.',
+    ],
+  ];
+  for (const [name, doc, before, typed, expected] of kept) {
+    it(`${name}: every order reads alike`, () => {
+      const start = file(doc);
+      const at = before.length;
+      const edit = () =>
+        trackedEdits(start, [{ from: at, to: at, insert: typed }], context(ada, IDS, QMD));
+      if (expected === undefined) {
+        expect(edit).toThrow(EditError);
+        return;
+      }
+      const after = applyChanges(start, edit().changes);
+      expect(after.split('<!-- redlines')[0]!.trimEnd()).toBe(expected);
+      expect(readsAsNewest(after)).toBe(true);
+      expectEveryOrderRead(name, after);
+      expect(bodyOf(applyChanges(after, rejectAll(after))).trimEnd()).toBe(bodyOf(start).trimEnd());
+      expect(parse(applyChanges(after, acceptAll(after))).marks).toEqual([]);
+    });
+  }
 });
