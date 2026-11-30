@@ -1,4 +1,4 @@
-// The beta demo (docs/demo/README.md), steps 2 to 4, as the presenter does them: the design doc in
+// The beta demo (docs/demo/README.md), part 4, as the presenter does it: the design doc in
 // the repository, drawn; Track Changes, an edit, a comment and Bold from the keyboard; then the
 // demo's question to @Claude and to @Codex (the page's scripted agents, `?demo`), each answered by a
 // status line, a short reply that cites the file and line, and a tracked change, which is accepted
