@@ -2906,8 +2906,9 @@ settings under `*|<folder>`, never in the document, for every agent that Redline
 folder (Claude and Codex), so that the second agent isn't asked. The question says so, and says how
 to stop being asked. An agent that can't be held to a folder (an OpenClaw agent, one the person
 added) is asked for itself in every setting, and its answer is its own (`<agent>|<folder>`): what it
-is asked is whether it may be sent the document, which no level of reading answers. At a level
-nobody is asked. An answer that was kept and is narrower than the level still stands, as the
+is asked is whether it may be sent the document, which no level of reading answers; its answer for
+the folder stands once given, and so does one for the home folder that an earlier version kept, as the
+home folder where Preferences give it and as the folder elsewhere. At a level nobody else is asked. An answer that was kept and is narrower than the level still stands, as the
 person's choice for that folder; one that is wider is held to the level and kept, and stands again if
 the level is widened: a line under the choice says how many folders they allowed before are readable
 again ("2 folders you allowed before are readable again."), counted from the narrowest level since the
@@ -2919,9 +2920,10 @@ changes it (Only the document, The folder, The folder and my home folder) and Fo
 no file, or in the home folder itself or in the disk's root, has no folder to read, and is read as
 Only the document. Settings from before the level read as follows: a scope of This document is Only
 the document, and a scope of This folder, or of This folder and my home folder, is Ask the first
-time. The answers that Claude and Codex had each been asked for became one for the folder, the
-narrower of the two, and one wider than the old scope was held to it, so that nothing reads wider than
-it did. The question no longer offers the home folder, which is a level Preferences give.
+time. A folder that Claude and Codex had each been asked about became one answer, the narrower of
+the two, and one wider than the old scope was held to it; a folder that only one of them had been asked
+about is dropped, so that the other is asked once, and nothing reads wider than it did. The question no
+longer offers the home folder, which is a level Preferences give.
 **Web access** is one switch for every agent, Web access in Preferences › Agents, off by default.
 Off, Claude Code's web tools and Codex's search are not allowed to the run, and an agent that reaches
 for the web (a call to a web tool; for Codex, a `curl` or `wget` command, which its profile holds back)

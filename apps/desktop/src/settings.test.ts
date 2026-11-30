@@ -516,12 +516,18 @@ describe('settings', () => {
         showWordCount: 'no',
         agentScope: 'machine',
         agentAccess: 'sometimes',
-        consent: { 'claude|/notes': 'folder', 'codex|/notes': 'maybe', 'x|y': 3 },
+        consent: {
+          'claude|/notes': 'folder',
+          'codex|/notes': 'folder',
+          'codex|/other': 'maybe',
+          'x|y': 3,
+        },
       }),
     );
     expect(loadSettings()).toEqual({
       ...DEFAULT_SETTINGS,
-      // One answer for the folder, for the agents that were asked each for themselves.
+      // One answer for the folder, for the agents that were asked each for themselves there; what
+      // names no scope is no answer.
       consent: { '*|/notes': 'folder' },
     });
     localStorage.setItem(SETTINGS_KEY, '{"textSize":0}');
@@ -575,7 +581,7 @@ describe('settings', () => {
     expect(loadSettings().agentAccess).toBe('project');
   });
 
-  it('writes the scope an earlier build reads, never wider than the level', () => {
+  it('writes the nearest scope an earlier build reads (its folder is the project)', () => {
     const scopes: [string, string][] = [
       ['ask', 'folder'],
       ['document', 'document'],
@@ -624,13 +630,10 @@ describe('settings', () => {
           // Told apart: the narrower is kept, for the folder, for both.
           'claude|/a': 'folder',
           'codex|/a': 'document',
-          // One of them only.
-          'claude|/b': 'everything',
-          // A no was never kept as one: it asks again.
-          'codex|/c': 'no',
-          // One answer there already: the narrower of it and the others.
+          // One answer there already, and both asked: the narrowest of the three.
           '*|/d': 'folder',
           'claude|/d': 'document',
+          'codex|/d': 'folder',
           // Not held to a folder, so its own.
           'moby|/a': 'folder',
         },
@@ -638,17 +641,52 @@ describe('settings', () => {
     );
     expect(loadSettings().consent).toEqual({
       '*|/a': 'document',
-      '*|/b': 'everything',
       '*|/d': 'document',
       'moby|/a': 'folder',
     });
   });
 
+  it('gives a folder only one of Claude and Codex was asked about to nobody: the other asks (#1594)', () => {
+    // Claude's answer for the home folder, and Codex was never asked: one answer for both would give
+    // Codex the home folder, which nobody had allowed it.
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({
+        agentAccess: 'ask',
+        consent: {
+          'claude|/b': 'everything',
+          'codex|/e': 'folder',
+          // A no was never kept as one, so the other's answer is the only one there is.
+          'claude|/f': 'folder',
+          'codex|/f': 'no',
+          'codex|/c': 'no',
+          // The answer for every agent that is there already stands; one agent's alone adds nothing.
+          '*|/g': 'folder',
+          'claude|/g': 'document',
+          // Not held to a folder, so its own.
+          'moby|/b': 'everything',
+        },
+      }),
+    );
+    expect(loadSettings().consent).toEqual({ '*|/g': 'folder', 'moby|/b': 'everything' });
+    // The same, through the old scope that holds an answer: nothing of the folder is given either.
+    for (const agentScope of ['document', 'folder', 'everything']) {
+      localStorage.setItem(
+        SETTINGS_KEY,
+        JSON.stringify({ agentScope, consent: { 'claude|/b': 'everything' } }),
+      );
+      expect(loadSettings().consent, agentScope).toEqual({});
+    }
+  });
+
   it('holds the answers of an earlier build to the scope it had, so that nothing reads wider than it did', () => {
     const answers = {
       'claude|/a': 'everything',
+      'codex|/a': 'everything',
+      'claude|/b': 'everything',
       'codex|/b': 'folder',
       'claude|/c': 'document',
+      'codex|/c': 'document',
       'moby|/a': 'folder',
     };
     const held: [string, string, Record<string, string>][] = [

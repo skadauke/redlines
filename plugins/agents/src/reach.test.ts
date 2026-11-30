@@ -276,5 +276,31 @@ describe('decideReach', () => {
       expect(reach).toEqual({ scope: 'document' });
       expect(ask).toHaveBeenCalledWith('');
     });
+
+    it('is not asked again for an answer for the home folder that an earlier version kept: it stands where Preferences give the home folder, and is the folder elsewhere', async () => {
+      for (const [access, home, scope] of [
+        ['ask', undefined, 'everything'],
+        ['everything', undefined, 'everything'],
+        ['project', undefined, 'folder'],
+        ['folder', undefined, 'folder'],
+        ['document', undefined, 'folder'],
+        // A caller that can't use the home folder (an Ask) is given the folder.
+        ['everything', false, 'folder'],
+      ] as const) {
+        const ask = vi.fn(() => Promise.resolve('folder' as const));
+        const i = input({
+          agent: machine,
+          access: () => access,
+          ask,
+          ...(home === undefined ? {} : { home }),
+        });
+        i.stored.set('moby:/p', 'everything');
+        const why = `${access}, home ${String(home)}`;
+        expect(await decideReach(i), why).toEqual({ scope, folder: '/p' });
+        expect(ask, why).not.toHaveBeenCalled();
+        // Held, not changed: it stands again if Preferences give the home folder.
+        expect(i.stored.get('moby:/p'), why).toBe('everything');
+      }
+    });
   });
 });
