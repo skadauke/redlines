@@ -1309,10 +1309,14 @@ middle of a paragraph it splits the paragraph.
   *⏎middle⏎x* b`), because the marker after the delimiter would open emphasis that the views do not
   read, and where it is the first line under the one that names the type of an alert (`> [!NOTE]`),
   which takes nothing after it; with Track Changes off the line goes in both. A deletion that
-  starts at the beginning of a wrapped line and goes on past the end of its paragraph is not
-  written by this rule, and is refused as a change whose marker would start a line is
-  (`no-legal-placement`): the words give the way out, which is to start the selection at the end
-  of the line above, so that the line break goes with the text.
+  starts at the beginning of a wrapped line and goes on past the end of its paragraph, into the
+  blocks after it, and ends where a block does (before a blank line, or at the end of the body),
+  starts at the end of the line above too, with Track Changes on, as the refusal of it told the
+  person to do (#1601): `one⏎two⏎⏎Next.⏎⏎Third.` without `two⏎⏎Next.` is
+  `one<!--del ID \ntwo\n\nNext.-->⏎⏎Third.`, whose views read the blocks after it a blank line
+  under `one`, as the text alone deleted leaves them. One that ends inside a block is refused as a
+  change whose marker would start a line is (`no-legal-placement`): from the end of the line above,
+  it would join the rest of that block to the line.
 - A table row that holds a marker is written with a leading `|` (an alignment change's mark
   excepted: it ends a cell and never starts a line).
 - A closer alone on a line, with no text after it, starts no line of a paragraph: the line is an
