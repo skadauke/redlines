@@ -28,7 +28,7 @@ const TAKES_VALUE = new Set([
 /** Options that pick journeys: a name or a tag to match. */
 const FILTERS = new Set(['-g', '--grep']);
 
-export type AcceptPlan = { args: string[] } | { refuse: string };
+type AcceptPlan = { args: string[] } | { refuse: string };
 
 /** Playwright's arguments for an accept run given `argv`, or why it accepts nothing. */
 export function acceptPlan(argv: readonly string[]): AcceptPlan {

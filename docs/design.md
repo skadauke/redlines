@@ -525,7 +525,14 @@ The window, on the desktop:
   as the system's panel has them. It opens once, and Esc and ⌘W close it. A click on its icon
   changes it to the next mark of the family, the old mark fading out and the new one coming in from
   below, with no line drawn across either, in about half a second (a plain crossfade under
-  Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch.
+  Reduce Motion); nothing says so, and the Dock icon follows the mark until the next launch. Its
+  Acknowledgements link opens the notices of the software and word lists the app includes, which
+  their licenses ask to be shown, in a window of the app that shows them as a Markdown document: a
+  heading for each package, with what it is and its license, word for word. The window is a
+  document window that is read-only: the person reads, selects, finds and copies, and no key,
+  command or paste edits it (each says why), and "Read only" stands beside its name. It has no file
+  and nothing unsaved, so closing it asks nothing; Save As… writes a copy, which is an ordinary
+  document. It opens once (#1597).
 - **Updates never interrupt.** The app checks for a new release soon after it starts and every few
   hours, and downloads it in the background, once however many windows are open; offline, it says
   nothing and tries again later. The app holds the download, not a window, so closing a window loses
@@ -1466,6 +1473,17 @@ over every command that works at the caret and every app command and setting the
 with its shortcut. One command registry serves the menus, shortcuts, the palette, plugins and
 agents.
 
+**One rule inserts any block** (#1580). A line of the palette that is a block (a heading, body
+text, a quote, a list, a table, a code block, a callout, a collapsible section, a rule; Insert Image isn't one, since its panel opens after the paragraph would)
+has three keys, which a line at the palette's foot names: ↩ does what the line does (Turn into, for
+a block's type, and Insert for the rest), ⌥↩ writes a new, empty block of that kind above the block
+the caret is in, and ⌘↩ below it. "The block the caret is in" is the top-level one: a caret in a
+list item or a quote goes above or below the whole list or quote, never as one more item. The block
+goes in as an empty paragraph opened there, as Return opens one (no change of the file while it is
+empty), which the command then writes its block on, so a block put at the top of the document, above
+a list, is a heading like any other, tracked like any other, and the caret is in it. There are no
+block handles.
+
 **Your own shortcuts** (#535, #551). Every command's key is in one book: the command's own, and
 over it what the person changed (`settings.shortcuts`, a command's id to a key, or "" for none),
 which every window shares. The editor's keys, the menu bar and the title bar's hints and menus all
@@ -1644,6 +1662,17 @@ shaded gray, and a quote's paragraphs in `class=MsoQuote`, which Word reads as i
   While the document is open in another window too, Move To… and Rename say "Close the
   document's other windows to move it" (or rename it): the other window would go on at the old
   place.
+- **Pictures stay files; a copy can hold them inside** (#1604). A picture Redlines adds is a file
+  beside the document, never a `data:` address in the text: files show on GitHub (which removes the
+  `src` of a picture inside a file, in a file, an issue and a comment), cost an agent nothing to
+  read, and change one line of a diff. File › Save a Copy with Pictures Inside… writes one file for
+  sending, each local picture written inside it, through a save panel (`Report (Pictures Inside).md`),
+  and says that GitHub won't show them and an agent reads every byte; the document is unchanged and
+  the copy holds no tracked change of its own. When a document opens with pictures already inside
+  its text, a quiet notification says that they don't show on GitHub and cost an agent many tokens,
+  and offers **Save as Files**: each picture becomes a file in the folder for images, named
+  `picture-<n>`, and the text points at it, as one edit that one Undo takes back. Track Changes
+  doesn't mark it, since the pictures don't change, and the notification says so.
 - **Find Pictures… mends a move made elsewhere** (#1350). When a document opens with local
   pictures that aren't where its links say, as after a move in Finder, a notification says how
   many and offers Find Pictures…. It looks first at each link's own path from the folders the
@@ -2528,8 +2557,9 @@ Agent edits are animated, like a streaming chat answer.
     else, `<<next: …>>`, holding a short question the person might ask next; Redlines takes a
     well-formed one out of the answer, and leaves anything else (a line that only starts with
     "Next:", a marker too long or empty) as the agent wrote it. The empty field shows the question
-    in gray ("Who holds the lien? — Tab"); Tab takes it into the field, and Esc (which still closes
-    the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
+    in gray, as its placeholder is, and alone ("Who holds the lien?", with no word about the key,
+    #1591; a screen reader is told that Tab takes it); Tab takes it into the field, and Esc (which
+    still closes the bubble at one press) or typing puts it away. In the bubble Tab never leaves the field: with
     no suggestion it does nothing, and Shift-Tab reaches Ask and the agent's menu, whose row comes
     before the field in the keyboard's order. The chat's field does the same with a suggestion, lets
     Tab move on without one, and before any answer offers the first of its own three suggestions.

@@ -82,7 +82,7 @@ interface FromHistory {
  * Whose a step is, in a session with other people (per-person undo): the person's id (the handle),
  * the ids of the marks a tracked step wrote, and who changed its text since, by display name.
  */
-export interface StepMeta {
+interface StepMeta {
   person: string | null;
   marks: readonly string[];
   touchedBy: string | null;
@@ -110,13 +110,13 @@ export interface StepMeta {
 }
 
 /** A mark's ledger entry, and the person it names. */
-export interface LedgerNote {
+interface LedgerNote {
   entry: MarkEntry;
   person?: Person;
 }
 
 /** The old text of a tracked deletion, and where its marker stands. */
-export interface DeletedText {
+interface DeletedText {
   id: string;
   at: number;
   text: string;
@@ -201,7 +201,7 @@ export function followsText(tr: Transaction): boolean {
   return tr.isUserEvent('reload') || agentOf(tr) !== null;
 }
 
-export interface HistoryConfig {
+interface HistoryConfig {
   /** The minimum depth (amount of events) to store. Defaults to 100. */
   minDepth?: number;
   /**
@@ -396,9 +396,9 @@ export const undo: StateCommand = cmd(DONE, false);
 /** Redo a group of history events. Returns false if no group was available. */
 export const redo: StateCommand = cmd(UNDONE, false);
 /** Undo a change or selection change. */
-export const undoSelection: StateCommand = cmd(DONE, true);
+const undoSelection: StateCommand = cmd(DONE, true);
 /** Redo a change or selection change. */
-export const redoSelection: StateCommand = cmd(UNDONE, true);
+const redoSelection: StateCommand = cmd(UNDONE, true);
 
 function depth(side: BranchName) {
   return function (state: EditorState): number {
