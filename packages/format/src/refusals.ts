@@ -9,7 +9,9 @@
 // A tracked edit whose refusal is of the `widen` tier, and that no unit holds, is asked about in the
 // words of its refusal: "Changes on a ::: line can't be tracked. Make the edit without tracking?"
 // (`typing.ts`, #1601). So a refusal of a tracked edit says what can't be tracked, never what to do
-// first; where the edit can't be made without tracking either, those words are the refusal.
+// first; where the edit can't be made without tracking either, those words are the refusal. A block
+// key that Track Changes refuses asks the same, in the words of its refusal, where the key makes an
+// edit with Track Changes off, and Make Edit makes that edit (`blocks/keys.ts`).
 //
 // A refusal is found by its file and the first words of its message (or the name of the constant
 // that holds it): the same refusal in another place of the file has the same tier. A new one is

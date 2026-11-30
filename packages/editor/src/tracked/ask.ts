@@ -104,6 +104,11 @@ interface HeldEdit {
   /** Effects the edit makes with it, besides the answer's own (the open block it takes back). */
   effects?: readonly StateEffect<unknown>[];
   scrollIntoView: boolean;
+  /**
+   * What Make Edit does instead of making `changes` again: for a key whose plan with Track Changes
+   * off is another edit than the one it refused (`blocks/keys.ts`), that plan, made without tracking.
+   */
+  make?: (view: EditorView) => void;
 }
 
 export const heldEditEffect = StateEffect.define<HeldEdit>();
@@ -220,18 +225,22 @@ class Resolver {
         // The sheet is modal, so the document is the one the edit was made against; if it isn't, the
         // edit would land somewhere else, and is dropped.
         if (view.state.doc.eq(held.doc)) {
-          view.dispatch({
-            changes: held.changes,
-            selection: held.selection,
-            annotations: [...held.annotations, untrackedAnswerAnnotation.of(true)],
-            effects: [
-              ...(held.effects ?? []),
-              ...(held.reason === 'accept-pending'
-                ? []
-                : [runOf(held.reason, Date.now(), runTitle(held))]),
-            ],
-            scrollIntoView: held.scrollIntoView,
-          });
+          const run =
+            held.reason === 'accept-pending'
+              ? []
+              : [runOf(held.reason, Date.now(), runTitle(held))];
+          if (held.make) {
+            held.make(view);
+            if (run.length) view.dispatch({ effects: run });
+          } else {
+            view.dispatch({
+              changes: held.changes,
+              selection: held.selection,
+              annotations: [...held.annotations, untrackedAnswerAnnotation.of(true)],
+              effects: [...(held.effects ?? []), ...run],
+              scrollIntoView: held.scrollIntoView,
+            });
+          }
         }
       }
     } finally {

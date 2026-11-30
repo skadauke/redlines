@@ -147,9 +147,10 @@ function endOfNoText(state: EditorState, block: Block): number {
   return last.to;
 }
 
-/** Why a marker inside another container can't be taken out of the first line of the file, tracked. */
+/** Why a marker inside another container can't be taken out of the first line of the file, tracked:
+ * the key asks whether to take it out without tracking (#1601). */
 const DEEP_AT_START =
-  "A marker inside a quote or another list can't be taken out of the first line of the file while Track Changes is on. Turn Track Changes off for this change, or start the file with a line of text first.";
+  "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
 
 /** Whether a line below a paragraph is text of it, or makes a heading of it, once an item above goes. */
 const readsAsText = (row: string) =>
@@ -470,13 +471,15 @@ const movedLines = (
 ): ChangeSpec[] =>
   state.field(trackingField, false) ? (under.replace ? [under.replace] : []) : under.changes;
 
-/** Why the first item of a numbered list at the start of a file can't leave it, tracked. */
-const FIRST_NUMBERED =
-  "This item can't leave its list while Track Changes is on: a line below it (a number other than 1, an empty item or an underline) would read as part of its text. Take the marker out with Track Changes off, or move the lines below it first.";
+/** Why the first item of a numbered list at the start of a file can't leave it, tracked: a line
+ * below it (a number other than 1, an empty item or an underline) would read as part of its text.
+ * The key asks whether to take it out without tracking (#1601). */
+const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
 
-/** Words for a join onto a setext heading in a list or a quote with Track Changes on. */
-const SETEXT_JOIN =
-  "A heading underlined with === or --- can't take the block below it while Track Changes is on: its underline would have to be written again after the new text, behind a marker, where it would no longer be an underline. Join them with Track Changes off.";
+/** Words for a join onto a setext heading in a list or a quote with Track Changes on: its underline
+ * would have to be written again after the new text, behind a marker, where it would no longer be an
+ * underline. The key asks whether to join them without tracking (#1601). */
+const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
 
 /**
  * The join of `below` onto `above`: the break between them goes, and `above` keeps its kind. A

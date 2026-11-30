@@ -33,7 +33,7 @@ import { scriptRows, type Script } from './script.ts';
 
 /** The refusal that main has for a marker in a quote on the first line of the file, tracked. */
 const DEEP_AT_START =
-  "A marker inside a quote or another list can't be taken out of the first line of the file while Track Changes is on. Turn Track Changes off for this change, or start the file with a line of text first.";
+  "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
 
 /** What a script ends with: the newest view, or the refusal (the file as it was). */
 type Ending = string | { refusal: string };

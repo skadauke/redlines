@@ -3778,6 +3778,11 @@ refused where the edit can be made without tracking (#1601). The refusals that s
 write sets right: an unreadable ledger, a file that ends inside unclosed code or a comment, Redlines'
 own markup in the new text, and an author nobody named. An edit that can't be made without tracking
 either is refused in the same words, so that nobody is asked a question whose yes would be refused.
+A block key (Return, Shift-Return, Backspace, Delete, Tab and Shift-Tab, and Indent and Outdent)
+that Track Changes refuses asks the same, in the words of its refusal ("Taking this item out of its
+list can't be tracked. Make the edit without tracking?"), where the key makes an edit with Track
+Changes off: Make Edit makes that edit. Where it does nothing with Track Changes off either (the
+first item of a list has no item above it to go under), the refusal stands.
 
 The question is a sheet whose title says what can't be tracked and asks: "Changes on a ::: line can't
 be tracked. Make the edit without tracking?" Its first sentence is the refusal's own words, which

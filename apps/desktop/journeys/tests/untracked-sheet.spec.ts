@@ -89,6 +89,28 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     expect(await j.text()).toBe(COLUMNS.replace('width="30%"', 'width="3550%"'));
   });
 
+  test('a key that Track Changes refuses asks, and makes what it does untracked', async ({
+    start,
+  }) => {
+    // Backspace in front of the first numbered item takes it out of its list: tracked, the item
+    // below would read as part of its text.
+    const doc = '1. One\n2. Two\n';
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    await j.caretBefore('One');
+    await j.press('Backspace');
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet.locator('.rl-sheet-title')).toHaveText(
+      "Taking this item out of its list can't be tracked. Make the edit without tracking?",
+    );
+    expect(await j.text()).toBe(doc);
+    await j.shot('sheet-key');
+    await j.page.waitForTimeout(200);
+    await sheet.getByRole('button', { name: 'Make Edit' }).click();
+    await expect(sheet).toBeHidden();
+    expect(await j.text()).not.toBe(doc);
+    expect(await j.text()).not.toContain('<!--');
+  });
+
   test('Plain asks once for a word, and the answer holds for the run', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: true, view: 'raw' });
     await j.caretAfter('then more');
