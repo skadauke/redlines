@@ -14,7 +14,7 @@
 // tracked layer has written the deletion (at the highest precedence the filters run last, as
 // `keyCaret`'s does), finds it by that state.
 import { type Extension, EditorSelection, EditorState, Prec } from '@codemirror/state';
-import { EditorView, RectangleMarker, layer } from '@codemirror/view';
+import { EditorView, RectangleMarker, ViewPlugin, layer } from '@codemirror/view';
 import { pastHidden } from '../tracked/decorations.ts';
 
 /** Where the caret's row starts, for a state in which Backspace was pressed with the caret on a wrapped row. */
@@ -112,26 +112,55 @@ function lowerRow(view: EditorView, head: number, end: number): DOMRect | null {
   }
 }
 
+/** Whether the caret asks for the lower side in front of a hidden range: no layout is read. */
+function wantsOwn(view: EditorView): number {
+  const { selection } = view.state;
+  const { main } = selection;
+  if (!view.hasFocus || selection.ranges.length !== 1 || !main.empty || main.assoc <= 0) return -1;
+  const end = pastHidden(view.state, main.head, true);
+  return end > main.head ? end : -1;
+}
+
+// The browser's caret is made clear as soon as the selection asks for the own one, so that it isn't
+// drawn at the end of the row above for the frame before the layer measures; the layer sets it right
+// (clear it again when the rows turn out to be the same).
+const clearNative = ViewPlugin.fromClass(
+  class {
+    constructor(view: EditorView) {
+      view.contentDOM.classList.toggle(SHOWN, wantsOwn(view) >= 0);
+    }
+    update(update: {
+      view: EditorView;
+      selectionSet: boolean;
+      docChanged: boolean;
+      focusChanged: boolean;
+    }) {
+      if (update.selectionSet || update.docChanged || update.focusChanged)
+        update.view.contentDOM.classList.toggle(SHOWN, wantsOwn(update.view) >= 0);
+    }
+    destroy() {}
+  },
+);
+
 const ownCaret = layer({
   above: true,
   class: 'rl-own-caret-layer',
   markers(view) {
-    const { main } = view.state.selection;
-    let rect: DOMRect | null = null;
-    if (view.hasFocus && view.state.selection.ranges.length === 1 && main.empty && main.assoc > 0) {
-      const end = pastHidden(view.state, main.head, true);
-      if (end > main.head) rect = lowerRow(view, main.head, end);
-    }
+    const end = wantsOwn(view);
+    const rect = end >= 0 ? lowerRow(view, view.state.selection.main.head, end) : null;
     view.contentDOM.classList.toggle(SHOWN, rect !== null);
     if (!rect) return [];
     const base = view.scrollDOM.getBoundingClientRect();
+    // As the table's own caret (preview/theme.ts): a line 1 px wide, inset about 0.12em (a tenth of
+    // the text's box, which follows the text size) from the top and bottom.
+    const inset = 0.1 * rect.height;
     return [
       new RectangleMarker(
         OWN,
         rect.left - base.left + view.scrollDOM.scrollLeft,
-        rect.top - base.top + view.scrollDOM.scrollTop,
+        rect.top - base.top + view.scrollDOM.scrollTop + inset,
         null,
-        rect.height,
+        Math.max(1, rect.height - 2 * inset),
       ),
     ];
   },
@@ -140,8 +169,7 @@ const ownCaret = layer({
     update.selectionSet ||
     update.focusChanged ||
     update.geometryChanged ||
-    update.viewportChanged ||
-    update.transactions.length > 0,
+    update.viewportChanged,
 });
 
 const ownCaretTheme = EditorView.baseTheme({
@@ -149,11 +177,11 @@ const ownCaretTheme = EditorView.baseTheme({
   [`.${OWN}`]: {
     position: 'absolute',
     width: '0',
-    borderLeft: '1.5px solid var(--rl-caret, var(--rl-author-me, var(--rl-author-1)))',
+    borderLeft: '1px solid var(--rl-caret, var(--rl-author-me, var(--rl-author-1)))',
     animation: 'rl-own-caret-blink 1.2s steps(1) infinite',
   },
   '@keyframes rl-own-caret-blink': { '50%': { opacity: '0' } },
 });
 
 /** Backspace's caret stays on the row it was on. */
-export const wrapCaret: Extension = [keepRow, noteRow, ownCaret, ownCaretTheme];
+export const wrapCaret: Extension = [keepRow, noteRow, clearNative, ownCaret, ownCaretTheme];
