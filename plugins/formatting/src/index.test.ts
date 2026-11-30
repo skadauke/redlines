@@ -884,7 +884,7 @@ describe('commands in a table', () => {
         const { editor, notices } = mount(T, { tracking });
         select(editor, T.indexOf('one') + 1);
         const command = editor.commands.list().find((each) => each.id === id)!;
-        expect(command.run(), `${id} ${tracking}`).toBe(false);
+        expect(command.run(editor), `${id} ${tracking}`).toBe(false);
         expect(editor.getDoc(), `${id} ${tracking}`).toBe(T);
         expect(notices.at(-1), id).toMatch(/^A table cell holds inline text/);
       }
@@ -892,7 +892,12 @@ describe('commands in a table', () => {
     // Insert Alert is another command with the same place.
     const { editor } = mount(T);
     select(editor, T.indexOf('one') + 1);
-    expect(editor.commands.list().find((each) => each.id === 'block.alert')!.run()).toBe(false);
+    expect(
+      editor.commands
+        .list()
+        .find((each) => each.id === 'block.alert')!
+        .run(editor),
+    ).toBe(false);
     expect(editor.getDoc()).toBe(T);
   });
 
