@@ -346,8 +346,12 @@ its case; each is a bug. The list is what has been found, not a count of what is
   `table-align-random.test.ts`).
 - `pre` and `title` inside a quote or a list item are not read as raw text, so markers can go in them
   ([format.md](format.md) §3.5).
-- Deleting a loose item's first paragraph still reads otherwise next to a rule, a task box, a
-  heading or another person's deletion (#1519).
+- Deleting the whole text of an item's first paragraph beside another person's pending deletion of
+  the block after it (with a sibling after that), or beside their insertion at the end of the
+  text, is refused, in words that say whose change to decide first: no fine write and no unit
+  holds it (#1519). Next to a rule, a task box or a heading, and a key at a time, it is written and
+  reads alike; files that already hold another person's widened replacement with an empty item
+  under the text, which new edits no longer write, are not checked.
 - A tracked edit that ends a quote around a list item writes its closer into indented code (#1518).
 - A callout in a list two levels inside a quote, or a lone fence line in an item, reads otherwise
   (#1300).

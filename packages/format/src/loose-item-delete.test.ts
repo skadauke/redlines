@@ -202,6 +202,82 @@ describe('deleting the first block of an item, beside its neighbors (#1519)', ()
     expectSound('alone', deleted(alone, 'Two'));
   }, 60_000);
 
+  // The review of #1687: a task item's text deleted where the next item's text comes up to its box
+  // (`- [ ] <!--del k3x9 Two\n- [ ] -->⏎  Three`, the sibling form), tight or loose. The opener
+  // stands after the box, alone on its line, as every mark that starts a task item's text does
+  // (format §3.3); GFM reads the box, and the text on the next line, as the item's, and the oracle
+  // now reads that line break as the space it shows as.
+  const tasks: [label: string, body: string, word: string, newest: string][] = [
+    ['a tight task item', '- [ ] One\n- [ ] Two\n- [ ] Three', 'Two', '- [ ] One\n- [ ] Three'],
+    [
+      'a loose task item',
+      '- [ ] One\n\n- [ ] Two\n\n- [ ] Three',
+      'Two',
+      '- [ ] One\n\n- [ ] Three',
+    ],
+    [
+      'the first task item',
+      '- [ ] One\n\n- [ ] Two\n\n- [ ] Three',
+      'One',
+      '- [ ] Two\n\n- [ ] Three',
+    ],
+    [
+      'a numbered task item',
+      '1. [ ] One\n2. [ ] Two\n3. [ ] Three',
+      'Two',
+      '1. [ ] One\n2. [ ] Three',
+    ],
+    [
+      'a task item in a quote',
+      '> - [ ] One\n> - [ ] Two\n> - [ ] Three',
+      'Two',
+      '> - [ ] One\n> - [ ] Three',
+    ],
+  ];
+  for (const [label, body, word, newest] of tasks) {
+    it(
+      label,
+      () => {
+        const out = deleted(file(body), word);
+        expect(newestView(out).text.trimEnd()).toBe(newest);
+        expectSound(label, out);
+      },
+      60_000,
+    );
+  }
+
+  // Shape 6: the text deleted a character at a time. The last character, beside the author's own
+  // pending deletion of the rest, takes it in, and the two are the form of a deletion of the whole
+  // text at once (#1510), in the author's mark: before, no fine form was written (the own mark's
+  // opener alone after the marker was taken for another person's), and the list was replaced, with
+  // `Three.` out of the item in the newest view.
+  const own: [label: string, body: string, find: string, newest: string][] = [
+    [
+      'the last character, Backspace',
+      '- One\n\n- T<!--del k3x9 wo-->\n\n  Three.\n\n- Four',
+      'T',
+      '- One\n\n- Three.\n\n- Four',
+    ],
+    [
+      'the last character, Delete',
+      '- One\n\n- <!--del k3x9 Tw-->\n  o\n\n  Three.',
+      'o\n',
+      '- One\n\n- Three.',
+    ],
+    ['under a tight item', '- One\n- T<!--del k3x9 wo-->\n\n  Three.', 'T', '- One\n- Three.'],
+  ];
+  for (const [label, body, find, newest] of own) {
+    it(label, () => {
+      const text = file(body, { k3x9: 'ada' });
+      const at = text.indexOf(find);
+      const edit = { from: at, to: at + 1, insert: '' };
+      const out = applyChanges(text, trackedEdits(text, [edit], context(ada, ['m2bd'])).changes);
+      expect(bodyOf(out)).toContain('<!--del k3x9 Two\\n\\n  -->\n  Three.');
+      expect(newestView(out).text.trimEnd()).toBe(newest);
+      expectSound(label, out);
+    });
+  }
+
   it("another person's insertion at the end of the text: decided first", () => {
     const base = file('- One\n\n- Two\n\n  Three.');
     const end = base.indexOf('Two') + 'Two'.length;
