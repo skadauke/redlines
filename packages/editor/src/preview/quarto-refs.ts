@@ -74,6 +74,12 @@ export function escapedAt(text: string, index: number): boolean {
   return n % 2 === 1;
 }
 
+/** A text with each escaped `@` as the `@` it stands for: `see \\@a` is "see @a". */
+export const unescapedAt = (text: string): string =>
+  text.replace(/(\\+)@/g, (all, run: string) =>
+    run.length % 2 === 1 ? `${run.slice(0, -1)}@` : all,
+  );
+
 interface Read {
   targets: Map<string, Target>;
   references: Reference[];

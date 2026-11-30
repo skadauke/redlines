@@ -20,6 +20,7 @@
 import {
   bibliographyRefs,
   bracketPieces,
+  isEscaped,
   isLocator,
   listOptions,
   makeContext,
@@ -191,13 +192,6 @@ const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
  * Whether the `@` at `at` of a text is in an address or an autolink (`https://x.com/@ada`), where it
  * cites nothing, as the editor reads it (quarto-cites.ts).
  */
-/** Whether the character at `at` is escaped by a backslash, as pandoc reads it (`\\@key` is text). */
-function escapedAt(text: string, at: number): boolean {
-  let n = 0;
-  while (at - 1 - n >= 0 && text[at - 1 - n] === '\\') n++;
-  return n % 2 === 1;
-}
-
 function inAddress(text: string, at: number): boolean {
   const word =
     text
@@ -244,6 +238,21 @@ export function quartoToMarkdown(
     }
   });
 
+  /**
+   * The keys a match of `CITATION` cites: an escaped `\\@key` is text; an escaped `\\[` is a literal
+   * bracket, after which each `@key` is read by itself, as pandoc reads it.
+   */
+  const citedBy = (text: string, found: RegExpMatchArray): string[] => {
+    const at = found.index ?? 0;
+    if (found[1]) return isEscaped(text, at) || inAddress(text, at) ? [] : [found[1]];
+    if (isEscaped(text, at)) {
+      return [...found[0].slice(1).matchAll(CITATION)].flatMap((inner) =>
+        inner[1] ? [inner[1]] : [],
+      );
+    }
+    return parseBracket(found[0])?.map((item) => item.key) ?? [];
+  };
+
   // The works cited, in order, so that years can be told apart and works numbered.
   const cited: string[] = [];
   if (citations) {
@@ -251,11 +260,7 @@ export function quartoToMarkdown(
       if (i < first || code[i]) return;
       outsideSpans(line, (plain) => {
         for (const found of plain.matchAll(CITATION)) {
-          if (escapedAt(plain, found.index)) continue;
-          if (found[1] && inAddress(plain, found.index)) continue;
-          const keys = found[1]
-            ? [found[1]]
-            : (parseBracket(found[0])?.map((item) => item.key) ?? []);
+          const keys = citedBy(plain, found);
           if (!keys.some((key) => XREF.test(key))) cited.push(...keys);
         }
         return plain;
@@ -279,8 +284,11 @@ export function quartoToMarkdown(
       ? plain.replace(
           CITATION,
           (found: string, key: string | undefined, bracket: string | undefined, at: number) => {
-            // `\@key` and `\[@key]` are text: left as written, for the converter to read.
-            if (escapedAt(plain, at)) return found;
+            // `\@key` is text, left as written for the converter to read. `\[` is a literal
+            // bracket: it stays, and a citation after it is written.
+            if (isEscaped(plain, at)) {
+              return key === undefined ? found[0] + cite(found.slice(1)) : found;
+            }
             if (key !== undefined) {
               if (XREF.test(key) || inAddress(plain, at)) return found;
               const where = bracket?.trim() ?? '';

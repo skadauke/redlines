@@ -317,7 +317,7 @@ test.describe('quarto citations @blocks', () => {
     await j.shot('quarto-hover-went');
   });
 
-  test('an escaped @key or [@key] is text, not a reference or a citation (#1628)', async ({
+  test('an escaped @ is text, and an escaped [ is a literal bracket (#1628)', async ({
     start,
     page,
   }) => {
@@ -336,9 +336,11 @@ test.describe('quarto citations @blocks', () => {
       ),
     );
     await expect.poll(() => cites(page)).toContain('(Knuth 1984)');
-    // One reference chip (the unescaped one), and the escaped text is not a chip of either kind.
+    // One reference chip (the unescaped one): `\@` is text. `\[` is a literal bracket, and the
+    // citation after it is read, as pandoc reads it.
     await expect(page.locator('.rl-xref')).toHaveCount(1);
     expect(await cites(page)).toEqual([
+      'Knuth (1984)',
       '(Knuth 1984)',
       '(Lamport 1994, 4; Knuth 1984)',
       'Knuth (1984)',

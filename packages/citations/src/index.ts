@@ -4,11 +4,13 @@ export {
   bracketPieces,
   formatBracket,
   formatNarrative,
+  isEscaped,
   isLocator,
   makeContext,
   narrativePieces,
   parseBracket,
   styleOfCsl,
+  unescapeAt,
   substituteOfCsl,
 } from './format.ts';
 export type { Context, Item, Piece, StyleName, Substitute } from './format.ts';

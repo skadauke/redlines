@@ -50,7 +50,7 @@ function editorAt(doc: string, cursor: number, dialect: 'gfm' | 'pandoc' = 'pand
 const chips = (editor: Editor) =>
   [...editor.view.dom.querySelectorAll('.rl-cite')].map((chip) => chip.textContent);
 
-describe('an escaped citation is text (#1628)', () => {
+describe('an escaped @ is text, and an escaped [ is a literal bracket (#1628)', () => {
   const text = [
     '---',
     'bibliography: refs.bib',
@@ -60,19 +60,33 @@ describe('an escaped citation is text (#1628)', () => {
     '',
   ].join('\n');
 
-  it('reads no citation in `\\@key` or `\\[@key]`, and one after an escaped backslash', () => {
+  it('reads no citation in `\\@key`, one after `\\[` and one after an escaped backslash', () => {
     const { doc } = editorAt(text, 0).view.state;
-    expect(citationsOf(doc).map((each) => each.text)).toEqual(['lee2019', 'kim2018']);
+    expect(citationsOf(doc).map((each) => each.text)).toEqual([
+      'smith2020',
+      'jones2021',
+      'lee2019',
+      'kim2018',
+    ]);
   });
 
-  it('prints them as text, without the backslash, as pandoc does', () => {
+  it('reads `[see \\@a and @b]` as the prefix "see @a and" and the key b', () => {
+    const { doc } = editorAt('See [see \\@a and @b, p. 4].\n', 0).view.state;
+    const [found] = citationsOf(doc);
+    expect(found?.keys).toEqual(['b']);
+    expect(found?.items).toEqual([
+      { key: 'b', prefix: 'see @a and', suffix: 'p. 4', suppress: false },
+    ]);
+  });
+
+  it('prints `\\@` and `\\[` as the text they stand for, and leaves code alone', () => {
     const { state } = editorAt(text, 0).view;
     expect(
       printedCitations(
         state,
-        'escaped \\@sec-t and \\[@knuth1984] and \\@knuth1984 and @knuth1984',
+        'escaped \\@sec-t and \\[@knuth1984] and \\@knuth1984, \\\\[@a] and `\\[@a] \\@a` and [see \\@a and @b]',
       ),
-    ).toBe('escaped @sec-t and [@knuth1984] and @knuth1984 and knuth1984');
+    ).toBe('escaped @sec-t and [knuth1984] and @knuth1984, \\a and `\\[@a] \\@a` and b');
   });
 });
 
