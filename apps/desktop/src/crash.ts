@@ -214,6 +214,8 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
     cards.push(now());
     const card = notifications.show({
       key: KEY,
+      // Something went wrong: at the top center, until it is read (#1556).
+      kind: 'warning',
       text: problemText(problem),
       dismissLabel: 'Dismiss',
       secondaryAction: { label: 'Reveal Log', run: () => void revealLog() },
@@ -247,6 +249,8 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
     };
     notifications.show({
       key: KEY,
+      // A problem is a warning; the edits that came back after a crash are news.
+      kind: problem ? 'warning' : 'news',
       text: problem
         ? 'Redlines had a problem and recovered your document.'
         : 'Redlines recovered your unsaved edits.',

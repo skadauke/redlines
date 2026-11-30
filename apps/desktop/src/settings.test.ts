@@ -71,6 +71,7 @@ describe('settings', () => {
       rotateIcon: true,
       checkForUpdates: true,
       identity: null,
+      authorColor: 1,
       onLaunch: 'new',
       lastDocument: null,
       recent: [],
@@ -107,6 +108,7 @@ describe('settings', () => {
       rotateIcon: false,
       checkForUpdates: false,
       identity: { name: 'Ada Lovelace', handle: 'ada' },
+      authorColor: 4,
       onLaunch: 'reopen',
       lastDocument: '/notes/plan.md',
       recent: ['/notes/plan.md', '/notes/old.md'],
@@ -593,6 +595,27 @@ describe('settings', () => {
     expect(authorFrom(DEFAULT_SETTINGS, git)).toEqual(git);
     const set = { ...DEFAULT_SETTINGS, identity: { name: 'Ada Lovelace', handle: 'ada' } };
     expect(authorFrom(set, git)).toEqual({ handle: 'ada', name: 'Ada Lovelace' });
+  });
+
+  it('gives the author the color the person picked, when it is not the first (#1316)', () => {
+    const git = { handle: 'stephan', name: 'Stephan Kadauke' };
+    expect(authorFrom({ ...DEFAULT_SETTINGS, authorColor: 1 }, git)).toEqual(git);
+    expect(authorFrom({ ...DEFAULT_SETTINGS, authorColor: 5 }, git)).toEqual({ ...git, color: 5 });
+    const set = { ...DEFAULT_SETTINGS, authorColor: 3, identity: { name: 'Ada', handle: 'ada' } };
+    expect(authorFrom(set, git)).toEqual({ name: 'Ada', handle: 'ada', color: 3 });
+    // The fallback itself is not written to.
+    expect(git).toEqual({ handle: 'stephan', name: 'Stephan Kadauke' });
+  });
+
+  it('keeps the color picked, and takes a color that is none of the eight for the first', () => {
+    const load = (value: unknown) => {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ authorColor: value }));
+      return loadSettings().authorColor;
+    };
+    for (const picked of [1, 2, 3, 4, 5, 6, 7, 8]) expect(load(picked)).toBe(picked);
+    for (const none of [0, 9, 2.5, -1, '3', null, true, {}]) expect(load(none)).toBe(1);
+    localStorage.removeItem(SETTINGS_KEY);
+    expect(loadSettings().authorColor).toBe(1);
   });
 
   it('reopens the last document on launch when asked, and starts empty when it is gone', async () => {

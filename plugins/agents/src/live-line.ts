@@ -47,6 +47,11 @@ interface LiveLineLook {
 export interface LiveLineNotice {
   /** One per thread: a later notice for the thread replaces it. */
   key: string;
+  /**
+   * What it is, which decides where the window shows it: a failure is a warning, and a question
+   * waiting out of view is a question (the app's message kinds, #1556).
+   */
+  kind: 'warning' | 'ask';
   text: string;
   /** What it offers: Show log for a failure that has a log, Show for a question. */
   action?: { label: string; run(): void | boolean };
@@ -660,10 +665,11 @@ export function createLiveLines(deps: LiveLinesDeps): LiveLines {
     const handle = agentHandle(agent, me);
     const parsed = deps.getParsed();
     const met = deps.getMet?.() ?? null;
-    let colors = assignColors(parsed, me, met);
+    const picked = deps.author.color;
+    let colors = assignColors(parsed, me, met, picked);
     if (!colors.has(handle)) {
       const people = [...parsed.ledger.people, { handle, name: '' }];
-      colors = assignColors({ ...parsed, ledger: { ...parsed.ledger, people } }, me, met);
+      colors = assignColors({ ...parsed, ledger: { ...parsed.ledger, people } }, me, met, picked);
     }
     return { color: `rl-author-${colors.get(handle) ?? 0}` };
   }
@@ -685,6 +691,7 @@ export function createLiveLines(deps: LiveLinesDeps): LiveLines {
     // has its log, if it has one.
     post(thread, line, {
       key: `live-line ${thread}`,
+      kind: 'warning',
       text: noticeText(line),
       ...(line.setup === true && openPreferences
         ? { action: { label: 'Open Preferences', run: () => openPreferences() } }
@@ -699,6 +706,7 @@ export function createLiveLines(deps: LiveLinesDeps): LiveLines {
     if (runs.line(thread) !== line || told.get(thread)?.line === line) return;
     post(thread, line, {
       key: `live-line ${thread}`,
+      kind: 'ask',
       text: `${line.agentName} is waiting for your answer.`,
       action: { label: 'Show', run: () => deps.showThread?.(thread) ?? false },
     });

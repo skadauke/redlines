@@ -62,6 +62,10 @@ interface Specimen {
 
 const AWAY = { x: 5, y: 5 };
 
+/** A notification in the lower-right corner (news, a question), and one at the top center. */
+const CORNER_CARD = '.rl-notifications:not(.rl-notifications-top) .rl-notification';
+const TOP_CARD = '.rl-notifications-top .rl-notification';
+
 /** The page back at rest: no menu, no selection of a picture, the mouse off everything. */
 async function rest(j: Journey): Promise<void> {
   await j.page.keyboard.press('Escape');
@@ -467,12 +471,25 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     name: 'notification',
     family: 'cards',
-    selector: '.rl-notification',
+    selector: CORNER_CARD,
     reach: {
       rest,
       hover: async (j) => {
         await rest(j);
-        await pointAt(j, j.page.locator('.rl-notification').first());
+        await pointAt(j, j.page.locator(CORNER_CARD).first());
+      },
+    },
+  },
+  // A warning or a refusal: the same card, at the top center, over the page (#1556).
+  {
+    name: 'warning',
+    family: 'cards',
+    selector: TOP_CARD,
+    reach: {
+      rest,
+      hover: async (j) => {
+        await rest(j);
+        await pointAt(j, j.page.locator(TOP_CARD).first());
       },
     },
   },

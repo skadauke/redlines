@@ -8,7 +8,7 @@
 // quarto-include.ts; this module only keeps them and reads them.
 
 import { type EditorState, Facet, StateEffect, StateField, Text } from '@codemirror/state';
-import { newestView } from '@redlines/format';
+import { newestView, originalView } from '@redlines/format';
 import type { IncludeHost } from '../api.ts';
 import { parsedField } from '../tracked/field.ts';
 
@@ -124,23 +124,45 @@ interface Piece {
 
 const expansionsKept = new WeakMap<Text, { texts: IncludeTexts; expansion: Expansion | null }>();
 
-/** An included file's text as Quarto reads it: every change taken, and its own includes in it. */
-function includedText(path: string, texts: IncludeTexts, seen: readonly string[]): string | null {
-  const text = texts.get(path);
-  if (text === undefined || text === null) return null;
-  const newest = newestView(text).text.replace(/\s+$/, '');
-  if (seen.length >= INCLUDE_DEPTH) return newest;
-  const doc = Text.of(newest.split('\n'));
+/**
+ * `text` as Quarto reads it: each include line replaced by the text of the file it names, as last
+ * read, an include of an include too, a few deep. A line whose file can't be read, or that includes
+ * a file already being included, stays a line.
+ */
+export function expandedText(
+  text: string,
+  texts: IncludeTexts,
+  seen: readonly string[],
+  view: 'clean' | 'original' = 'clean',
+): string {
+  const doc = Text.of(text.split('\n'));
   let out = '';
   let at = 0;
   for (const line of includeLinesOf(doc)) {
     if (seen.includes(line.path)) continue;
-    const inner = includedText(line.path, texts, [...seen, line.path]);
+    const inner = includedText(line.path, texts, [...seen, line.path], view);
     if (inner === null) continue;
     out += doc.sliceString(at, line.from) + inner;
     at = line.to;
   }
   return out + doc.sliceString(at);
+}
+
+/**
+ * An included file's text as Quarto reads it: every change taken (or, in the Original, every one
+ * rejected), and its own includes in it.
+ */
+function includedText(
+  path: string,
+  texts: IncludeTexts,
+  seen: readonly string[],
+  view: 'clean' | 'original' = 'clean',
+): string | null {
+  const text = texts.get(path);
+  if (text === undefined || text === null) return null;
+  const read = (view === 'original' ? originalView(text) : newestView(text)).text;
+  const shown = read.replace(/\s+$/, '');
+  return seen.length >= INCLUDE_DEPTH ? shown : expandedText(shown, texts, seen, view);
 }
 
 /**

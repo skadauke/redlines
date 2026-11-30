@@ -148,3 +148,4 @@ export const plugin: Plugin = {
       toast: (toast) => context.toast?.(toast),
     }),
 };
+export { FIND_BAR_EVENT } from './styles.ts';

@@ -1344,6 +1344,36 @@ period, Backspace that leaves `1.`, a paste, and a line that goes on under the d
 as they are, and read as the empty numbered list. Tested:
 `typed-number.test.ts` of `packages/editor/src/blocks`.
 
+**Spaces at the start of an item's text.** CommonMark reads one to four spaces after a list item's
+marker as the marker's own, and five or more as one space and an item whose text is indented code
+(micromark 4.0.2 reads `-     a` as `<ul><li><pre><code>a`). A space at the start of an item's text
+therefore shows in no view, and each one moves the column the item's text starts at: at the fifth
+the text turns into code (#1565: Return after `-    two`, then a space and a word, wrote
+`-     word`), and before that the item's own blocks under it, indented to the old column, can fall
+short of the new one or, when the item was split from one with fewer spaces, reach four past it
+and be code (`-   b⏎⏎    -  child`, with a space typed before `b`). Every edit of the text, with
+Track Changes on and off (typing, a paste, autocorrect, an agent's insertion through the library,
+the `redlines` command or the MCP tools), therefore leaves out the spaces it starts with where the
+marker has white space after it already (on either side of the edit, a space or a tab), and keeps
+one after a bare marker, which needs it; an edit that is nothing but such spaces writes nothing.
+A deletion there, from the start of the text (the first word selected and deleted, or replaced by
+spaces), takes the spaces right after it too, which would otherwise start the text (#1639):
+`-    two words` without `two` is `-    words`. It takes them only for a deletion that holds text
+(a selection of only the marker's own spaces takes no more than it holds), and a deletion that
+ends on a later line from the first line of the text leaves that line's indentation only where the
+line starts an indented code block of the item (a blank line before it, the deletion ending at the
+line's start, and four columns or more past the text's own column, a tab counting to the next tab
+stop): `- one⏎⏎      code` without `one⏎⏎` is still code. A lazy line, or one in a quote, loses
+its spaces like any other (`- one⏎        lazy` without `one⏎` is `- lazy`).
+The rule holds where nothing but the line's containers, the item's marker, white space and the
+markers of changes stand before the edit on its line, and the edit may reach on into later lines
+(a selection replaced by a space and a word). Front matter, code, an HTML block and a comment take
+every space as typed, and so does Plain (with Track Changes on, a space typed on a line of an
+HTML block that holds only a list marker, `<div>⏎-    ‸⏎</div>`, is refused for now, as any change
+on a line that is only Markdown syntax: "A line that is only Markdown syntax takes no change."); a file that already holds five spaces is read as it is.
+Tested: `item-spaces.test.ts` of `packages/format` and of `packages/editor/src/blocks`, and
+`item-spaces.spec.ts` of the journeys.
+
 A numbered line other than `1.` right under the text of a list item (`1. a⏎   2. b`, or `2)`) is a
 line of that text, as CommonMark reads it: only a list that starts at 1 interrupts a paragraph, and
 micromark 4.0.2 reads `<li>a⏎2. b</li>`. The editor's parse reads a sublist there, because it lets

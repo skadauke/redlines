@@ -108,6 +108,7 @@ describe('the panes', () => {
   it('holds exactly the rows of the design, each pane', () => {
     expect(rowLabels(draw('general').container)).toEqual([
       'Name and handle',
+      'Color',
       'On launch',
       'Default folder for new documents',
       'Show code and text files in the sidebar',
@@ -387,6 +388,40 @@ describe('the panes', () => {
     handle!.dispatchEvent(new Event('blur'));
     expect(handle!.value).toBe('ada-lovelace');
     expect(update).toHaveBeenCalled();
+  });
+
+  describe('the color row (#1316)', () => {
+    const swatch = (container: HTMLElement, name: string) =>
+      control<HTMLButtonElement>(container, 'Color', `button[aria-label="${name}"]`);
+
+    it('shows the color you have, red until you pick another, in the You section', () => {
+      const { container } = draw('general');
+      const checked = container.querySelector('[data-row="Color"] [aria-checked="true"]');
+      expect(checked?.getAttribute('aria-label')).toBe('Red');
+      expect(container.querySelectorAll('[data-row="Color"] button')).toHaveLength(8);
+      // Under Name and handle, before Opening.
+      const order = [...container.querySelectorAll('.rl-pref-section, [data-row]')].map(
+        (node) => node.getAttribute('data-row') ?? node.textContent,
+      );
+      expect(order.slice(0, 4)).toEqual(['You', 'Name and handle', 'Color', 'Opening']);
+    });
+
+    it('saves the color you pick, as it is picked', () => {
+      const { container, update, now } = draw('general');
+      swatch(container, 'Teal').click();
+      expect(update).toHaveBeenLastCalledWith({ authorColor: 3 });
+      expect(now().authorColor).toBe(3);
+      swatch(container, 'Red').click();
+      expect(now().authorColor).toBe(1);
+    });
+
+    it('starts at the saved color', () => {
+      const made = setup();
+      made.update({ authorColor: 6 });
+      renderPane('general', made.container, made.deps);
+      const checked = made.container.querySelector('[data-row="Color"] [aria-checked="true"]');
+      expect(checked?.getAttribute('aria-label')).toBe('Green');
+    });
   });
 
   describe('the Quick Look row', () => {
