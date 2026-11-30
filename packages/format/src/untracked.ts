@@ -18,6 +18,7 @@ import type { MarkdownDialect } from './dialect.ts';
 import { assertWholeCharacters } from './characters.ts';
 import { CONTAINER_PREFIX, breakEnd, lineEnd, lineStart, openerRange } from './blocks.ts';
 import { applyChanges } from './changes.ts';
+import { itemStartSpaces } from './item-spaces.ts';
 import { accept, changesIn, reject } from './decide.ts';
 import { encodePayload } from './payload.ts';
 import { readLine } from './table.ts';
@@ -804,6 +805,9 @@ function editedIn(
     );
   }
   assertWholeCharacters(text, edit);
+  // Spaces at the start of an item's text past the marker's four are left out (format §3.10): the
+  // fifth would make the item's text indented code, and no view shows a space there (#1565).
+  edit = itemStartSpaces(text, edit);
   const typed = inEol(edit.insert, eolOf(text));
   if (typed !== '') assertNoMarkup(typed);
   const parsed = parse(text);

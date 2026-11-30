@@ -111,6 +111,7 @@ import {
   unreadDelimiters,
 } from './emphasis-orders.ts';
 import { emptiesItemInDecisions, takingEmptiedItem } from './emptied-item.ts';
+import { itemStartSpacesAll } from './item-spaces.ts';
 import {
   codeSpanAt,
   inspectPlace,
@@ -5658,6 +5659,9 @@ export function trackedEdits(
   return withDialect(ctx.dialect, () => editsWidening(text, edits, ctx, true));
 }
 
+/** Nothing changed: what an edit that writes nothing makes. */
+const NO_EDITS: TrackedEdits = { changes: [], markIds: [], extendedIds: [] };
+
 /**
  * `trackedEdits` for an edit that a key knows no fine form reads right for, though the format's
  * own check accepts one (a reader of the file reads it otherwise than the newest view): it is
@@ -5668,10 +5672,12 @@ export function widenedFirstEdits(
   edits: readonly TextChange[],
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(
-    ctx.dialect,
-    () => widenedAtOnce(text, edits, ctx) ?? editsWidening(text, edits, ctx, true),
-  );
+  return withDialect(ctx.dialect, () => {
+    // Spaces at the start of an item's text past the marker's four are left out (format §3.10).
+    const spaced = itemStartSpacesAll(text, edits);
+    if (spaced.length === 0) return { ...NO_EDITS };
+    return widenedAtOnce(text, spaced, ctx) ?? editsWidening(text, spaced, ctx, true);
+  });
 }
 
 /** `trackedEdits` as marks at the grain of the edit only: what reads alike in every order, or the
@@ -5746,6 +5752,10 @@ function editsWidening(
   widening: boolean,
 ): TrackedEdits {
   for (const edit of edits) assertWholeCharacters(text, edit);
+  // Spaces at the start of an item's text past the marker's four are left out (format §3.10): the
+  // fifth would make the item's text indented code, and no view shows a space there (#1565).
+  edits = itemStartSpacesAll(text, edits);
+  if (edits.length === 0) return { ...NO_EDITS };
   if (edits.length === 1 && edits[0]!.from === edits[0]!.to && edits[0]!.insert !== '') {
     const at = pastLoneDeletion(text, edits[0]!.from);
     if (at !== edits[0]!.from) edits = [{ ...edits[0]!, from: at, to: at }];
