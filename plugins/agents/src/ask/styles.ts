@@ -18,7 +18,7 @@ export const BUBBLE_MAX_WIDTH = 720;
 /** The lowest the person can make the bubble, in pixels of the window. */
 export const BUBBLE_MIN_HEIGHT = 120;
 /** How high the bubble grows before its exchange scrolls: about half the window (#1378). */
-export const BUBBLE_MAX_HEIGHT = '50vh';
+const BUBBLE_MAX_HEIGHT = '50vh';
 
 /** The class of the bubble while the rail lays it out among its notes (`AskOptions.pinToRail`). */
 export const RAILED = 'rl-qa-railed';
