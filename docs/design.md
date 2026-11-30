@@ -2120,8 +2120,11 @@ syntax Markdown needs, and never shows them.
   start of the next, and the caret is drawn at one of them. Backspace over the first character of a
   wrapped row (or ⌥⌫ or ⌘⌫ back to its start) leaves the caret at the start of that row, where the
   character was, as in Word, not at the end of the row above; a click on either side of a wrap puts
-  it where it was clicked. With Track Changes on the deleted text stays, as a hidden marker that the
-  browser draws at the end of the row above, and the caret is drawn there too (#1703).
+  it where it was clicked. With Track Changes on the deleted text stays, as a hidden range that the
+  browser takes to be the end of the row above (#1703), so the editor draws the caret itself, at the
+  start of the lower row, in front of the struck character (Redlines) or the text after it (Simple
+  and Clean), and the browser's is made clear while it does. It does so only when the caret asks
+  for the lower side (Backspace, or a click on that side).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
   at the end of the paragraph above a list takes the first item's marker into it. A list, a quote
