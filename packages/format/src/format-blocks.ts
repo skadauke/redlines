@@ -513,7 +513,13 @@ function assertTypable(reader: BlockReader, block: Block, tracked: boolean): voi
   // A heading's closing #s: with Track Changes off they go with its syntax (`closingOf`), where the
   // heading has text before them; a change can't give them back.
   if (isHeading(block.type) && /(?:^|[ \t])#+[ \t]*$/.test(first)) {
-    if (tracked || closingOf(text, block) === undefined) throw refused(NOT_A_TYPE);
+    if (
+      tracked ||
+      closingOf(text, block) === undefined ||
+      marksNear(reader, block.top, block.end)
+    ) {
+      throw refused(NOT_A_TYPE);
+    }
   }
   // A row of a table, with the rows next to it.
   const row = lineAt(text, block.line).includes('|');
@@ -537,10 +543,12 @@ function assertTypable(reader: BlockReader, block: Block, tracked: boolean): voi
     }
   }
   if (block.type === 'quote') {
-    // With Track Changes off, a `>` with no space after it goes as `> ` does (`quoteMarkOf`); a
-    // change can't give the missing space back, nor a lazy line its missing `>`.
+    // With Track Changes off, a `>` with no space after it goes as `> ` does (`quoteMarkOf`), where
+    // no mark stands in the quote or the block after it, whose decisions could read the lines after
+    // the new block otherwise; a change can't give the missing space back, nor a lazy line its `>`.
+    const bare = !tracked && !marksNear(reader, block.top, block.end);
     const marked = (at: number) =>
-      text.startsWith('> ', at) || (!tracked && quoteMarkOf(text, at) !== undefined);
+      text.startsWith('> ', at) || (bare && quoteMarkOf(text, at) !== undefined);
     if (lead > 0 || !marked(block.line + lead)) throw refused(lead > 0 ? INSIDE : NOT_A_TYPE);
     for (const at of block.lines) if (!marked(at)) throw refused(NOT_A_TYPE);
     const next = nextLine(reader, block.end);
@@ -1092,13 +1100,15 @@ function planType(
       if (numbered && nextLead === lead) throw refused(NEXT_ITEM);
     }
   } else {
-    // With Track Changes off, a paragraph indented by one to three spaces loses them with the new
-    // syntax: they show nothing, and a change can't give them back.
+    // With Track Changes off, a paragraph of one line indented by one to three spaces loses them
+    // with the new syntax: they show nothing, and a change can't give them back.
     if (lead > 0) {
       if (inItem(reader, block.line, lead)) throw refused(INSIDE);
       if (
         tracked ||
         block.type !== 'p' ||
+        // One line: the lines under it would be read against the new syntax's column.
+        block.lines.length > 0 ||
         /\t/.test(text.slice(block.line, block.indent)) ||
         marksNear(reader, block.top, block.end)
       ) {

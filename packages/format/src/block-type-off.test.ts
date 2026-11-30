@@ -41,7 +41,6 @@ describe("a block's type where its syntax can't be given back (#1601)", () => {
       ['  One two.\n', 'One', 'h2', '## One two.\n'],
       ['   One two.\n', 'One', 'quote', '> One two.\n'],
       ['Intro.\n\n  One two.\n', 'One', 'ul', 'Intro.\n\n- One two.\n'],
-      ['  One\ntwo.\n', 'One', 'ol', '1. One\ntwo.\n'],
       // A heading's closing #s.
       ['## Title ##\n', 'Title', 'p', 'Title\n'],
       ['## Title ##\n', 'Title', 'h1', '# Title\n'],
@@ -98,6 +97,37 @@ describe("a block's type where its syntax can't be given back (#1601)", () => {
         }),
       ),
     ).not.toBe('no error');
+    // An indented paragraph of more than one line: the lines under it would be read against the
+    // new column (` a⏎    - [ ] c` made a numbered item nests the box under it).
+    for (const [text, to] of [
+      [' a\n    - [ ] c eff\n', 'ol'],
+      ['  One\ntwo.\n', 'ol'],
+    ] as const) {
+      const lines = file(text);
+      const at = lines.indexOf(text.trim().slice(0, 1));
+      expect(
+        refusal(() => untrackedFormat(lines, { from: at, to: at }, block(to), { author: ada })),
+        text,
+      ).toMatch(/indented by spaces/);
+    }
+    // A bare `>` or closing #s with a mark in the block after them, whose decisions could read the
+    // lines after the new block otherwise.
+    for (const [text, word, to] of [
+      ['>one\n\n   code\n', 'one', 'ul'],
+      ['## Title ##\n\n   code\n', 'Title', 'ul'],
+    ] as const) {
+      let marked = file(text);
+      const code = marked.indexOf('code');
+      marked = applyChanges(
+        marked,
+        trackedEdit(marked, { from: code, to: code, insert: 'zz ' }, context(bo, ['bbbb'])),
+      );
+      const at = marked.indexOf(word);
+      expect(
+        refusal(() => untrackedFormat(marked, { from: at, to: at }, block(to), { author: ada })),
+        text,
+      ).not.toBe('no error');
+    }
     // A heading with nothing before its closing #s.
     const empty = file('## ##\n');
     expect(
