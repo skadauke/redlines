@@ -615,7 +615,8 @@ Redlines covers everything in the Markdown Guide's
   of the whole image, as format §3.1 rule 8 has it). The rest of the syntax is hidden and the
   attributes are the chip a heading's are, whose press puts the caret in them, which shows the
   image's source as a caret in any image's syntax does. A figure with no words is its label alone.
-  An image with no id, one in a line of text, and every image in a `.md` file are drawn as before.
+  An image with no id, one in a line of text, and every image in a `.md` file are drawn as before. A
+  second figure with the same id is drawn without the label, as the reference reads the first.
 - **Quarto outputs, read-only under each chunk** (#1174): Redlines never runs code, and a reviewer
   still sees what a reader sees, from what Quarto left with the document. For a `.qmd`, beside the
   document and in the folders above it up to the project's, it looks, in this order, for the
