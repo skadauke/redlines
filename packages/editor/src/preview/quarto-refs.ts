@@ -65,6 +65,23 @@ export interface Reference {
   label: string;
 }
 
+/**
+ * Whether the character at `index` of `text` is escaped, as pandoc reads it: an odd number of
+ * backslashes just before it (`\@sec-t` is the text "@sec-t", `\\@sec-t` a backslash and a
+ * reference).
+ */
+export function escapedAt(text: string, index: number): boolean {
+  let n = 0;
+  while (index - 1 - n >= 0 && text[index - 1 - n] === '\\') n++;
+  return n % 2 === 1;
+}
+
+/** A text with each escaped `@` as the `@` it stands for: `see \\@a` is "see @a". */
+export const unescapedAt = (text: string): string =>
+  text.replace(/(\\+)@/g, (all, run: string) =>
+    run.length % 2 === 1 ? `${run.slice(0, -1)}@` : all,
+  );
+
 interface Read {
   targets: Map<string, Target>;
   references: Reference[];
@@ -215,6 +232,8 @@ function read(doc: Text): Read {
     }
     if (text.includes('@')) {
       for (const found of text.matchAll(TOKEN)) {
+        // An escaped `\@sec-t` is the text "@sec-t", no reference.
+        if (escapedAt(text, found.index)) continue;
         const from = line.from + found.index;
         references.push({ from, to: from + found[0].length, label: found[1] ?? '' });
       }
@@ -308,7 +327,9 @@ function said(state: EditorState, text: string): string {
   const plain = blanked(text, { open: false })
     .replace(/[ \t]*\{[^}\n]*\}[ \t]*$/gm, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(TOKEN, (whole, label: string) => targets.get(label)?.text ?? whole)
+    .replace(TOKEN, (whole, label: string, at: number, all: string) =>
+      escapedAt(all, at) ? whole : (targets.get(label)?.text ?? whole),
+    )
     .replace(/(\*\*|__|\*|_|~~|`)(?=\S)(.+?)(?<=\S)\1/g, '$2');
   return printedCitations(state, plain).replace(/\s+/g, ' ').trim();
 }
