@@ -16,8 +16,9 @@
 
 /*
  * One inch of margin on every side of every page, as Word's default. WebKit takes a margin set here
- * over the print dialog's own (which is none when the page asks for none), and the PDF export
- * (src-tauri/src/pdf.rs) sets the same inch for the print operation.
+ * over the print dialog's own (which is none when the page asks for none), and the print dialog and
+ * the PDF export (src-tauri/src/pdf.rs) both set the same inch in the print operation's print info:
+ * the dialog's preview places each page by it (docs/research/print-preview.md, #1598).
  */
 @page {
   margin: 1in;
