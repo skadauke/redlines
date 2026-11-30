@@ -30,7 +30,7 @@ import {
   type TransactionSpec,
 } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
-import { EditError, reject } from '@redlines/format';
+import { EditError, reject, type TextChange } from '@redlines/format';
 import type { ViewMode } from '../api.ts';
 import { lineChanges } from '../diff.ts';
 import { agentCaretFacet } from '../history/caret-facet.ts';
@@ -744,11 +744,17 @@ function removal(state: EditorState, open: OpenBlock): ChangeSet | null {
   const line = doc.lineAt(open.empty.from);
   if (open.item) return itemRemoval(state, line);
   if (open.line) return lineRemoval(state, line);
-  if (!BLANK.test(line.text)) return null;
+  // The split of the author's own that the Return wrote on the line, as it does in a quote, once
+  // the record is gone (a decision made while the block is open: walk seed 374, #1321): the line
+  // goes with it, and its ledger entry.
+  const entry = BLANK.test(line.text) ? [] : ownSplitEntry(state, line);
+  if (!entry) return null;
+  const going = (range: { from: number; to: number }) =>
+    ChangeSet.of([range, ...entry], doc.length);
   const plainBlank = (n: number) => n >= 1 && n <= doc.lines && BLANK.test(doc.line(n).text);
   const n = line.number;
   const tight = tightListAround(state, line);
-  if (tight) return state.changes(tight);
+  if (tight) return going(tight);
   const other = plainBlank(n - 1) ? n - 1 : plainBlank(n + 1) ? n + 1 : n;
   const a = Math.min(n, other);
   const b = Math.max(n, other);
@@ -764,7 +770,36 @@ function removal(state: EditorState, open: OpenBlock): ChangeSet | null {
     from = 0;
     to = doc.length;
   }
-  return from < to ? state.changes({ from, to }) : null;
+  return from < to ? going({ from, to }) : null;
+}
+
+/**
+ * The ledger's edits that take out the entry of the author's own split whose marker is all a blank
+ * line holds besides its container syntax, or null when the line holds anything else. The marker
+ * goes with the line.
+ */
+function ownSplitEntry(state: EditorState, line: Line): TextChange[] | null {
+  const parsed = state.field(parsedField, false);
+  const ledger = parsed?.ledgerRange;
+  if (!parsed || !ledger) return null;
+  const me = state.facet(authorFacet)?.handle;
+  const splits = parsed.marks.filter(
+    (mark) =>
+      mark.kind === 'split' &&
+      mark.segments.some((g) => g.open.from >= line.from && g.open.to <= line.to),
+  );
+  const [split] = splits;
+  if (splits.length !== 1 || !split || split.entry.by !== me) return null;
+  const marker = split.segments.find((g) => g.open.from >= line.from && g.open.to <= line.to)!;
+  const rest =
+    line.text.slice(0, marker.open.from - line.from) + line.text.slice(marker.open.to - line.from);
+  if (!BLANK.test(rest)) return null;
+  try {
+    return reject(state.doc.toString(), split.id).filter((edit) => edit.from >= ledger.from);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return null;
+  }
 }
 
 /** What `itemRemoval` found for a document, so that a file read isn't a parse each time. */

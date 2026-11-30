@@ -124,3 +124,26 @@ describe('walk seed 307: ⌥↑ after Return at a soft line break, with Track Ch
     },
   ]);
 });
+
+describe('walk seed 374: a decision while the empty paragraph Return opened in a quote is open', () => {
+  scriptRows([
+    {
+      // In a quote the Return writes its split on the empty line. The decision ends the record of
+      // the Return, and the line, which holds the split, stayed in the file as an empty paragraph.
+      name: 'the file is without the empty line and its split',
+      doc: '> [!IMPORTANT]⏎> 42 <ins>a</ins>⏎>⏎> ‸x alpha⏎> éclair <ins>beta</ins>',
+      keys: ['Enter', { decide: 'accept' }],
+      tc: true,
+      others: 'bo',
+      expect: { file: '> [!IMPORTANT]⏎> 42 a⏎>⏎> x alpha⏎> éclair <ins>beta</ins>' },
+    },
+    {
+      name: 'the walk: then ⌥↑',
+      doc: '> [!IMPORTANT]⏎> 42 <ins>a</ins>⏎>⏎> ‸x alpha⏎> éclair <ins>beta</ins>',
+      keys: ['Enter', { decide: 'accept' }, 'Alt-ArrowUp'],
+      tc: true,
+      others: 'bo',
+      expect: {},
+    },
+  ]);
+});
