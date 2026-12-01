@@ -733,6 +733,8 @@ describe('a paste at every caret of a list', () => {
           }
         }
         expect(failures).toEqual([]);
+        // At most 4.4 s on a development Mac: the 13.6 s that #1837 gave three minutes was the block
+        // types' grays asked of the format at every paste (#1601), which a keystroke no longer pays.
       }, 60_000);
     }
   }

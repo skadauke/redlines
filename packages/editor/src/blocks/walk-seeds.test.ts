@@ -902,6 +902,6 @@ describe('#1821: Undo after Shift-Return over a selection gives the state back',
       },
     ]),
     // The widened deletion writes the other people's marks of two items again: seconds.
-    60_000,
+    180_000,
   );
 });

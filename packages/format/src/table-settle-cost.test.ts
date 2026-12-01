@@ -64,7 +64,9 @@ describe('placing a comment among 500 pending changes, half of them in tables', 
     process.stderr.write(
       `settle cost: in a table ${inside.toFixed(1)} ms, outside ${apart.toFixed(1)} ms, highlight ${marked.toFixed(1)} ms\n`,
     );
-    expect(inside).toBeLessThan(150);
+    // A quarter over the highest reading of CI's runners (#432, as #1662 set the others): the full
+    // runs of Epic #1563 read 63 to 150.6 ms in a table, and 150.6 failed the old bound of 150.
+    expect(inside).toBeLessThan(190);
     expect(apart).toBeLessThan(50);
     expect(marked).toBeLessThan(150);
   });

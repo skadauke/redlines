@@ -12,9 +12,11 @@ import { splitAfterMovesOriginal, strandedBySplit } from './table-stranded.ts';
 import { Untrackable } from './widen.ts';
 import { addPerson, changesBetween, commitEdit, workingLedger } from './edit-support.ts';
 import type { CommitOptions } from './edit-support.ts';
+import { recordIds } from './edits-widen.ts';
 import { idsIn, newId } from './ids.ts';
 import { encodePayload } from './payload.ts';
 import { parse } from './parse.ts';
+import { ledgerFor, originalOfPayload } from './payload-marks.ts';
 import { readLine, readTables } from './table.ts';
 import type { TableAlign, TableDeletionRead, TableRead, TableRowRead } from './table.ts';
 import {
@@ -56,8 +58,9 @@ import {
   removeDeletionLines,
   rewrittenRows,
   rowMarker,
-  rowTextOf,
   setPositions,
+  rowTail,
+  tableTail,
 } from './table-rows.ts';
 import type { RowItem } from './table-rows.ts';
 import type { UntrackedContext } from './untracked.ts';
@@ -297,13 +300,17 @@ function headerCheck(op: TableOp & { kind: 'insertRows' }, table: TableRead, par
   if (pending.align) throw new EditError(ALIGN_FIRST, 'no-legal-placement');
 }
 
-/** Where the new rows go: the end of the line of the row they go below. */
-function insertionPoint(table: TableRead, text: string, after: number): number {
+/** Where the new rows go: the end of the line of the row they go below, and below the last row, in
+ * front of the markers that end the table (`tableTail`), so that they are in the marks it stands in.
+ * With `inTail` false, below the last row is after those markers, outside the marks (`tableEdit`
+ * writes it so where the rows inside them would be stranded by a split, #1775). */
+function insertionPoint(table: TableRead, text: string, after: number, inTail = true): number {
   if (!Number.isInteger(after) || after < 0 || after >= table.rows.length) {
     throw new EditError('That row is no longer there.');
   }
   if (after === 0) return table.delimiter.to;
-  return lineEnd(text, table.rows[after]?.from ?? table.to);
+  const tail = inTail && after === table.rows.length - 1 ? tableTail(text, table) : null;
+  return tail?.from ?? lineEnd(text, table.rows[after]?.from ?? table.to);
 }
 
 const NO_SUCH_ROW = 'That row is no longer there.';
@@ -372,7 +379,8 @@ function insertAbove(
  * without a leading pipe gets a plain one first (rule 7). */
 function markedRow(text: string, row: TableRowRead, marker: string): string {
   const cell = row.cells[0];
-  const line = rowTextOf(text, row);
+  // The markers that end the table stay where it ends (`tableTail`): they are no part of the row.
+  const line = text.slice(row.from, row.to - rowTail(text, row));
   if (!cell) return `| ${marker} ${line}`;
   const at = cell.textFrom - row.from;
   const lead = row.leadingPipe ? '' : '| ';
@@ -382,21 +390,32 @@ function markedRow(text: string, row: TableRowRead, marker: string): string {
 /** The row as it reads with every pending change in it rejected, format changes undone as well: its
  * line in the original view of the file, found from where the line starts (the row is one line). */
 export function originalRowText(text: string, parsed: Parsed, row: TableRowRead): string {
+  // The closers and splits after the last row's pipe end the marks that the whole table stands in
+  // (`tableTail`): no change in the row.
+  const tail = rowTail(text, row);
+  const to = row.to - tail;
   // A row that holds no marker reads as it is written, which is nearly every row.
-  const marked = parsed.marks.some((mark) =>
+  const inRow = parsed.marks.filter((mark) =>
     mark.segments.some(
       (segment) =>
         // (an inserted row's own marker is no change in it that the original would undo)
         !(mark.kind === 'ins' && mark.payload === 'row') &&
         // The marker of either end: a comment of a row without outer pipes can start at the end
         // of the line above, its marker not being allowed at the start of the row.
-        ((segment.open.to > row.from && segment.open.from < row.to) ||
-          (segment.close !== undefined &&
-            segment.close.to > row.from &&
-            segment.close.from < row.to)),
+        ((segment.open.to > row.from && segment.open.from < to) ||
+          (segment.close !== undefined && segment.close.to > row.from && segment.close.from < to)),
     ),
   );
-  if (!marked && !row.insertion) return rowTextOf(text, row);
+  if (inRow.length === 0 && !row.insertion) return text.slice(row.from, to);
+  // A table that marks stand around to its end (a moved table's copy, someone's insertion of it)
+  // is in no original view: the row is read on its own, with the changes in it rejected.
+  if (tail > 0) {
+    const marker = rowMarker(text, row);
+    const line = marker
+      ? text.slice(row.from, marker.from) + text.slice(marker.to, to)
+      : text.slice(row.from, to);
+    return originalOfPayload(line, ledgerFor(parsed, new Set(inRow.map((mark) => mark.id))));
+  }
   const view = originalViewOf(text);
   const from = view.map.fromSource(row.from);
   return view.text.slice(from, lineEnd(view.text, from));
@@ -705,8 +724,15 @@ function moveRows(
  *
  * @throws EditError when the operation is refused, or the ledger can't be read.
  */
-/** The operation at the grain it was made, refused where its rules say so (`tableEdit` widens). */
-export function fineTableEdit(text: string, op: TableOp, ctx: EditContext): TableEdit {
+/** The operation at the grain it was made, refused where its rules say so (`tableEdit` widens).
+ * `inTail` false writes rows below the last one after the markers that end the table
+ * (`insertionPoint`). */
+export function fineTableEdit(
+  text: string,
+  op: TableOp,
+  ctx: EditContext,
+  inTail = true,
+): TableEdit {
   return withDialect(ctx.dialect, () => {
     const parsed = parse(text);
     // A table in the new text of a pending replacement takes no mark of its own there (a decision of
@@ -752,7 +778,7 @@ export function fineTableEdit(text: string, op: TableOp, ctx: EditContext): Tabl
       ledger.marks[id] = entry;
       lines.push(rowText(table, text, `<!--ins ${id} row-->`, op.texts?.[i]));
     }
-    const body = insertBody(text, table, op, eol, lines);
+    const body = insertBody(text, table, op, eol, lines, inTail);
     const changes = commitEdit(text, body, ledger, { parsed, created: ids });
     return { changes, caret: caretOf(applyChanges(text, changes), table, op) };
   });
@@ -784,6 +810,7 @@ function insertBody(
   op: TableOp & { kind: 'insertRows' },
   eol: string,
   lines: readonly string[],
+  inTail = true,
 ): TextChange[] {
   const index = op.after + 1;
   const shifted = table.deletions.map((d) =>
@@ -795,7 +822,7 @@ function insertBody(
   if (!Number.isInteger(op.after) || op.after >= table.rows.length) {
     throw new EditError(NO_SUCH_ROW);
   }
-  const at = insertionPoint(table, text, op.after);
+  const at = insertionPoint(table, text, op.after, inTail);
   return [
     { from: at, to: at, insert: lines.map((line) => eol + line).join('') },
     ...setPositions(text, table, shifted),
@@ -1530,7 +1557,19 @@ export function tableEdit(text: string, op: TableOp, ctx: EditContext): TableEdi
     }
     let fine: TableEdit;
     try {
-      fine = fineTableEdit(text, op, ctx);
+      // Rows and columns kept below a table that marks stand around to its end would stand outside
+      // them (#1517): the operation is written as a replacement, which takes in a moved table's whole
+      // move (format §3.12, §3.14).
+      const below = keepsBelowTail(text, op, ctx);
+      // In a table the author is inserting, it is her own text: the rows go or move as she makes them.
+      if (below === 'own') return untrackedTableEdit(text, op);
+      if (below) return widenedTableEdit(text, op, ctx);
+    } catch (first) {
+      if (!(first instanceof EditError) && !(first instanceof Untrackable)) throw first;
+    }
+    const recorded = recordIds(ctx);
+    try {
+      fine = fineTableEdit(text, op, recorded.ctx);
     } catch (error) {
       if (!(error instanceof EditError) || !WIDENABLE.includes(error.code ?? 'markup')) throw error;
       // A request with no meaning (the last column, rows already there, columns already aligned that
@@ -1548,11 +1587,19 @@ export function tableEdit(text: string, op: TableOp, ctx: EditContext): TableEdi
     // strand, the table joined to the line above (#1775), or that the split after a table pasted
     // mid-paragraph makes read otherwise in the original view (#1804): written as a replacement of
     // the table, where a unit holds it, or of the table with the block beside it.
-    if (
-      op.kind !== 'deleteTable' &&
-      op.kind !== 'fillCells' &&
-      (strandedBySplit(text, fine.changes) || splitAfterMovesOriginal(text, op.table, fine.changes))
-    ) {
+    const strands = (edit: TableEdit) =>
+      strandedBySplit(text, edit.changes) || splitAfterMovesOriginal(text, op.table, edit.changes);
+    if (op.kind !== 'deleteTable' && op.kind !== 'fillCells' && strands(fine)) {
+      // Rows below the last one, written inside the marks that end the table (#1517), which a split in
+      // front of it would strand: after those marks, as #1775 writes them, where that strands nothing.
+      if (op.kind === 'insertRows') {
+        try {
+          const outside = fineTableEdit(text, op, recorded.replay(), false);
+          if (!strands(outside)) return outside;
+        } catch (second) {
+          if (!(second instanceof EditError)) throw second;
+        }
+      }
       try {
         return widenedTableEdit(text, op, ctx, true);
       } catch (second) {
@@ -1560,6 +1607,56 @@ export function tableEdit(text: string, op: TableOp, ctx: EditContext): TableEdi
       }
     }
     return fine;
+  });
+}
+
+/** The operations on a table's rows and columns, which `keepsBelowTail` reads. */
+const TAIL_OPS = new Set<TableOp['kind']>([
+  'insertRows',
+  'deleteRows',
+  'moveRows',
+  'insertCols',
+  'deleteCols',
+  'moveCols',
+  'align',
+]);
+
+/**
+ * Whether `op` keeps rows or columns as deletions below a table whose last line ends in the markers
+ * of the marks it stands in (`tableTail`): a moved table's copy, or a table someone inserted. The
+ * deletions would stand after those markers, outside the marks, so that rejecting the move or the
+ * insertion would leave them behind. A row the author inserted herself is taken out, not kept, and
+ * so is all of a table that is the author's own insertion (`own`): the operation is made in her text
+ * as Track Changes off makes it, as any edit of her own insertion is.
+ */
+function keepsBelowTail(text: string, op: TableOp, ctx: EditContext): boolean | 'own' {
+  if (!TAIL_OPS.has(op.kind) || !('table' in op)) return false;
+  const parsed = parse(text);
+  const table = readTables(text, parsed).find((t) => t.from === op.table);
+  const tail = table ? tableTail(text, table) : null;
+  if (!table || !tail) return false;
+  const ending = parsed.marks.filter((mark) =>
+    mark.segments.some(
+      (segment) =>
+        (segment.close && segment.close.from >= tail.from && segment.close.to <= tail.to) ||
+        (segment.open.from >= tail.from && segment.open.to <= tail.to),
+    ),
+  );
+  const own = ending.every(
+    (mark) =>
+      mark.kind === 'ins' &&
+      mark.payload === undefined &&
+      mark.entry.by === ctx.author.handle &&
+      mark.entry.group === undefined &&
+      mark.entry.move === undefined &&
+      (mark.segments[0]?.open.to ?? Infinity) <= table.from,
+  );
+  if (ending.length > 0 && own) return 'own';
+  if (op.kind === 'deleteCols' || op.kind === 'moveCols') return true;
+  if (op.kind !== 'deleteRows' && op.kind !== 'moveRows') return false;
+  return op.rows.some((index) => {
+    const row = table.rows[index];
+    return row !== undefined && row.insertion?.entry.by !== ctx.author.handle;
   });
 }
 

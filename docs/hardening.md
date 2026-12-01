@@ -225,6 +225,16 @@ after. What another person writes in the copy that the move can't carry back yet
 be written inside the copy, which is widened over the whole move instead, and a mark across its
 edge) is listed in #1517.
 
+In a moved table, the move's closer and split end the last row's line; they are
+the table's end (`tableTail` in `table-rows.ts`; closers of insertions and splits only, a comment's
+or a highlight's closer being the row's), so that a row inserted below the last one goes in
+front of them, in the copy, and moving rows leaves them at the end. Where a split in front of the
+table would strand that row (a table pasted after a paragraph, #1775), it goes after them, as before. Moving the last row used to take
+them along, and write the row's old text from the original view, which has no copy (another line of
+the file came out). A row or a column moved there would be kept below the table, outside the copy,
+and is widened (`keepsBelowTail` in `table-ops.ts`); `block-move-table-ops.test.ts` holds both,
+every order alike, exactly.
+
 ### The session harness: `packages/collab-sim`
 
 Seeded live sessions over the real format library, with an oracle that runs on every confirmed

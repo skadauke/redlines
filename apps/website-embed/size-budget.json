@@ -1,7 +1,7 @@
 {
-  "jsGzipBytes": 667648,
+  "jsGzipBytes": 712704,
   "cssGzipBytes": 10240,
   "fontBytes": 107520,
   "jsEpicAllowanceBytes": 49152,
-  "note": "Raised for build 23's look-sweep fixes (#1544, #1546, #1547, #1549): measured together on main 276790a9, 667,092 bytes of JavaScript gzipped, rounded up to a KB (652 KB). They draw a callout in a list item and a column's pictures, letter an include's citations with the document's and read a locator after an in-text citation, and print formulas and inline HTML as the editor draws them. Before that, Epic #1339's final sweep set it to what its finished code measured (666,141 bytes, 651 KB). On an Epic's branch each PR may go jsEpicAllowanceBytes over this (raised from 32 KB to 48 KB during Epic #1563, whose branch measured 700,556 bytes on #1798's head, 140 bytes past the 32 KB allowance: the refusal audit's new writers and the lists', tables' and pictures' widenings); the Epic's final sweep sets it to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
+  "note": "Set by Epic #1563's final sweep to what its finished code measured (epic/1563 with #1842 and #1808): 711,889 bytes of JavaScript gzipped, rounded up to a KB (696 KB). Its lanes added 44,797 bytes over the last measurement (667,092, build 23's look-sweep fixes on main 276790a9), above all the refusal audit's questions and grays (#1601) and the format's widenings of lists, tables, pictures and block moves. On an Epic's branch each PR may go jsEpicAllowanceBytes over this (48 KB since Epic #1563); the Epic's final sweep sets it to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
 }
