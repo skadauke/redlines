@@ -20,7 +20,9 @@ import {
   calloutOf,
   type CalloutMenuRequest,
   checkBoxEffect,
+  commandsSettled,
   type Editor,
+  isAskingAhead,
   markupViewFacet,
   parsedField,
   pastHidden,
@@ -289,6 +291,20 @@ const CONTAINER_REASONS: ReadonlySet<string> = new Set([
 /** What the format is asked about a block type on, where `blockContext` can't say. */
 const UNKNOWN = '\u0000';
 
+/** What the format would say, asked ahead of time and not known yet: it is asked when the typing
+ * stops (`SETTLE_AFTER`). */
+const PENDING = '\u0001';
+
+/**
+ * How long after the last question asked ahead of time (`askingAhead`, at every keystroke) the
+ * format is asked about the block types: a person who types on pays for none of it. Each type is
+ * asked in a task of its own, and a keystroke in between starts the wait again.
+ */
+const SETTLE_AFTER = 300;
+
+/** How many of the format's answers about block types are kept, by the question. */
+const ANSWERS_KEPT = 256;
+
 /**
  * The text the format is asked about a block type on, around the selection: the top-level blocks it
  * touches, a list's items for a list, with one on each side, as far as every mark that stands in
@@ -380,6 +396,7 @@ function blockReason(
   if (!sides.some(held) && !held(around(state, end, 1))) return undefined;
   // A click that would change nothing is grayed for what holds the block too: it would say nothing.
   const said = formatSays(state, toggledOff ? 'p' : to);
+  if (said === PENDING) return PENDING;
   if (said === UNKNOWN) return containerReason(state, to);
   if (said === undefined) return undefined;
   if (CONTAINER_REASONS.has(said)) return said;
@@ -847,24 +864,52 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
 
   /** What the format says of a block type at the selection of `state`: its refusal, '' where it
    * would change nothing, or undefined where it makes it. Asked once a state and type (the menus ask
-   * for every command at every change), on the blocks around the selection (`blockContext`). */
+   * for every command at every change), on the blocks around the selection (`blockContext`), and
+   * once a question: the same blocks, selection and type are asked once while the answer is kept.
+   * One asked ahead of time (`askingAhead`: at a keystroke, for the host's menu bar or a toolbar
+   * left open) that isn't known yet is `PENDING`, and is asked when the typing stops
+   * (`settleBlockTypes`): the format's answer can take a second in a list with others' changes,
+   * which no keystroke may pay for. */
+  /** The block types asked ahead of time whose answers aren't known yet. */
+  const unasked = new Set<BlockType>();
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The plugin was removed: nothing is asked any more. */
+  let gone = false;
   const blockRefusals = new WeakMap<EditorState, Map<BlockType, string | undefined>>();
+  const contexts = new WeakMap<EditorState, ReturnType<typeof blockContext>>();
+  const answers = new Map<string, string | undefined>();
   const blockRefusal = (state: EditorState, to: BlockType): string | undefined => {
     let known = blockRefusals.get(state);
     if (!known) blockRefusals.set(state, (known = new Map<BlockType, string | undefined>()));
     if (known.has(to)) return known.get(to);
-    const context = blockContext(state);
+    if (!contexts.has(state)) contexts.set(state, blockContext(state));
+    const context = contexts.get(state);
     if (!context) return UNKNOWN;
     const { text, range } = context;
+    const author = personOf(options.author);
+    const tracking = state.field(trackingField);
+    const dialect = state.facet(dialectFacet);
+    const question = JSON.stringify([to, range.from, range.to, tracking, dialect, author, text]);
+    if (answers.has(question)) {
+      const kept = answers.get(question);
+      known.set(to, kept);
+      return kept;
+    }
+    if (isAskingAhead()) {
+      unasked.add(to);
+      clearTimeout(settleTimer);
+      if (!gone) settleTimer = setTimeout(settleBlockTypes, SETTLE_AFTER);
+      return PENDING;
+    }
     let said: string | undefined;
     try {
       const { changes } = writeFormat(text, {
-        tracking: state.field(trackingField),
+        tracking,
         ranges: [range],
         op: { kind: 'block', to },
-        author: personOf(options.author),
+        author,
         time: ledgerTime(new Date()),
-        dialect: state.facet(dialectFacet),
+        dialect,
         random: (n) => crypto.getRandomValues(new Uint8Array(n)),
       });
       // Nothing to change: the click would do nothing.
@@ -876,9 +921,36 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       // The question writes nothing: the widenings it queued would be told with the next edit.
       drainWidenings();
     }
+    answers.set(question, said);
+    if (answers.size > ANSWERS_KEPT) answers.delete(answers.keys().next().value!);
     known.set(to, said);
     return said;
   };
+
+  /**
+   * Asks the format about the block types that were asked ahead of time, at the selection as it is
+   * now, one type a task, and then says so (`commandsSettled`), at which the menus are asked again
+   * and find the answers kept.
+   */
+  function settleBlockTypes(): void {
+    settleTimer = undefined;
+    if (gone) return;
+    const [next] = unasked;
+    if (next === undefined) return;
+    unasked.delete(next);
+    blockRefusal(view.state, next);
+    if (unasked.size > 0) {
+      settleTimer = setTimeout(settleBlockTypes, 0);
+      return;
+    }
+    try {
+      view.dispatch({ effects: commandsSettled.of(null) });
+    } catch {
+      // The view is gone.
+    }
+  }
+  /** Each block type's reason as it was last given: what is shown while the format is asked. */
+  const givenLast = new Map<string, string | undefined>();
 
   /** Inserts text as typing: an insertion with Track Changes on, plain text with it off. */
   const insert = (changes: readonly TextChange[]): boolean =>
@@ -1388,7 +1460,15 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       structure: ['heading', 'quote', 'list'],
       twinAs: (twin) => (twin.kind === 'heading' ? headingAs(twin.markdown, to) : null),
       run: block(to, id),
-      disabledReason: (state) => blockReason(state, to, id, blockRefusal),
+      disabledReason: (state) => {
+        const reason = blockReason(state, to, id, blockRefusal);
+        if (reason !== PENDING) {
+          givenLast.set(id, reason);
+          return reason;
+        }
+        // Asked ahead of time, while the format is asked: the reason given last, until it answers.
+        return givenLast.has(id) ? givenLast.get(id) : containerReason(state, to);
+      },
       isActive: (state) => activeBlocks(state).has(id),
     });
 
@@ -1762,6 +1842,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const removeBoxes = listenForBoxes();
   const removeCalloutMenu = listenForCalloutMenu();
   return () => {
+    gone = true;
+    clearTimeout(settleTimer);
     closeLinkPopover(view);
     closeCalloutMenu(view);
     removeCommands();
