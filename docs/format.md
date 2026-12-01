@@ -1707,8 +1707,20 @@ nothing: the lines go, and the block after them keeps its own type, as in Word w
 are deleted with their marks. A write of it that the newest view reads with other line prefixes
 than the edit asked for (the deletion of a bullet list and the first item of a numbered list after
 it, written from the bullet's text to the next item's, which keeps the bullet and takes the number)
-is no write: the unit is replaced (§3.12), or, where no unit can be, the change is refused with words
-(#438).
+is no write (#438). Where the lines the deletion starts and ends at begin with the same line break (a
+selection from the blank line above a block to the blank line under it, or from the end of a line
+to the end of another), the same deletion a line break later or earlier leaves the same text: that
+one is written, where it makes the newest view the edit asked for and reads alike in every order of
+deciding the marks of its paragraphs and the paragraph on either side (#1675). Two line breaks
+earlier is tried too, where both ends follow a blank line: from the end of the text above the blank
+line, the join form, which keeps the blank line under the deleted lines. The deleted blocks in the
+form of §3.3, their opener on a line of its own, are no write where micromark reads the file
+otherwise than its newest view, or two orders of deciding leave different texts: that line is an HTML
+block, which ends a list that the newest view goes on with after the deleted blocks (a paragraph
+between two items of one list), and the item after it would start a list of its own. Otherwise the
+unit is replaced (§3.12): a deletion that starts at a line's start or ends on a blank line between
+blocks is held by the blocks on both sides of it, which the newest view may read as one. Only where
+no unit can be is the change refused with words.
 
 **A join** is a deletion of the break and the second block's prefix:
 `Para<!--del j7mm \n\n## -->Heading text`. A change that starts at the first column of a line with
@@ -2976,7 +2988,9 @@ it, one per line:
     closing `#`s or attributes (`## Head ##`, `## Head {#intro}`), which takes no change at its end.
     In these shapes the deletion is not refused: it is written as the replacement of a larger unit
     (§3.12), the table with the line above it or the block beside it, that holds the table's old text,
-    and it reads alike in every order of decisions (#726). Another person's pending change in the
+    and it reads alike in every order of decisions (#726). Between indented code above and below
+    the table, the unit is the table with both code blocks, which the newest view reads as one code
+    block, as with Track Changes off (#1675). Another person's pending change in the
     table is taken into the old text, as above. Only where no unit holds it is the person asked
     (§3.13).
   - **With Track Changes off** the table goes as text, with the changes in it, its deletion lines

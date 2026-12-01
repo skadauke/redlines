@@ -135,12 +135,67 @@ export function widen(
       // link is dropped (below).
       const parsed = parse(text);
       const halves = movesOf(text, parsed);
-      if (halves.size === 0) return widenIn(text, parsed, edits, ctx, beside, halves);
+      // The try across a blank line (below) draws the ids the first try drew, and no more: it is
+      // the same replacement, of other blocks.
+      const original = ctx.random;
+      const drawn: Uint8Array[] = [];
+      const first: EditContext = original
+        ? {
+            ...ctx,
+            random: (n) => {
+              const bytes = original(n);
+              drawn.push(Uint8Array.from(bytes));
+              return bytes;
+            },
+          }
+        : ctx;
+      const replay = (): EditContext => {
+        let next = 0;
+        return original
+          ? {
+              ...ctx,
+              random: (n) => {
+                const bytes = drawn[next++];
+                return bytes?.length === n ? bytes : original(n);
+              },
+            }
+          : ctx;
+      };
+      const attempt = (gap: boolean, by: EditContext): Widened => {
+        if (halves.size === 0) return widenIn(text, parsed, edits, by, beside, halves, gap);
+        try {
+          return widenIn(text, parsed, edits, by, beside, halves, gap);
+        } catch (error) {
+          if (!(error instanceof Untrackable)) throw error;
+          return widenIn(text, parsed, edits, by, beside, new Map(), gap);
+        }
+      };
       try {
-        return widenIn(text, parsed, edits, ctx, beside, halves);
+        return attempt(false, first);
       } catch (error) {
-        if (!(error instanceof Untrackable)) throw error;
-        return widenIn(text, parsed, edits, ctx, beside, new Map());
+        // A deletion that starts or ends on a blank line between blocks (whole lines selected from
+        // the blank line above a block, #1675) is held by the blocks on both sides of the blank
+        // line: no unit that starts or ends at the blank line holds it.
+        if (
+          !(error instanceof Untrackable) ||
+          error.reason !== 'no-unit' ||
+          !edits.every((edit) => edit.insert === '' && edit.from < edit.to)
+        ) {
+          throw error;
+        }
+        try {
+          const done = attempt(true, replay());
+          // The block on the far side may be read with the next one (an item made a lazy line of
+          // the paragraph above), line breaks and all: such a write is none. Nor is one that reads
+          // otherwise once another person's change beside it is decided (their deletion of the
+          // break above an item: rejected, the item is of the list that the replacement's opener,
+          // on a line of its own, ends).
+          if (readsOtherExactly(done.text) || nearOrdersReadOtherwise(text, done)) throw error;
+          return done;
+        } catch (again) {
+          if (again instanceof Untrackable) throw error;
+          throw again;
+        }
       }
     }),
   );
@@ -235,6 +290,9 @@ function widenIn(
   beside: boolean,
   /** Where each move of blocks stands, which a unit that takes in a part of it holds whole. */
   halves: ReadonlyMap<string, Range>,
+  /** An edit's end on a blank line between blocks takes the block on the far side of the blank line
+   * in (`acrossGap`). */
+  gap = false,
 ): Widened {
   const view = newestView(text);
   const sorted = edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
@@ -292,8 +350,10 @@ function widenIn(
   const region = replacementText(parsed, text, sourceFrom, sourceTo);
   const units = unitsOf(text, parsed, region);
   const others = (range: Range) => othersIn(parsed, range, ctx);
+  const across = gap ? acrossGap(text, sourceFrom, sourceTo) : undefined;
+  if (gap && !across) throw new Untrackable('no-unit', 'No unit can hold this change.');
   const id = newId(idsIn(text), ctx.random);
-  let rung = rungOf(units, sourceFrom, sourceTo);
+  let rung = across ? rungOf(units, across.from, across.to) : rungOf(units, sourceFrom, sourceTo);
   // Where no unit of its own holds the edit, the unit and the block after it are replaced together.
   let fromSpare = false;
   const boundary =
@@ -448,6 +508,55 @@ function widenIn(
     undefined,
     others({ from: sourceFrom, to: sourceTo }),
   );
+}
+
+/**
+ * Whether `done`, a replacement of `text` across a blank line (`acrossGap`), reads otherwise than its
+ * newest view (micromark), or leaves different texts, in some order of deciding the marks of the
+ * paragraphs it is in and the paragraph on either side.
+ */
+function nearOrdersReadOtherwise(text: string, done: Widened): boolean {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const body = done.changes
+    .filter((change) => change.from < ledger)
+    .toSorted((a, b) => a.from - b.from);
+  if (body.length === 0) return false;
+  // Where the changes stand in the text they make.
+  let shift = 0;
+  let from = Infinity;
+  let to = 0;
+  for (const change of body) {
+    from = Math.min(from, change.from + shift);
+    to = Math.max(to, change.from + shift + change.insert.length);
+    shift += change.insert.length - (change.to - change.from);
+  }
+  // Without the front matter, which micromark would read as Markdown (format §3.8).
+  const start = bodyStart(done.text);
+  const cut = from >= start ? start : 0;
+  const after = done.text.slice(cut);
+  from -= cut;
+  to -= cut;
+  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+  const next = after.indexOf('\n\n', to);
+  const last = next < 0 ? to : next + 2;
+  return ordersReadOtherwiseNear(after, first, last) || ordersDifferNear(after, first, last);
+}
+
+/**
+ * The source range `[from, to]` with a start at the start of a line moved back over the line breaks
+ * and blank lines to the end of the text above, and an end at the start of a blank line moved on over
+ * the blank lines to the start of the text below: the blocks on both sides of what is deleted, which
+ * the newest view may read as one (a paragraph deleted between two items of one list, #1675).
+ * Undefined where neither end moves.
+ */
+function acrossGap(text: string, from: number, to: number): Range | undefined {
+  const blank = (at: number) =>
+    (at === 0 || text[at - 1] === '\n') && /^[ \t]*\r?\n/.test(text.slice(at, at + 80));
+  let a = from;
+  if (from > 0 && text[from - 1] === '\n') while (a > 0 && /\s/.test(text[a - 1] ?? '')) a--;
+  let b = to;
+  if (blank(to)) while (b < text.length && /\s/.test(text[b] ?? '')) b++;
+  return a === from && b === to ? undefined : { from: a, to: b };
 }
 
 /** The people, other than the author, who have pending changes in `range`. */
@@ -1838,6 +1947,35 @@ export function readsOtherAsIs(text: string): boolean {
   const ledger = parsed.ledgerRange;
   const body = ledger ? text.slice(0, ledger.from) : text;
   return micromarkText(body) !== micromarkText(newestView(text).text);
+}
+
+/**
+ * `readsOtherAsIs` with the line breaks read: a soft line break where the newest view has a space
+ * (a marker's line, `4. <!--del x d-->`, made a lazy line of the paragraph above) reads otherwise
+ * here, as the oracle of the suites reads it (format §12). Only white space that Markdown never
+ * shows (before a line break or a closing tag, blank lines) is left out.
+ */
+export function readsOtherExactly(text: string): boolean {
+  const parsed = parse(text);
+  const ledger = parsed.ledgerRange;
+  // Without the front matter, which micromark would read as Markdown (one closed by `...` and the
+  // line under it as one paragraph), where the format reads the body as a file of its own (§3.8).
+  const body = text.slice(bodyStart(text), ledger ? ledger.from : text.length);
+  const view = newestView(text).text;
+  return exactText(body) !== exactText(view.slice(bodyStart(view)));
+}
+
+function exactText(source: string): string {
+  return micromark(source, {
+    allowDangerousHtml: true,
+    extensions: [gfmStrikethrough(), gfmTable()],
+    htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
+  })
+    .replace(/<!--[^]*?-->/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+(?=<\/|\n|<br \/>)/g, '')
+    .replace(/\n\s*\n/g, '\n')
+    .trim();
 }
 
 function micromarkText(source: string): string {
