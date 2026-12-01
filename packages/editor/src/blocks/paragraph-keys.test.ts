@@ -532,6 +532,29 @@ describe('Text typed in the empty paragraph, Track Changes on, deleted (#1826)',
       },
     },
     {
+      // The author's own split ends the text above: the breaks go in after it, as Return put them.
+      name: 'after a split of the author’s own',
+      doc: 'One<split>‸⏎⏎two.⏎⏎Next.',
+      keys: ['Enter', { type: 'X' }, 'Backspace'],
+      tc: true,
+      expect: { file: 'One<split>⏎⏎two.⏎⏎Next.', caret: 'One<split>⏎⏎‸⏎⏎two.⏎⏎Next.' },
+    },
+    {
+      name: 'after a split of the author’s own and a line of room',
+      doc: 'One<split>‸⏎⏎two.⏎⏎Next.',
+      keys: ['Enter', 'Enter', { type: 'X' }, 'Backspace'],
+      tc: true,
+      expect: { file: 'One<ins><split>⏎⏎&nbsp;</ins><split>⏎⏎two.⏎⏎Next.' },
+    },
+    {
+      // Typed into the new text of the author's own replacement: its last paragraph goes.
+      name: 'in a replacement of the author’s own',
+      doc: 'One <sub old>new</sub>‸⏎⏎Next.',
+      keys: ['Enter', { type: 'X' }, 'Backspace'],
+      tc: true,
+      expect: { file: 'One <sub old>new</sub>⏎⏎Next.', caret: 'One <sub old>new</sub>⏎⏎‸⏎⏎Next.' },
+    },
+    {
       name: 'a letter, Backspace, another letter',
       doc: 'One two.‸⏎⏎Next.',
       keys: ['Enter', { type: 'X' }, 'Backspace', { type: 'Y' }],

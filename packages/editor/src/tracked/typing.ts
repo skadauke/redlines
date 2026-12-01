@@ -92,7 +92,14 @@ import {
   type UntrackedWords,
 } from './ask.ts';
 import { AUTOCORRECTION, systemCorrections } from './corrections.ts';
-import { recordedAs, recording, replaying, type TypingIntent, type Unnamed } from './intent.ts';
+import {
+  plainIntent,
+  recordedAs,
+  recording,
+  replaying,
+  type TypingIntent,
+  type Unnamed,
+} from './intent.ts';
 import { type FormatIntent, writeFormat } from './format-intent.ts';
 import { atomsOf, onlyHidden, pastHidden } from './decorations.ts';
 import {
@@ -1271,6 +1278,9 @@ function throughOpenParagraph(
     insert = insert.at(-1) + insert.slice(0, -1);
     pos--;
   }
+  // A paragraph of its own: the Return's break, a blank line, first. Where the Return wrote a line
+  // of the block above (a single break), the edit is written as typed.
+  if (!/^\n[ \t>]*\n/.test(insert)) return null;
   // The caret goes after what was typed, which the insertion may hold line breaks after.
   const length = (doc.sliceString(from, edit.from) + edit.insert).replace(
     /<!--split [a-z0-9]+-->/g,
@@ -1298,9 +1308,11 @@ function emptiedParagraph(
   const parsed = state.field(parsedField);
   const me = state.facet(authorFacet)?.handle;
   const { doc } = state;
+  // An insertion of the author's own, or the new text of a replacement of theirs that the typing
+  // went into.
   const mark = parsed.marks.find(
     (m) =>
-      m.kind === 'ins' &&
+      (m.kind === 'ins' || m.kind === 'sub') &&
       m.entry.by === me &&
       m.segments.length === 1 &&
       m.segments[0]!.content.from <= edit.from &&
@@ -1322,20 +1334,27 @@ function emptiedParagraph(
   if (!/\S/.test(above) || /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|^[ \t]/.test(above))
     return null;
   const breaks = found[2]!;
+  // The breaks go in after the splits that stand right after the mark's closer (the author's own
+  // split of the text above, which the insertion stood in front of), as Return put them.
+  let after = segment.close.to;
+  for (let next; (next = /^<!--split [a-z0-9]+-->/.exec(doc.sliceString(after, after + 40)));) {
+    after += next[0].length;
+  }
   try {
     if (found.index === 0) {
+      if (mark.kind !== 'ins') return null;
       // All of the insertion: it goes, and the breaks go in where it stood, at the end of the text
       // above.
       const revert = reject(doc.toString(), mark.id);
-      const at = segment.open.from;
+      const at = segment.open.from + (after - segment.close.to);
       return { revert, edit: { from: at, to: at, insert: breaks, main: edit.main } };
     }
     // Its last paragraph: the split and the text go, with the split's entry, and the breaks go in
-    // after the insertion's closer.
+    // after the mark's closer.
     const ledger = parsed.ledgerRange?.from ?? doc.length;
     const entry = reject(doc.toString(), split.id).filter((change) => change.from >= ledger);
     const gone = { from: segment.content.from + found.index, to: edit.to, insert: '' };
-    const at = segment.close.to - (gone.to - gone.from);
+    const at = after - (gone.to - gone.from);
     return {
       revert: [gone, ...entry],
       edit: { from: at, to: at, insert: breaks, main: edit.main },
@@ -1413,27 +1432,17 @@ function trackedSpec(
     };
   };
   // All the text of a paragraph typed in the empty paragraph deleted: the paragraph empty again, as
-  // Return left it, where the line breaks go in plain (`emptiedParagraph`).
+  // Return left it (`emptiedParagraph`). Its line breaks are the open paragraph's, which the file
+  // never gets: they go in as they are, as Return wrote them.
   const emptied = through ? null : emptiedParagraph(start, edits);
   if (emptied) {
     const revert = ChangeSet.of(emptied.revert, start.doc.length);
-    const text = revert.apply(start.doc);
-    const { from, insert } = emptied.edit;
-    try {
-      const parsed = parse(text.toString(), start.field(parsedField));
-      const made = trackEdits(start, text.toString(), parsed, [emptied.edit], false);
-      const plain = text.sliceString(0, from) + insert + text.sliceString(from);
-      if (made.changes.apply(text).toString() === plain) {
-        tracked = {
-          ...made,
-          changes: revert.compose(made.changes),
-          caret: from + insert.length,
-          ...(made.intent ? { intent: { ...made.intent, revert: emptied.revert } } : {}),
-        };
-      }
-    } catch (error) {
-      if (!(error instanceof EditError)) throw error;
-    }
+    const breaks = ChangeSet.of(emptied.edit, revert.newLength);
+    tracked = {
+      changes: revert.compose(breaks),
+      caret: emptied.edit.from + emptied.edit.insert.length,
+      intent: { ...plainIntent(start, breaks), revert: emptied.revert },
+    };
   }
   // The empty paragraph's write through its take-back is tried alone first; where it has no fine
   // form, the edit is written as before, in the document as it stands.
