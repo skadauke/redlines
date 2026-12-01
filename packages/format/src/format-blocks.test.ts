@@ -567,6 +567,23 @@ describe('block types (format §2.6)', () => {
     // A line that ends in a hard break's backslash would read otherwise joined: refused as before.
     const hard = 'Intro\n\none\\\ntwo\n';
     expect(message(() => untypedAt(hard, 'one', 'h2'))).toContain('A heading is one line');
+    // In a document typed in one go, a line break between the lines that is your own split's can't
+    // be joined as typed text: rejecting the split joins them with no space, and the join would take
+    // its decision away (own-block-random seed 148). As for any block with a pending line break,
+    // the fine form is refused, and the editor's replaces the unit, your own changes folded in.
+    const typedDoc = file(
+      'Intro<!--ins k3x9--><!--split s3vb-->\n\nA Zq<!--split q4wz-->\nNext words<!--/k3x9-->',
+      { k3x9: 'ada', s3vb: 'ada', q4wz: 'ada' },
+    );
+    const caret = { from: typedDoc.indexOf('Zq') + 2, to: typedDoc.indexOf('Zq') + 2 };
+    expect(message(() => trackedFormat(typedDoc, caret, block('h2'), ctx('n8fx')))).toBe(
+      BREAK_PENDING,
+    );
+    const wide = trackedFormatOne(typedDoc, caret, block('h2'), ctx('n8fx'));
+    const replaced = applyChanges(typedDoc, wide.changes);
+    expect(wide.markIds).toEqual(['n8fx']);
+    expect(body(accepted(replaced, 'n8fx'))).toBe('Intro\n\n## A Zq Next words\n');
+    expect(body(rejected(replaced, 'n8fx'))).toBe(`${originalView(typedDoc).text.trimEnd()}\n`);
   });
 
   it('takes an item at the left edge out of its list to be a heading or a quote (#1601)', () => {

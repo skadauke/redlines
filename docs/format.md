@@ -928,7 +928,11 @@ away.
   a hard break of two spaces among it, and a quote's `> ` go), and tracked, where a format change
   can't give line breaks back, the block is replaced (§3.12), one change whose old text is the
   paragraph. A line that ends in a hard break's backslash would read otherwise joined, and is
-  refused: "A heading is one line. Join the lines of this paragraph first." A quote of more than
+  refused: "A heading is one line. Join the lines of this paragraph first." In a block that is all
+  your own new text, a line break between its lines that is your own split's isn't joined as typed
+  text: rejecting the split joins the lines with no space, which the heading doesn't read as, and
+  the join would take the split's decision away. It is a pending line break in the block (below),
+  and tracked, the block is replaced, your own changes folded in (§3.12). A quote of more than
   one paragraph doesn't change type.
 - A block doesn't change type, indent or quote while a pending change, anyone's and your own
   included, adds or takes away a line break in it or between it and the block before or after it.
