@@ -505,12 +505,6 @@ describe('deciding and viewing an inserted row (format §3.7, §8)', () => {
 describe('deleting a whole table (format §3.7, rule 6)', () => {
   const around = (table: string) => `Intro.\n\n${table}\n\nAfter.`;
   const IDS = ['k3x9', 'w8nn', 'p5qm', 'q6rs'];
-  const CODE_AFTER =
-    "This table can't be deleted with Track Changes on while a code block follows it with no text between. Put a paragraph between them first, or turn off Track Changes.";
-  const CODE_BEFORE =
-    "This table can't be deleted with Track Changes on while it ends the text right after a code block or a rule. Put a paragraph between them first, or turn off Track Changes.";
-  const UNDER_TEXT =
-    "This table can't be deleted with Track Changes on while it starts right under the line above it, with no blank line between. Put a blank line between them first, or turn off Track Changes.";
   const HTML_BELOW =
     "This table can't be deleted with Track Changes on while an HTML comment or block follows it with no blank line between. Put a blank line between them first, or turn off Track Changes.";
   const CODE_BETWEEN =
@@ -884,7 +878,8 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
         const item = file(
           `Intro.\n\n${FRUIT}\n\n${marker} \`\`\`\n${pad}code\n${pad}\`\`\`\n\nAfter.`,
         );
-        expect(refusal(() => remove(item)).message, marker).toBe(CODE_AFTER);
+        // (Written now, the closer before the blank line that stays: #1518.)
+        expectEveryOrderAlike(marker, remove(item).after, exactly);
         const fixed = file(
           `Intro.\n\n${FRUIT}\n\nText.\n\n${marker} \`\`\`\n${pad}code\n${pad}\`\`\`\n\nAfter.`,
         );
@@ -947,11 +942,8 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
     // under a line of text.
     it('says what to do for a numbered item that opens with a fence right after the table', () => {
       const text = file(`Intro.\n\n${FRUIT}\n\n1. \`\`\`\n   code\n   \`\`\`\n\nAfter.`);
-      expect(refusal(() => remove(text)).message).toBe(CODE_AFTER);
-      // Negative controls: the words of the other shapes are not used for it.
-      for (const words of [CODE_BEFORE, UNDER_TEXT]) {
-        expect(refusal(() => remove(text)).message).not.toBe(words);
-      }
+      // Written now, the closer before the blank line that stays (#1518); it was refused.
+      expectEveryOrderAlike('numbered, as it is', remove(text).after, exactly);
       // The way out is what the words say.
       const fixed = file(`Intro.\n\n${FRUIT}\n\nText.\n\n1. \`\`\`\n   code\n   \`\`\`\n\nAfter.`);
       expectEveryOrderAlike('numbered', remove(fixed).after, exactly);

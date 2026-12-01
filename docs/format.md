@@ -3833,7 +3833,10 @@ is no place at that rung either. No rung in the quote has a place for one; the q
 rung that holds it, at the top of the document, whose closer stands alone on the line after the
 code, where the quote has ended. A quote whose lines are the same as its list's, or its paragraph's,
 is a rung of its own after them, not the same rung tried again. Before #1692 the closer was written
-after the code, which micromark showed as text, and #1692 refused such an edit.
+after the code, which micromark showed as text, and #1692 refused such an edit. Where a block
+follows the quote past a blank line (a paragraph, another quote), the closer standing in that blank
+line would have the paragraph go on from the closer's line; it stands on a line of its own before
+the blank line then, which stays, and the payload ends with the quote's last line.
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of

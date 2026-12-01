@@ -8,6 +8,7 @@
 import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor, type ViewMode } from '@redlines/editor';
 import { createFormatting } from '@redlines/formatting';
+import { UNREADABLE_LEDGER } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createDevLog,
@@ -48,7 +49,13 @@ async function mount(
     tracking = false,
     view,
     log = true,
-  }: { tracking?: boolean; view?: ViewMode; log?: boolean } = {},
+    card,
+  }: {
+    tracking?: boolean;
+    view?: ViewMode;
+    log?: boolean;
+    card?: (message: string) => boolean;
+  } = {},
 ) {
   const lines: [DevLogKind, string][] = [];
   const entries: { kind: DevLogEntryKind; summary: string; files: EntryFile[] }[] = [];
@@ -77,10 +84,15 @@ async function mount(
   };
   // The editor says its notices to `notices`, which reads the editor: as `main.ts` is written.
   let reads = 0;
-  const notices = logNotices(notice, devLog, () => {
-    reads++;
-    return eventContext(editor, 'notes.md');
-  });
+  const notices = logNotices(
+    notice,
+    devLog,
+    () => {
+      reads++;
+      return eventContext(editor, 'notes.md');
+    },
+    card,
+  );
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, {
@@ -244,5 +256,36 @@ describe('a notice that refuses nothing (#1561)', () => {
     expect(lines.filter(([kind]) => kind === 'note')).toEqual([['note', WIDENED]]);
     expect(reads()).toBe(0);
     expect(entries).toEqual([]);
+  });
+});
+
+describe('a refusal that offers a button (#1601)', () => {
+  const DAMAGED = 'a b\n\n<!-- redlines\nversion: 1\npeople: {ada: {name: Ada\n-->\n';
+
+  it('is shown as a card, not as passing words, and is an entry and a line of the log', async () => {
+    const cards: string[] = [];
+    const { editor, shown, lines, entries } = await mount(DAMAGED, {
+      tracking: true,
+      view: 'redlines',
+      card: (message) => {
+        cards.push(message);
+        return true;
+      },
+    });
+    editor.view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' });
+    await landed(entries);
+    expect(cards).toEqual([UNREADABLE_LEDGER]);
+    expect(shown).toEqual([]);
+    expect(lines).toContainEqual(['alert', UNREADABLE_LEDGER]);
+    expect(entries.map(({ kind, summary }) => [kind, summary])).toEqual([
+      ['refusal', UNREADABLE_LEDGER],
+    ]);
+  });
+
+  it('is passing words when no card is made for it', async () => {
+    const { editor, shown, entries } = await mount(DAMAGED, { tracking: true, view: 'redlines' });
+    editor.view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' });
+    await landed(entries);
+    expect(shown).toEqual([UNREADABLE_LEDGER]);
   });
 });

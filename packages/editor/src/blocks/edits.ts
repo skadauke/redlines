@@ -327,6 +327,105 @@ export function lastInItem(state: EditorState, block: Block, item: Item): boolea
 }
 
 /**
+ * Whether a list's first line, as it stands in the file, starts an item that can interrupt a
+ * paragraph: a bullet, or a number 1, with text after it. Quote markers and indentation in front
+ * are passed over.
+ */
+function interruptsParagraph(line: string): boolean {
+  const item = /^(?:[ \t]*>)*[ \t]*(?:(\d{1,9})[.)]|[-*+])([ \t]+\S)?/.exec(line);
+  if (!item || !item[2]) return false;
+  return item[1] === undefined || Number(item[1]) === 1;
+}
+
+/**
+ * Whether a list whose first line is `line` would be nested under a new item written as `sibling`:
+ * its indentation, past the quote markers, reaches the new item's text. A wider marker than the
+ * item's (`9.` to `10.`) leaves the list out of it.
+ */
+function nestsUnder(sibling: string, line: string): boolean {
+  const unquoted = (text: string) => text.replace(/^(?:[ \t]*>[ ]?)*/, '');
+  const column = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]*/.exec(unquoted(sibling))?.[0].length ?? 0;
+  const indent = /^[ \t]*/.exec(unquoted(line))?.[0].length ?? 0;
+  return indent >= column;
+}
+
+/**
+ * Where `block`, the last text of `item`, has the item's nested list after it with blank lines
+ * between: the end of the last of those blank lines. Null where the list follows right under the
+ * text, or no list does.
+ */
+function blankThenList(state: EditorState, block: Block, item: Item): number | null {
+  const { doc } = state;
+  const last = doc.lineAt(block.lines.to);
+  if (last.number >= doc.lines || !BLANK.test(doc.line(last.number + 1).text)) return null;
+  let child: SyntaxNode | null = (
+    ensureSyntaxTree(state, block.lines.to, 50) ?? syntaxTree(state)
+  ).resolveInner(block.text.from, 1);
+  while (child && child.parent && child.parent.from !== item.node.from) child = child.parent;
+  let list = child?.nextSibling ?? null;
+  while (list && list.name === 'QuoteMark') list = list.nextSibling;
+  if (!list || (list.name !== 'BulletList' && list.name !== 'OrderedList')) return null;
+  const first = doc.lineAt(list.from);
+  if (first.number <= last.number + 1) return null;
+  // Only blank lines between the text and the list.
+  for (let n = last.number + 1; n < first.number; n++) {
+    if (!BLANK.test(doc.line(n).text)) return null;
+  }
+  return doc.line(first.number - 1).to;
+}
+
+/**
+ * Whether the caret is in an empty list item that holds a nested list, with Track Changes on: the
+ * item that Return at the end of an item's text leaves above the item's nested list (#1814).
+ */
+export function inEmptyItemOverList(state: EditorState): boolean {
+  const { main } = state.selection;
+  if (state.selection.ranges.length > 1 || !main.empty) return false;
+  if (!state.field(trackingField, false)) return false;
+  const block = blockAt(state, main.head);
+  const item = block && itemsAround(state, block)[0];
+  if (!block || !item || state.doc.lineAt(block.lines.from).number !== item.line.number)
+    return false;
+  const text = state
+    .sliceDoc(block.text.from, block.text.to)
+    .replace(/(?:<!--\/[a-z0-9]+-->)+[ \t]*$/, '');
+  if (text.trim()) return false;
+  return !!(item.node.getChild('BulletList') ?? item.node.getChild('OrderedList'));
+}
+
+/**
+ * Return again in that empty item, once the Return that made it is taken back: the caret at the
+ * end of the item's text, above its nested list (after a blank line or right under it). The empty
+ * paragraph opens after the list, in the item's container, as `returnInEmptyItem` opens it with
+ * Track Changes off; the file never gets it.
+ */
+export function openAfterNestedList(state: EditorState): KeyEdit | null {
+  const { doc, selection } = state;
+  const block = blockAt(state, selection.main.head);
+  const item = block && itemsAround(state, block)[0];
+  if (!block || !item || !lastInItem(state, block, item)) return null;
+  const nested = [
+    ...item.node.getChildren('BulletList'),
+    ...item.node.getChildren('OrderedList'),
+  ].sort((a, b) => b.to - a.to)[0];
+  if (!nested || nested.from < block.lines.to) return null;
+  // The list's last line of text: in a quote the list's node takes in the `>` line after it.
+  let end = doc.lineAt(nested.to);
+  while (end.from > nested.from && BLANK.test(end.text)) end = doc.line(end.number - 1);
+  const cont = blankOf(item.indent);
+  const apart = end.number < doc.lines && !BLANK.test(doc.line(end.number + 1).text);
+  const insert = `\n${blankOf(cont)}\n${cont}${apart ? `\n${blankOf(cont)}` : ''}`;
+  return {
+    changes: [{ from: end.to, insert }],
+    selection: EditorSelection.single(end.to + 2 + blankOf(cont).length + cont.length),
+    userEvent: 'input.break',
+    open: { at: end.to, assoc: 1, down: 2 },
+    caretInOpen: true,
+    plain: true,
+  };
+}
+
+/**
  * The pending split whose break stands right above `line`: of the author's own, or another person's.
  * The blank lines between are the split's own (the break of a loose list holds its blank line:
  * `b<split>⏎⏎   - `). Null where the line above is no split's.
@@ -467,15 +566,27 @@ function returnInEmptyItem(state: EditorState, block: Block, items: Item[], bare
   let caret: number;
   if (nested) {
     // It holds nested items: they go back under the item above, and the empty paragraph opens
-    // after them, as taking back the Return that made it and leaving the list would give.
-    changes.push({ from, to: line.to });
-    const end = doc.lineAt(nested.to);
+    // after them, as taking back the Return that made it and leaving the list would give. A blank
+    // line above the empty item stays: the text above had it before the list (#1814), where a list
+    // numbered from other than 1 needs it, or it would be more of that text. That is the write that
+    // puts the new item right over its list; where Return kept a blank line between them too (a
+    // task item over a list numbered from 3, or from 2, an empty sublist, a second paragraph), the
+    // blank above is the loose item's own, and it goes with the empty item, or two would stand
+    // over the list (review of #1820).
+    const blankAbove =
+      line.number > 1 &&
+      BLANK.test(doc.line(line.number - 1).text) &&
+      !(line.number < doc.lines && BLANK.test(doc.line(line.number + 1).text));
+    const gone = blankAbove ? line.from - 1 : from;
+    // The list's last line of text: in a quote the list's node takes in the `>` line after it.
+    let end = doc.lineAt(nested.to);
+    while (end.number > line.number + 1 && BLANK.test(end.text)) end = doc.line(end.number - 1);
+    const apart = end.number < doc.lines && !BLANK.test(doc.line(end.number + 1).text);
+    caret = end.to - (line.to - gone) + insert.length;
+    changes.push({ from: gone, to: line.to });
     changes.push({ from: end.to, insert: insert + tail(end.to) });
     at = end.to;
-    caret = end.to - (line.to - from) + insert.length;
-    if (end.number < doc.lines && !BLANK.test(doc.line(end.number + 1).text)) {
-      changes.push({ from: end.to + 1, insert: `${blankOf(cont)}\n` });
-    }
+    if (apart) changes.push({ from: end.to + 1, insert: `${blankOf(cont)}\n` });
   } else {
     // The next item, or block, right under it: a blank line between them too, in the same edit.
     // With Track Changes on that is line breaks alone, which the format writes behind text that is
@@ -729,13 +840,41 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
   if (head >= end) {
     // A paragraph of the item comes after this one: an empty paragraph in the item, between them.
     if (!lastInItem(state, block, item)) return returnAtEnd(state, block);
+    // The item's nested list after a blank line: the new item takes it, as it does a list right
+    // under the text, and stands right above it, with the blank line in front of the new item. An
+    // empty item ends at a blank line (an item starts with at most one), so a list after a blank
+    // line under it would be no child of it: at the top level its items would join the outer list,
+    // and deeper they would read as indented code (#1814). With Track Changes on, no mark at the
+    // grain of the edit reads so (the blank line stays the text's, and rejecting the new item would
+    // leave the list right under the text): the list is replaced whole (format §3.12).
     const at = state.doc.lineAt(block.lines.to).to;
     const insert = `${between}\n${sibling}`;
-    return {
+    const after: KeyEdit = {
       changes: [{ from: at, insert }],
       selection: EditorSelection.single(at + insert.length),
       userEvent: 'input.break',
     };
+    const below = blankThenList(state, block, item);
+    // A task item's box is text, which the file gets at once: under it, a list that can't
+    // interrupt a paragraph (numbered from other than 1, or an empty first item) would be more of
+    // that text. The new item goes right under the text, as before #1814: its box keeps it an item
+    // across the blank line, and the list after the blank line is its own (review of #1820).
+    const boxed =
+      below !== null &&
+      /\[[ xX]\][ \t]*$/.test(sibling) &&
+      !interruptsParagraph(state.doc.lineAt(below + 1).text);
+    if (below !== null && !boxed && nestsUnder(sibling, state.doc.lineAt(below + 1).text)) {
+      const over = `\n${sibling}`;
+      return {
+        changes: [{ from: below, insert: over }],
+        selection: EditorSelection.single(below + over.length),
+        userEvent: 'input.break',
+        // Where the format refuses to replace the list (the only item of a list at the top
+        // level), the key writes what it wrote before.
+        ...(state.field(trackingField, false) ? { widenFirst: true, fallback: after } : {}),
+      };
+    }
+    return after;
   }
   const line = state.doc.lineAt(head);
   if (head === line.to && line.to < block.text.to && !hardBreakAt(state, block, head)) {
