@@ -1661,8 +1661,9 @@ works in fewer of them). Return in the empty paragraph that a Return opened, at 
 and opens the next empty paragraph below it; each further Return writes another. Every view of the
 editor draws a paragraph of `&nbsp;` alone as an empty line, with the caret before or after it and
 never inside the entity. With Track Changes on the line is the author's insertion of a paragraph
-like any typed one (`<!--ins k3x9-->\n\n&nbsp;<!--/k3x9-->`), and reads the same in every order of
-decisions. Backspace takes back the Returns one by one, byte for byte. A paragraph that holds
+like any typed one, the break before it a split of the author's own inside it
+(`a<!--ins k3x9--><!--split m2b4-->\n\n&nbsp;<!--/k3x9-->`, as the editor writes what is typed in
+the empty paragraph, #1826), and reads the same in every order of decisions. Backspace takes back the Returns one by one, byte for byte. A paragraph that holds
 `&nbsp;` with other text, or inside a table cell, a list item or a quote, is ordinary text.
 
 **A deletion across blocks** is one mark in the merged block. Deleting from the middle of one
@@ -4360,6 +4361,22 @@ deletion.
   `block-move-widened.test.ts` (the whole copy deleted, a row and a column of a moved table deleted,
   a deletion across the copy's end, and a move past more blocks than a replacement holds; in every
   order, exactly).
+
+  **A deletion out of a list item's copy past its end (#1831).** A paragraph's copy ends past its
+  break, which the mover inserted, so a deletion from inside it past its end has no fine form and is
+  widened over the whole move (above). A list item's copy ends at its text's end, before the line
+  break, and the fine form of the same deletion, one half in the copy and one after it, is a write
+  the format accepts: once another person's change is in the copy, which the move then carries, it
+  read otherwise in some orders (rejecting the move took the half in the copy back with the copy and
+  left the half after it to join what stood there). A deletion that starts in a moved copy, after its
+  first opener, and runs past its last closer across a line break is widened over the whole move
+  too, with or without a change in the copy, as for a paragraph, and the keys write the same. Where
+  no unit holds the whole move, the fine form stands as before. Tested:
+  `block-move-item-end.test.ts` (a list item moved down and up, with nothing, another person's
+  typing or their deletion in the copy, the deletion by them or by the mover, LF and CRLF: one
+  replacement, every order alike, exactly, and rejecting it gives the file before the deletion with
+  the deleter's own changes rejected) and the keys' own, `move-item-end.test.ts` (⌫ over the copy's
+  end, first or after typing in the copy).
 - **What the move must not break.** A fine write that puts a marker right after a tag alone on its
   line (CommonMark's seventh kind of HTML block, a picture given a size) or a thematic break is not
   used: the line would read as a paragraph, and a closer there goes on the next line (§3.5). The next way is tried, then
