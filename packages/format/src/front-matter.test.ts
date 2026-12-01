@@ -619,6 +619,14 @@ describe('front matter that holds lines a list or a quote would start with (form
     }
   });
 
+  it('writes a comment on a body paragraph after a block scalar with a fence line (#151)', () => {
+    const front = '---\ndescription: |\n  ```\n  text\n---\n';
+    const body = 'Paragraph words.\n\nLast.\n';
+    const text = body.indexOf('Paragraph');
+    const states = expectAsAFile('a comment', front, body, [commenting(text, text + 9)]);
+    expect(states).toBeGreaterThan(0);
+  });
+
   it('reads a fence at the start of the body as a fence at the start of a file (#151)', () => {
     // An ordered item other than 1 can't interrupt a paragraph, but nothing is above the first line
     // of the body: its fence opens a code block, whose marker is only an example.

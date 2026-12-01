@@ -9,6 +9,7 @@
 // block after it. An opener that starts a block gets its own line.
 
 import {
+  bodyStart,
   breakStart,
   frontMatterEnd,
   lineEnd,
@@ -72,7 +73,10 @@ export function checkAnchor(after: string, id: string, range: boolean, inCode: s
  * A marker it doesn't show at all is no code: a closer after a table row's last pipe is a cell past
  * the header's, which GFM drops from the row, and the format reads it there (format §3.7). */
 function markersAsCode(text: string, id: string): boolean {
-  const html = micromark(text, {
+  // The body only: front matter is no Markdown (format §3.8), and a fence line in a block scalar
+  // would make micromark read the body after it as code (#151). No position comes out of this
+  // check, so there is nothing to offset by the front matter's length.
+  const html = micromark(text.slice(bodyStart(text)), {
     allowDangerousHtml: true,
     extensions: [gfmStrikethrough(), gfmTable()],
     htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
