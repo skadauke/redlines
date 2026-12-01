@@ -163,3 +163,49 @@ describe('then typing, Backspace and Return again', () => {
     },
   ]);
 });
+
+// A task item, or a numbered one, whose nested list is numbered from other than 1: the new item is
+// written to the file (a task item's `[ ]` is text), and a list numbered from other than 1 can't
+// follow a line of text, so the blank line stays in front of the list (review of #1820).
+const fromThree: [string, string][] = [
+  ['a checked task item', '- [x] plan‸⏎⏎  3. ship⏎  4. delta⏎⏎- [ ] beta'],
+  ['an open task item', '- [ ] plan‸⏎⏎  3. ship⏎  4. delta⏎⏎- [ ] beta'],
+  ['a numbered task item', '1. [ ] plan‸⏎⏎   3. ship⏎   4. delta⏎⏎2. [ ] beta'],
+  ['a numbered item', '1. plan‸⏎⏎   3. ship⏎   4. delta⏎⏎2. beta'],
+  ['a bullet item', '- plan‸⏎⏎  3. ship⏎  4. delta⏎⏎- beta'],
+  ['a numbered task item over bullets', '1. [x] plan‸⏎⏎   - ship⏎   - delta⏎⏎2. [ ] beta'],
+];
+
+describe('Return over a nested list numbered from other than 1, a task item’s too', () => {
+  scriptRows([
+    {
+      name: 'a task item: the new item under the text, the blank line kept over the list',
+      doc: '- [x] plan‸⏎⏎  3. ship⏎  4. delta⏎⏎- [ ] beta',
+      keys: ['Enter', { type: 'x' }],
+      tc: false,
+      expect: { caret: '- [x] plan⏎⏎- [ ] x‸⏎⏎  3. ship⏎  4. delta⏎⏎- [ ] beta' },
+    },
+    {
+      name: 'the same, Track Changes on',
+      doc: '- [x] plan‸⏎⏎  3. ship⏎  4. delta⏎⏎- [ ] beta',
+      keys: ['Enter', { type: 'x' }],
+      tc: true,
+      expect: { newest: '- [x] plan⏎⏎- [ ] x⏎⏎  3. ship⏎  4. delta⏎⏎- [ ] beta' },
+    },
+  ]);
+  scriptRows(
+    fromThree.flatMap(([name, doc]): Script[] =>
+      [false, true].flatMap((tc) =>
+        (
+          [['Enter'], ['Enter', { type: 'x' }], ['Enter', 'Enter'], ['Enter', 'Backspace']] as const
+        ).map((keys): Script => ({
+          name: `${name}: ${keys.map((k) => (typeof k === 'string' ? k : 'x')).join(', ')}, Track Changes ${tc ? 'on' : 'off'}`,
+          doc,
+          keys: [...keys],
+          tc,
+          expect: {},
+        })),
+      ),
+    ),
+  );
+});

@@ -327,6 +327,17 @@ export function lastInItem(state: EditorState, block: Block, item: Item): boolea
 }
 
 /**
+ * Whether a list's first line, as it stands in the file, starts an item that can interrupt a
+ * paragraph: a bullet, or a number 1, with text after it. Quote markers and indentation in front
+ * are passed over.
+ */
+function interruptsParagraph(line: string): boolean {
+  const item = /^(?:[ \t]*>)*[ \t]*(?:(\d{1,9})[.)]|[-*+])([ \t]+\S)?/.exec(line);
+  if (!item || !item[2]) return false;
+  return item[1] === undefined || Number(item[1]) === 1;
+}
+
+/**
  * Where `block`, the last text of `item`, has the item's nested list after it with blank lines
  * between: the end of the last of those blank lines. Null where the list follows right under the
  * text, or no list does.
@@ -821,7 +832,15 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       userEvent: 'input.break',
     };
     const below = blankThenList(state, block, item);
-    if (below !== null) {
+    // A task item's box is text, which the file gets at once: under it, a list that can't
+    // interrupt a paragraph (numbered from other than 1, or an empty first item) would be more of
+    // that text. The new item goes right under the text, as before #1814: its box keeps it an item
+    // across the blank line, and the list after the blank line is its own (review of #1820).
+    const boxed =
+      below !== null &&
+      /\[[ xX]\][ \t]*$/.test(sibling) &&
+      !interruptsParagraph(state.doc.lineAt(below + 1).text);
+    if (below !== null && !boxed) {
       const over = `\n${sibling}`;
       return {
         changes: [{ from: below, insert: over }],
