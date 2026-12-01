@@ -1679,7 +1679,7 @@ the empty paragraph, #1826), and reads the same in every order of decisions. Bac
 
 **A paragraph typed below a block.** With Track Changes on, a paragraph typed in the empty
 paragraph that Return (or ↓ at the end of the document) opens below a paragraph, a heading, a quote,
-an alert or an HTML block is one insertion at the end of that block's last line, the break first as
+an alert or an HTML block (but a tag alone on its line, below) is one insertion at the end of that block's last line, the break first as
 a split of the author's own: `> quoted words<!--ins k3x9--><!--split m2b4-->\n\nx<!--/k3x9-->`
 (#1826). Rejecting it gives the file back byte for byte; rejecting only the split joins the text to
 the line above, as any rejected split does. Below a table, an image alone in its paragraph (with
