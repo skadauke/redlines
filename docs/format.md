@@ -4318,13 +4318,11 @@ deletion.
   `move-copy-join.test.ts` (⌫ at the copy's start, ⌦ before it, first or after typing in the copy).
   - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
     the whole move: the kept copy, the copy, the move's splits and the text after their breaks, with
-    the blocks between them. Deleting the whole copy, a format change in it, deleting a row or a
-    column of a moved table, and a deletion across the copy's start or its end (⌫ at the copy's
-    start, ⌦ at the end of the block before it, which join the two; for a list item's copy, whose
-    opener and split stand at the end of the item above, the break after them) are written so. The move stands in
     the blocks between them. Deleting the whole copy, a block format change in it (and an inline one
     where another person's change is in its paragraph too), deleting a row or a column of a moved
-    table, and a deletion across the copy's end are written so. The move stands in
+    table, and a deletion across the copy's start or its end (⌫ at the copy's start, ⌦ at the end of
+    the block before it, which join the two; for a list item's copy, whose opener and split stand at
+    the end of the item above, the break after them) are written so. The move stands in
     the old text with its link, decided there as in the file: rejecting the replacement gives it
     back pending, and accepting it takes the move with the old text, so the block is never left at
     both places. Where no unit holds the whole move (more than eight blocks, `WIDEN_MOST_BLOCKS`, or
