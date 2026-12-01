@@ -9,6 +9,7 @@
 // block after it. An opener that starts a block gets its own line.
 
 import {
+  bodyStart,
   breakStart,
   frontMatterEnd,
   lineEnd,
@@ -16,11 +17,14 @@ import {
   nextLineStart,
   prefixLength,
 } from './blocks.ts';
+import { micromark } from 'micromark';
+import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough';
+import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { readBlocks } from './block-read.ts';
 import { EditError } from './errors.ts';
 import { plainPayload, snapOut } from './edit-support.ts';
 import type { MarkerRange } from './edit-support.ts';
-import { hitsIn, inspectPlace, stepLeft, stepRight, visible } from './inline.ts';
+import { codeSpanAt, hitsIn, inspectPlace, stepLeft, stepRight, visible } from './inline.ts';
 import { scan } from './scan.ts';
 import type { Parsed, Range } from './types.ts';
 
@@ -55,6 +59,29 @@ export function checkAnchor(after: string, id: string, range: boolean, inCode: s
   const opens = markers.some((marker) => marker.type === 'open');
   const closes = !range || markers.some((marker) => marker.type === 'close');
   if (!opens || !closes) throw new EditError(inCode, 'inside-code');
+  // Where backticks are, the reader of the file has the last word: an anchor taken out of a code
+  // span (#1601) by the editor's reading of backtick runs must not be in code to micromark either,
+  // which would show its markers as text, and no marker may stand between two backticks, which
+  // would part their run and pair the spans otherwise.
+  const parts = new RegExp(`\`<!--/?[a-z]* ?${id}[^>]*-->\``);
+  if (after.includes('`') && (parts.test(after) || markersAsCode(after, id))) {
+    throw new EditError(inCode, 'inside-code');
+  }
+}
+
+/** Whether micromark, with GFM, shows a marker of the mark `id` in `text` as code: escaped, as text.
+ * A marker it doesn't show at all is no code: a closer after a table row's last pipe is a cell past
+ * the header's, which GFM drops from the row, and the format reads it there (format §3.7). */
+function markersAsCode(text: string, id: string): boolean {
+  // The body only: front matter is no Markdown (format §3.8), and a fence line in a block scalar
+  // would make micromark read the body after it as code (#151). No position comes out of this
+  // check, so there is nothing to offset by the front matter's length.
+  const html = micromark(text.slice(bodyStart(text)), {
+    allowDangerousHtml: true,
+    extensions: [gfmStrikethrough(), gfmTable()],
+    htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
+  });
+  return new RegExp(`&lt;!--/?[a-z]* ?${id}\\b`).test(html);
 }
 
 /** Where the text of the line that holds `position` starts: after the prefix of its block (`- `,
@@ -228,6 +255,20 @@ function placeAnchor(
   if (to < from) to = from;
   for (let attempt = 0; attempt < 24; attempt++) {
     const state = `${from} ${to}`;
+    // Not inside a code span, where its markers would be code: the anchor takes the whole span in,
+    // as the refusal of it told the person to do (#1601); a point goes in front of it. Only a span
+    // with no backtick or emphasis delimiter right outside it, whose edges every reader agrees on
+    // and where a marker changes no emphasis; elsewhere the place is refused, as before.
+    const point = from === to;
+    const clean = (span: Range | undefined): span is Range =>
+      span !== undefined && !/[`*_~]/.test((text[span.from - 1] ?? '') + (text[span.to] ?? ''));
+    const openSpan = codeSpanAt(text, markers, from);
+    if (clean(openSpan)) from = openSpan.from;
+    if (point) to = from;
+    else {
+      const closeSpan = codeSpanAt(text, markers, to);
+      if (clean(closeSpan)) to = closeSpan.to;
+    }
     // Not inside an entity, a tag or a link that rejecting pending deletions puts together (#467).
     from = outOfRejected(text, markers, from, end) ?? from;
     if (to > from) to = outOfRejected(text, markers, to, end) ?? to;

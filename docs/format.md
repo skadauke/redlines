@@ -3833,7 +3833,10 @@ is no place at that rung either. No rung in the quote has a place for one; the q
 rung that holds it, at the top of the document, whose closer stands alone on the line after the
 code, where the quote has ended. A quote whose lines are the same as its list's, or its paragraph's,
 is a rung of its own after them, not the same rung tried again. Before #1692 the closer was written
-after the code, which micromark showed as text, and #1692 refused such an edit.
+after the code, which micromark showed as text, and #1692 refused such an edit. Where a block
+follows the quote past a blank line (a paragraph, another quote), the closer standing in that blank
+line would have the paragraph go on from the closer's line; it stands on a line of its own before
+the blank line then, which stays, and the payload ends with the quote's last line.
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of
@@ -4454,6 +4457,15 @@ A comment thread is anchored in the body and stored in the ledger under the same
   The opener of a range that starts a block has a line of its own (§3.3). Highlights do the same.
   The blocks are read as CommonMark reads the text without its markers; a text that the reader
   doesn't know (one with tabs or a lone carriage return) is not widened.
+  **An end that falls in a code span** is widened the same way (#1601): the range starts at the
+  span's first backtick, or ends after its last, and a point inside it goes in front of it, as the
+  refusal of it told the person to do. Only a span with no backtick and no `*`, `_` or `~` right
+  outside it is so widened, whose edges every reader agrees on and where a marker changes no
+  emphasis. Anywhere else the end is refused as before (`inside-code`), and so is an anchor whose
+  markers micromark reads in code, or that would stand between two backticks, which would pair
+  the spans of a run otherwise. A closer after a table row's last pipe is no code: micromark drops
+  it from the row, as a cell past the header's, and the format reads it there (§3.7), whatever
+  backticks the file holds. Highlights do the same.
   A range that ends right after the closing `_` of emphasis that ends the body has no place for
   its closer: a marker there would change how the `_` flanks (§3.1, rule 5), and the next place is
   past the ledger. It is refused, with the error code `no-legal-placement` and "There is no place

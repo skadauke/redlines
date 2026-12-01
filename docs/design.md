@@ -2087,6 +2087,13 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  At the end of the text of an item that holds a nested list, the new item takes the list, as in
+  Word, and stands right above it, with no blank line between: Markdown ends an empty item at a
+  blank line (#1814). A letter typed in it then puts a blank line back over a list numbered from
+  other than 1, which can't start under a line of text; with Track Changes on, the list is
+  replaced whole (format §3.12), and Return again takes the Return back and leaves the list. A
+  task item's box is text the file gets at once, so over such a list the new task item goes right
+  under the text and the blank line stays over the list, which the box keeps in the new item.
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
@@ -2251,6 +2258,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `project-notice.ts` | "This file is in your home folder or above, which is too much of your disk to take as a project. It opens on its own, without a folder." | news | lower right |
 | `update-notifications.ts` | "Redlines 0.2.0 is ready to install." (Restart to update, Later) | ask | lower right |
 | `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
+| `linked-notices.ts` | A refusal that has a way out, as a card with its button: "Add your name in Preferences to track changes." (Open Preferences), "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it." (Open in Plain) | refusal | top center |
 | `update-notifications.ts` | "Redlines couldn’t update itself. It will try again later." | warning | top center |
 | `update-notifications.ts` | The check that didn't happen: "Redlines couldn’t check for updates. Try again later.", "This is a development build of Redlines. It doesn’t update itself." | refusal | top center |
 | `agent-updates.ts` | "Claude 2.1 is available.", "The Redlines skill for Claude can be updated." (Update, Not Now) | ask | lower right |
