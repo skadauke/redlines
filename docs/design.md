@@ -110,11 +110,13 @@ website shows eleven of these rows, those only Redlines has first, and `npm run 
 | AI agents suggest changes in their own name |    ✅    |  ❌  |     ❌      |   ❌   |   ❌    |
 | Word files with tracked changes, in and out |    ✅    |  ✅  |     ✅      |   ❌   |   ❌    |
 | Quarto files to Word, with tracked changes  |    ✅    |  ❌  |     ❌      |   ❌   |   ❌    |
+| Citation lookup (DOI, Crossref, PubMed)     |    ✅    |  ❌  |     ❌      |   ❌   |   ✅    |
 | Desktop app for Mac, Windows and Linux      | Planned  |  ❌  |     ❌      |   ❌   |   ✅    |
 | Embeddable editor component                 | Planned  |  ❌  |     ❌      |   ❌   |   ✅    |
 | Free and open source                        |    ✅    |  ❌  |     ❌      |   ❌   |   ✅    |
 
-The Mac app is built; Windows and Linux are planned (§10). Live collaboration with people is built
+The citation row is Insert › Citation… (§5.12, #1603), and VS Code has it through the Quarto
+extension's visual editor. The Mac app is built; Windows and Linux are planned (§10). Live collaboration with people is built
 between windows of one Mac and planned across networks (§7). The editor is not yet published as a
 package others can embed: the packages are private, and the website's embed is a demo. R Markdown
 and Quarto files are edited with their divs, callouts, citations, cross-references, includes and
@@ -2169,8 +2171,8 @@ syntax Markdown needs, and never shows them.
   one's own letter leaves it), is at the item's text for Tab and Shift-Tab, as the view draws it:
   Shift-Tab after Tab, a letter and Backspace takes the indent back, as it does right after the
   Tab (#1515). Shift-Tab in indented code outdents it
-  to a paragraph, and where a line stands right under the code (an item, or text) it keeps the four
-  columns that make it code and says so, since the line would else join the paragraph.
+  to a paragraph, and where a line stands right under the code (an item, or text), which would else
+  join the paragraph, it puts a blank line under the code with the move (#1601).
 - **The keys read a list as CommonMark does.** A numbered line other than `1.` right under an
   item's text (`1. a⏎   2. b`) is more of that text, not a sublist, so Return at its end makes the
   next item of the list that holds `a`, and the file reads, in every order of decisions, as the

@@ -127,7 +127,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/blocks/code.ts',
     'KEEP_CODE',
     'disable',
-    'Shift-Tab has nothing to take here, with Track Changes on or off: the four columns that make code stay (lane R5)',
+    'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
@@ -385,7 +385,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'widened to rows that are not pending, and else anchored inside one row, as the words asked (#1601); what is left is a range that holds no text of any row',
   ],
-  ['packages/format/src/comments.ts', 'IN_CODE', 'widen', 'inventory #123'],
+  [
+    'packages/format/src/comments.ts',
+    'IN_CODE',
+    'widen',
+    'inventory #123: an end in a code span takes the whole span in (#1601); in an HTML comment, a code block, or a span whose edges readers differ on, refused (an HTML block is widened)',
+  ],
   [
     'packages/format/src/comments.ts',
     'There is no comment thread with the id ${id}.',

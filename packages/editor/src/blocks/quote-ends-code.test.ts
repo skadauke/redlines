@@ -16,6 +16,11 @@ const cases: [doc: string, keys: Step[]][] = [
   ['> - one⏎>⏎>‸   two⏎>     three', ['Backspace']],
   // #1518's comment: a quote inside an item that ends in code, and Return at its end.
   ['- a⏎⏎  > q⏎  >     r‸', ['Enter']],
+  // With a paragraph or another quote after the quote (the review of #1759).
+  ['> - one⏎‸>     two⏎⏎after', ['Enter']],
+  ['> 1. one⏎>‸ two⏎>     three⏎⏎> other', ['Enter']],
+  ['> - one⏎>⏎[>]   two⏎>     three⏎⏎after', ['Backspace']],
+  ['> - one⏎>⏎‸>   two⏎>     three⏎⏎after', ['Delete']],
 ];
 
 for (const tc of [false, true]) {

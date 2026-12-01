@@ -863,8 +863,6 @@ function tryRung(
   if (blankAfter && /(?:^|\n)( {4}|\t)[^\n]*$/.test(now) && /^\r?\n\r?\n( {4}|\t)/.test(next)) {
     return giveUp('code goes on');
   }
-  const payload = blankAfter ? `${old}${eol}` : old;
-  const opener = `<!--sub ${id} ${encodePayload(payload, eol)}-->`;
   const closer = `<!--/${id}-->`;
   // The lines before and after the unit stand in its container, whose tightness is the item's: a
   // list's own tightness (it holds a blank line) says nothing of the blank line before it.
@@ -874,8 +872,14 @@ function tryRung(
   const trailBreak = /^\r?\n[ \t>]*\r?\n/.test(next)
     ? ''
     : trail.replaceAll('\r\n', '\n').replaceAll('\n', eol);
-  /** The file with the unit written, its opener standing in a container as tight as `asTight`. */
-  const writeAs = (asTight: boolean): string | undefined => {
+  /** The file with the unit written, its opener standing in a container as tight as `asTight`.
+   * With `keepBlank`, the closer of an atomic unit stands on a line of its own before the blank
+   * line after the unit, which stays: text right after it would otherwise go on from the closer's
+   * line (a paragraph after a quote that ends in code, #1518). */
+  const writeAs = (asTight: boolean, keepBlank = false): string | undefined => {
+    const takesBlank = blankAfter && !keepBlank;
+    const payload = takesBlank ? `${old}${eol}` : old;
+    const opener = `<!--sub ${id} ${encodePayload(payload, eol)}-->`;
     const lead = scaffold(rung.prefix, eol, asTight);
     let written: string;
     let end = to;
@@ -885,7 +889,7 @@ function tryRung(
           ? `${codeQuote}${' '.repeat(codeColumn)}${closer}`
           : `${continuationPrefix(rung.prefix)}${closer}`;
       written = `${opener}${lead}${body}${html || (bare && rung.prefix === '') ? eol : ''}${eol}${line}`;
-      if (blankAfter) end = to + eol.length;
+      if (takesBlank) end = to + eol.length;
     } else {
       written = `${opener}${lead}${body}${closer}${trailBreak}`;
     }
@@ -893,6 +897,12 @@ function tryRung(
   };
   let done = writeAs(tight);
   if (!done) return giveUp('ledger');
+  // Text right after the blank line that the closer took goes on from the closer's line: the closer
+  // stands before the blank line instead, which stays.
+  if (blankAfter && !passes(text, parsed, done, intended, id)) {
+    const kept = writeAs(tight, true);
+    if (kept && passes(text, parsed, kept, intended, id)) done = kept;
+  }
   if (!passes(text, parsed, done, intended, id)) {
     // An outdent that ends in code under its own item splits the list it leaves, and the part
     // that stays is as tight as the new text makes it, not as the old one was (#1482): the

@@ -1857,9 +1857,13 @@ the end of the paragraph's last line (or the break above it) through the item's 
 deletion of the marker (`<!--del k3x9 * -->⏎⏎note<!--sub m2bd \n    - a-->⏎  - a<!--/m2bd-->`): it reads
 alike in every order of decisions. A fence or indented code among those lines is not held by a
 substitution in an item, so the key is refused in words (not widened yet into a replacement of the
-whole item, #497). Shift-Tab in indented code outdents it as it always did, to a paragraph at the end,
-and keeps the four columns that make it code only where a line stands right under the code (an item
-or text), which the paragraph would take in; there it is refused in words, with Track Changes off too. Tested: `nested-keep.test.ts` of
+whole item, #497). Shift-Tab in indented code outdents it as it always did, to a paragraph at the end.
+Where a line stands right under the code (an item or text), which the paragraph would take in, a
+blank line goes under the code with the move, in the code's container (`>` in a quote), so that the
+line keeps the block it is in (#1601). Tracked, the move and the blank line are one change from the
+first line it outdents through the line break under the code, which the code's lane writes as a
+replacement; where no unit holds it, the key asks to make the edit without tracking, in the words of
+what can't be tracked. Tested: `nested-keep.test.ts` of
 `packages/editor/src/blocks`, and the editor's walks.
 
 **An inserted break** is a `split` point marker at the end of the first block. Rejecting it
@@ -3834,7 +3838,10 @@ is no place at that rung either. No rung in the quote has a place for one; the q
 rung that holds it, at the top of the document, whose closer stands alone on the line after the
 code, where the quote has ended. A quote whose lines are the same as its list's, or its paragraph's,
 is a rung of its own after them, not the same rung tried again. Before #1692 the closer was written
-after the code, which micromark showed as text, and #1692 refused such an edit.
+after the code, which micromark showed as text, and #1692 refused such an edit. Where a block
+follows the quote past a blank line (a paragraph, another quote), the closer standing in that blank
+line would have the paragraph go on from the closer's line; it stands on a line of its own before
+the blank line then, which stays, and the payload ends with the quote's last line.
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of
@@ -4327,13 +4334,11 @@ deletion.
   `move-copy-join.test.ts` (⌫ at the copy's start, ⌦ before it, first or after typing in the copy).
   - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
     the whole move: the kept copy, the copy, the move's splits and the text after their breaks, with
-    the blocks between them. Deleting the whole copy, a format change in it, deleting a row or a
-    column of a moved table, and a deletion across the copy's start or its end (⌫ at the copy's
-    start, ⌦ at the end of the block before it, which join the two; for a list item's copy, whose
-    opener and split stand at the end of the item above, the break after them) are written so. The move stands in
     the blocks between them. Deleting the whole copy, a block format change in it (and an inline one
     where another person's change is in its paragraph too), deleting a row or a column of a moved
-    table, and a deletion across the copy's end are written so. The move stands in
+    table, and a deletion across the copy's start or its end (⌫ at the copy's start, ⌦ at the end of
+    the block before it, which join the two; for a list item's copy, whose opener and split stand at
+    the end of the item above, the break after them) are written so. The move stands in
     the old text with its link, decided there as in the file: rejecting the replacement gives it
     back pending, and accepting it takes the move with the old text, so the block is never left at
     both places. Where no unit holds the whole move (more than eight blocks, `WIDEN_MOST_BLOCKS`, or
@@ -4455,6 +4460,15 @@ A comment thread is anchored in the body and stored in the ledger under the same
   The opener of a range that starts a block has a line of its own (§3.3). Highlights do the same.
   The blocks are read as CommonMark reads the text without its markers; a text that the reader
   doesn't know (one with tabs or a lone carriage return) is not widened.
+  **An end that falls in a code span** is widened the same way (#1601): the range starts at the
+  span's first backtick, or ends after its last, and a point inside it goes in front of it, as the
+  refusal of it told the person to do. Only a span with no backtick and no `*`, `_` or `~` right
+  outside it is so widened, whose edges every reader agrees on and where a marker changes no
+  emphasis. Anywhere else the end is refused as before (`inside-code`), and so is an anchor whose
+  markers micromark reads in code, or that would stand between two backticks, which would pair
+  the spans of a run otherwise. A closer after a table row's last pipe is no code: micromark drops
+  it from the row, as a cell past the header's, and the format reads it there (§3.7), whatever
+  backticks the file holds. Highlights do the same.
   A range that ends right after the closing `_` of emphasis that ends the body has no place for
   its closer: a marker there would change how the `_` flanks (§3.1, rule 5), and the next place is
   past the ledger. It is refused, with the error code `no-legal-placement` and "There is no place
