@@ -46,8 +46,10 @@ import {
 } from '../tracked/typing.ts';
 import {
   type KeyEdit,
+  inEmptyItemOverList,
   inRoomParagraph,
   NBSP_LINE,
+  openAfterNestedList,
   planOpenAround,
   planReturn,
   planSelectionReturn,
@@ -591,6 +593,22 @@ function takeBackEmptyLine(view: EditorView): boolean {
   return closeOpen(view, EditorSelection.single(above.to - syntax));
 }
 
+/**
+ * Return or Shift-Return again in the empty item that Return at the end of an item's text just left
+ * above the item's nested list, with Track Changes on (#1814): that Return is taken back, and the
+ * key opens the empty paragraph after the list, as it does with Track Changes off. The format takes
+ * the item's removal and the list's move only as two changes, which it can't track together.
+ */
+function leaveNestedItem(view: EditorView): boolean {
+  if (!inEmptyItemOverList(view.state)) return false;
+  if (!takeBack(view, 'delete.selection', undefined, 'before')) return false;
+  const again = openAfterNestedList(view.state);
+  if (again) {
+    applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true });
+  }
+  return true;
+}
+
 const returnKey = blockKey((view) => {
   // In the open empty item Markdown can't hold at its level: out one level, where it can.
   const open = openBlock(view.state);
@@ -619,6 +637,7 @@ const returnKey = blockKey((view) => {
       ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
       : true;
   }
+  if (leaveNestedItem(view)) return true;
   // Return again in the empty paragraph: `&nbsp;` is typed into it, a line of room (format §3.4;
   // with Track Changes on, the paragraph is the author's insertion), and Return opens the next
   // empty paragraph below it: one step to undo.
@@ -700,6 +719,7 @@ const shiftReturnKey = blockKey((view) => {
     }
     return true;
   }
+  if (leaveNestedItem(view)) return true;
   const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });
