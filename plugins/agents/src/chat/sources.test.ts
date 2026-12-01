@@ -60,6 +60,14 @@ function editorOf(doc = DOC): Editor {
 
 function panelWith(passages: ChatPassages, answer = ANSWER) {
   const panel = createChatPanel({
+    open: () => {},
+    back: () => {},
+    newChat: () => {},
+    rename: () => {},
+    remove: () => {},
+    search: () => {},
+    attach: () => {},
+    forget: () => {},
     send: () => {},
     stop: () => {},
     pick: () => {},
@@ -70,7 +78,13 @@ function panelWith(passages: ChatPassages, answer = ANSWER) {
   });
   document.body.append(panel.el);
   panel.render({
-    title: 'plan.md',
+    mode: 'chat',
+    rows: [],
+    query: '',
+    canList: false,
+    moved: [],
+    canAttach: false,
+    head: null,
     turns: [turn(answer)],
     pending: null,
     line: null,
@@ -170,19 +184,28 @@ describe('a citation in the chat', () => {
   it('works the same in a chat read again later', async () => {
     const editor = editorOf();
     const store = memoryStore();
-    await store.write('/repo/plan.md', recordText({ version: 1, turns: [turn()] }));
+    await store.write(
+      '/repo/plan.md',
+      recordText({
+        version: 2,
+        conversations: [{ id: 'c1', title: '', turns: [turn()], created: 1, updated: 1 }],
+      }),
+    );
     const chat = createChat({
       agents: { list: () => Promise.resolve([]) } as never,
       author: { handle: 'ada', name: 'Ada' },
       document: { path: () => '/repo/plan.md', generation: () => 1, read: () => DOC },
       projectRoot: () => Promise.resolve({ folder: '/repo', isRepo: true, tooBroad: false }),
-      settings: { defaultScope: () => 'document', consent: () => undefined, setConsent: () => {} },
+      settings: { access: () => 'document', consent: () => undefined, setConsent: () => {} },
       store,
       notice: () => {},
       passages: documentPassages(() => editor.view),
     });
     document.body.append(chat.el);
     chat.follow('/repo/plan.md', 1, 'plan.md');
+    // The document opens at its list: the conversation is opened from its row.
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-row-main')).not.toBeNull());
+    chat.el.querySelector<HTMLButtonElement>('.rl-chat-row-main')!.click();
     // [1] and [2] here; [3] is in another file, which this chat has no way to open.
     await vi.waitFor(() => expect(chat.el.querySelectorAll('.rl-chat-cite')).toHaveLength(2));
     marker(chat.el, 2)?.click();

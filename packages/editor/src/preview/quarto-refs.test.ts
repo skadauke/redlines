@@ -5,6 +5,7 @@
 import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
+import { setIncludeTexts } from './include-texts.ts';
 import { refDecorations, targetsOf } from './quarto-refs.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -87,6 +88,24 @@ describe('the targets of a document', () => {
   });
 });
 
+describe('an escaped reference is text (#1628)', () => {
+  it('draws no chip for `\\@fig-plot`, and one after an escaped backslash', () => {
+    const text =
+      'Plain \\@fig-plot, \\\\@fig-plot and @fig-plot.\n\n![A plot](plot.png){#fig-plot}\n';
+    const editor = editorAt(text, text.length);
+    expect(chips(editor)).toEqual([
+      ['@fig-plot', 'Figure 1'],
+      ['@fig-plot', 'Figure 1'],
+    ]);
+    const first = text.indexOf('@fig-plot');
+    const drawn: number[] = [];
+    refDecorations(editor.view.state).between(0, text.length, (from, _to, value) => {
+      if ((value.spec as { widget?: unknown }).widget) drawn.push(from);
+    });
+    expect(drawn).not.toContain(first);
+  });
+});
+
 describe('what a document says of its targets', () => {
   it('numbers sections only where the file asks, and reads setext headings', () => {
     // Without the setting a section is named by its title, not numbered.
@@ -107,7 +126,11 @@ describe('what a document says of its targets', () => {
     const editor = editorAt(text, text.length);
     const found = targetsOf(editor.view.state.doc);
     expect([...found.keys()]).toEqual(['fig-real']);
-    expect(chips(editor)).toEqual([['@fig-real', 'Figure 1']]);
+    // (The last reference is one that code makes no target for, and reads as one with no target.)
+    expect(chips(editor)).toEqual([
+      ['@fig-real', 'Figure 1'],
+      ['@fig-code', '?@fig-code'],
+    ]);
   });
 });
 
@@ -197,7 +220,7 @@ describe('references as links', () => {
 });
 
 describe('references in the preview', () => {
-  it('are chips where the target is, and plain text where it is not or in code', () => {
+  it('are chips where the target is, `?@label` where it is not, and plain text in code', () => {
     const editor = editorAt(DOC, DOC.length);
     expect(chips(editor)).toEqual([
       ['@fig-plot', 'Figure 1'],
@@ -205,6 +228,7 @@ describe('references in the preview', () => {
       ['@eq-sum', 'Equation 1'],
       ['@sec-method', 'Section 1.1'],
       ['@sec-results', 'Section 2'],
+      ['@fig-missing', '?@fig-missing'],
       ['@fig-second', 'Figure 2'],
     ]);
   });
@@ -218,5 +242,92 @@ describe('references in the preview', () => {
 
   it('are none in a Markdown file', () => {
     expect(chips(editorAt(DOC, 0, 'gfm'))).toEqual([]);
+  });
+});
+
+describe('a reference whose target is not in the file (#1531)', () => {
+  // A part opened by itself: its targets are in the document that includes it.
+  const PART =
+    '## Results\n\nThe results follow @sec-methods and the plot @fig-plot, not `@fig-code`.\n';
+
+  it('reads as Quarto prints it: in bold, with a question mark before its label', () => {
+    const editor = editorAt(PART, 0);
+    expect(chips(editor)).toEqual([
+      ['@sec-methods', '?@sec-methods'],
+      ['@fig-plot', '?@fig-plot'],
+    ]);
+    const drawn = [...editor.view.dom.querySelectorAll<HTMLElement>('.rl-xref-missing')];
+    expect(drawn.map((el) => el.textContent)).toEqual(['?@sec-methods', '?@fig-plot']);
+    for (const el of drawn) {
+      expect(el.querySelector('strong')?.textContent).toBe(el.textContent);
+      expect(el.getAttribute('aria-label')).toBe(`${el.textContent}. Click to edit`);
+      expect(el.getAttribute('aria-description')).toContain('isn’t in this file');
+    }
+    // Nothing of the source is left beside them: no bare token in the text (the code span's is code).
+    expect(editor.view.contentDOM.textContent).not.toMatch(/(?<!\?)@(?:sec-methods|fig-plot)/);
+  });
+
+  it('shows the source while the caret is on one, as any reference does', () => {
+    const editor = editorAt(PART, PART.indexOf('@sec-methods') + 3);
+    expect(chips(editor).map(([token]) => token)).toEqual(['@fig-plot']);
+  });
+
+  it('put the caret there on a click, and have nowhere to go on a ⌘-click', () => {
+    const editor = editorAt(PART, 0);
+    const el = editor.view.dom.querySelector<HTMLElement>('.rl-xref-missing')!;
+    el.dispatchEvent(
+      new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true, metaKey: true }),
+    );
+    expect(editor.view.state.selection.main.head).toBe(0);
+    el.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+    expect(editor.view.state.selection.main.head).toBe(
+      PART.indexOf('@sec-methods') + '@sec-methods'.length,
+    );
+  });
+
+  it('are none in a Markdown file', () => {
+    expect(chips(editorAt(PART, 0, 'gfm'))).toEqual([]);
+  });
+
+  describe('with includes', () => {
+    const WHOLE = '# Whole\n\n{{< include _part.qmd >}}\n\nSee @fig-plot and @sec-nowhere.\n';
+    const withTexts = (texts: Map<string, string | null>) => {
+      const editor = editorAt(WHOLE, 0);
+      editor.view.dispatch({ effects: setIncludeTexts.of(texts) });
+      return editor;
+    };
+
+    it('draw nothing before an included file is read: its targets may hold them', () => {
+      expect(chips(editorAt(WHOLE, 0))).toEqual([]);
+    });
+
+    it('draw nothing for a file that can not be read, nor for the references that it may hold', () => {
+      expect(chips(withTexts(new Map([['_part.qmd', null]])))).toEqual([]);
+    });
+
+    it('take the targets of the included files, and draw what no file has', () => {
+      const editor = withTexts(new Map([['_part.qmd', '![A plot](plot.png){#fig-plot}\n']]));
+      expect(chips(editor)).toEqual([
+        ['@fig-plot', 'Figure 1'],
+        ['@sec-nowhere', '?@sec-nowhere'],
+      ]);
+    });
+
+    it('wait for the includes of an included file as well', () => {
+      const editor = editorAt(WHOLE, 0);
+      editor.view.dispatch({
+        effects: setIncludeTexts.of(new Map([['_part.qmd', '{{< include _deeper.qmd >}}\n']])),
+      });
+      expect(chips(editor)).toEqual([]);
+      editor.view.dispatch({
+        effects: setIncludeTexts.of(
+          new Map([
+            ['_part.qmd', '{{< include _deeper.qmd >}}\n'],
+            ['_deeper.qmd', '![A plot](plot.png){#fig-plot}\n'],
+          ]),
+        ),
+      });
+      expect(chips(editor).map(([, text]) => text)).toEqual(['Figure 1', '?@sec-nowhere']);
+    });
   });
 });

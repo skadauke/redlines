@@ -76,8 +76,12 @@ interface Hook {
         selection: { main: { anchor: number; head: number } };
       };
       contentDOM: HTMLElement;
+      scrollDOM: HTMLElement;
       viewport: { from: number; to: number };
-      coordsAtPos(pos: number): { left: number; right: number; top: number; bottom: number } | null;
+      coordsAtPos(
+        pos: number,
+        side?: -1 | 1,
+      ): { left: number; right: number; top: number; bottom: number } | null;
       domAtPos(pos: number): { node: Node; offset: number };
       focus(): void;
       requestMeasure(): void;
@@ -88,10 +92,22 @@ interface Hook {
     setTracking(on: boolean, options?: { inFile?: boolean }): unknown;
     setViewMode(mode: string): void;
     getUiState(): Record<string, unknown>;
+    /** The marks of the document, as the journeys that decide a change read them (#1593). */
+    getParsed(): { marks: { id: string }[] };
+    accept(id: string | readonly string[]): void;
+    reject(id: string | readonly string[]): void;
   };
-  controller: { createWith(text: string): Promise<void> };
+  controller: {
+    createWith(text: string): Promise<void>;
+    /** Looks at the file again, as the watcher has it do when the file changes on disk. */
+    externalChange(): Promise<void>;
+    state: { path: string | null; dirty: boolean; notice: string | null };
+  };
   openFile(path: string, text: string): Promise<void>;
+  keepMovedChat(key: string, text: string): Promise<void>;
   dockToolbar(docked: boolean): void;
+  refuse(message: string): void;
+  askAboutRefusals(kept: number, fit: number): Promise<string>;
   menuRow(text: string): { enabled: boolean; run(): boolean } | null;
   parsedAtViewport(): boolean;
 }
@@ -157,6 +173,86 @@ export class Journey {
       const line = state.doc.lineAt(head);
       return { anchor, head, line: line.number, column: head - line.from, lineText: line.text };
     });
+  }
+
+  /**
+   * Where the browser draws the caret, in page pixels, or null when it draws none (a blinking caret
+   * has an off phase, so it tries a few times). `coordsAtPos` can't say it: at a soft wrap one
+   * offset is the end of a row and the start of the next, and which of them the caret is drawn at
+   * is the browser's. The box is what differs between a screenshot with the caret hidden and one
+   * without, in the editor's window.
+   */
+  async caretBox(): Promise<{ left: number; top: number; right: number; bottom: number } | null> {
+    await this.settle();
+    // The editor's own caret, drawn where the browser's would be at the end of the row above (#1703).
+    const own = await this.page.evaluate(() => {
+      const el = document.querySelector('.rl-own-caret');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    if (own) return own;
+    const clip = await this.page.evaluate(() => {
+      const box = window.__redlines!.editor.view.scrollDOM.getBoundingClientRect();
+      const x = Math.max(0, Math.floor(box.left));
+      const y = Math.max(0, Math.floor(box.top));
+      return {
+        x,
+        y,
+        width: Math.min(Math.ceil(box.width), window.innerWidth - x),
+        height: Math.min(Math.ceil(box.height), window.innerHeight - y),
+      };
+    });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const hidden = await this.page.screenshot({ caret: 'hide', clip });
+      const shown = await this.page.screenshot({ caret: 'initial', clip });
+      const found = await this.page.evaluate(
+        async ([one, two, x, y, width]) => {
+          const read = async (base64: string) => {
+            const blob = await (await fetch(`data:image/png;base64,${base64}`)).blob();
+            const bitmap = await createImageBitmap(blob);
+            const canvas = document.createElement('canvas');
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            const context = canvas.getContext('2d')!;
+            context.drawImage(bitmap, 0, 0);
+            return context.getImageData(0, 0, bitmap.width, bitmap.height);
+          };
+          const [a, b] = await Promise.all([read(one), read(two)]);
+          const scale = a.width / width;
+          let left = Infinity;
+          let top = Infinity;
+          let right = -1;
+          let bottom = -1;
+          for (let py = 0; py < a.height; py++) {
+            for (let px = 0; px < a.width; px++) {
+              const i = (py * a.width + px) * 4;
+              if (
+                a.data[i] !== b.data[i] ||
+                a.data[i + 1] !== b.data[i + 1] ||
+                a.data[i + 2] !== b.data[i + 2]
+              ) {
+                left = Math.min(left, px);
+                right = Math.max(right, px);
+                top = Math.min(top, py);
+                bottom = Math.max(bottom, py);
+              }
+            }
+          }
+          if (right < 0) return null;
+          return {
+            left: x + left / scale,
+            top: y + top / scale,
+            right: x + (right + 1) / scale,
+            bottom: y + (bottom + 1) / scale,
+          };
+        },
+        [hidden.toString('base64'), shown.toString('base64'), clip.x, clip.y, clip.width] as const,
+      );
+      if (found) return found;
+      await this.page.waitForTimeout(200);
+    }
+    return null;
   }
 
   /** The text under the selection. */

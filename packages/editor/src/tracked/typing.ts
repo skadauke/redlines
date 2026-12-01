@@ -55,19 +55,22 @@ import {
   type Person,
   type Range,
   rangeEdge,
+  SYNTAX_ONLY,
   type TextChange,
   fineEdit,
   fineEdits,
   trackedEdit,
+  type Unit,
   type UnitKind,
   unitsOf,
   untrackedEdit,
   readsOtherAtBoundary,
+  reject,
   widenedFirstEdits,
-  DIV_IN_ITEM,
-  DIV_IN_ITEM_ASK,
   newestView,
+  pendingInTheWay,
   standsWhole,
+  tierOfCode,
 } from '@redlines/format';
 import type { SyntaxNode } from '@lezer/common';
 import { dialectFacet } from '../dialect.ts';
@@ -84,11 +87,19 @@ import {
   untrackedAskFacet,
   untrackedAsking,
   untrackedRunField,
+  untrackedTitle,
   type UntrackedReason,
   type UntrackedWords,
 } from './ask.ts';
 import { AUTOCORRECTION, systemCorrections } from './corrections.ts';
-import { recordedAs, recording, replaying, type TypingIntent, type Unnamed } from './intent.ts';
+import {
+  plainIntent,
+  recordedAs,
+  recording,
+  replaying,
+  type TypingIntent,
+  type Unnamed,
+} from './intent.ts';
 import { type FormatIntent, writeFormat } from './format-intent.ts';
 import { atomsOf, onlyHidden, pastHidden } from './decorations.ts';
 import {
@@ -172,10 +183,13 @@ export const editSourceFacet = Facet.define<EditSource, EditSource>({
   combine: (sources) => sources[0] ?? { now: () => new Date() },
 });
 
+/** What an edit says when it is tracked and no one is named. The app offers Preferences with it. */
+export const NEEDS_AUTHOR = 'Add your name in Preferences to track changes.';
+
 /** The editing author, at the current minute (format §2.4). */
 export function contextFor(state: EditorState): EditContext {
   const author = state.facet(authorFacet);
-  if (!author) throw new EditError('Track Changes needs to know who is editing.');
+  if (!author) throw new EditError(NEEDS_AUTHOR);
   const { now, random } = state.facet(editSourceFacet);
   return {
     author,
@@ -757,15 +771,10 @@ function trackEditsWith(
             : (at: string, change: TextChange, made: typeof ctx) => {
                 const fine = fineEdit(at, change, made);
                 // A fine write that micromark reads otherwise than the newest view is replaced by the
-                // write of the whole unit (#597, #601, #588); where no unit holds it, the fine write
-                // stays, as it was.
-                if (readsOtherAtBoundary(at, [change], fine)) {
-                  try {
-                    return trackedEdit(at, change, made);
-                  } catch {
-                    return fine;
-                  }
-                }
+                // write of the whole unit (#597, #601, #588), as the format library writes it; where
+                // it refuses (another person's change that no unit can take in, #1519), so do the
+                // keys, and the fine write never goes in.
+                if (readsOtherAtBoundary(at, [change], fine)) return trackedEdit(at, change, made);
                 return fine;
               };
       if (edit.from !== edit.to) return write(doc, edit, ctx);
@@ -773,6 +782,7 @@ function trackEditsWith(
       return write(doc, { from: at, to: at, insert: edit.insert }, ctx);
     },
     fileTextFor(state, text),
+    true,
   );
 }
 
@@ -927,7 +937,7 @@ export function deriveIntent(state: EditorState, intent: TypingIntent): ChangeSe
 
 /**
  * The edits as the changes that `make` gives for each, given the text and its parse, the last
- * first, and where the caret goes.
+ * first, and where the caret goes. Its refusals say what can't be `tracked`, for tracked changes.
  */
 function formatEdits(
   text: string,
@@ -936,6 +946,7 @@ function formatEdits(
   backward: boolean,
   make: (text: string, edit: TextChange, parsed: Parsed) => TextChange[],
   file: string | null = null,
+  tracked = false,
 ): Tracked {
   // A file with line breaks of more than one kind is written on its own text, so that the format
   // sees the kind of each break a change takes out (#924); what it writes comes back as the
@@ -956,7 +967,9 @@ function formatEdits(
     // whole construct does, would be lost: the keystroke is refused whole, and says so.
     if (edit.from < edit.to && mapped.from === mapped.to) {
       throw new EditError(
-        'A part of this edit falls inside a change that another part of it made. Make the changes one at a time.',
+        tracked
+          ? "These changes overlap, so they can't be tracked together."
+          : 'A part of this edit falls inside a change that another part of it made. Make the changes one at a time.',
         'no-legal-placement',
       );
     }
@@ -977,7 +990,12 @@ function formatEdits(
     // rest of the line as raw HTML. That is the format's to prevent; until it does everywhere, the
     // editor refuses such a change rather than write it.
     if (lineStartMarkers(after) > lineStartMarkers(before)) {
-      throw new EditError("Redlines can't make this change here yet.", 'no-legal-placement');
+      throw new EditError(
+        tracked
+          ? "Track Changes can't record this edit."
+          : "Redlines can't make this change here yet.",
+        'no-legal-placement',
+      );
     }
     if (edit.main) caret = caretAfter(before, after, mapped, backward);
     else if (caret !== null) caret = step.mapPos(caret, -1);
@@ -1082,34 +1100,444 @@ export function untrackedWrite(
   return { changes: done.changes, intent: done.intent! };
 }
 
-/** The author's edits as tracked changes, or nothing, with the reason, when they can't be. */
+/**
+ * An edit in an empty list item's line right under a line of text (`  - t⏎    - ‸`), which the
+ * editor reads as an item and the file as that text's setext underline, so that the format answers
+ * it as a line of syntax alone: the same edit as the item's line typed again from the end of the
+ * line above, which a replacement of the unit that holds both can write (#1652). Null for any other
+ * edit.
+ */
+function underlineItemEdit(state: EditorState, edit: Edit | undefined): Edit | null {
+  // Text typed or pasted there; a deletion in the line is the keys' to answer, as before.
+  if (!edit || edit.from !== edit.to || edit.insert === '') return null;
+  // Text whose first line starts no item (`- a⏎- b`, `1. a`, `  - a`), and with no line that starts
+  // another block (a heading, a quote, a fence, a thematic break, a setext underline, an HTML
+  // block), and not a blank or ending in a blank line: an item at its start would write two markers
+  // on one line, or move `t` off its own marker, and a block would read otherwise than it shows, so
+  // those stay as they were (refused, and asked about where there is a host). A word, lines of plain
+  // text, and the items a list paste plans after the empty item's own marker (`a⏎    - b`, #1652)
+  // go in as typed.
+  // Nor text that starts with a line break, after white space at most (Return's `⏎    - `, a paste
+  // of `⏎x`, or of ` ⏎- b`, a no-break space or a form feed first among it): it would put a
+  // split under the item's line, which leaves the text out of the list (the reviews of #1706 and
+  // #1732).
+  const item = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+  const [head = ''] = edit.insert.split('\n');
+  if (
+    edit.insert.trim() === '' ||
+    /\n[ \t]*$/.test(edit.insert) ||
+    /^\s*\n/.test(edit.insert) ||
+    item.test(head) ||
+    /^[ \t]*(?:#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|<[a-zA-Z/!?])/m.test(
+      edit.insert,
+    )
+  )
+    return null;
+  const { doc } = state;
+  const line = doc.lineAt(edit.from);
+  if (line.number === 1 || edit.to > line.to) return null;
+  const bare = line.text.replace(/<!--[^]*?-->/g, '');
+  if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]*$/.test(bare)) return null;
+  if (doc.line(line.number - 1).text.trim() === '') return null;
+  return {
+    from: line.from - 1,
+    to: line.to,
+    insert:
+      `\n${doc.sliceString(line.from, edit.from)}${edit.insert}${doc.sliceString(edit.to, line.to)}`.replace(
+        /[ \t]+$/,
+        '',
+      ),
+    main: edit.main,
+  };
+}
+
+/**
+ * The open empty block (`blocks/open.ts`) that typing with Track Changes on is written through: an
+ * empty list item that Markdown can't hold at its level yet, as the empty sub-item that Return and
+ * Tab open under a line of text, which the file reads as that text's setext underline; or the empty
+ * paragraph Return opened, which the file doesn't have. Its line, from start to end, the changes
+ * that take it back out of the document with the Returns that opened it, and whether it is an
+ * item. Null when neither is open. Provided by the block keys, which keep the open block.
+ */
+export const openBlockFacet = Facet.define<OpenBlockOf>();
+
+/** The open empty block of a state, as `openBlockFacet` gives it. */
+type OpenBlockOf = (
+  state: EditorState,
+) => { back: ChangeSet; from: number; to: number; item: boolean } | null;
+
+/** What an edit typed in the open empty block is, as an edit of the text without it (`throughOpenBlock`). */
+interface OpenBlockEdit {
+  /** The changes that take the open block back, from the document to `text`. */
+  back: ChangeSet;
+  /** The document's text without the open block: the file's. */
+  text: Text;
+  /** The edit, in the offsets of `text`: the block's line typed again with what was typed in it. */
+  edit: Edit;
+  /**
+   * For the empty paragraph, where the caret goes: after `length` characters from `at` in `text`, as
+   * the newest text has them once the edit is in, wherever the insertion stands.
+   */
+  caret?: { at: number; length: number };
+  /** Whether the open block is an empty item (else the empty paragraph). */
+  item: boolean;
+}
+
+/**
+ * An edit typed in the open empty block, with Track Changes on, as the file sees it: the block's
+ * line, and the line breaks the Return wrote before it, typed with the edit as one insertion at the
+ * end of the text above, in the text without the open block, so that the Return's break is inside
+ * the insertion and rejecting it gives the file back as it was before the Return.
+ *
+ * For an empty item (#1567): the document holds the item's line after the Return's split, where the
+ * file would read it as the underline of the text above (a split's break then reaches past it, to
+ * the next block). For the empty paragraph (#1826): the document holds its line between two blank
+ * lines where the file has one, and the edit written there kept both of them as the file's own, so
+ * that rejecting it left two blank lines where the file had one (`a⏎⏎⏎⏎b`). So the edit is written
+ * against the file's text, as the text of an input method is against the text before it. Null for
+ * any other edit.
+ */
+function throughOpenBlock(state: EditorState, edits: readonly Edit[]): OpenBlockEdit | null {
+  const edit = edits.length === 1 ? edits[0] : undefined;
+  if (!edit || edit.insert === '') return null;
+  const open = state
+    .facet(openBlockFacet)
+    .reduce<ReturnType<OpenBlockOf>>((found, of) => found ?? of(state), null);
+  if (!open || edit.from < open.from || edit.to > open.to) return null;
+  if (!open.item) return throughOpenParagraph(state, open.back, edit);
+  // The take-back deletes the line with what the Returns wrote before it (and the ledger's entries
+  // for them, which is elsewhere): that deletion is where the line goes again.
+  const found: { from: number; to: number; deleted: boolean }[] = [];
+  open.back.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    if (fromA <= open.from && toA >= open.to) {
+      found.push({ from: fromA, to: toA, deleted: inserted.length === 0 });
+    }
+  });
+  const range = found[0];
+  if (!range?.deleted) return null;
+  const { doc } = state;
+  // The Return's own split goes with the take-back; anything else in the line is no open block's.
+  const line = (
+    doc.sliceString(range.from, edit.from) +
+    edit.insert +
+    doc.sliceString(edit.to, range.to)
+  ).replace(/<!--split [^>]*-->/g, '');
+  if (line.includes('<!--')) return null;
+  const at = open.back.mapPos(range.from, -1);
+  return {
+    back: open.back,
+    text: open.back.apply(doc),
+    edit: { from: at, to: at, insert: line, main: edit.main },
+    item: open.item,
+  };
+}
+
+/**
+ * An edit typed in the empty paragraph Return opened, as `throughOpenBlock` writes it: the text that
+ * the take-back deletes round the paragraph's line (the Returns' line breaks, and a split of the
+ * author's own on the line, as in a quote), typed again with the edit, as one insertion into the
+ * file's text, put as far back as it goes (`a<ins>⏎⏎x</ins>⏎⏎b`, the Return's break first). Null
+ * where the edit, or what it leaves, isn't text of a paragraph of its own (white space and quote
+ * markers alone, which a reader sees as no block, or other markers in the way), or where the
+ * take-back keeps line breaks of the file's between what it deletes (Return at the end of a heading
+ * with a block right under it): the edit is then written as typed, as it is where the format has no
+ * fine form of the insertion (the end of a fence, a setext underline).
+ */
+function throughOpenParagraph(
+  state: EditorState,
+  back: ChangeSet,
+  edit: Edit,
+): OpenBlockEdit | null {
+  const { doc } = state;
+  const ledger = state.field(parsedField).ledgerRange?.from ?? doc.length;
+  let from = doc.length;
+  let to = 0;
+  let inserts = false;
+  back.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    if (fromA >= ledger) return;
+    if (inserted.length) inserts = true;
+    from = Math.min(from, fromA);
+    to = Math.max(to, toA);
+  });
+  if (inserts || from > edit.from || to < edit.to) return null;
+  const text = back.apply(doc);
+  const start = back.mapPos(from, -1);
+  const kept = text.sliceString(start, back.mapPos(to, 1));
+  const typed = (
+    doc.sliceString(from, edit.from) +
+    edit.insert +
+    doc.sliceString(edit.to, to)
+  ).replace(/<!--split [a-z0-9]+-->/g, '');
+  // The take-back's deletion whole, with nothing of the file's between its pieces: where Return
+  // wrote breaks on both sides of one it had (a heading with a block right under it), the insertion
+  // would end in a line break of its own, which typing and deleting at its end then meet.
+  if (typed.includes('<!--') || /^[\s>]*$/.test(typed) || kept !== '') return null;
+  // Nor a block's syntax alone (`# `, `- ` put in at once): the format writes it as a split of its
+  // own with no text in it, which the next Return leaves behind. Typed a character at a time, the
+  // marker's first character is text, and the rest goes into its insertion.
+  if (
+    !/\S/.test(
+      typed.replace(/^[\s>]*(?:(?:#{1,6}|[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/, ''),
+    )
+  )
+    return null;
+  // The kept text is the start and the end of the typed text, with the insertion between them.
+  let head = 0;
+  while (head < kept.length && kept[head] === typed[head]) head++;
+  if (!typed.endsWith(kept.slice(head)) || typed.length - kept.length < 1) return null;
+  let insert = typed.slice(head, typed.length - (kept.length - head));
+  let pos = start + head;
+  // As far back as it goes: the Return's break goes first, at the end of the text above.
+  while (pos > 0 && insert.endsWith('\n') && text.sliceString(pos - 1, pos) === '\n') {
+    insert = insert.at(-1) + insert.slice(0, -1);
+    pos--;
+  }
+  // A paragraph of its own: the Return's break, a blank line, first. Where the Return wrote a line
+  // of the block above (a single break), the edit is written as typed.
+  if (!/^\n[ \t>]*\n/.test(insert)) return null;
+  // Not after a table, a picture or a tag alone, whose last line the split would change.
+  if (!splitsFromText(state, pos)) return null;
+  // The caret goes after what was typed, which the insertion may hold line breaks after.
+  const length = (doc.sliceString(from, edit.from) + edit.insert).replace(
+    /<!--split [a-z0-9]+-->/g,
+    '',
+  ).length;
+  const at = { from: pos, to: pos, insert, main: edit.main };
+  return { back, text, edit: at, caret: { at: start, length }, item: false };
+}
+
+/** An image alone in its paragraph: `![…](…)`, with pandoc's attributes or not, or an `<img>` tag. */
+const PICTURE = /^(?:!\[[^\]]*\]\([^)]*\)(?:\{[^}]*\})?|<img\b[^<>]*>)$/i;
+
+/** A line that is one HTML tag alone, which starts an HTML block only while nothing follows it. */
+const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
+
+/**
+ * Whether the paragraph typed below the text that ends at `pos` (the same in the document and in the
+ * file's text, since the open paragraph is below it) may start with a split at the end of that text
+ * (`throughOpenParagraph`, #1826). Not after a table's last row: with the split rejected and the
+ * insertion accepted, the text would stand after the row's last pipe, a cell past the header's that
+ * every reader drops, so that what was accepted shows nowhere. Nor after an image alone in its
+ * paragraph, which a marker on its line keeps from being a figure (format §3.3), nor after a tag
+ * alone on its line, whose HTML block a marker after it makes a paragraph while the change is
+ * pending. There the text is written on its own line below the block, as ↓ at the end of the
+ * document wrote it (#514), and the block's lines are left as they are. False where the parse
+ * hasn't reached `pos`.
+ */
+function splitsFromText(state: EditorState, pos: number): boolean {
+  const tree = syntaxTree(state);
+  if (tree.length < pos) return false;
+  for (let node: SyntaxNode | null = tree.resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === 'Table') return false;
+    if (node.name === 'Paragraph') return !PICTURE.test(state.sliceDoc(node.from, pos).trim());
+    if (node.name === 'HTMLBlock') return !LONE_TAG.test(state.sliceDoc(node.from, pos));
+  }
+  return true;
+}
+
+/**
+ * A deletion of all the text of a paragraph typed in the empty paragraph Return opened, which the
+ * write through it made one insertion of the author's own with the Return's break first
+ * (`a<ins><split>⏎⏎x</ins>⏎⏎b`, `throughOpenParagraph`): the paragraph is empty again, as Return
+ * left it. Deleting the text alone would leave the split on the break, the file's own (#1826): so
+ * the insertion is taken back (`revert`, its rejection, which takes the split's entry with it),
+ * and the Return's line breaks are typed again at the end of the text above, where the empty
+ * paragraph opens as the Return opened it, the caret in it. Null for any other edit.
+ */
+function emptiedParagraph(
+  state: EditorState,
+  edits: readonly Edit[],
+): { revert: TextChange[]; edit: Edit } | null {
+  const edit = edits.length === 1 ? edits[0] : undefined;
+  if (!edit || edit.insert !== '' || edit.from === edit.to) return null;
+  const parsed = state.field(parsedField);
+  const me = state.facet(authorFacet)?.handle;
+  const { doc } = state;
+  // An insertion of the author's own, or the new text of a replacement of theirs that the typing
+  // went into.
+  const mark = parsed.marks.find(
+    (m) =>
+      (m.kind === 'ins' || m.kind === 'sub') &&
+      m.entry.by === me &&
+      m.segments.length === 1 &&
+      m.segments[0]!.content.from <= edit.from &&
+      m.segments[0]!.content.to === edit.to,
+  );
+  const segment = mark?.segments[0];
+  if (!mark || !segment?.close) return null;
+  // The author's split, the breaks after it, then the text deleted: the last paragraph of the
+  // insertion, which may hold paragraphs before it (a line of room, Return again).
+  const before = doc.sliceString(segment.content.from, edit.from);
+  const found = /<!--split ([a-z0-9]+)-->(\n[ \t>]*\n[ \t>]*)$/.exec(before);
+  if (!found || doc.sliceString(edit.from, edit.to).includes('<!--')) return null;
+  const split = parsed.marks.find((m) => m.id === found[1]);
+  if (split?.kind !== 'split' || split.entry.by !== me) return null;
+  // The text of a block of the top level or of a quote: in a list, the open paragraph's take-back
+  // reads the list round it, which the plain breaks would make another (loose or tight). The
+  // insertion stands at the end of the text above, or, written on a line of its own (an opener
+  // with its carrier), its text starts a line.
+  const line = doc.lineAt(segment.carrier ? segment.content.from : segment.open.from);
+  const above = segment.carrier
+    ? doc.sliceString(line.from, segment.content.from + 1)
+    : doc.sliceString(line.from, segment.open.from);
+  if (!/\S/.test(above) || /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|^[ \t]/.test(above))
+    return null;
+  const breaks = found[2]!;
+  // The breaks go in after the splits that stand right after the mark's closer (the author's own
+  // split of the text above, which the insertion stood in front of), as Return put them.
+  let after = segment.close.to;
+  for (let next; (next = /^<!--split [a-z0-9]+-->/.exec(doc.sliceString(after, after + 40)));) {
+    after += next[0].length;
+  }
+  // A paragraph of its own: a blank line, or the end of the body, after it (a deletion of the
+  // break after it, Delete at its end, joined the next block into it).
+  const rest = doc.sliceString(after, Math.min(doc.length, after + 200));
+  const ledger = parsed.ledgerRange?.from ?? doc.length;
+  if (after < ledger && !/^\n[ \t>]*\n/.test(rest)) return null;
+  try {
+    if (found.index === 0) {
+      if (mark.kind !== 'ins' || segment.carrier) return null;
+      // All of the insertion: it goes, and the breaks go in where it stood, at the end of the text
+      // above.
+      const revert = reject(doc.toString(), mark.id);
+      const at = segment.open.from + (after - segment.close.to);
+      return { revert, edit: { from: at, to: at, insert: breaks, main: edit.main } };
+    }
+    // Its last paragraph: the split and the text go, with the split's entry, and the breaks go in
+    // after the mark's closer.
+    const entry = reject(doc.toString(), split.id).filter((change) => change.from >= ledger);
+    const gone = { from: segment.content.from + found.index, to: edit.to, insert: '' };
+    const at = after - (gone.to - gone.from);
+    return {
+      revert: [gone, ...entry],
+      edit: { from: at, to: at, insert: breaks, main: edit.main },
+    };
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
+}
+
+/** The write through the open paragraph's take-back, turned down for the write as typed. */
+class ThroughRefused extends Error {}
+
+/** Whether tracked changes delete any of the body of `text` (the ledger's own changes aside). */
+function deletesBody(changes: ChangeSet, parsed: Parsed): boolean {
+  const ledger = parsed.ledgerRange?.from ?? Infinity;
+  let deletes = false;
+  changes.iterChangedRanges((fromA, toA) => {
+    if (fromA < toA && fromA < ledger) deletes = true;
+  });
+  return deletes;
+}
+
+/**
+ * The author's edits as tracked changes; or, where no mark and no unit holds them, the question
+ * whether to make them without tracking; or nothing, with the reason, when they can't be made.
+ * `plain` are the edits as the filter gives them to an edit made without tracking.
+ */
 function trackedSpec(
   tr: Transaction,
   edits: Edit[],
   backward: boolean,
+  plain: Edit[],
 ): TransactionSpec | readonly (Transaction | TransactionSpec)[] {
   const start = tr.startState;
-  let tracked: Tracked;
-  const track = (widening: boolean | 'first') =>
-    trackEdits(
+  let tracked: Tracked | null = null;
+  // Typed in the open empty block: written against the text without it, then put after its
+  // take-back.
+  let through = throughOpenBlock(start, edits);
+  const track = (widening: boolean | 'first', these: readonly Edit[] = edits) => {
+    const text = through ? through.text.toString() : start.doc.toString();
+    const parsed = through ? parse(text, start.field(parsedField)) : start.field(parsedField);
+    const made = trackEdits(
       start,
-      start.doc.toString(),
-      start.field(parsedField),
-      edits,
+      text,
+      parsed,
+      through ? [through.edit] : these,
       backward,
       tr.annotation(editGroupAnnotation) === true,
       widening,
     );
+    if (!through) return made;
+    // In the empty paragraph, a write that would replace a unit of the text round it to hold the
+    // Return's break is turned down: the edit is written as typed instead, in the document as it
+    // stands (#1826).
+    if (!through.item && deletesBody(made.changes, parsed)) throw new ThroughRefused();
+    let { caret } = made;
+    if (through.caret && caret !== null) {
+      // In the newest text, which holds the typed text whole wherever the insertion stands.
+      const offset = newestOffset(newestOf(parsed), through.caret.at) + through.caret.length;
+      const after = parse(made.changes.apply(through.text).toString(), parsed);
+      const pos = positionAt(newestOf(after), offset, -1);
+      const end = bodyEnd(after);
+      caret = end === null ? pos : Math.min(pos, end);
+    }
+    const revert: TextChange[] = [];
+    through.back.iterChanges((from, to, _fromB, _toB, inserted) => {
+      revert.push({ from, to, insert: inserted.toString() });
+    });
+    return {
+      ...made,
+      changes: through.back.compose(made.changes),
+      caret,
+      ...(made.intent ? { intent: { ...made.intent, revert } } : {}),
+    };
+  };
+  // All the text of a paragraph typed in the empty paragraph deleted: the paragraph empty again, as
+  // Return left it (`emptiedParagraph`). Its line breaks are the open paragraph's, which the file
+  // never gets: they go in as they are, as Return wrote them.
+  const emptied = through ? null : emptiedParagraph(start, edits);
+  if (emptied) {
+    const revert = ChangeSet.of(emptied.revert, start.doc.length);
+    const breaks = ChangeSet.of(emptied.edit, revert.newLength);
+    tracked = {
+      changes: revert.compose(breaks),
+      caret: emptied.edit.from + emptied.edit.insert.length,
+      intent: { ...plainIntent(start, breaks), revert: emptied.revert },
+    };
+  }
+  // The empty paragraph's write through its take-back is tried alone first; where it has no fine
+  // form, the edit is written as before, in the document as it stands.
+  if (through && !through.item && !tracked) {
+    try {
+      tracked = track(tr.annotation(widenFirstAnnotation) === true ? 'first' : false);
+    } catch (error) {
+      if (!(error instanceof EditError) && !(error instanceof ThroughRefused)) throw error;
+      through = null;
+    }
+  }
   try {
     try {
-      tracked = tr.annotation(widenFirstAnnotation) === true ? track('first') : track(false);
+      tracked ??= tr.annotation(widenFirstAnnotation) === true ? track('first') : track(false);
     } catch (error) {
       // No fine form: the unit that holds the edit is replaced, unless a key has another form to
       // try first.
-      if (!(error instanceof EditError) || tr.annotation(probeAnnotation) === true) throw error;
+      if (!(error instanceof EditError)) throw error;
       // (Several edits are composed by position, which a replacement moves: they stay refused.)
       if (edits.length > 1) throw error;
-      tracked = track(true);
+      if (tr.annotation(probeAnnotation) === true) {
+        // But in an empty item the file reads as the underline of the text above (#1652), the
+        // item's line typed again (below) is the only form the edit has: a list paste's plan,
+        // whose other form is the paste as text, takes it.
+        const again = error.message === SYNTAX_ONLY ? underlineItemEdit(start, edits[0]) : null;
+        if (!again) throw error;
+        tracked = track(true, [again]);
+      } else {
+        try {
+          tracked = track(true);
+        } catch (wider) {
+          // Typed in an empty item the file reads as the underline of the text above (#1652): the
+          // edit is the item's line typed again after that text's end, which the unit's
+          // replacement holds.
+          const again =
+            wider instanceof EditError && wider.message === SYNTAX_ONLY
+              ? underlineItemEdit(start, edits[0])
+              : null;
+          if (!again) throw wider;
+          tracked = track(true, [again]);
+        }
+      }
     }
   } catch (error) {
     if (error instanceof EditError) {
@@ -1122,16 +1550,28 @@ function trackedSpec(
       ) {
         return askedAbout(tr, edits, backward);
       }
-      // A div that no fine write and no list holds (format §9.4, #1234): asked about, as an edit that
-      // can't be tracked is, and made without tracking on Make Edit.
+      // No mark and no unit holds it (format §3.13): asked about, in the words of the refusal, and
+      // made without tracking on Make Edit (#1601). A key that has another form to try is refused
+      // here, and tries it.
       if (
-        error.message === DIV_IN_ITEM &&
+        asksFirst(error) &&
         start.facet(untrackedAskFacet) &&
-        !tr.isUserEvent(AUTOCORRECTION)
+        !tr.isUserEvent(AUTOCORRECTION) &&
+        tr.annotation(probeAnnotation) !== true
       ) {
-        return holdEdit(tr, 'accept-pending', annotationsOfTransaction(tr), {
-          title: DIV_IN_ITEM_ASK,
-        });
+        const asked = askedUntrackable(tr, plain, backward, error.message);
+        if (asked) return asked;
+      }
+      // Another person's pending change in its way: asked whether to accept it, and the edit is
+      // tracked after (#1601).
+      if (
+        pendingInTheWay(error) &&
+        start.facet(untrackedAskFacet) &&
+        !tr.isUserEvent(AUTOCORRECTION) &&
+        tr.annotation(probeAnnotation) !== true
+      ) {
+        const asked = acceptedTracked(tr, edits, backward, error);
+        if (asked) return asked;
       }
       return refused(tr, error);
     }
@@ -1143,6 +1583,49 @@ function trackedSpec(
       ? [setViewModeEffect.of(start.facet(markupViewFacet))]
       : [];
   return rewritten(tr, tracked.changes, tracked.caret, toRedlines, tracked.intent);
+}
+
+/**
+ * Whether an edit that the tracked layer refused with `error` is asked about, to be made without
+ * tracking: any refusal that a replacement of a unit is tried for (a mark that can't stand there,
+ * code, a pending change that a mark would change), and none that no write sets right (an unreadable
+ * ledger, Redlines' own markup in the text, an author nobody named), which stay refusals. Another
+ * person's pending change in the edit's way is for the person to accept, not to edit around without
+ * tracking (`pendingInTheWay`): they are asked whether to accept it (`acceptedTracked`, #1601).
+ */
+const asksFirst = (error: EditError): boolean =>
+  tierOfCode(error.code) === 'widen' && !pendingInTheWay(error);
+
+/**
+ * An edit that can't be tracked, and that no unit holds (format §3.13): held for the sheet, whose
+ * title says what can't be tracked (`why`), or made at once without tracking when the person
+ * answered already. Null when it can't be made without tracking either, so that the refusal stands
+ * and nobody is asked a question whose yes would be refused.
+ */
+function askedUntrackable(
+  tr: Transaction,
+  edits: Edit[],
+  backward: boolean,
+  why: string,
+): TransactionSpec | readonly (Transaction | TransactionSpec)[] | null {
+  const start = tr.startState;
+  let made: Tracked;
+  try {
+    made = untrackEdits(start, start.doc.toString(), start.field(parsedField), edits, backward);
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
+  const title = untrackedTitle(why);
+  const now = Date.now();
+  if (!answeredAlready(start, 'untrackable', now, title)) {
+    return holdEdit(tr, 'untrackable', annotationsOfTransaction(tr), { title });
+  }
+  const spec = untrackedResult(tr, made);
+  const ran = { effects: runOf('untrackable', now, title), sequential: true };
+  return Array.isArray(spec)
+    ? [...(spec as readonly (Transaction | TransactionSpec)[]), ran]
+    : [spec as TransactionSpec, ran];
 }
 
 /** An edit in front matter: made at once without tracking when the person answered already, and
@@ -1183,36 +1666,59 @@ const UNIT_WORDS: Record<UnitKind, string> = {
   quote: 'quote',
 };
 
-/** The smallest unit that holds the edits, or the range of the units they reach. */
+/**
+ * The smallest unit that holds the edits, or the range of the units they reach, with the nearest
+ * unit wholly before it and wholly after it, whose changes an edit at its edge can be in the way of
+ * (another person's line break at the end of the paragraph before, #107).
+ */
 function unitAround(
   text: string,
   parsed: Parsed,
-  edits: readonly Edit[],
-): { range: Range; word: string } | null {
+  edits: readonly { from: number; to: number }[],
+): { range: Range; word: string | null; before?: Range; after?: Range } {
   const from = Math.min(...edits.map((edit) => edit.from));
   const to = Math.max(...edits.map((edit) => edit.to));
-  let units = unitsOf(text, parsed).filter((unit) => unit.lineFrom <= to && from <= unit.to);
-  if (units.length === 0) return null;
+  const all = unitsOf(text, parsed);
+  let units = all.filter((unit) => unit.lineFrom <= to && from <= unit.to);
   while (units.length === 1) {
     const inside = units[0]!.children.filter((unit) => unit.lineFrom <= to && from <= unit.to);
     if (inside.length === 0) break;
     units = inside;
   }
-  const first = units[0]!;
-  const last = units.at(-1)!;
+  const first = units[0];
+  const last = units.at(-1);
+  // On a blank line between units (the blank line of a paragraph break): the units around it.
+  const range = first && last ? { from: first.lineFrom, to: last.to } : { from, to };
+  let before: Range | undefined;
+  let after: Range | undefined;
+  const visit = (unit: Unit) => {
+    // Of the units that end before the range, the one that ends last, and the smallest of those.
+    if (unit.to < range.from && (!before || unit.to > before.to || unit.lineFrom > before.from)) {
+      before = { from: unit.lineFrom, to: unit.to };
+    }
+    if (unit.lineFrom > range.to && (!after || unit.lineFrom < after.from || unit.to < after.to)) {
+      after = { from: unit.lineFrom, to: unit.to };
+    }
+    unit.children.forEach(visit);
+  };
+  all.forEach(visit);
   return {
-    range: { from: first.lineFrom, to: last.to },
-    word: units.length === 1 ? UNIT_WORDS[first.kind] : 'selection',
+    range,
+    word: !first
+      ? null
+      : units.length > 1
+        ? 'selection'
+        : // The text of a list item is its paragraph: the person sees an item.
+          first.kind === 'block' && first.parent?.kind === 'item'
+          ? UNIT_WORDS.item
+          : UNIT_WORDS[first.kind],
+    ...(before ? { before } : {}),
+    ...(after ? { after } : {}),
   };
 }
 
-/** "Bo Chen's and your 2 pending changes": whose changes the edit decides, and how many. */
-function acceptWords(
-  state: EditorState,
-  parsed: Parsed,
-  marks: readonly MarkRange[],
-  word: string,
-): UntrackedWords {
+/** "Bo Chen's and your": whose changes `marks` are. */
+function ownersOf(state: EditorState, parsed: Parsed, marks: readonly MarkRange[]): string {
   const me = state.facet(authorFacet)?.handle;
   const others: string[] = [];
   let mine = false;
@@ -1227,25 +1733,62 @@ function acceptWords(
     }
   }
   const owners = [...others.map((name) => `${name}'s`), ...(mine ? ['your'] : [])];
-  const who =
-    owners.length > 2
-      ? `${owners.slice(0, -1).join(', ')} and ${owners.at(-1)}`
-      : owners.join(' and ');
-  const n = marks.length;
-  const changes = n === 1 ? '1 pending change' : `${n} pending changes`;
-  return {
-    // Changes of one suggestion are decided together, so some may lie outside the unit.
-    title: `This edit can't be made without accepting ${who} ${changes} in this ${word}${
-      marks.some((mark) => mark.entry.group) ? ', with the rest of their suggestion' : ''
-    }. Make the edit?`,
-  };
+  return owners.length > 2
+    ? `${owners.slice(0, -1).join(', ')} and ${owners.at(-1)}`
+    : owners.join(' and ');
 }
 
 /**
- * With Track Changes off, an edit that can't be made beside the pending changes around it is made
- * after those in its unit are accepted (design §3.4): they are the text that the person sees, and
- * the edit was made against it. Nothing when there are none to accept, or the edit still can't be
- * made after them. The changes are one step: the acceptance and the edit, in the offsets of `text`.
+ * The question of an edit that accepting `marks` lets be made (#1601): "Making this edit accepts Bo
+ * Chen's 1 pending change in this paragraph. Make the edit?", whose changes, how many and where;
+ * or, where the refusal (`why`) was changes the edit would hide in code, or another person's line
+ * break that it takes in, what the edit would do to them.
+ */
+function acceptWords(
+  state: EditorState,
+  parsed: Parsed,
+  marks: readonly MarkRange[],
+  where: string,
+  why?: EditError,
+): UntrackedWords {
+  const who = ownersOf(state, parsed, marks);
+  const n = marks.length;
+  // Changes of one suggestion are decided together, so some may lie outside the unit.
+  const group = marks.some((mark) => mark.entry.group) ? ', with the rest of their suggestion' : '';
+  if (why?.code === 'would-hide-marks' && !group) {
+    const changes = n === 1 ? 'pending change' : `${n} pending changes`;
+    const them = n === 1 ? 'it' : 'them';
+    return {
+      title: `This edit would hide ${who} ${changes} inside code. Accept ${them} and make the edit?`,
+    };
+  }
+  if (why && pendingInTheWay(why) && n === 1 && marks[0]!.kind === 'split') {
+    return {
+      title: `This edit would take in ${who} pending line break. Accept it and make the edit?`,
+    };
+  }
+  if (marks.every((mark) => mark.entry.by === 'unknown')) {
+    const changes = n === 1 ? 'a pending change' : `${n} pending changes`;
+    return {
+      title: `This edit would accept ${changes} whose author is unknown ${where}${group}. Make the edit?`,
+    };
+  }
+  const changes = n === 1 ? '1 pending change' : `${n} pending changes`;
+  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}. Make the edit?` };
+}
+
+/** The changes that `range` touches, as `changesIn` finds them, but no comment: it has nothing to
+ * accept. */
+const pendingIn = (parsed: Parsed, range: Range) =>
+  changesIn(parsed, range).filter((mark) => mark.kind !== 'cmt');
+
+/**
+ * An edit that can't be made beside the pending changes around it is made after they are accepted
+ * (design §3.4): they are the text that the person sees, and the edit was made against it. The
+ * smallest set that lets it be made is accepted (`acceptLadder`). With Track Changes off the edit is
+ * then made as it is; with it on (`tracking`), tracked. Nothing when there are none to accept, or
+ * the edit still can't be made after them. The changes are one step: the acceptance and the edit,
+ * in the offsets of `text`. `why` is the refusal it answers.
  */
 function acceptPlan(
   state: EditorState,
@@ -1253,11 +1796,121 @@ function acceptPlan(
   parsed: Parsed,
   edits: readonly Edit[],
   backward: boolean,
+  why?: EditError,
+  tracking = false,
 ): { tracked: Tracked; words: UntrackedWords } | null {
+  for (const { marks, where } of acceptLadder(text, parsed, edits)) {
+    const made = acceptedThen(state, text, marks, edits, backward, tracking);
+    if (made) return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
+  }
+  return null;
+}
+
+/**
+ * For a key whose plan the pending changes around the selection are in the way of (`blocks/keys.ts`,
+ * #1601): the changes to accept, in the order `acceptPlan` tries them, each as the changes that
+ * accept them and the words of the question. The key is planned again on the text they leave.
+ */
+export function acceptChoices(state: EditorState): { changes: ChangeSet; words: UntrackedWords }[] {
+  const { main } = state.selection;
+  const text = state.doc.toString();
+  const parsed = state.field(parsedField);
+  const choices: { changes: ChangeSet; words: UntrackedWords }[] = [];
+  for (const { marks, where } of acceptLadder(text, parsed, [main])) {
+    try {
+      const decided = acceptMarks(
+        text,
+        marks.map((mark) => mark.id),
+      );
+      choices.push({
+        changes: ChangeSet.of(decided, text.length),
+        words: acceptWords(state, parsed, marks, where),
+      });
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+  }
+  return choices;
+}
+
+/** The most changes of a unit next to the edit that are tried one at a time. */
+const ONE_AT_A_TIME = 6;
+
+/**
+ * The pending changes an edit can be made after, smallest first, so that nothing is accepted that
+ * isn't in its way: those of its unit; then one change of the unit right before it alone, the
+ * nearest first, then one of the unit right after it (another person's line break at the end of the
+ * paragraph before, #107, is accepted alone, and a change elsewhere in that paragraph or in the
+ * edit's own stays pending); then each of those with the unit's own; only then all of the unit
+ * before or after, alone and with the unit's own, and last everything. Each with where they are, as the
+ * question says it ("in this paragraph", "next to this paragraph", or "here" on a blank line).
+ */
+function acceptLadder(
+  text: string,
+  parsed: Parsed,
+  edits: readonly { from: number; to: number }[],
+): { marks: MarkRange[]; where: string }[] {
   const unit = unitAround(text, parsed, edits);
-  if (!unit) return null;
-  const marks = changesIn(parsed, unit.range);
-  if (marks.length === 0) return null;
+  const { range, before, after } = unit;
+  const own = unit.word ? pendingIn(parsed, range) : [];
+  const ownIds = new Set(own.map((mark) => mark.id));
+  const start = (mark: MarkRange) => mark.segments[0]?.open.from ?? 0;
+  const near = (side: Range | undefined, last: boolean) =>
+    side
+      ? pendingIn(parsed, side)
+          .filter((mark) => !ownIds.has(mark.id))
+          .sort((a, b) => (last ? start(b) - start(a) : start(a) - start(b)))
+      : [];
+  const above = near(before, true);
+  const below = near(after, false);
+  // A change goes with the other changes of its suggestion, which are decided together.
+  const withGroup = (mark: MarkRange) =>
+    [...above, ...below].filter(
+      (other) =>
+        other.id === mark.id || (!!mark.entry.group && other.entry.group === mark.entry.group),
+    );
+  const ones = [...above.slice(0, ONE_AT_A_TIME), ...below.slice(0, ONE_AT_A_TIME)];
+  // Smallest first: the unit's own, one change next to it alone, then with the unit's own, then
+  // all of one side, alone and with the unit's own, and last everything.
+  const tries: MarkRange[][] = [
+    own,
+    ...ones.map(withGroup),
+    ...ones.map((mark) => [...own, ...withGroup(mark)]),
+    above,
+    below,
+    [...own, ...above],
+    [...own, ...below],
+    [...own, ...above, ...below],
+  ];
+  const tried = new Set<string>();
+  const ladder: { marks: MarkRange[]; where: string }[] = [];
+  for (const marks of tries) {
+    const key = marks
+      .map((mark) => mark.id)
+      .sort()
+      .join(' ');
+    if (marks.length === 0 || tried.has(key)) continue;
+    tried.add(key);
+    const where = !unit.word
+      ? 'here'
+      : marks.every((mark) => ownIds.has(mark.id))
+        ? `in this ${unit.word}`
+        : `next to this ${unit.word}`;
+    ladder.push({ marks, where });
+  }
+  return ladder;
+}
+
+/** The edits made after `marks` are accepted, tracked or not, as one change of `text`; nothing when
+ * they still can't be made, or are inside text that accepting takes away. */
+function acceptedThen(
+  state: EditorState,
+  text: string,
+  marks: readonly MarkRange[],
+  edits: readonly Edit[],
+  backward: boolean,
+  tracking: boolean,
+): Tracked | null {
   try {
     const decided = acceptMarks(
       text,
@@ -1272,11 +1925,19 @@ function acceptPlan(
     }));
     // An edit inside text that accepting takes away has nowhere to go: not this way.
     if (moved.some((edit) => edit.from > edit.to)) return null;
-    const made = untrackEdits(state, accepted, parse(accepted), moved, backward);
-    return {
-      tracked: { changes: accept.compose(made.changes), caret: made.caret },
-      words: acceptWords(state, parsed, marks, unit.word),
-    };
+    const reparsed = parse(accepted);
+    let made: Tracked;
+    if (!tracking) made = untrackEdits(state, accepted, reparsed, moved, backward);
+    else {
+      // As typing tracks it: a fine form, else the unit that holds it replaced.
+      try {
+        made = trackEdits(state, accepted, reparsed, moved, backward);
+      } catch (error) {
+        if (!(error instanceof EditError) || moved.length > 1) throw error;
+        made = trackEdits(state, accepted, reparsed, moved, backward, false, true);
+      }
+    }
+    return { changes: accept.compose(made.changes), caret: made.caret };
   } catch (error) {
     if (error instanceof EditError) return null;
     throw error;
@@ -1304,7 +1965,7 @@ function untrackedSpec(
       !start.field(trackingField) &&
       start.facet(untrackedAskFacet) &&
       !tr.isUserEvent(AUTOCORRECTION)
-        ? acceptPlan(start, start.doc.toString(), start.field(parsedField), edits, backward)
+        ? acceptPlan(start, start.doc.toString(), start.field(parsedField), edits, backward, error)
         : null;
     if (!plan) return refused(tr, error);
     if (tr.annotation(untrackedAnswerAnnotation) === true) {
@@ -1312,6 +1973,55 @@ function untrackedSpec(
     }
     return holdEdit(tr, 'accept-pending', annotationsOfTransaction(tr), plan.words);
   }
+  return untrackedResult(tr, result);
+}
+
+/** Put on a tracked edit held for the question of accepting (`acceptedTracked`): Make Edit makes it
+ * tracked, after the acceptance. */
+const acceptTrackedAnnotation = Annotation.define<boolean>();
+
+/**
+ * With Track Changes on, an edit that another person's pending change is in the way of (`why`: their
+ * line break taken in, or their changes hidden in code), which no unit holds either: the person is
+ * asked whether to accept the changes around it, and the edit is tracked after (#1601). Made at once
+ * when this is Make Edit's answer. Null when accepting them doesn't let the edit be tracked.
+ */
+function acceptedTracked(
+  tr: Transaction,
+  edits: Edit[],
+  backward: boolean,
+  why?: EditError,
+): TransactionSpec | null {
+  const start = tr.startState;
+  const plan = acceptPlan(
+    start,
+    start.doc.toString(),
+    start.field(parsedField),
+    edits,
+    backward,
+    why,
+    true,
+  );
+  if (!plan) return null;
+  if (tr.annotation(untrackedAnswerAnnotation) !== true) {
+    return holdEdit(
+      tr,
+      'accept-pending',
+      [...annotationsOfTransaction(tr), acceptTrackedAnnotation.of(true)],
+      plan.words,
+    );
+  }
+  const toRedlines = suggests(start, start.doc, edits, plan.tracked.changes)
+    ? [setViewModeEffect.of(start.facet(markupViewFacet))]
+    : [];
+  return rewritten(tr, plan.tracked.changes, plan.tracked.caret, toRedlines);
+}
+
+/** An edit made without tracking, as `untrackEdits` wrote it for the transaction. */
+function untrackedResult(
+  tr: Transaction,
+  result: Tracked,
+): TransactionSpec | readonly (Transaction | TransactionSpec)[] {
   if (JSON.stringify(result.changes.toJSON()) === JSON.stringify(tr.changes.toJSON())) {
     // Marked so that the caret moves out of hidden text, which the edit can leave it in when it
     // brings markers together.
@@ -1405,8 +2115,12 @@ const typingFilter = EditorState.transactionFilter.of((tr) => {
   ) {
     edits = emptiedFormats(start, edits);
   }
+  if (start.field(trackingField) && answered && tr.annotation(acceptTrackedAnnotation)) {
+    // Make Edit on the question of accepting: the changes around it accepted, the edit tracked.
+    return acceptedTracked(tr, keepingSpaces(tr, edits), backward) ?? {};
+  }
   if (start.field(trackingField) && !answered) {
-    return trackedSpec(tr, keepingSpaces(tr, edits), backward);
+    return trackedSpec(tr, keepingSpaces(tr, edits), backward, edits);
   }
   return untrackedSpec(tr, edits, backward);
 });
@@ -1496,7 +2210,7 @@ function finishComposition(view: EditorView): void {
   const inRaw = state.field(viewModeField) === 'raw';
   const asker = state.facet(untrackedAskFacet);
   /** The composition taken back, and held for the sheet (design §3.1). */
-  const hold = (reason: UntrackedReason, words?: UntrackedWords) => {
+  const hold = (reason: UntrackedReason, words?: UntrackedWords, tracked = false) => {
     const base = back.apply(state.doc);
     const last = edits.at(-1);
     view.dispatch({
@@ -1512,7 +2226,10 @@ function finishComposition(view: EditorView): void {
             base.length,
           ),
           selection: last && EditorSelection.single(last.from + last.insert.length),
-          annotations: [Transaction.userEvent.of('input.type')],
+          annotations: [
+            Transaction.userEvent.of('input.type'),
+            ...(tracked ? [acceptTrackedAnnotation.of(true)] : []),
+          ],
           scrollIntoView: true,
         }),
       ],
@@ -1540,18 +2257,37 @@ function finishComposition(view: EditorView): void {
     try {
       made = (tracking ? trackEdits : untrackEdits)(state, text, parsed, edits, false);
     } catch (error) {
-      if (error instanceof EditError && asker && !tracking) {
-        // Beside other people's pending changes: asked whether to accept them (design §3.4).
-        const plan = acceptPlan(state, text, parsed, edits, false);
-        if (plan) return hold('accept-pending', plan.words);
+      if (error instanceof EditError && asker && (!tracking || pendingInTheWay(error))) {
+        // Beside other people's pending changes: asked whether to accept them (design §3.4), and
+        // with Track Changes on, the composition is tracked after (#1601).
+        const plan = acceptPlan(state, text, parsed, edits, false, error, tracking);
+        if (plan) return hold('accept-pending', plan.words, tracking);
       }
-      if (!(error instanceof EditError && error.code === 'front-matter' && asker && tracking)) {
-        throw error;
+      if (error instanceof EditError && asker && tracking && asksFirst(error)) {
+        // No mark holds it (format §3.13): asked about as typing is, in the words of the refusal,
+        // where it can be made without tracking; refused as it was where it can't.
+        let untracked: Tracked;
+        try {
+          untracked = untrackEdits(state, text, parsed, edits, false);
+        } catch (other) {
+          throw other instanceof EditError ? error : other;
+        }
+        const title = untrackedTitle(error.message);
+        if (!answeredAlready(state, 'untrackable', Date.now(), title)) {
+          return hold('untrackable', { title });
+        }
+        made = untracked;
+        kept = true;
+        effects.push(runOf('untrackable', Date.now(), title));
+      } else {
+        if (!(error instanceof EditError && error.code === 'front-matter' && asker && tracking)) {
+          throw error;
+        }
+        if (!answeredAlready(state, 'front-matter', Date.now())) return hold('front-matter');
+        made = untrackEdits(state, text, parsed, edits, false);
+        kept = true;
+        effects.push(runOf('front-matter', Date.now()));
       }
-      if (!answeredAlready(state, 'front-matter', Date.now())) return hold('front-matter');
-      made = untrackEdits(state, text, parsed, edits, false);
-      kept = true;
-      effects.push(runOf('front-matter', Date.now()));
     }
     // Text composed with Track Changes off that goes in as it was composed needs no step.
     if (kept && made.changes.apply(base).eq(state.doc)) {

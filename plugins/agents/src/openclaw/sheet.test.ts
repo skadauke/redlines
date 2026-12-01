@@ -48,6 +48,12 @@ interface World {
   signedIn: (string | null)[];
 }
 
+/**
+ * How many times a sheet has asked about the world since the file began (Tailscale, the node, the
+ * install). A sheet that is left open asks again every few milliseconds, on real clocks.
+ */
+let asks = 0;
+
 function world(): World {
   const w: World = {
     copied: [],
@@ -74,7 +80,7 @@ function world(): World {
     taken: () => ['claude-ada', 'codex-ada'],
     thisMac: () => Promise.resolve('Ada’s MacBook'),
     tailscale: {
-      status: () => Promise.resolve(w.tailscale.current),
+      status: () => (asks++, Promise.resolve(w.tailscale.current)),
       openApp: () => {
         w.opened.push('app');
         return Promise.resolve();
@@ -87,7 +93,7 @@ function world(): World {
         w.opened.push('install');
         return Promise.resolve();
       },
-      installState: () => Promise.resolve(w.install.current),
+      installState: () => (asks++, Promise.resolve(w.install.current)),
       openAppStore: () => {
         w.opened.push('app-store');
         return Promise.resolve();
@@ -117,7 +123,7 @@ function world(): World {
     },
     node: {
       connect: (handle, code) => (w.connected.push({ handle, code }), Promise.resolve()),
-      status: () => Promise.resolve(w.node.current),
+      status: () => (asks++, Promise.resolve(w.node.current)),
       stop: () => Promise.resolve(),
     },
     poll: { tailscale: 15, node: 15, install: 15 },
@@ -133,6 +139,9 @@ let changed = 0;
 function open(w: World, options: Partial<SheetOptions> = {}): HTMLElement {
   closed = 0;
   changed = 0;
+  // The sheet this test opened before is taken down now: left open it would ask on, on real clocks,
+  // after the test and the page were gone (the last test of the file holds it to that).
+  sheet?.dispose();
   sheet = openSheet(w.deps, {
     alive: () => true,
     onClose: () => closed++,
@@ -844,4 +853,148 @@ describe('the setup sheet', () => {
     await tick();
     expect(kept.removed).toEqual([]);
   });
+});
+
+describe('making the new agent the default agent (#1595)', () => {
+  /** A world whose connection works, and an app that keeps a default agent. */
+  function connected(current: string | null = null, withTest = false) {
+    const w = world();
+    const set: string[] = [];
+    w.deps.defaultAgent = {
+      current: () => current,
+      set: (id) => {
+        set.push(id);
+      },
+    };
+    if (withTest) {
+      w.deps.test = {
+        run: () => Promise.resolve({ answered: true, usedTools: true, line: 'Fixed the typo.' }),
+      };
+    }
+    w.node.current = { state: 'connected', tools: 6 };
+    return { w, set };
+  }
+  const buttonsOf = (root: HTMLElement) =>
+    [...root.querySelectorAll('button')].map((node) => node.textContent);
+
+  it('asks, once the connection works, whether the new agent is the default, and says what it means', async () => {
+    const { w } = connected();
+    const root = open(w, { start: { step: 'approve', agent: 'Moby' } });
+    await tick(80);
+    expect(step(root)).toBe('test');
+    const question = root.querySelector<HTMLElement>('[data-question="default-agent"]');
+    expect(question?.querySelector('h2')?.textContent).toBe('Make Moby your default agent?');
+    const words = question?.textContent ?? '';
+    // What it changes, what it costs, and where to change it back.
+    expect(words).toContain('Ask and the chat go to your default agent when you don’t pick one');
+    expect(words).toContain('often take a minute or more');
+    expect(words).toContain('@mention');
+    expect(words).toContain('Preferences › Agents');
+    expect(buttonsOf(question as HTMLElement)).toEqual(['Make Moby the Default', 'Not Now']);
+  });
+
+  it('Make Moby the Default sets it, says so, and asks no more', async () => {
+    const { w, set } = connected();
+    const root = open(w, { start: { step: 'approve', agent: 'Moby' } });
+    await tick(80);
+    expect(set).toEqual([]);
+    click(root, 'Make Moby the Default');
+    // The agent's id is its handle, as the host lists it.
+    expect(set).toEqual(['moby-ada']);
+    expect(root.querySelector('[data-question="default-agent"]')).toBeNull();
+    expect(text(root)).toContain('Moby is your default agent');
+    expect(text(root)).toContain('Preferences › Agents');
+    expect(buttonsOf(root)).not.toContain('Not Now');
+    click(root, 'Finish');
+    expect(closed).toBe(1);
+    expect(set).toEqual(['moby-ada']);
+  });
+
+  it('Not Now leaves the default alone, and says so', async () => {
+    const { w, set } = connected();
+    const root = open(w, { start: { step: 'approve', agent: 'Moby' } });
+    await tick(80);
+    click(root, 'Not Now');
+    expect(set).toEqual([]);
+    expect(root.querySelector('[data-question="default-agent"]')).toBeNull();
+    expect(text(root)).toContain('Your default agent stays as it was');
+    expect(text(root)).not.toContain('Moby is your default agent');
+  });
+
+  it('is not answered by finishing: nothing is set, and the sheet closes', async () => {
+    const { w, set } = connected();
+    const root = open(w, { start: { step: 'approve', agent: 'Moby' } });
+    await tick(80);
+    click(root, 'Finish');
+    expect(closed).toBe(1);
+    expect(set).toEqual([]);
+  });
+
+  it('is asked after the test has passed, and not while it runs, or when the agent did not answer', async () => {
+    const { w } = connected(null, true);
+    let release: (value: {
+      answered: boolean;
+      usedTools: boolean;
+      line: string;
+    }) => void = () => {};
+    w.deps.test = {
+      run: () => new Promise((resolve) => (release = resolve)),
+    };
+    const root = open(w, { start: { step: 'approve', agent: 'Moby' } });
+    await tick(80);
+    expect(text(root)).toContain('Waiting for Moby…');
+    expect(root.querySelector('[data-question="default-agent"]')).toBeNull();
+    // It did not answer: no agent to make the default.
+    release({ answered: false, usedTools: false, line: '' });
+    await tick(20);
+    expect(root.querySelector('[data-question="default-agent"]')).toBeNull();
+    // Run again, and it does.
+    w.deps.test = {
+      run: () => Promise.resolve({ answered: true, usedTools: false, line: 'Fixed the typo.' }),
+    };
+    click(root, 'Run again');
+    await tick(40);
+    expect(root.querySelector('[data-question="default-agent"] h2')?.textContent).toBe(
+      'Make Moby your default agent?',
+    );
+  });
+
+  it('is asked once: running the test again does not ask again after an answer', async () => {
+    const { w, set } = connected(null, true);
+    const root = open(w, { start: { step: 'approve', agent: 'Moby' } });
+    await tick(100);
+    click(root, 'Make Moby the Default');
+    click(root, 'Run again');
+    await tick(60);
+    expect(root.querySelector('[data-question="default-agent"]')).toBeNull();
+    expect(text(root)).toContain('Moby is your default agent');
+    expect(set).toEqual(['moby-ada']);
+  });
+
+  it('asks nothing of an agent that is the default already, or where the app keeps no default', async () => {
+    const already = connected('moby-ada');
+    const first = open(already.w, { start: { step: 'approve', agent: 'Moby' } });
+    await tick(80);
+    expect(step(first)).toBe('test');
+    expect(first.querySelector('[data-question="default-agent"]')).toBeNull();
+    sheet?.dispose();
+
+    const none = world();
+    none.node.current = { state: 'connected', tools: 6 };
+    const second = open(none, { start: { step: 'approve', agent: 'Moby' } });
+    await tick(80);
+    expect(step(second)).toBe('test');
+    expect(second.querySelector('[data-question="default-agent"]')).toBeNull();
+  });
+});
+
+// A test that opens a second sheet without taking the first down leaves it asking on real clocks for
+// the rest of the file and past it, into the teardown of the page, where whatever it draws next has
+// no `document` (CI: "1 unhandled error: ReferenceError: document is not defined", only under load).
+// By now every sheet a test opened has been taken down, so nothing asks any more.
+it('has no sheet left asking once the tests before it are over', async () => {
+  await tick(20);
+  const before = asks;
+  await tick(100);
+  expect(asks).toBe(before);
 });

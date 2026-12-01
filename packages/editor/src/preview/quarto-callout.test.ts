@@ -6,7 +6,7 @@ import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { setViewModeEffect } from '../tracked/field.ts';
-import { calloutsOf, divsOf } from './divs.ts';
+import { allDivsOf, calloutsOf, divsOf } from './divs.ts';
 import { quartoCalloutDecorations } from './quarto-callout.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -221,13 +221,122 @@ describe('a callout in a list item (#1538)', () => {
     const boxed = [...editor.view.contentDOM.querySelectorAll<HTMLElement>('.rl-callout')];
     expect(boxed.length).toBeGreaterThan(0);
     for (const line of boxed) {
-      expect(line.classList.contains('rl-callout-in-item')).toBe(true);
+      expect(line.classList.contains('rl-box-in-item')).toBe(true);
       // A bullet's text and a number's start three columns in.
       expect(line.style.getPropertyValue('--rl-box')).toBe('3');
     }
     // A callout outside a list is not in one.
     const outside = editorAt(DOC, DOC.length);
-    expect(outside.view.contentDOM.querySelector('.rl-callout-in-item')).toBeNull();
+    expect(outside.view.contentDOM.querySelector('.rl-box-in-item')).toBeNull();
+  });
+});
+
+describe('a callout in a nested list item (#1550)', () => {
+  const NESTED = [
+    '- An item',
+    '  - A nested item that holds a callout:', // 2
+    '',
+    '    ::: {.callout-note}', // 4
+    '    ## Nested',
+    '',
+    '    Its body.',
+    '    :::', // 8
+    '',
+    '  - A second nested item:', // 10
+    '',
+    '    1. A deeper one', // 12
+    '',
+    '       ::: {.callout-warning title="Deep"}', // 14
+    '       Its body.',
+    '       :::', // 16
+    '',
+    'After.',
+    '',
+  ].join('\n');
+
+  it('reads a fence that is indented four columns or more, as far as its item’s text', () => {
+    const editor = editorAt(NESTED, NESTED.length);
+    const { doc } = editor.view.state;
+    expect(divsOf(doc).map((div) => [div.open, div.close, div.depth])).toEqual([
+      [4, 8, 0],
+      [14, 16, 0],
+    ]);
+    expect(calloutsOf(doc, divsOf(doc)).map((c) => [c.type, c.title])).toEqual([
+      ['note', 'Nested'],
+      ['warning', 'Deep'],
+    ]);
+  });
+
+  it('draws each as a callout, titled in its header row, and hides the heading', () => {
+    const editor = editorAt(NESTED, NESTED.length);
+    const heads = [...editor.view.contentDOM.querySelectorAll('.rl-quarto-head')];
+    expect(heads.map((head) => head.querySelector('.rl-callout-name')?.textContent)).toEqual([
+      'Nested',
+      'Deep',
+    ]);
+    expect(editor.view.contentDOM.querySelector('.rl-h2')).toBeNull();
+    // The fences and the heading are no text of the page: nothing of their source is drawn.
+    expect(editor.view.contentDOM.textContent).not.toContain(':::');
+    expect(editor.view.contentDOM.textContent).not.toContain('## Nested');
+  });
+
+  it('starts each box where its item’s text does, as deep as the item is', () => {
+    const editor = editorAt(NESTED, NESTED.length);
+    const { view } = editor;
+    const boxes = new Map<number, string>();
+    for (const line of view.contentDOM.querySelectorAll<HTMLElement>('.cm-line.rl-callout')) {
+      boxes.set(
+        view.state.doc.lineAt(view.posAtDOM(line)).number,
+        line.style.getPropertyValue('--rl-box'),
+      );
+    }
+    // A nested bullet's text starts six columns in, and the text of an item inside it, nine. (A
+    // line the box hides, the heading and the closing fence, is part of the line before it.)
+    const at = (from: number, to: number) => [
+      ...new Set([...boxes].filter(([n]) => n >= from && n <= to).map(([, box]) => box)),
+    ];
+    expect(boxes.size).toBeGreaterThan(3);
+    expect(at(4, 8)).toEqual(['6']);
+    expect(at(14, 16)).toEqual(['9']);
+    expect(at(1, 3)).toEqual([]);
+  });
+
+  it('reads no fence four columns past its item’s text, which is code, nor one past a list', () => {
+    for (const doc of [
+      '- An item\n\n      ::: {.callout-note}\n      Code.\n      :::\n',
+      '- An item\n  - A nested one\n\n        ::: {.callout-note}\n        Code.\n        :::\n',
+      '- An item\n\nA paragraph\n\n    ::: {.callout-note}\n    Code.\n    :::\n',
+      '1. An item\n\n       ::: {.callout-note}\n       Code.\n       :::\n',
+    ]) {
+      const editor = editorAt(doc, doc.length);
+      expect(divsOf(editor.view.state.doc), JSON.stringify(doc)).toHaveLength(0);
+    }
+  });
+
+  it('keeps a fold that was turned, through an edit elsewhere', () => {
+    const doc = [
+      '- Item',
+      '  - Nested:',
+      '',
+      '    ::: {.callout-note collapse="true"}', // 4
+      '    ## Folded',
+      '',
+      '    Its body.', // 7
+      '    :::',
+      '',
+      'After.',
+      '',
+    ].join('\n');
+    const editor = editorAt(doc, doc.length);
+    const { view } = editor;
+    const press = view.contentDOM.querySelector<HTMLElement>('.rl-callout-fold');
+    expect(press, 'a folded callout has a chevron').not.toBeNull();
+    press?.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
+    // Open now: its body is a line of the box. A letter typed under it leaves it open.
+    const bodyDrawn = () => classes(editor).has(view.state.doc.line(7).from);
+    expect(bodyDrawn()).toBe(true);
+    view.dispatch({ changes: { from: view.state.doc.length - 1, insert: 'x' } });
+    expect(bodyDrawn(), 'still open after an edit elsewhere').toBe(true);
   });
 });
 
@@ -269,4 +378,138 @@ describe('a tracked change in the title of a callout (#1169)', () => {
       else expect(inserted?.textContent).toBe('useful ');
     });
   }
+});
+
+describe('a callout in a block quote (#1530)', () => {
+  const QUOTE = [
+    '> A quote that holds a callout:', // 1
+    '>',
+    '> ::: {.callout-caution}', // 3
+    '> ## Inside a quote',
+    '>',
+    '> The callout belongs to the quote.',
+    '> :::', // 7
+    '',
+    'After.',
+    '',
+  ].join('\n');
+
+  it('reads the fences behind the quote’s marks, with the title below the first', () => {
+    const editor = editorAt(QUOTE, QUOTE.length);
+    const { doc } = editor.view.state;
+    expect(allDivsOf(doc).map((div) => [div.open, div.close, div.quote])).toEqual([[3, 7, 1]]);
+    // The other readers of divs know nothing of a quote's, which only a callout is drawn in.
+    expect(divsOf(doc)).toHaveLength(0);
+    expect(calloutsOf(doc, allDivsOf(doc)).map((c) => [c.type, c.title])).toEqual([
+      ['caution', 'Inside a quote'],
+    ]);
+  });
+
+  it('draws it as a box in the quote, titled in its header row, with no source', () => {
+    const editor = editorAt(QUOTE, QUOTE.length);
+    const dom = editor.view.contentDOM;
+    expect(dom.querySelector('.rl-quarto-head .rl-callout-name')?.textContent).toBe(
+      'Inside a quote',
+    );
+    expect(dom.querySelector('.rl-h2')).toBeNull();
+    expect(dom.textContent).not.toContain(':::');
+    expect(dom.textContent).not.toContain('## Inside');
+    expect(dom.textContent).not.toContain('{.callout');
+    expect(dom.textContent).toContain('The callout belongs to the quote.');
+    // The box is lines of the quote: the quote's bar is theirs.
+    const boxed = [...dom.querySelectorAll('.cm-line.rl-quarto-callout')];
+    expect(boxed.length).toBeGreaterThan(1);
+    for (const line of boxed) expect(line.classList.contains('rl-quote')).toBe(true);
+    expect(dom.querySelector('.cm-line.rl-quarto-callout.rl-callout-first')).not.toBeNull();
+    expect(dom.querySelector('.cm-line.rl-quarto-callout.rl-callout-last')).not.toBeNull();
+    // The text before it is the quote's, and no box's.
+    const first = dom.querySelector('.cm-line');
+    expect(first?.classList.contains('rl-quarto-callout')).toBe(false);
+  });
+
+  it('reads a callout in a quote in a quote', () => {
+    const doc = ['> > ::: {.callout-note}', '> > Deep.', '> > :::', '', 'After.', ''].join('\n');
+    const editor = editorAt(doc, doc.length);
+    expect(allDivsOf(editor.view.state.doc).map((d) => [d.open, d.close, d.quote])).toEqual([
+      [1, 3, 2],
+    ]);
+    expect(editor.view.contentDOM.querySelector('.rl-quarto-head')).not.toBeNull();
+    expect(editor.view.contentDOM.textContent).not.toContain(':::');
+  });
+
+  it('reads a callout in a quote in a list item', () => {
+    const doc = [
+      '- An item',
+      '',
+      '  > ::: {.callout-tip title="Tip"}',
+      '  > Its body.',
+      '  > :::',
+      '',
+      'After.',
+      '',
+    ].join('\n');
+    const editor = editorAt(doc, doc.length);
+    expect(allDivsOf(editor.view.state.doc).map((d) => [d.open, d.close, d.quote])).toEqual([
+      [3, 5, 1],
+    ]);
+    const dom = editor.view.contentDOM;
+    expect(dom.querySelector('.rl-quarto-head .rl-callout-name')?.textContent).toBe('Tip');
+    expect(dom.textContent).not.toContain(':::');
+    // It stands where the item's text does, as a quote in an item does.
+    expect(dom.querySelector('.cm-line.rl-quarto-callout.rl-box-in-item')).not.toBeNull();
+  });
+
+  it('keeps a fence in a code block in a quote as text', () => {
+    const doc = [
+      '> ```',
+      '> ::: {.callout-note}',
+      '> body',
+      '> :::',
+      '> ```',
+      '',
+      'After.',
+      '',
+    ].join('\n');
+    const editor = editorAt(doc, doc.length);
+    expect(allDivsOf(editor.view.state.doc)).toHaveLength(0);
+    expect(editor.view.contentDOM.querySelector('.rl-quarto-head')).toBeNull();
+    expect(editor.view.contentDOM.textContent).toContain('::: {.callout-note}');
+  });
+
+  it('ends a div with its quote, and is no callout when the quote ends first', () => {
+    const doc = ['> ::: {.callout-note}', '> Body.', '', ':::', '', 'After.', ''].join('\n');
+    const editor = editorAt(doc, doc.length);
+    expect(editor.view.contentDOM.querySelector('.rl-quarto-head')).toBeNull();
+    // The fence outside the quote closes nothing of it.
+    expect(allDivsOf(editor.view.state.doc).map((d) => d.close)).toEqual([0]);
+  });
+
+  it('reads a fence indented four columns inside the quote as code', () => {
+    const doc = ['>     ::: {.callout-note}', '>     Code.', '>     :::', '', 'After.', ''].join(
+      '\n',
+    );
+    const editor = editorAt(doc, doc.length);
+    expect(allDivsOf(editor.view.state.doc)).toHaveLength(0);
+  });
+
+  it('keeps typing in its body, and the caret there, in the box', () => {
+    const at = QUOTE.indexOf('belongs');
+    const editor = editorAt(QUOTE, at);
+    editor.view.dispatch({
+      changes: { from: at, insert: 'really ' },
+      selection: { anchor: at + 7 },
+    });
+    const { doc } = editor.view.state;
+    expect(doc.line(6).text).toBe('> The callout really belongs to the quote.');
+    expect(allDivsOf(doc).map((d) => [d.open, d.close])).toEqual([[3, 7]]);
+    expect(editor.view.contentDOM.querySelector('.rl-quarto-head')).not.toBeNull();
+    expect(editor.view.contentDOM.textContent).toContain('really belongs');
+    // Typing in the closing fence's line keeps the box when the caret leaves.
+    expect(editor.view.contentDOM.querySelectorAll('.cm-line.rl-callout-last')).toHaveLength(1);
+  });
+
+  it('shows the fences as source while the caret is on them', () => {
+    const editor = editorAt(QUOTE, QUOTE.indexOf('::: {.callout-caution}') + 4);
+    expect(editor.view.contentDOM.textContent).toContain('::: {.callout-caution}');
+  });
 });

@@ -40,9 +40,9 @@ const both = (rows: Row[]): Script[] =>
   ]);
 
 const NUMBERED_UNDER =
-  "This numbered item can't move there: right after the text above it, Markdown would read it as part of that text. Put a blank line before it, or number it 1.";
+  "This item can't go right under a line of text. Put a blank line before it, or number it 1.";
 const NOT_UNDER_TEXT = "An empty item can't go under a line of text. Type in the item first.";
-const FIRST_ITEM = "The first item of a list can't be indented: there is no item to put it under.";
+const FIRST_ITEM = 'The first item has no item above it to go under.';
 
 describe('Tab in a list item', () => {
   scriptRows(
@@ -388,12 +388,12 @@ describe('Shift-Tab in a list item', () => {
         off: {
           file: '1. one⏎   1. a⏎   2. b',
           refusal:
-            "This item can't be outdented: the numbered item after it would become its first child, and right under its text Markdown would read that item as part of the text. Put a blank line between them, or number it 1.",
+            "This item can't be outdented here: the next item would join its text. Put a blank line between them, or number it 1.",
         },
         on: {
           file: '1. one⏎   1. a⏎   2. b',
           refusal:
-            "This item can't be outdented: the numbered item after it would become its first child, and right under its text Markdown would read that item as part of the text. Put a blank line between them, or number it 1.",
+            "This item can't be outdented here: the next item would join its text. Put a blank line between them, or number it 1.",
         },
       },
       {
@@ -501,7 +501,9 @@ describe('Escape, then Tab', () => {
 });
 
 describe('an unsound empty item the file already holds is an ordinary line', () => {
-  // Undo and Redo bring it back as it was; the file never loses it, whatever the caret is on.
+  // Undo and Redo bring it back as it was; the file never loses it, whatever the caret is on. With
+  // Track Changes on, a word typed in it is written as the item's line typed again from the end of
+  // the line above (#1706, #1652), which every order of decisions reads alike.
   scriptRows(
     both([
       {
@@ -509,8 +511,7 @@ describe('an unsound empty item the file already holds is an ordinary line', () 
         doc: '- one⏎  - ‸',
         keys: [{ type: 'x' }, 'Mod-z'],
         off: { file: '- one⏎  - ', caret: '- one⏎  - ‸' },
-        // The format takes no typing in a line of syntax alone, in a file that holds one already.
-        on: { file: '- one⏎  - ', refusal: 'A line that is only Markdown syntax takes no change.' },
+        on: { file: '- one⏎  - ' },
       },
       {
         name: 'a nested empty numbered item, typed in and Undone',
@@ -524,7 +525,7 @@ describe('an unsound empty item the file already holds is an ordinary line', () 
         doc: '- one⏎  - ‸',
         keys: [{ type: 'x' }, 'Mod-z', 'Mod-y'],
         off: { file: '- one⏎  - x' },
-        on: { file: '- one⏎  - ', refusal: 'A line that is only Markdown syntax takes no change.' },
+        on: { file: '- one<sub ⏎  - ><split>⏎  - x </sub>' },
       },
     ]),
   );

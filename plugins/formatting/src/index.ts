@@ -11,6 +11,7 @@ import { type EditorState, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView } from '@codemirror/view';
 import {
+  askUntrackedEdit,
   type Author,
   boxChange,
   calloutMenuEffect,
@@ -19,13 +20,16 @@ import {
   calloutOf,
   type CalloutMenuRequest,
   checkBoxEffect,
+  commandsSettled,
   type Editor,
+  isAskingAhead,
   markupViewFacet,
   parsedField,
   pastHidden,
   rectOf,
   selectedCells,
   type EditorCommand,
+  type FormatRequest,
   indentItems,
   indentReason,
   inFrontMatter,
@@ -39,6 +43,7 @@ import {
   trackedEditAnnotation,
   trackingField,
   type Unnamed,
+  untrackedTitle,
   viewModeField,
   writeFormat,
 } from '@redlines/editor';
@@ -50,9 +55,15 @@ import {
   idsIn,
   type InlineFormat,
   newId,
+  drainWidenings,
+  parse,
   type Person,
   type Range,
   type TextChange,
+  TYPE_INSIDE,
+  TYPE_QUOTE_BLOCKS,
+  TYPE_QUOTE_PARAGRAPHS,
+  untrackedWhat,
 } from '@redlines/format';
 import type { Plugin } from '@redlines/plugin-api';
 import { calloutMenuTheme, closeCalloutMenu, openCalloutMenu } from './callout-menu.ts';
@@ -61,8 +72,14 @@ import { closeLinkPopover, linkTheme, openLinkPopover } from './link-popover.ts'
 export interface FormattingOptions {
   /** Who formats. Read at each command, so a change of name in Preferences shows. */
   author: Author;
-  /** Shows a one-line message for what can't be done. Nothing is changed then. */
+  /** Shows a one-line message for what can't be done, or for what was done in its place. */
   notice(message: string): void;
+  /**
+   * Says why a command did nothing, to a host that keeps its refusals with the text around them (the
+   * dev log, #1561). Without it `notice` says it; a message of what was done instead (a block put
+   * below a selection that can't be wrapped) is no refusal, and is always the `notice`'s.
+   */
+  refuse?(message: string): void;
 }
 
 const RAW_READ_ONLY =
@@ -79,12 +96,10 @@ const DEFINES_HINT = 'This line defines a link. It holds no text to format.';
 const NO_CELL_TEXT_HINT = 'There is no text in the selected cells to format.';
 const NOT_IN_CELL_HINT =
   'A table cell holds inline text. Put the caret outside the table to change the block.';
-const ALREADY_CODE_HINT = 'This is already a code block.';
 const ITEM_NEEDS_TEXT_HINT = "Write the item first. An item with no text can't change type.";
 /** Said where the preview draws a pair of subscript or superscript tags that the format doesn't
  * read, as one that crosses emphasis: no change could be made, and none is silent (#310). */
-const TAGS_NOT_A_PAIR =
-  "These <sub> or <sup> tags can't be changed here: they are not a pair that Redlines reads, as when they cross other formatting. Edit them in Plain.";
+const TAGS_NOT_A_PAIR = 'These <sub> or <sup> tags cross other formatting. Edit them in Plain.';
 const ALREADY_CODE = 'This is already a code block.';
 const MARKS_IN_CODE =
   'Accept or reject the changes in these lines first, then make them a code block.';
@@ -101,7 +116,9 @@ const NO_BOX = 'Check Item works on a task list item. Put the caret in one, or s
 /** The most items one format change takes (format §2.6: "Change up to six items at a time."); a
  * longer stretch of items is checked by sixes, as one change. */
 const CHECK_AT_A_TIME = 6;
-const NO_CODE_IN_CONTAINER = "A code block can't be made inside a list or a quote yet.";
+/** Why Code Block is grayed where it would wrap text in a list or a quote (#1601). */
+const NO_CODE_IN_CONTAINER =
+  "A code block can't be made inside a list or a quote yet. Put the caret outside the list or quote to add one.";
 /** What Alert writes: the type line, and a body whose text is selected, so that typing writes it
  * (a tracked insertion can't end with an empty quote line, which would take the block after it). */
 const ALERT = '> [!NOTE]\n> Text';
@@ -264,18 +281,298 @@ function headingAs(markdown: string, to: BlockType): string | null {
   return level === marks.length ? text : `${'#'.repeat(level)} ${text}`;
 }
 
-/** Why the Paragraph menu's block types can't apply where the caret is, or undefined. */
-function blockReason(state: EditorState, to: BlockType, id: string): string | undefined {
-  const { from, empty } = state.selection.main;
+/** The words the format refuses a block type in for what holds the block (#1601). */
+const CONTAINER_REASONS: ReadonlySet<string> = new Set([
+  TYPE_INSIDE,
+  TYPE_QUOTE_BLOCKS,
+  TYPE_QUOTE_PARAGRAPHS,
+]);
+
+/** What the format is asked about a block type on, where `blockContext` can't say. */
+const UNKNOWN = '\u0000';
+
+/** What the format would say, asked ahead of time and not known yet: it is asked when the typing
+ * stops (`SETTLE_AFTER`). */
+const PENDING = '\u0001';
+
+/**
+ * How long after the last question asked ahead of time (`askingAhead`, at every keystroke) the
+ * format is asked about the block types: a person who types on pays for none of it. Each type is
+ * asked in a task of its own, and a keystroke in between starts the wait again.
+ */
+const SETTLE_AFTER = 300;
+
+/** How many of the format's answers about block types are kept, by the question. */
+const ANSWERS_KEPT = 256;
+
+/**
+ * The text the format is asked about a block type on, around the selection: the top-level blocks it
+ * touches, a list's items for a list, with one on each side, as far as every mark that stands in
+ * them goes, with the ledger; and where the selection is in it. What holds a block, and so whether
+ * the format refuses its type for it, is read inside its top-level item or block; the rest of a long
+ * document, or of a long list, is left out, so that the menus ask at the cost of a few blocks at
+ * every keystroke. Null where that can't be read: in a Quarto document, whose divs are no blocks of
+ * this parse, and where the parse doesn't reach the selection yet.
+ */
+function blockContext(state: EditorState): { text: string; range: Range } | null {
+  const { from, to } = state.selection.main;
+  if (state.facet(dialectFacet) === 'pandoc') return null;
+  const units: SyntaxNode[] = [];
+  for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
+    if (node.name === 'BulletList' || node.name === 'OrderedList') {
+      for (let item = node.firstChild; item; item = item.nextSibling) {
+        if (item.name === 'ListItem') units.push(item);
+      }
+    } else units.push(node);
+  }
+  const first = units.findIndex((node) => node.to >= from);
+  const last = units.findLastIndex((node) => node.from <= to);
+  // (White space after the last block, as a selection to the end of the file takes, is no block.)
+  const parsedTo = units.at(-1)?.to ?? 0;
+  if (parsedTo < to && state.sliceDoc(parsedTo, to).trim() !== '') return null;
+  if (first === -1 || last === -1 || last < first) return null;
+  const text = state.doc.toString();
+  const parsed = state.field(parsedField);
+  const ledger = parsed.ledgerRange;
+  // The selection is in it whole, the blank lines around the blocks too.
+  let a = Math.min(units[Math.max(0, first - 1)]!.from, from);
+  let b = Math.max(units[Math.min(units.length - 1, last + 1)]!.to, to);
+  if (ledger && to > ledger.from) return null;
+  if (ledger && b > ledger.from) b = ledger.from;
+  // A mark that the edges cut goes in whole, so that its markers are read as they are.
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const mark of parsed.marks) {
+      const start = mark.segments[0]?.open.from;
+      const tail = mark.segments.at(-1);
+      const end = tail ? (tail.close?.to ?? tail.content.to) : undefined;
+      if (start === undefined || end === undefined || end <= a || start >= b) continue;
+      if (start < a) [a, moved] = [state.doc.lineAt(start).from, true];
+      if (end > b) [b, moved] = [end, true];
+    }
+  }
+  a = state.doc.lineAt(a).from;
+  const tail = ledger && b < ledger.from ? `\n\n${text.slice(ledger.from)}` : '';
+  return { text: text.slice(a, b) + tail, range: { from: from - a, to: to - a } };
+}
+
+/**
+ * Whether every line the selection touches is an item with no text: only then is there nothing to
+ * change the type of. A selection that reaches an item with text, or a paragraph, has something
+ * (#1601: the command makes the list there, so it is not grayed).
+ */
+function onlyEmptyItems(state: EditorState): boolean {
+  const { from, to } = state.selection.main;
+  for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n++) {
+    if (!EMPTY_ITEM.test(state.doc.line(n).text)) return false;
+  }
+  return true;
+}
+
+/** Why the Paragraph menu's block types can't apply where the caret is, or undefined. `formatSays` asks
+ * the format what it says of the block type at the selection. */
+function blockReason(
+  state: EditorState,
+  to: BlockType,
+  id: string,
+  formatSays: (state: EditorState, to: BlockType) => string | undefined,
+): string | undefined {
+  const { from, to: end, empty } = state.selection.main;
   // On an empty paragraph the menu writes the block's syntax there; Body does nothing.
   if (empty && onEmptyLineAt(state)) return undefined;
   const toggledOff = to !== 'p' && activeBlocks(state).has(id);
-  const what = /^h[1-6]$/.test(to) ? 'a heading' : to === 'quote' ? 'a quote' : null;
-  if (what && !toggledOff && atSelection(state).some(({ name }) => name === 'ListItem')) {
-    return NOT_IN_ITEM(what);
+  // An item nested in another is grayed for what holds it (`containerReason`); one at the left edge
+  // is taken out of its list where the format can (#1601), and the click says why where it can't.
+  if (onlyEmptyItems(state)) return ITEM_NEEDS_TEXT_HINT;
+  // Grayed only where the format refuses it (#1601), so that a command the click would make is
+  // never grayed: for what holds the block, in the format's words where it says them, or in the
+  // words of what holds it where the format first says another thing of the same block (the second
+  // paragraph of a quote has no blank line under it either). A refusal of another kind is the
+  // click's to say, or to ask about.
+  // Only a block in a quote or a list item is refused for what holds it.
+  const held = (nodes: readonly SyntaxNode[]) =>
+    nodes.some(({ name }) => name === 'Blockquote' || name === 'ListItem');
+  const sides = [around(state, from, -1), around(state, from, 1), around(state, end, -1)];
+  if (!sides.some(held) && !held(around(state, end, 1))) return undefined;
+  // A click that would change nothing is grayed for what holds the block too: it would say nothing.
+  const said = formatSays(state, toggledOff ? 'p' : to);
+  if (said === PENDING) return PENDING;
+  if (said === UNKNOWN) return containerReason(state, to);
+  if (said === undefined) return undefined;
+  if (CONTAINER_REASONS.has(said)) return said;
+  return containerReason(state, to);
+}
+
+/** A container's own blocks: no quote mark, bullet, task box or change's marker on its line. */
+function blocksOf(container: SyntaxNode): SyntaxNode[] {
+  const found: SyntaxNode[] = [];
+  for (let child = container.firstChild; child; child = child.nextSibling) {
+    if (!SYNTAX_NODES.has(child.name)) found.push(child);
   }
-  if (EMPTY_ITEM.test(state.doc.lineAt(from).text)) return ITEM_NEEDS_TEXT_HINT;
+  return found;
+}
+
+/** What stands on a quote's or an item's line besides its blocks. */
+const SYNTAX_NODES = new Set(['QuoteMark', 'ListMark', 'Task', 'Comment', 'CommentBlock']);
+
+/**
+ * Why the block at a place (`nodes`, innermost first) can't change type for what holds it, and
+ * where that container starts. The format refuses a quote of more than one block, a block inside a
+ * list item or a quote that isn't the item's or the quote's own text, and a nested item for any type
+ * but another kind of list (`list`); Body (`body`) is refused for what holds a quote and for a
+ * nested item, and is Body already in the later blocks of an item (#1601).
+ */
+function containerAt(
+  nodes: readonly SyntaxNode[],
+  body: boolean,
+  list: boolean,
+): { reason: string; at: number } | undefined {
+  const quote = nodes.find(({ name }) => name === 'Blockquote');
+  // A quote in a list item, or in another quote, is a block of its own in there.
+  if (quote && !quote.parent?.type.isTop) return { reason: TYPE_INSIDE, at: quote.from };
+  if (quote) {
+    const inQuote = blocksOf(quote);
+    if (inQuote.length > 1) {
+      const reason = inQuote.every(({ name }) => name === 'Paragraph')
+        ? TYPE_QUOTE_PARAGRAPHS
+        : TYPE_QUOTE_BLOCKS;
+      return { reason, at: quote.from };
+    }
+    if (inQuote[0] && inQuote[0].name !== 'Paragraph')
+      return { reason: TYPE_INSIDE, at: quote.from };
+  }
+  const item = nodes.find(({ name }) => name === 'ListItem');
+  // An item in another item is a block of its own in there: it takes another kind of list, not
+  // Body, a heading or a quote.
+  if (item && !list && item.parent?.parent?.name === 'ListItem') {
+    return { reason: TYPE_INSIDE, at: item.from };
+  }
+  if (body) return undefined;
+  // A block after the first of a list item is a block of its own in there. A place on the item's
+  // own line (its bullet, its box) is the item's first block.
+  const own = item && nodes[nodes.indexOf(item) - 1];
+  const first = item && blocksOf(item)[0];
+  if (own && first && !SYNTAX_NODES.has(own.name) && own.from !== first.from) {
+    return { reason: TYPE_INSIDE, at: own.from };
+  }
   return undefined;
+}
+
+/**
+ * Why the block type can't change for what holds the selection, as the format says it: grayed
+ * rather than refused after the click (#1601). A place in a line's indentation or quote marks is
+ * read at the line's text, and a caret on either side of it. A selection is grayed where both its
+ * ends are in the one container that the format refuses, or where it stays in one list item and
+ * reaches a block of the item after its first, for any type but another kind of list; a selection
+ * of several items, which the format changes as a list, never is.
+ */
+function containerReason(state: EditorState, type: BlockType): string | undefined {
+  const body = type === 'p';
+  const list = type === 'ul' || type === 'ol' || type === 'task';
+  const { from, to } = state.selection.main;
+  // From the first character that isn't space or a quote's mark, as the format reads a range.
+  const lineEnd = state.doc.lineAt(from).to;
+  let start = from;
+  while (start < Math.max(to, lineEnd) && /[ \t>]/.test(state.sliceDoc(start, start + 1))) start++;
+  // To the last character that isn't a line break or space: a selection to the end of a line, or
+  // of the file, ends in the block it takes.
+  let end = to;
+  while (end > start && /\s/.test(state.sliceDoc(end - 1, end))) end--;
+  if (end <= start) {
+    return (
+      containerAt(around(state, start, -1), body, list) ??
+      containerAt(around(state, start, 1), body, list)
+    )?.reason;
+  }
+  const first = around(state, start, 1);
+  const last = around(state, end, -1);
+  const head = containerAt(first, body, list);
+  const tail = containerAt(last, body, list);
+  if (head && tail && head.reason === tail.reason && head.at === tail.at) return head.reason;
+  // One item, from its first block into a later one: but for another kind of list, which changes
+  // the item with every block under it (format §2.6).
+  if (list) return undefined;
+  const lastItem = last.find(({ name }) => name === 'ListItem');
+  if (tail?.reason === TYPE_INSIDE && lastItem && lastItem.from <= start) return tail.reason;
+  const firstItem = first.find(({ name }) => name === 'ListItem');
+  if (head?.reason === TYPE_INSIDE && firstItem && firstItem.to >= end) return head.reason;
+  return undefined;
+}
+
+/**
+ * The blocks a selection is wrapped as one in (Quote, Code Block, Alert): the top-level blocks it
+ * touches, or null where it holds a table, front matter, an image or a marker, which can't be.
+ */
+function wrapRangeIn(state: EditorState): Range | null {
+  const { from, to, empty } = state.selection.main;
+  if (empty) return null;
+  const blocks: SyntaxNode[] = [];
+  syntaxTree(state).iterate({
+    from,
+    to,
+    enter(node) {
+      if (node.node.parent?.type.isTop) {
+        if (node.to > from && node.from < to) blocks.push(node.node);
+        return false;
+      }
+      return undefined;
+    },
+  });
+  const first = blocks[0];
+  const last = blocks.at(-1);
+  if (!first || !last) return null;
+  const text = state.doc.sliceString(first.from, last.to);
+  if (blocks.some(({ name }) => name === 'Table' || name === 'FrontMatter')) return null;
+  if (/!\[|<img\b/i.test(text) || text.includes('<!--')) return null;
+  // A list the selection starts or ends in is wrapped by the items it touches (#754), which
+  // splits the list around the block, as Word does: the items of a list that a selection only
+  // starts or ends in stay outside, and an item takes its sublists with it.
+  const touched = (list: SyntaxNode): SyntaxNode[] => {
+    const items: SyntaxNode[] = [];
+    for (let item = list.firstChild; item; item = item.nextSibling) {
+      if (item.name === 'ListItem' && item.to > from && item.from < to) items.push(item);
+    }
+    return items;
+  };
+  // With Track Changes on, a replacement inside a list can't be written yet (the format keeps the
+  // items' markers in front of the inserted text), so the whole list is replaced, as before.
+  if (state.field(trackingField)) return { from: first.from, to: last.to };
+  const start =
+    first.name === 'BulletList' || first.name === 'OrderedList' ? touched(first)[0] : null;
+  const end =
+    last.name === 'BulletList' || last.name === 'OrderedList' ? touched(last).at(-1) : null;
+  return { from: start?.from ?? first.from, to: end?.to ?? last.to };
+}
+
+/**
+ * What Code Block does where the selection is (#555, #754): `insert` an empty one by the placement
+ * rule (a caret in text, or a selection that can't be wrapped), `wrap` the selected blocks, `items`
+ * wrap the list items a selection touches, or nothing, with the reason: it is already code, or it
+ * would wrap text inside a list or a quote, which a code block can't be made in yet. An empty line,
+ * and a line of a marker only, are the empty paragraph's and item's: the fence takes their place.
+ */
+function codeBlockPlan(
+  state: EditorState,
+): { kind: 'insert' | 'wrap' } | { kind: 'items'; range: Range } | { reason: string } {
+  const nodes = atSelection(state);
+  if (nodes.some(({ name }) => CODE_BLOCK.has(name))) return { reason: ALREADY_CODE };
+  const { from, empty } = state.selection.main;
+  const marker = EMPTY_MARKER.exec(state.doc.lineAt(from).text);
+  const markerOnly = marker !== null && /[>*+\-\d]/.test(marker[1] ?? '');
+  const inserting = empty ? !onEmptyLineAt(state) && !markerOnly : wrapRangeIn(state) === null;
+  if (inserting) return { kind: 'insert' };
+  // A selection in list items wraps the items it touches (#754), as Quote and Callout do.
+  const itemRange =
+    !state.field(trackingField) &&
+    !nodes.some(({ name }) => name === 'Blockquote') &&
+    nodes.some(({ name }) => name === 'ListItem')
+      ? wrapRangeIn(state)
+      : null;
+  if (itemRange) return { kind: 'items', range: itemRange };
+  if (nodes.some(({ name }) => name === 'ListItem' || name === 'Blockquote')) {
+    return { reason: NO_CODE_IN_CONTAINER };
+  }
+  return { kind: 'wrap' };
 }
 
 /** Why Bold, Italic and the other inline formats can't apply to the selection, or undefined. */
@@ -292,12 +589,32 @@ function inlineReason(state: EditorState): string | undefined {
   if (inFrontMatter(state, true)) return FRONT_MATTER_HINT;
   const verbatim = nodes.find(({ name }) => CODE_BLOCK.has(name) || name === 'HTMLBlock');
   if (verbatim && range.to <= verbatim.to) return IN_CODE_HINT;
-  if (inMarker(state, range)) return MARKER_ONLY;
+  if (inMarker(state, range) && !changeTextOf(state, range)) return MARKER_ONLY;
   const span = nodes.find(({ name }) => name === 'InlineCode');
   if (span && range.to <= span.to && !(range.from <= span.from && range.to >= span.to)) {
     return IN_CODE_SPAN_HINT;
   }
   if (nodes.some(({ name }) => name === 'LinkReference')) return DEFINES_HINT;
+  return undefined;
+}
+
+/**
+ * The text of the change whose marker holds `range`, which a format command takes in its place
+ * (#1601): a selection of a marker is an accident of selecting. Undefined where the change has no
+ * text there, as a deletion's marker holds its text in the comment.
+ */
+function changeTextOf(state: EditorState, range: Range): Range | undefined {
+  const text = state.doc.toString();
+  for (const mark of parse(text).marks) {
+    for (const segment of mark.segments) {
+      const markers = [segment.open, ...(segment.close ? [segment.close] : [])];
+      if (!markers.some((m) => m.from <= range.from && range.to <= m.to)) continue;
+      const { content } = segment;
+      if (mark.kind === 'del' || content.from >= content.to) return undefined;
+      if (/^\s*$/.test(text.slice(content.from, content.to))) return undefined;
+      return { from: content.from, to: content.to };
+    }
+  }
   return undefined;
 }
 
@@ -382,9 +699,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const { view } = editor;
   /** How many notices have been shown, to know whether a refusal said something. */
   let noticed = 0;
+  /**
+   * Says why a command did nothing, which is all a notice of this plugin says but one (`NOT_WRAPPED`):
+   * to the host that keeps its refusals (`options.refuse`, #1561), or else as the notice it was.
+   */
   const notice = (message: string) => {
     noticed++;
-    options.notice(message);
+    if (options.refuse) options.refuse(message);
+    else options.notice(message);
   };
   const removeTheme = editor.addExtension(linkTheme);
 
@@ -442,6 +764,48 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     return random ? { random } : {};
   };
 
+  /**
+   * A tracked format change that `error` refused, and that no unit holds: where the refusal is one
+   * that Track Changes can't hold and the change can be made without tracking, the person is asked
+   * whether to make it so ("Formatting beside pending changes can't be tracked. Make the edit
+   * without tracking?"), and Make Edit makes it (#1601). False where it isn't asked, and the
+   * refusal stands.
+   */
+  const askedUntracked = (
+    error: EditError,
+    request: Pick<FormatRequest, 'ranges' | 'op' | 'compose'>,
+    userEvent: string,
+  ): boolean => {
+    if (!view.state.field(trackingField)) return false;
+    const what = untrackedWhat(error.message);
+    if (what === undefined) return false;
+    let made;
+    try {
+      made = writeFormat(view.state.doc.toString(), {
+        ...request,
+        tracking: false,
+        author: personOf(options.author),
+        time: ledgerTime(new Date()),
+        dialect: view.state.facet(dialectFacet),
+        ...sourceOf(),
+      });
+    } catch (untracked) {
+      if (untracked instanceof EditError) return false;
+      throw untracked;
+    }
+    if (made.changes.length === 0) return false;
+    return askUntrackedEdit(view, {
+      title: untrackedTitle(what),
+      changes: made.changes,
+      userEvent,
+      annotations: [
+        isolateHistory.of('full'),
+        trackedEditAnnotation.of(true),
+        recordedAs(made.intent),
+      ],
+    });
+  };
+
   /** Changes the format of `range`: tracked, or written directly with Track Changes off. */
   const format = (
     range: Range,
@@ -467,6 +831,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
+      if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
       notice(explain(error));
       return false;
     }
@@ -496,6 +861,96 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return error.message;
     }
   };
+
+  /** What the format says of a block type at the selection of `state`: its refusal, '' where it
+   * would change nothing, or undefined where it makes it. Asked once a state and type (the menus ask
+   * for every command at every change), on the blocks around the selection (`blockContext`), and
+   * once a question: the same blocks, selection and type are asked once while the answer is kept.
+   * One asked ahead of time (`askingAhead`: at a keystroke, for the host's menu bar or a toolbar
+   * left open) that isn't known yet is `PENDING`, and is asked when the typing stops
+   * (`settleBlockTypes`): the format's answer can take a second in a list with others' changes,
+   * which no keystroke may pay for. */
+  /** The block types asked ahead of time whose answers aren't known yet. */
+  const unasked = new Set<BlockType>();
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The plugin was removed: nothing is asked any more. */
+  let gone = false;
+  const blockRefusals = new WeakMap<EditorState, Map<BlockType, string | undefined>>();
+  const contexts = new WeakMap<EditorState, ReturnType<typeof blockContext>>();
+  const answers = new Map<string, string | undefined>();
+  const blockRefusal = (state: EditorState, to: BlockType): string | undefined => {
+    let known = blockRefusals.get(state);
+    if (!known) blockRefusals.set(state, (known = new Map<BlockType, string | undefined>()));
+    if (known.has(to)) return known.get(to);
+    if (!contexts.has(state)) contexts.set(state, blockContext(state));
+    const context = contexts.get(state);
+    if (!context) return UNKNOWN;
+    const { text, range } = context;
+    const author = personOf(options.author);
+    const tracking = state.field(trackingField);
+    const dialect = state.facet(dialectFacet);
+    const question = JSON.stringify([to, range.from, range.to, tracking, dialect, author, text]);
+    if (answers.has(question)) {
+      const kept = answers.get(question);
+      known.set(to, kept);
+      return kept;
+    }
+    if (isAskingAhead()) {
+      unasked.add(to);
+      clearTimeout(settleTimer);
+      if (!gone) settleTimer = setTimeout(settleBlockTypes, SETTLE_AFTER);
+      return PENDING;
+    }
+    let said: string | undefined;
+    try {
+      const { changes } = writeFormat(text, {
+        tracking,
+        ranges: [range],
+        op: { kind: 'block', to },
+        author,
+        time: ledgerTime(new Date()),
+        dialect,
+        random: (n) => crypto.getRandomValues(new Uint8Array(n)),
+      });
+      // Nothing to change: the click would do nothing.
+      if (changes.length === 0) said = '';
+    } catch (error) {
+      // A gray never throws: what the format can't be asked about is read as before.
+      said = error instanceof EditError ? error.message : UNKNOWN;
+    } finally {
+      // The question writes nothing: the widenings it queued would be told with the next edit.
+      drainWidenings();
+    }
+    answers.set(question, said);
+    if (answers.size > ANSWERS_KEPT) answers.delete(answers.keys().next().value!);
+    known.set(to, said);
+    return said;
+  };
+
+  /**
+   * Asks the format about the block types that were asked ahead of time, at the selection as it is
+   * now, one type a task, and then says so (`commandsSettled`), at which the menus are asked again
+   * and find the answers kept.
+   */
+  function settleBlockTypes(): void {
+    settleTimer = undefined;
+    if (gone) return;
+    const [next] = unasked;
+    if (next === undefined) return;
+    unasked.delete(next);
+    blockRefusal(view.state, next);
+    if (unasked.size > 0) {
+      settleTimer = setTimeout(settleBlockTypes, 0);
+      return;
+    }
+    try {
+      view.dispatch({ effects: commandsSettled.of(null) });
+    } catch {
+      // The view is gone.
+    }
+  }
+  /** Each block type's reason as it was last given: what is shown while the format is asked. */
+  const givenLast = new Map<string, string | undefined>();
 
   /** Inserts text as typing: an insertion with Track Changes on, plain text with it off. */
   const insert = (changes: readonly TextChange[]): boolean =>
@@ -536,6 +991,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
+      if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
       notice(explain(error));
       return false;
     }
@@ -567,13 +1023,21 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         const on = !texts.every((cell) => wholeIn(view.state, cell, INLINE_NODE[format_]));
         return formatCells({ kind: 'inline', format: format_, on }, `format.${format_}`);
       }
-      const range = target();
-      if (!range) return false;
-      if (inMarker(view.state, range)) {
-        notice(MARKER_ONLY);
-        return false;
+      const picked = target();
+      if (!picked) return false;
+      let range = picked;
+      if (inMarker(view.state, picked)) {
+        const text = changeTextOf(view.state, picked);
+        if (!text) {
+          notice(MARKER_ONLY);
+          return false;
+        }
+        range = text;
       }
-      const on = !atSelection(view.state).some(({ name }) => name === INLINE_NODE[format_]);
+      // On unless the text it takes has the format: where the selection is only a change's marker,
+      // that is the change's text, read at its start as a selection of it would be.
+      const nodes = range === picked ? atSelection(view.state) : around(view.state, range.from, 1);
+      const on = !nodes.some(({ name }) => name === INLINE_NODE[format_]);
       const saidBefore = noticed;
       const done = format(range, { kind: 'inline', format: format_, on }, `format.${format_}`);
       // The parse says the format is on and the format's reader finds none to take off, as it can
@@ -596,17 +1060,19 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       }
       const toggledOff = to !== 'p' && activeBlocks(view.state).has(id);
       const what = /^h[1-6]$/.test(to) ? 'a heading' : to === 'quote' ? 'a quote' : null;
-      if (what && !toggledOff && atSelection(view.state).some(({ name }) => name === 'ListItem')) {
-        notice(NOT_IN_ITEM(what));
-        return false;
-      }
+      // A list item is taken out of its list to be a heading or a quote, where the format can write
+      // it (#1601); where it can't, the old words say how to do it by hand.
+      const inItem =
+        what !== null &&
+        !toggledOff &&
+        atSelection(view.state).some(({ name }) => name === 'ListItem');
       // An item with no text can't change type, and the library's words are about another thing.
       const emptyItem = EMPTY_ITEM.test(view.state.doc.lineAt(from).text);
       return format(
         { from, to: end },
         { kind: 'block', to: toggledOff ? 'p' : to },
         'format.block',
-        emptyItem ? () => WRITE_ITEM : undefined,
+        emptyItem ? () => WRITE_ITEM : inItem ? () => NOT_IN_ITEM(what) : undefined,
       );
     };
 
@@ -735,46 +1201,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * holds a table or an image, or the markers of changes: those insert the block below instead,
    * which is no refusal (#555).
    */
-  const wrapRange = (): Range | null => {
-    const { from, to, empty } = view.state.selection.main;
-    if (empty) return null;
-    const blocks: SyntaxNode[] = [];
-    syntaxTree(view.state).iterate({
-      from,
-      to,
-      enter(node) {
-        if (node.node.parent?.type.isTop) {
-          if (node.to > from && node.from < to) blocks.push(node.node);
-          return false;
-        }
-        return undefined;
-      },
-    });
-    const first = blocks[0];
-    const last = blocks.at(-1);
-    if (!first || !last) return null;
-    const text = view.state.doc.sliceString(first.from, last.to);
-    if (blocks.some(({ name }) => name === 'Table' || name === 'FrontMatter')) return null;
-    if (/!\[|<img\b/i.test(text) || text.includes('<!--')) return null;
-    // A list the selection starts or ends in is wrapped by the items it touches (#754), which
-    // splits the list around the block, as Word does: the items of a list that a selection only
-    // starts or ends in stay outside, and an item takes its sublists with it.
-    const touched = (list: SyntaxNode): SyntaxNode[] => {
-      const items: SyntaxNode[] = [];
-      for (let item = list.firstChild; item; item = item.nextSibling) {
-        if (item.name === 'ListItem' && item.to > from && item.from < to) items.push(item);
-      }
-      return items;
-    };
-    // With Track Changes on, a replacement inside a list can't be written yet (the format keeps the
-    // items' markers in front of the inserted text), so the whole list is replaced, as before.
-    if (view.state.field(trackingField)) return { from: first.from, to: last.to };
-    const start =
-      first.name === 'BulletList' || first.name === 'OrderedList' ? touched(first)[0] : null;
-    const end =
-      last.name === 'BulletList' || last.name === 'OrderedList' ? touched(last).at(-1) : null;
-    return { from: start?.from ?? first.from, to: end?.to ?? last.to };
-  };
+  const wrapRange = (): Range | null => wrapRangeIn(view.state);
 
   /** Quote or Callout: wraps the selected blocks, or inserts an empty one by the placement rule. */
   const wrapped = (head: string): boolean => {
@@ -815,7 +1242,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     const { head, from, to, empty } = view.state.selection.main;
     if (empty) return head;
     // The selection is of text that can't be wrapped: say where the block went instead.
-    if (unwrapped) notice(NOT_WRAPPED);
+    if (unwrapped) {
+      noticed++;
+      options.notice(NOT_WRAPPED);
+    }
     // A selection that ends at the start of a line ends in the block before it.
     return to > from && to === view.state.doc.lineAt(to).from ? to - 1 : to;
   };
@@ -867,37 +1297,18 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   };
 
   const codeBlock = (): boolean => {
-    const nodes = atSelection(view.state);
-    if (nodes.some(({ name }) => CODE_BLOCK.has(name))) {
-      notice(ALREADY_CODE);
-      return false;
-    }
-    const { doc } = view.state;
-    const { from, to, empty } = view.state.selection.main;
     // A caret in text inserts an empty code block by the placement rule (#555), and so does a
     // selection that holds a table or an image, which can't be wrapped; a selection of text is
-    // wrapped. An empty line, and a line of a marker only, are the empty paragraph's and item's: the
-    // fence takes their place, below. A caret in a list item or a quote has its block's end to go
-    // below, so the refusal is for wrapping only.
-    const marker = EMPTY_MARKER.exec(doc.lineAt(from).text);
-    const markerOnly = marker !== null && /[>*+\-\d]/.test(marker[1] ?? '');
-    const inserting = empty ? !onEmptyLine() && !markerOnly : wrapRange() === null;
-    // A selection in list items wraps the items it touches (#754), as Quote and Callout do.
-    const itemRange =
-      !inserting &&
-      !view.state.field(trackingField) &&
-      !nodes.some(({ name }) => name === 'Blockquote') &&
-      nodes.some(({ name }) => name === 'ListItem')
-        ? wrapRange()
-        : null;
-    if (
-      !inserting &&
-      !itemRange &&
-      nodes.some(({ name }) => name === 'ListItem' || name === 'Blockquote')
-    ) {
-      notice(NO_CODE_IN_CONTAINER);
-      return false;
-    }
+    // wrapped. A caret in a list item or a quote has its block's end to go below, so the command
+    // is grayed for wrapping only (`codeBlockPlan`): the registry says the reason of a grayed
+    // command, and never runs it.
+    const plan = codeBlockPlan(view.state);
+    if ('reason' in plan) return false;
+    const nodes = atSelection(view.state);
+    const { doc } = view.state;
+    const { from, to, empty } = view.state.selection.main;
+    const inserting = plan.kind === 'insert';
+    const itemRange = plan.kind === 'items' ? plan.range : null;
     if (inserting) {
       if (!editable()) return false;
       return insertBlock('```\n\n```', '```\n', 4, 0, true, insertAt(!empty));
@@ -992,6 +1403,19 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     menu,
     group,
     ...fields,
+    // Run past its gray (a caller that doesn't ask the registry), a block command in a cell still
+    // writes nothing: Code Block and Alert would put their block below the table (#1601).
+    run: (...args) => {
+      if (
+        menu !== 'format' &&
+        selectionInTable(view.state) &&
+        !(WRAPS.has(fields.id) && reachesOut(view.state))
+      ) {
+        notice(NOT_IN_CELL_HINT);
+        return false;
+      }
+      return fields.run(...args);
+    },
     disabledReason: (state: EditorState) => {
       // Plain shows the file's own text: nothing in it can be marked (typing there is asked about).
       if (rawTracked(state)) return RAW_FORMAT;
@@ -1036,7 +1460,15 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       structure: ['heading', 'quote', 'list'],
       twinAs: (twin) => (twin.kind === 'heading' ? headingAs(twin.markdown, to) : null),
       run: block(to, id),
-      disabledReason: (state) => blockReason(state, to, id),
+      disabledReason: (state) => {
+        const reason = blockReason(state, to, id, blockRefusal);
+        if (reason !== PENDING) {
+          givenLast.set(id, reason);
+          return reason;
+        }
+        // Asked ahead of time, while the format is asked: the reason given last, until it answers.
+        return givenLast.has(id) ? givenLast.get(id) : containerReason(state, to);
+      },
       isActive: (state) => activeBlocks(state).has(id),
     });
 
@@ -1326,8 +1758,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title: 'Code Block',
       shortcut: 'Mod-Alt-c',
       run: codeBlock,
-      disabledReason: (state) =>
-        atSelection(state).some(({ name }) => CODE_BLOCK.has(name)) ? ALREADY_CODE_HINT : undefined,
+      // Grayed in code, and where it would wrap text in a list or a quote, with the reason (#1601).
+      disabledReason: (state) => {
+        const plan = codeBlockPlan(state);
+        return 'reason' in plan ? plan.reason : undefined;
+      },
       isActive: (state) => activeBlocks(state).has('block.code'),
     }),
     command('insert', 'insert', {
@@ -1361,7 +1796,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
             ? NOT_IN_CELL_HINT
             : undefined,
       isActive: (state) => activeBlocks(state).has('block.quote'),
-      run: quoteBlock,
+      // Run past its gray in a cell, it writes nothing, as the commands made by `command` do.
+      run: () => {
+        if (selectionInTable(view.state) && !reachesOut(view.state)) {
+          notice(NOT_IN_CELL_HINT);
+          return false;
+        }
+        return quoteBlock();
+      },
     },
     command('insert', 'insert', {
       id: 'block.rule',
@@ -1400,6 +1842,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const removeBoxes = listenForBoxes();
   const removeCalloutMenu = listenForCalloutMenu();
   return () => {
+    gone = true;
+    clearTimeout(settleTimer);
     closeLinkPopover(view);
     closeCalloutMenu(view);
     removeCommands();
@@ -1452,5 +1896,6 @@ export const plugin: Plugin = {
     createFormatting(context.editor as Editor, {
       author: context.author,
       notice: (message) => context.notice(message),
+      ...(context.refuse ? { refuse: (message) => context.refuse?.(message) } : {}),
     }),
 };

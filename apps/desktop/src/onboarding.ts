@@ -7,6 +7,7 @@
 // windows and the tests give them theirs.
 
 import { deriveHandle, toHandle } from './handle.ts';
+import { createColorPicker } from './ui/color-picker.ts';
 import './ui/onboarding.css';
 
 export interface OnboardingAgent {
@@ -26,6 +27,9 @@ export interface WelcomeDeps {
   /** What the fields start with: what Preferences hold, else git's. */
   identity: { name: string; handle: string };
   saveIdentity(name: string, handle: string): void;
+  /** The author color of your changes now, 1 to 8: the first, red, until you pick another (#1316). */
+  color: number;
+  saveColor(color: number): void;
   /** The agents found on this Mac. */
   agents(): Promise<OnboardingAgent[]>;
   /**
@@ -183,11 +187,41 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         return l;
       };
       fields.append(label('Name', name), label('Handle', handle));
+      // The color your changes and comments are drawn in, picked from the theme's eight (#1316).
+      let color = deps.color;
+      const sample = el('div', 'rl-color-sample');
+      const showSample = () => {
+        sample.style.setProperty('--rl-swatch', `var(--rl-author-${color})`);
+        sample.replaceChildren(
+          'Your changes will look like ',
+          el('ins', undefined, 'this'),
+          ' and ',
+          el('del', undefined, 'this'),
+          '.',
+        );
+      };
+      const picker = createColorPicker({
+        value: color,
+        onChange: (next) => {
+          color = next;
+          showSample();
+        },
+      });
+      showSample();
+      const colorRow = el('div', 'rl-onb-label');
+      colorRow.append(el('span', undefined, 'Your color'), picker.element, sample);
+      fields.append(colorRow);
       const next = button('Continue', true);
       const skip = button('Skip');
       const go = (save: boolean) => {
-        if (save && name.value.trim()) {
-          deps.saveIdentity(name.value.trim(), toHandle(handle.value) || deriveHandle(name.value));
+        if (save) {
+          if (name.value.trim()) {
+            deps.saveIdentity(
+              name.value.trim(),
+              toHandle(handle.value) || deriveHandle(name.value),
+            );
+          }
+          deps.saveColor(color);
         }
         agent();
       };
@@ -202,6 +236,8 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         () => go(false),
       );
       backdrop.addEventListener('keydown', (event) => {
+        // Return on a swatch chooses it, as a button does; it doesn't go on.
+        if (event.target instanceof Element && event.target.closest('.rl-colors')) return;
         if (event.key === 'Enter' && sheet.dataset['step'] === '1') {
           event.preventDefault();
           go(true);

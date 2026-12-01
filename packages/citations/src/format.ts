@@ -25,6 +25,41 @@ export function styleOfCsl(csl: string): StyleName | undefined {
   return undefined;
 }
 
+/** A style's `subsequent-author-substitute`: what takes the place of an author the entry before repeats. */
+export interface Substitute {
+  text: string;
+  /** CSL's `subsequent-author-substitute-rule`; `complete-all` where the style names none. */
+  rule: 'complete-all' | 'complete-each' | 'partial-each' | 'partial-first';
+}
+
+/**
+ * What a CSL file's `<bibliography>` puts in place of a repeated author, or `undefined` where it sets
+ * nothing (the author is printed again, as Pandoc's default style does).
+ */
+export function substituteOfCsl(csl: string): Substitute | undefined {
+  // A comment may mention the tag, and a `>` may stand inside an attribute's value.
+  const tag = /<bibliography\b(?:[^>"']|"[^"]*"|'[^']*')*>/.exec(
+    csl.replace(/<!--[\s\S]*?-->/g, ''),
+  )?.[0];
+  if (!tag) return undefined;
+  const text = /\bsubsequent-author-substitute\s*=\s*(["'])(.*?)\1/s.exec(tag)?.[2];
+  if (text === undefined || text === '') return undefined;
+  const rule = /\bsubsequent-author-substitute-rule\s*=\s*(["'])(.*?)\1/s.exec(tag)?.[2];
+  const unescaped = text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+  return {
+    text: unescaped,
+    rule:
+      rule === 'complete-each' || rule === 'partial-each' || rule === 'partial-first'
+        ? rule
+        : 'complete-all',
+  };
+}
+
 /** One cited work of a citation: `see @knuth1984, p. 4`, or `-@knuth1984`. */
 export interface Item {
   key: string;
@@ -35,17 +70,31 @@ export interface Item {
   suppress: boolean;
 }
 
-const KEY = /(-)?@([\w][\w:.#$%&+?<>~/-]*)(?<![:.#$%&+?<>~/-])/;
+const KEY = /(-)?@([\w][\w:.#$%&+?<>~/-]*)(?<![:.#$%&+?<>~/-])/g;
+
+/** Whether the character at `at` is escaped, as pandoc reads it: an odd number of backslashes before it. */
+export function isEscaped(text: string, at: number): boolean {
+  let n = 0;
+  while (at - 1 - n >= 0 && text[at - 1 - n] === '\\') n++;
+  return n % 2 === 1;
+}
+
+/** A text with each escaped `@` as the `@` it stands for: `see \@a` is "see @a". */
+export const unescapeAt = (text: string): string =>
+  text.replace(/(\\+)@/g, (all, run: string) =>
+    run.length % 2 === 1 ? `${run.slice(0, -1)}@` : all,
+  );
 
 /** The items of a citation in brackets, `[see @a, p. 4; @b]`, or undefined where it names none. */
 export function parseBracket(bracket: string): Item[] | undefined {
   const items: Item[] = [];
   for (const part of bracket.slice(1, -1).split(';')) {
-    const found = KEY.exec(part);
-    if (!found || found.index === undefined) continue;
+    // An escaped `@` (`\@a`) is text, part of the prefix, and no key.
+    const found = [...part.matchAll(KEY)].find((each) => !isEscaped(part, each.index));
+    if (!found) continue;
     items.push({
       key: found[2] ?? '',
-      prefix: part.slice(0, found.index).trim(),
+      prefix: unescapeAt(part.slice(0, found.index).trim()),
       suffix: part
         .slice(found.index + found[0].length)
         .trim()
@@ -64,6 +113,8 @@ export interface Context {
   suffixes: Map<string, string>;
   /** The number of each work in the order it is first cited, for numbers. */
   numbers: Map<string, number>;
+  /** The style's substitute for a repeated author in the list of works cited; none prints it again. */
+  substitute?: Substitute;
 }
 
 function authorsOf(entry: Entry, style: StyleName): string {
@@ -81,7 +132,12 @@ function authorsOf(entry: Entry, style: StyleName): string {
 }
 
 /** The context for citing `cited` (every key of the document, in order) from `bib`. */
-export function makeContext(bib: Bibliography, style: StyleName, cited: string[]): Context {
+export function makeContext(
+  bib: Bibliography,
+  style: StyleName,
+  cited: string[],
+  substitute?: Substitute,
+): Context {
   const numbers = new Map<string, number>();
   const groups = new Map<string, Entry[]>();
   for (const key of cited) {
@@ -98,7 +154,7 @@ export function makeContext(bib: Bibliography, style: StyleName, cited: string[]
       .sort((a, b) => (a.title ?? '').toLowerCase().localeCompare((b.title ?? '').toLowerCase()))
       .forEach((entry, i) => suffixes.set(entry.key, String.fromCharCode(97 + (i % 26))));
   }
-  return { bib, style, suffixes, numbers };
+  return { bib, style, suffixes, numbers, ...(substitute ? { substitute } : {}) };
 }
 
 const year = (entry: Entry, ctx: Context) =>

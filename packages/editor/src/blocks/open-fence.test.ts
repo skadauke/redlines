@@ -415,8 +415,7 @@ describe('the closing fence typed at the end of a block that is never closed', (
         on: {
           original: 'Some text.⏎⏎```js⏎let x = 1⏎',
           newest: 'Some text.⏎⏎```js⏎let x = 1⏎``⏎```⏎',
-          refusal:
-            'This would end the code block it is typed in. Change the code first, or turn off Track Changes.',
+          refusal: "This edit would end the code block, so it can't be tracked.",
         },
       },
     ]),
@@ -433,7 +432,7 @@ describe('a change elsewhere in a file that ends in a block that is never closed
       expect: {
         file: 'Some text.⏎⏎```js⏎let x = 1',
         refusal:
-          "The end of this file is inside a code block or a comment that is never closed, or a `<!--` with no `-->` of its own hides its ledger, so Redlines can't write the ledger. Close or remove the `<!--` first.",
+          "This file ends inside an unclosed code block or comment, so changes can't be recorded. Close it, then try again.",
       },
     },
     {

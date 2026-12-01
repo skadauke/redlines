@@ -8,6 +8,7 @@ import { HTML_STARTS } from './block-read.ts';
 import { isOlderPunctuation, isPunctuation, runRole } from './flanking.ts';
 import { isBodyStart, lineEnd, lineStart, lineStartKind, prefixLength } from './blocks.ts';
 import { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
+import { cellEnd, tableRows } from './scan.ts';
 import { isTableRowAt } from './table-rules.ts';
 import type { Range } from './types.ts';
 
@@ -53,29 +54,31 @@ interface Paragraph {
 
 const BLANK = /^[ \t>]*$/;
 
-/** The refusal of a marker on a line that is only Markdown syntax: a fence, a rule, a bullet. */
-export const SYNTAX_ONLY = 'A line that is only Markdown syntax takes no change.';
+/** The refusal of a marker on a line that is only Markdown syntax: a fence, a rule, a bullet. Its
+ * words, as every refusal of a tracked edit's place, say what can't be tracked: the editor asks
+ * whether to make the edit without tracking in them (#1601). */
+export const SYNTAX_ONLY = "Changes on a line made only of formatting symbols can't be tracked.";
 
 /**
  * The refusal of a marker on a `:::` line, the fence of a pandoc div (format §3.1, rule 9): pandoc
  * takes a fence only when nothing else is on its line. A writer widens it to the unit that holds the
  * fence, which is the div or the paragraph its fence starts or ends (§3.12).
  */
-const DIV_FENCE = 'A marker can not stand on a :::\u00a0line, the fence of a div.';
+const DIV_FENCE = "Changes on a ::: line can't be tracked.";
 
 /**
  * Why a div typed in a list item has no tracked write (format §9.4, #1234): its closer stands at the
  * prefix of the outermost list's parent, which reads alike where the item is the last block of its
  * lists, and a replacement of the list holds it where another item follows; where no list holds
- * it (a nested item with another item after it), the editor asks before it is made without
- * tracking, and an agent, which can't be asked, is told this.
+ * it (a nested item with another item after it), the editor asks in these words before it is
+ * made without tracking, and an agent, which can't be asked, is told them.
  */
 export const DIV_IN_ITEM =
-  "A div can't be tracked in this list item, since more of the list follows it. Type it after the last item of the list, or turn Track Changes off.";
+  "A div in a list item can't be tracked here, since more of the list follows it.";
 
-/** The question the editor asks about it: the edit is made without tracking when the person says so. */
-export const DIV_IN_ITEM_ASK =
-  "This div can't be tracked in a list item. Make it without tracking?";
+/** The refusal of a change after a heading's text, in its closing `#`s or its attributes. */
+export const HEADING_TAIL =
+  "Changes in a heading's closing # signs or attributes can't be tracked.";
 
 /** A line that is a fenced div's fence: three or more colons after the quote markers. */
 const DIV_FENCE_LINE = /^[ \t>]*:{3,}/;
@@ -144,6 +147,8 @@ export interface Hit {
   refuse?: string;
   /** The refusal is a marker right after a backslash at the end of a line. */
   backslash?: boolean;
+  /** The refusal is a marker right in front of a www. address, which would stop it being a link. */
+  www?: boolean;
   kind?:
     | 'symbol'
     /** An emoji of several code points, or outside the first plane: no marker goes in it, and it
@@ -203,7 +208,7 @@ const EMOJI = new RegExp(
 const MAY_BE_EMOJI = /[\ud800-\udfff]|\u200d|\ufe0f|\u20e3/;
 /** What a change is told that would leave a shortcode at the start of a text with a letter before it. */
 const STUCK_SHORTCODE =
-  'A marker between a letter, a digit or punctuation and an emoji shortcode would make it show as an emoji. Select the shortcode along with the text before it.';
+  "A change between a word and the emoji shortcode after it can't be tracked.";
 const ATTRIBUTES = /\{\{<[^\n]*?>\}\}|\{[#.][^{}\n]*\}/g;
 /**
  * Pandoc's superscript `^x^` (format §3.1, rule 9): no space inside. A marker inside would break
@@ -256,10 +261,14 @@ function isEscaped(text: string, index: number): boolean {
   return backslashes % 2 === 1;
 }
 
-/** The text with the inside of every code span replaced by `x`, so that nothing in it is read. */
-function maskCode(text: string): { masked: string; code: Range[] } {
+/** The text with the inside of every code span replaced by `x`, so that nothing in it is read. In
+ * the rows of a table a code span ends with its cell (GFM), as the scan reads it (#376): the rows
+ * the text holds, or all of it, a row of a table read alone (`row`). */
+function maskCode(text: string, row = false): { masked: string; code: Range[] } {
   const code: Range[] = [];
   let masked = text;
+  const rows = row ? [{ from: 0, to: text.length }] : tableRows(text);
+  const inRow = (at: number) => rows.some((range) => range.from <= at && at < range.to);
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '\\') {
       i++;
@@ -271,7 +280,7 @@ function maskCode(text: string): { masked: string; code: Range[] } {
     const close = new RegExp(`(?<!\`)\`{${run}}(?!\`)`, 'g');
     close.lastIndex = i + run;
     const found = close.exec(text);
-    if (!found) {
+    if (!found || (inRow(i) && found.index >= cellEnd(text, i + run))) {
       i += run - 1;
       continue;
     }
@@ -329,8 +338,13 @@ function normalizeLabel(label: string): string {
 const ATTRIBUTE_BLOCK = /\{[^{}<>\r\n]*\}/y;
 
 /** Everything in the paragraph that takes no marker inside it. `v` is its visible text. */
-export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } {
-  const { masked: w, code } = maskCode(v);
+export function hitsIn(
+  v: string,
+  file: string,
+  /** `v` is one row of a table, read alone. */
+  row = false,
+): { hits: Hit[]; code: Range[] } {
+  const { masked: w, code } = maskCode(v, row);
   const hits: Hit[] = [];
   const inside = (from: number, to: number, kind?: Hit['kind']) => {
     const hit: Hit = { lo: from + 1, hi: to - 1, from, to };
@@ -371,7 +385,8 @@ export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } 
       hi: m.index,
       from: m.index,
       to: end,
-      refuse: 'A marker directly before www. would stop it from being a link.',
+      refuse: "A change right in front of a www. address can't be tracked.",
+      www: true,
     });
   }
   if (isPandoc()) {
@@ -389,8 +404,7 @@ export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } 
       from: open,
       to: end,
       kind: 'alert',
-      refuse:
-        "This is an alert's type: a change can't start in it or before it. Choose another type from the alert's menu, or edit the text of the alert.",
+      refuse: "Changing an alert's type by typing can't be tracked.",
     });
   }
   // Escapes: a backslash and the character it escapes. A backslash before a marker escapes it.
@@ -405,7 +419,7 @@ export function hitsIn(v: string, file: string): { hits: Hit[]; code: Range[] } 
         hi: i + 1,
         from: i,
         to: i + 1,
-        refuse: 'A marker after a backslash at the end of a line would escape it.',
+        refuse: "A change after a backslash at the end of a line can't be tracked.",
         backslash: true,
       });
     }
@@ -709,8 +723,7 @@ export function inspectPlace(
   if (column < prefix + heading && !around.joined) {
     return {
       kind: 'refuse',
-      reason:
-        "A marker can't go in a line's indentation, or in front of or inside its list marker, quote marker or heading #s.",
+      reason: "Changes in front of a line's bullet, quote mark or heading # can't be tracked.",
     };
   }
   if (heading > 0) {
@@ -720,11 +733,44 @@ export function inspectPlace(
     );
     const tailStart = prefix + (tail?.[1]?.length ?? 0) + (tail?.[2]?.length ?? 0);
     if ((tail?.[3]?.length ?? 0) > 0 && column > tailStart) {
-      return { kind: 'refuse', reason: "A heading's closing #s and attributes take no change." };
+      return { kind: 'refuse', reason: HEADING_TAIL };
     }
   }
 
-  const { hits, code } = hitsIn(v, text);
+  // In a row of a table, `\|` is one character, in code too (GFM): a marker between the backslash
+  // and the pipe would leave the pipe to end the cell. The marker goes around both (#376).
+  const inRow = v.includes('|') && isTableRowAt(text, position);
+  if (inRow && v[index] === '|' && isEscaped(v, index)) {
+    return { kind: 'construct', from: offsetAt(index - 1), to: offsetAt(index) + 1 };
+  }
+  // A row of a table with a pipe at its start is a block of its own, read alone: its code spans
+  // end with their cells.
+  const { hits, code } = hitsIn(v, text, inRow && !v.includes('\n'));
+  // Where the widenings of an edit's markers next to a www. address or a shortcode (#1601) hold: no
+  // emphasis delimiter near the place or in the change, whose runs a marker so moved could stand in,
+  // and the marker not at the start of a line's text, where a space typed after a heading's #s or a
+  // task item's box would be read as text in the file. Elsewhere the place is refused as before, and
+  // the writer that asked widens the edit to its unit (§3.12).
+  const textStart = (() => {
+    const rest = lineText.slice(prefix);
+    const lead = /^(?:#{1,6}[ \t]+|\[[ xX]\][ \t]+)?/.exec(rest)?.[0].length ?? 0;
+    return start + prefix + lead;
+  })();
+  const calm = (): boolean => {
+    const near =
+      v.slice(Math.max(0, index - 40), index + 40) +
+      (around.before ?? '').slice(-40) +
+      (around.after ?? '').slice(0, 40);
+    if (/[*_~]/.test(near)) return false;
+    if (index <= textStart) return false;
+    // Typed at the start of a line's text: only white space in front of the closer on its line.
+    if (around.before !== undefined) {
+      const line = around.before.slice(around.before.lastIndexOf('\n') + 1);
+      const own = line.slice(prefixLength(line)).replace(/^(?:#{1,6}[ \t]+|\[[ xX]\][ \t]+)/, '');
+      if (own.trim() === '') return false;
+    }
+    return true;
+  };
   if (code.some((c) => c.from < index && index < c.to)) return { kind: 'ok' };
   let widest: Hit | undefined;
   for (const hit of hits) {
@@ -734,6 +780,21 @@ export function inspectPlace(
       // change replaces, and a backslash right before the closer is for the caller to see, in the
       // text as it will be.
       if (hit.backslash && around.before !== undefined) continue;
+      // (In `<www.…>` a marker after the `<` would make a tag of a changed address: as before.)
+      if (hit.www && calm() && v[hit.from - 1] !== '<' && !around.before?.endsWith('<')) {
+        // A closer after text that is written with it takes the whole address into the change, as
+        // it takes a shortcode: the address is then in the old text and the new, and no marker
+        // stands in front of it (#1601). An opener whose change leaves no address after it stands
+        // in front of none.
+        if (around.before !== undefined) {
+          return { kind: 'construct', from: position, to: offsetAt(hit.to - 1) + 1 };
+        }
+        if (around.after !== undefined && !around.after.startsWith('www.')) continue;
+        // One whose change starts with an address goes in front of the character before it.
+        if (around.after !== undefined && index - 1 >= start + prefixLength(lineText)) {
+          return { kind: 'construct', from: offsetAt(index - 1), to: position };
+        }
+      }
       return {
         kind: 'refuse',
         reason: hit.refuse,
@@ -766,8 +827,26 @@ export function inspectPlace(
       // A closer, which has the text of the change before it (`around.before`), takes the shortcode
       // into the change, as a closer inside any construct does: the shortcode is then in the old text
       // and the new, and no marker stands between it and the letter. An opener, or a format's edge,
-      // has no such way, and is refused.
-      if (around.before === undefined) return { kind: 'refuse', reason: STUCK_SHORTCODE };
+      // has no such way: the opener of an edit's text (`around.after`) takes the word in front of
+      // it into the change, so that it stands after the white space before the word, and the
+      // closer then takes the shortcode (#1601). It goes back over no other marker, which would put
+      // another person's mark in the change. A format's edge has no such way, and is refused.
+      if (around.before === undefined) {
+        const floor = start + prefixLength(lineText);
+        const at = (i: number) => (i === index ? position : offsetAt(i));
+        let back = index;
+        while (
+          back > floor &&
+          !/[\s[\])<>]/.test(v[back - 1] ?? ' ') &&
+          at(back) === offsetAt(back - 1) + 1
+        ) {
+          back--;
+        }
+        if (around.after !== undefined && back < index && calm() && back > textStart - 1) {
+          return { kind: 'construct', from: offsetAt(back), to: position };
+        }
+        return { kind: 'refuse', reason: STUCK_SHORTCODE };
+      }
       return {
         kind: 'construct',
         from: offsetAt(index),
@@ -851,7 +930,7 @@ export function inspectPlace(
   ) {
     return {
       kind: 'refuse',
-      reason: 'A marker can not go between a hard break and the line end.',
+      reason: "A change between a line's hard break and its end can't be tracked.",
       trailing: offsetAt(
         start + Math.min(spaces?.index ?? column, / *$/.exec(headLine)?.index ?? column),
       ),

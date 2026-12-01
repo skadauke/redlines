@@ -3,7 +3,7 @@
 // takes the line break in front of the line, as the first line takes the break after it
 // (`coverLine`), so that the block does not split, and, with Track Changes on, so that the marker
 // stands at the end of the line above, where it starts no line (format §3.2, §3.4). It was refused
-// ("A marker here would start a line."), and with Track Changes off it left an empty line, which
+// ("A change at the start of this line can't be tracked."), and with Track Changes off it left an empty line, which
 // is a paragraph break.
 
 import { micromark } from 'micromark';
@@ -322,21 +322,48 @@ describe('deleting all the text of a wrapped line (#427)', () => {
     expect(bodyText(plain(text, from, to))).toBe('line one\n\nThird.');
   });
 
-  it('is refused, in words, when it starts at a wrapped line and goes on into another block', () => {
+  it('takes the break above in when it starts at a wrapped line and ends with another block (#1601)', () => {
+    // The refusal told the person to start the selection at the end of the line above: the
+    // deletion does, and reads as the text alone deleted does.
     const body = 'line one\nline two\n\nNext.\n\nThird.';
     const text = file(body);
     const { from, to } = at(body, 'line two\n\nNext.');
-    let refusal: unknown;
-    try {
-      tracked(text, from, to);
-    } catch (error) {
-      refusal = error;
-    }
-    expect(refusal).toBeInstanceOf(EditError);
-    expect((refusal as EditError).code).toBe('no-legal-placement');
-    expect((refusal as EditError).message).toMatch(/end of the line above/);
+    const after = tracked(text, from, to);
+    expect(bodyText(after)).toBe('line one<!--del ffff \\nline two\\n\\nNext.-->\n\nThird.');
+    expect(viewText(after)).toBe('line one\n\nThird.');
+    expect(readsAsNewest(after)).toBe(true);
+    expectEveryOrderAlike('past', after);
     // Track Changes off: the text goes, with the blank lines it was between.
     expect(bodyText(plain(text, from, to))).toBe('line one\n\n\nThird.');
+    // In a quote, and to the end of the body.
+    for (const [quoted, range] of [
+      ['> line one\n> line two\n>\n> Next.\n\nThird.', 'line two\n>\n> Next.'],
+      ['line one\nline two\n\n- Next.', 'line two\n\n- Next.'],
+    ] as const) {
+      const span = at(quoted, range);
+      const written = tracked(file(quoted), span.from, span.to);
+      expect(readsAsNewest(written), quoted).toBe(true);
+      expectEveryOrderAlike(quoted, written);
+      expect(bodyText(written), quoted).toMatch(/line one<!--del ffff \\n/);
+    }
+  });
+
+  it('is refused, in words, when it starts at a wrapped line and ends inside another block', () => {
+    // Starting at the end of the line above, it would join the rest of that block to it.
+    for (const [body, range] of [
+      ['line one\nline two\n\nNext\nmore.\n\nThird.', 'line two\n\nNext'],
+      ['line one\nline two\n\n- Next.\n- More.', 'line two\n\n- Next.'],
+    ] as const) {
+      const { from, to } = at(body, range);
+      let refusal: unknown;
+      try {
+        tracked(file(body), from, to);
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal, body).toBeInstanceOf(EditError);
+      expect((refusal as EditError).message, body).toMatch(/starts at the beginning of this line/);
+    }
   });
 
   it('leaves the lines of code, HTML and a table, and a line under a heading, as they were', () => {
@@ -500,7 +527,7 @@ describe('what the rule takes more of, and what it leaves alone (the review of #
     const text = file(body);
     const from = body.indexOf('middle');
     expect(startOf(body, 'middle')).toBeUndefined();
-    expect(() => tracked(text, from, from + 6)).toThrow(/emphasi/);
+    expect(() => tracked(text, from, from + 6)).toThrow(/bold or italic/);
     // Without a marker there is nothing to read otherwise: the rule takes the line.
     expect(startOf(body, 'middle', false)).toBe(body.indexOf('\nmiddle'));
     expect(bodyText(plain(text, from, from + 6))).toBe('a *\nx* b\nend');

@@ -25,7 +25,7 @@ import {
 } from '@redlines/agent-process';
 
 /** The oldest Claude Code tested. 2.1.201 has no `--restricted`. */
-export const MIN_VERSION = '2.1.318';
+const MIN_VERSION = '2.1.318';
 
 export const SIGNED_OUT_HELP = 'Run `claude auth login`.';
 
@@ -36,7 +36,7 @@ export const INSTALL_COMMAND = 'curl -fsSL https://claude.ai/install.sh | bash';
  * The models a run can be told to use, by the aliases Claude Code takes, which follow its newest
  * version of each (#530). A run with none says nothing, and Claude Code uses its own default.
  */
-export const CLAUDE_MODELS: readonly AgentModel[] = [
+const CLAUDE_MODELS: readonly AgentModel[] = [
   { id: 'opus', name: 'Opus' },
   { id: 'sonnet', name: 'Sonnet' },
   { id: 'haiku', name: 'Haiku' },
@@ -143,7 +143,7 @@ export function claudeDenies(home: string, roots: readonly string[] = []): strin
 }
 
 /** What a stream remembers between lines. */
-export interface ClaudeState {
+interface ClaudeState {
   /** The reason the run is failing, once something has said so. */
   failure?: string;
   /** Whether the line just read was a retry, which doesn't end the run. */
@@ -363,16 +363,17 @@ export function parseClaudeEvents(
   }
 }
 
-export type ClaudeProviderOptions = FolderOptions;
+type ClaudeProviderOptions = FolderOptions;
 
 /** What the request lets the agent read, for the stream to tell a refused read from a limit. */
 function reachOf(request: AgentRequest): RunReach {
-  const { scope, folder, documentPath, homeRoots } = request;
+  const { scope, folder, documentPath, homeRoots, homeLinks } = request;
   return {
     scope,
     ...(folder === undefined ? {} : { folder }),
     ...(documentPath === undefined ? {} : { documentPath }),
     ...(homeRoots === undefined ? {} : { homeRoots }),
+    ...(homeLinks === undefined ? {} : { homeLinks }),
   };
 }
 

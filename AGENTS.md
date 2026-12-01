@@ -140,15 +140,28 @@ repo root.
   (`src/print-check.ts`) shows that the printed page holds the document and no mark (and, in `pnpm tauri dev` with `REDLINES_EXPORT_PDF=<path>`, writes the PDF there with no panel). They read nothing in a
   release build, and are no part of CI
 - Crashes (`apps/desktop/src-tauri/src/crash.rs`, `src/crash.ts`): errors in the page, the web content
-  process ending, Rust panics, the last run's macOS crash report and a page that stops answering are
-  written to `crash.log` in the app's log folder (`~/Library/Logs/md.redlines.editor/crash/`, slow
-  timers in `slow.log`), and a gray notification offers **Report…** (a filled-in GitHub issue with the
-  build, system, trace and the document's shape, never its text) and **Reveal Log**; Help has both.
+  process ending, Rust panics, the last run's macOS crash report (the app's or the `redlines`
+  program's: a report whose header names the app's bundle id, or one of the two by its exact name;
+  the report of a `cargo test` binary is neither, whatever its name starts with) and a page that
+  stops answering are written to `crash.log` in the app's log folder
+  (`~/Library/Logs/md.redlines.editor/crash/`, slow timers in `slow.log`), and a gray notification
+  offers **Report…** (a filled-in GitHub issue with the build, system, trace and the document's
+  shape, never its text) and **Reveal Log**; Help has both.
   Builds that aren't releases (no `redlines_release` cfg) also keep `dev.log` there
   (`src-tauri/src/dev_log.rs`, `src/dev-log.ts`): refusals, alerts, errors, agent runs, slow
   keystrokes, and entries in `entries/` beside it: Write to Log… (Help, the sidebar's bug button,
   ⌥⇧⌘L) saves a note, screenshots, the whole document and the window's state, and each refusal and
-  "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`).
+  "Make edit?" question saves the text around it with its marks (`src/dev-log-context.ts`). A
+  refusal is the editor's (`onNotice`) or a command's: a plugin says it through its `refuse` option
+  beside `notice`, which `src/dev-log-notices.ts` routes to the same entry; the notice of a widened
+  edit is a `note` line, and any other notice an `alert` line, with no entry. A release build keeps
+  the refusal and question entries and nothing else of it (#1562: the newest 200, 16 MB, no keys,
+  no lines, and no file name, length or hash of the document; `KEEPS_REFUSALS` in `dev_log.rs`,
+  `createDevLog` in `src/dev-log.ts`), on the Mac, in `~/Library/Logs/md.redlines.editor/refusals/`
+  (`entries/` in it), not in the `dev/` of a test build, whose entries its pruning would delete;
+  Report a Problem offers the newest five in a sheet (`src/ui/report-refusals.ts`, which says how
+  many fit the link) and puts them in the report only if the person says so (`dev_log_recent` gives
+  the page just what a report holds, `src/kept-refusals.ts`, `reportFor` in `src/crash-report.ts`).
   In `pnpm tauri dev`, `__simulateFailure('throw' | 'reject' | 'hang' | 'panic' | 'terminate')` in
   the page's console makes each happen
 - Recovery (`apps/desktop/src-tauri/src/recovery.rs`, `src/recovery.ts`): while a document has
@@ -175,7 +188,9 @@ repo root.
 - The `redlines` program: in `apps/desktop/redlines`, the same two commands. Its tests run the real
   program on real files (`tests/commands.rs`), and need the bundle: run `scripts/build-redlines`
   again after changing `packages/cli` or `packages/format`. `src/engine.rs` is the host that
-  `packages/cli/src/quickjs-entry.ts` describes, and `redlines mcp --relay <socket>`
+  `packages/cli/src/quickjs-entry.ts` describes, `src/app.rs` asks the running app about a file
+  open in it, whose window then takes the edit (#1351; the app's end is
+  `src-tauri/src/command_line/documents.rs`), and `redlines mcp --relay <socket>`
   (`src/relay.rs`) is the pipe from an agent to the app, with no JavaScript
 - The skill (`integrations/skill/body.md`) is one text, and `scripts/build-skills.ts` makes its copies
   for Claude Code, Codex and OpenClaw (`integrations/*/skills/redlines/SKILL.md`), the Claude Code
@@ -185,6 +200,12 @@ repo root.
   makes, or shows a command or option that `redlines` doesn't have, and CI runs for these files
   though they are Markdown. The app embeds the copies (`src-tauri/src/agents/skills.rs`) and
   installs them from Preferences › Agents
+- The acknowledgements (About Redlines): `src-tauri/notices/third-party-notices.txt` lists every
+  npm package of the page and of the Quick Look renderer and every Rust crate of the app and of the
+  `redlines` program, each with its license text, and is written, not edited: after a dependency
+  changes, run `node scripts/make-notices.ts --write` in `apps/desktop` (Node 24, and Cargo with the
+  crates' sources) and commit it. `--check` is a step of CI's desktop job; the works that are no
+  package are written by hand in `src-tauri/notices/other-notices.txt`
 - The Quick Look extension (macOS only), in `apps/desktop`: `scripts/build-quicklook` bundles the
   renderer (`apps/desktop/quicklook`, with `rolldown`), compiles the Swift extension for both
   architectures with `swiftc` (no Xcode project), and writes
@@ -197,7 +218,10 @@ repo root.
   JavaScriptCore, through `preview-render`, on `apps/desktop/quicklook/fixtures`, and reads the
   extension's layout, Info.plist, entitlements and signature. Run it on the dev Mac when you change the
   Quick Look code (CI's `quicklook` job runs it only when dispatched with `-f mac=true`).
-  `--check-app <Redlines.app> [--signed]` checks the extension inside a built app. To see a
+  `--check-app <Redlines.app> [--signed]` checks the extension inside a built app. Both read
+  `QUICK_LOOK_EXTRA_TYPES`, other apps' types for `.qmd`, which the repository never names
+  ([docs/releasing.md](docs/releasing.md#quick-look-and-qmd)): don't print it, and write none of
+  its types in a file, a commit or a comment. To see a
   preview, register the app (`lsregister -f -R -trusted`, `pluginkit -a <the .appex>`) and run
   `qlmanage -p file.md`; the steps are in [docs/releasing.md](docs/releasing.md#the-quick-look-extension).
   The renderer's tests are ordinary Vitest tests (`apps/desktop/quicklook/src`).
@@ -208,7 +232,9 @@ repo root.
   is drawn, and the document icon of the default app (`document-types.plist`) is only what is drawn
   when none does. So with Redlines as the default app and no thumbnail extension, Finder shows
   Redlines' document icon, and with it, the page. `qlmanage -t` uses the old generators and never
-  asks the extension: to see Finder's picture, ask `QLThumbnailGenerator`.
+  asks the extension: to see Finder's picture, ask `QLThumbnailGenerator`, as
+  `apps/desktop/scripts/thumbnail-probe.swift` does, and says which extension the system launched
+  (docs/releasing.md, "Finder thumbnails": a type the extension lists is asked, and one it doesn't isn't).
 - Website: in `website/`, `npm ci`, `npm run embed` (builds the embed first), `npm test`,
   `npm run compare:check`, `npm run icons:check`, `npm run sync-release:check`, `npm run build` and
   `npm run test:e2e` (the browser smoke test of `out/`, in Chromium and WebKit) and `npm run perf`
@@ -220,7 +246,7 @@ repo root.
   "Website embed size budget" step). Raise the budget deliberately, in a commit of its own, with
   the reason in the file's note. On an Epic's branch, and a pull request into one, CI sets
   `REDLINES_SIZE=epic`, and both checks let the JavaScript go past its budget by the file's Epic
-  allowance (32 KB), with a warning, so that lanes landing in parallel don't fail it in turn or
+  allowance (48 KB), with a warning, so that lanes landing in parallel don't fail it in turn or
   wait for a raise; the pull request from the Epic to main is held to the budgets, which the
   Epic's sweep sets to what the Epic measures
 
@@ -304,9 +330,10 @@ repo root.
   `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close
   nothing). It names as problems, and exits 1 for, an issue in the milestone labelled
   `fixed-on-epic` that no lane PR fixes, and a final PR (from `epic/<n>` into main, or
-  `--final <pr>`) that closes more or fewer than that. It also lists each fixed issue whose
-  newest comment says it isn't done ("still open", "is left", "not started"), to read before
-  the merge.
+  `--final <pr>`) that closes more or fewer than that. It asks GitHub about every number a closing
+  word names, and leaves off the list, and names, one that is a pull request: prose can name one
+  (#1534). It also lists each fixed issue whose newest comment says it isn't done ("still
+  open", "is left", "not started"), to read before the merge.
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.
@@ -351,9 +378,17 @@ repo root.
   both lists and granted to the windows whose code calls it; `src/command-permissions.node.test.ts`
   fails when a window's grants and the commands its code names (its entry point and what it
   imports) differ. Code a window shouldn't call goes in a file that window doesn't import.
-- News that must not interrupt goes in a notification (`apps/desktop/src/ui/notifications.ts`):
-  small cards stacked in the lower-right corner, in the theme's grays (never red), that never take
-  the focus. Updates use them (`src/update-notifications.ts`); no dialog ever tells of an update.
+- What the app says is one of four kinds, and its kind decides where it shows (#1556,
+  `apps/desktop/src/ui/messages.ts`, [design §5.15](docs/design.md)): a **refusal** (something you
+  tried didn't happen) or a **warning** (something went wrong, or may be lost) at the top center,
+  under the title bar, where a warning stays until it has been read; **news** (worth knowing, asks
+  nothing now) or a **question** (waits for its buttons) in the lower right, where it must not
+  interrupt. It is a notification (`apps/desktop/src/ui/notifications.ts`): a small card in the
+  theme's grays (never red) that never takes the focus, and it says its kind (`kind`). What a
+  person's own action did, in a word or two ("Track Changes on"), is passing words
+  (`notice.flash`). The table of design §5.15 has a row for every kind of message each source
+  makes: a new message adds its row, and `messages.node.test.ts` fails without it. Updates use
+  notifications (`src/update-notifications.ts`); no dialog ever tells of an update.
 - Interface text is never too small to read: at least 13 px, and 12 px for a caption, a timestamp
   or a hint. Give it the theme's sizes, `var(--rl-size-ui)` and `var(--rl-size-ui-small)`, or,
   where it follows the text size as the margin notes do, `var(--rl-size-ui-scaled)` and

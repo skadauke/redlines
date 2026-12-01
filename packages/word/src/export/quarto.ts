@@ -20,6 +20,7 @@
 import {
   bibliographyRefs,
   bracketPieces,
+  isEscaped,
   isLocator,
   listOptions,
   makeContext,
@@ -28,8 +29,9 @@ import {
   parseBracket,
   referenceList,
   styleOfCsl,
+  substituteOfCsl,
 } from '@redlines/citations';
-import type { Bibliography, Piece, StyleName } from '@redlines/citations';
+import type { Bibliography, Piece, StyleName, Substitute } from '@redlines/citations';
 import { type Formulas, INLINE_MATH } from './math.ts';
 import { Boxes, type CalloutType } from './boxes.ts';
 
@@ -37,6 +39,8 @@ import { Boxes, type CalloutType } from './boxes.ts';
 interface Citations {
   bib: Bibliography;
   style: StyleName;
+  /** The style's substitute for a repeated author in the list of works cited. */
+  substitute?: Substitute;
 }
 
 const XREF = /^(?:fig|tbl|sec|eq|lst|thm|lem|cor|prp|cnj|def|exm|exr|nte|tip|wrn|cau|imp)-/;
@@ -234,6 +238,21 @@ export function quartoToMarkdown(
     }
   });
 
+  /**
+   * The keys a match of `CITATION` cites: an escaped `\\@key` is text; an escaped `\\[` is a literal
+   * bracket, after which each `@key` is read by itself, as pandoc reads it.
+   */
+  const citedBy = (text: string, found: RegExpMatchArray): string[] => {
+    const at = found.index ?? 0;
+    if (found[1]) return isEscaped(text, at) || inAddress(text, at) ? [] : [found[1]];
+    if (isEscaped(text, at)) {
+      return [...found[0].slice(1).matchAll(CITATION)].flatMap((inner) =>
+        inner[1] ? [inner[1]] : [],
+      );
+    }
+    return parseBracket(found[0])?.map((item) => item.key) ?? [];
+  };
+
   // The works cited, in order, so that years can be told apart and works numbered.
   const cited: string[] = [];
   if (citations) {
@@ -241,17 +260,16 @@ export function quartoToMarkdown(
       if (i < first || code[i]) return;
       outsideSpans(line, (plain) => {
         for (const found of plain.matchAll(CITATION)) {
-          if (found[1] && inAddress(plain, found.index)) continue;
-          const keys = found[1]
-            ? [found[1]]
-            : (parseBracket(found[0])?.map((item) => item.key) ?? []);
+          const keys = citedBy(plain, found);
           if (!keys.some((key) => XREF.test(key))) cited.push(...keys);
         }
         return plain;
       });
     });
   }
-  const context = citations ? makeContext(citations.bib, citations.style, cited) : undefined;
+  const context = citations
+    ? makeContext(citations.bib, citations.style, cited, citations.substitute)
+    : undefined;
   /** Printed pieces as Markdown: a key the bibliography lacks in bold, as the editor draws it. */
   const written = (pieces: Piece[]) =>
     pieces
@@ -266,6 +284,11 @@ export function quartoToMarkdown(
       ? plain.replace(
           CITATION,
           (found: string, key: string | undefined, bracket: string | undefined, at: number) => {
+            // `\@key` is text, left as written for the converter to read. `\[` is a literal
+            // bracket: it stays, and a citation after it is written.
+            if (isEscaped(plain, at)) {
+              return key === undefined ? found[0] + cite(found.slice(1)) : found;
+            }
             if (key !== undefined) {
               if (XREF.test(key) || inAddress(plain, at)) return found;
               const where = bracket?.trim() ?? '';
@@ -492,7 +515,11 @@ export async function readBibliography(
   const csl = refs.csl ? await read(refs.csl) : undefined;
   if (bib.size === 0) return { unread };
   return {
-    citations: { bib, style: (csl ? styleOfCsl(csl) : undefined) ?? 'chicago-author-date' },
+    citations: {
+      bib,
+      style: (csl ? styleOfCsl(csl) : undefined) ?? 'chicago-author-date',
+      ...(csl && substituteOfCsl(csl) ? { substitute: substituteOfCsl(csl) } : {}),
+    },
     unread,
   };
 }

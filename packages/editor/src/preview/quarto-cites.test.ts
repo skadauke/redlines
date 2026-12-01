@@ -6,7 +6,7 @@
 import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
-import { citationsOf } from './quarto-cites.ts';
+import { citationsOf, printedCitations } from './quarto-cites.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -49,6 +49,46 @@ function editorAt(doc: string, cursor: number, dialect: 'gfm' | 'pandoc' = 'pand
 
 const chips = (editor: Editor) =>
   [...editor.view.dom.querySelectorAll('.rl-cite')].map((chip) => chip.textContent);
+
+describe('an escaped @ is text, and an escaped [ is a literal bracket (#1628)', () => {
+  const text = [
+    '---',
+    'bibliography: refs.bib',
+    '---',
+    '',
+    'escaped \\@lee2019 and \\[@smith2020; @jones2021] but @lee2019 and \\\\@kim2018.',
+    '',
+  ].join('\n');
+
+  it('reads no citation in `\\@key`, one after `\\[` and one after an escaped backslash', () => {
+    const { doc } = editorAt(text, 0).view.state;
+    expect(citationsOf(doc).map((each) => each.text)).toEqual([
+      'smith2020',
+      'jones2021',
+      'lee2019',
+      'kim2018',
+    ]);
+  });
+
+  it('reads `[see \\@a and @b]` as the prefix "see @a and" and the key b', () => {
+    const { doc } = editorAt('See [see \\@a and @b, p. 4].\n', 0).view.state;
+    const [found] = citationsOf(doc);
+    expect(found?.keys).toEqual(['b']);
+    expect(found?.items).toEqual([
+      { key: 'b', prefix: 'see @a and', suffix: 'p. 4', suppress: false },
+    ]);
+  });
+
+  it('prints `\\@` and `\\[` as the text they stand for, and leaves code alone', () => {
+    const { state } = editorAt(text, 0).view;
+    expect(
+      printedCitations(
+        state,
+        'escaped \\@sec-t and \\[@knuth1984] and \\@knuth1984, \\\\[@a] and `\\[@a] \\@a` and [see \\@a and @b]',
+      ),
+    ).toBe('escaped @sec-t and [knuth1984] and @knuth1984, \\a and `\\[@a] \\@a` and b');
+  });
+});
 
 describe('citations as chips', () => {
   it('reads the citations of a document and leaves the rest as text', () => {
@@ -223,7 +263,7 @@ describe('citations from the bibliography (#1171)', () => {
     await vi.waitFor(() =>
       expect([...editor.view.dom.querySelectorAll('.rl-ref')].map((e) => e.textContent)).toEqual([
         expect.stringContaining('Knuth, Donald E. 1984a.'),
-        expect.stringContaining('———. 1984b.'),
+        expect.stringContaining('Knuth, Donald E. 1984b.'),
         expect.stringContaining('Lamport, Leslie. 1994.'),
       ]),
     );
@@ -242,6 +282,21 @@ describe('citations from the bibliography (#1171)', () => {
     const at = doc.indexOf(' @knuth1984');
     editor.view.dispatch({ changes: { from: at, to: at + ' @knuth1984'.length } });
     await vi.waitFor(() => expect(inPart()).toEqual(['Knuth (1984)']));
+  });
+
+  it('uses the csl file’s substitute for a repeated author in the list (#1602)', async () => {
+    const bib = `${BIB}\n@article{knuth1984lp, author = {Knuth, Donald E.}, title = {Literate Programming}, year = {1984}}`;
+    const csl =
+      '<style><id>http://www.zotero.org/styles/chicago-author-date</id><bibliography subsequent-author-substitute="———"><layout/></bibliography></style>';
+    const doc =
+      '---\nbibliography: refs.bib\ncsl: s.csl\n---\n\nSee @knuth1984lp and @knuth1984.\n\n::: {#refs}\n:::\n';
+    const editor = withHost(doc, { 'refs.bib': bib, 's.csl': csl });
+    await vi.waitFor(() =>
+      expect([...editor.view.dom.querySelectorAll('.rl-ref')].map((e) => e.textContent)).toEqual([
+        expect.stringContaining('Knuth, Donald E. 1984a.'),
+        expect.stringContaining('———. 1984b.'),
+      ]),
+    );
   });
 
   it('takes the style from the csl file the front matter names', async () => {

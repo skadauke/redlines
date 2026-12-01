@@ -41,7 +41,9 @@ test.describe('the palette in the toolbar @views', () => {
     await j.page.locator('.rl-toolbar-input').fill('h2o');
     expect(await names(j)).toEqual(['Subscript']);
     await j.page.locator('.rl-toolbar-input').fill('picture');
-    expect(await names(j)).toEqual(['Insert Image']);
+    // File › Save a Copy with Pictures Inside… is found too (#1604), after the command a person
+    // who types "picture" most likely means.
+    expect(await names(j)).toEqual(['Insert Image', 'Save a Copy with Pictures Inside']);
     await j.shot('picture');
   });
 
@@ -100,5 +102,36 @@ test.describe('the palette in the toolbar @views', () => {
       expect.arrayContaining(['Open Preferences', 'Open Agents Preferences']),
     );
     await j.shot('menu-preferences');
+  });
+  test('⌥↩ writes a block above the caret’s, ⌘↩ below it, with the keys in the foot (#1580)', async ({
+    start,
+  }) => {
+    const j = await start({
+      doc: '- one\n- two\n- three\n\nLaunch day\n',
+      tracking: false,
+      view: 'clean',
+    });
+    await j.caretAfter('one');
+    await j.press('Meta+Shift+P');
+    await j.page.keyboard.type('heading 1');
+    const foot = toolbar(j).locator('.rl-toolbar-foot');
+    await expect(foot).toContainText('↩Turn into');
+    await expect(foot).toContainText('⌥↩Insert above');
+    await expect(foot).toContainText('⌘↩Insert below');
+    await j.shot('insert-foot');
+    await j.press('Alt+Enter');
+    await expect(toolbar(j)).toBeHidden();
+    expect(await j.text()).toBe('# \n\n- one\n- two\n- three\n\nLaunch day\n');
+    await j.page.keyboard.type('Checklist');
+    expect(await j.text()).toBe('# Checklist\n\n- one\n- two\n- three\n\nLaunch day\n');
+    await j.shot('insert-above');
+    // Below: a table after the list, outside it.
+    await j.caretAfter('two');
+    await j.press('Meta+Shift+P');
+    await j.page.keyboard.type('table');
+    await expect(foot).toContainText('↩Insert');
+    await j.press('Meta+Enter');
+    expect(await j.text()).toContain('- three\n\n|  |  |');
+    await j.shot('insert-below');
   });
 });

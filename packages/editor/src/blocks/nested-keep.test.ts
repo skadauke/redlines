@@ -33,7 +33,7 @@ import { scriptRows, type Script } from './script.ts';
 
 /** The refusal that main has for a marker in a quote on the first line of the file, tracked. */
 const DEEP_AT_START =
-  "A marker inside a quote or another list can't be taken out of the first line of the file while Track Changes is on. Turn Track Changes off for this change, or start the file with a line of text first.";
+  "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
 
 /** What a script ends with: the newest view, or the refusal (the file as it was). */
 type Ending = string | { refusal: string };
@@ -147,10 +147,9 @@ scriptRows(
 );
 
 /** What is left of those two refusals in Track Changes on: main's, which the guard of #808 keeps. */
-const CODE_WHOLE =
-  "This code block can't be added as a tracked change here. Add it whole, from its opening fence to its closing one, and with a blank line after it in a list or a quote.";
+const CODE_WHOLE = "A code block can't be tracked as typed here.";
 const NO_MARKER_THERE =
-  "A marker can't go in a line's indentation, or in front of or inside its list marker, quote marker or heading #s.";
+  "Changes in front of a line's bullet, quote mark or heading # can't be tracked.";
 /** Other shapes of what is under the item: tabs, a quote, a fence, code, a task item, a quote around it. */
 scriptRows(
   rows([
@@ -243,11 +242,10 @@ scriptRows(
 );
 
 /**
- * Shift-Tab in indented code outdents it, to a paragraph at the end: only where a line right under
- * it would join that paragraph (the issue, seeds 297 and 576) it says so in words and does nothing.
+ * Shift-Tab in indented code outdents it, to a paragraph at the end. Where a line right under it
+ * would join that paragraph (the issue, seeds 297 and 576), the blank line that keeps it apart goes
+ * under the code with the move (#1601), as the old refusal told the person to do.
  */
-const KEEP_CODE =
-  "This code can't be outdented any further: the line right under it would become part of the paragraph it turns into. Put a blank line under the code first.";
 // With Track Changes on, outdenting indented code is written as a replacement of the block (R5).
 scriptRows(
   rows([
@@ -277,19 +275,28 @@ scriptRows(
       'with a list item right under it, in an item (the issue, seed 297)',
       '  ```⏎  ```⏎   2. a a a a a⏎⏎          a alpha‸⏎      1. a a a',
       ['Shift-Tab'],
-      { refusal: KEEP_CODE },
+      '  ```⏎  ```⏎   2. a a a a a⏎⏎      a alpha⏎⏎      1. a a a',
     ],
     [
       'with a list item right under it, after a lazy line (the issue, seed 576)',
       '+ a a a a⏎    1. a a a a⏎    a note⏎⏎           a a‸⏎        + a a a a a a a',
       ['Shift-Tab'],
-      { refusal: KEEP_CODE },
+      '+ a a a a⏎    1. a a a a⏎    a note⏎⏎       a a⏎⏎        + a a a a a a a',
+      // Tracked, no unit holds the move (the code's item ends at the lazy line): the key asks to
+      // make the edit without tracking, in the words of what can't be tracked.
+      { refusal: "Changes in front of a line's bullet, quote mark or heading # can't be tracked." },
     ],
     [
       'with text right under it at the top level',
       'p⏎⏎    co‸de⏎text',
       ['Shift-Tab'],
-      { refusal: KEEP_CODE },
+      'p⏎⏎code⏎⏎text',
+    ],
+    [
+      'with text right under it in a quote',
+      '> p⏎>⏎>     co‸de⏎> text',
+      ['Shift-Tab'],
+      '> p⏎>⏎> code⏎>⏎> text',
     ],
   ]),
   60_000,

@@ -5,6 +5,7 @@ import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
 import { readTables } from './table.ts';
+import { tableEdit } from './table-ops.ts';
 import {
   ada,
   blockLeaves,
@@ -17,8 +18,9 @@ import {
   expectNoDecisionRefused,
   file,
 } from './test-helpers.ts';
-import { trackedEdit, trackedEdits } from './track.ts';
+import { fineEdit, trackedEdit, trackedEdits } from './track.ts';
 import { untrackedEdit } from './untracked.ts';
+import { expectEveryOrderRead } from './oracle.ts';
 import { newestView, originalView } from './views.ts';
 import type { TextChange } from './types.ts';
 
@@ -125,7 +127,7 @@ describe('typing, deleting and replacing in a cell of a table (format §3.7)', (
     expect(rowsOf(newestView(after).text)?.[1]).toEqual(['-', 'x-']);
     // The delimiter row itself takes no change.
     expect(() => track(dashes, type(at(dashes, '- | -', 1), '-'))).toThrow(
-      'A line that is only Markdown syntax takes no change.',
+      "Changes on a line made only of formatting symbols can't be tracked.",
     );
   });
 });
@@ -134,19 +136,90 @@ describe('a cell is one line (rule 1)', () => {
   const text = file(FRUIT);
   const cell = at(text, 'Apples', 3);
 
-  it('refuses a typed pipe and a typed line break, tracked and plain', () => {
-    for (const insert of ['|', 'x|y', '\n', 'a\nb', '\r\n']) {
-      expect(() => trackedEdit(text, type(cell, insert), context(ada, ['k3x9'])), insert).toThrow(
-        ONE_LINE,
+  it('writes a typed pipe as \\| and a typed line break as <br>, tracked and plain (#1601)', () => {
+    // As the old refusal asked the person to write them: the cell keeps its line and its pipes.
+    for (const [insert, written] of [
+      ['|', '\\|'],
+      ['x|y', 'x\\|y'],
+      ['\n', '<br>'],
+      ['a\nb', 'a<br>b'],
+      ['\r\n', '<br>'],
+      ['a\\|b', 'a\\|b'],
+      ['a\\\\|b', 'a\\\\\\|b'],
+    ] as const) {
+      const tracked = track(text, type(cell, insert));
+      expect(bodyOf(tracked), insert).toContain(`| App<!--ins k3x9-->${written}<!--/k3x9-->les |`);
+      expectEveryOrderAlike(insert, tracked, exactly);
+      expect(rowsOf(newestView(tracked).text), insert).toEqual(
+        rowsOf(newestView(plain(text, type(cell, insert))).text),
       );
-      expect(() => untrackedEdit(text, type(cell, insert)), insert).toThrow(ONE_LINE);
+      expect(bodyOf(plain(text, type(cell, insert))), insert).toContain(`| App${written}les |`);
+      expect(
+        rowsOf(newestView(tracked).text)?.map((row) => row.length),
+        insert,
+      ).toEqual([2, 2, 2]);
+    }
+    // A replacement of text in one cell, in the header too, and after a backslash that escapes it.
+    const header = at(text, 'Fruit', 2);
+    expect(bodyOf(plain(text, replace(header, header + 1, 'a|b')))).toContain('| Fra\\|bit  |');
+    expect(bodyOf(plain(text, replace(cell, cell + 1, '|')))).toContain('| App\\|es |');
+    const escaped = file(FRUIT.replace('Apples', 'App\\les'));
+    const slash = at(escaped, 'App\\', 4);
+    expect(bodyOf(plain(escaped, type(slash, '|')))).toContain('| App\\|les |');
+  });
+
+  it('writes a typed pipe as the editor sends it, beside a lone backtick that it would pair (#1791 review)', () => {
+    // A code span typed after `d` pairs with the backtick before `e`. The pipe in it is escaped
+    // before a form is chosen, so the raw pipe and the editor's `\\|` are written alike (a
+    // replacement of the table), and read as the newest view. The fine writer alone refuses it, as
+    // it did before the pipe was escaped for it: its fine form would read otherwise.
+    const table = file('| h0 | h1 |\n| --- | --- |\n| bb | bb |\n| d`e |  |');
+    const after = at(table, 'd`e', 1);
+    const ctx = () => context(ada, ['k3x9', 'w8nn']);
+    const raw = applyChanges(table, trackedEdit(table, type(after, '`|`'), ctx()));
+    const sent = applyChanges(table, trackedEdit(table, type(after, '`\\|`'), ctx()));
+    expect(raw).toBe(sent);
+    expectEveryOrderRead('tracked', raw);
+    expect(() => fineEdit(table, type(after, '`|`'), ctx())).toThrow(EditError);
+  });
+
+  it('never writes a pipe in backticks beside a lone backtick of a table without outer pipes wrong (#1791 review)', () => {
+    // The backticks of the typed code span pair with a backtick of the cell otherwise in the file
+    // than in its newest view, away from the edit's boundary: `` `c` `` and `` `\|` `` side by side
+    // read as two spans in the file and as one in the newest view. The tracked writer replaces the
+    // table; the fine writer refuses, as before the pipe was escaped for it.
+    const bare = (rows: string) => `before\n\nh0 | h1\n--- | ---\n${rows}\n\nafter\n`;
+    const bos = (text: string) => {
+      const table = readTables(text, parse(text))[0]?.from ?? 0;
+      return applyChanges(
+        text,
+        tableEdit(text, { kind: 'insertRows', table, after: 1, count: 1 }, context(bo, ['b3bb']))
+          .changes,
+      );
+    };
+    const cases: [string, string, (text: string) => number][] = [
+      ['after a letter in front of a lone backtick', bare('d`e\nbb\nbb'), (t) => at(t, 'd`e', 1)],
+      ['the same in a two-row table', bare('d`e\nbb'), (t) => at(t, 'd`e', 1)],
+      ['at the end of a one-cell code span', bare('`c`\nbb'), (t) => at(t, '`c`', 3)],
+      [
+        'at the end of a last row of one code span',
+        bare('bb | h\\|i\n`c`'),
+        (t) => at(t, '`c`', 3),
+      ],
+      ["beside Bo's pending row", bos(file(bare('x y\nd`e\nx y'))), (t) => at(t, 'd`e', 1)],
+    ];
+    for (const [name, body, where] of cases) {
+      const text = body.includes('<!-- redlines') ? body : file(body);
+      const edit = type(where(text), '`|`');
+      const after = applyChanges(text, trackedEdit(text, edit, context(ada, ['w8nn', 'p3qz'])));
+      expectEveryOrderRead(`${name}: tracked`, after);
+      expect(() => fineEdit(text, edit, context(ada, ['w8nn', 'p3qz'])), name).toThrow(EditError);
     }
   });
 
-  it('refuses a replacement that brings a pipe and one that takes a pipe or a line break away', () => {
+  it('refuses a replacement that takes a pipe or a line break away', () => {
     const pipe = at(text, '| Apples');
     for (const edit of [
-      replace(cell, cell + 1, '|'),
       remove(pipe, pipe + 1),
       remove(at(text, '\n| Apples') - 1, at(text, '\n| Apples') + 2),
       remove(at(text, '3     |', 6), at(text, '3     |', 7)),

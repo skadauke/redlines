@@ -180,6 +180,111 @@ describe('the card of a cross-reference', () => {
   });
 });
 
+describe('the card of a table reference (#1584)', () => {
+  const TABLES = [
+    'See @tbl-owners and @tbl-small.',
+    '',
+    '| Milestone | Owner | Due |',
+    '|:----------|------:|-----|',
+    '| Review    | Ada   | `Mon` |',
+    '| **Beta**  | Bo    | Tue [link](https://example.com) |',
+    '| Ship      | Cy    | Wed |',
+    '| Retro     | Di    | Thu |',
+    '| Party     | Ed    | Fri |',
+    '',
+    ': Who owns *what* {#tbl-owners}',
+    '',
+    '| A |',
+    '|---|',
+    '| 1 |',
+    '',
+    ': Tiny {#tbl-small}',
+    '',
+  ].join('\n');
+  const rowsOf = (card: HTMLElement | null) =>
+    [...(card?.querySelectorAll('.rl-xref-card-table tr') ?? [])].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    );
+
+  it('shows the caption, the header and the first rows, and how many more there are', async () => {
+    const editor = editorWith(TABLES);
+    const card = await hover(editor, link(editor, 'Table 1'));
+    expect(card?.querySelector('.rl-xref-card-title')?.textContent).toBe('Table 1: Who owns what');
+    // The header and the first three rows, their cells as the table draws them: no marks.
+    expect(rowsOf(card)).toEqual([
+      ['Milestone', 'Owner', 'Due'],
+      ['Review', 'Ada', 'Mon'],
+      ['Beta', 'Bo', 'Tue link'],
+      ['Ship', 'Cy', 'Wed'],
+    ]);
+    expect(card?.querySelectorAll('.rl-xref-card-table th')).toHaveLength(3);
+    expect(card?.querySelector('.rl-xref-card-more')?.textContent).toBe('… 2 more rows');
+    // A column's alignment is kept.
+    const owner = card?.querySelectorAll<HTMLElement>('.rl-xref-card-table tr')[1]?.children[1];
+    expect((owner as HTMLElement | undefined)?.style.textAlign).toBe('right');
+    expect(card?.querySelector('.rl-xref-card-hint')?.textContent).toMatch(
+      /^(⌘|Ctrl)-click to go$/,
+    );
+    // Nothing is written to the file.
+    expect(editor.getDoc()).toBe(TABLES);
+  });
+
+  it('shows a table of one row whole, with nothing said of more', async () => {
+    const editor = editorWith(TABLES);
+    const card = await hover(editor, link(editor, 'Table 2'));
+    expect(rowsOf(card)).toEqual([['A'], ['1']]);
+    expect(card?.querySelector('.rl-xref-card-more')).toBeNull();
+  });
+
+  it('shows each cell as the table draws it, tracked cells too (#1679)', async () => {
+    const doc = [
+      'See @tbl-cells.',
+      '',
+      '| Name | Note |',
+      '|------|------|',
+      '| snake_case_name | \\*lit\\* |',
+      '| <!--del k3x9 gone--> | <!--del w2rf gone too--> |',
+      '| <!--ins p7qd-->new<!--/p7qd--> | <!--sub g5nb old-->fresh<!--/g5nb--> |',
+      '| `a\\|b` | $$z$$ |',
+      '| [x [y]](u (v)) | patient_id |',
+      '',
+      ': Cells {#tbl-cells}',
+      '',
+      '<!-- redlines',
+      'version: 1',
+      'people:',
+      '  bo: {name: Bo}',
+      'marks:',
+      '  k3x9: {by: bo, at: 2026-11-29T09:04Z}',
+      '  w2rf: {by: bo, at: 2026-11-29T09:04Z}',
+      '  p7qd: {by: bo, at: 2026-11-29T09:04Z}',
+      '  g5nb: {by: bo, at: 2026-11-29T09:04Z}',
+      '-->',
+      '',
+    ].join('\n');
+    const editor = editorWith(doc);
+    const card = await hover(editor, link(editor, 'Table 1'));
+    // The row of deletions is no row; the substitution reads as its new text.
+    expect(rowsOf(card)).toEqual([
+      ['Name', 'Note'],
+      ['snake_case_name', '*lit*'],
+      ['new', 'fresh'],
+      ['a|b', 'z'],
+    ]);
+    expect(card?.querySelector('.rl-xref-card-more')?.textContent).toBe('… 1 more row');
+    expect(editor.getDoc()).toBe(doc);
+  });
+
+  it('goes to the table on ⌘-click, as it does', () => {
+    const editor = editorWith(TABLES);
+    link(editor, 'Table 1').dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, button: 0, metaKey: true }),
+    );
+    const line = editor.view.state.doc.lineAt(editor.view.state.selection.main.head);
+    expect(line.text).toBe('| Milestone | Owner | Due |');
+  });
+});
+
 describe('a reference whose target is missing', () => {
   it('stays text, with no card and nowhere to go, as Quarto prints it', () => {
     const editor = editorWith(DOC.replace('See @sec-intro', 'See @sec-missing'));
@@ -225,5 +330,18 @@ describe('⌘-click on a citation', () => {
     await ready(editor);
     press(link(editor, '(Knuth 1984)'), false);
     expect(editor.view.dom.textContent).toContain('[@knuth1984]');
+  });
+});
+
+describe('the card of a cross-reference with no target in the file (#1531)', () => {
+  it('says the target is not in this file, with nowhere to go', async () => {
+    const editor = editorWith('# Part\n\nThe method is in @sec-methods.\n');
+    const el = link(editor, '?@sec-methods');
+    expect(el.getAttribute('aria-description')).toBe(
+      'The target “sec-methods” isn’t in this file.',
+    );
+    const card = await hover(editor, el);
+    expect(card?.textContent).toBe('The target “sec-methods” isn’t in this file.');
+    expect(card?.querySelector('.rl-xref-card-hint')).toBeNull();
   });
 });

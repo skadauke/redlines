@@ -85,12 +85,46 @@ describe('the palette’s index', () => {
   });
 });
 
+describe('block lines (#1580)', () => {
+  it('marks the blocks, and leaves Image out: its panel opens after the paragraph would, and a cancel would leave it', () => {
+    const entries = index(state, [...COMMANDS, command('block.h2', 'Heading 2')]);
+    const blockOf = (id: string) => entries.find((entry) => entry.id === id)?.block;
+    expect(blockOf('block.h2')).toBe('turn');
+    expect(blockOf('block.ul')).toBe('turn');
+    expect(blockOf('image.insert')).toBeNull();
+    expect(blockOf('format.bold')).toBeNull();
+    expect(blockOf('prefs')).toBeNull();
+  });
+});
+
 describe('searching the palette', () => {
   it('finds a command by a synonym', () => {
     expect(names('unordered list')).toEqual(['Make Bulleted List']);
     expect(names('todo')).toEqual(['Make Checklist']);
     expect(names('h2o')).toEqual(['Subscript']);
     expect(names('picture')).toEqual(['Insert Image']);
+  });
+
+  it('puts a whole synonym ahead of a name that only starts with the word', () => {
+    // File › Save a Copy with Pictures Inside… is a line of the palette too (#1192): a person who
+    // types "picture" wants Insert Image first, and still finds the copy.
+    const withCopy: AppCommand[] = [
+      ...APP,
+      {
+        id: 'menu.File/Save a Copy with Pictures Inside…',
+        title: 'Save a Copy with Pictures Inside',
+        synonyms: ['File'],
+        run: () => {},
+      },
+    ];
+    const found = search(
+      entriesOf(COMMANDS, state, withCopy, () => {}),
+      'picture',
+    );
+    expect(found.map((entry) => entry.name)).toEqual([
+      'Insert Image',
+      'Save a Copy with Pictures Inside',
+    ]);
   });
 
   it('finds a setting by a synonym', () => {

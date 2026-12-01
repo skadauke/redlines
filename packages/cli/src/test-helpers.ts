@@ -1,7 +1,26 @@
 // Helpers shared by the tests of the command line. They are not part of the package.
 
+import { EditError } from '@redlines/format';
 import { run } from './run.ts';
 import type { CliIo } from './run.ts';
+
+/** A running Redlines, for the tests of an edit to a file open in it (#1351). */
+export interface FakeApp {
+  /** The real path of the file its window holds, and the text the window shows. */
+  open: Record<string, string>;
+  /** The paths it was asked about, in order. */
+  asked: string[];
+  /** The edits it took: the text and the agent. */
+  applied: { path: string; next: string; agent: string }[];
+  /** How many changes of an edit the window couldn't place. */
+  dropped?: number;
+  /** Why it refuses an edit, if it does. */
+  refuse?: string;
+  /** Whether it can't be reached at all. */
+  unreachable?: boolean;
+  /** Why the window holding the file can't say what it shows, if it can't. */
+  busy?: string;
+}
 
 /** The time of every test, with the seconds and milliseconds that the ledger leaves out. */
 const NOW = new Date('2026-10-31T23:30:45.678Z');
@@ -35,6 +54,8 @@ interface Machine {
   /** Runs before a file is renamed. */
   beforeRename?(from: string, to: string, files: Record<string, string>): void;
   now?(): Date;
+  /** A running Redlines; without it, none is there to ask. */
+  app?: FakeApp;
 }
 
 /** Runs the command line against files in memory. */
@@ -96,6 +117,27 @@ export async function redlines(
     now: () => machine.now?.() ?? NOW,
     randomHex: (n) => Array.from({ length: n }, () => 'ab').join(''),
   };
+  const app = machine.app;
+  if (app) {
+    io.openDocument = (path) =>
+      later(() => {
+        if (app.unreachable) throw new Error('ECONNREFUSED');
+        app.asked.push(path);
+        if (app.busy !== undefined) throw new EditError(app.busy);
+        const text = app.open[path];
+        if (text === undefined) return null;
+        return {
+          text,
+          apply: (next, agent) =>
+            later(() => {
+              if (app.refuse !== undefined) throw new Error(app.refuse);
+              app.applied.push({ path, next, agent });
+              app.open[path] = next;
+              return { dropped: app.dropped ?? 0 };
+            }),
+        };
+      });
+  }
   const code = await run(args, io);
   return { code, stdout, stderr, files: stored, writes, operations };
 }

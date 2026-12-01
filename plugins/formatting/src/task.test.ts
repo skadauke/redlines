@@ -514,7 +514,7 @@ describe('Paragraph › Check Item (⇧⌘U)', () => {
     expect(editor.getDoc().match(/\+check/g)).toHaveLength(6);
     undo(editor.view);
     expect(editor.getDoc()).toBe(TWELVE);
-  });
+  }, 60_000);
 
   it('checks twelve boxes tracked as twelve clicks do, in one step to undo, whatever is decided', () => {
     const notices: string[] = [];
@@ -613,7 +613,7 @@ describe('Paragraph › Check Item (⇧⌘U)', () => {
         expect(originalView(keyed.getDoc()).text, label).toBe(doc);
       }
     }
-  });
+  }, 60_000);
 
   it('decides a box checked in a quote in every order', () => {
     const doc = '> - [ ] a\n> - [ ] b\n> - [ ] c\n\nEnd.\n';

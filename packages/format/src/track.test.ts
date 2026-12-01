@@ -5,7 +5,7 @@ import { applyChanges } from './changes.ts';
 import { acceptAll, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
-import { fuzzCount, randomDocument, seeded } from './random-docs.ts';
+import { fuzzCount, fuzzTimeout, randomDocument, seeded } from './random-docs.ts';
 import {
   LEDGER_NOTE,
   TIME,
@@ -36,7 +36,12 @@ import {
   thread,
   viewBlocks,
 } from './test-helpers.ts';
-import { SELF_CHECK, fineEdit as trackedEdit, fineEdits as trackedEdits } from './track.ts';
+import {
+  SELF_CHECK,
+  fineEdit as trackedEdit,
+  fineEdits as trackedEdits,
+  trackedEdit as widenedEdit,
+} from './track.ts';
 import type { EditContext, Person, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
 
@@ -467,9 +472,7 @@ describe('the ledger', () => {
     const broken =
       'a b\n\n<!-- redlines\nversion: 1\npeople: {ada: {name: Ada\nmarks:\n  k3x9: {by: ada}\n-->\n';
     expect(() => trackedEdit(broken, type(1, 'x'), context(ada, ['w8nn']))).toThrow(EditError);
-    expect(() => trackedEdit(broken, remove(0, 1), context(ada, ['w8nn']))).toThrow(
-      "can't be read",
-    );
+    expect(() => trackedEdit(broken, remove(0, 1), context(ada, ['w8nn']))).toThrow('is damaged');
   });
 });
 
@@ -519,7 +522,7 @@ describe('where an edit can go', () => {
     for (const markup of ['<!--ins k3x9-->', 'a<!--/k3x9-->', '\n<!-- redlines\nversion: 1\n-->']) {
       expect(() => trackedEdit('a b', type(1, markup), context(ada, ['w8nn']))).toThrow(EditError);
       expect(() => trackedEdit('a b', replace(0, 1, markup), context(ada, ['w8nn']))).toThrow(
-        'holds Redlines markup',
+        "Redlines' own marks",
       );
     }
     // An ordinary comment, or markup in code, is only text.
@@ -533,7 +536,7 @@ describe('where an edit can go', () => {
     const text = 'Use `code` here, and:\n\n```\nfenced\n```\n';
     const inSpan = text.indexOf('ode');
     const inFence = text.indexOf('fenced') + 2;
-    const message = "can't go inside code";
+    const message = "A change inside code or an HTML comment can't be tracked here.";
     const ids = ['w8nn'];
     expect(() => trackedEdit(text, type(inSpan, 'x'), context(ada, ids))).toThrow(message);
     expect(() => trackedEdit(text, remove(inSpan, inSpan + 2), context(ada, ids))).toThrow(
@@ -764,8 +767,7 @@ describe('when an edit would hide another person’s change', () => {
 
 describe('an edit in code (#153)', () => {
   /** The words of a tracked change whose markers code would hide (format §2.1). */
-  const IN_CODE =
-    "A tracked change can't go inside code or an HTML comment, where its markers would not be read. Change the whole code span or comment instead.";
+  const IN_CODE = "A change inside code or an HTML comment can't be tracked here.";
 
   /** The same code, indented and fenced: a line of words, a line of `>` alone, a blank line and
    * another line of words, at the top level, in list items (four columns past the start of their
@@ -865,7 +867,8 @@ describe('an edit in code (#153)', () => {
           [IN_CODE, error?.message].some(
             (m) =>
               m === error?.message &&
-              (m === IN_CODE || /can't go in (?:indented )?code .*yet/.test(m ?? '')),
+              (m === IN_CODE ||
+                /^A change in (?:indented )?code .*can't be tracked\.$/.test(m ?? '')),
           ),
           label,
         ).toBe(true);
@@ -1054,7 +1057,7 @@ describe('an edit in code (#153)', () => {
       const error = refusal(text, { from: item + 2, to: item + 6, insert: '    ' });
       expect(error?.code, body).toBe('inside-code');
       expect(error?.message, body).toBe(
-        "This would make indented code of the empty list item, where the change's markers would not be read. Undo the line break that made the item instead, or take the item away with Track Changes off.",
+        "This edit would turn the empty list item into code, so it can't be tracked.",
       );
     }
   });
@@ -1284,7 +1287,8 @@ describe('a change inside the prefix of a block keeps the break before it (forma
   });
 });
 
-describe('on random documents', { timeout: 600_000 }, () => {
+// Ten minutes at the default draws, and longer in proportion at depth (#438).
+describe('on random documents', { timeout: fuzzTimeout(600_000, 50) }, () => {
   const AUTHORS = [ada, bo, claudeAda];
 
   /**
@@ -2588,6 +2592,41 @@ describe('seeds of the random suites, as units (#438)', () => {
     const after = track(text, remove(from, from + 2), bo, ['k3x9']);
     expect(newestView(after).text).toBe('---\ntitle: Notes\n...\n1. alpha\n');
     expect(originalView(after).text).toBe(originalView(text).text);
+  });
+
+  it('deletes a list and the first item of the next, with marks in them', () => {
+    // Seed 1357 of `REDLINES_FUZZ=3000`: the deletion from the start of the bullet's line to the
+    // start of the second item's was written from the bullet's text to the second item's, which
+    // keeps the bullet and takes the number away: the second item came out a bullet, without a
+    // word. With Ada's insertion in the first item (its opener on a line of its own) and Bo's
+    // deletions in the lines, no fine write keeps the bullet's line and the number apart. It was
+    // refused, both ways; the blocks on both sides of the deleted lines hold it now (#1675).
+    const body =
+      '1. a-b gamma\n\n- delta <!--del d2zd x éclair-->\n\n1. <!--del dq73 be-->\n   <!--ins j59b-->\n   new words<!--/j59b-->ta a-b\n   x sn<!--del zf6r ake-->\n2. éclair x\n';
+    const marks = { d2zd: 'bo', dq73: 'bo', j59b: 'ada', zf6r: 'ada' };
+    const ids = ['k3x9', 'w8nn', 'p2ct'];
+    const lines = (text: string) => {
+      const view = newestView(text);
+      return remove(
+        view.map.toSource(view.text.indexOf('- delta'), -1),
+        view.map.toSource(view.text.indexOf('2. éclair'), -1),
+      );
+    };
+    const text = file(body, marks);
+    expect(() => track(text, lines(text), ada, ids)).toThrow(EditError);
+    const widened = applyChanges(text, widenedEdit(text, lines(text), context(ada, ids)));
+    expect(parse(widened).marks.map((mark) => mark.kind)).toContain('sub');
+    expect(newestView(widened).text).toMatch(/^1\. a-b gamma\n\n\d\. éclair x\n/);
+    expect(originalView(widened).text).toBe(originalView(text).text);
+    expectEveryOrderAlike('seed 1357', widened, exactly);
+    // Without the insertion, the lines go as asked, and the item stays numbered.
+    const plain = file(
+      body.replace('<!--ins j59b-->\n   new words<!--/j59b-->', 'new words'),
+      marks,
+    );
+    const after = applyChanges(plain, widenedEdit(plain, lines(plain), context(ada, ids)));
+    expect(newestView(after).text).toMatch(/^1\. a-b gamma\n\n\d\. éclair x\n/);
+    expect(originalView(after).text).toBe(originalView(plain).text);
   });
 
   it('puts words typed at the start of the line after a break in a substitution after its indent', () => {

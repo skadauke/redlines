@@ -51,7 +51,7 @@ const EMPTIED =
 
 /** The words for an edit that would leave an empty item whose next lines would read as text above. */
 const EMPTIED_BELOW =
-  "This would leave an empty item that Markdown can't hold under the text above it, and what follows it would read as part of that text (its own next lines, or a number other than 1). Leave some text in the item.";
+  "An item with no text can't stay under a line of text. Leave some text in it, or delete the whole item.";
 
 describe('the linked issues', () => {
   scriptRows(
@@ -87,7 +87,7 @@ describe('the linked issues', () => {
         doc: '> See <https://x.org>.‸⏎⏎After.',
         keys: ['Enter', { type: 'x' }],
         off: { caret: '> See <https://x.org>.⏎>⏎> x‸⏎⏎After.' },
-        on: { caret: '> See <https://x.org>.⏎>⏎> <ins>⏎>⏎> x‸</ins>⏎⏎After.' },
+        on: { caret: '> See <https://x.org>.<ins><split>⏎>⏎> x‸</ins>⏎⏎After.' },
       },
       {
         name: '#120: Return in a list item, then text typed right after it',
@@ -324,7 +324,7 @@ describe('the linked issues', () => {
         on: {
           file: '- one<split>⏎  - x',
           refusal:
-            "A line break that someone inserted can't be deleted together with other text until that change is decided.",
+            'This edit takes in a line break that someone else inserted. Accept or reject that line break first.',
         },
       },
       {

@@ -4,7 +4,8 @@
 // `run.ts` may import it.
 
 import { run } from './run.ts';
-import type { CliIo } from './run.ts';
+import type { CliIo, OpenDocument } from './run.ts';
+import { EditError } from '@redlines/format';
 import { notUtf8 } from './files.ts';
 
 /** What the program gives the logic. A method may return its result or a promise of it, and a
@@ -32,6 +33,11 @@ interface Host {
    * not evaluated unless a Word command asks, since it is most of the program's weight. */
   loadWord(): void;
   randomHex(n: number): string;
+  /**
+   * Sends one line to the running Redlines and gives its answer (#1351), over one connection that
+   * lasts the command; null when the app isn't running, or went away. Absent where there is none.
+   */
+  appCall?(line: string): string | null | undefined;
 }
 
 declare const __host: Host;
@@ -59,8 +65,42 @@ function attempt<T>(call: () => T): Promise<T> {
   return new Promise((resolve) => resolve(call()));
 }
 
-function ioOf(host: Host): CliIo {
+/**
+ * The file at `path` as a window of the running Redlines holds it, or null. The app answers
+ * `{"open": path}` with `{"text": …}` for a file it has open, `{"error": why}` when the window
+ * holding it doesn't answer, and anything else for a file it hasn't open, and `{"apply": next, "agent": name}` with `{"ok": true, "dropped": n}` or
+ * `{"error": why}` (`src-tauri/src/command_line/documents.rs`).
+ */
+function openInApp(
+  call: (line: string) => string | null | undefined,
+  path: string,
+): OpenDocument | null {
+  const answer = call(JSON.stringify({ open: path }));
+  if (answer === null || answer === undefined) return null;
+  const read = JSON.parse(answer) as { text?: unknown; error?: unknown };
+  // A window holds the file and can't say what it shows: the command fails rather than write the
+  // file behind it.
+  if (typeof read.error === 'string') throw new EditError(`${read.error} Run the command again.`);
+  if (typeof read.text !== 'string') return null;
   return {
+    text: read.text,
+    apply: (next, agent) =>
+      attempt(() => {
+        const said = call(JSON.stringify({ apply: next, agent }));
+        if (said === null || said === undefined) throw new Error('Redlines stopped answering.');
+        const reply = JSON.parse(said) as { ok?: unknown; dropped?: unknown; error?: unknown };
+        if (reply.ok !== true) {
+          throw new Error(typeof reply.error === 'string' ? reply.error : 'It gave no answer.');
+        }
+        return { dropped: typeof reply.dropped === 'number' ? reply.dropped : 0 };
+      }),
+  };
+}
+
+function ioOf(host: Host): CliIo {
+  const call = host.appCall?.bind(host);
+  return {
+    ...(call ? { openDocument: (path: string) => attempt(() => openInApp(call, path)) } : {}),
     readFile: (path) => decoded(path, () => host.readFile(path)),
     writeFile: async (path, text, mode) => host.writeFile(path, text, mode),
     stdout: (s) => host.stdout(s),

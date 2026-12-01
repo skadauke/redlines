@@ -287,14 +287,14 @@ describe('what can not be decided', () => {
     expect(() => reject('plain', 'k3x9')).toThrow(EditError);
   });
 
-  it('throws "not supported in v0.1" for table marks and moves', () => {
+  it('throws the not-supported words for table marks and moves', () => {
     const text = file('| a | <!--ins k3x9 row--> d | <!--del g5nb row=2 \\| x-->', {
       k3x9: 'ada',
       g5nb: 'ada',
     });
     for (const id of ['k3x9', 'g5nb']) {
       expect(() => accept(text, id)).toThrow(EditError);
-      expect(() => reject(text, id)).toThrow('not supported in v0.1');
+      expect(() => reject(text, id)).toThrow("can't decide this kind of change yet");
     }
     const at = 'at: 2026-10-13T22:30Z';
     const moved = file('a <!--del m4vf x-->b <!--ins n5vt-->x<!--/n5vt-->', {
@@ -303,7 +303,8 @@ describe('what can not be decided', () => {
     })
       .replace(`m4vf: {by: ada, ${at}}`, `m4vf: {by: ada, ${at}, move: n5vt}`)
       .replace(`n5vt: {by: ada, ${at}}`, `n5vt: {by: ada, ${at}, move: m4vf}`);
-    for (const id of ['m4vf', 'n5vt']) expect(() => accept(moved, id)).toThrow('not supported');
+    for (const id of ['m4vf', 'n5vt'])
+      expect(() => accept(moved, id)).toThrow("can't decide this kind");
     // Accept all and reject all decide what they can and leave the rest pending.
     for (const decideAll of [acceptAll, rejectAll]) {
       expect(applyChanges(moved, decideAll(moved))).toBe(moved);
@@ -632,7 +633,7 @@ describe('when a decision would hide another change', () => {
     // would bring the closer back to the end of the code's last line. No decision takes the
     // comment away, so the words say how to.
     const words =
-      'This decision would bring the markers of the comment next to it into code, where they would no longer be read. Delete that comment first.';
+      'Accepting this would lose a comment next to it. Delete or resolve the comment first.';
     const pending = file(
       'Para <!--cmt c8d2-->one.\n\n    code\n\n<!--/c8d2--><!--ins k3x9-->\n\nNew.<!--/k3x9-->',
       { k3x9: 'bo' },
@@ -912,7 +913,7 @@ describe('the ledger', () => {
     const broken =
       'a <!--ins k3x9-->b<!--/k3x9-->\n\n<!-- redlines\nversion: 1\npeople: {ada: {name: Ada\nmarks:\n  k3x9: {by: ada}\n-->\n';
     expect(() => accept(broken, 'k3x9')).toThrow(EditError);
-    expect(() => reject(broken, 'k3x9')).toThrow("can't be read");
+    expect(() => reject(broken, 'k3x9')).toThrow('is damaged');
     expect(() => acceptAll(broken)).toThrow(EditError);
     expect(() => rejectAll(broken)).toThrow(EditError);
   });
@@ -1320,6 +1321,28 @@ describe('why a change can only be accepted (the hint of the grayed Reject)', ()
     expect(hint(file('A <!--fmt m2bd +bold-->**big**<!--/m2bd--> plan.', { m2bd: 'bo' }))).toBe(
       undefined,
     );
+  });
+
+  it('says the block has lost its syntax, or the alert its type', () => {
+    expect(hint(file('a <!--fmt m2bd was=p-->b<!--/m2bd--> c', { m2bd: 'ada' }))).toBe(
+      'This change can only be accepted: its block no longer has that syntax.',
+    );
+    const alert =
+      'Intro.\n\n<!--fmt m2bd was=callout-note-->\n\n> Useful information.<!--/m2bd-->\n\nAfter.\n';
+    expect(hint(file(alert, { m2bd: 'ada' }))).toBe(
+      'This change can only be accepted: its alert no longer has a type on its first line.',
+    );
+  });
+
+  it('does not call a format with changes inside it a format that is gone', () => {
+    const inside = file(
+      'A <!--fmt m2bd +bold-->**big <!--ins k3x9-->x<!--/k3x9-->**<!--/m2bd--> plan.',
+      { m2bd: 'bo', k3x9: 'ada' },
+    );
+    const parsed = parse(inside);
+    const mark = parsed.marks.find((m) => m.kind === 'fmt');
+    const why = mark && rejectReason(parsed, mark);
+    expect(why ?? '').not.toMatch(/no longer has that formatting/);
   });
 
   it('says nothing for a change that can be rejected', () => {

@@ -15,7 +15,13 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
-import { columnsPosAt, type Editor, type EditorCommand } from '@redlines/editor';
+import {
+  askingAhead,
+  columnsPosAt,
+  commandsSettled,
+  type Editor,
+  type EditorCommand,
+} from '@redlines/editor';
 import type { Plugin } from '@redlines/plugin-api';
 import {
   type Dismissal,
@@ -33,12 +39,9 @@ import { type AppCommand, entriesOf, type Entry } from './palette.ts';
 import { drawSearch, type Search } from './search.ts';
 import { installStyle } from './styles.ts';
 
-export type { ToolbarClipboard } from './edit.ts';
 export { pageClipboard } from './edit.ts';
-export type { AppCommand, Control } from './palette.ts';
-export { formatShortcut } from './shortcuts.ts';
+export type { AppCommand } from './palette.ts';
 export { MENUS, shownBar } from './items.ts';
-export type { MenuSpec } from './items.ts';
 
 export interface ToolbarOptions {
   /**
@@ -77,6 +80,14 @@ export interface ToolbarOptions {
    * Return null where the place has none. Default: none.
    */
   bubbleAt?: (at: { pos: number; target: Element | null }) => HTMLElement | null;
+  /**
+   * The text of the comment, change or highlight under a right-click (#1576), with the same position
+   * and element `bubbleAt` is given: what the right-click selects, in place of the word under the
+   * pointer, as the editor's own flags do (a misspelled word, a grammar mistake's whole stretch).
+   * Where more than one marks the place, the narrowest is selected. Return null where the place is
+   * marked by none. The keyboard never asks: ⇧⌘P leaves the selection as it is. Default: none.
+   */
+  rangeAt?: (at: { pos: number; target: Element | null }) => { from: number; to: number } | null;
   /** Shows a one-line message that doesn't interrupt, for what can't be done. */
   notice(message: string): void;
   /** Called when the toolbar appears or goes away, however it came to: the wrench follows it. */
@@ -128,16 +139,42 @@ const DOCK_GAP = 8;
 
 const NO_TEXT = 'The clipboard has no text to paste.';
 
+/** The narrowest of the ranges that are there. */
+function narrowest(
+  ...ranges: ({ from: number; to: number } | null | undefined)[]
+): { from: number; to: number } | null {
+  let found: { from: number; to: number } | null = null;
+  for (const range of ranges) {
+    if (!range || range.to <= range.from) continue;
+    if (!found || range.to - range.from < found.to - found.from) found = range;
+  }
+  return found;
+}
+
 /**
- * Puts the selection where a right-click is: kept where the pointer is inside it, else the word
- * under the pointer, as the Mac selects it, and the caret where there is none. The editor's word is
- * the Mac's (an apostrophe inside a word is part of it, `don't`), and the one the spell checker is
- * asked about; CodeMirror's own, which splits at the apostrophe, is for where the editor reads none.
+ * Puts the selection where a right-click is: kept where the pointer is inside it, else the whole of
+ * what marks the place (`marked`: a comment, a change, a highlight, a misspelled word or a grammar
+ * mistake's stretch, #1576: the marked piece is what is meant, and no word of it is highlighted
+ * besides), else the word under the pointer, as the Mac selects it, and the caret where there is
+ * none. The editor's word is the Mac's (an apostrophe inside a word is part of it, `don't`), and the
+ * one the spell checker is asked about; CodeMirror's own, which splits at the apostrophe, is for
+ * where the editor reads none.
  */
-function moveSelectionTo(editor: Editor, pos: number): void {
+function moveSelectionTo(
+  editor: Editor,
+  pos: number,
+  marked: { from: number; to: number } | null = null,
+): void {
   const { view } = editor;
   const { main } = view.state.selection;
   if (!main.empty && pos >= main.from && pos <= main.to) return;
+  if (marked) {
+    view.dispatch({
+      selection: EditorSelection.range(marked.from, marked.to),
+      userEvent: 'select.pointer',
+    });
+    return;
+  }
   const word = editor.wordAt(pos) ?? view.state.wordAt(pos);
   view.dispatch({
     selection: word ? EditorSelection.range(word.from, word.to) : EditorSelection.cursor(pos),
@@ -240,7 +277,12 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
 
   /** Draws the bar as the registry has it now, with the spelling rows above it if there are any. */
   const draw = (rows: SpellingRows | null) => {
-    drawn = drawPanel(panel, bar(), rows, bubble, handlers, () => hideHint());
+    drawn = drawPanel(panel, bar(), rows, bubble, handlers, (menu) => {
+      hideHint();
+      // A menu that opens shows its items as they are now, not as they were asked ahead of time
+      // while the person typed (`askingAhead`).
+      if (menu !== null) refresh();
+    });
   };
 
   /** Draws the items as the registry has them now; in place when they are the ones drawn. */
@@ -293,8 +335,11 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     drawn?.openMenu(null);
     hideHint();
     const entries = (): Entry[] =>
-      entriesOf(editor.commands.list(), view.state, options.appCommands?.() ?? [], (id) => {
+      entriesOf(editor.commands.list(), view.state, options.appCommands?.() ?? [], (id, where) => {
         choose();
+        // ⌥↩ and ⌘↩ (#1580): an empty paragraph above or below the caret's block, which the
+        // command then writes its block on, as it does on any empty line.
+        if (where && !editor.openBlock(where)) return;
         editor.commands.run(id);
       });
     const asked = options.askAbout;
@@ -308,15 +353,18 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
             keys: null,
             words: '',
             control: null,
+            block: null,
             kind: 'app',
             run: () => asked(query),
           })
         : null,
-      choose: (entry) => {
+      choose: (entry, where) => {
         // A command of the registry closes the toolbar itself; an app command does, here.
         if (entry.kind === 'app') choose();
-        entry.run();
+        if (where && entry.runAround) entry.runAround(where);
+        else entry.run();
       },
+      canInsert: (where) => editor.canOpenBlock(where),
       leave: () => stopSearch(true),
     });
     panel.setAttribute('data-search', '');
@@ -634,13 +682,17 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     if (!fromKeyboard) {
       // (Over Quarto's columns, the place their drawing reads under the pointer.)
       at = columnsPosAt(view, x, y) ?? view.posAtCoords({ x, y }, false);
-      // Where the right-click is: kept inside a selection, else the word under it, else the caret.
-      moveSelectionTo(editor, at);
+    }
+    // What the spell checker flagged there, with its suggestions, which came with the underline: the
+    // bar never waits for them. (Read before the selection moves: it is the text's, not the caret's.)
+    const flag = editor.spellingAt(at);
+    if (!fromKeyboard) {
+      // Where the right-click is: kept inside a selection, else the whole of the comment, change,
+      // highlight, misspelled word or grammar mistake that marks the place (the narrowest), else the
+      // word under it, else the caret.
+      moveSelectionTo(editor, at, narrowest(flag, options.rangeAt?.({ pos: at, target })));
     }
     const card = options.bubbleAt?.({ pos: at, target: fromKeyboard ? null : target }) ?? null;
-    // What the spell checker flagged there, with its suggestions, which came with the underline: the
-    // bar never waits for them.
-    const flag = editor.spellingAt(at);
     const rows: typeof spelling = flag
       ? {
           rows: {
@@ -765,14 +817,19 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       // Suggestions are for the word where it was found: text that moves takes them away.
       if (update.docChanged && spelling) dropSpelling();
       // The review card is for the place as it was: text that moves takes it away too.
+      // At every keystroke the items are asked ahead of time (`askingAhead`): one whose answer costs
+      // more than a keystroke gives the one it gave last, and says when it has asked itself.
       if (update.docChanged && bubble) {
         bubble = null;
         if (!searching) {
-          draw(spelling?.rows ?? null);
+          askingAhead(() => draw(spelling?.rows ?? null));
           placeAgain();
         }
       }
-      if (update.selectionSet || update.docChanged) refresh();
+      if (update.selectionSet || update.docChanged) askingAhead(refresh);
+      else if (update.transactions.some((tr) => tr.effects.some((e) => e.is(commandsSettled)))) {
+        refresh();
+      }
     }),
   ]);
 

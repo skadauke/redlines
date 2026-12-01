@@ -12,6 +12,8 @@
 //   marker with nothing after it as a numbered list in the item, so the period is written escaped
 //   (`- 1\.`), which stays text (#666). A space after it takes the backslash away: the numbered sublist (#512).
 // - A row of cells, `| a | b |`, and Return: the table's delimiter row (and a first row to type in).
+// - The first letter in an empty item right over its nested list numbered from other than 1: a
+//   blank line between, or the list would be more of the item's text (#1814).
 
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
@@ -114,7 +116,7 @@ const closeFence = EditorState.transactionFilter.of((tr) => {
             (g) =>
               g.close?.from === main.head &&
               g.content.to === main.head &&
-              /^\n*$/.test(start.sliceDoc(g.content.from, line.from)),
+              /^(?:<!--split [a-z0-9]+-->)?\n*$/.test(start.sliceDoc(g.content.from, line.from)),
           ),
       );
     if (!mine) return tr;
@@ -228,5 +230,75 @@ const startSublist = EditorState.transactionFilter.of((tr) => {
   };
 });
 
+/**
+ * The first character typed in an empty item whose nested list starts right under it with an item
+ * that can't interrupt a paragraph (a number other than 1, or an empty item): a blank line goes
+ * between, or the list would read as more text of the item. Return at the end of an item's text
+ * leaves such an empty item above the item's nested list, which it takes (#1814).
+ */
+const apartFromList = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || !tr.isUserEvent('input.type') || tr.isUserEvent('input.type.compose')) {
+    return tr;
+  }
+  const { startState: start } = tr;
+  if (start.field(viewModeField, false) === 'raw') return tr;
+  const { main } = start.selection;
+  if (start.selection.ranges.length > 1 || !main.empty) return tr;
+  let typed: string | null = null;
+  let single = true;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
+    if (fromA !== main.head || toA !== main.head || typed !== null) single = false;
+    typed = text.toString();
+  });
+  if (!single || !typed || /\n/.test(typed)) return tr;
+  const { doc } = start;
+  const line = doc.lineAt(main.head);
+  if (line.number >= doc.lines) return tr;
+  // The caret's line is an empty item: its syntax, and markers of the tracked layer.
+  const bare = (text: string) => text.replace(/<!--[^]*?-->/g, '');
+  const item = /^((?:[ \t]*>)*[ \t]*)(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.exec(
+    bare(line.text),
+  );
+  if (!item || /\S/.test(bare(start.sliceDoc(main.head, line.to)))) return tr;
+  const column = bare(line.text).length;
+  // The next line starts an item in it, one that can't interrupt a paragraph: a marker before a
+  // comment's opener is an item with text.
+  const next = doc.line(line.number + 1).text;
+  const quotes = /^(?:[ \t]*>)*/.exec(item[1]!)?.[0] ?? '';
+  if (!next.startsWith(quotes)) return tr;
+  const child = /^([ \t]*)(?:(\d{1,9})[.)]|[-*+])([ \t]+\S)?/.exec(next.slice(quotes.length));
+  if (!child || quotes.length + child[1]!.length < column) return tr;
+  const number = child[2];
+  if (number === undefined ? child[3] : number === '1' && child[3]) return tr;
+  // At the start of the list's line: the caret follows the typed text, not the blank line.
+  if (start.field(trackingField, false)) {
+    // With Track Changes on, only in new text of the author's own (the replacement that Return
+    // wrote): elsewhere the format would write the two changes apart, around marks of their own.
+    const handle = start.facet(authorFacet)?.handle;
+    const own = start
+      .field(parsedField)
+      .marks.some(
+        (mark) =>
+          (mark.kind === 'ins' || mark.kind === 'sub') &&
+          mark.entry.by === handle &&
+          mark.segments.some(
+            (g) => g.content.from <= main.head && g.content.to >= doc.line(line.number + 1).to,
+          ),
+      );
+    if (!own) return tr;
+  }
+  const blank = `${quotes.replace(/[ \t]+$/, '')}\n`;
+  return {
+    changes: [
+      { from: main.head, insert: typed },
+      { from: line.to + 1, insert: blank },
+    ],
+    selection: EditorSelection.cursor(main.head + String(typed).length),
+    annotations: annotationsOf(tr),
+    effects: tr.effects,
+    scrollIntoView: tr.scrollIntoView,
+  };
+});
+
 /** Typed syntax that needs more than typing. Below the tracked layer's filter, which runs after. */
-export const typedSyntax = Prec.low([closeFence, escapeMarker, startSublist]);
+export const typedSyntax = Prec.low([closeFence, escapeMarker, startSublist, apartFromList]);

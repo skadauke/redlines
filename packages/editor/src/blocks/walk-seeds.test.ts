@@ -800,7 +800,7 @@ describe('walk seed 207 (#1117): ⌥↓ in the new text of a substitution that h
       tc: true,
       // The first Tab is the first item of its list, which nothing can go under.
       expect: {
-        refusal: "The first item of a list can't be indented: there is no item to put it under.",
+        refusal: 'The first item has no item above it to go under.',
       },
     },
   ]);
@@ -852,8 +852,56 @@ describe('walk seeds 186, 24 and 265 (fuzz 300): a moved copy edited by the move
       // The walk's document has stray blank lines of its own, which the walk holds it to no more than.
       skip: { 'stray-blank-line': 'the start document has them' },
       expect: {
-        refusal: "The first item of a list can't be indented: there is no item to put it under.",
+        refusal: 'The first item has no item above it to go under.',
       },
     },
   ]);
+});
+
+// #1821 (walk seed 583 of lane W25's selection walks): Undo after Shift-Return over a selection
+// gives back the state before the key. The key deletes the selection, then writes the line break,
+// one step to undo. Where Track Changes refused the hard break (after another person's comment at
+// the end of an item's text) its other form, a new item, was a step of its own; and where the
+// tracked layer widened the deletion over the items, the history closed the deletion's step to the
+// break. Undo took back the break alone.
+const COMMENTED =
+  '1. ‸a <!--cmt zb6x-->b<!--/zb6x--> c⏎⏎<!-- redlines⏎version: 1⏎people:⏎  ada: {name: Ada Lovelace}⏎  bo: {name: Bo Chen}⏎comments:⏎  zb6x:⏎    by: bo⏎    at: 2026-10-13T22:40Z⏎    text: |-⏎      A note.⏎-->⏎';
+/** The document of lane W26's selection walk 112: the deletion over two items is widened. */
+const WIDENED =
+  '1. éclair <!--cmt qcwj--> <!--hl jcdn--><!--del qjg4 alpha--> alpha 😀\n   éclair alpha delta<!--/jcdn--> <!--cmt nj5c-->👨‍👩‍👧<!--/nj5c--> <!--ins cmf5-->alpha <!--cmt rbbs-->alpha<!--/cmf5--> a-b<!--/rbbs--> <sup>*beta*</sup>‸\n2. delta <!--ins frjm-->a-b gamma a-b beta <!--cmt c8fd--><!--/frjm--> :smile::tent: <!--ins njnr--><!--del p38h 😀 café line\\nbreak--><!--/njnr--> <!--cmt bcrm-->_42_ <!--hl rpgr--><!--cmt hs6d--><!--del ksf2 x x--> 42 ❤️alpha<!--/hs6d--> <!--cmt vzxj--><!--hl w4vm-->gamma x<!--/w4vm--> <!--cmt wfkt-->\\<sup>a-b</sup><!--/wfkt--><!--/vzxj--> <!--sub z86d gamma éclair {\\{y}}-->a-b alpha delta <!--cmt dfm3-->😀 gamma **<sub>delta</sub>**<!--/dfm3--><!--/z86d--><!--/rpgr--><!--/bcrm--> <sub class="s">gamma</sub> beta\n\n1. delta 😀 a-b\n   café\n2. café <sup>a-b a-b</sup> <!--sub dnmd x-->delta<!--/dnmd--> <!--cmt zz9s-->\\*literal\\* <!--cmt m34p--> gamma café<!--/zz9s-->\n\n<!-- redlines\n# If git shows a merge conflict in this block, keep both sides. The order of entries doesn\'t matter.\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n  claude-ada: {name: Claude, agent: true, for: ada}\nmarks:\n  jcdn: {by: claude-ada, at: 2026-10-13T22:30Z}\n  qjg4: {by: claude-ada, at: 2026-10-13T22:30Z}\n  cmf5: {by: bo, at: 2026-10-13T22:30Z}\n  frjm: {by: claude-ada, at: 2026-10-13T22:30Z}\n  njnr: {by: claude-ada, at: 2026-10-13T22:30Z}\n  p38h: {by: bo, at: 2026-10-13T22:30Z}\n  rpgr: {by: bo, at: 2026-10-13T22:30Z}\n  ksf2: {by: bo, at: 2026-10-13T22:30Z}\n  w4vm: {by: ada, at: 2026-10-13T22:30Z}\n  z86d: {by: bo, at: 2026-10-13T22:30Z}\n  dnmd: {by: ada, at: 2026-10-13T22:30Z}\ncomments:\n  qcwj:\n    by: claude-ada\n    at: 2026-10-13T22:40Z\n    quote: |-\n      gamma\n    text: |-\n      A note.\n  nj5c:\n    by: bo\n    at: 2026-10-13T22:40Z\n    text: |-\n      Is this back\\slash?\n  rbbs:\n    by: claude-ada\n    at: 2026-10-13T22:40Z\n    text: |-\n      A note.\n  c8fd:\n    by: claude-ada\n    at: 2026-10-13T22:40Z\n    quote: |-\n      éclair éclair\n    text: |-\n      Is this back\\slash?\n  bcrm:\n    by: claude-ada\n    at: 2026-10-13T22:40Z\n    text: |-\n      Is this q\\|r?\n  hs6d:\n    by: ada\n    at: 2026-10-13T22:40Z\n    text: |-\n      A note.\n  vzxj:\n    by: claude-ada\n    at: 2026-10-13T22:40Z\n    quote: |-\n      gamma\n    text: |-\n      A note.\n  wfkt:\n    by: ada\n    at: 2026-10-13T22:40Z\n    quote: |-\n      gamma\n    text: |-\n      Is this \\x60c\\x60?\n  dfm3:\n    by: bo\n    at: 2026-10-13T22:40Z\n    quote: |-\n      a-b gamma\n    text: |-\n      A note.\n  zz9s:\n    by: claude-ada\n    at: 2026-10-13T22:40Z\n    quote: |-\n      42 😀\n    text: |-\n      A note.\n  m34p:\n    by: ada\n    at: 2026-10-13T22:40Z\n    quote: |-\n      éclair\n    text: |-\n      Is this q\\|r?\n-->\n';
+describe('#1821: Undo after Shift-Return over a selection gives the state back', () => {
+  scriptRows(
+    [true, false].flatMap((tc): Script[] => [
+      {
+        name: `to the end of an item that ends in another person's comment, Track Changes ${tc ? 'on' : 'off'}`,
+        doc: COMMENTED,
+        keys: [{ type: 'x' }, 'Shift-ArrowDown', 'Shift-Enter', 'Mod-z'],
+        tc,
+        expect: {},
+      },
+      {
+        name: `a deletion over two items that the tracked layer widens, Track Changes ${tc ? 'on' : 'off'}`,
+        doc: WIDENED,
+        keys: ['Shift-ArrowUp', 'Shift-ArrowDown', 'Shift-Enter'],
+        tc,
+        expect: {},
+      },
+      {
+        name: `across two items, Track Changes ${tc ? 'on' : 'off'}`,
+        doc: '1. a <ins>b</ins> c‸⏎2. d <ins>e</ins> f',
+        keys: ['Shift-ArrowDown', 'Shift-Enter', 'Mod-z'],
+        tc,
+        expect: {},
+      },
+      {
+        name: `across two items, from the line above, Track Changes ${tc ? 'on' : 'off'}`,
+        doc: '1. a <ins>b</ins> c‸⏎2. d <ins>e</ins> f',
+        keys: ['Shift-ArrowUp', 'Shift-ArrowDown', 'Shift-Enter'],
+        tc,
+        expect: {},
+      },
+    ]),
+    // The widened deletion writes the other people's marks of two items again: seconds.
+    180_000,
+  );
 });

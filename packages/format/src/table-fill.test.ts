@@ -25,7 +25,6 @@ import {
 } from './test-helpers.ts';
 import { newestView, originalView } from './views.ts';
 
-const ONE_LINE = 'In a table, write a pipe as \\| and a line break as <br>.';
 const HEAD = '| a | b | c |\n| --- | --- | --- |\n';
 const rowsOf = (text: string) => blockLeaves(text).find((leaf) => leaf.kind === 'table')?.rows;
 const exact = (text: string) => bodyOf(text).replace(/\s+$/, '');
@@ -189,20 +188,23 @@ describe('typing into a cell the row lacks', () => {
     expect(lines(bodyOf(written))[2]).toBe('| 1 |  |');
   });
 
-  it('takes a typed pipe as the format does: refused, and the escaped one is no pipe', () => {
+  it('takes a typed pipe as the format does: written escaped, and the escaped one is no pipe', () => {
     for (const tracked of [true, false]) {
-      expect(() => fill(`${HEAD}| 1 |`, 1, 2, 'a|b', tracked)).toThrow(ONE_LINE);
-      expect(() => fill(`${HEAD}| 1 |`, 1, 2, 'a\nb', tracked)).toThrow(ONE_LINE);
+      // A pipe and a line break typed into the cell are written as a cell holds them (#1601).
+      const typed = fill(`${HEAD}| 1 |`, 1, 2, 'a|b\nc', tracked);
+      expect(rowsOf(newestView(typed.after).text)?.[1]).toEqual(['1', '', 'a|bc']);
+      expect(exact(newestView(typed.after).text)).toBe(`${HEAD}| 1 | | a\\|b<br>c |`);
       const ok = fill(`${HEAD}| 1 |`, 1, 2, 'a\\|b<br>c', tracked);
       expect(exact(newestView(ok.after).text)).toBe(`${HEAD}| 1 | | a\\|b<br>c |`);
       expect(rowsOf(newestView(ok.after).text)?.[1]).toEqual(['1', '', 'a|bc']);
     }
   });
 
-  it('refuses a cell the row has, a row that is none, and a column the table lacks', () => {
+  it('writes nothing for a cell the row has, and refuses a row that is none and a column the table lacks', () => {
     for (const tracked of [true, false]) {
+      // A cell the row has is there to put a caret in: no change, and no message (#1601).
+      expect(fill(`${HEAD}| 1 |`, 1, 0, 'x', tracked).done.changes).toEqual([]);
       for (const [row, col] of [
-        [1, 0],
         [0, 1],
         [2, 1],
         [1, 3],
@@ -217,7 +219,7 @@ describe('typing into a cell the row lacks', () => {
     const text = file(`${HEAD}| 1 |`);
     expect(() =>
       tableEdit(text, { kind: 'fillCells', table: 3, row: 1, col: 1 }, context(ada)),
-    ).toThrow('There is no table there.');
+    ).toThrow('That table is no longer there.');
   });
 
   it('writes the text of the author’s own inserted row as part of the row, with no mark', () => {

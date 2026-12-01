@@ -25,6 +25,8 @@ export { idsIn, isId, newId } from './ids.ts';
 export { decodePayload, encodePayload } from './payload.ts';
 export { plainPayload } from './changes.ts';
 export { describePictureChange, pictureOf } from './picture-change.ts';
+export { embeddedPictures, hideEmbedded, lighten, standInOf, withoutEmbedded } from './embedded.ts';
+export type { EmbeddedPicture, LightDocument } from './embedded.ts';
 export type { Picture } from './picture-change.ts';
 export { parse, parseStats } from './parse.ts';
 export type { Change as ParseChange } from './scan.ts';
@@ -63,7 +65,13 @@ export {
   rejectMarks,
 } from './decide.ts';
 export { suggestionOf, suggestions } from './suggestion.ts';
-export { formatChange, NUMBERED_CHILD as OUTDENT_NUMBERED_CHILD } from './format-blocks.ts';
+export {
+  formatChange,
+  INSIDE as TYPE_INSIDE,
+  NUMBERED_CHILD as OUTDENT_NUMBERED_CHILD,
+  QUOTE_BLOCKS as TYPE_QUOTE_BLOCKS,
+  QUOTE_PARAGRAPHS as TYPE_QUOTE_PARAGRAPHS,
+} from './format-blocks.ts';
 export { parseFormatOps } from './format-ops.ts';
 export { ALERT_LINE, GITHUB_TYPES, calloutWord, typeOfWord } from './callout.ts';
 export { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
@@ -74,8 +82,14 @@ export type {
   InlineFormat,
   ParsedFormatOp,
 } from './format-ops.ts';
-export { fineFormat, trackedFormat, trackedFormatRanges, untrackedFormat } from './formatting.ts';
-export { serializeLedger, setLedger } from './ledger-write.ts';
+export {
+  fineFormat,
+  trackedFormat,
+  trackedFormatRanges,
+  untrackedFormat,
+  untrackedWhat,
+} from './formatting.ts';
+export { serializeLedger, setLedger, UNREADABLE_LEDGER } from './ledger-write.ts';
 export type { SetLedgerOptions } from './ledger-write.ts';
 export {
   applyLedgerOp,
@@ -104,6 +118,7 @@ export { recordTracking, setView } from './settings.ts';
 export {
   fineEdit,
   fineEdits,
+  pendingInTheWay,
   readsOtherAtBoundary,
   trackedEdit,
   trackedEdits,
@@ -111,7 +126,8 @@ export {
 } from './track.ts';
 export type { TrackedEdits } from './track.ts';
 export { emptiedFormats, standsWhole } from './emptied-formats.ts';
-export { DIV_IN_ITEM, DIV_IN_ITEM_ASK } from './inline.ts';
+export { SYNTAX_ONLY } from './inline.ts';
+export { tierOfCode } from './refusals.ts';
 export { rangeEdge, untrackedEdit } from './untracked.ts';
 export type { UntrackedContext } from './untracked.ts';
 export { newestView, originalView, reviewView, threadEntries } from './views.ts';

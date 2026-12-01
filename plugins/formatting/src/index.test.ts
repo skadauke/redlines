@@ -164,6 +164,175 @@ describe('inline formats', () => {
   });
 });
 
+// A block type the format refuses for what holds the block is grayed with the format's words, not
+// refused after the click (#1601); where the format makes it, it is not grayed.
+describe('block types grayed for their container (#1601)', () => {
+  const INSIDE =
+    "A block inside a list or a quote can't change type. Change the list item or the quote it is in.";
+  const PARAGRAPHS = "A quote of more than one paragraph can't change type.";
+  const cases: [string, string, string, string | undefined][] = [
+    ['> one\n>\n> two\n', 'one', 'block.h1', PARAGRAPHS],
+    ['> one\n>\n> two\n', 'two', 'block.ul', PARAGRAPHS],
+    ['> - a\n> - b\n', 'a', 'block.quote', INSIDE],
+    ['> # Title\n', 'Title', 'block.h2', INSIDE],
+    ['- a\n\n  para\n', 'para', 'block.ol', INSIDE],
+    ['- a\n\n  para\n', 'para', 'block.ul', INSIDE],
+    // Made by the format: not grayed.
+    ['> quoted text\n', 'quoted', 'block.h1', undefined],
+    ['> quoted text\n', 'quoted', 'block.ul', undefined],
+    ['- a\n  - b\n', 'b', 'block.ol', undefined],
+    ['- one\n- two\n', 'two', 'block.ol', undefined],
+  ];
+  for (const tracking of [false, true]) {
+    it.each(cases)(`%j at %s, %s (tracking ${tracking})`, (doc, at, id, reason) => {
+      const { editor, refused, notices } = mount(doc, { tracking });
+      select(editor, doc.indexOf(at) + 1);
+      expect(editor.getUiState().disabledReasons[id]).toBe(reason);
+      const ran = editor.commands.run(id);
+      if (reason) {
+        expect(ran).toBe(false);
+        expect(refused).toEqual([reason]);
+        expect(editor.getDoc()).toBe(doc);
+      } else {
+        expect(ran).toBe(true);
+        expect(notices).toEqual([]);
+      }
+    });
+  }
+
+  // A selection is judged by what the format does with it: items selected together are a list
+  // that changes kind; Body and the edges of a line are grayed where the format refuses them.
+  const ranged: [string, number, number, string, string | undefined][] = [
+    ['- one\n- two\n', 0, 12, 'block.ol', undefined],
+    ['- one\n- two\n', 0, 5, 'block.ol', undefined],
+    ['- one\n- two\n', 6, 11, 'block.task', undefined],
+    ['Intro.\n\n- First.\n- Second.\n\nOutro.\n', 8, 16, 'block.ol', undefined],
+    ['Intro.\n\n- First.\n- Second.\n\nOutro.\n', 8, 16, 'block.task', undefined],
+    ['- a\n  more\n', 0, 3, 'block.ol', undefined],
+    ['> one\n>\n> two\n', 3, 3, 'block.body', PARAGRAPHS],
+    ['> one\n>\n> two\n', 0, 14, 'block.body', PARAGRAPHS],
+    ['> - a\n> - b\n', 4, 4, 'block.body', INSIDE],
+    ['> one\n>\n> two\n', 0, 0, 'block.h1', PARAGRAPHS],
+    ['> one\n>\n> two\n', 8, 8, 'block.h1', PARAGRAPHS],
+    ['- a\n\n  para\n', 5, 11, 'block.ol', INSIDE],
+    ['- a\n\n  para\n', 6, 6, 'block.ul', INSIDE],
+  ];
+  for (const tracking of [false, true]) {
+    it.each(ranged)(`%j %i..%i, %s (tracking ${tracking})`, (doc, anchor, head, id, reason) => {
+      const { editor, refused } = mount(doc, { tracking });
+      select(editor, anchor, head);
+      expect(editor.getUiState().disabledReasons[id]).toBe(reason);
+      const ran = editor.commands.run(id);
+      if (reason) {
+        expect(ran).toBe(false);
+        expect(refused).toEqual([reason]);
+      } else expect(ran).toBe(true);
+    });
+  }
+
+  it('never grays a block type the format makes, at any caret or selection (a sweep)', () => {
+    // Each command run past its gray (its own `run`) on every place: what is grayed is refused.
+    const docs = ['- one\n- two\n', '> one\n>\n> two\n', '> - a\n> - b\n', '- a\n\n  para\n'];
+    const ids = ['block.body', 'block.h1', 'block.quote', 'block.ul', 'block.ol', 'block.task'];
+    for (const doc of docs) {
+      for (const id of ids) {
+        const { editor } = mount(doc);
+        const command = editor.commands.list().find((one) => one.id === id)!;
+        for (let anchor = 0; anchor <= doc.length; anchor += 2) {
+          for (let head = anchor; head <= doc.length; head += 3) {
+            if (editor.getDoc() !== doc) editor.setDoc(doc);
+            select(editor, anchor, head);
+            const reason = editor.getUiState().disabledReasons[id];
+            if (reason === undefined || !/can't change type/.test(reason)) continue;
+            expect(command.run(editor), `${JSON.stringify(doc)} ${anchor}..${head} ${id}`).toBe(
+              false,
+            );
+          }
+        }
+      }
+    }
+  }, 60_000);
+
+  it('grays exactly where the click is refused for what holds the block (a sweep)', () => {
+    // Both ways: a grayed command would be refused or do nothing, and one that isn't grayed is
+    // never refused in the words of what holds its block. The documents are the review's of #1752:
+    // fenced code in an item, nested items, a heading in an item, an item with a quote or a heading
+    // under it.
+    const CONTAINER = /can't change type/;
+    const docs = [
+      '- a\n\n  ```\n  code\n  ```\n',
+      '- a\n  - b\n    - c\n- d\n',
+      '1. a\n   1. b\n2. c\n',
+      '- a\n\n  # h\n',
+      '- a\n\n> q\n',
+      '- a\n\n# h\n',
+      '> one\n>\n> two\n',
+      '- a\n\n  para\n',
+    ];
+    const ids = ['block.body', 'block.h1', 'block.quote', 'block.ul', 'block.ol', 'block.task'];
+    const wrong: string[] = [];
+    for (const tracking of [false, true]) {
+      for (const doc of docs) {
+        for (const id of ids) {
+          const { editor, notices } = mount(doc, { tracking });
+          const command = editor.commands.list().find((one) => one.id === id)!;
+          for (let anchor = 0; anchor <= doc.length; anchor++) {
+            for (let head = anchor; head <= doc.length; head += 2) {
+              if (editor.getDoc() !== doc) editor.setDoc(doc);
+              select(editor, anchor, head);
+              const reason = editor.getUiState().disabledReasons[id];
+              notices.length = 0;
+              const ran = command.run(editor);
+              const changed = editor.getDoc() !== doc;
+              const label = `${JSON.stringify(doc)} ${anchor}..${head} ${id} tracking ${tracking}`;
+              if (reason !== undefined && CONTAINER.test(reason) && ran && changed) {
+                wrong.push(`grayed, made: ${label}`);
+              }
+              if (reason === undefined && notices.some((said) => CONTAINER.test(said))) {
+                wrong.push(`not grayed, refused: ${label}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 180_000);
+
+  it('never throws for a selection in blank lines, an empty document or at the very end', () => {
+    // The review of #1769: a selection from a leading blank line gave the format a range outside
+    // the text it was asked about, and the menus' state threw.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const tracking of [false, true]) {
+        for (const doc of ['\n- a\n', '\n\n> q\n\n', '', '- a\n\n\n', '- a\n- b']) {
+          const { editor } = mount(doc, { tracking });
+          for (let anchor = 0; anchor <= doc.length; anchor++) {
+            for (let head = anchor; head <= doc.length; head++) {
+              select(editor, anchor, head);
+              const label = `${JSON.stringify(doc)} ${anchor}..${head} tracking ${tracking}`;
+              expect(() => editor.getUiState(), label).not.toThrow();
+              expect(() => editor.commands.run('block.ol'), label).not.toThrow();
+              if (editor.getDoc() !== doc) editor.setDoc(doc);
+            }
+          }
+        }
+      }
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  }, 60_000);
+
+  it('is not grayed in a list whose items hold a tracked change of type', () => {
+    const { editor } = mount('Intro.\n\n- First.\n- Second.\n', { tracking: true });
+    select(editor, 'Intro.\n\n- F'.length, 'Intro.\n\n- First.\n- Sec'.length);
+    expect(editor.commands.run('block.ol')).toBe(true);
+    select(editor, editor.getDoc().indexOf('First.'), editor.getDoc().indexOf('Second.') + 2);
+    expect(editor.getUiState().disabledReasons['block.task']).toBeUndefined();
+  });
+});
+
 describe('blocks', () => {
   it('makes the caret block a heading, and back to body', () => {
     const { editor } = mount('Title\n\nBody text.\n');
@@ -204,12 +373,10 @@ describe('blocks', () => {
     select(editor, 4);
     // The first item has nothing to go under: Indent is disabled, and says why.
     expect(editor.getUiState().disabledReasons['block.indent']).toBe(
-      "The first item of a list can't be indented: there is no item to put it under.",
+      'The first item has no item above it to go under.',
     );
     editor.commands.run('block.indent');
-    expect(refused).toEqual([
-      "The first item of a list can't be indented: there is no item to put it under.",
-    ]);
+    expect(refused).toEqual(['The first item has no item above it to go under.']);
     refused.length = 0;
     // A top-level item is under no item to come out of.
     editor.commands.run('block.outdent');
@@ -357,11 +524,23 @@ describe('blocks', () => {
     select(code.editor, 6);
     expect(code.editor.commands.run('block.code')).toBe(false);
     expect(code.refused).toEqual(['This is already a code block.']);
+    // The command is grayed with that reason as its hint, so the click is never made (#1601).
+    expect(code.editor.getUiState().disabledReasons['block.code']).toBe(
+      'This is already a code block.',
+    );
 
+    // Grayed, with its reason as the hint, where it would wrap text in a quote or a list (#1601).
     const quoted = mount('> quoted text\n');
     select(quoted.editor, 2, 8);
+    const inQuote =
+      "A code block can't be made inside a list or a quote yet. Put the caret outside the list or quote to add one.";
+    expect(quoted.editor.getUiState().disabledReasons['block.code']).toBe(inQuote);
     expect(quoted.editor.commands.run('block.code')).toBe(false);
-    expect(quoted.notices).toHaveLength(1);
+    expect(quoted.refused).toEqual([inQuote]);
+    expect(quoted.editor.getDoc()).toBe('> quoted text\n');
+    // A caret in a quote inserts one below it: not grayed.
+    select(quoted.editor, 4);
+    expect(quoted.editor.getUiState().disabledReasons['block.code']).toBeUndefined();
   });
 });
 
@@ -463,6 +642,32 @@ describe('blocks on an empty line (#167)', () => {
     expect(notices.concat(refused)).toEqual([
       "Write the item first. An item with no text can't change type.",
     ]);
+  });
+});
+
+describe('an item with no text, in a selection that reaches one with text (#1601)', () => {
+  const reasonOf = (editor: Editor, id: string) => editor.getUiState().disabledReasons[id];
+
+  it.each([
+    [2, 4],
+    [2, 7],
+  ])('does not gray Numbered List and Checkboxes at %i..%i, which make the list', (from, to) => {
+    const doc = '- \n- b\n';
+    for (const id of ['block.ol', 'block.task']) {
+      const { editor } = mount(doc);
+      select(editor, from, to);
+      expect(reasonOf(editor, id), id).toBeUndefined();
+      expect(editor.commands.run(id), id).toBe(true);
+      expect(editor.getDoc(), id).not.toBe(doc);
+    }
+  });
+
+  it('still grays them on the item with no text alone', () => {
+    const { editor } = mount('- \n- b\n');
+    select(editor, 1, 2);
+    expect(reasonOf(editor, 'block.ol')).toBe(
+      "Write the item first. An item with no text can't change type.",
+    );
   });
 });
 
@@ -652,8 +857,46 @@ describe('link popover, keeping the address', () => {
 });
 
 describe('what formatting says when it does nothing', () => {
-  it('says so for a selection of only a marker', () => {
-    const doc = 'One <!--ins k3x9-->two<!--/k3x9--> three.\n';
+  it('formats the text of a change whose marker is all the selection holds (#1601)', () => {
+    // Ada's own insertion, as the ledger says.
+    const doc =
+      'One <!--ins k3x9-->two<!--/k3x9--> three.\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\nmarks:\n  k3x9: {by: ada, at: 2026-11-30T09:00Z}\n-->\n';
+    const { editor, refused } = mount(doc, { tracking: true });
+    select(editor, 6, 14);
+    expect(editor.getUiState().disabledReasons['format.bold']).toBeUndefined();
+    expect(editor.commands.run('format.bold')).toBe(true);
+    expect(refused).toEqual([]);
+    expect(editor.getDoc()).toContain('**two**');
+    // The closer's marker takes the same text.
+    const again = mount(doc, { tracking: true });
+    select(again.editor, doc.indexOf('<!--/k3x9') + 3, doc.indexOf('<!--/k3x9') + 6);
+    expect(again.editor.commands.run('format.italic')).toBe(true);
+    expect(again.editor.getDoc()).toContain('*two*');
+  });
+
+  it('toggles the format of a change whose marker is all the selection holds (#1813 review)', () => {
+    // Ada's own insertion of bold text: Bold on its marker takes the bold off, as Bold on the text
+    // does, with Track Changes on and off.
+    const ledger =
+      '\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\nmarks:\n  k3x9: {by: ada, at: 2026-11-30T09:00Z}\n-->\n';
+    const doc = `One <!--ins k3x9-->**two**<!--/k3x9--> three.${ledger}`;
+    for (const tracking of [true, false]) {
+      const { editor, refused } = mount(doc, { tracking });
+      select(editor, 6, 14);
+      expect(editor.commands.run('format.bold'), String(tracking)).toBe(true);
+      expect(refused, String(tracking)).toEqual([]);
+      expect(editor.getDoc(), String(tracking)).toContain('<!--ins k3x9-->two<!--/k3x9-->');
+    }
+    // And on text that is not bold yet, it puts it on.
+    const plain = `One <!--ins k3x9-->*two*<!--/k3x9--> three.${ledger}`;
+    const { editor } = mount(plain, { tracking: true });
+    select(editor, 6, 14);
+    expect(editor.commands.run('format.italic')).toBe(true);
+    expect(editor.getDoc()).toContain('<!--ins k3x9-->two<!--/k3x9-->');
+  });
+
+  it('says so for a selection of only the marker of a deletion, which holds no text', () => {
+    const doc = 'One <!--del k3x9 two--> three.\n';
     const { editor, refused } = mount(doc, { tracking: true });
     select(editor, 6, 14);
     expect(editor.commands.run('format.bold')).toBe(false);
@@ -661,19 +904,33 @@ describe('what formatting says when it does nothing', () => {
     expect(editor.getDoc()).toBe(doc);
   });
 
-  it('says a list item cannot become a heading or a quote', () => {
-    const { editor, refused } = mount('- One\n- Two\n');
+  it('takes a list item out of its list to be a heading or a quote (#1601)', () => {
+    const heading = mount('- One\n- Two\n');
+    select(heading.editor, 3);
+    expect(heading.editor.getUiState().disabledReasons['block.h2']).toBeUndefined();
+    expect(heading.editor.commands.run('block.h2')).toBe(true);
+    expect(heading.editor.getDoc()).toBe('## One\n- Two\n');
+    const quote = mount('Intro.\n\n- One\n- Two\n');
+    select(quote.editor, 11);
+    expect(quote.editor.commands.run('block.quote')).toBe(true);
+    expect(quote.editor.getDoc()).toBe('Intro.\n\n> One\n- Two\n');
+    const under = mount('- One\n- Two\n- Three\n');
+    select(under.editor, 9);
+    expect(under.editor.commands.run('block.h3')).toBe(true);
+    expect(under.editor.getDoc()).toBe('- One\n### Two\n- Three\n');
+    // Tracked, the list is replaced where a unit holds the change: one change, which rejecting
+    // takes back.
+    const tracked = mount('- One\n- Two\n', { tracking: true });
+    select(tracked.editor, 3);
+    expect(tracked.editor.commands.run('block.h2')).toBe(true);
+    expect(tracked.editor.getDoc()).toContain('<!--sub ');
+    // Where the format can't write it, the old words say how to do it by hand.
+    const { editor, refused, notices } = mount('- One\n  - sub\n- Two\n');
     select(editor, 3);
     expect(editor.commands.run('block.h2')).toBe(false);
-    expect(editor.commands.run('block.quote')).toBe(false);
-    expect(refused).toEqual([
+    expect([...refused, ...notices]).toEqual([
       "A list item can't be made into a heading. Take it out of the list first (Shift-Tab, or Backspace at the start of the item).",
-      "A list item can't be made into a quote. Take it out of the list first (Shift-Tab, or Backspace at the start of the item).",
     ]);
-    // The reasons are the hints of the grayed commands.
-    expect(Object.keys(editor.getUiState().disabledReasons)).toEqual(
-      expect.arrayContaining(['block.h2', 'block.quote']),
-    );
   });
 });
 
@@ -772,6 +1029,29 @@ describe('commands in a table', () => {
     expect(editor.getDoc()).toBe(T);
   });
 
+  it('writes nothing when a grayed block command is run past its gray in a cell (#1601)', () => {
+    for (const tracking of [false, true]) {
+      for (const id of [...BLOCKS.filter((each) => each !== 'block.table'), 'insert.quote']) {
+        const { editor, notices } = mount(T, { tracking });
+        select(editor, T.indexOf('one') + 1);
+        const command = editor.commands.list().find((each) => each.id === id)!;
+        expect(command.run(editor), `${id} ${tracking}`).toBe(false);
+        expect(editor.getDoc(), `${id} ${tracking}`).toBe(T);
+        expect(notices.at(-1), id).toMatch(/^A table cell holds inline text/);
+      }
+    }
+    // Insert Alert is another command with the same place.
+    const { editor } = mount(T);
+    select(editor, T.indexOf('one') + 1);
+    expect(
+      editor.commands
+        .list()
+        .find((each) => each.id === 'block.alert')!
+        .run(editor),
+    ).toBe(false);
+    expect(editor.getDoc()).toBe(T);
+  });
+
   it('bolds the text of a cell', () => {
     const { editor } = mount(T);
     select(editor, T.indexOf('one'), T.indexOf('one') + 3);
@@ -810,5 +1090,63 @@ describe('a selection that reaches out of verbatim text is still formatted (revi
     const { editor } = mount(doc);
     select(editor, doc.indexOf('- cc'), doc.length);
     expect(editor.getUiState().disabledReasons['block.indent']).toBeUndefined();
+  });
+});
+
+describe('a refusal said through `refuse`, where the host keeps its refusals (#1561)', () => {
+  /** The plugin on an editor, with the host's ways to say something; `keeps` false is a host with no `refuse`. */
+  function mountHost(doc: string, { tracking = false, keeps = true } = {}) {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const notices: string[] = [];
+    const refusals: string[] = [];
+    const editor = createEditor(parent, { doc, author, tracking });
+    const remove = createFormatting(editor, {
+      author,
+      notice: (message) => notices.push(message),
+      ...(keeps ? { refuse: (message: string) => refusals.push(message) } : {}),
+    });
+    mounted.push({ editor, notices, refused: [], remove });
+    return { editor, notices, refusals };
+  }
+
+  const HEADING = 'Intro.\n\n# Head\n\nEnd.\n';
+  const NO_HEADING_CODE =
+    "A heading can't become a code block while Track Changes is on. Make it body text first.";
+
+  it('is where a command that did nothing says why, and `notice` is not told', () => {
+    const { editor, notices, refusals } = mountHost(HEADING, { tracking: true });
+    select(editor, 10, 14);
+    expect(editor.commands.run('block.code')).toBe(false);
+    expect(refusals).toEqual([NO_HEADING_CODE]);
+    expect(notices).toEqual([]);
+    expect(editor.getDoc()).toBe(HEADING);
+  });
+
+  it('says it through `notice` where the host has no `refuse`, as it always did', () => {
+    const { editor, notices, refusals } = mountHost(HEADING, { tracking: true, keeps: false });
+    select(editor, 10, 14);
+    expect(editor.commands.run('block.code')).toBe(false);
+    expect(notices).toEqual([NO_HEADING_CODE]);
+    expect(refusals).toEqual([]);
+  });
+
+  it('is not where a command says what it did instead, which refuses nothing', () => {
+    const doc = 'Intro.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nEnd.\n';
+    const { editor, notices, refusals } = mountHost(doc, { tracking: true });
+    select(editor, 2, doc.indexOf('| 1') + 4);
+    // Quote over a table goes below it: said, not refused.
+    expect(editor.commands.run('insert.quote')).toBe(true);
+    expect(notices).toEqual([expect.stringMatching(/put below it/)]);
+    expect(refusals).toEqual([]);
+  });
+
+  it('counts for whether a command said something: tags that are no pair are said once', () => {
+    const doc = 'Plain <sub>a *b</sub> c* here.\n';
+    const { editor, refusals, notices } = mountHost(doc);
+    select(editor, doc.indexOf('a *b') + 1);
+    expect(editor.commands.run('format.sub')).toBe(false);
+    expect(refusals).toEqual([expect.stringMatching(/tags/)]);
+    expect(notices).toEqual([]);
   });
 });

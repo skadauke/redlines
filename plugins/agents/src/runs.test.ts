@@ -10,6 +10,7 @@ import {
 import { foldComment } from '@redlines/agent-tools';
 import { isId, parse } from '@redlines/format';
 import type {
+  AgentAccess,
   AgentEvent,
   AgentRequest,
   AgentScope,
@@ -43,7 +44,8 @@ interface Options {
   doc?: string;
   path?: string | null;
   root?: ProjectRoot;
-  scope?: AgentScope;
+  /** What Preferences' Agents may read says; by default, asks the first time. */
+  access?: AgentAccess;
   consent?: Record<string, AgentScope | 'no'>;
   claude?: FakeScript;
   codex?: FakeScript;
@@ -56,6 +58,8 @@ interface Options {
   homeRoots?: readonly string[] | Error;
   /** Where the home folder is, for the host to name. */
   homeFolder?: string;
+  /** Where the links among the home folder's roots lead. */
+  homeLinks?: { from: string; to: string }[];
   /** The folders macOS isn't letting Redlines read; none, or the host fails to say. */
   refused?: readonly { name: string; folder: string }[] | Error;
   /** How Claude is detected, for a test that holds detection. */
@@ -159,7 +163,8 @@ function setup(options: Options = {}): Setup {
     steps: [],
     bases: [],
   };
-  const consent = options.consent ?? { 'claude|/repo': 'folder', 'codex|/repo': 'folder' };
+  // One answer for the folder, for every agent that is held to one (#1594).
+  const consent = options.consent ?? { '*|/repo': 'folder' };
   let ended = 0;
   let lookups = 0;
   const blocked: BlockedNotice[] = [];
@@ -191,7 +196,7 @@ function setup(options: Options = {}): Setup {
       return options.root ?? REPO;
     },
     settings: {
-      defaultScope: () => options.scope ?? 'folder',
+      access: () => options.access ?? 'ask',
       consent: (agent, folder) => consent[`${agent}|${folder}`],
       setConsent: (agent, folder, answer) => {
         consent[`${agent}|${folder}`] = answer;
@@ -208,6 +213,7 @@ function setup(options: Options = {}): Setup {
         : Promise.resolve({
             home: options.homeFolder ?? HOME,
             roots: [...(options.homeRoots ?? HOME_ROOTS)],
+            ...(options.homeLinks === undefined ? {} : { links: options.homeLinks }),
           }),
     onEnded: () => ended++,
   });
@@ -433,7 +439,7 @@ function depsLike(s: Setup) {
     },
     projectRoot: () => Promise.resolve(REPO),
     settings: {
-      defaultScope: () => 'folder' as const,
+      access: () => 'ask' as const,
       consent: () => 'folder' as const,
       setConsent: () => {},
     },
@@ -442,7 +448,7 @@ function depsLike(s: Setup) {
 }
 
 describe('what an agent may read', () => {
-  it('asks once per agent and folder, and remembers the answer in settings', async () => {
+  it('asks once per folder, for every agent, and remembers the answer in settings', async () => {
     const s = setup({ consent: {} });
     const thread = ask(s, '@Claude does it handle CRLF?');
     await vi.waitFor(() =>
@@ -459,7 +465,8 @@ describe('what an agent may read', () => {
 
     s.runs.answerConsent(thread, 'folder');
     await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
-    expect(s.consent).toEqual({ 'claude|/repo': 'folder' });
+    // One answer for the folder, which is no agent's own (#1594).
+    expect(s.consent).toEqual({ '*|/repo': 'folder' });
     expect(s.claude.requests[0]).toMatchObject({ scope: 'folder', folder: '/repo' });
 
     // Not again for Claude in this folder.
@@ -468,8 +475,18 @@ describe('what an agent may read', () => {
     expect(s.claude.requests[1]).toMatchObject({ scope: 'folder', folder: '/repo' });
     await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
 
-    // Codex is asked for itself.
+    // Nor for Codex, which the answer serves too.
     replyInBox(s, '@Codex you too');
+    await vi.waitFor(() => expect(s.codex.requests).toHaveLength(1));
+    expect(s.codex.requests[0]).toMatchObject({ scope: 'folder', folder: '/repo' });
+    await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
+    expect(s.runs.line(thread)).toBeNull();
+    expect(s.consent).toEqual({ '*|/repo': 'folder' });
+  });
+
+  it('asks again after a Not Now, which isn’t remembered', async () => {
+    const s = setup({ consent: {} });
+    const thread = ask(s, '@Codex look');
     await vi.waitFor(() =>
       expect(s.runs.line(thread)).toMatchObject({ kind: 'asking', agent: 'codex' }),
     );
@@ -478,18 +495,18 @@ describe('what an agent may read', () => {
     await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
     expect(s.runs.line(thread)).toBeNull();
     expect(s.codex.requests).toHaveLength(0);
-    expect(s.consent).toEqual({ 'claude|/repo': 'folder' });
+    expect(s.consent).toEqual({});
     replyInBox(s, '@Codex please?');
     await vi.waitFor(() =>
       expect(s.runs.line(thread)).toMatchObject({ kind: 'asking', agent: 'codex' }),
     );
     s.runs.answerConsent(thread, 'folder');
     await vi.waitFor(() => expect(s.codex.requests).toHaveLength(1));
-    expect(s.consent).toEqual({ 'claude|/repo': 'folder', 'codex|/repo': 'folder' });
+    expect(s.consent).toEqual({ '*|/repo': 'folder' });
   });
 
   it('asks again where an earlier version stored a no', async () => {
-    const s = setup({ consent: { 'claude|/repo': 'no' } });
+    const s = setup({ consent: { '*|/repo': 'no' } });
     const thread = ask(s, '@Claude look');
     await vi.waitFor(() =>
       expect(s.runs.line(thread)).toMatchObject({ kind: 'asking', agent: 'claude' }),
@@ -507,7 +524,7 @@ describe('what an agent may read', () => {
         asked.push(path);
         return Promise.resolve(REPO);
       },
-      settings: { defaultScope: () => 'folder', consent: () => undefined, setConsent: () => {} },
+      settings: { access: () => 'ask', consent: () => undefined, setConsent: () => {} },
     });
     const c1 = ask(s, 'Look here.');
     runs.posted({ thread: c1, id: c1, text: '@Claude look' });
@@ -549,14 +566,14 @@ describe('what an agent may read', () => {
     await vi.waitFor(() => expect(s.runs.line(thread)?.kind).toBe('asking'));
     s.runs.answerConsent(thread, 'document');
     await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
-    expect(s.consent).toEqual({ 'claude|/repo': 'document' });
+    expect(s.consent).toEqual({ '*|/repo': 'document' });
     const [request] = s.claude.requests;
     expect(request?.scope).toBe('document');
     expect(request).not.toHaveProperty('folder');
     expect(request?.systemPrompt).toContain('Read only this document.');
 
-    // Preferences can say This document for every folder, and then nothing asks.
-    const t = setup({ consent: {}, scope: 'document' });
+    // Preferences can say Only the document for every folder, and then nothing asks.
+    const t = setup({ consent: {}, access: 'document' });
     ask(t, '@Claude check this');
     await vi.waitFor(() => expect(t.claude.requests).toHaveLength(1));
     expect(t.claude.requests[0]?.scope).toBe('document');
@@ -591,39 +608,111 @@ describe('what an agent may read', () => {
     await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
   });
 
-  describe('the home folder', () => {
-    it('offers it among the answers only while Preferences allow it, and remembers it', async () => {
-      const s = setup({ consent: {}, scope: 'everything' });
-      const thread = ask(s, '@Claude look at the other project');
-      await vi.waitFor(() =>
-        expect(s.runs.line(thread)).toEqual({
-          kind: 'asking',
-          agent: 'claude',
-          agentName: 'Claude',
-          folder: '/repo',
-          readLimit: 'folder',
-          home: true,
-        }),
-      );
-      s.runs.answerConsent(thread, 'everything');
-      await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
-      expect(s.consent).toEqual({ 'claude|/repo': 'everything' });
-      expect(s.claude.requests[0]).toMatchObject({ scope: 'everything', folder: '/repo' });
-      expect(s.claude.requests[0]?.systemPrompt).toContain('home folder');
-
-      // Remembered: not asked again.
-      replyInBox(s, '@Claude and the tests?');
-      await vi.waitFor(() => expect(s.claude.requests).toHaveLength(2));
-      expect(s.claude.requests[1]).toMatchObject({ scope: 'everything', folder: '/repo' });
+  describe('what Preferences give without asking (#1594)', () => {
+    it('Its project is the repository, with no question and nothing remembered', async () => {
+      const s = setup({ consent: {}, access: 'project', path: '/repo/docs/design/plan.md' });
+      ask(s, '@Claude look');
+      await vi.waitFor(() => expect(s.claude.requests).toHaveLength(1));
+      expect(s.claude.requests[0]).toMatchObject({ scope: 'folder', folder: '/repo' });
+      expect(s.consent).toEqual({});
     });
 
-    it('puts the question away as soon as it is answered, and holds the answer to what Preferences allow now', async () => {
-      const s = setup({ consent: {}, scope: 'everything' });
+    it('Its folder is the folder the document is in, which the agent is told and held to', async () => {
+      const s = setup({ consent: {}, access: 'folder', path: '/repo/docs/design/plan.md' });
+      ask(s, '@Claude look');
+      await vi.waitFor(() => expect(s.claude.requests).toHaveLength(1));
+      expect(s.claude.requests[0]).toMatchObject({
+        scope: 'folder',
+        folder: '/repo/docs/design',
+        documentPath: '/repo/docs/design/plan.md',
+      });
+      expect(s.claude.requests[0]?.systemPrompt).toContain('"/repo/docs/design"');
+      expect(s.consent).toEqual({});
+    });
+
+    it('gives every agent held to a folder the level, and asks one that reads the machine for itself', async () => {
+      const s = setup({ consent: {}, access: 'project' });
+      ask(s, '@Claude look');
+      await vi.waitFor(() => expect(s.claude.requests).toHaveLength(1));
+      await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
+      replyInBox(s, '@Codex too');
+      await vi.waitFor(() => expect(s.codex.requests).toHaveLength(1));
+      expect(s.codex.requests[0]).toMatchObject({ scope: 'folder', folder: '/repo' });
+      expect(s.consent).toEqual({});
+
+      const m = setup({ consent: {}, access: 'project', claudeReads: 'machine' });
+      const thread = ask(m, '@Claude look');
+      await vi.waitFor(() =>
+        expect(m.runs.line(thread)).toMatchObject({ kind: 'asking', readLimit: 'machine' }),
+      );
+      expect(m.claude.requests).toHaveLength(0);
+    });
+
+    it('holds an answer to Preferences as they are once the question is answered', async () => {
+      const t = setup({ consent: {} });
+      let access: AgentAccess = 'ask';
+      const again = createRuns({
+        ...depsLike(t),
+        agents: createMacAgents([t.claude], t.relay),
+        settings: { access: () => access, consent: () => undefined, setConsent: () => {} },
+      });
+      const second = ask(t, 'Look here.');
+      again.posted({ thread: second, id: second, text: '@Claude look' });
+      await vi.waitFor(() => expect(again.line(second)?.kind).toBe('asking'));
+      // Preferences are narrowed to the document while the question is up: the run is at it.
+      access = 'document';
+      again.answerConsent(second, 'folder');
+      await vi.waitFor(() => expect(t.claude.requests).toHaveLength(1));
+      expect(t.claude.requests[0]).toMatchObject({ scope: 'document' });
+      expect(t.claude.requests[0]).not.toHaveProperty('folder');
+    });
+
+    it('holds an earlier answer to what Preferences give, and keeps the answer', async () => {
+      const cases: [AgentAccess, AgentScope, AgentScope][] = [
+        // [Preferences, remembered answer, scope of the run]
+        ['everything', 'everything', 'everything'],
+        // Narrower than Preferences give: the person's own answer stands.
+        ['everything', 'folder', 'folder'],
+        ['everything', 'document', 'document'],
+        ['project', 'document', 'document'],
+        // Wider than Preferences give: held to them.
+        // At "ask" nothing is held: an answer stands as it was given.
+        ['ask', 'everything', 'everything'],
+        ['ask', 'folder', 'folder'],
+        ['project', 'everything', 'folder'],
+        ['folder', 'everything', 'folder'],
+        ['document', 'everything', 'document'],
+        ['document', 'folder', 'document'],
+      ];
+      for (const [access, answer, ran] of cases) {
+        const s = setup({ consent: { '*|/repo': answer }, access });
+        ask(s, '@Claude look');
+        await vi.waitFor(() => expect(s.claude.requests).toHaveLength(1));
+        expect(s.claude.requests[0]?.scope, `${access} / ${answer}`).toBe(ran);
+        // Nothing was asked, and nothing was forgotten.
+        expect(s.consent).toEqual({ '*|/repo': answer });
+        await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
+      }
+    });
+  });
+
+  describe('the home folder', () => {
+    it('is a level Preferences give, with no question and nothing remembered', async () => {
+      const s = setup({ consent: {}, access: 'everything' });
+      ask(s, '@Claude look at the other project');
+      await vi.waitFor(() => expect(s.claude.requests).toHaveLength(1));
+      expect(s.claude.requests[0]).toMatchObject({ scope: 'everything', folder: '/repo' });
+      expect(s.claude.requests[0]?.systemPrompt).toContain('home folder');
+      expect(s.consent).toEqual({});
+    });
+
+    it('puts the run’s line up at once, which says it is checking what macOS allows', async () => {
+      const s = setup({ consent: {}, access: 'everything' });
       const runs = createRuns({
         ...depsLike(s),
         agents: createMacAgents([s.claude], s.relay),
         settings: {
-          defaultScope: () => 'everything' as const,
+          access: () => 'everything' as const,
           consent: () => undefined,
           setConsent: () => {},
         },
@@ -633,43 +722,15 @@ describe('what an agent may read', () => {
       });
       const thread = ask(s, 'Look here.');
       runs.posted({ thread, id: thread, text: '@Claude look' });
-      await vi.waitFor(() => expect(runs.line(thread)?.kind).toBe('asking'));
-      runs.answerConsent(thread, 'everything');
-      // Not the question with buttons that do nothing: the run, which is under way.
       await vi.waitFor(() => {
         const line = runs.line(thread);
         expect(line?.kind === 'running' && line.status).toBe('Checking what macOS allows…');
       });
       runs.stop(thread);
-
-      // Preferences are narrowed while the question is up, and the person allows the home folder:
-
-      // the run is at the folder, as Preferences allow it now.
-      const t = setup({ consent: {}, scope: 'everything' });
-      let narrowed: 'folder' | 'everything' = 'everything';
-      const again = createRuns({
-        ...depsLike(t),
-        agents: createMacAgents([t.claude], t.relay),
-        settings: {
-          defaultScope: () => narrowed,
-          consent: () => undefined,
-          setConsent: () => {},
-        },
-        homeReach: () => Promise.resolve({ home: HOME, roots: [...HOME_ROOTS] }),
-        homeAccess: () => Promise.resolve([]),
-      });
-      const second = ask(t, 'Look here.');
-      again.posted({ thread: second, id: second, text: '@Claude look' });
-      await vi.waitFor(() => expect(again.line(second)?.kind).toBe('asking'));
-      narrowed = 'folder';
-      again.answerConsent(second, 'everything');
-      await vi.waitFor(() => expect(t.claude.requests).toHaveLength(1));
-      expect(t.claude.requests[0]).toMatchObject({ scope: 'folder', folder: '/repo' });
-      expect(t.claude.requests[0]).not.toHaveProperty('homeRoots');
     });
 
     it('gives the agent the folders the host lists, and only at this scope', async () => {
-      const home = setup({ consent: { 'claude|/repo': 'everything' }, scope: 'everything' });
+      const home = setup({ consent: {}, access: 'everything' });
       ask(home, '@Claude look');
       await vi.waitFor(() => expect(home.claude.requests).toHaveLength(1));
       expect(home.claude.requests[0]).toMatchObject({ scope: 'everything', folder: '/repo' });
@@ -679,15 +740,26 @@ describe('what an agent may read', () => {
         'you may read are: "~/Documents", "~/code".',
       );
       expect(home.claude.requests[0]?.homeRoots).toEqual(HOME_ROOTS);
+      // No links, none sent.
+      expect(home.claude.requests[0]).not.toHaveProperty('homeLinks');
 
-      // At the folder, or the document, the host is not even asked.
+      // The links among the roots reach the provider, which names a refused read by the real folder.
+      const links = [
+        { from: '/Users/ada/Documents', to: '/Users/ada/Library/CloudStorage/Dropbox' },
+      ];
+      const linked = setup({ consent: {}, access: 'everything', homeLinks: links });
+      ask(linked, '@Claude look');
+      await vi.waitFor(() => expect(linked.claude.requests).toHaveLength(1));
+      expect(linked.claude.requests[0]?.homeLinks).toEqual(links);
+
+      // Where the answer is narrower, at the folder or the document, the host is not even asked.
       const asked: string[] = [];
-      const narrow = setup({ consent: { 'claude|/repo': 'folder' }, scope: 'everything' });
+      const narrow = setup({ consent: { '*|/repo': 'folder' }, access: 'everything' });
       const runs = createRuns({
         ...depsLike(narrow),
         agents: createMacAgents([narrow.claude], narrow.relay),
         settings: {
-          defaultScope: () => 'everything',
+          access: () => 'everything',
           consent: () => 'folder',
           setConsent: () => {},
         },
@@ -709,8 +781,8 @@ describe('what an agent may read', () => {
       for (const homeRoots of [[], new Error('no home')]) {
         const release = gate();
         const s = setup({
-          consent: { 'claude|/repo': 'everything' },
-          scope: 'everything',
+          consent: {},
+          access: 'everything',
           homeRoots,
           claude: waits(release.opened),
         });
@@ -724,8 +796,8 @@ describe('what an agent may read', () => {
         expect(line?.kind === 'running' && line.status).toBe(
           'No home folder found: this folder only',
         );
-        // What the person allowed is not forgotten.
-        expect(s.consent).toEqual({ 'claude|/repo': 'everything' });
+        // Preferences are not changed by it.
+        expect(s.consent).toEqual({});
         release.open();
         await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
       }
@@ -737,8 +809,8 @@ describe('what an agent may read', () => {
 
       it('is told to the person and to the agent before the run, which goes on', async () => {
         const s = setup({
-          consent: { 'claude|/repo': 'everything' },
-          scope: 'everything',
+          consent: {},
+          access: 'everything',
           refused: [documents, dropbox],
         });
         const thread = ask(s, '@Claude look at the spec');
@@ -773,12 +845,12 @@ describe('what an agent may read', () => {
 
       it('is not asked at any other scope, and says nothing when nothing is held back or it cannot be asked', async () => {
         const asked: string[] = [];
-        const narrow = setup({ consent: { 'claude|/repo': 'folder' }, scope: 'everything' });
+        const narrow = setup({ consent: { '*|/repo': 'folder' }, access: 'everything' });
         const runs = createRuns({
           ...depsLike(narrow),
           agents: createMacAgents([narrow.claude], narrow.relay),
           settings: {
-            defaultScope: () => 'everything',
+            access: () => 'everything',
             consent: () => 'folder',
             setConsent: () => {},
           },
@@ -795,8 +867,8 @@ describe('what an agent may read', () => {
 
         for (const refused of [[], new Error('no app')]) {
           const s = setup({
-            consent: { 'claude|/repo': 'everything' },
-            scope: 'everything',
+            consent: {},
+            access: 'everything',
             refused,
           });
           ask(s, '@Claude look');
@@ -807,14 +879,14 @@ describe('what an agent may read', () => {
       });
 
       it('says it is checking what macOS allows while it waits, and goes on with the answer', async () => {
-        const s = setup({ consent: { 'claude|/repo': 'everything' }, scope: 'everything' });
+        const s = setup({ consent: {}, access: 'everything' });
         let answer: (found: { name: string; folder: string }[]) => void = () => {};
         const runs = createRuns({
           ...depsLike(s),
           agents: createMacAgents([s.claude], s.relay),
           settings: {
-            defaultScope: () => 'everything' as const,
-            consent: () => 'everything' as const,
+            access: () => 'everything' as const,
+            consent: () => undefined,
             setConsent: () => {},
           },
           homeReach: () => Promise.resolve({ home: HOME, roots: [...HOME_ROOTS] }),
@@ -838,13 +910,13 @@ describe('what an agent may read', () => {
       it('does not wait for macOS for ever: after twenty seconds the run goes on', async () => {
         vi.useFakeTimers();
         try {
-          const s = setup({ consent: { 'claude|/repo': 'everything' }, scope: 'everything' });
+          const s = setup({ consent: {}, access: 'everything' });
           const runs = createRuns({
             ...depsLike(s),
             agents: createMacAgents([s.claude], s.relay),
             settings: {
-              defaultScope: () => 'everything' as const,
-              consent: () => 'everything' as const,
+              access: () => 'everything' as const,
+              consent: () => undefined,
               setConsent: () => {},
             },
             homeReach: () => Promise.resolve({ home: HOME, roots: [...HOME_ROOTS] }),
@@ -866,15 +938,15 @@ describe('what an agent may read', () => {
       });
 
       it('lists the home folder again after macOS was asked, which the app checks the line against', async () => {
-        const s = setup({ consent: { 'claude|/repo': 'everything' }, scope: 'everything' });
+        const s = setup({ consent: {}, access: 'everything' });
         const reaches = [HOME_ROOTS, [...HOME_ROOTS, '/Users/ada/new-folder']];
         let listed = 0;
         const runs = createRuns({
           ...depsLike(s),
           agents: createMacAgents([s.claude], s.relay),
           settings: {
-            defaultScope: () => 'everything' as const,
-            consent: () => 'everything' as const,
+            access: () => 'everything' as const,
+            consent: () => undefined,
             setConsent: () => {},
           },
           homeReach: () =>
@@ -894,8 +966,8 @@ describe('what an agent may read', () => {
 
       it('is not asked of a run that fell back to the folder, which reads none of it', async () => {
         const s = setup({
-          consent: { 'claude|/repo': 'everything' },
-          scope: 'everything',
+          consent: {},
+          access: 'everything',
           homeRoots: [],
           refused: [documents],
         });
@@ -907,8 +979,8 @@ describe('what an agent may read', () => {
       });
     });
 
-    it('does not offer it, and ignores it, where Preferences keep to the folder', async () => {
-      const s = setup({ consent: {}, scope: 'folder' });
+    it('is no answer to the question: it is a level only Preferences give', async () => {
+      const s = setup({ consent: {} });
       const thread = ask(s, '@Claude look');
       await vi.waitFor(() => expect(s.runs.line(thread)?.kind).toBe('asking'));
       expect(s.runs.line(thread)).not.toHaveProperty('home');
@@ -921,31 +993,8 @@ describe('what an agent may read', () => {
       expect(s.claude.requests[0]).toMatchObject({ scope: 'folder' });
     });
 
-    it('holds an earlier answer to what Preferences allow now, and keeps the answer', async () => {
-      const cases: [AgentScope, AgentScope, AgentScope][] = [
-        // [Preferences, remembered answer, scope of the run]
-        ['everything', 'everything', 'everything'],
-        // Narrower than Preferences allow now: the person's own answer stands.
-        ['everything', 'folder', 'folder'],
-        ['everything', 'document', 'document'],
-        // Wider than Preferences allow now: held to them.
-        ['folder', 'everything', 'folder'],
-        ['document', 'everything', 'document'],
-        ['document', 'folder', 'document'],
-      ];
-      for (const [scope, answer, ran] of cases) {
-        const s = setup({ consent: { 'claude|/repo': answer }, scope });
-        ask(s, '@Claude look');
-        await vi.waitFor(() => expect(s.claude.requests).toHaveLength(1));
-        expect(s.claude.requests[0]?.scope, `${scope} / ${answer}`).toBe(ran);
-        // Nothing was asked, and nothing was forgotten.
-        expect(s.consent).toEqual({ 'claude|/repo': answer });
-        await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
-      }
-    });
-
-    it('offers it to an agent held to the folder, never to one that reads the machine', async () => {
-      const s = setup({ consent: {}, scope: 'everything', claudeReads: 'machine' });
+    it('is never given to an agent that reads the machine, which is asked for itself', async () => {
+      const s = setup({ consent: {}, access: 'everything', claudeReads: 'machine' });
       const thread = ask(s, '@Claude look');
       await vi.waitFor(() =>
         expect(s.runs.line(thread)).toEqual({
@@ -961,12 +1010,14 @@ describe('what an agent may read', () => {
       expect(s.runs.line(thread)?.kind).toBe('asking');
       s.runs.answerConsent(thread, 'folder');
       await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));
+      // Its answer is its own: not the folder's, which the others are served by.
+      expect(s.consent).toEqual({ 'claude|/repo': 'folder' });
     });
 
-    it('keeps to the document for a folder too broad to be one, even where the home folder is allowed', async () => {
+    it('keeps to the document for a folder too broad to be one, even where the home folder is given', async () => {
       const s = setup({
         consent: {},
-        scope: 'everything',
+        access: 'everything',
         root: { folder: '/Users/ada', isRepo: false, tooBroad: true },
       });
       ask(s, '@Claude look');
@@ -979,7 +1030,7 @@ describe('what an agent may read', () => {
 
   it('asks a machine-wide agent "Let it read files on this Mac?" and offers no Just this document', async () => {
     // A fake provider: Claude and Codex both hold their reads to the folder.
-    const s = setup({ consent: {}, scope: 'document', claudeReads: 'machine' });
+    const s = setup({ consent: {}, access: 'document', claudeReads: 'machine' });
     const thread = ask(s, '@Claude look');
     await vi.waitFor(() =>
       expect(s.runs.line(thread)).toEqual({
@@ -1640,7 +1691,7 @@ describe('a run', () => {
       ...depsLike(s),
       agents: createMacAgents([s.claude], s.relay),
       projectRoot: () => new Promise<ProjectRoot>((resolve) => (root = resolve)),
-      settings: { defaultScope: () => 'folder', consent: () => undefined, setConsent: () => {} },
+      settings: { access: () => 'ask', consent: () => undefined, setConsent: () => {} },
     });
     const c1 = ask(s, 'Look here.');
     runs.posted({ thread: c1, id: c1, text: '@Claude go' });
@@ -2219,7 +2270,7 @@ describe('an agent with no toolbox', () => {
     const s = setup({
       moby: answering('Fine.', seen),
       consent: { 'moby|/repo': 'folder' },
-      scope: 'everything',
+      access: 'everything',
     });
     ask(s, '@Moby look around');
     await vi.waitFor(() => expect(s.runs.isLive()).toBe(false));

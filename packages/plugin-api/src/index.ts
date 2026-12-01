@@ -63,6 +63,12 @@ export interface PluginContext {
   /** Shows a short message that does not interrupt. */
   notice(message: string): void;
   /**
+   * Says why a command did nothing, as `notice` does, to a host that keeps its refusals: the desktop
+   * app's dev log saves the text around each one (#1561). A host with none leaves it out, and a
+   * plugin then says it with `notice`.
+   */
+  refuse?(message: string): void;
+  /**
    * Shows a card that goes by itself and may offer one action, such as Undo. A host with none leaves
    * it out, and a plugin then does without.
    */
@@ -225,6 +231,14 @@ export type AgentState =
 /** How much of the machine an agent is told about: the document, its folder, or anything. */
 export type AgentScope = 'document' | 'folder' | 'everything';
 
+/**
+ * What the person lets agents read, Preferences › Agents › Agents may read (#1594). `ask` asks the
+ * first time an agent works in a folder, once for every agent. The others hold without asking: the
+ * document alone; `folder`, the folder the document is in; `project`, the git repository it is in
+ * (its folder where it is in none); `everything`, the home folder besides.
+ */
+export type AgentAccess = 'ask' | 'document' | 'folder' | 'project' | 'everything';
+
 /** One request to an agent. */
 export interface AgentRequest {
   /** The person's words. */
@@ -244,6 +258,12 @@ export interface AgentRequest {
    */
   homeFolder?: string;
   homeRoots?: readonly string[];
+  /**
+   * The links among `homeRoots` and the folder each really is (`~/Documents`, a link into Dropbox,
+   * is Dropbox). A refused read is named by the folder macOS asked about, which is the real one.
+   * Only a name: nothing is granted by it.
+   */
+  homeLinks?: readonly { from: string; to: string }[];
   author: { handle: string; name: string; for: string };
   /**
    * The model to run, one of the ids the provider lists (`AgentProvider.models`); without it, or

@@ -32,8 +32,8 @@ describe('Accept, Reject and Review Changes', () => {
   it('are grayed away from a change, and say what to do', () => {
     const { editor } = mount(changed);
     editor.view.dispatch({ selection: { anchor: 0 } });
-    expect(reason(editor, 'change.accept')).toMatch(/caret in a tracked change/);
-    expect(reason(editor, 'change.reject')).toMatch(/caret in a tracked change/);
+    expect(reason(editor, 'change.accept')).toBe('Put the caret in a change first.');
+    expect(reason(editor, 'change.reject')).toBe('Put the caret in a change first.');
     // There are changes to review, though not here.
     expect(reason(editor, 'review.start')).toBeUndefined();
   });
@@ -63,6 +63,24 @@ describe('Accept, Reject and Review Changes', () => {
     caretIn(editor, 'ship');
     expect(editor.commands.run('change.accept')).toBe(false);
     expect(notes).toEqual([REFUSAL]);
+    expect(decided).toEqual([]);
+  });
+
+  it('say a refusal through refuse where the host keeps its refusals (#1561), and not as a notice', () => {
+    const notes: string[] = [];
+    const refused: string[] = [];
+    const { editor, decided } = mount(changed, {
+      refuse: true,
+      review: {
+        notice: (message) => notes.push(message),
+        refuse: (message) => refused.push(message),
+      },
+    });
+    caretIn(editor, 'ship');
+    expect(editor.commands.run('change.accept')).toBe(false);
+    expect(editor.commands.run('change.reject')).toBe(false);
+    expect(refused).toEqual([REFUSAL, REFUSAL]);
+    expect(notes).toEqual([]);
     expect(decided).toEqual([]);
   });
 

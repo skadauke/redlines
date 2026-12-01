@@ -505,12 +505,6 @@ describe('deciding and viewing an inserted row (format §3.7, §8)', () => {
 describe('deleting a whole table (format §3.7, rule 6)', () => {
   const around = (table: string) => `Intro.\n\n${table}\n\nAfter.`;
   const IDS = ['k3x9', 'w8nn', 'p5qm', 'q6rs'];
-  const CODE_AFTER =
-    "This table can't be deleted with Track Changes on while a code block follows it with no text between. Put a paragraph between them first, or turn off Track Changes.";
-  const CODE_BEFORE =
-    "This table can't be deleted with Track Changes on while it ends the text right after a code block or a rule. Put a paragraph between them first, or turn off Track Changes.";
-  const UNDER_TEXT =
-    "This table can't be deleted with Track Changes on while it starts right under the line above it, with no blank line between. Put a blank line between them first, or turn off Track Changes.";
   const HTML_BELOW =
     "This table can't be deleted with Track Changes on while an HTML comment or block follows it with no blank line between. Put a blank line between them first, or turn off Track Changes.";
   const CODE_BETWEEN =
@@ -644,7 +638,7 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
     expect(parse(after).marks[0]?.payload).toBe('| z |\n| - |\n| y |\n\n');
     expect(newestView(after).text).toContain(`${FRUIT}\n\nTwo.\n\nThree.`);
     expect(said(() => tableEdit(two, { kind: 'deleteTable', table: 3 }, context(ada, IDS)))).toBe(
-      'There is no table there.',
+      'That table is no longer there.',
     );
     expectEveryOrderAlike('two tables', after, exactly);
   });
@@ -884,7 +878,8 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
         const item = file(
           `Intro.\n\n${FRUIT}\n\n${marker} \`\`\`\n${pad}code\n${pad}\`\`\`\n\nAfter.`,
         );
-        expect(refusal(() => remove(item)).message, marker).toBe(CODE_AFTER);
+        // (Written now, the closer before the blank line that stays: #1518.)
+        expectEveryOrderAlike(marker, remove(item).after, exactly);
         const fixed = file(
           `Intro.\n\n${FRUIT}\n\nText.\n\n${marker} \`\`\`\n${pad}code\n${pad}\`\`\`\n\nAfter.`,
         );
@@ -898,7 +893,7 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
       expect(said(() => remove(below))).not.toBe(CODE_BETWEEN);
     });
 
-    it('says what to do for an HTML block right under the table, and for code above and below it', () => {
+    it('writes it with an HTML block right under the table, and between code above and below it', () => {
       // An HTML comment or block right under the table is written as a replacement of the table with
       // it, in which the block stands alone (#454).
       for (const below of ['<!-- note -->', '<div>x</div>', '<!-- a\n   b -->']) {
@@ -908,8 +903,20 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
         expectEveryOrderAlike(below, written.after, exactly);
         expectEveryOrderRead(below, written.after);
       }
+      // Indented code above and below the table: written as a replacement of the table with the
+      // code on both sides, whose newest view is what Track Changes off leaves, the two code blocks
+      // one (#1675's blocks on both sides of the blank line).
       const between = file(`Intro.\n\n    one\n\n${FRUIT}\n\n    two\n\nAfter.`);
-      expect(refusal(() => remove(between)).message).toBe(CODE_BETWEEN);
+      const across = remove(between);
+      const [sub] = parse(across.after).marks;
+      expect(parse(across.after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+      const off = bodyOf(remove(between, null).after);
+      expect(off).toBe('Intro.\n\n    one\n\n    two\n\nAfter.');
+      expect(newestView(across.after).text.trimEnd()).toBe(off);
+      expectEveryOrderAlike('code on both sides', across.after, exactly);
+      expectEveryOrderRead('code on both sides', across.after);
+      const back = applyChanges(across.after, reject(across.after, sub?.id ?? ''));
+      expect(bodyOf(back).trimEnd()).toBe(bodyOf(between).trimEnd());
       // The ways out are what the words say.
       for (const fixed of [
         `Intro.\n\n${FRUIT}\n\n<!-- note -->\n\nAfter.`,
@@ -947,11 +954,8 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
     // under a line of text.
     it('says what to do for a numbered item that opens with a fence right after the table', () => {
       const text = file(`Intro.\n\n${FRUIT}\n\n1. \`\`\`\n   code\n   \`\`\`\n\nAfter.`);
-      expect(refusal(() => remove(text)).message).toBe(CODE_AFTER);
-      // Negative controls: the words of the other shapes are not used for it.
-      for (const words of [CODE_BEFORE, UNDER_TEXT]) {
-        expect(refusal(() => remove(text)).message).not.toBe(words);
-      }
+      // Written now, the closer before the blank line that stays (#1518); it was refused.
+      expectEveryOrderAlike('numbered, as it is', remove(text).after, exactly);
       // The way out is what the words say.
       const fixed = file(`Intro.\n\n${FRUIT}\n\nText.\n\n1. \`\`\`\n   code\n   \`\`\`\n\nAfter.`);
       expectEveryOrderAlike('numbered', remove(fixed).after, exactly);

@@ -167,6 +167,22 @@ export function isIndentOps(ops: readonly ParsedFormatOp[]): boolean {
   );
 }
 
+/** Whether the operations are those of a change of a list item's type that moved the lines under
+ * it with its text: `was=TYPE` of a list, then `was=column=N`, the column its text started at past
+ * its bullet's indentation, which rejecting moves the lines back to (format §2.6). */
+export function isColumnOps(ops: readonly ParsedFormatOp[]): boolean {
+  const [type, column, ...rest] = ops;
+  if (!type || !column || rest.length > 0) return false;
+  const was = type.name === 'was' && type.sign === '' ? readWas(type.value) : undefined;
+  return (
+    was !== undefined &&
+    (was.type === 'ul' || was.type === 'ol' || was.type === 'task') &&
+    column.name === 'was' &&
+    column.sign === '' &&
+    /^column=[1-9]$/.test(column.value ?? '')
+  );
+}
+
 /** A delimiter row as `align=` keeps it: cells of dashes with colons at their ends, parted by pipes. */
 const SPEC = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
@@ -198,6 +214,7 @@ export function isBlockUndo(ops: readonly ParsedFormatOp[]): boolean {
   if (!op) return false;
   if (isAlignOps(ops)) return true;
   if (isIndentOps(ops)) return true;
+  if (isColumnOps(ops)) return true;
   if (ops.length !== 1) return false;
   if (op.name === 'check') return op.sign !== '' && (op.value === undefined || op.value === 'X');
   return (

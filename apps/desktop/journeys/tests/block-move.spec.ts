@@ -101,6 +101,126 @@ test.describe('moving blocks @blocks', () => {
     });
   }
 
+  // #1517: Bo typed " More." at the end of the copy of Ada's moved paragraph, beside the move's
+  // insertion. Rejecting the move from its card takes the paragraph back with his text in it,
+  // pending, where his text was left at the new place before, glued to the next paragraph.
+  const EDGE = [
+    '## Notes',
+    '',
+    '<!--del p9kt Two old words.\\n\\n-->',
+    '',
+    'Next paragraph.',
+    '',
+    '<!--ins jk7d-->',
+    '',
+    'Two old words.<!--/jk7d--><!--ins bbdp--> More.<!--/bbdp--><!--split zktk-->',
+    '',
+    'Last.',
+    '',
+    '',
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    '  p9kt: {by: ada, at: 2026-10-31T09:00Z, group: s77m, move: jk7d}',
+    '  jk7d: {by: ada, at: 2026-10-31T09:00Z, group: s77m, move: p9kt}',
+    '  bbdp: {by: bo, at: 2026-10-31T09:00Z}',
+    '  zktk: {by: ada, at: 2026-10-31T09:00Z, group: s77m}',
+    '-->',
+    '',
+  ].join('\n');
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`rejecting a move takes text typed at its copy's end back with the block, ${scheme} (#1517)`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: EDGE, tracking: true, view: 'redlines', scheme });
+      await j.settle();
+      await j.shot(`copy-edge-before-${scheme}`);
+      await j.page.locator('.rl-ins.rl-moved').first().click();
+      await j.settle();
+      const card = j.page.locator('.rl-card', { hasText: 'Moved block' });
+      await expect(card).toBeVisible();
+      await card.getByRole('button', { name: 'Reject' }).click();
+      await j.settle();
+      await j.page.mouse.move(5, 5);
+      await j.settle();
+      await j.shot(`copy-edge-rejected-${scheme}`);
+      const file = await j.text();
+      expect(body(file), 'the paragraph at its old place, with Bo’s text pending').toContain(
+        '## Notes\n\nTwo old words.<!--ins bbdp--> More.<!--/bbdp-->\n\nNext paragraph.',
+      );
+      expect(body(file), 'nothing left at the new place').toContain('Next paragraph.\n\nLast.');
+    });
+  }
+
+  // Bo's move of a paragraph, pending; Ada makes a word of its copy bold. Her format change is a mark
+  // of its own in the copy, as in a moved row, and rejecting Bo's move from its card takes the
+  // paragraph back with the bold in it, pending (#1517). Before, it was a replacement of the whole
+  // move (#1741), which kept the block at the new place until the replacement was rejected too.
+  const BO_MOVED = [
+    '## Notes',
+    '',
+    '<!--del p9kt Two old words.\\n\\n-->',
+    '',
+    'Next paragraph.',
+    '',
+    '<!--ins jk7d-->',
+    '',
+    'Two old words.<!--/jk7d--><!--split zktk-->',
+    '',
+    'Last.',
+    '',
+    '',
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    '  p9kt: {by: bo, at: 2026-10-31T09:00Z, group: s77m, move: jk7d}',
+    '  jk7d: {by: bo, at: 2026-10-31T09:00Z, group: s77m, move: p9kt}',
+    '  zktk: {by: bo, at: 2026-10-31T09:00Z, group: s77m}',
+    '-->',
+    '',
+  ].join('\n');
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`a format change in a moved block's copy goes back with the block, ${scheme} (#1517)`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: BO_MOVED, tracking: true, view: 'redlines', scheme });
+      await j.selectText('old', (await j.cmText()).indexOf('Next paragraph.'));
+      await j.press('ControlOrMeta+b');
+      await j.settle();
+      // The caret out of the bold word, which shows its syntax while it is there.
+      const last = await j.pointOf('Last.');
+      await j.page.mouse.click(last.x, last.y);
+      await j.page.mouse.move(5, 5);
+      await j.settle();
+      await j.shot(`copy-bold-${scheme}`);
+      const file = body(await j.text());
+      expect(file, 'the move as it was, at the old place').toMatch(/^## Notes\n\n<!--del p9kt /);
+      expect(file, 'Ada’s format change in the copy').toMatch(
+        /<!--ins jk7d-->\n\nTwo <!--fmt \w+ \+bold-->\*\*old\*\*<!--\/\w+--> words\.<!--\/jk7d-->/,
+      );
+      await j.page.locator('.rl-ins.rl-moved').first().click();
+      await j.settle();
+      const card = j.page.locator('.rl-card', { hasText: 'Moved block' });
+      await expect(card).toBeVisible();
+      await card.getByRole('button', { name: 'Reject' }).click();
+      await j.settle();
+      await j.page.mouse.move(5, 5);
+      await j.settle();
+      await j.shot(`copy-bold-rejected-${scheme}`);
+      const back = body(await j.text());
+      expect(back, 'the paragraph at its old place, with Ada’s bold pending').toMatch(
+        /^## Notes\n\nTwo <!--fmt \w+ \+bold-->\*\*old\*\*<!--\/\w+--> words\.\n\nNext paragraph\.\n\nLast\./,
+      );
+    });
+  }
+
   test('a click in selected blocks puts the caret there, and Escape lets a drag go', async ({
     start,
   }) => {

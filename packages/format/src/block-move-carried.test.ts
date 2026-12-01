@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { blockRunAt, trackedBlockMove } from './block-move.ts';
 import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
-import { accept, acceptAll, reject, rejectAll, rejectMarks } from './decide.ts';
+import { accept, acceptAll, acceptMarks, reject, rejectAll, rejectMarks } from './decide.ts';
 import { addHighlight } from './highlights.ts';
 import { carriedMoves } from './moved-blocks.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -251,28 +251,194 @@ describe('a moved block that another person then edits in its copy (#1463)', () 
     });
   }
 
-  // Her typing at the copy's very start or end joins the move's insertion, as before: written
-  // beside it, it would be left at the new place when the move is rejected (` More.Last.`, the
-  // review of #1512). The move carries text beside its copy only with #1517.
-  for (const [where, at, text, bias] of [
-    ['start', 0, 'Hey ', 1],
-    ['start', 0, 'Hey ', -1],
-    ['end', 14, ' More.', -1],
-    ['end', 14, ' More.', 1],
+  // Her typing at the copy's very start or end is a change of her own too, written beside the move's
+  // insertion, and the copy's all the same (#1517): rejecting the move from its card takes the block
+  // back with it pending; before, it joined the move's insertion, and went with the move.
+  for (const [where, at, text, bias, edited] of [
+    ['start', 0, 'Hey ', 1, 'Hey Two old words.'],
+    ['start', 0, 'Hey ', -1, 'Hey Two old words.'],
+    ['end', 14, ' More.', -1, 'Two old words. More.'],
+    ['end', 14, ' More.', 1, 'Two old words. More.'],
   ] as const) {
-    it(`Ada's typing at the copy's ${where} (${bias}) goes with the move when it is rejected from its card`, () => {
+    it(`Ada's typing at the copy's ${where} (${bias}) goes back with the block when the move is rejected`, () => {
       const { before, after } = scenario(P, 'Two old', [
         { by: ada, find: 'Two old words.', at, insert: text, bias },
       ]);
       expectEveryOrderRead(where, after);
       expectEveryOrderAlike(where, after, exactly);
+      expect(carriedMoves(after, parse(after)), 'carried').toHaveLength(1);
       const group = parse(after).marks.find((mark) => mark.entry.move)!.entry.group;
       const card = parse(after)
         .marks.filter((mark) => mark.entry.group === group)
         .map((mark) => mark.id);
       const rejected = applyChanges(after, rejectMarks(after, card));
-      expect(bodyOf(rejected).trimEnd()).toBe(bodyOf(before).trimEnd());
-    });
+      // The block at its old place, her typing in it, pending, and the file as it was without it.
+      expect(newestView(rejected).text.trimEnd()).toBe(
+        newestView(before).text.trimEnd().replace('Two old words.', edited),
+      );
+      expect(parse(rejected).marks.map((mark) => mark.entry.by)).toEqual(['ada']);
+      expect(bodyOf(applyChanges(rejected, rejectAll(rejected))).trimEnd()).toBe(
+        bodyOf(before).trimEnd(),
+      );
+      // Her typing accepted first is the copy's text: rejecting the move then takes it back too.
+      const own = parse(after).marks.find((mark) => mark.entry.group !== group)!;
+      const kept = applyChanges(after, acceptMarks(after, [own.id]));
+      expect(carriedMoves(kept, parse(kept)), 'still a move').toHaveLength(0);
+      const back = applyChanges(kept, rejectMarks(kept, card));
+      expect(newestView(back).text.trimEnd()).toBe(
+        newestView(before).text.trimEnd().replace('Two old words.', edited),
+      );
+    }, 60_000);
+  }
+
+  // Bo's typing at the copy's very start or end stands beside the move's insertion, and is the
+  // copy's (#1517): rejecting the move takes the block back with it pending, where it was left at the
+  // new place before (` More.Last.`).
+  const T2 = [
+    '## Roadmap',
+    '| A | B |\n| --- | --- |\n| Q1 | Ada |\n| Q3 | Bo |',
+    'A paragraph.',
+    'Last.',
+  ];
+  const L2 = ['## Notes', '- alpha one\n- beta two\n- gamma three', 'Last.'];
+  const edgeCases: [string, string[], string, Step[], string, string][] = [
+    [
+      'a paragraph’s start',
+      P,
+      'Two old',
+      [{ by: bo, find: 'Two old words.', at: 0, insert: 'Hey ' }],
+      'Two old words.',
+      'Hey Two old words.',
+    ],
+    [
+      'a paragraph’s end',
+      P,
+      'Two old',
+      [{ by: bo, find: 'Two old words.', at: 14, insert: ' More.', bias: -1 }],
+      'Two old words.',
+      'Two old words. More.',
+    ],
+    [
+      'a table’s end',
+      T2,
+      '| A |',
+      [{ by: bo, find: 'Q3 | Bo', at: 7, insert: ' Y', bias: -1 }],
+      '| Q3 | Bo |',
+      '| Q3 | Bo Y |',
+    ],
+    [
+      'an item’s end',
+      L2,
+      'beta',
+      [{ by: bo, find: 'beta two', at: 8, insert: ' Y', bias: -1 }],
+      'beta two',
+      'beta two Y',
+    ],
+    [
+      'a paragraph’s end, with Cy’s insertion in Bo’s',
+      P,
+      'Two old',
+      [
+        { by: bo, find: 'Two old words.', at: 14, insert: ' More.', bias: -1 },
+        { by: cy, find: 'words. More.', at: 9, insert: 'vy' },
+      ],
+      'Two old words.',
+      'Two old words. Movyre.',
+    ],
+  ];
+  for (const [label, blocks, target, steps, old, edited] of edgeCases) {
+    it(`Bo's typing at ${label} in the copy goes back with the block (#1517)`, () => {
+      const { before, after } = scenario(blocks, target, steps);
+      expect(parse(after).warnings).toEqual([]);
+      expect(carriedMoves(after, parse(after)), 'carried').toHaveLength(1);
+      expectEveryOrderRead(label, after);
+      expectEveryOrderAlike(label, after, exactly);
+      const group = parse(after).marks.find((mark) => mark.entry.move)!.entry.group;
+      const card = parse(after)
+        .marks.filter((mark) => mark.entry.group === group)
+        .map((mark) => mark.id);
+      const others = (t: string) =>
+        parse(t)
+          .marks.filter((mark) => mark.entry.group !== group)
+          .map((mark) => mark.id);
+      const view = (t: string) => newestView(t).text.trimEnd();
+      // Rejected from its card, the block is at its old place with his typing in it, pending.
+      const rejected = applyChanges(after, rejectMarks(after, card));
+      expect(view(rejected)).toBe(view(before).replace(old, edited));
+      expect(others(rejected)).toEqual(others(after));
+      // Accepted first, his typing is the copy's text, and goes back with it all the same.
+      const accepted = applyChanges(after, acceptMarks(after, others(after)));
+      expect(originalView(accepted).text.trimEnd()).toBe(view(before).replace(old, edited));
+      expect(view(applyChanges(accepted, rejectMarks(accepted, card)))).toBe(
+        view(before).replace(old, edited),
+      );
+    }, 60_000);
+  }
+
+  // Typing at both edges of the copy, in a CRLF file, and at the end of the item that stands above a
+  // moved item's copy, which is that item's, not the copy's (the review of #1647).
+  const H2 = ['Intro.', '## Roadmap', 'A paragraph.', 'Last.'];
+  const L3 = ['## Notes', '- alpha one\n- beta two\n- gamma three', 'Last.'];
+  const both = (by: typeof ada, find: string, length: number): Step[] => [
+    { by, find, at: 0, insert: 'Hey ', bias: 1 },
+    { by, find, at: length + 4, insert: ' More', bias: -1 },
+  ];
+  const more: [string, string[], string, Step[], boolean, boolean | 'end'][] = [
+    [
+      'Bo at both edges of a paragraph, CRLF',
+      P,
+      'Two old',
+      both(bo, 'Two old words.', 14),
+      true,
+      false,
+    ],
+    [
+      'Ada at both edges of a paragraph, CRLF',
+      P,
+      'Two old',
+      both(ada, 'Two old words.', 14),
+      true,
+      false,
+    ],
+    ['Bo at both edges of a heading, CRLF', H2, 'Roadmap', both(bo, 'Roadmap', 7), true, false],
+    [
+      'Bo at the end of the item above the copy',
+      L3,
+      'beta',
+      [{ by: bo, find: 'gamma three', at: 11, insert: ' More', bias: -1 }],
+      false,
+      false,
+    ],
+    [
+      'Bo at the end of the item that stays above the copy',
+      L3,
+      'beta',
+      [{ by: bo, find: 'beta two', at: 8, insert: ' More', bias: -1 }],
+      false,
+      true,
+    ],
+  ];
+  for (const [label, blocks, target, steps, crlf, up] of more) {
+    it(`${label}: every order alike, and the move's card gives the typing back where it was`, () => {
+      const { after } = scenario(blocks, target, steps, up, crlf);
+      expect(parse(after).warnings).toEqual([]);
+      expectEveryOrderRead(label, after);
+      expectEveryOrderAlike(label, after, exactly);
+      const group = parse(after).marks.find((mark) => mark.entry.move)!.entry.group;
+      const card = parse(after)
+        .marks.filter((mark) => mark.entry.group === group)
+        .map((mark) => mark.id);
+      const others = parse(after)
+        .marks.filter((mark) => mark.entry.group !== group)
+        .map((mark) => mark.id);
+      const view = (t: string) => newestView(t).text.replace(/\r/g, '').trimEnd();
+      // The move rejected, before or after the typing is accepted, reads the same.
+      const rejected = applyChanges(after, rejectMarks(after, card));
+      const accepted = applyChanges(after, acceptMarks(after, others));
+      expect(view(applyChanges(accepted, rejectMarks(accepted, card)))).toBe(
+        view(applyChanges(rejected, acceptMarks(rejected, others))),
+      );
+    }, 60_000);
   }
 
   // Her typing right before or after another person's insertion in the copy is no edge of the copy:
@@ -475,10 +641,10 @@ describe('marks on and in another person’s change in the copy, and other shape
     });
   }
 
-  // A third person's edit that is widened over the copy takes the move's insertion into the old
-  // text of a replacement, and not its kept copy: the move's link goes, and every order still reads
-  // alike (an accepted change in that old text could not reach the kept copy).
-  it('an edit widened over the copy drops the move’s link, and reads alike in every order', () => {
+  // A third person's edit that is widened over the copy takes the whole move into the old text of a
+  // replacement, the kept copy with the copy (#1517): the link stays, and every order reads alike.
+  // Before, the old text took the copy alone, and the move's link was dropped.
+  it('an edit widened over the copy takes the whole move into its old text, and reads alike in every order', () => {
     // block-move-carried-random seed 63: Cy's deletion of Bo's word is widened over two headings.
     const { after } = scenario(
       [
@@ -500,6 +666,8 @@ describe('marks on and in another person’s change in the copy, and other shape
     expectEveryOrderAlike('widened', after, exactly);
     const all = [...parse(after).marks, ...payloadMarksOf(parse(after)).map((found) => found.mark)];
     const top = new Set(parse(after).marks.map((mark) => mark.id));
+    const halves = all.filter((mark) => mark.entry.move !== undefined);
+    expect(halves.map((mark) => mark.kind).sort(), 'both halves, linked').toEqual(['del', 'ins']);
     for (const mark of all) {
       const partner = mark.entry.move;
       if (partner === undefined) continue;

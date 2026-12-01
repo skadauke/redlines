@@ -34,6 +34,18 @@ const CLOUD_FOLDERS: [&str; 2] = ["CloudStorage", "Mobile Documents"];
 pub struct HomeReach {
     pub home: String,
     pub roots: Vec<String>,
+    /// Where each link among the roots leads, for naming the folder macOS asked about when a read
+    /// through a link is refused (`~/Documents`, a link into Dropbox, is Dropbox). It only says
+    /// what a name means: no limit is built from it, and the grants are `roots` alone.
+    #[serde(default)]
+    pub links: Vec<Link>,
+}
+
+/// A link among the home folder's roots, and the folder it really is.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Link {
+    pub from: String,
+    pub to: String,
 }
 
 /// Characters that mean something to a glob or to a table key in an agent's limits, and that a
@@ -52,9 +64,11 @@ pub fn of(home: &Path) -> Option<HomeReach> {
         return None;
     }
     let roots = roots(&real_home);
+    let links = links_in(&real_home, &Outside::volumes());
     (!roots.is_empty()).then_some(HomeReach {
         home: shown_home,
         roots,
+        links,
     })
 }
 
@@ -139,6 +153,39 @@ pub fn roots(home: &Path) -> Vec<String> {
 
 /// `roots`, with `outside` the places a link may lead outside the home folder.
 fn roots_in(home: &Path, outside: &Outside) -> Vec<String> {
+    let mut roots = Vec::new();
+    for (path, real) in granted(home, outside) {
+        roots.extend(shown(&path));
+        if real != path {
+            roots.extend(shown(&real));
+        }
+    }
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+/// The links among the roots and where each really leads, sorted: a name for a refused read to be
+/// understood by, never a grant.
+fn links_in(home: &Path, outside: &Outside) -> Vec<Link> {
+    let mut links: Vec<Link> = granted(home, outside)
+        .into_iter()
+        .filter(|(path, real)| path != real)
+        .filter_map(|(path, real)| {
+            Some(Link {
+                from: shown(&path)?,
+                to: shown(&real)?,
+            })
+        })
+        .collect();
+    links.sort_by(|one, other| one.from.cmp(&other.from));
+    links.dedup();
+    links
+}
+
+/// The folders of the home folder, and of the cloud folders of its Library, that may be granted,
+/// each with its real path.
+fn granted(home: &Path, outside: &Outside) -> Vec<(PathBuf, PathBuf)> {
     let Ok(entries) = fs::read_dir(home) else {
         return Vec::new();
     };
@@ -154,7 +201,7 @@ fn roots_in(home: &Path, outside: &Outside) -> Vec<String> {
     let library = home.join("Library");
     found.extend(CLOUD_FOLDERS.iter().map(|name| library.join(name)));
 
-    let mut roots = Vec::new();
+    let mut granted = Vec::new();
     for path in found.into_iter().filter(|path| is_folder(path)) {
         // A folder whose real path can't be told isn't granted: it might lead anywhere.
         let Ok(real) = fs::canonicalize(&path) else {
@@ -172,14 +219,9 @@ fn roots_in(home: &Path, outside: &Outside) -> Vec<String> {
         }) {
             continue;
         }
-        roots.extend(shown(&path));
-        if real != path {
-            roots.extend(shown(&real));
-        }
+        granted.push((path, real));
     }
-    roots.sort();
-    roots.dedup();
-    roots
+    granted
 }
 
 /// A folder macOS protects, which an agent's reads reach: Redlines is the program responsible for
@@ -211,7 +253,21 @@ pub fn protected(home: &Path, roots: &[String]) -> Vec<Protected> {
         if let Ok(below) = root.strip_prefix(home) {
             let parts: Vec<&str> = below.iter().filter_map(|part| part.to_str()).collect();
             match parts.as_slice() {
-                [name @ ("Desktop" | "Documents" | "Downloads"), ..] => add(name, &home.join(name)),
+                [name @ ("Desktop" | "Documents" | "Downloads"), ..] => {
+                    // `~/Documents` that is a link into Dropbox, or a volume, is not the folder
+                    // macOS asks about: the folder it leads to is, and its own root names that
+                    // (#382). A link to somewhere macOS asks about nothing is no protected folder.
+                    let link = home.join(name);
+                    let leads_elsewhere = fs::canonicalize(&link).is_ok_and(|real| {
+                        real != link
+                            && ["Desktop", "Documents", "Downloads"]
+                                .iter()
+                                .all(|own| !real.starts_with(home.join(own)))
+                    });
+                    if !leads_elsewhere {
+                        add(name, &link);
+                    }
+                }
                 ["Library", "Mobile Documents", ..] => {
                     add("iCloud Drive", &home.join("Library/Mobile Documents"));
                 }
@@ -655,6 +711,73 @@ mod tests {
                 folder: "/Volumes/Backup".to_owned()
             }]
         );
+    }
+
+    #[test]
+    fn a_documents_folder_that_is_a_link_is_protected_by_where_it_leads() {
+        let temp = TempFolder::new("reach-documents-link");
+        let home = folder(&real(&temp), "home");
+        folder(&home, "Library/CloudStorage/Dropbox/Documents");
+        symlink(
+            home.join("Library/CloudStorage/Dropbox/Documents"),
+            home.join("Documents"),
+        )
+        .unwrap();
+        folder(&home, "Downloads");
+        let roots = roots(&home);
+        // macOS asks about Dropbox, not about a folder called Documents.
+        assert_eq!(
+            names(&protected(&home, &roots), &home),
+            [
+                ("Downloads".to_owned(), "~/Downloads".to_owned()),
+                (
+                    "Dropbox".to_owned(),
+                    "~/Library/CloudStorage/Dropbox".to_owned()
+                )
+            ]
+        );
+        // A link to a folder that macOS asks about nothing is no protected folder at all.
+        let temp = TempFolder::new("reach-documents-elsewhere");
+        let home = folder(&real(&temp), "home");
+        let elsewhere = folder(&real(&temp), "elsewhere");
+        symlink(&elsewhere, home.join("Documents")).unwrap();
+        let by_hand = vec![
+            home.join("Documents").to_str().unwrap().to_owned(),
+            elsewhere.to_str().unwrap().to_owned(),
+        ];
+        assert!(protected(&home, &by_hand).is_empty());
+    }
+
+    #[test]
+    fn the_links_among_the_roots_say_where_they_lead_and_grant_nothing() {
+        let temp = TempFolder::new("reach-links");
+        let home = folder(&real(&temp), "home");
+        folder(&home, "Library/CloudStorage/Dropbox/Documents");
+        folder(&home, "code");
+        symlink(
+            home.join("Library/CloudStorage/Dropbox/Documents"),
+            home.join("Documents"),
+        )
+        .unwrap();
+        let outside = Outside::volumes();
+        assert_eq!(
+            links_in(&home, &outside),
+            [Link {
+                from: home.join("Documents").to_str().unwrap().to_owned(),
+                to: home
+                    .join("Library/CloudStorage/Dropbox/Documents")
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+            }]
+        );
+        // The roots are what they were: the link and where it leads, as folders to read.
+        assert!(roots(&home).contains(&home.join("Documents").to_str().unwrap().to_owned()));
+        // A home with only real folders has no links.
+        let temp = TempFolder::new("reach-no-links");
+        let plain = folder(&real(&temp), "home");
+        folder(&plain, "code");
+        assert!(links_in(&plain, &outside).is_empty());
     }
 
     #[test]

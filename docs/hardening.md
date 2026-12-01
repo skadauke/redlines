@@ -30,8 +30,10 @@ isn't held*, and a gap is a bug.
    with other people's pending changes in its old text, or, where no unit can be written, made
    without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
-   agent's quote that is not there), in words that name the cause; one more is kept for now, where
-   another person's mark ends at the unit's edge (the guard of #808 and #107, below). A key that
+   agent's quote that is not there), in words that name the cause. Where another person's mark ends
+   at the unit's edge (the guard of #808 and #107, below), no replacement is written: the editor asks
+   whether to make the edit without tracking, as for any edit that no unit holds, and an agent is
+   refused (#1601). A key that
    does nothing and says nothing is a bug. `refusals.node.test.ts` holds it: every place in the sources that refuses an
    edit has a tier in `refusals.ts`, and a new one is a red test.
    Typing a reference or a citation next to another person's insertion in a `.qmd`, with Track Changes
@@ -127,17 +129,41 @@ alignment change, one mark at the end of the header row, is among the operations
 marks, rows and columns around it: every order of deciding it reads alike, and the pair model,
 `table-cols-random` and `table-rows-random` fail on a decision of it that is refused.
 
-A table that holds another person's pending change is moved by moving the blocks it passes the
-other way, and is never itself deleted and written again (format §3.14, #1373): the fine write of
-the table's own move left their change in the deleted text and its newest text in the copy, so that
-accepting the move decided it. `block-move-table-held.test.ts` moves such a table, with their
+A move of blocks that hold marks writes the copy carrying them (format §3.14, #1569): the move of
+the blocks as the original view reads them, then the marks put live in the copy, which is the shape
+`moved-blocks.ts` decides as a moved row. What holds it is that the writer keeps the write only
+where it is decided so (`carriesAsAMove` in `block-move.ts`: the copy is read as carried, rejecting
+the move gives the body back byte for byte, accepting it the file's own text moved, the original
+view the file's), and otherwise writes the move as before. `block-move-carry.test.ts` holds every
+order alike, exactly, for another person's insertion, deletion, replacement, comment and highlight
+in a moved paragraph, table, list item and heading, up and down, with either half rejecting the
+whole move and his decision kept by rejecting it, and his deletion of a block's last words, whose
+marker stands after its last text. A widened move that reaches a carried copy asks instead, since
+its old text would hold the copy in no form. A second move among the mover's own pending move is
+one move from the old place (`moveAgain`: the first taken back, the order reached from there by one
+move or none, kept only where every other mark stays a mark). Every fine write of a move is kept only
+where its card decides it as one change (`decidesAsAMove`), and none that touches a carried copy
+(`touchesCarried`): the review of #1617 found a second move written into the first one's insertion,
+whose rejection glued a heading to the paragraph, and its differential probes (1,073 single moves,
+344 sequences, 414 random documents, against epic/1563) hold that no move sound there is written
+wrong here; `block-move-carry.test.ts` holds the sequences it found, decided by cards in every order.
+
+Where the copy can't carry them, a block that holds a pending change (a table another person's) is
+moved by moving the blocks it passes the other way, and is never itself deleted and written again
+(format §3.14, #1373): the fine write of the block's own move left their change in the deleted text
+and its newest text in the copy, so that accepting the move decided it. `block-move-table-held.test.ts` moves such a table, with their
 insertion, deletion or substitution in a cell, up and down past one and two blocks, and holds every
-order of the two changes alike, their row as they left it, and the body back byte for byte on
-rejecting the move from its card (`rejectMarks` of its group), and the moves that still ask; the
+order of the two changes alike, their row as they left it once the move is accepted, and the body
+back byte for byte on rejecting the move from its card (`rejectMarks` of its group), the cases #1463
+listed (blocks passed with pending changes, a rule or an HTML block passed, the table first or last,
+moved up to a heading) and the one that still asks (a fence passed); the
 writer keeps a move only where its card decides it as one change (`decidesAsAMove`), which is what
 found two moves in a row tangling (the review of #1459). `block-move-random.test.ts` draws such
-tables among paragraphs, headings, lists, other people's changes and the mover's own, moves the
-table to any gap and then again, and holds each card to give its file back byte for byte.
+tables among paragraphs, headings, lists, HTML blocks, other people's changes and the mover's own,
+moves the table to any gap and then again, and holds each card to give its file back byte for byte.
+It found the fine write putting the move's markers after a picture's tag at the end of the file,
+which made it a paragraph in every move, marks or not: a fine write that marks a tag's line is not
+used (`marksHtmlLine`).
 
 A move of blocks whose copy another person then edits is decided as a moved row is (format §3.14,
 #1463): rejecting the move takes the copy back with their marks in it, and accepting a change in the
@@ -146,17 +172,68 @@ reads it: `moved-blocks.ts` decides a move so only where that is so, and where t
 without changing the original view (`commitEdit`'s check of the view a decision keeps), the move is
 decided as an insertion and a deletion. Either half decides the whole move wherever a change in the
 copy can write the kept copy again, so that no half is decided before it apart from the other. A
-replacement that takes one half of a move into its old text and not the other drops their link
-(`widen.ts`). `block-move-carried.test.ts` holds every order alike, exactly, for another person's
+replacement that takes in a half of a move takes in the whole move, its splits and the text after
+their breaks (`movesOf` in `widen.ts`, #1517): a split decided in an old text that ends at its marker
+kept the break that the same decision in the file took away, so that one order read otherwise than
+another. Only where no unit holds the whole move is the unit that holds the edit written, and the
+move's link dropped (`unlinkTakenMoves`). `block-move-carried.test.ts` holds every order alike, exactly, for another person's
 insertion, deletion, substitution and comment in a moved table and paragraph, the mover's own,
 marks on and in their insertion, a list item, the file's last block and CRLF files, and
 `block-move-carried-random.test.ts` draws moves of paragraphs, headings, tables, lists and quotes
 with an edit in the copy by another person or by the mover, whose edits there are changes of their
 own (`track.ts`), and now and then a third person's comment, deletion or insertion nested in it: no
 warnings, the original view unchanged by the edits and by rejecting the move, their marks kept by
-it, and every order alike where the marks are few. What another person writes in the copy that the
-move can't carry back (an insertion at the copy's edge, an edit widened over the copy, a mark across
-its edge) is decided as before it, and is listed in #1517.
+it, and every order alike where the marks are few. Text typed at the copy's first or last character
+stands beside the move's insertion and is read as the copy's (`edgeInsertions` in `moved-blocks.ts`,
+#1517); what holds it is that the copy is read piece by piece, so that an insertion split around
+another at the edge is in the copy before either is decided and after, and accepting one makes its
+markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
+when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
+alone at the edge). A comment or a highlight across the copy's edge is no part of the copy
+(`carriedMoves` leaves it out of `live`, and the decision leaves its marker where it stands, as for
+any annotation on text a decision takes away), so the move still carries the rest. Where such a note
+is all that touches the copy, `carriedMoves` with `reaching` still finds the move, so that either
+half decides the whole: the review's differential found a comment from a moved table's last cell
+out past it, which ends after the move's split, left around the split alone (and stuck) when the
+halves were decided apart. A deletion across the copy's start is widened over the whole move
+(`joinsIntoCopy` in `track.ts`, read by `readsOtherAtBoundary`, which both the library and the keys
+ask), and so is the break that starts a list item's copy, after the opener and split at the end of
+the item above. After the deleting person typed in the copy, their insertion splits the move's in two
+in the file; `widenedAtOnce` judges a held mark's pieces as the replacement's old text holds them,
+where that insertion has folded and the move's is whole again (#1818: before, the split kept the
+replacement from being written, and the deletion written at its grain read otherwise in some
+orders). `block-move-copy-edges.test.ts` holds them. The differential over seven shapes (a paragraph, a
+heading, a list item, a list, a quote, a table and a paragraph of two lines; moved down and up; LF
+and CRLF; comments and highlights, with a reply and a resolve, across the copy's start and end; and
+deletions across its start, the break before it and its end; with nothing, another person's typing
+or their deletion in the copy beforehand) found no write sound before and wrong after, and 72 that
+read two ways or got stuck before and read alike now; lane W19's differential of deletions around
+the copy (six kinds, seven shapes) found the 12 of #1818 sound now and none worse. A deletion from
+a list item's copy past its end, with another person's change in the copy, replaces the whole move
+(#1831: it was unsound, and `block-move-item-end.test.ts` holds it). What another person writes
+in the copy that the move can't carry back yet (an edit that would be written inside the copy,
+which is widened over the whole move instead) is listed in #1517.
+
+An inline format change in the copy is a mark there too (#1517): the move's
+marks are not in its way (`copyHolding` in `formatting.ts`), and its walk of decisions leaves the
+move pending (`carriersOf`), which, decided in a slice of the file, would see one half without the
+other. What holds it is `block-move-copy-format.test.ts`, every order alike, exactly, and the card's
+rejection giving the file the same change makes before the move, byte for byte; its differential
+(896 format changes in moved paragraphs, headings, items, quotes and tables' cells, by the mover
+and others, with their insertions beside it, LF and CRLF) found no write sound before and unsound
+after. What another person writes in the copy that the move can't carry back yet (an edit that would
+be written inside the copy, which is widened over the whole move instead, and a mark across its
+edge) is listed in #1517.
+
+In a moved table, the move's closer and split end the last row's line; they are
+the table's end (`tableTail` in `table-rows.ts`; closers of insertions and splits only, a comment's
+or a highlight's closer being the row's), so that a row inserted below the last one goes in
+front of them, in the copy, and moving rows leaves them at the end. Where a split in front of the
+table would strand that row (a table pasted after a paragraph, #1775), it goes after them, as before. Moving the last row used to take
+them along, and write the row's old text from the original view, which has no copy (another line of
+the file came out). A row or a column moved there would be kept below the table, outside the copy,
+and is widened (`keepsBelowTail` in `table-ops.ts`); `block-move-table-ops.test.ts` holds both,
+every order alike, exactly.
 
 ### The session harness: `packages/collab-sim`
 
@@ -187,6 +264,21 @@ re-run. For the change that made a bold change, a row move and a typed edit read
 (#297), the review's differential covered 10,451 random documents with pending row moves, 571,930
 single decisions: the branch refused 42 decisions that main wrote, and in every one of them main's
 result read otherwise in some order, or reached a dead end.
+
+### A change on disk under unsaved edits: `packages/editor/src/tracked`
+
+`outside-change.test.ts` holds what a window brings in when its file changes on disk under unsaved
+edits (#1352): random documents with every kind of mark, plain edits of their words made elsewhere,
+now and then an agent's suggestion, and an unsaved suggestion of the person's. What comes in reads
+as the file does (its newest view), has no more problems than it, reads as its newest view by
+micromark (the text after front matter, which micromark doesn't know), and rejecting what came in
+gives back what was saved; placed under the person's edit (`rebaseAgentEdit`), it reads as its
+newest view with no more problems than either side. Half the time the person's edit, a deletion or
+a replacement, is of the words the file's writer changed too: where the window takes such a
+placing (`placedWhole`, the window's own check), no marker stands inside another, every mark of
+the file's is there, and rejecting them gives back the person's view (#1620: a deletion on both
+sides was once written into the payload of the other's). The plain edits are written by the agent
+path (`suggestReplace`), so what holds an agent's edit holds them.
 
 ### The block walks: `packages/editor/src/blocks`
 
@@ -282,6 +374,10 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
 
+- Rejecting a paragraph typed below a table, an image alone, a tag alone or a rule at the end of a
+  file that ends with a line break leaves blank lines after the block, which nothing reads (#1847):
+  the paragraph's opener sits alone on its line there (format §3.4), and no form yet takes its blank
+  line back with it. Main has the same; #1846 chose it over a marker on the block's own line.
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert
   (#443, #1098). Left: typing before a deletion that empties a bullet.
@@ -289,14 +385,20 @@ its case; each is a bug. The list is what has been found, not a count of what is
   as a lazy line of the item's paragraph, where CommonMark reads a list. Backspace at the first
   item of a list now reads the line below it as the file does (`ownLines` in `blocks/joins.ts`) and
   writes the blank line that keeps it apart (#446); the keys of Return, Tab and Shift-Tab read such
-  a line as the text it is since #600 (format §3.2). Left: at the first line of the file with Track
-  Changes on the key still refuses, since the format has no place for the blank line next to the
-  marker's deletion (#291).
+  a line as the text it is since #600 (format §3.2). At the first line of the file with Track
+  Changes on, the marker's removal and that blank line are written as a replacement of the list
+  (#291), above a rule (`---`, which would underline the text as a heading) as well, with Track
+  Changes off too; the key still refuses where another person's change is in the item's lines, as
+  beside any other person's change.
 - The last check (`selfCheck`) compares letters and digits, and where the edit takes no line break
   away, where the line breaks fall among them: a line break that an edit lost between lines of
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement
   inside the blank line of the break of the author's own pending split, are written as a
   substitution that keeps the break, so that every order of decisions reads as typed (#447, #419).
+- An agent's edit that deletes the first word of a heading and leaves its space (`## gamma 42` to
+  `##  42`) is written word by word as a substitution of `gamma ` by a space, and the file reads
+  with a leading space in the heading where the view has none (#1608). A change on disk under
+  unsaved edits is written the same way.
 - Delimiters beside another person's marks (#265, #1135, #1136, #1140). A delimiter beside a
   comment's or a highlight's marker, with Track Changes off, is written with the marker moved across
   the run, so that the delimiter stands against its word in the file as in the view; a run typed at
@@ -311,16 +413,14 @@ its case; each is a bug. The list is what has been found, not a count of what is
   the view does; typed inside their italic or right after it, the key is refused as before ("This
   would change how their format change reads"), and a pasted `</sub>*` just before its closing `_`
   is still written as the fine form, which reads otherwise.
-- A comment over a backtick can make another person's table change undecidable (#376; left out of
-  `table-align-random.test.ts`).
 - `pre` and `title` inside a quote or a list item are not read as raw text, so markers can go in them
   ([format.md](format.md) §3.5).
-- Deleting a loose item's first paragraph still reads otherwise next to a rule, a task box, a
-  heading or another person's deletion (#1519).
-- A tracked edit that ends a quote around a list item writes its closer into indented code (#1518).
-- A callout in a list two levels inside a quote, or a lone fence line in an item, reads otherwise
-  (#1300).
-- Two seeds of `track.test.ts`'s random suites fail at `REDLINES_FUZZ=3000` (#438).
+- Deleting the whole text of an item's first paragraph beside another person's pending deletion of
+  the block after it (with a sibling after that), or beside their insertion at the end of the
+  text, is refused, in words that say whose change to decide first: no fine write and no unit
+  holds it (#1519). Next to a rule, a task box or a heading, and a key at a time, it is written and
+  reads alike; files that already hold another person's widened replacement with an empty item
+  under the text, which new edits no longer write, are not checked.
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks

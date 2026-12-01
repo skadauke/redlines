@@ -7,10 +7,11 @@
 // bar, whose item would run the command again (a Mac's webview sees a key before the menu bar does),
 // or to WebKit, which would make the text bold itself.
 
-import { EditorState, Prec, type Extension } from '@codemirror/state';
+import { EditorState, Prec, StateEffect, type Extension } from '@codemirror/state';
 import { type EditorView, keymap, type KeyBinding } from '@codemirror/view';
 import type { CommandKeys, CommandRegistry, Editor, EditorCommand } from './api.ts';
 import { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
+import { readOnlyDocumentFacet, readOnlyReason } from './read-only.ts';
 import { plainOnlyFacet } from './tracked/field.ts';
 import { trackingField } from './tracked/typing.ts';
 
@@ -32,11 +33,42 @@ function plainOnlyReason(id: string): string {
 const ACCEPT_FIRST =
   "This HTML must be changed to Markdown first, and with Track Changes on that is a pending change that this can't build on. Turn Track Changes off to make this change.";
 
+let ahead = 0;
+
+/**
+ * Runs `ask` as a question asked ahead of time: at every change, by what draws the commands that
+ * nobody may be looking at yet (the editor's `EditorUiState` for the host's menu bar, a toolbar left
+ * open). A command whose answer costs more than a keystroke may give the one it gave last in
+ * `disabledReason`, ask itself later, when the typing stops, and then send `commandsSettled`, at
+ * which they are asked again (#1601: the block types' grays ask the format). A question asked when
+ * a person looks (a menu opening, a key, the palette, `getUiState`) is never ahead: it gets the
+ * answer itself.
+ */
+export function askingAhead<T>(ask: () => T): T {
+  ahead++;
+  try {
+    return ask();
+  } finally {
+    ahead--;
+  }
+}
+
+/** Whether the question being asked is asked ahead of time (`askingAhead`). */
+export const isAskingAhead = (): boolean => ahead > 0;
+
+/** A command's answers asked ahead of time changed: what draws them asks again. */
+export const commandsSettled = StateEffect.define<null>();
+
 /** Why `command` can't run in `state`, or undefined when it can. */
 export const disabledReasonOf = (
   command: EditorCommand,
   state: EditorState,
 ): string | undefined => {
+  // A read-only document (#1597) has only the commands that read it.
+  if (state.facet(readOnlyDocumentFacet)) {
+    const reason = readOnlyReason(command.id);
+    if (reason !== undefined) return reason;
+  }
   if (state.facet(plainOnlyFacet) && !PLAIN_ONLY_COMMANDS.some((id) => command.id.startsWith(id))) {
     return plainOnlyReason(command.id);
   }

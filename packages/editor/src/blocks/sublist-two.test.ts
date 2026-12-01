@@ -16,11 +16,9 @@
 //   `- a⏎  2. b`          <ul><li>a⏎2. b</li></ul>            (text, as the parse reads it too)
 import { scriptRows, type Script } from './script.ts';
 
-const NO_FIRST_INDENT =
-  "The first item of a list can't be indented: there is no item to put it under.";
+const NO_FIRST_INDENT = 'The first item has no item above it to go under.';
 
-const LEAVES_LIST =
-  "This item can't leave its list while Track Changes is on: a line below it (a number other than 1, an empty item or an underline) would read as part of its text. Take the marker out with Track Changes off, or move the lines below it first.";
+const LEAVES_LIST = "Taking this item out of its list can't be tracked.";
 
 /** A row: the document, the key, and the newest view that Track Changes on and off both give. */
 type Row = [name: string, doc: string, key: Script['keys'], newest: string, refusal?: string];

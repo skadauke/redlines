@@ -27,14 +27,67 @@ import { Untrackable, widen } from './widen.ts';
  * @throws Untrackable when no unit holds it; EditError when the operation has no meaning on the
  *   table (an index outside it, the last row or column).
  */
-export function widenedTableEdit(text: string, op: TableOp, ctx: EditContext): TableEdit {
+export function widenedTableEdit(
+  text: string,
+  op: TableOp,
+  ctx: EditContext,
+  /** Where another person's mark ends at the table's edge, the table with the block beside it is
+   * tried when the table alone holds nothing (a table pasted mid-paragraph, #1804). */
+  beside = false,
+): TableEdit {
   const view = newestView(text);
   const plain = untrackedTableEdit(view.text, { ...op, table: view.map.fromSource(op.table) });
   const made = changesBetween(view.text, applyChanges(view.text, plain.changes));
   const edits = op.kind === 'deleteTable' ? withTheLineAbove(view.text, made) : made;
-  const done = widen(text, edits, ctx);
+  const done = beside ? widenBeside(text, edits, ctx) : widen(text, edits, ctx);
   const after = newestView(done.text);
   return { ...plain, changes: done.changes, caret: after.map.toSource(plain.caret, 1) };
+}
+
+/**
+ * `widen`, and where no unit of the table holds the edit because another person's mark ends at its
+ * edge (a split of a table pasted in the middle of a paragraph, its break right after the table,
+ * #1804), the unit with the block beside it, which holds the mark whole. A unit that a mark still
+ * touches at its edge is no write: its decisions with the mark would not read alike (#107).
+ */
+function widenBeside(text: string, edits: readonly TextChange[], ctx: EditContext) {
+  // The try with the block beside draws the ids that the first one did.
+  const drawn: Uint8Array[] = [];
+  const { random } = ctx;
+  const first: EditContext = random
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = random(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  try {
+    return widen(text, edits, first);
+  } catch (refused) {
+    if (!(refused instanceof Untrackable)) throw refused;
+    let next = 0;
+    const again: EditContext = random
+      ? {
+          ...ctx,
+          random: (n) => {
+            const bytes = drawn[next++];
+            return bytes?.length === n ? bytes : random(n);
+          },
+        }
+      : ctx;
+    let done: ReturnType<typeof widen>;
+    try {
+      done = widen(text, edits, again, true);
+    } catch (second) {
+      if (second instanceof Untrackable || second instanceof EditError) throw refused;
+      throw second;
+    }
+    if (done.touchingOthers.length > 0) throw refused;
+    return done;
+  }
 }
 
 /**
@@ -204,7 +257,8 @@ export function widenedPaste(
   }
   current = applyChanges(current, edits);
   const made = changesBetween(view.text, current);
-  if (made.length === 0) throw new EditError('Nothing to paste.');
+  // A paste that changes no cell writes nothing, and says nothing (#1601).
+  if (made.length === 0) return { changes: [] };
   const done = widen(text, made, ctx);
   return { changes: done.changes };
 }

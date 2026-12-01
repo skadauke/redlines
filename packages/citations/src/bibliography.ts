@@ -153,9 +153,11 @@ function splitWords(text: string): string[] {
   const words: string[] = [];
   let depth = 0;
   let word = '';
+  let before = '';
   for (const char of text) {
-    if (char === '{') depth++;
-    if (char === '}') depth--;
+    if (before !== '\\' && char === '{') depth++;
+    if (before !== '\\' && char === '}') depth--;
+    before = char;
     if (/\s/.test(char) && depth === 0) {
       if (word) words.push(word);
       word = '';
@@ -178,9 +180,11 @@ function bibtexNames(value: string): Name[] {
       current = '';
       continue;
     }
+    let before = '';
     for (const char of piece) {
-      if (char === '{') depth++;
-      if (char === '}') depth--;
+      if (before !== '\\' && char === '{') depth++;
+      if (before !== '\\' && char === '}') depth--;
+      before = char;
     }
     current += piece;
   }
@@ -200,6 +204,8 @@ function fieldValue(body: string, at: number): { value: string; end: number } {
       let depth = 0;
       const start = i + 1;
       for (; i < body.length; i++) {
+        // A brace after a backslash is a character of the text (`\{`), not a group.
+        if (body[i - 1] === '\\') continue;
         if (body[i] === '{') depth++;
         else if (body[i] === '}' && --depth === 0) break;
       }
@@ -209,6 +215,7 @@ function fieldValue(body: string, at: number): { value: string; end: number } {
       const start = ++i;
       let depth = 0;
       for (; i < body.length; i++) {
+        if (body[i - 1] === '\\') continue;
         if (body[i] === '{') depth++;
         else if (body[i] === '}') depth--;
         else if (body[i] === '"' && depth === 0) break;
@@ -239,6 +246,7 @@ export function parseBibtex(text: string): Bibliography {
     let depth = 0;
     let end = open;
     for (; end < text.length; end++) {
+      if (text[end - 1] === '\\') continue;
       if (text[end] === '{' || text[end] === '(') depth++;
       else if (text[end] === '}' || text[end] === ')') if (--depth === 0) break;
     }

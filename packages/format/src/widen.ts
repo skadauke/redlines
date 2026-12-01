@@ -29,6 +29,7 @@ import { accept, isDecidable, reject, rejectMarks } from './decide.ts';
 import { addPerson, changesBetween, paragraphBreaks, workingLedger } from './edit-support.ts';
 import { EditError } from './errors.ts';
 import { idsIn, newId } from './ids.ts';
+import { indentedCodeBlocks } from './indented-code.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
@@ -128,12 +129,112 @@ export function widen(
 ): Widened {
   const done = unlinkTakenMoves(
     text,
-    withDialect(ctx.dialect, () => widenIn(text, edits, ctx, beside)),
+    withDialect(ctx.dialect, () => {
+      // A replacement that takes in a half of a move of blocks takes in both, with the move's splits
+      // (#1517); where no unit holds them all, the unit that holds the edit is written, and the move's
+      // link is dropped (below).
+      const parsed = parse(text);
+      const halves = movesOf(text, parsed);
+      // The try across a blank line (below) draws the ids the first try drew, and no more: it is
+      // the same replacement, of other blocks.
+      const original = ctx.random;
+      const drawn: Uint8Array[] = [];
+      const first: EditContext = original
+        ? {
+            ...ctx,
+            random: (n) => {
+              const bytes = original(n);
+              drawn.push(Uint8Array.from(bytes));
+              return bytes;
+            },
+          }
+        : ctx;
+      const replay = (): EditContext => {
+        let next = 0;
+        return original
+          ? {
+              ...ctx,
+              random: (n) => {
+                const bytes = drawn[next++];
+                return bytes?.length === n ? bytes : original(n);
+              },
+            }
+          : ctx;
+      };
+      const attempt = (gap: boolean, by: EditContext): Widened => {
+        if (halves.size === 0) return widenIn(text, parsed, edits, by, beside, halves, gap);
+        try {
+          return widenIn(text, parsed, edits, by, beside, halves, gap);
+        } catch (error) {
+          if (!(error instanceof Untrackable)) throw error;
+          return widenIn(text, parsed, edits, by, beside, new Map(), gap);
+        }
+      };
+      try {
+        return attempt(false, first);
+      } catch (error) {
+        // A deletion that starts or ends on a blank line between blocks (whole lines selected from
+        // the blank line above a block, #1675) is held by the blocks on both sides of the blank
+        // line: no unit that starts or ends at the blank line holds it.
+        if (
+          !(error instanceof Untrackable) ||
+          error.reason !== 'no-unit' ||
+          !edits.every((edit) => edit.insert === '' && edit.from < edit.to)
+        ) {
+          throw error;
+        }
+        try {
+          const done = attempt(true, replay());
+          // The block on the far side may be read with the next one (an item made a lazy line of
+          // the paragraph above), line breaks and all: such a write is none. Nor is one that reads
+          // otherwise once another person's change beside it is decided (their deletion of the
+          // break above an item: rejected, the item is of the list that the replacement's opener,
+          // on a line of its own, ends).
+          if (readsOtherExactly(done.text) || nearOrdersReadOtherwise(text, done)) throw error;
+          return done;
+        } catch (again) {
+          if (again instanceof Untrackable) throw error;
+          throw again;
+        }
+      }
+    }),
   );
   heard.push(done.unit);
   // What nobody took in this turn of the event loop was a try that was not written: it is dropped.
   if (heard.length === 1) queueMicrotask(() => (heard.length = 0));
   return done;
+}
+
+/**
+ * Where each move of blocks stands, by its group: from the first marker of its halves and splits to
+ * the end of the last, and, after a split, to the text after the break it stands for, which goes with
+ * it (format §3.14). A replacement that takes in a half of a move takes in all of it (#1517): its old
+ * text holds the move whole, which is decided there as in the file, and rejecting the replacement
+ * gives it back pending. The moves of a table's rows and columns are not here: they stay in the table.
+ */
+function movesOf(text: string, parsed: Parsed): Map<string, Range> {
+  const groups = new Map<string, MarkRange[]>();
+  for (const mark of parsed.marks) {
+    const group = mark.entry.group;
+    if (group !== undefined) groups.set(group, [...(groups.get(group) ?? []), mark]);
+  }
+  const found = new Map<string, Range>();
+  for (const [group, members] of groups) {
+    if (!members.some((mark) => mark.entry.move !== undefined)) continue;
+    if (members.some((mark) => /^(?:row|col)(?:=|$)/.test(mark.payload ?? ''))) continue;
+    let from = Infinity;
+    let to = -Infinity;
+    for (const mark of members) {
+      const extent = extentOf(mark);
+      // Deciding a split takes its break away or keeps it: the old text holds the break, and the
+      // first character after it, so that the decision there is the decision in the file.
+      const next = mark.kind === 'split' ? /\S/.exec(text.slice(extent.to)) : null;
+      from = Math.min(from, extent.from);
+      to = Math.max(to, next ? extent.to + next.index + 1 : extent.to);
+    }
+    found.set(group, { from, to });
+  }
+  return found;
 }
 
 /**
@@ -183,11 +284,16 @@ export function drainWidenings(): WidenedUnit[] {
 
 function widenIn(
   text: string,
+  parsed: Parsed,
   edits: readonly TextChange[],
   ctx: EditContext,
   beside: boolean,
+  /** Where each move of blocks stands, which a unit that takes in a part of it holds whole. */
+  halves: ReadonlyMap<string, Range>,
+  /** An edit's end on a blank line between blocks takes the block on the far side of the blank line
+   * in (`acrossGap`). */
+  gap = false,
 ): Widened {
-  const parsed = parse(text);
   const view = newestView(text);
   const sorted = edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
   const first = sorted[0];
@@ -224,6 +330,15 @@ function widenIn(
   ) {
     sourceFrom = Math.min(sourceFrom, view.map.toSource(spanFrom, -1));
   }
+  // The end of the body in front of the closing delimiter of another person's format change, which
+  // the newest view spells anew (`_f_` as `*f*`): the view's delimiter is none of the file's, and the
+  // point maps past it and the line breaks to the ledger. It is the point in front of the delimiter
+  // in the file (#1136).
+  if (spanFrom === spanTo && parsed.ledgerRange && sourceFrom > parsed.ledgerRange.from) {
+    const before = view.map.toSource(spanFrom, -1);
+    const rest = text.slice(before, parsed.ledgerRange.from).replace(/<!--[^]*?-->/g, '');
+    if (/[*_~]/.test(rest) && /^[*_~\s]*$/.test(rest)) sourceFrom = Math.min(sourceFrom, before);
+  }
   const sourceTo = Math.max(sourceFrom, view.map.toSource(spanTo, -1));
   if (
     sourceFrom < bodyStart(text) ||
@@ -235,8 +350,10 @@ function widenIn(
   const region = replacementText(parsed, text, sourceFrom, sourceTo);
   const units = unitsOf(text, parsed, region);
   const others = (range: Range) => othersIn(parsed, range, ctx);
+  const across = gap ? acrossGap(text, sourceFrom, sourceTo) : undefined;
+  if (gap && !across) throw new Untrackable('no-unit', 'No unit can hold this change.');
   const id = newId(idsIn(text), ctx.random);
-  let rung = rungOf(units, sourceFrom, sourceTo);
+  let rung = across ? rungOf(units, across.from, across.to) : rungOf(units, sourceFrom, sourceTo);
   // Where no unit of its own holds the edit, the unit and the block after it are replaced together.
   let fromSpare = false;
   const boundary =
@@ -278,7 +395,7 @@ function widenIn(
   const besides: Rung[] = [];
   let besideTried = false;
   for (let index = 0; rung; index++) {
-    const closed = closure(parsed, units, rung, sourceFrom, sourceTo, region);
+    const closed = closure(parsed, units, rung, sourceFrom, sourceTo, region, halves);
     // A quote in an item and the blocks in it span the same text: each is tried, as the blocks
     // can't be written where the quote starts on the item's marker line (#107).
     const inItem = closed.kind === 'quote' && closed.parent?.kind === 'item';
@@ -289,7 +406,12 @@ function widenIn(
       /\n[ \t>]*(?: {4,}|\t)(?!(?:[-*+]|\d{1,9}[.)])[ \t])\S[^\n]*\s*$/.test(
         text.slice(closed.lineFrom, closed.to),
       );
-    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem ? ':quote' : ''}`;
+    // A quote that holds a list spans the lines of the list, and is the rung that holds an edit
+    // that ends the quote in the list's item (#1518): it is tried after the list, not taken for it.
+    const quoteOfList =
+      closed.kind === 'quote' &&
+      closed.units.some((unit) => unit.children.some((child) => child.kind === 'list'));
+    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
@@ -386,6 +508,55 @@ function widenIn(
     undefined,
     others({ from: sourceFrom, to: sourceTo }),
   );
+}
+
+/**
+ * Whether `done`, a replacement of `text` across a blank line (`acrossGap`), reads otherwise than its
+ * newest view (micromark), or leaves different texts, in some order of deciding the marks of the
+ * paragraphs it is in and the paragraph on either side.
+ */
+function nearOrdersReadOtherwise(text: string, done: Widened): boolean {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const body = done.changes
+    .filter((change) => change.from < ledger)
+    .toSorted((a, b) => a.from - b.from);
+  if (body.length === 0) return false;
+  // Where the changes stand in the text they make.
+  let shift = 0;
+  let from = Infinity;
+  let to = 0;
+  for (const change of body) {
+    from = Math.min(from, change.from + shift);
+    to = Math.max(to, change.from + shift + change.insert.length);
+    shift += change.insert.length - (change.to - change.from);
+  }
+  // Without the front matter, which micromark would read as Markdown (format §3.8).
+  const start = bodyStart(done.text);
+  const cut = from >= start ? start : 0;
+  const after = done.text.slice(cut);
+  from -= cut;
+  to -= cut;
+  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+  const next = after.indexOf('\n\n', to);
+  const last = next < 0 ? to : next + 2;
+  return ordersReadOtherwiseNear(after, first, last) || ordersDifferNear(after, first, last);
+}
+
+/**
+ * The source range `[from, to]` with a start at the start of a line moved back over the line breaks
+ * and blank lines to the end of the text above, and an end at the start of a blank line moved on over
+ * the blank lines to the start of the text below: the blocks on both sides of what is deleted, which
+ * the newest view may read as one (a paragraph deleted between two items of one list, #1675).
+ * Undefined where neither end moves.
+ */
+function acrossGap(text: string, from: number, to: number): Range | undefined {
+  const blank = (at: number) =>
+    (at === 0 || text[at - 1] === '\n') && /^[ \t]*\r?\n/.test(text.slice(at, at + 80));
+  let a = from;
+  if (from > 0 && text[from - 1] === '\n') while (a > 0 && /\s/.test(text[a - 1] ?? '')) a--;
+  let b = to;
+  if (blank(to)) while (b < text.length && /\s/.test(text[b] ?? '')) b++;
+  return a === from && b === to ? undefined : { from: a, to: b };
 }
 
 /** The people, other than the author, who have pending changes in `range`. */
@@ -554,7 +725,8 @@ function extentOf(mark: MarkRange): Range {
 
 /**
  * A unit must hold every mark it touches whole (format §3.12): a comment, a highlight or a change
- * that starts inside it and ends outside makes it grow to the blocks that hold the mark.
+ * that starts inside it and ends outside makes it grow to the blocks that hold the mark. A half of a
+ * move of blocks makes it grow to the blocks that hold the whole move (`halves`).
  */
 function closure(
   parsed: Parsed,
@@ -563,6 +735,7 @@ function closure(
   spanFrom: number,
   spanTo: number,
   region: Range | undefined,
+  halves: ReadonlyMap<string, Range>,
 ): Rung {
   let rung = start;
   for (let round = 0; round <= parsed.marks.length; round++) {
@@ -572,7 +745,7 @@ function closure(
     for (const mark of parsed.marks) {
       if (!touches(mark, { from: rung.lineFrom, to: rung.to })) continue;
       if (encloses(mark, region)) continue;
-      const extent = extentOf(mark);
+      const extent = halves.get(mark.entry.group ?? '') ?? extentOf(mark);
       if (extent.from < from) {
         from = extent.from;
         grew = true;
@@ -631,7 +804,14 @@ function tryRung(
   // A list at the top of the document may become several lists: nothing around it holds them (an
   // outdent out of a nested list splits its parent, #1482).
   const atTop = ofOneParagraph(rung) || listOfBlocks(rung);
-  if (!sameFrame(rung.kind, rung.prefix, now, atTop)) return giveUp('frame');
+  const theirs = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      mark.segments.some(
+        (s) => s.open.from < rung.to && (s.close?.to ?? s.open.to) > rung.lineFrom,
+      ),
+  );
+  if (!sameFrame(rung.kind, rung.prefix, now, atTop, atTop && !theirs)) return giveUp('frame');
   // Your own pending changes in the unit fold into the replacement: they are rejected in its old
   // text, as they would be by rejecting them, and their text is in the new text.
   const own = parsed.marks.filter(
@@ -695,13 +875,13 @@ function tryRung(
   const codeColumn =
     codeEnd !== null &&
     codeEnd.plain &&
-    !riskyByPrefix(now, rung.prefix) &&
+    !riskyByPrefix(now, rung.prefix, next) &&
     /^\r?\n[ \t]*\r?\n/.test(next)
       ? codeEnd.column
       : null;
   const codeQuote = codeEnd?.quote.trim() === '' ? '' : (codeEnd?.quote ?? '');
   const trail =
-    rung.prefix !== '' && !rung.atomic && !endsInDelimiter(now) && !riskyEnd(now, rung.prefix)
+    rung.prefix !== '' && !rung.atomic && !endsInDelimiter(now) && !riskyEnd(now, rung.prefix, next)
       ? (/(?<![\r\n])\r?\n$/.exec(now)?.[0] ?? '')
       : '';
   if (trail !== '' && now.slice(0, now.length - trail.length).trim() !== '') {
@@ -710,7 +890,7 @@ function tryRung(
     rung.prefix !== '' &&
     !rung.atomic &&
     (endsInDelimiter(now) ||
-      (riskyEnd(now, rung.prefix) && codeColumn === null) ||
+      (riskyEnd(now, rung.prefix, next) && codeColumn === null) ||
       /\n[ \t>]*$/.test(now))
   ) {
     return giveUp('delimiter');
@@ -733,7 +913,7 @@ function tryRung(
     endsInFence(now) ||
     endsInBare(now) ||
     endsInDelimiter(now) ||
-    riskyEnd(now, rung.prefix);
+    riskyEnd(now, rung.prefix, next);
   const blankAfter =
     atomic &&
     rung.prefix === '' &&
@@ -744,8 +924,6 @@ function tryRung(
   if (blankAfter && /(?:^|\n)( {4}|\t)[^\n]*$/.test(now) && /^\r?\n\r?\n( {4}|\t)/.test(next)) {
     return giveUp('code goes on');
   }
-  const payload = blankAfter ? `${old}${eol}` : old;
-  const opener = `<!--sub ${id} ${encodePayload(payload, eol)}-->`;
   const closer = `<!--/${id}-->`;
   // The lines before and after the unit stand in its container, whose tightness is the item's: a
   // list's own tightness (it holds a blank line) says nothing of the blank line before it.
@@ -755,8 +933,14 @@ function tryRung(
   const trailBreak = /^\r?\n[ \t>]*\r?\n/.test(next)
     ? ''
     : trail.replaceAll('\r\n', '\n').replaceAll('\n', eol);
-  /** The file with the unit written, its opener standing in a container as tight as `asTight`. */
-  const writeAs = (asTight: boolean): string | undefined => {
+  /** The file with the unit written, its opener standing in a container as tight as `asTight`.
+   * With `keepBlank`, the closer of an atomic unit stands on a line of its own before the blank
+   * line after the unit, which stays: text right after it would otherwise go on from the closer's
+   * line (a paragraph after a quote that ends in code, #1518). */
+  const writeAs = (asTight: boolean, keepBlank = false): string | undefined => {
+    const takesBlank = blankAfter && !keepBlank;
+    const payload = takesBlank ? `${old}${eol}` : old;
+    const opener = `<!--sub ${id} ${encodePayload(payload, eol)}-->`;
     const lead = scaffold(rung.prefix, eol, asTight);
     let written: string;
     let end = to;
@@ -766,7 +950,7 @@ function tryRung(
           ? `${codeQuote}${' '.repeat(codeColumn)}${closer}`
           : `${continuationPrefix(rung.prefix)}${closer}`;
       written = `${opener}${lead}${body}${html || (bare && rung.prefix === '') ? eol : ''}${eol}${line}`;
-      if (blankAfter) end = to + eol.length;
+      if (takesBlank) end = to + eol.length;
     } else {
       written = `${opener}${lead}${body}${closer}${trailBreak}`;
     }
@@ -774,6 +958,12 @@ function tryRung(
   };
   let done = writeAs(tight);
   if (!done) return giveUp('ledger');
+  // Text right after the blank line that the closer took goes on from the closer's line: the closer
+  // stands before the blank line instead, which stays.
+  if (blankAfter && !passes(text, parsed, done, intended, id)) {
+    const kept = writeAs(tight, true);
+    if (kept && passes(text, parsed, kept, intended, id)) done = kept;
+  }
   if (!passes(text, parsed, done, intended, id)) {
     // An outdent that ends in code under its own item splits the list it leaves, and the part
     // that stays is as tight as the new text makes it, not as the old one was (#1482): the
@@ -812,7 +1002,13 @@ function tryRung(
 /** Whether the new text of a unit makes one unit of its kind after the prefix of the old: an item
  * stays one item, a list stays a list, a block of text stays one block. An edit that makes an item
  * two, or takes its text out of the list, belongs to the unit around it. */
-function sameFrame(kind: UnitKind, prefix: string, now: string, single = false): boolean {
+function sameFrame(
+  kind: UnitKind,
+  prefix: string,
+  now: string,
+  single = false,
+  paragraphFirst = single,
+): boolean {
   // Code in a container that an edit makes text of is no code: its closer, on a line of its own,
   // would end a paragraph that the closer is no part of, so the unit around it takes it.
   if (kind === 'code' && /^ +$/.test(prefix)) {
@@ -830,7 +1026,18 @@ function sameFrame(kind: UnitKind, prefix: string, now: string, single = false):
   while (top.length === 1 && top[0]?.kind === 'quote') top = top[0].children;
   const [only] = top;
   // A list at the top of the document may turn into several blocks: nothing around it holds them.
-  if (single && top.length > 1 && top.every((unit) => unit.kind === 'list')) return true;
+  // Its first item may leave it as a paragraph above the rest (Backspace at a file's first item,
+  // #291), where no other person's change is in its lines (`paragraphFirst`): one across its line
+  // breaks would be read otherwise in the replacement's old text (the review of #1754).
+  if (
+    single &&
+    (top.length > 1 || (paragraphFirst && top[0]?.kind === 'block')) &&
+    top.every(
+      (unit, i) => unit.kind === 'list' || (paragraphFirst && i === 0 && unit.kind === 'block'),
+    )
+  ) {
+    return true;
+  }
   if (top.length !== 1 || only?.kind !== 'list') return false;
   return kind === 'list' || only.children.length === 1;
 }
@@ -1005,15 +1212,99 @@ function codeUnderItem(
   return null;
 }
 
-function riskyEnd(text: string, prefix: string): boolean {
-  return codeUnderItem(text, prefix) !== null || riskyByPrefix(text, prefix);
+function riskyEnd(text: string, prefix: string, after: string): boolean {
+  return (
+    codeUnderItem(text, prefix) !== null ||
+    riskyByPrefix(text, prefix, after) ||
+    endsInCode(text, prefix)
+  );
 }
 
-/** Whether the last line of `text`, read with the container prefix `prefix`, takes no closer. */
-function riskyByPrefix(text: string, prefix: string): boolean {
+/**
+ * Whether the last line of `text`, a unit's new text whose first line stands after `prefix`, is a
+ * line of indented code as the text itself reads (#1518): where the new text ends the quote or the
+ * item that `prefix` holds (a line break before a quote line's `>`, or right after it, or a `>`
+ * deleted), its last line stands in a new quote, in no item, and its indentation is code there.
+ * `lastLineOf` takes the old item's indentation off it and reads a line of text, as
+ * `codeUnderItem` does the code under an item of the text: a closer after it would be code.
+ */
+function endsInCode(text: string, prefix: string): boolean {
+  const whole = `${prefix}${text}`.replace(/\r\n/g, '\n');
+  if (!whole.includes('\n') || whole.slice(whole.lastIndexOf('\n') + 1).trim() === '') return false;
+  return indentedCodeBlocks(whole).some((block) => block.to >= whole.length);
+}
+
+/**
+ * Whether the last line of `text`, a unit's new text that starts a list item (`prefix` ends in its
+ * bullet), is a `:::` line in that item that pandoc reads as text, so that a closer may follow it as
+ * it follows any text. A fence in an item opens and closes only divs in the item, so the item's
+ * lines tell: those of `text`, and those of `after`, the text after the unit. A bare `:::` is text
+ * where no div is open in the item's lines before it (#1777); an opening fence, with attributes,
+ * where nothing of the item follows the unit, since a div that no fence closes is no div (#1789).
+ * Anywhere else a div opened above the unit may be the one the fence closes, or one after it may
+ * close the one it opens, and a quote in the item is left to that rule too.
+ */
+function fenceIsText(text: string, prefix: string, after: string): boolean {
+  if (!/(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(prefix)) return false;
+  const inner = continuationPrefix(prefix);
+  // (A CR alone, which a reader reads as a line break, is left to the rule. A blank line in the item
+  // keeps its quote markers: one with fewer ends the quote, and the item with it.)
+  if (/\r(?!\n)/.test(text) || /\r(?!\n)/.test(after.slice(0, 16384))) return false;
+  const quotes = inner.trimEnd();
+  const lines = text.split(/\r?\n/);
+  const last = lines.pop() ?? '';
+  // (An item whose bullet's line is blank ends at a blank line after it: left to the rule.)
+  if (lines.length === 0 || /^[ \t]*$/.test(lines[0]!) || !last.startsWith(inner)) return false;
+  const fence = last.slice(inner.length);
+  const closing = /^ {0,3}:{3,}[ \t]*$/.test(fence);
+  if (!closing && !(/^ {0,3}:{3,}[ \t]*\S/.test(fence) && itemEndsAt(after, inner))) return false;
+  let open = 0;
+  let code: string | undefined;
+  for (const [i, whole] of lines.entries()) {
+    const blank = /^[ \t>]*$/.test(whole) && whole.startsWith(quotes);
+    if (i > 0 && !whole.startsWith(inner) && !blank) return false;
+    const line = i === 0 ? whole : whole.slice(inner.length);
+    // (A quote in the item can hold a div whose lines go on lazily: not told here.)
+    if (/^ {0,3}>/.test(line)) return false;
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (code !== undefined) {
+      if (fence?.startsWith(code.charAt(0)) && fence.length >= code.length) code = undefined;
+    } else if (fence) code = fence;
+    else if (/^ {0,3}:{3,}[ \t]*$/.test(line)) open = Math.max(0, open - 1);
+    else if (/^ {0,3}:{3,}[ \t]*\S/.test(line)) open++;
+  }
+  return (open === 0 || !closing) && code === undefined;
+}
+
+/**
+ * Whether the list item whose lines have `inner` for their prefix ends where `after` starts, at the
+ * end of a line: the text goes on with no line of the item, nor a line that a paragraph could take
+ * lazily (a line with text right after, that is no item's bullet).
+ */
+function itemEndsAt(after: string, inner: string): boolean {
+  if (!/^(?:\r?\n|$)/.test(after)) return false;
+  let blank = false;
+  const lines = after
+    .slice(0, 16384)
+    .replace(/^\r?\n/, '')
+    .split(/\r?\n/);
+  for (const line of lines.slice(0, 200)) {
+    if (/^[ \t>]*$/.test(line)) {
+      blank = true;
+      continue;
+    }
+    if (line.startsWith(inner)) return false;
+    return blank || /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line);
+  }
+  return true;
+}
+
+/** Whether the last line of `text`, read with the container prefix `prefix`, takes no closer; `after`
+ * is the text after the unit. */
+function riskyByPrefix(text: string, prefix: string, after: string): boolean {
   const line = lastLineOf(text, prefix);
   // The fence of a pandoc div: nothing but the fence may be on its line (format §3.1, rule 9).
-  if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return true;
+  if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return !fenceIsText(text, prefix, after);
   // A Quarto include line, alone on its line, takes no marker after it either (#1087).
   if (isPandoc() && INCLUDE_LINE.test(line)) return true;
   return RISKY_LINES.some((risky) => risky.test(line));
@@ -1252,6 +1543,40 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
     }
     return false;
   });
+}
+
+/**
+ * Whether an edit types a line break in front of text that four or more columns of white space
+ * start after a quote's `>` and its space, tabs counted to their stops (`  >     ‸r`, a quote in an
+ * item, #1765; `>⇥‸r` has two): the
+ * line it leaves holds only that syntax and white space, a blank line to micromark that ends the
+ * paragraph or the code the text was in, and a fine write's markers on it read otherwise in some
+ * order of decisions. Only these are looked at for it (`readsOtherAtBoundary`).
+ */
+export function breakAfterIndent(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    if (!edit.insert.includes('\n')) return false;
+    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
+    return /^[ \t>]*$/.test(before) && indentAfterQuote(before) >= 4;
+  });
+}
+
+/**
+ * How many columns of white space a quote line's content starts after its last `>`, as CommonMark
+ * counts them: a tab goes to the next stop of four columns from the line's start, and one column
+ * after the `>` is the quote's own (`>⇥r` has two, `>     r` four). -1 where `line` has no `>`.
+ */
+export function indentAfterQuote(line: string): number {
+  const last = line.lastIndexOf('>');
+  if (last < 0) return -1;
+  let column = 0;
+  for (let i = 0; i <= last; i++)
+    column = line[i] === '\t' ? column + 4 - (column % 4) : column + 1;
+  const start = column;
+  for (let i = last + 1; i < line.length && (line[i] === ' ' || line[i] === '\t'); i++) {
+    column = line[i] === '\t' ? column + 4 - (column % 4) : column + 1;
+  }
+  return Math.max(0, column - start - 1);
 }
 
 /**
@@ -1622,6 +1947,35 @@ export function readsOtherAsIs(text: string): boolean {
   const ledger = parsed.ledgerRange;
   const body = ledger ? text.slice(0, ledger.from) : text;
   return micromarkText(body) !== micromarkText(newestView(text).text);
+}
+
+/**
+ * `readsOtherAsIs` with the line breaks read: a soft line break where the newest view has a space
+ * (a marker's line, `4. <!--del x d-->`, made a lazy line of the paragraph above) reads otherwise
+ * here, as the oracle of the suites reads it (format §12). Only white space that Markdown never
+ * shows (before a line break or a closing tag, blank lines) is left out.
+ */
+export function readsOtherExactly(text: string): boolean {
+  const parsed = parse(text);
+  const ledger = parsed.ledgerRange;
+  // Without the front matter, which micromark would read as Markdown (one closed by `...` and the
+  // line under it as one paragraph), where the format reads the body as a file of its own (§3.8).
+  const body = text.slice(bodyStart(text), ledger ? ledger.from : text.length);
+  const view = newestView(text).text;
+  return exactText(body) !== exactText(view.slice(bodyStart(view)));
+}
+
+function exactText(source: string): string {
+  return micromark(source, {
+    allowDangerousHtml: true,
+    extensions: [gfmStrikethrough(), gfmTable()],
+    htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
+  })
+    .replace(/<!--[^]*?-->/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+(?=<\/|\n|<br \/>)/g, '')
+    .replace(/\n\s*\n/g, '\n')
+    .trim();
 }
 
 function micromarkText(source: string): string {

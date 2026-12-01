@@ -352,6 +352,15 @@ body {
   color: var(--rl-ink);
 }
 
+/* It is dimmed while the document has no heading to outline: nothing opens, and its hint says why
+   (#1581). */
+.rl-outline-button[aria-disabled='true'] {
+  color: var(--rl-ink-3);
+}
+.rl-outline-button[aria-disabled='true']:hover {
+  background: transparent;
+}
+
 /* The Review pen is red while your edits are tracked (design §5.4). */
 .rl-pen-on {
   color: var(--rl-red, #d42a1e);
@@ -852,22 +861,35 @@ body.rl-image-dragging * {
   box-shadow: 0 0 0 2px var(--rl-ink-3);
 }
 
-/* Notices: one slim line under the title bar, over the page, for a moment. */
+/*
+ * The top center (#1556): one column under the title bar, over the page, which holds the cards of
+ * the warnings and refusals that stay, above the notice, one slim line for a moment.
+ */
 
-.rl-notice {
+.rl-notices {
   position: absolute;
-  top: calc(56 * var(--rl-pt));
+  /* Below the find bar while it would cover a card (ui/notice-room.ts). */
+  top: calc(56 * var(--rl-pt) + var(--rl-notices-shift, 0px));
   right: 0;
   left: 0;
   /* Under the title bar, so that its menus open over a notice. */
   z-index: 1;
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Only what is drawn takes the pointer: the page shows through the rest. */
+  pointer-events: none;
+}
+
+.rl-notice {
+  display: flex;
   align-items: center;
   gap: 8px;
   width: max-content;
   max-width: calc(100% - 48px);
-  margin: 0 auto;
+  margin: 0;
   padding: 7px 12px;
+  pointer-events: auto;
   border: 1px solid var(--rl-rule);
   border-radius: 8px;
   background: var(--rl-card, Canvas);
@@ -919,6 +941,22 @@ body.rl-image-dragging * {
 
 .rl-notification-wide {
   width: 360px;
+}
+
+/* The warnings and refusals: the same cards, stacked in the column at the top center. */
+.rl-notifications.rl-notifications-top {
+  position: static;
+  z-index: auto;
+  align-items: center;
+  max-width: calc(100% - 48px);
+}
+
+.rl-notifications-top:not(:empty) {
+  margin-bottom: 8px;
+}
+
+.rl-notifications-top .rl-notification {
+  animation-name: rl-appear;
 }
 
 .rl-notification-compact {
@@ -1015,7 +1053,8 @@ body.rl-image-dragging * {
   .rl-menu,
   .rl-notice,
   .rl-sheet,
-  .rl-notification {
+  .rl-notification,
+  .rl-notifications-top .rl-notification {
     animation: none;
   }
 
@@ -1120,6 +1159,100 @@ body.rl-image-dragging * {
 .rl-sheet-check input:focus-visible {
   outline: 2px solid var(--rl-ink-2);
   outline-offset: 1px;
+}
+
+/* Insert Citation (ui/citation-sheet.ts): the sheet with a field, the works found, and a line of status. */
+.rl-cite-sheet {
+  width: min(520px, calc(100% - 32px));
+}
+
+.rl-cite-sources {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.rl-cite-source {
+  padding: 3px 10px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--rl-ink-2);
+  font: inherit;
+  font-size: var(--rl-size-ui-small);
+  cursor: default;
+}
+
+.rl-cite-source:hover {
+  background: var(--rl-pressed);
+}
+
+.rl-cite-source.rl-cite-source-on {
+  background: var(--rl-pressed);
+  color: var(--rl-ink);
+  font-weight: 600;
+}
+
+.rl-cite-source:focus-visible {
+  outline: 2px solid var(--rl-ink-2);
+  outline-offset: 1px;
+}
+
+.rl-cite-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  margin-top: 10px;
+  overflow-y: auto;
+}
+
+.rl-cite-result {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--rl-ink);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.rl-cite-result:hover {
+  background: var(--rl-pressed);
+}
+
+.rl-cite-result.rl-cite-picked {
+  border-color: var(--rl-rule);
+  background: var(--rl-pressed);
+}
+
+.rl-cite-result:focus-visible {
+  outline: 2px solid var(--rl-ink-2);
+  outline-offset: 1px;
+}
+
+.rl-cite-result-title {
+  font-weight: 600;
+}
+
+.rl-cite-result-detail {
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-cite-status {
+  min-height: 1.4em;
+  margin-top: 8px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-sheet-button:disabled {
+  opacity: 0.5;
 }
 
 /* Write to Log… (ui/dev-note.ts, dev builds): a note of a few lines, and its screenshots. */

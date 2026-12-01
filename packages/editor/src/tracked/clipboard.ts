@@ -27,6 +27,7 @@ import {
 } from '@redlines/format';
 import { type FontStacks, destination, fontStack } from '../clipboard/copy-html.ts';
 import { documentHtml } from '../clipboard/document-html.ts';
+import { pageFormulas } from '../clipboard/document-math.ts';
 import { imageReader, imageResolver, sourceOf } from '../preview/image.ts';
 import {
   type PictureSink,
@@ -36,11 +37,17 @@ import {
   withPictureLinks,
 } from '../clipboard/paste-html.ts';
 import { noticeFacet } from '../image-size.ts';
-import { destination as pathDestination, imageFetcherFacet, imageSaverFacet } from '../images.ts';
+import {
+  destination as pathDestination,
+  imageFetcherFacet,
+  imageSaverFacet,
+  pictureGap,
+} from '../images.ts';
 import { place } from '../clipboard/place.ts';
 import { pasteListItems } from '../blocks/keys.ts';
-import { LOOKS_LIKE_ITEMS } from '../blocks/paste.ts';
+import { looksLikeItems } from '../blocks/paste.ts';
 import { emojiLookup } from '../preview/emoji.ts';
+import { loadedMathEngine } from '../preview/math.ts';
 import { heldRemoteImages } from '../preview/image.ts';
 import { headCell, rectOf } from '../table/cells.ts';
 import {
@@ -373,7 +380,7 @@ function pasteInCells(view: EditorView, event: ClipboardEvent, ownText: string |
 
 /** A paste of list items into a list item, made; false for any other paste. */
 function listPaste(view: EditorView, text: string): boolean {
-  if (!LOOKS_LIKE_ITEMS.test(text)) return false;
+  if (!looksLikeItems(text)) return false;
   const plain = plainText(text);
   return plain !== '' && pasteListItems(view, plain);
 }
@@ -531,7 +538,17 @@ async function pasteWithPicturesNow(
   if (view.state.doc === start.doc && !view.state.selection.eq(start.selection)) {
     view.dispatch({ selection: start.selection });
   }
-  if (text) pasteMarkdown(view, text);
+  // Pictures pasted where a picture wouldn't be drawn, or would break the syntax around it, go with
+  // the rest of the paste on lines of their own after the block (#1601), as a pasted file does.
+  const { from, to } = view.state.selection.main;
+  const gap = text && /!\[[^\]]*\]\(/.test(text) ? pictureGap(view.state, from, to) : null;
+  if (text && gap) {
+    view.dispatch({
+      changes: { from: gap.pos, insert: gap.before + text.trim() + gap.after },
+      userEvent: 'input.paste',
+      scrollIntoView: true,
+    });
+  } else if (text) pasteMarkdown(view, text);
   if (parts.length) notice?.(parts.join(' '));
 }
 
@@ -573,6 +590,9 @@ export function clipboard(): Extension {
                 altOnly,
                 resolveImage: view.state.facet(imageResolver) ?? ((path) => path),
                 embedImage: (shown) => embedded(view, shown),
+                // A formula is the MathML that Word makes an equation of, once the engine is loaded
+                // (#1588); before that, its source.
+                formulas: pageFormulas(loadedMathEngine(view.state), true),
               }),
         );
       };

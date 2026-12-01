@@ -309,8 +309,14 @@ export function underlineOfBreak(text: string, start: number): number | undefine
  * break ends, which tells how far the next line's indentation belongs to the break. 0 when `rest`
  * does not start with a line break. `underline` is false when the line break in front of `rest` is
  * made up, with no line before it (the start of a body): the first line is then no underline.
+ * `itemIndent` takes an item's indentation after a quote's markers too (below).
  */
-export function breakLength(linePrefix: string, rest: string, underline = true): number {
+export function breakLength(
+  linePrefix: string,
+  rest: string,
+  underline = true,
+  itemIndent = false,
+): number {
   const first = /^(?:[ \t]*|\\)\r?\n/.exec(rest);
   if (!first) return 0;
   let position = first[0].length;
@@ -325,6 +331,21 @@ export function breakLength(linePrefix: string, rest: string, underline = true):
   // The space after a bullet or a `>` is one space; more of them are the text's own.
   const prefix = BREAK_PREFIX.exec(line)?.[0] ?? '';
   let container = prefix;
+  // In a list in a quote, a line of an item's text has the quote's markers and the item's
+  // indentation after them, as the item's continuation (`>     ` under `>   - `). With `itemIndent`
+  // all of it is the break's, not the quote's markers alone, which leave the indentation as the
+  // text's own: a typed div's fence is read at its line's start only so (#1300). Everywhere else
+  // the markers alone are the break's, as the writers that place a split's marks read it.
+  if (
+    itemIndent &&
+    />/.test(prefix) &&
+    !/[-*+\d\]]/.test(prefix) &&
+    indent.length > prefix.length &&
+    indent.startsWith(prefix) &&
+    line.startsWith(indent)
+  ) {
+    container = indent;
+  }
   if (!/[>\-*+\d\]]/.test(prefix)) {
     container = indent !== '' && line.startsWith(indent) ? indent : '';
     // In a quote in a list item, a line of the item without the quote's markers has the item's
@@ -1540,3 +1561,15 @@ export function closerRange(text: string, close: Range): Range {
 /** Whether the line that starts at `start` is blank. */
 export const blankAt = (text: string, start: number): boolean =>
   /^[ \t]*$/.test(text.slice(start, lineEnd(text, start)));
+
+/**
+ * Whether `rest`, the text after a comment's or a highlight's opener, is a line break and then an
+ * item at the level of `itemLine`, the new item's line that Enter types (`- `, `> 2. `): the
+ * opener ends its line, and the item after it is a sibling of the new one (#1570). Not where the
+ * line after is deeper (nested items of the item whose line it ends) or no item.
+ */
+export function siblingAfter(rest: string, itemLine: string): boolean {
+  const item = /^([ \t>]*)(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.exec(itemLine);
+  const next = /^\r?\n(?:[ \t>]*\r?\n)*([ \t>]*)(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/.exec(rest);
+  return !!item && !!next && item[1] === next[1];
+}

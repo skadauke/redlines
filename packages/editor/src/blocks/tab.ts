@@ -10,8 +10,11 @@
 
 import { type ChangeSpec, EditorSelection, type EditorState } from '@codemirror/state';
 import {
+  accept,
   applyChanges,
   EditError,
+  reject,
+  trackedEdits,
   type FormatOp,
   type TextChange,
   widenedFirstEdits,
@@ -39,12 +42,11 @@ function itemOf(state: EditorState, block: Block, pos: number) {
   return { item, at };
 }
 
-const FIRST_ITEM = "The first item of a list can't be indented: there is no item to put it under.";
+const FIRST_ITEM = 'The first item has no item above it to go under.';
 const THEIR_SPLIT =
   "Another person's pending change made this item. Accept or reject it before indenting or outdenting it.";
 const NOT_UNDER_TEXT = "An empty item can't go under a line of text. Type in the item first.";
-const READS_OTHERWISE =
-  "This item can't go under the empty item above it: Markdown ends an empty item at a blank line, so the file would read it as nested and the text as not. Type in that item first.";
+const READS_OTHERWISE = "This item can't go under an empty item. Type in that item first.";
 const NOT_ITEM = 'Only a list item can be indented or outdented.';
 const NO_PARENT =
   "This item isn't under another item. Backspace at its start takes the bullet away.";
@@ -133,7 +135,18 @@ function planEmptyItem(state: EditorState, item: Item, outdent: boolean): KeyEdi
     const changes: ChangeSpec[] = [{ from: line.from, to: mark.from, insert: parent.indent }];
     // An open item that moves out is an ordinary item again, and Backspace right after puts it
     // back, open.
-    return planned(state, changes, openBlock(state)?.item ? { record: true } : {}, item);
+    const open = openBlock(state)?.item === true;
+    const more = open ? { record: true } : {};
+    // (An open item is out of the file, where no substitution can start at its line's end.)
+    const under =
+      open && state.field(trackingField, false)
+        ? null
+        : nestedMove(state, item, parent.indent.length - (mark.from - line.from));
+    // (Where no tracked form reads right, the marker's line alone, as before.)
+    const tracked = under?.replace ? trackedMove(state, changes[0]!, under.replace, more) : null;
+    if (tracked) return tracked;
+    changes.push(...(under?.changes ?? []));
+    return planned(state, changes, more, item);
   }
   let before = item.node.prevSibling;
   while (before && before.name !== 'ListItem') before = before.prevSibling;
@@ -165,6 +178,173 @@ function planEmptyItem(state: EditorState, item: Item, outdent: boolean): KeyEdi
     return planned(state, changes, { open: { at: head, assoc: 1, item: true } }, item);
   }
   return planned(state, changes, {}, item);
+}
+
+/**
+ * What Shift-Tab in an empty item does to its nested items, whose text column moves left by `-by`
+ * columns with its marker: where one of them would else stand four columns or more past that
+ * column, indented code and no list (walk seed 483, #1321), they all move left with it, as the
+ * format moves an item's nested items when it has text, which keeps their depth among themselves;
+ * otherwise they stay, as Backspace leaves what is under an item that leaves its list (design:
+ * block editing, "What is nested under an item stays a list"). Track Changes off, each line's
+ * indentation; on, the item's line is the break of the author's own split, written as it stands,
+ * and its nested lines are one substitution that holds the old lines, from the end of the item's
+ * line to the end of its last, as Backspace writes them. Null where nothing moves.
+ */
+function nestedMove(
+  state: EditorState,
+  item: Item,
+  by: number,
+): { changes: ChangeSpec[]; replace: ChangeSpec | null } | null {
+  const lines = nestedLines(state, item);
+  if (by >= 0 || !lines.length) return null;
+  // The blocks right in the item (its sublist, not that sublist's own): one that would stand four
+  // columns or more past the item's new text column is what makes the move needed.
+  const { doc } = state;
+  const column = lines[0]!.column + by;
+  let needed = false;
+  const tracking = state.field(trackingField, false);
+  for (let child = item.node.firstChild; child; child = child.nextSibling) {
+    if (child.name === 'ListMark' || child.name === 'Task') continue;
+    // Code under it is code already, and keeps being code. Untracked it moves with the rest, which
+    // keeps its text; tracked, as Backspace leaves it (`leaving` in `joins.ts`), it stays where it
+    // is, with the spaces its text gains, since no substitution in an item can hold it.
+    if (tracking && (child.name === 'CodeBlock' || child.name === 'FencedCode')) continue;
+    const row = doc.lineAt(child.from);
+    if (row.number === item.line.number) continue;
+    const lead = /^[ \t>]*/.exec(row.text)![0].length;
+    if (lead - column >= 4) needed = true;
+  }
+  if (!needed) return null;
+  const changes = lines.map(({ at }): ChangeSpec => ({ from: at, to: at - by }));
+  if (!state.field(trackingField, false)) return { changes, replace: null };
+  const from = item.line.to;
+  const to = doc.lineAt(item.node.to).to;
+  const moved = state.changes(changes);
+  const insert = state
+    .update({ changes })
+    .state.doc.sliceString(moved.mapPos(from, -1), moved.mapPos(to, 1));
+  return { changes: [], replace: { from, to, insert } };
+}
+
+/**
+ * Shift-Tab in an empty item with Track Changes on, its nested items moved with it (`nestedMove`):
+ * written as the tracked layer writes the marker's line and the substitution of the lines under
+ * it, or, where those two can't stand side by side (the item's line right under the break of the
+ * author's split), as one substitution from the end of the line above to the end of the item, as
+ * Backspace writes an item that leaves its list under a block. Where the tracked layer refuses
+ * both, the key says why and writes nothing; where both are written but read otherwise, null.
+ */
+function trackedMove(
+  state: EditorState,
+  marker: ChangeSpec,
+  replace: ChangeSpec,
+  more: Partial<KeyEdit>,
+): KeyEdit | null {
+  const { doc } = state;
+  const head = state.selection.main.head;
+  const text = doc.toString();
+  const plain = (change: ChangeSpec) => {
+    const {
+      from,
+      to = from,
+      insert = '',
+    } = change as { from: number; to?: number; insert?: string };
+    return { from, to, insert: String(insert) };
+  };
+  const one = plain(replace);
+  const mark = plain(marker);
+  const above =
+    doc.lineAt(mark.from).number > 1 ? doc.line(doc.lineAt(mark.from).number - 1) : null;
+  const whole = above && {
+    from: above.to,
+    to: one.to,
+    insert:
+      doc.sliceString(above.to, mark.from) +
+      mark.insert +
+      doc.sliceString(mark.to, one.from) +
+      one.insert,
+  };
+  const ctx = contextFor(state);
+  const forms: (() => { changes: TextChange[]; markIds: readonly string[] } | null)[] = [
+    // The marker's line and the lines' substitution, side by side: where the marker's line is the
+    // break of the author's own split, the tracked layer writes it as it stands.
+    () => trackedEdits(text, [mark, one], ctx),
+  ];
+  if (whole) {
+    forms.push(() => trackedEdits(text, [whole], ctx));
+    forms.push(() => widenedFirstEdits(text, [whole], ctx));
+  }
+  let error: unknown = null;
+  for (const form of forms) {
+    try {
+      const made = form();
+      if (!made) continue;
+      const { changes, markIds } = made;
+      const after = applyChanges(text, changes);
+      if (readsWorse(text, after)) continue;
+      // Every state of the decisions reads alike, a decision of one mark alone included.
+      if (markIds.some((id) => decidedAloneReadsWorse(text, after, id))) continue;
+      const caret = caretKeptInLine(state, changes, head);
+      return {
+        changes,
+        selection: EditorSelection.single(caret),
+        userEvent: 'indent',
+        caretExact: caret,
+        final: true,
+        ...more,
+      };
+    } catch (caught) {
+      if (!(caught instanceof EditError)) throw caught;
+      error = caught;
+    }
+  }
+  if (error instanceof EditError)
+    return { ...nothing(state), userEvent: 'indent', refusal: error.message };
+  return null;
+}
+
+/** Whether accepting or rejecting the mark `id` alone leaves a file that reads worse than `text`. */
+function decidedAloneReadsWorse(text: string, after: string, id: string): boolean {
+  for (const decide of [accept, reject]) {
+    let decided: string;
+    try {
+      decided = applyChanges(after, decide(after, id));
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      continue;
+    }
+    if (readsWorse(text, decided)) return true;
+  }
+  return false;
+}
+
+/**
+ * The lines of an empty item's nested items, each with where its indentation starts (after its
+ * quote markers), how far its text stands in and the item's text column, both counted from the
+ * line's start. Blank lines, and lazy lines not indented as far as the item's text, are left out.
+ */
+function nestedLines(
+  state: EditorState,
+  item: Item,
+): { at: number; lead: number; column: number }[] {
+  const { doc } = state;
+  const mark = item.node.getChild('ListMark');
+  if (!mark) return [];
+  // The item's text column on a later line of it: its quote markers, its indentation, its marker
+  // and a space.
+  const column = item.indent.length + (mark.to - mark.from) + 1;
+  const quotes = /^(?:[ \t]*>[ ]?)*/.exec(item.indent)?.[0].length ?? 0;
+  const last = doc.lineAt(item.node.to).number;
+  const lines: { at: number; lead: number; column: number }[] = [];
+  for (let n = item.line.number + 1; n <= last; n++) {
+    const row = doc.line(n);
+    if (/^[ \t>]*$/.test(row.text)) continue;
+    const lead = /^[ \t>]*/.exec(row.text)![0];
+    if (lead.length < column || /[>\t]/.test(lead.slice(quotes))) continue;
+    lines.push({ at: row.from + quotes, lead: lead.length, column });
+  }
+  return lines;
 }
 
 /** A mark's opener alone on the rest of a line: the marker that starts a block, with the block's
@@ -255,12 +435,35 @@ export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
             // with the Tab, and the item stands right under the empty one (#1202).
             const closed = closeBlankAbove(state, first.item.line, changes);
             if (!closed || worse(closed)) {
-              return { ...nothing(state), userEvent: 'indent', refusal: READS_OTHERWISE };
+              // The change written into the author's own new text, where that text reads worse
+              // already around it (an empty item under an empty item, from Return): the unit that
+              // holds it, replaced, as the mark's way widens it (#1321, walk seed 597).
+              const unit = ownWidened(state, changes, worse);
+              if (!unit) {
+                return { ...nothing(state), userEvent: 'indent', refusal: READS_OTHERWISE };
+              }
+              changes = unit;
+              intent = undefined;
+              widened = true;
+            } else {
+              changes = closed;
+              widened = false;
             }
-            changes = closed;
-            widened = false;
           } else {
             ({ changes, intent } = again);
+            widened = true;
+          }
+        } else if (changes.every((change) => !change.insert.includes('<!--'))) {
+          // A change that makes no mark (an edit of the author's own new text) in text that reads
+          // wrongly around it already (an empty item under an empty item, from Return, in their
+          // own replacement of the list): the unit replaced where that reads right where this
+          // doesn't, as the mark's way would have widened it (#1321, walk seed 597).
+          const after = applyChanges(text, changes);
+          // (Only where it reads wrongly at all: a file with no problem is read once more.)
+          const unit = readsWorse('', after) ? ownWidened(state, changes, worse) : null;
+          if (unit && readsWorse(applyChanges(text, unit), after)) {
+            changes = unit;
+            intent = undefined;
             widened = true;
           }
         }
@@ -299,6 +502,21 @@ export function planTab(state: EditorState, outdent: boolean): KeyEdit | null {
     intent,
     ...kept,
   };
+}
+
+/** `changes` as a replacement of the unit that holds them, where that reads no worse; else null. */
+function ownWidened(
+  state: EditorState,
+  changes: readonly TextChange[],
+  worse: (made: TextChange[]) => boolean,
+): TextChange[] | null {
+  try {
+    const unit = widenedFirstEdits(state.doc.toString(), changes, contextFor(state)).changes;
+    return unit.length && !worse(unit) ? unit : null;
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return null;
+  }
 }
 
 /**

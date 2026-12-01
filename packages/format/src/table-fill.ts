@@ -26,8 +26,8 @@ import type { UntrackedContext } from './untracked.ts';
 import { newestView } from './views.ts';
 import type { EditContext, Parsed, TextChange } from './types.ts';
 
-const NO_SUCH_ROW = 'There is no such row in this table.';
-const NOT_MISSING = 'That cell is not one its row lacks.';
+const NO_SUCH_ROW = 'That row is no longer there.';
+const NO_SUCH_PLACE = 'That part of the table is no longer there.';
 
 /** Which cell of which row: `col` is a column the row doesn't have, of a body row (the header has them
  * all); `text` is what is typed there, and none writes the pipes alone. */
@@ -39,7 +39,7 @@ interface FillCells {
 
 /** The text after the row's last character that makes cell `col` there: the pipes before the cell's
  * text (ending in the space it begins with) and after it. */
-function pipesFor(
+export function pipesFor(
   text: string,
   row: TableRead['rows'][number],
   col: number,
@@ -66,7 +66,7 @@ function caretAfter(written: string, after: string, stop: number, length: number
  * Writes the cell `op.col` of body row `op.row` of `table`, with the text typed in it. `ctx` is the
  * author of a tracked insertion, or null for plain text with Track Changes off.
  *
- * @throws EditError when the cell is not one the row lacks, or the edit is refused as typing in it is
+ * @throws EditError when the cell is no column of the table, or the edit is refused as typing in it is
  *   (a pipe or a line break that no backslash or `<br>` stands for).
  */
 export function fillCells(
@@ -80,9 +80,12 @@ export function fillCells(
   const row = Number.isInteger(op.row) && op.row >= 1 ? table.rows[op.row] : undefined;
   if (!row) throw new EditError(NO_SUCH_ROW);
   const columns = table.aligns.length;
-  if (!Number.isInteger(op.col) || op.col < row.cells.length || op.col >= columns) {
-    throw new EditError(NOT_MISSING, 'no-legal-placement');
+  if (!Number.isInteger(op.col) || op.col < 0 || op.col >= columns) {
+    throw new EditError(NO_SUCH_PLACE);
   }
+  // A cell the row has is there to put a caret in: nothing to write, and nothing to say (#1601).
+  const present = row.cells[op.col];
+  if (present) return { changes: [], caret: present.textFrom };
   const typed = op.text ?? '';
   const { lead, trail } = pipesFor(text, row, op.col, typed !== '');
   const at = row.to;

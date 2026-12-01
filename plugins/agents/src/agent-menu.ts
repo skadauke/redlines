@@ -22,7 +22,7 @@ export interface AgentMenuView {
   disabled?: boolean;
 }
 
-export interface AgentMenuHandlers {
+interface AgentMenuHandlers {
   /**
    * An agent was picked: with a model it lists, with its own default (undefined, the submenu's
    * Default), or with Preferences' model for it (null, a click on the agent itself).
@@ -177,7 +177,9 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
   const usable = (agent: AgentInfo) => reasonOf(agent) === null;
-  const ready = () => view.agents.filter((agent) => agent.toolbox !== false);
+  // Every agent is listed, an OpenClaw agent, which has no toolbox, among them (#1595): it answers
+  // from the document and the question in its prompt.
+  const ready = () => view.agents;
   const enabled = (menu: HTMLElement) => [
     ...menu.querySelectorAll<HTMLButtonElement>('.rl-agent-item:not([aria-disabled="true"])'),
   ];

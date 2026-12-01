@@ -28,8 +28,11 @@ export type DocumentKind = 'markdown' | 'plain-only';
 export interface IncludeHost {
   /** The text of the included file, or null where it can't be read. */
   read(path: string): Promise<string | null>;
-  /** Opens the included file, as a document of its own. */
-  open(path: string): void;
+  /**
+   * Opens the included file, as a document of its own. With `newWindow` (a ⇧-click on Open, #1587)
+   * in a window of its own, where the host has windows.
+   */
+  open(path: string, options?: { newWindow?: boolean }): void;
   /**
    * The path of the open document, as the host has it, for what Quarto leaves beside a document and
    * above it (`_freeze/`, `keep-md`, `keep-ipynb`; read through `read`, which stays inside the
@@ -67,6 +70,12 @@ export interface Author {
   email?: string;
   agent?: boolean;
   for?: Handle;
+  /**
+   * The author color the person picked for their own changes and comments, 1 to 8 (design §5.5,
+   * #1316): the first, red, when absent. It is the person's on this host, never written to a file,
+   * and no one else is given it in a document.
+   */
+  color?: number;
 }
 
 /** What the host's controls need to show. */
@@ -500,6 +509,12 @@ export interface EditorOptions {
   onNothingToUndo?: (redo: boolean) => void;
 }
 
+/** An agent's edit placed on newer text (`rebaseAgentEdit`): the text, and what couldn't go. */
+export interface RebasedAgentEdit {
+  text: string;
+  dropped: readonly { removed: string; insert: string }[];
+}
+
 /** What an agent's edit did on the text it met. */
 export interface AgentEditOutcome {
   /** The edit was placed on newer text, not written as it was. */
@@ -631,9 +646,16 @@ export interface Editor {
    * what others wrote since stays: the edit is a push, not a whole-text write. A change of the
    * agent's whose text is gone is left out and told in the outcome; nothing throws for it. The
    * ledger's entries are merged by key, so both writers' marks and comments are kept. With no `base`,
-   * or a document still at it, the edit is `next`, as before.
+   * or a document still at it, the edit is `next`, as before. `placed` is what `rebaseAgentEdit`
+   * gave for this edit on `getDoc()`, for a caller that looked at it first, so that it isn't
+   * worked out twice.
    */
-  applyAgentEdit(next: string, step: AgentStep, base?: string): AgentEditOutcome;
+  applyAgentEdit(
+    next: string,
+    step: AgentStep,
+    base?: string,
+    placed?: RebasedAgentEdit,
+  ): AgentEditOutcome;
   /**
    * The parse of the document as CodeMirror holds it, with LF line breaks, so its offsets are
    * CodeMirror positions. Its `text` matches `getDoc()` only when all the file's line breaks
@@ -710,6 +732,14 @@ export interface Editor {
    * Switching views never calls it: only a save does.
    */
   recordView(): void;
+  /**
+   * Makes the document the person reads and can't edit, or editable again (#1597). No change goes
+   * into the text then, whoever makes it, and the commands that would make one are off, each with
+   * the reason `READ_ONLY_DOCUMENT`. The commands that only read it (find, the outline, copy) work
+   * as ever. The editor says nothing of a key that does nothing: the host, which chose to show the
+   * document so, does. It belongs to this document: opening another (`setDoc`) is editable.
+   */
+  setReadOnly(on: boolean): void;
   /** Changes how typing helps, in this document and the ones opened later. */
   setTyping(typing: EditorTyping): void;
   /**
@@ -778,6 +808,15 @@ export interface Editor {
    * clipboard, for which a page has no way that works from a menu.
    */
   pastePlain(text: string): void;
+  /**
+   * Opens an empty paragraph above or below the top-level block the caret is in (outside its quotes
+   * and its list), with the caret in it, for the command palette to write a block on. On a blank
+   * line it opens nothing. Returns whether the caret now stands on a line a block can be written
+   * on; false where no paragraph may be opened (above front matter), or the editor can't be edited.
+   */
+  openBlock(where: 'above' | 'below'): boolean;
+  /** Whether `openBlock` would open one (false above front matter): the palette grays its ⌥↩ where not. */
+  canOpenBlock(where: 'above' | 'below'): boolean;
   /**
    * The spot an image added now would go, for a host that has the images by other means than a
    * paste or a drop in the page (the Insert Image command, a drop the app hands over): where the

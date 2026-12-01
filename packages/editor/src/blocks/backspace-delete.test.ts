@@ -48,18 +48,11 @@ const BS: Step[] = ['Backspace'];
 const DEL: Step[] = ['Delete'];
 
 /** The words for taking the first numbered item out of its list at the start of the file. */
-const FIRST_NUMBERED =
-  "This item can't leave its list while Track Changes is on: a line below it (a number other than 1, an empty item or an underline) would read as part of its text. Take the marker out with Track Changes off, or move the lines below it first.";
-
-/** Words for a marker inside another container on the file's first line. */
-const DEEP_AT_START =
-  "A marker inside a quote or another list can't be taken out of the first line of the file while Track Changes is on. Turn Track Changes off for this change, or start the file with a line of text first.";
 
 /** Words for a join onto a setext heading: its underline can't be written again behind a marker. */
-const SETEXT_JOIN =
-  "A heading underlined with === or --- can't take the block below it while Track Changes is on: its underline would have to be written again after the new text, behind a marker, where it would no longer be an underline. Join them with Track Changes off.";
+const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
 
-const SYNTAX_ONLY = 'A line that is only Markdown syntax takes no change.';
+const SYNTAX_ONLY = "Changes on a line made only of formatting symbols can't be tracked.";
 
 /** The design's: Backspace right after a Return over a selection joins, the text stays deleted. */
 const SELECTION_TAKE_BACK =
@@ -671,34 +664,36 @@ describe('At the start of the document, Track Changes on', () => {
         ...same('- ‸one⏎- two'),
       },
       // A numbered item's next one reads as text of its line without a blank line between them,
-      // which the format has no place for next to the marker's deletion: refused, in words.
+      // which the format has no place for next to the marker's deletion alone: the item's line and
+      // the blank line are one replacement, which the format writes as a replacement of the list,
+      // with the caret at the start of the text (#291; refused before, in words).
       {
         name: 'the first numbered item at the start of the document: the caret stays at its text (review I1)',
         doc: '1. ‸a⏎2. b',
         keys: BS,
         off: { caret: '‸a⏎⏎2. b' },
-        on: { caret: '1. ‸a⏎2. b', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub 1. a⏎2. b>⏎‸a⏎⏎2. b</sub>', newest: 'a⏎⏎2. b', original: '1. a⏎2. b' },
       },
       {
         name: 'the same with a third item',
         doc: '1. ‸a⏎2. b⏎3. c',
         keys: BS,
         off: { caret: '‸a⏎⏎2. b⏎3. c' },
-        on: { caret: '1. ‸a⏎2. b⏎3. c', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub 1. a⏎2. b⏎3. c>⏎‸a⏎⏎2. b⏎3. c</sub>', newest: 'a⏎⏎2. b⏎3. c' },
       },
       {
         name: 'a numbered list that starts at 2, and one with a paren',
         doc: '2. ‸a⏎3. b',
         keys: BS,
         off: { caret: '‸a⏎⏎3. b' },
-        on: { caret: '2. ‸a⏎3. b', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub 2. a⏎3. b>⏎‸a⏎⏎3. b</sub>', newest: 'a⏎⏎3. b' },
       },
       {
         name: 'the first numbered item of a quote at the start of the document',
         doc: '> 1. ‸a⏎> 2. b',
         keys: BS,
         off: { caret: '> ‸a⏎>⏎> 2. b' },
-        on: { caret: '> 1. ‸a⏎> 2. b', refusal: FIRST_NUMBERED },
+        on: { caret: '> <sub 1. a⏎> 2. b>⏎>⏎> ‸a⏎>⏎> 2. b</sub>', newest: '> a⏎>⏎> 2. b' },
       },
       // #248 review: a task item is a first prefix too; a line below that would read as text of the
       // item, or that a pending change empties, keeps the item in its list, in words.
@@ -714,14 +709,14 @@ describe('At the start of the document, Track Changes on', () => {
         doc: '- ‸a⏎2. b',
         keys: BS,
         off: { caret: '‸a⏎⏎2. b' },
-        on: { caret: '- ‸a⏎2. b', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub - a>⏎‸a⏎</sub>⏎2. b', newest: 'a⏎⏎2. b', original: '- a⏎2. b' },
       },
       {
         name: 'a bullet above an empty item',
         doc: '- ‸a⏎- ',
         keys: BS,
         off: { caret: '‸a⏎⏎- ' },
-        on: { caret: '- ‸a⏎- ', refusal: FIRST_NUMBERED },
+        on: { caret: '<sub - a⏎- >⏎‸a⏎⏎- ⏎⏎</sub>', newest: 'a⏎⏎- ⏎⏎' },
       },
       // #292: the untracked key took the bullet out in front of an item that a pending deletion
       // empties, which the newest view reads as a heading (it was a known gap, `render` skipped).
@@ -772,7 +767,27 @@ describe('At the start of the document, Track Changes on', () => {
         doc: '> - ‸a⏎> - b',
         keys: BS,
         off: { caret: '> ‸a⏎> - b' },
-        on: { caret: '> - ‸a⏎> - b', refusal: DEEP_AT_START },
+        // (Written as a replacement of the list since #291, as the quote in a quote above is, with
+        // the caret where that one's is.)
+        on: { caret: '‸> <sub - a⏎> - b>⏎>⏎> a⏎> - b</sub>', newest: '> a⏎> - b' },
+      },
+      {
+        name: 'the only item of a list in a quote',
+        doc: '> - ‸a',
+        keys: BS,
+        off: { caret: '> ‸a' },
+        // (Written as a replacement of the quote since #1518.)
+        on: { caret: '<sub > - a>⏎⏎> ‸a</sub>', newest: '> a' },
+      },
+
+      {
+        // The line below would be the underline of a heading: a blank line keeps it the rule it
+        // was, with Track Changes on (a replacement of the list) and off (#291).
+        name: 'a bullet above a line of dashes',
+        doc: '- ‸one⏎---',
+        keys: BS,
+        off: { caret: '‸one⏎⏎---' },
+        on: { caret: '<sub - one>⏎‸one⏎</sub>⏎---', newest: 'one⏎⏎---' },
       },
       {
         name: 'an empty code block at the start of the document',
@@ -959,13 +974,13 @@ describe('Atoms at an edge', () => {
 // silent wrong write, a list whose later items the file read as text; now written soundly or refused.
 /** The format's words for an outdent that would leave a numbered item under the item's text. */
 const OUTDENT_NUMBERED =
-  "This item can't be outdented: the numbered item after it would become its first child, and right under its text Markdown would read that item as part of the text. Put a blank line between them, or number it 1.";
+  "This item can't be outdented here: the next item would join its text. Put a blank line between them, or number it 1.";
 /** The key's words where a pending change below would make the lines after it read otherwise. */
 const BELOW_CHANGES =
   "A pending change in the line below would make it read differently once this item has moved: an item that the change leaves empty can't follow text, and would turn it into a heading. Accept or reject that change first.";
 /** The key's words where the line below would become text of the item, and the format refuses nothing. */
 const ABSORBED =
-  "This item can't go up a level: the line after it would read as part of its text, since a number other than 1, an empty item or an underline can't start a block right under text. Put a blank line between them first.";
+  "This item can't go up a level: the line after it would become part of its text. Put a blank line between them first.";
 
 describe('Numbered items that would become text (walk seeds 332, 511, 887)', () => {
   scriptRows([

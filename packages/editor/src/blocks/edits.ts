@@ -7,7 +7,13 @@
 // new block is read into its neighbour. The blocks around it keep their spacing.
 
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { type ChangeSpec, EditorSelection, type EditorState, type Line } from '@codemirror/state';
+import {
+  type ChangeSet,
+  type ChangeSpec,
+  EditorSelection,
+  type EditorState,
+  type Line,
+} from '@codemirror/state';
 import type { FormatOp } from '@redlines/format';
 import { atomsOf, onlyHidden, pastHidden } from '../tracked/decorations.ts';
 import { authorFacet, bodyEnd, parsedField, viewModeField } from '../tracked/field.ts';
@@ -78,6 +84,9 @@ export interface KeyEdit {
   caretAfterText?: { from: number; text: string };
   /** Joins the step before it in the history, so that the two are one step to undo. */
   join?: boolean;
+  /** Joins the newest step whatever its kind and time: the acceptance that Make Edit made first for
+   * it (`accepted`), which is one step with the key. */
+  joinsNewest?: boolean;
   /** ↓ at the end of code that is never closed: the changes write its closing fence, and the key
    * goes on to open the empty paragraph below it. */
   closeFence?: boolean;
@@ -107,6 +116,23 @@ export interface KeyEdit {
   openPlain?: { insert: string; down: number; at?: number };
   /** What the key does instead when the format refuses its changes. */
   fallback?: KeyEdit;
+  /**
+   * With a `refusal` of a key that Track Changes refuses: what the key does with Track Changes off,
+   * which the person is asked to make instead (#1601, `planOrAsk`).
+   */
+  untracked?: KeyEdit;
+  /** Made without tracking, as Make Edit makes `untracked`: the tracked layer lets it through. */
+  untrackedAnswer?: boolean;
+  /**
+   * With a `refusal` that pending changes around the selection are in the way of: the changes that
+   * accept them and the question, which the person is asked instead; Make Edit accepts them and
+   * makes the key's plan on the text they leave (`again`), as one step (#1601, `planOrAsk`).
+   */
+  accepted?: {
+    changes: ChangeSet;
+    title: string;
+    again: (state: EditorState) => KeyEdit | null;
+  };
   /** The changes are written as a replacement of their unit at once: the format accepts a fine
    * form of them that a reader of the file reads otherwise than the newest view. */
   widenFirst?: boolean;
@@ -301,6 +327,105 @@ export function lastInItem(state: EditorState, block: Block, item: Item): boolea
 }
 
 /**
+ * Whether a list's first line, as it stands in the file, starts an item that can interrupt a
+ * paragraph: a bullet, or a number 1, with text after it. Quote markers and indentation in front
+ * are passed over.
+ */
+function interruptsParagraph(line: string): boolean {
+  const item = /^(?:[ \t]*>)*[ \t]*(?:(\d{1,9})[.)]|[-*+])([ \t]+\S)?/.exec(line);
+  if (!item || !item[2]) return false;
+  return item[1] === undefined || Number(item[1]) === 1;
+}
+
+/**
+ * Whether a list whose first line is `line` would be nested under a new item written as `sibling`:
+ * its indentation, past the quote markers, reaches the new item's text. A wider marker than the
+ * item's (`9.` to `10.`) leaves the list out of it.
+ */
+function nestsUnder(sibling: string, line: string): boolean {
+  const unquoted = (text: string) => text.replace(/^(?:[ \t]*>[ ]?)*/, '');
+  const column = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]*/.exec(unquoted(sibling))?.[0].length ?? 0;
+  const indent = /^[ \t]*/.exec(unquoted(line))?.[0].length ?? 0;
+  return indent >= column;
+}
+
+/**
+ * Where `block`, the last text of `item`, has the item's nested list after it with blank lines
+ * between: the end of the last of those blank lines. Null where the list follows right under the
+ * text, or no list does.
+ */
+function blankThenList(state: EditorState, block: Block, item: Item): number | null {
+  const { doc } = state;
+  const last = doc.lineAt(block.lines.to);
+  if (last.number >= doc.lines || !BLANK.test(doc.line(last.number + 1).text)) return null;
+  let child: SyntaxNode | null = (
+    ensureSyntaxTree(state, block.lines.to, 50) ?? syntaxTree(state)
+  ).resolveInner(block.text.from, 1);
+  while (child && child.parent && child.parent.from !== item.node.from) child = child.parent;
+  let list = child?.nextSibling ?? null;
+  while (list && list.name === 'QuoteMark') list = list.nextSibling;
+  if (!list || (list.name !== 'BulletList' && list.name !== 'OrderedList')) return null;
+  const first = doc.lineAt(list.from);
+  if (first.number <= last.number + 1) return null;
+  // Only blank lines between the text and the list.
+  for (let n = last.number + 1; n < first.number; n++) {
+    if (!BLANK.test(doc.line(n).text)) return null;
+  }
+  return doc.line(first.number - 1).to;
+}
+
+/**
+ * Whether the caret is in an empty list item that holds a nested list, with Track Changes on: the
+ * item that Return at the end of an item's text leaves above the item's nested list (#1814).
+ */
+export function inEmptyItemOverList(state: EditorState): boolean {
+  const { main } = state.selection;
+  if (state.selection.ranges.length > 1 || !main.empty) return false;
+  if (!state.field(trackingField, false)) return false;
+  const block = blockAt(state, main.head);
+  const item = block && itemsAround(state, block)[0];
+  if (!block || !item || state.doc.lineAt(block.lines.from).number !== item.line.number)
+    return false;
+  const text = state
+    .sliceDoc(block.text.from, block.text.to)
+    .replace(/(?:<!--\/[a-z0-9]+-->)+[ \t]*$/, '');
+  if (text.trim()) return false;
+  return !!(item.node.getChild('BulletList') ?? item.node.getChild('OrderedList'));
+}
+
+/**
+ * Return again in that empty item, once the Return that made it is taken back: the caret at the
+ * end of the item's text, above its nested list (after a blank line or right under it). The empty
+ * paragraph opens after the list, in the item's container, as `returnInEmptyItem` opens it with
+ * Track Changes off; the file never gets it.
+ */
+export function openAfterNestedList(state: EditorState): KeyEdit | null {
+  const { doc, selection } = state;
+  const block = blockAt(state, selection.main.head);
+  const item = block && itemsAround(state, block)[0];
+  if (!block || !item || !lastInItem(state, block, item)) return null;
+  const nested = [
+    ...item.node.getChildren('BulletList'),
+    ...item.node.getChildren('OrderedList'),
+  ].sort((a, b) => b.to - a.to)[0];
+  if (!nested || nested.from < block.lines.to) return null;
+  // The list's last line of text: in a quote the list's node takes in the `>` line after it.
+  let end = doc.lineAt(nested.to);
+  while (end.from > nested.from && BLANK.test(end.text)) end = doc.line(end.number - 1);
+  const cont = blankOf(item.indent);
+  const apart = end.number < doc.lines && !BLANK.test(doc.line(end.number + 1).text);
+  const insert = `\n${blankOf(cont)}\n${cont}${apart ? `\n${blankOf(cont)}` : ''}`;
+  return {
+    changes: [{ from: end.to, insert }],
+    selection: EditorSelection.single(end.to + 2 + blankOf(cont).length + cont.length),
+    userEvent: 'input.break',
+    open: { at: end.to, assoc: 1, down: 2 },
+    caretInOpen: true,
+    plain: true,
+  };
+}
+
+/**
  * The pending split whose break stands right above `line`: of the author's own, or another person's.
  * The blank lines between are the split's own (the break of a loose list holds its blank line:
  * `b<split>⏎⏎   - `). Null where the line above is no split's.
@@ -441,15 +566,27 @@ function returnInEmptyItem(state: EditorState, block: Block, items: Item[], bare
   let caret: number;
   if (nested) {
     // It holds nested items: they go back under the item above, and the empty paragraph opens
-    // after them, as taking back the Return that made it and leaving the list would give.
-    changes.push({ from, to: line.to });
-    const end = doc.lineAt(nested.to);
+    // after them, as taking back the Return that made it and leaving the list would give. A blank
+    // line above the empty item stays: the text above had it before the list (#1814), where a list
+    // numbered from other than 1 needs it, or it would be more of that text. That is the write that
+    // puts the new item right over its list; where Return kept a blank line between them too (a
+    // task item over a list numbered from 3, or from 2, an empty sublist, a second paragraph), the
+    // blank above is the loose item's own, and it goes with the empty item, or two would stand
+    // over the list (review of #1820).
+    const blankAbove =
+      line.number > 1 &&
+      BLANK.test(doc.line(line.number - 1).text) &&
+      !(line.number < doc.lines && BLANK.test(doc.line(line.number + 1).text));
+    const gone = blankAbove ? line.from - 1 : from;
+    // The list's last line of text: in a quote the list's node takes in the `>` line after it.
+    let end = doc.lineAt(nested.to);
+    while (end.number > line.number + 1 && BLANK.test(end.text)) end = doc.line(end.number - 1);
+    const apart = end.number < doc.lines && !BLANK.test(doc.line(end.number + 1).text);
+    caret = end.to - (line.to - gone) + insert.length;
+    changes.push({ from: gone, to: line.to });
     changes.push({ from: end.to, insert: insert + tail(end.to) });
     at = end.to;
-    caret = end.to - (line.to - from) + insert.length;
-    if (end.number < doc.lines && !BLANK.test(doc.line(end.number + 1).text)) {
-      changes.push({ from: end.to + 1, insert: `${blankOf(cont)}\n` });
-    }
+    if (apart) changes.push({ from: end.to + 1, insert: `${blankOf(cont)}\n` });
   } else {
     // The next item, or block, right under it: a blank line between them too, in the same edit.
     // With Track Changes on that is line breaks alone, which the format writes behind text that is
@@ -551,11 +688,10 @@ const HARD_BREAK_END = /(?:(?<!\\)(?:\\\\)*\\| {2,})$/;
 
 /** Why Return at the start of a nested list's first item, under the text of its item, is refused. */
 const NEEDS_BLANK_LINE =
-  "An empty item can't start a list right under a line of text in Markdown, and a blank line there would make the item above it loose. Put a blank line above the list first.";
+  "A list can't start right under a line of text. Put a blank line above it first.";
 
 /** Why Return at the start of a nested list's first item, under a line that ends in a hard break, is refused. */
-const NEEDS_BLANK_AFTER_HARD_BREAK =
-  "A blank line can't be put right after a hard line break while Track Changes is on. Take the hard break out first (Backspace at the start of the next line), or turn Track Changes off.";
+const NEEDS_BLANK_AFTER_HARD_BREAK = "A blank line right after a hard line break can't be tracked.";
 
 /** Return in a paragraph of a list item. */
 function returnInItem(state: EditorState, block: Block, head: number): KeyEdit | null {
@@ -570,7 +706,18 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
   if (block.text.from >= block.text.to || !inText.trim()) {
     return returnInEmptyItem(state, block, items);
   }
-  const start = textStart(state, block);
+  // An item whose text is only the opener of a comment or a highlight whose range starts with the
+  // line break after it (the item that Return in front of such an opener made, #1570): its text
+  // starts in front of the opener, where text typed goes outside the range (an HTML block, or, after
+  // a task item's box, a paragraph). Past the opener, the hidden text of a loose list goes on over
+  // the blank line to the next item's bullet, where Return put the caret and the next key typed in
+  // front of that bullet.
+  const openerOnly =
+    (block.kind === 'html' || block.kind === 'paragraph') &&
+    /^(?:<!--(?:cmt|hl) [a-z0-9]+(?: [^]*?)?-->)+[ \t]*$/.test(
+      state.sliceDoc(block.text.from, block.text.to),
+    );
+  const start = openerOnly ? block.text.from : textStart(state, block);
   const end = textEnd(state, block);
   const between = item.loose ? `\n${blankOf(item.indent)}` : '';
   const sibling = newItem(state, item);
@@ -693,13 +840,41 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
   if (head >= end) {
     // A paragraph of the item comes after this one: an empty paragraph in the item, between them.
     if (!lastInItem(state, block, item)) return returnAtEnd(state, block);
+    // The item's nested list after a blank line: the new item takes it, as it does a list right
+    // under the text, and stands right above it, with the blank line in front of the new item. An
+    // empty item ends at a blank line (an item starts with at most one), so a list after a blank
+    // line under it would be no child of it: at the top level its items would join the outer list,
+    // and deeper they would read as indented code (#1814). With Track Changes on, no mark at the
+    // grain of the edit reads so (the blank line stays the text's, and rejecting the new item would
+    // leave the list right under the text): the list is replaced whole (format §3.12).
     const at = state.doc.lineAt(block.lines.to).to;
     const insert = `${between}\n${sibling}`;
-    return {
+    const after: KeyEdit = {
       changes: [{ from: at, insert }],
       selection: EditorSelection.single(at + insert.length),
       userEvent: 'input.break',
     };
+    const below = blankThenList(state, block, item);
+    // A task item's box is text, which the file gets at once: under it, a list that can't
+    // interrupt a paragraph (numbered from other than 1, or an empty first item) would be more of
+    // that text. The new item goes right under the text, as before #1814: its box keeps it an item
+    // across the blank line, and the list after the blank line is its own (review of #1820).
+    const boxed =
+      below !== null &&
+      /\[[ xX]\][ \t]*$/.test(sibling) &&
+      !interruptsParagraph(state.doc.lineAt(below + 1).text);
+    if (below !== null && !boxed && nestsUnder(sibling, state.doc.lineAt(below + 1).text)) {
+      const over = `\n${sibling}`;
+      return {
+        changes: [{ from: below, insert: over }],
+        selection: EditorSelection.single(below + over.length),
+        userEvent: 'input.break',
+        // Where the format refuses to replace the list (the only item of a list at the top
+        // level), the key writes what it wrote before.
+        ...(state.field(trackingField, false) ? { widenFirst: true, fallback: after } : {}),
+      };
+    }
+    return after;
   }
   const line = state.doc.lineAt(head);
   if (head === line.to && line.to < block.text.to && !hardBreakAt(state, block, head)) {
@@ -904,10 +1079,11 @@ function aboveAt(state: EditorState, block: Block): number {
 }
 
 /** Return at the start of a block's text: an empty paragraph above it, the caret staying. */
-function returnAtStart(state: EditorState, block: Block, start: number): KeyEdit {
+function returnAtStart(state: EditorState, block: Block, start: number, outside = false): KeyEdit {
   const { doc } = state;
-  const at = aboveAt(state, block);
-  const cont = continuation(state, block);
+  // Outside the block's quotes and items: the paragraph goes above the whole of the top-level block.
+  const at = aboveAt(state, outside ? { ...block, containers: [] } : block);
+  const cont = outside ? '' : continuation(state, block);
   const line = doc.lineAt(at);
   const changes: ChangeSpec[] = [];
   const above = lineAbove(state, line);
@@ -923,6 +1099,31 @@ function returnAtStart(state: EditorState, block: Block, start: number): KeyEdit
     open: { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
     caretAt: start,
   };
+}
+
+/**
+ * An empty paragraph opened above or below the top-level block the caret is in, outside its quotes
+ * and its list, with the caret in it: what the command palette's ⌥↩ and ⌘↩ do before a block is
+ * written there. Null where the caret is in no block (a blank line, which is where a block is
+ * written already), and where nothing may go before or after the block (front matter, the ledger).
+ */
+export function planOpenAround(state: EditorState, where: 'above' | 'below'): KeyEdit | null {
+  const { selection } = state;
+  if (selection.ranges.length > 1) return null;
+  const head = selection.main.head;
+  let top = syntaxTree(state).topNode.firstChild;
+  while (top && top.to < head) top = top.nextSibling;
+  if (!top || top.from > head) return null;
+  if (top.name === 'FrontMatter' && where === 'above') return null;
+  const block = blockAt(state, where === 'above' ? top.from : top.to);
+  if (!block) return null;
+  if (where === 'below') return returnAtEnd(state, block, true);
+  const edit: KeyEdit = {
+    ...returnAtStart(state, block, textStart(state, block), true),
+    caretInOpen: true,
+  };
+  delete edit.caretAt;
+  return edit;
 }
 
 /**
@@ -1160,13 +1361,16 @@ export function planReturn(state: EditorState): KeyEdit | null {
     // The caret goes into it: typed at the block's start, text would land in the fence or the row.
     // The caret in the indentation of an indented code block's first line is at its start too
     // (walk seed 276 of `REDLINES_FUZZ=300`): a line break there wrote a blank line above the code.
+    // So is the caret in the spaces that start the text of indented code indented past its four
+    // columns (walk seed 408 of `REDLINES_FUZZ=600`): a line of them alone is no line of the code.
     const lineOfHead = state.doc.lineAt(head);
     const inIndent =
       block.kind === 'code' &&
-      head < block.text.from &&
       lineOfHead.number === state.doc.lineAt(block.lines.from).number &&
       lineOfHead.number === state.doc.lineAt(block.text.from).number &&
-      !/\S/.test(state.sliceDoc(lineOfHead.from, block.text.from));
+      (head < block.text.from
+        ? !/\S/.test(state.sliceDoc(lineOfHead.from, block.text.from))
+        : !/\S/.test(state.sliceDoc(block.text.from, head)));
     if (
       ['code', 'table', 'html', 'rule'].includes(block.kind) &&
       (head === block.text.from || inIndent)
@@ -1269,7 +1473,7 @@ function tableFromRow(state: EditorState, block: Block, head: number): KeyEdit |
             (g) =>
               g.close?.from === head &&
               g.content.to === head &&
-              /^\n*$/.test(state.sliceDoc(g.content.from, first.from)),
+              /^(?:<!--split [a-z0-9]+-->)?\n*$/.test(state.sliceDoc(g.content.from, first.from)),
           ),
       );
     if (!own) return null;
@@ -1357,13 +1561,34 @@ export function planSelectionReturn(
   }
   const start = textStart(state, last);
   changes.push({ from: Math.min(start, to), to });
+  // The caret after it: in front of the text after the selection, never inside the syntax in front
+  // of that text. A selection can end there (⇧⌘→ and ⇧⌥→ at the end of a paragraph select
+  // `para[⏎⏎-] item`), and a letter typed after the bullet, the `>` or the `#` would take the block's
+  // syntax apart (`-x item`).
+  const after = Math.max(to, start);
+  // Only the break between two blocks is selected (⇧← at the start of a block's text): nothing goes,
+  // and the caret is at the start of the text after it, as after any selection across blocks.
+  if (
+    changes.every(
+      (change) => (change as { from: number; to: number }).from >= (change as { to: number }).to,
+    )
+  ) {
+    return {
+      deletion: {
+        changes: [],
+        selection: EditorSelection.single(after),
+        userEvent: 'delete.selection',
+      },
+      then: null,
+    };
+  }
   return {
     deletion: {
       changes,
       selection: EditorSelection.single(from),
       userEvent: 'delete.selection',
       // In front of the text after the selection, past the deletion's markers.
-      caretAt: to,
+      caretAt: after,
     },
     then: null,
   };
@@ -1458,6 +1683,10 @@ const ALREADY_A_BREAK = 'There is a line break here already. Return starts a new
  * start or end what Return does, in this stage. Refused inside a heading, which is one line. Null
  * declines: in code and front matter CodeMirror's line break.
  */
+/** What stands before a list item's text on its first line: containers, its marker, a box. */
+const ITEM_LEAD =
+  /^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])[ \t]+)*?[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
 export function planShiftReturn(state: EditorState): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
@@ -1485,7 +1714,22 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
   }
   const start = textStart(state, block);
   const end = textEnd(state, block);
-  if (head <= start) return planReturn(state);
+  if (head <= start) {
+    // At the start of a list item's text: a line break in the item, as Word makes one (#1568), the
+    // bullet on a line of its own and the text under it (`- \⏎  text`, micromark 4.0.2:
+    // `<li><br />text</li>`). Return would add an item in front of it, which a line break doesn't.
+    const line = state.doc.lineAt(start);
+    const lead = state.sliceDoc(line.from, start).replace(/<!--[^]*?-->/g, '');
+    if (block.containers.at(-1)?.kind === 'item' && ITEM_LEAD.test(lead) && start < end) {
+      const insert = `\\\n${continuation(state, block)}`;
+      return {
+        changes: [{ from: start, insert }],
+        selection: EditorSelection.single(start + insert.length),
+        userEvent: 'input.break.line',
+      };
+    }
+    return planReturn(state);
+  }
   if (head >= end) return emptyLineAtEnd(state, block, head) ?? planReturn(state);
   const { doc } = state;
   const line = doc.lineAt(head);

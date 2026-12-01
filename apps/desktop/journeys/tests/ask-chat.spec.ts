@@ -25,8 +25,9 @@ test.describe('Ask and the chat', () => {
     await j.shot('ask-bubble-with-chat');
 
     // The bubble stays for a click in the text, and goes by its close button, which says once,
-    // the first time, where the ask is kept.
-    await j.page.getByText('The tests run in CI.').click();
+    // the first time, where the ask is kept. The line is as wide as the column, and the bubble,
+    // 400 wide (#1590), is over its middle: the click is at its right.
+    await j.page.getByText('The tests run in CI.').click({ position: { x: 600, y: 10 } });
     await j.page.waitForTimeout(500);
     await expect(bubble).toBeVisible();
     await bubble.getByRole('button', { name: 'Close' }).click();
@@ -71,9 +72,14 @@ test.describe('Ask and the chat', () => {
     await expect(bubble).toBeHidden();
     const chat = j.page.locator('.rl-chat');
     await expect(chat).toBeVisible();
-    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(3);
+    // This Ask is a conversation of its own (#1592): its one turn, with the passage it was about.
+    await expect(j.page.locator('.rl-chat-theirs')).toHaveCount(1);
     await expect(j.page.locator('.rl-chat-about-label').first()).toHaveText('Asked about');
     expect(await j.page.locator('.rl-chat-log').innerText()).not.toMatch(/\*\*|##|Sources:/);
     await j.shot('chat-with-asks');
+    // The list has the three Asks, each its own conversation.
+    await j.page.locator('.rl-chat-back').click();
+    await expect(j.page.locator('.rl-chat-row')).toHaveCount(3);
+    await j.shot('chat-list-of-asks');
   });
 });

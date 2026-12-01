@@ -4,15 +4,19 @@
 // where it is turned off. Preferences has one line for it, drawn only where there is a preview to
 // turn off (`quick_look_available`), with a button that opens that list (`open_quick_look_settings`).
 //
-// Quick Look picks a file's previewer by the file's type, which Launch Services gives it. Where
-// another app exports a type of its own for `.qmd` and wins it over Redlines' `md.redlines.quarto`,
-// and that type conforms to plain text before Markdown, Quick Look shows `.qmd` files as plain text
-// and Finder draws no thumbnail (#1359). Nothing in the bundle can claim a type it doesn't know, so
-// Preferences says so instead (`quarto_quick_look`), naming the app as macOS names it.
+// Quick Look picks a file's previewer by the file's type, which Launch Services gives it, and
+// matches it against each extension's list exactly. Where another app exports a type of its own for
+// `.qmd` and wins it over Redlines' (`org.quarto.qmarkdown`), and that type conforms to plain text
+// before Markdown, Quick Look would show `.qmd` files as plain text and Finder draw no thumbnail
+// (#1359). The extensions therefore list the types that can take `.qmd`, some of them from the
+// release's environment (`QUICK_LOOK_EXTRA_TYPES` in scripts/build-quicklook), so that the app asks
+// the extension it carries which types it takes (`listed_types`), and names none of them. A type it
+// doesn't list is another app's, and Preferences says so (`quarto_quick_look`), naming the app as
+// macOS names it.
 
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 /// The extension inside the app's bundle, where `bundle.macOS.files` in tauri.conf.json puts it.
@@ -38,13 +42,49 @@ pub fn quick_look_available() -> bool {
         && macos_version().is_some_and(loads_the_extension)
 }
 
-/// The types of the files that Redlines' Quick Look extensions take (`QLSupportedContentTypes`,
-/// from `quick_look_types` in scripts/build-quicklook): its own type for Quarto, and Markdown's.
-const PREVIEWED: [&str; 3] = [
+/// The types of the files that Redlines' Quick Look extensions always take (`QLSupportedContentTypes`,
+/// from `known_types` in scripts/build-quicklook), as far as Redlines' own: Quarto's type, which
+/// the app imports for `.qmd`, the one that earlier builds exported, and Markdown's. The extension
+/// takes more, which `listed_types` reads from it.
+const PREVIEWED: [&str; 4] = [
+    "org.quarto.qmarkdown",
     "md.redlines.quarto",
     "net.daringfireball.markdown",
     "public.markdown",
 ];
+
+/// What the preview extension's Info.plist says of the types it takes.
+#[derive(Deserialize)]
+struct ExtensionInfo {
+    #[serde(rename = "NSExtension")]
+    extension: Option<ExtensionKeys>,
+}
+
+#[derive(Deserialize)]
+struct ExtensionKeys {
+    #[serde(rename = "NSExtensionAttributes")]
+    attributes: Option<ExtensionAttributes>,
+}
+
+#[derive(Deserialize)]
+struct ExtensionAttributes {
+    #[serde(rename = "QLSupportedContentTypes", default)]
+    types: Vec<String>,
+}
+
+/// The types that the preview extension inside the app at `bundle` takes (`QLSupportedContentTypes`),
+/// as its Info.plist lists them: the types written down in scripts/build-quicklook, and the others
+/// that the release's environment gave it, which the repository doesn't name. None where the
+/// bundle has no extension, or its Info.plist can't be read or lists nothing.
+fn listed_types(bundle: &Path) -> Option<Vec<String>> {
+    let info = std::fs::read(bundle.join(EXTENSION).join("Contents/Info.plist")).ok()?;
+    let types = plist::from_bytes::<ExtensionInfo>(&info)
+        .ok()?
+        .extension?
+        .attributes?
+        .types;
+    (!types.is_empty()).then_some(types)
+}
 
 /// The type macOS gives `.qmd` files on this Mac: its identifier, how macOS describes it, and the
 /// app that opens files of that type, if any.
@@ -101,12 +141,21 @@ pub enum QuartoQuickLook {
     Unknown,
 }
 
-/// What Preferences says of the type `.qmd` files have (`found`), for the app `identifier`.
-pub fn quarto_state(found: Option<&QuartoType>, identifier: &str) -> QuartoQuickLook {
+/// What Preferences says of the type `.qmd` files have (`found`), for the app `identifier`, when
+/// the extension in the app takes the types `listed`, if they can be read.
+pub fn quarto_state(
+    found: Option<&QuartoType>,
+    identifier: &str,
+    listed: Option<&[String]>,
+) -> QuartoQuickLook {
     let Some(found) = found else {
         return QuartoQuickLook::Unknown;
     };
-    if PREVIEWED.contains(&found.identifier.as_str()) {
+    // Redlines' own, and every type the extension takes: Quick Look asks it for a file of any of
+    // them, whichever app declares the type and whatever it conforms to.
+    if PREVIEWED.contains(&found.identifier.as_str())
+        || listed.is_some_and(|listed| listed.contains(&found.identifier))
+    {
         return QuartoQuickLook::Previewed;
     }
     // A type that macOS makes from the extension alone: no app declares one, Redlines included,
@@ -134,7 +183,12 @@ pub fn quarto_state(found: Option<&QuartoType>, identifier: &str) -> QuartoQuick
 /// Whether Quick Look previews `.qmd` files with Redlines on this Mac, for Preferences › General.
 #[tauri::command(async)]
 pub fn quarto_quick_look(app: AppHandle) -> QuartoQuickLook {
-    quarto_state(quarto_type().as_ref(), &app.config().identifier)
+    let listed = running_bundle().and_then(|bundle| listed_types(&bundle));
+    quarto_state(
+        quarto_type().as_ref(),
+        &app.config().identifier,
+        listed.as_deref(),
+    )
 }
 
 /// The type `.qmd` files have on this Mac, as Launch Services says (`UTType`, looked up when the
@@ -394,20 +448,20 @@ mod tests {
             "public.plain-text".to_owned(),
         ];
         assert_eq!(
-            quarto_state(Some(&found), "md.redlines.editor"),
+            quarto_state(Some(&found), "md.redlines.editor", None),
             QuartoQuickLook::Previewed
         );
         // One that isn't Markdown at all is plain text, whatever it lists.
         found.markdown = false;
         assert!(matches!(
-            quarto_state(Some(&found), "md.redlines.editor"),
+            quarto_state(Some(&found), "md.redlines.editor", None),
             QuartoQuickLook::Claimed { .. }
         ));
         // Where macOS gives no declaration to read the order from, nothing is said.
         found.markdown = true;
         found.conforms_to = Vec::new();
         assert_eq!(
-            quarto_state(Some(&found), "md.redlines.editor"),
+            quarto_state(Some(&found), "md.redlines.editor", None),
             QuartoQuickLook::Unknown
         );
     }
@@ -417,10 +471,110 @@ mod tests {
         for identifier in PREVIEWED {
             let found = quarto(identifier, Some("Quarto Document"), None);
             assert_eq!(
-                quarto_state(Some(&found), "md.redlines.editor"),
+                quarto_state(Some(&found), "md.redlines.editor", None),
                 QuartoQuickLook::Previewed
             );
         }
+    }
+
+    #[test]
+    fn quartos_own_type_and_the_one_earlier_builds_exported_are_redlines_own() {
+        // The type the app imports for `.qmd` now, and the one it exported before (#1359): both
+        // conform to plain text before Markdown here, as a claim of another app's would.
+        for identifier in ["org.quarto.qmarkdown", "md.redlines.quarto"] {
+            assert!(PREVIEWED.contains(&identifier), "{identifier}");
+            let found = quarto(identifier, Some("Quarto Document"), None);
+            assert_eq!(
+                quarto_state(Some(&found), "md.redlines.editor", None),
+                QuartoQuickLook::Previewed,
+                "{identifier}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_type_the_installed_extension_lists_is_previewed_whoever_declares_it() {
+        // The build lists other types that can take `.qmd`, some from its environment (#1359), so
+        // the app asks the extension it carries, and names none of them.
+        let found = quarto(
+            "com.example.markdown",
+            Some("Example Markdown"),
+            Some(("Example Editor", "com.example.editor")),
+        );
+        let listed = ["net.daringfireball.markdown", "com.example.markdown"].map(str::to_owned);
+        assert_eq!(
+            quarto_state(Some(&found), "md.redlines.editor", Some(&listed[..])),
+            QuartoQuickLook::Previewed
+        );
+        // One it doesn't list, or an extension that can't be read, is the other app's all the same.
+        let other = ["net.daringfireball.markdown", "com.example.other"].map(str::to_owned);
+        for listed in [Some(&other[..]), Some(&[][..]), None] {
+            assert_eq!(
+                quarto_state(Some(&found), "md.redlines.editor", listed),
+                QuartoQuickLook::Claimed {
+                    kind: Some("Example Markdown".to_owned()),
+                    app: Some("Example Editor".to_owned()),
+                },
+                "{listed:?}"
+            );
+        }
+    }
+
+    /// An app bundle in `folder` whose preview extension has `info` as its Info.plist, if any.
+    fn bundle_with_extension(folder: &Path, info: Option<&str>) -> PathBuf {
+        let bundle = folder.join("Redlines.app");
+        let contents = bundle.join(EXTENSION).join("Contents");
+        std::fs::create_dir_all(&contents).unwrap();
+        if let Some(info) = info {
+            std::fs::write(contents.join("Info.plist"), info).unwrap();
+        }
+        bundle
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let folder =
+            std::env::temp_dir().join(format!("redlines-quick-look-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        folder
+    }
+
+    #[test]
+    fn the_extension_says_which_types_it_takes_in_its_info_plist() {
+        let folder = scratch("types");
+        let plist = |types: &str| {
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>NSExtension</key><dict><key>NSExtensionAttributes</key><dict>
+<key>QLIsDataBasedPreview</key><true/>
+<key>QLSupportedContentTypes</key>{types}
+</dict></dict></dict></plist>"#
+            )
+        };
+        let two = plist(
+            "<array><string>net.daringfireball.markdown</string><string>com.example.markdown</string></array>",
+        );
+        let bundle = bundle_with_extension(&folder, Some(two.as_str()));
+        assert_eq!(
+            listed_types(&bundle),
+            Some(vec![
+                "net.daringfireball.markdown".to_owned(),
+                "com.example.markdown".to_owned()
+            ])
+        );
+        // An extension with no list, a file that isn't a property list, and no file at all say
+        // nothing, and the app goes by the types it knows.
+        for info in [
+            Some(plist("<array/>")),
+            Some("not a property list".to_owned()),
+            Some("<plist version=\"1.0\"><dict/></plist>".to_owned()),
+            None,
+        ] {
+            let bundle = bundle_with_extension(&folder.join("again"), info.as_deref());
+            assert_eq!(listed_types(&bundle), None, "{info:?}");
+            let _ = std::fs::remove_dir_all(folder.join("again"));
+        }
+        assert_eq!(listed_types(&folder.join("Missing.app")), None);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
@@ -431,7 +585,7 @@ mod tests {
             Some(("Example Editor", "com.example.editor")),
         );
         assert_eq!(
-            quarto_state(Some(&found), "md.redlines.editor"),
+            quarto_state(Some(&found), "md.redlines.editor", None),
             QuartoQuickLook::Claimed {
                 kind: Some("Example Markdown".to_owned()),
                 app: Some("Example Editor".to_owned()),
@@ -444,7 +598,7 @@ mod tests {
             Some(("Redlines", "md.redlines.editor")),
         );
         assert_eq!(
-            quarto_state(Some(&opened_here), "md.redlines.editor"),
+            quarto_state(Some(&opened_here), "md.redlines.editor", None),
             QuartoQuickLook::Claimed {
                 kind: None,
                 app: None
@@ -455,12 +609,12 @@ mod tests {
     #[test]
     fn nothing_is_said_where_nobody_can_say() {
         assert_eq!(
-            quarto_state(None, "md.redlines.editor"),
+            quarto_state(None, "md.redlines.editor", None),
             QuartoQuickLook::Unknown
         );
         let undeclared = quarto("dyn.ah62d4rv4ge81y6prqu", None, None);
         assert_eq!(
-            quarto_state(Some(&undeclared), "md.redlines.editor"),
+            quarto_state(Some(&undeclared), "md.redlines.editor", None),
             QuartoQuickLook::Unknown
         );
     }
@@ -518,10 +672,8 @@ mod tests {
 
     #[test]
     fn a_bundle_has_a_preview_when_it_holds_the_extension() {
-        let folder =
-            std::env::temp_dir().join(format!("redlines-quick-look-{}", std::process::id()));
+        let folder = scratch("bundle");
         let bundle = folder.join("Redlines.app");
-        let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
         assert!(!holds_the_extension(&bundle));
         std::fs::create_dir_all(bundle.join(EXTENSION)).unwrap();

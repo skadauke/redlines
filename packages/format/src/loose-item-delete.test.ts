@@ -148,3 +148,190 @@ describe('deleting the first block of an item with more blocks (#1510)', () => {
     it(label, () => expectSound(label, deleted(file(body), word)), 60_000);
   }
 });
+
+// #1519: the shapes beside the form that still wrote a file that reads otherwise than its newest
+// view in some order of decisions. Each is now written soundly (the unit replaced, format §3.12) or,
+// where no unit holds it because another person's change is in it, refused with the words that say
+// whose change to decide first: the edit policy's order.
+describe('deleting the first block of an item, beside its neighbors (#1519)', () => {
+  /** Bo's change made first, through the library: `find` replaced by `insert`. */
+  const bos = (text: string, find: string, insert: string) => {
+    const at = text.indexOf(find);
+    const edit = { from: at, to: at + find.length, insert };
+    return applyChanges(text, trackedEdits(text, [edit], context(bo, ['bbbb'])).changes);
+  };
+  const message = (run: () => unknown): string => {
+    try {
+      run();
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return 'no error';
+  };
+
+  const sound: [label: string, body: string, word: string][] = [
+    ['a task item, its text going on', '- [ ] One\n\n- [ ] Two\n\n  Three.', 'Two'],
+    [
+      'a task item with a sibling after it',
+      '- [ ] One\n\n- [ ] Two\n\n  Three.\n\n- [ ] Four',
+      'Two',
+    ],
+    ['a rule under the item', '- One\n\n- Two\n\n  ---', 'Two'],
+    ['a rule of spaced dashes under the item', '- One\n\n- Two\n\n  - - -', 'Two'],
+    ['a heading as the item’s first block', '- One\n\n- ## Two\n\n  Three.', 'Two'],
+  ];
+  for (const [label, body, word] of sound) {
+    it(
+      label,
+      () => {
+        const out = deleted(file(body), word);
+        expect(newestView(out).text).not.toContain('Two');
+        expectSound(label, out);
+      },
+      60_000,
+    );
+  }
+
+  it("another person's deletion of the next block: decided first", () => {
+    const text = bos(file('- One\n\n- Two\n\n  Three.\n\n- Four'), 'Three.', '');
+    expect(message(() => deleted(text, 'Two'))).toBe(
+      "This edit can't be tracked beside Bo Chen's change to the block next to it.",
+    );
+    // Without a sibling after it, the deletion is written, and reads alike.
+    const alone = bos(file('- One\n\n- Two\n\n  Three.'), 'Three.', '');
+    expectSound('alone', deleted(alone, 'Two'));
+  }, 60_000);
+
+  // The review of #1687: a task item's text deleted where the next item's text comes up to its box
+  // (`- [ ] <!--del k3x9 Two\n- [ ] -->⏎  Three`, the sibling form), tight or loose. The opener
+  // stands after the box, alone on its line, as every mark that starts a task item's text does
+  // (format §3.3); GFM reads the box, and the text on the next line, as the item's, and the oracle
+  // now reads that line break as the space it shows as.
+  const tasks: [label: string, body: string, word: string, newest: string][] = [
+    ['a tight task item', '- [ ] One\n- [ ] Two\n- [ ] Three', 'Two', '- [ ] One\n- [ ] Three'],
+    [
+      'a loose task item',
+      '- [ ] One\n\n- [ ] Two\n\n- [ ] Three',
+      'Two',
+      '- [ ] One\n\n- [ ] Three',
+    ],
+    [
+      'the first task item',
+      '- [ ] One\n\n- [ ] Two\n\n- [ ] Three',
+      'One',
+      '- [ ] Two\n\n- [ ] Three',
+    ],
+    [
+      'a numbered task item',
+      '1. [ ] One\n2. [ ] Two\n3. [ ] Three',
+      'Two',
+      '1. [ ] One\n2. [ ] Three',
+    ],
+    [
+      'a task item in a quote',
+      '> - [ ] One\n> - [ ] Two\n> - [ ] Three',
+      'Two',
+      '> - [ ] One\n> - [ ] Three',
+    ],
+    // #1715's comment, from the review of #1697: indented code under the task item's text, the text
+    // and the lines up to the code deleted.
+    ['indented code under a task item', '- [ ] one\n\n       code', 'one\n\n       ', '- [ ] code'],
+    [
+      'indented code under a task item, CRLF',
+      '- [ ] one\r\n\r\n       code',
+      'one\r\n\r\n       ',
+      '- [ ] code',
+    ],
+  ];
+  for (const [label, body, word, newest] of tasks) {
+    it(
+      label,
+      () => {
+        const out = deleted(file(body), word);
+        expect(newestView(out).text.trimEnd()).toBe(newest);
+        expectSound(label, out);
+      },
+      60_000,
+    );
+  }
+
+  // Shape 6: the text deleted a character at a time. The last character, beside the author's own
+  // pending deletion of the rest, takes it in, and the two are the form of a deletion of the whole
+  // text at once (#1510), in the author's mark: before, no fine form was written (the own mark's
+  // opener alone after the marker was taken for another person's), and the list was replaced, with
+  // `Three.` out of the item in the newest view.
+  const own: [label: string, body: string, find: string, newest: string][] = [
+    [
+      'the last character, Backspace',
+      '- One\n\n- T<!--del k3x9 wo-->\n\n  Three.\n\n- Four',
+      'T',
+      '- One\n\n- Three.\n\n- Four',
+    ],
+    [
+      'the last character, Delete',
+      '- One\n\n- <!--del k3x9 Tw-->\n  o\n\n  Three.',
+      'o\n',
+      '- One\n\n- Three.',
+    ],
+    ['under a tight item', '- One\n- T<!--del k3x9 wo-->\n\n  Three.', 'T', '- One\n- Three.'],
+  ];
+  for (const [label, body, find, newest] of own) {
+    it(label, () => {
+      const text = file(body, { k3x9: 'ada' });
+      const at = text.indexOf(find);
+      const edit = { from: at, to: at + 1, insert: '' };
+      const out = applyChanges(text, trackedEdits(text, [edit], context(ada, ['m2bd'])).changes);
+      expect(bodyOf(out)).toContain('<!--del k3x9 Two\\n\\n  -->\n  Three.');
+      expect(newestView(out).text.trimEnd()).toBe(newest);
+      expectSound(label, out);
+    });
+  }
+
+  it("another person's insertion at the end of the text: decided first", () => {
+    const base = file('- One\n\n- Two\n\n  Three.');
+    const end = base.indexOf('Two') + 'Two'.length;
+    const edit = { from: end, to: end, insert: ' more' };
+    const text = applyChanges(base, trackedEdits(base, [edit], context(bo, ['bbbb'])).changes);
+    expect(message(() => deleted(text, 'Two'))).toBe(
+      "This edit can't be tracked inside Bo Chen's change to this block.",
+    );
+  }, 60_000);
+});
+
+// #1715, what #1743 left: a task item's text deleted with Delete a key at a time, a block under it.
+// After the first key the author's deletion's opener stands alone after the box (format §3.3), and
+// the rest of the text on the next line. The last key was written as the deletion of the whole
+// item, its marker and box with it, and the block under it left the list in the newest view. It
+// reads as the text deleted at once now, and alike in every order. LF and CRLF.
+describe('a task item’s text deleted with Delete a key at a time, a block under it (#1715)', () => {
+  const shapes: [label: string, body: string][] = [
+    ['a paragraph under it, an item after', '- [x] One\n\n- [ ] Two\n\n  Three.\n\n- [ ] Four'],
+    ['a rule under it', '- [ ] One\n\n- [ ] Two\n\n  ---'],
+    ['a quote under it', '- [ ] One\n\n- [ ] Two\n\n  > q'],
+    ['a numbered task item', '1. [ ] One\n\n2. [ ] Two\n\n   Three.'],
+    ['in a quote', '> - [ ] One\n>\n> - [ ] Two\n>\n>   Three.'],
+  ];
+  /** The file after Delete at the start of `Two`'s first letter that is left, as the editor sends it. */
+  const deleteNext = (text: string, ids: string[]): string => {
+    const own = /<!--del k3x9 [^]*?-->(?:\r?\n[ \t>]*)?/.exec(text);
+    const at = own ? own.index + own[0].length : text.indexOf('Two');
+    const edit = { from: at, to: at + 1, insert: '' };
+    return applyChanges(text, trackedEdits(text, [edit], context(ada, ids)).changes);
+  };
+  for (const crlf of [false, true]) {
+    for (const [label, raw] of shapes) {
+      it(`${label}${crlf ? ', CRLF' : ''}`, () => {
+        const body = crlf ? raw.replaceAll('\n', '\r\n') : raw;
+        let out = file(body);
+        for (const step of [0, 1, 2]) {
+          out = deleteNext(out, step === 0 ? ['k3x9'] : ['m2bd']);
+          expectSound(`${label}, key ${step + 1}`, out);
+        }
+        // As the text deleted at once reads.
+        expect(newestView(out).text.trimEnd()).toBe(
+          newestView(deleted(file(body), 'Two')).text.trimEnd(),
+        );
+      }, 60_000);
+    }
+  }
+});

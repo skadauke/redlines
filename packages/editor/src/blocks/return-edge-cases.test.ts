@@ -236,7 +236,7 @@ describe('Return over a selection', () => {
         doc: 'Before.⏎⏎[One two.]⏎⏎Next.',
         keys: ['Enter', { type: 'X' }],
         off: { file: 'Before.⏎⏎X⏎⏎Next.' },
-        on: { file: 'Before.⏎⏎<ins>⏎⏎X</ins>⏎⏎<del One two.⏎⏎>⏎⏎Next.' },
+        on: { file: 'Before.<ins><split>⏎⏎X</ins>⏎⏎<del One two.⏎⏎>⏎⏎Next.' },
       },
     ]),
   );

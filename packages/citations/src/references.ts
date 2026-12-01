@@ -41,17 +41,32 @@ function joined(names: string[], and: string, serial: boolean): string {
   return `${names.slice(0, -1).join(', ')}${serial ? ',' : ''} ${and} ${names.at(-1)}`;
 }
 
-const givenFirst = (name: Name) => (name.given ? `${name.given} ${name.family}` : name.family);
+/** Chicago writes the initials of "O.-J." as "O. J." (a hyphenated name, "Jean-Paul", stays whole). */
+const chicagoGiven = (given: string) => given.replace(/(\p{L}\.)-(?=\p{L}\.)/gu, '$1 ');
+
+const givenFirst = (name: Name) =>
+  name.given ? `${chicagoGiven(name.given)} ${name.family}` : name.family;
+
+/** The first `count` names of a list, which the style's `subsequent-author-substitute` replaces. */
+interface Swap {
+  count: number;
+  text: string;
+  /** The whole list of names is replaced by the text, once. */
+  whole?: boolean;
+}
 
 /** The authors of an entry, or its editors with "ed.", as the style prints them at its start. */
-function creators(entry: Entry, style: Context['style']): string {
+function creators(entry: Entry, style: Context['style'], swap?: Swap): string {
   const editing = entry.authors.length === 0 && entry.editors.length > 0;
   const names = editing ? entry.editors : entry.authors;
   if (names.length === 0) return '';
   let text: string;
+  if (swap?.whole) return swap.text;
+  const put = (each: string[]) =>
+    each.map((name, i) => (swap && i < swap.count ? swap.text : name));
   if (style === 'apa') {
-    const each = names.map((name) =>
-      name.given ? `${name.family}, ${initials(name.given)}` : name.family,
+    const each = put(
+      names.map((name) => (name.given ? `${name.family}, ${initials(name.given)}` : name.family)),
     );
     const shown = each.length > 20 ? [...each.slice(0, 19), '…', each.at(-1) ?? ''] : each;
     text =
@@ -64,8 +79,8 @@ function creators(entry: Entry, style: Context['style']): string {
     return text;
   }
   if (style === 'numeric') {
-    const each = names.map((name) =>
-      name.given ? `${initials(name.given)} ${name.family}` : name.family,
+    const each = put(
+      names.map((name) => (name.given ? `${initials(name.given)} ${name.family}` : name.family)),
     );
     text = each.length > 6 ? `${each[0]} et al.` : joined(each, 'and', true);
     if (editing) text += names.length === 1 ? ', Ed.' : ', Eds.';
@@ -73,10 +88,10 @@ function creators(entry: Entry, style: Context['style']): string {
   }
   // Chicago: the first name inverted, the rest as written; more than ten, the first seven.
   const [first, ...rest] = names;
-  const each = [
-    first?.given ? `${first.family}, ${first.given}` : (first?.family ?? ''),
+  const each = put([
+    first?.given ? `${first.family}, ${chicagoGiven(first.given)}` : (first?.family ?? ''),
     ...rest.map(givenFirst),
-  ];
+  ]);
   // Two names take a comma too, after the first one's inverted given name.
   text =
     each.length > 10
@@ -149,7 +164,9 @@ function chicago(entry: Entry, ctx: Context, author: string): Run[] {
         entry.authors.length > 0 && entry.editors.length > 0
           ? `, edited by ${joined(entry.editors.map(givenFirst), 'and', true)}`
           : '';
-      put(`${by}${entry.pages ? `, ${entry.pages}` : ''}. `);
+      // chicago-author-date.csl of the trial (#1657), Chicago's 18th edition, leaves a chapter's pages
+      // out (the 17th prints them); citeproc-js prints none.
+      put(`${by}. `);
     }
     if (imprint) put(`${imprint}. `);
   } else if (type === 'thesis') {
@@ -170,11 +187,21 @@ function apa(entry: Entry, ctx: Context, author: string): Run[] {
   const runs: Run[] = [];
   const put = (text: string, italic = false) => runs.push(italic ? { text, italic } : { text });
   const year = `(${entry.year ?? 'n.d.'}${ctx.suffixes.get(entry.key) ?? ''}).`;
-  put(author ? `${sentence(author)} ${year} ` : `${year} `);
   const type = entry.type ?? 'misc';
   const title = entry.title ?? '';
+  // APA 7: a work with no author puts its title where the author goes, ahead of the year.
+  const lead = !author && title;
+  if (author) put(`${sentence(author)} ${year} `);
+  else if (lead) {
+    if (type === 'article' || type === 'chapter' || type === 'paper') put(`${sentence(title)} `);
+    else {
+      put(title, true);
+      put('. ');
+    }
+    put(`${year} `);
+  } else put(`${year} `);
   if (type === 'article') {
-    if (title) put(`${sentence(title)} `);
+    if (title && !lead) put(`${sentence(title)} `);
     if (entry.container) put(entry.container, true);
     if (entry.volume) {
       put(', ');
@@ -184,7 +211,7 @@ function apa(entry: Entry, ctx: Context, author: string): Run[] {
     if (entry.pages) put(`, ${entry.pages}`);
     if (entry.container || entry.volume || entry.pages) put('. ');
   } else if (type === 'chapter' || type === 'paper') {
-    if (title) put(`${sentence(title)} `);
+    if (title && !lead) put(`${sentence(title)} `);
     if (entry.container) {
       const editors = entry.authors.length > 0 ? entry.editors : [];
       const by = editors.map((name) =>
@@ -199,7 +226,7 @@ function apa(entry: Entry, ctx: Context, author: string): Run[] {
     }
     if (entry.publisher) put(`${sentence(entry.publisher)} `);
   } else {
-    if (title) {
+    if (title && !lead) {
       put(title, true);
       if (type === 'thesis' && entry.genre) put(` [${entry.genre.replace(/\.$/, '')}]`);
       put('. ');
@@ -242,7 +269,7 @@ function numbered(entry: Entry, author: string): Run[] {
           const names = editors.map((name) =>
             name.given ? `${initials(name.given)} ${name.family}` : name.family,
           );
-          put(`${joined(names, 'and', true)}, ${names.length === 1 ? 'Ed.' : 'Eds.'} `);
+          put(`${joined(names, 'and', true)}, ${names.length === 1 ? 'Ed.' : 'Eds.'}, `);
         }
       }
       const imprint = [entry.place, entry.publisher].filter(Boolean).join(': ');
@@ -258,8 +285,15 @@ function numbered(entry: Entry, author: string): Run[] {
     const imprint = [entry.place, entry.publisher].filter(Boolean).join(': ');
     put(`${[imprint, year].filter(Boolean).join(', ')}.`);
   }
-  if (entry.doi) put(` doi: ${entry.doi}.`);
-  else if (entry.url) put(` ${entry.url}`);
+  if (entry.doi) {
+    // In the trial's IEEE style only an article's DOI follows a comma ("1984, doi: 10.1/x.");
+    // a book, a chapter and a thesis keep the period ("1990. doi: 10.1/x.").
+    const last = runs.at(-1);
+    if (type === 'article' && last?.text.endsWith('.')) {
+      last.text = last.text.slice(0, -1);
+      put(`, doi: ${entry.doi}.`);
+    } else put(` doi: ${entry.doi}.`);
+  } else if (entry.url) put(` ${entry.url}`);
   return tidy(runs);
 }
 
@@ -294,8 +328,8 @@ function sortKey(entry: Entry): string {
 }
 
 /** One entry as the style prints it. */
-export function formatReference(entry: Entry, ctx: Context): Run[] {
-  const author = creators(entry, ctx.style);
+export function formatReference(entry: Entry, ctx: Context, swap?: Swap): Run[] {
+  const author = creators(entry, ctx.style, swap);
   if (ctx.style === 'apa') return apa(entry, ctx, author);
   if (ctx.style === 'numeric') return numbered(entry, author);
   return chicago(entry, ctx, author);
@@ -304,7 +338,8 @@ export function formatReference(entry: Entry, ctx: Context): Run[] {
 /**
  * The list of works cited: every work `cited` names that the bibliography has, and those `nocite`
  * adds (`*` for every work it has), in the style's order. The author-date styles sort by author and
- * year, and Chicago prints an author again as "———"; the numbered one keeps the order of first
+ * year, and print a repeated author again unless the style's CSL sets `subsequent-author-substitute`
+ * (`Context.substitute`); the numbered one keeps the order of first
  * citation, which the context numbers.
  */
 export function referenceList(ctx: Context, cited: string[], nocite: string[] = []): Reference[] {
@@ -330,15 +365,50 @@ export function referenceList(ctx: Context, cited: string[], nocite: string[] = 
     });
   }
   entries.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-  let previous = '';
+  const namesOf = (entry: Entry) => (entry.authors.length > 0 ? entry.authors : entry.editors);
+  const same = (a: Name, b: Name) => a.family === b.family && (a.given ?? '') === (b.given ?? '');
+  let previous: Name[] = [];
+  let previousEdited = false;
   return entries.map((entry) => {
-    const runs = formatReference(entry, ctx);
-    const author = creators(entry, ctx.style);
-    const first = runs[0];
-    if (ctx.style === 'chicago-author-date' && author && author === previous && first) {
-      first.text = `———.${first.text.slice(sentence(author).length)}`;
-    }
-    previous = author;
-    return { key: entry.key, runs };
+    const names = namesOf(entry);
+    const edited = entry.authors.length === 0;
+    // Authors and editors are never the same names: an edited work isn't dashed under its author's.
+    const swap =
+      ctx.style === 'numeric' || edited !== previousEdited
+        ? undefined
+        : substitution(ctx, previous, names, same);
+    previous = names;
+    previousEdited = edited;
+    return { key: entry.key, runs: formatReference(entry, ctx, swap) };
   });
+}
+
+/**
+ * What the style's `subsequent-author-substitute` replaces in an entry whose names follow the
+ * previous entry's. A style that sets none prints the author again, as Pandoc's default does.
+ */
+function substitution(
+  ctx: Context,
+  previous: Name[],
+  names: Name[],
+  same: (a: Name, b: Name) => boolean,
+): Swap | undefined {
+  const rule = ctx.substitute;
+  if (!rule || names.length === 0 || previous.length === 0) return undefined;
+  let lead = 0;
+  while (
+    lead < names.length &&
+    lead < previous.length &&
+    same(names[lead] as Name, previous[lead] as Name)
+  ) {
+    lead++;
+  }
+  const all = lead === names.length && lead === previous.length;
+  // The whole list is one substitution, or each name of it is.
+  if (rule.rule === 'complete-all')
+    return all ? { count: names.length, text: rule.text, whole: true } : undefined;
+  if (rule.rule === 'complete-each')
+    return all ? { count: names.length, text: rule.text } : undefined;
+  if (rule.rule === 'partial-first') return lead > 0 ? { count: 1, text: rule.text } : undefined;
+  return lead > 0 ? { count: lead, text: rule.text } : undefined;
 }

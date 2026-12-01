@@ -57,6 +57,7 @@ import {
   openerRange,
   prefixLength,
   scaffold,
+  siblingAfter,
   underlineOfBreak,
   viewBreaks,
   withoutMarkers,
@@ -66,18 +67,20 @@ import {
 import { readBlocks, sameBlocks } from './block-read.ts';
 import {
   assertRowsStay,
+  cellEdits,
   checkTableEdits,
   inOwnInsertedCol,
   inOwnInsertedRow,
   isTableRowAt,
   leadingPipeAt,
   outerPipeWrites,
+  pastTableMarks,
   tableStartsAt,
 } from './table-rules.ts';
 import type { PipeWrite } from './table-rules.ts';
 import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
-import { assertWholeCharacters } from './characters.ts';
+import { wholeCharacters } from './characters.ts';
 import { EditError } from './errors.ts';
 import {
   addPerson,
@@ -92,6 +95,7 @@ import {
   plainPayload,
   restoredPayload,
   snapOut,
+  trackedWords,
   visibleText,
   workingLedger,
 } from './edit-support.ts';
@@ -111,6 +115,7 @@ import {
   unreadDelimiters,
 } from './emphasis-orders.ts';
 import { emptiesItemInDecisions, takingEmptiedItem } from './emptied-item.ts';
+import { itemStartSpacesAll } from './item-spaces.ts';
 import {
   codeSpanAt,
   inspectPlace,
@@ -142,11 +147,15 @@ import {
   afterBareDeletion,
   atBlockBoundary,
   atDelimiter,
+  breakAfterIndent,
   delimiterBesideBreak,
+  indentAfterQuote,
   ordersDifferNear,
   ordersReadOtherwiseNear,
+  readsOtherExactly,
   readsOtherMicromark,
 } from './widen.ts';
+import { openerPastNewItem } from './opener-nested.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -173,10 +182,6 @@ interface Container {
   close: Range;
   /** Made by the author of the edit. */
   own: boolean;
-  /** The copy of the author's own move of blocks (format §3.14): no insertion of hers inside, but
-   * text typed at its very start or end joins it, as typed text at the edge of an insertion of hers
-   * does, until the move can carry text written beside it (#1517). */
-  edges?: boolean;
 }
 
 /** A `split` of the file with the break it stands for (format §3.4). */
@@ -285,7 +290,6 @@ function createPlan(text: string, ctx: EditContext, mode = 0): Plan {
         content: text,
         close,
         own: isOwn(mark),
-        ...(mark.kind === 'ins' && mark.entry.by === me && !isOwn(mark) ? { edges: true } : {}),
       });
     }
   }
@@ -421,17 +425,9 @@ function ownContainerAt(plan: Plan, position: number): Container | undefined {
   for (const container of plan.containers) {
     if (position < container.open.from || position > container.close.to) continue;
     const { content } = container;
-    // A move's copy is joined only by text typed at its very start or end: the first piece's start
-    // or the last piece's end, not at another person's insertion that splits it (#1512 review).
-    const segments = container.mark.segments;
-    const first = segments[0];
-    const last = segments.at(-1);
-    const atEdge =
-      (first !== undefined &&
-        position <= (first.carrier?.to ?? first.content.from) &&
-        content.from === (first.carrier?.to ?? first.content.from)) ||
-      (last?.close !== undefined && position >= last.close.from && content.to === last.close.from);
-    if (!container.own && !(container.edges && atEdge)) continue;
+    // A move's copy is joined by nothing the mover types, at its edges either: text typed at its
+    // very start or end stands beside it, and is the copy's all the same (format §3.14, #1517).
+    if (!container.own) continue;
     const rank =
       position >= content.from && position <= content.to
         ? 0
@@ -535,12 +531,52 @@ function pastMarkers(plan: Plan, position: number): number {
   return at;
 }
 
+/**
+ * Where a new item's line break goes in front of a comment's or a highlight's opener that ends its
+ * line, whose range starts with the line break (format §4, #1570): in front of it, so that the new
+ * item stays outside the range and the opener follows the new item's bullet, where it starts no
+ * line. Undefined for any other break, which goes past the markers.
+ */
+function beforeRangeOpener(plan: Plan, position: number, trail: string): number | undefined {
+  if (!/\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(trail)) return undefined;
+  let at = position;
+  for (let step = 0; step < plan.markers.length; step++) {
+    const marker = plan.markers.find((m) => m.from === at && m.role !== 'ledger');
+    if (
+      !marker ||
+      marker.mark?.kind === 'split' ||
+      plan.text.slice(marker.from, marker.to).includes('\n')
+    ) {
+      return undefined;
+    }
+    if (
+      (marker.mark?.kind === 'cmt' || marker.mark?.kind === 'hl') &&
+      marker.role === 'open' &&
+      marker.segment?.close &&
+      !marker.segment.carrier &&
+      siblingAfter(
+        plan.text.slice(marker.to, marker.to + 400),
+        trail.slice(trail.lastIndexOf('\n') + 1),
+      )
+    ) {
+      // (Only openers and their kind before it on the line: a closer there ends a mark the break
+      // follows.)
+      return position === at ||
+        /^(?:<!--(?:cmt|hl) [a-z0-9]+(?: [^]*?)?-->)+$/.test(plan.text.slice(position, at))
+        ? position
+        : undefined;
+    }
+    at = marker.to;
+  }
+  return undefined;
+}
+
 /** The place for breaks that are typed with no text: after the markers that stand there, so that
  * none of them starts the new line, where a renderer would read the rest of it as raw HTML
  * (format §3.2). A marker after spaces would start it as well: it gets a line of its own when the
  * break has a blank line (a new block), and otherwise the break is refused. */
 function breakPosition(plan: Plan, position: number, trail: string, insertion = false): number {
-  const at = pastMarkers(plan, position);
+  const at = beforeRangeOpener(plan, position, trail) ?? pastMarkers(plan, position);
   // At the start of a line that goes on a paragraph's text, the split would stand alone there, an
   // HTML block that ends the paragraph, or the list it is in, which the file reads and the newest
   // view doesn't (#598: Return at the start of a lazy line that a pending change put there).
@@ -551,19 +587,13 @@ function breakPosition(plan: Plan, position: number, trail: string, insertion = 
       /[^ \t>]/.test(before) &&
       plan.markers.some((m) => m.role !== 'ledger' && m.to === lineAt - 1)
     ) {
-      throw new EditError(
-        'A line break here would leave a change marker at the start of the new line.',
-        'no-legal-placement',
-      );
+      throw new EditError("A line break here can't be tracked.", 'no-legal-placement');
     }
   }
   const marker = plan.markers.find((m) => m.role !== 'ledger' && m.from > at);
   const block = /\n[ \t>]*\r?\n/.test(trail);
   if (!block && marker && /^[ \t]+$/.test(plan.text.slice(at, marker.from))) {
-    throw new EditError(
-      'A line break here would leave a change marker at the start of the new line.',
-      'no-legal-placement',
-    );
+    throw new EditError("A line break here can't be tracked.", 'no-legal-placement');
   }
   return at;
 }
@@ -925,7 +955,41 @@ function replaceRange(plan: Plan, from: number, to: number, typing: Typing): voi
   plan.changes.push(...changes);
 }
 
-const FRONT_MATTER = "Front matter can't be edited with Track Changes on yet.";
+const FRONT_MATTER = "Changes in front matter can't be tracked.";
+
+/** Why an edit that takes in a line break another person inserted, with other text, is refused while
+ * that line break is pending. */
+const THEIR_BREAK_TAKEN =
+  'This edit takes in a line break that someone else inserted. Accept or reject that line break first.';
+
+/** Why an edit that changes a line break another person inserted, with other text, is refused while
+ * that line break is pending. */
+const THEIR_BREAK_CHANGED =
+  'This edit changes a line break that someone else inserted. Accept or reject that line break first.';
+
+/**
+ * Whether a tracked edit's refusal is another person's pending change in its way, which the person is
+ * asked to accept (#1601, the audit's accept question), never asked to make without tracking: their
+ * line break taken in or changed with other text, or changes of theirs that the edit would hide in
+ * code.
+ */
+export function pendingInTheWay(error: EditError): boolean {
+  return (
+    error.code === 'would-hide-marks' ||
+    error.message === THEIR_BREAK_TAKEN ||
+    error.message === THEIR_BREAK_CHANGED
+  );
+}
+
+/** `commitEdit` for a tracked change: a refusal of placement that writers share says what can't be
+ * tracked, in the words the editor asks in (#1601). */
+function commitTracked(...args: Parameters<typeof commitEdit>): TextChange[] {
+  try {
+    return commitEdit(...args);
+  } catch (error) {
+    throw trackedWords(error);
+  }
+}
 
 /** A piece of typed text: text, or a line break with the prefix of the next line (format §3.4).
  * `prefix` is the container prefix of the line the break ends. A fenced code block is one piece
@@ -974,8 +1038,7 @@ function withItemSpaces(prefix: string, rest: string): string | undefined {
 }
 
 /** Why typed text with a fence in it is refused. */
-const FENCE_REFUSED =
-  "This code block can't be added as a tracked change here. Add it whole, from its opening fence to its closing one, and with a blank line after it in a list or a quote.";
+const FENCE_REFUSED = "A code block can't be tracked as typed here.";
 
 /**
  * The fenced code block that opens on the line of `typed` that starts at `at`, after `container`,
@@ -1078,6 +1141,11 @@ interface TypedAt {
   blankAfter: boolean;
   /** The first line with text after the one the typed text ends on, if there is one. */
   following?: string;
+  /** The blank lines between the one the typed text ends on and `following`. */
+  between?: string[];
+  /** Whether a div is open in the list item whose lines have `container` for their prefix, on its
+   * lines up to the typed text (pandoc files only). */
+  divOpen?: (container: string) => boolean;
 }
 
 /**
@@ -1088,7 +1156,35 @@ interface TypedAt {
  * @throws EditError when a line of the typed text may be a fence that is not a whole block.
  */
 function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
+  const eol = typed.includes('\r\n') ? '\r\n' : '\n';
+  const read = readTokens(typed, linePrefix, where, false);
+  // A div typed in a list item in a quote, whose fence lines are read at their start only once each
+  // break takes the item's indentation after the quote's markers (#1300).
+  if (where && read.divInItem && isPandoc()) {
+    const wide = readTokens(typed, linePrefix, where, true).tokens;
+    wholeIndentedCode(wide, linePrefix, where, eol);
+    if (wholeDivInItem(wide, linePrefix, where)) return wide;
+  }
+  const { tokens } = read;
+  if (where) wholeIndentedCode(tokens, linePrefix, where, eol);
+  if (where && isPandoc()) wholeDivs(tokens, linePrefix, where);
+  return tokens;
+}
+
+/**
+ * The typed text as text and breaks, before its code and divs are made whole (`tokenize`). With
+ * `itemIndent` a break in a list in a quote takes the item's indentation after the quote's markers
+ * (`breakLength`); `divInItem` tells whether a line would then be a div's fence that is none
+ * without it.
+ */
+function readTokens(
+  typed: string,
+  linePrefix: string,
+  where: TypedAt | undefined,
+  itemIndent: boolean,
+): { tokens: Token[]; divInItem: boolean } {
   const tokens: Token[] = [];
+  let divInItem = false;
   const eol = typed.includes('\r\n') ? '\r\n' : '\n';
   let prefix = linePrefix;
   let at = 0;
@@ -1129,7 +1225,16 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
     const end = newline > at && typed[newline - 1] === '\r' ? newline - 1 : newline;
     const syntax = HARD_BREAK.exec(typed.slice(at, end))?.[0] ?? '';
     const start = end - syntax.length;
-    const length = breakLength(prefix, typed.slice(start));
+    const length = breakLength(prefix, typed.slice(start), true, itemIndent);
+    // Whether the line after the break opens a div once the break takes the item's indentation (a
+    // lone closing fence is no div typed, `wholeDivs`).
+    if (!itemIndent && where) {
+      const wide = start + breakLength(prefix, typed.slice(start), true, true);
+      const line = typed.slice(wide, lineEnd(typed, wide));
+      if (wide > start + length && DIV_FENCE_TYPED.test(line) && DIV_OPENING.test(line)) {
+        divInItem = true;
+      }
+    }
     if (start > at) tokens.push({ text: typed.slice(at, start) });
     const brk = typed.slice(start, start + length);
     tokens.push({ brk, prefix });
@@ -1154,9 +1259,29 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
     skip = container === undefined ? 0 : container.length - taken.length;
   }
   if (at < typed.length) tokens.push({ text: typed.slice(at) });
-  if (where) wholeIndentedCode(tokens, linePrefix, where, eol);
-  if (where && isPandoc()) wholeDivs(tokens, linePrefix, where);
-  return tokens;
+  return { tokens, divInItem };
+}
+
+/**
+ * The div that `wholeTopDiv` makes one piece in a list item in a quote, read with each break
+ * taking the item's indentation after the quote's markers (`readTokens`): whether it did. The
+ * breaks left before the div are splits, which every writer reads as the quote's markers alone
+ * (`breakLength`), so the indentation goes back to the text after each of them.
+ */
+function wholeDivInItem(tokens: Token[], linePrefix: string, where: TypedAt): boolean {
+  const endsInBreak = tokens.length > 0 && 'brk' in tokens[tokens.length - 1]!;
+  if (where.rest.trim() !== '' && !endsInBreak) return false;
+  if (!wholeTopDiv(tokens, linePrefix, where)) return false;
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const token = tokens[i]!;
+    const next = tokens[i + 1]!;
+    if (!('brk' in token) || !('text' in next)) continue;
+    const length = breakLength(token.prefix, token.brk);
+    if (length >= token.brk.length) continue;
+    tokens[i] = { brk: token.brk.slice(0, length), prefix: token.prefix };
+    tokens[i + 1] = { ...next, text: token.brk.slice(length) + next.text };
+  }
+  return true;
 }
 
 /** Whether a line break holds a blank line. */
@@ -1242,14 +1367,40 @@ function wholeDivs(tokens: Token[], linePrefix: string, where: TypedAt): void {
   // line after it (#1088).
   const last = tokens.at(-1);
   if (
-    last &&
-    'text' in last &&
-    last.fence !== true &&
-    /(?:^|\n)[ \t>]*:{3,}[ \t]*$/.test(last.text)
+    !last ||
+    !('text' in last) ||
+    last.fence === true ||
+    !/(?:^|\n)[ \t>]*:{3,}[ \t]*$/.test(last.text)
   ) {
-    const eol = last.text.includes('\r\n') ? '\r\n' : '\n';
-    tokens[tokens.length - 1] = { text: last.text + eol + linePrefix, fence: true };
+    return;
   }
+  const eol = last.text.includes('\r\n') ? '\r\n' : '\n';
+  // The prefix of the fence's line, and the prefix of the lines of the item the typing is in: the
+  // fence stands in that item when it has up to three spaces more, as pandoc reads a fence.
+  const brk = tokens.at(-2);
+  const tail = brk && 'brk' in brk ? brk.brk.slice(brk.brk.lastIndexOf('\n') + 1) : linePrefix;
+  const line = tail + last.text.slice(last.text.lastIndexOf('\n') + 1);
+  const own = continuationPrefix(line.slice(0, prefixLength(line)));
+  const container = continuationPrefix(linePrefix);
+  const inItem =
+    /[ \t]$/.test(container.replace(/^(?:[ \t]*>[ ]?)*/, '')) &&
+    own.startsWith(container) &&
+    /^ {0,3}$/.test(own.slice(container.length));
+  if (!inItem) {
+    tokens[tokens.length - 1] = { text: last.text + eol + linePrefix, fence: true };
+    return;
+  }
+  // In a list item (#1300) the closer behind the bullet of the line the typing started on would
+  // start an item nobody typed, and behind the item's indentation would leave a line of spaces in
+  // the newest view. A fence that closes no div open above it in the item is text to pandoc too, and
+  // takes the closer at its end, as any text does. One that closes a div stands as a div typed in
+  // the item does (`closerInList`).
+  if (!where.divOpen?.(container)) return;
+  const at = closerInList(tokens.slice(0, -1), linePrefix, where);
+  if (at.whole) {
+    const text = tokens.map((token) => ('text' in token ? token.text : token.brk)).join('');
+    tokens.splice(0, tokens.length, { text: text + eol + at.closer, fence: true });
+  } else tokens[tokens.length - 1] = { text: last.text + eol + at.closer, fence: true };
 }
 
 /**
@@ -1302,23 +1453,12 @@ function wholeTopDiv(tokens: Token[], linePrefix: string, where: TypedAt): boole
     // outside the item, as a quote's closer stands at the quote's prefix, which reads alike where
     // the item is the last block of its list; anywhere else the list is replaced (the widening).
     if (inList) {
-      const lead = tokens.slice(0, first);
-      const lastBreak = lead.at(-1);
-      if (lastBreak && 'brk' in lastBreak && BLANK_IN_BREAK.test(lastBreak.brk)) {
+      const at = closerInList(tokens.slice(0, first), linePrefix, where);
+      if (at.whole) {
         rest = tokens.slice(0);
         first = 0;
-        // The closer stands at the item's own prefix, which in a quote is more than the quote's.
-        closer = continuationPrefix(linePrefix);
-      } else {
-        // The prefix of the outermost list's parent: the quote markers before its lists, or none.
-        const parent = /^(?:[ \t]*>[ ]?)*/.exec(linePrefix)?.[0] ?? '';
-        const continues = (following: string | undefined) =>
-          following !== undefined &&
-          following.startsWith(parent) &&
-          /^(?:[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t])/.test(following.slice(parent.length));
-        if (continues(where.following)) throw new EditError(DIV_IN_ITEM, 'no-legal-placement');
-        closer = parent;
       }
+      closer = at.closer;
     }
     // A typed line that is not the container's would end the div there.
     if (
@@ -1335,6 +1475,46 @@ function wholeTopDiv(tokens: Token[], linePrefix: string, where: TypedAt): boole
   const done = /\n[ \t>]*$/.test(text) && (linePrefix === '' ? /\n$/.test(text) : true);
   tokens.splice(first, rest.length, { text: done ? text : text + eol + closer, fence: true });
   return true;
+}
+
+/**
+ * Where the closer of a div typed in a list item stands (format §9.4, #1234). In a list item the
+ * closer alone on its line inside the item is an HTML block after the div's text, which a tight
+ * item reads with a line break that the view lacks. Two forms read alike. Where the last line break
+ * before the fence is blank (`lead` is the typed text before it), the div is a block of its own in
+ * an item that is loose in every state: all the typed text before the fence goes into the insertion
+ * with it (`whole`: no `split`, so no state has the div glued to the text before it), and the closer
+ * stands in the item, at its own prefix, which in a quote is more than the quote's. Otherwise the
+ * closer stands at the prefix of the list's parent, outside the item, as a quote's closer stands at
+ * the quote's prefix, which reads alike where the item is the last block of its list; anywhere else
+ * the list is replaced (the widening, which the refusal is the signal of).
+ *
+ * @throws EditError when more of the list follows the item.
+ */
+function closerInList(
+  lead: readonly Token[],
+  linePrefix: string,
+  where: TypedAt,
+): { closer: string; whole: boolean } {
+  const lastBreak = lead.at(-1);
+  if (lastBreak && 'brk' in lastBreak && BLANK_IN_BREAK.test(lastBreak.brk)) {
+    return { closer: continuationPrefix(linePrefix), whole: true };
+  }
+  // The prefix of the outermost list's parent: the quote markers before its lists, or none.
+  const parent = /^(?:[ \t]*>[ ]?)*/.exec(linePrefix)?.[0] ?? '';
+  // A blank line with fewer of the parent's quote markers ends the quote, and the list in it,
+  // whatever follows (#1300).
+  const depth = (line: string) => line.split('>').length;
+  const following = where.following;
+  if (
+    following !== undefined &&
+    following.startsWith(parent) &&
+    !(where.between ?? []).some((line) => depth(line) < depth(parent)) &&
+    /^(?:[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t])/.test(following.slice(parent.length))
+  ) {
+    throw new EditError(DIV_IN_ITEM, 'no-legal-placement');
+  }
+  return { closer: parent, whole: false };
 }
 
 /** What the tokens write: breaks before the last text are in the insertion, those after it behind. */
@@ -1412,16 +1592,15 @@ function spacesBefore(plan: Plan, position: number): { spaces: number; together:
 
 /** Why two spaces at a line's end are refused when the next line starts with something that the
  * change can't take in: it would have to go on past the line break (format §3.1, 6). */
-const HARD_BREAK_SYNTAX =
-  'Two spaces make a hard break, and the next line takes no marker (a link definition, for one). Type the spaces somewhere else.';
+const HARD_BREAK_SYNTAX = "Two spaces at the end of this line can't be tracked here.";
 const HARD_BREAK_NEXT_LINE =
-  "Two spaces make a hard break, and another person's change starts the next line. Decide it first.";
+  "Two spaces at the end of this line can't be tracked beside another person's change on the next line.";
 
 /** Why a change on the blank line under a line that ends in two spaces is refused when another
  * change stands between them and the end of the line: what is typed there goes on the paragraph,
  * which makes the spaces a hard break, and no change may stand between them and the line end. */
 const HARD_BREAK_SEPARATED =
-  'The line above ends in two spaces, which what is typed here makes a hard break, and another change stands between them and the end of that line. Decide the changes at the end of that line first.';
+  "Text typed here can't be tracked beside the change at the end of the line above.";
 
 /**
  * A change that touches a break takes all of it, with the prefix of the next block: a deletion
@@ -1862,11 +2041,11 @@ const FIRST_PREFIX = /^[ \t]*(?:[-+*]|\d{1,9}[.)]|>)[ \t]*(?:\[[ xX]\][ \t]+)?$/
 
 /** Why a first prefix with another mark right after it can't be taken out. */
 const FIRST_PREFIX_MARK =
-  'This line starts with a pending change, which would be left at the start of the line. Accept or reject it first, or take the marker out with Track Changes off.';
+  "Taking out this bullet can't be tracked while the line starts with a pending change.";
 
 /** Why a first prefix can't be taken out over the lines below it. */
 const FIRST_PREFIX_BELOW =
-  'The next lines would read as part of this text without the marker, or read differently with the pending changes in them. Accept or reject the changes below first, or take the marker out with Track Changes off.';
+  "Taking out this bullet can't be tracked, because the lines under it would join its text.";
 
 /** The lines of a view after its first line, up to the next blank line, without their CRs. */
 function below(view: string): string[] {
@@ -1930,16 +2109,14 @@ function coverLine(plan: Plan, from: number, to: number): Range {
 }
 
 /** The refusal of a marker that would start a line of a paragraph (format §3.2). */
-const MARKER_STARTS_LINE = 'A marker here would start a line.';
+const MARKER_STARTS_LINE = "A change at the start of this line can't be tracked.";
 
 /** Why a deletion that starts at the beginning of a wrapped line, and is not all the text of lines
  * of one paragraph (`wrappedLineStart`), is refused: what to do instead. */
-const WRAPPED_LINE_START =
-  'This deletion starts at the beginning of a line that goes on a paragraph, where its marker would start the line, and Markdown would read the start of a block there. Start the selection at the end of the line above, so that the line break goes with the deleted text.';
+const WRAPPED_LINE_START = "A deletion that starts at the beginning of this line can't be tracked.";
 
 /** The message of a replacement that would leave a line with no text, which can't be written. */
-const BLANK_LINE =
-  'This would leave a line with nothing but white space on it, and the marker of a deletion alone on its line takes the line break after it for its own. Take the line out with its line break, or keep some of its text.';
+const BLANK_LINE = "An edit that leaves a line with only spaces on it can't be tracked.";
 
 /**
  * A deletion of the whole first line of a block that goes on, in a replacement that keeps the line
@@ -2014,7 +2191,7 @@ function settleTrail(
   const before = beforeItem(plan, range, tokens);
   if (before) return before;
   throw new EditError(
-    'A line break at the end of this text would take the start of the block that follows it.',
+    "A line break at the end of this text can't be tracked.",
     'no-legal-placement',
   );
 }
@@ -2042,7 +2219,12 @@ function beforeItem(
   const after = plan.text.slice(range.to, range.to + 200);
   const next = /^\r?\n([^\r\n]*)/.exec(after);
   const item = next?.[1] ?? '';
-  if (!next || !FIRST_ITEM.test(item)) return undefined;
+  // A line of three or more dashes below it is the same, where the change starts at the line break
+  // of the item's line (a block above it, such as a comment): a rule that the blank line keeps a
+  // rule, where without it the text above would underline as a heading. (At the file's first line,
+  // the key's replacement of the list holds it.)
+  const rule = /^[ \t>]*-{3,}[ \t]*$/.test(item) && /^\r?\n/.test(plan.text.slice(range.from));
+  if (!next || !(FIRST_ITEM.test(item) || rule)) return undefined;
   if (breakLength(last.prefix, last.brk + after) === last.brk.length) return undefined;
   // Only behind text that is no item of that list, which a blank line would make loose: between
   // the items of a tight list a line break alone keeps no bullet (format §3.4).
@@ -2406,7 +2588,7 @@ function ownBackslashEnd(plan: Plan, from: number, to: number, typed: string): b
   if (typeof end === 'string') return none(end);
   // At the end of the document the closer stands alone on its line, after a line break.
   if (!endOfBody(plan, c.close.to) && !closerFits(plan, from, to, typed, end)) {
-    return none(backslashBefore(nameOf(plan.parsed, c.mark, plan.ctx.author), true));
+    return none(backslashBefore(nameOf(plan.parsed, c.mark, plan.ctx.author)));
   }
   ownTakes(plan, c, { from, to, typed }, end);
   return true;
@@ -2526,8 +2708,7 @@ function ownBackslashLeft(plan: Plan, from: number, to: number, typed: string): 
   return true;
 }
 
-const AFTER_BRING =
-  "A line break can't be typed here while Track Changes is on: the change would leave a marker at the start of a line after a backslash, in a list, where other Markdown readers would read the list otherwise. Type something after the backslash first, or turn off Track Changes.";
+const AFTER_BRING = "A line break right after a backslash in a list can't be tracked.";
 
 /**
  * How many markers of a file's body start a line (after its prefix) right after a line that ends in
@@ -2600,39 +2781,39 @@ function oddBackslashes(text: string): boolean {
 
 /**
  * Why a backslash can't stand right in front of a marker, naming the change it belongs to (`name`,
- * as `nameOf` gives it): your own, which typing after the backslash makes room for, or another
- * person's, which they must decide first.
+ * as `nameOf` gives it): other Markdown readers would show the marker as text.
  */
-function backslashBefore(name: string, own: boolean): string {
-  const then = own
-    ? 'Type something after the backslash first, or turn off Track Changes.'
-    : `Decide ${name} first, or turn off Track Changes.`;
-  return `A backslash can't stand right in front of the marker of ${name} while Track Changes is on: other Markdown readers would show the marker as text. ${then}`;
+function backslashBefore(name: string): string {
+  return `A backslash right before ${name} can't be tracked.`;
 }
 
 /** The words of `backslashBefore` for the mark whose marker starts at `at` in `parsed`. */
 function backslashBeforeAt(parsed: Parsed, at: number, author: Person): string {
   const mark = markerRanges(parsed).find((m) => m.from === at && m.mark !== undefined)?.mark;
-  if (!mark) return backslashBefore('a change', false);
-  return backslashBefore(nameOf(parsed, mark, author), mark.entry.by === author.handle);
+  if (!mark) return backslashBefore('another change');
+  return backslashBefore(nameOf(parsed, mark, author));
 }
 
 /** Why a change can't be written next to a mark that someone else has not decided yet. */
 function changesHow(parsed: Parsed, mark: MarkRange, author: Person): string {
-  return `This would change how ${nameOf(parsed, mark, author)} reads. Decide it first, or turn off Track Changes.`;
+  return `This edit would change how ${nameOf(parsed, mark, author)} reads, so it can't be tracked.`;
 }
 
-const BACKSLASH_AT_END =
-  "A backslash can't end a block while Track Changes is on: the change's marker would follow it, and other Markdown readers would show the marker as text. Type it with Track Changes off.";
+/** Why a backslash that ends a block is refused: the change's marker would follow it, and other
+ * Markdown readers would show the marker as text. */
+const BACKSLASH_AT_END = "A backslash at the end of a paragraph can't be tracked.";
 
-const BACKSLASH_OLD =
-  'The text this change replaces ends in a backslash. Deciding the changes in another order could leave it right in front of the marker of the new text, where it would escape the marker. Replace the text in two steps, or turn off Track Changes.';
+/** Why a replacement of text that ends in a backslash is refused: deciding the changes in another
+ * order could leave the backslash right in front of the marker of the new text, which it escapes. */
+const BACKSLASH_OLD = "Replacing text that ends in a backslash can't be tracked in one step.";
 
-const BACKSLASH_TAKEN =
-  "The backslash that ends the line here can't have a change start after it: the change would take it in, together with other changes next to it, and deciding those in another order could read it otherwise. Decide them first, or turn off Track Changes.";
+/** Why a change can't start after the backslash that ends a line: the change would take it in, with
+ * the changes next to it, and deciding those in another order could read it otherwise. */
+const BACKSLASH_TAKEN = "This change can't be tracked next to a backslash.";
 
-const BACKSLASH_DEFINITION =
-  "A backslash can't end a link reference definition while Track Changes is on: the change's marker would stand in the definition's destination, and other Markdown readers would no longer read the line as a definition. Type it with Track Changes off.";
+/** Why a backslash can't end a link reference definition: the marker would stand in its destination,
+ * and the line would no longer read as a definition. */
+const BACKSLASH_DEFINITION = "A backslash at the end of a link definition can't be tracked.";
 
 /** Whether the line that holds `position` is a link reference definition. */
 function onDefinitionLine(plan: Plan, position: number): boolean {
@@ -2641,8 +2822,10 @@ function onDefinitionLine(plan: Plan, position: number): boolean {
   return /^[ \t>]*\[[^\]\n]+\]:/.test(line);
 }
 
-const BACKSLASH_BEFORE_SYNTAX =
-  "A backslash can't end a block while Track Changes is on when the line after it takes no change (a rule, a fence, a table, a definition, a heading's #s, code, a block of HTML, or a word that ends in a backslash at the end of the document): the change's marker would have to follow the backslash, or start that line. Type it with Track Changes off, or after a word on that line.";
+/** Why a backslash can't end a block when the line after it takes no change (a rule, a fence, a
+ * table, a definition, a heading's #s, code, a block of HTML, or a word that ends in a backslash at
+ * the end of the document): the marker would have to follow the backslash, or start that line. */
+const BACKSLASH_BEFORE_SYNTAX = "A backslash here can't be tracked.";
 
 /** The characters of emphasis delimiters. */
 const DELIMITERS = /[*_~]/;
@@ -2804,8 +2987,6 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
   };
   // Whether the closer goes alone on the line after the document's final line break.
   let atEnd = false;
-  // The words that say why a change took in more than it was typed with, when it is refused after.
-  let tookBackslash = '';
   // Whether the change starts in front of the backslash that a marker would have followed.
   let grew = false;
   /** Whether the markers leave the emphasis next to the change as it reads without them. */
@@ -2913,14 +3094,14 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
     else if (open.kind === 'flank') {
       const p = stepLeft(text, markers, from);
       if (p === from || /[\r\n]/.test(text.slice(p, from))) {
-        refuse('A marker here would change how the text next to it is emphasized.');
+        refuse("This edit can't be tracked next to bold or italic text.");
       }
       grow(p, to);
     } else if (open.kind === 'continuation' && first !== SPLIT) {
       const start = breakStart(text, from);
       // The break belongs to a split, and the line break can't be written twice.
       if (markers.some((m) => m.role === 'open' && m.mark?.kind === 'split' && m.to === start)) {
-        refuse('Text can not start the line after a line break that someone inserted yet.');
+        refuse("Text at the start of the line after someone else's line break can't be tracked.");
       }
       grow(start, to);
     }
@@ -2956,7 +3137,7 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
           refuse(otherMarkerAhead(plan, to) ? HARD_BREAK_NEXT_LINE : HARD_BREAK_SYNTAX);
         }
         grow(from, ahead ?? to);
-      } else if (close.kind === 'refuse') refuse(close.reason + tookBackslash);
+      } else if (close.kind === 'refuse') refuse(close.reason);
       else if (close.kind === 'construct') grow(close.from, close.to);
       else if (
         close.kind === 'flank' &&
@@ -2966,7 +3147,7 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
       ) {
         const p = stepRight(text, markers, to);
         if (p === to || /[\r\n]/.test(text.slice(to, p))) {
-          refuse('A marker here would change how the text next to it is emphasized.');
+          refuse("This edit can't be tracked next to bold or italic text.");
         }
         grow(from, p);
       } else if (
@@ -3000,7 +3181,7 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
           if (room(to, r) && keptAt(from, r)) grow(from, r);
           else if (room(l, from) && keptAt(l, to)) grow(l, to);
           else if (room(l, from) && room(to, r)) grow(l, r);
-          else refuse('A marker here would change how the text next to it is emphasized.');
+          else refuse("This edit can't be tracked next to bold or italic text.");
         } else if (plan.emphasis.mode > 0 && !byCharacter) {
           // Next to another mark, as typed has been read otherwise: by a character on one side or
           // both, never into the text or the marker of another person's mark, and each way is read
@@ -3050,8 +3231,6 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
     // the line break and the next word.
     const now = left + typing.inner + right;
     if (now !== '' && oddBackslashes(visibleBefore(plan, from) + now)) {
-      tookBackslash =
-        ' A backslash takes in the character after it, so that the change\u2019s marker does not follow it.';
       if (onDefinitionLine(plan, from)) refuse(BACKSLASH_DEFINITION);
       // At the end of the document: the closer goes after the line break that ends it, or after one
       // of the change's own (`endOfBody`).
@@ -3109,7 +3288,7 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
       return { from, to, left, right };
     }
   }
-  return refuse('There is no place for the markers of this change.');
+  return refuse("This change can't be tracked here.");
 }
 
 /**
@@ -4131,8 +4310,56 @@ function typedAt(plan: Plan, from: number, to: number): TypedAt {
     ...(above !== undefined ? { above: above.replace(/\r$/, '') } : {}),
     rest: visibleAfter(plan, to),
     blankAfter: lines.length === 0 || /^[ \t>]*$/.test(lines[0] ?? ''),
-    ...(following !== undefined && !/^[ \t>]*$/.test(following) ? { following } : {}),
+    ...(following !== undefined && !/^[ \t>]*$/.test(following)
+      ? { following, between: lines.slice(0, -1) }
+      : {}),
+    ...(isPandoc() ? { divOpen: (container: string) => divOpenInItem(plan, from, container) } : {}),
   };
+}
+
+/** A div's fences, after the prefix of a list item's lines: up to three spaces and three colons or
+ * more, with attributes after the opening one (`div-ends.ts`). */
+const DIV_OPENING = /^ {0,3}:{3,}[ \t]*\S/;
+const DIV_CLOSING = /^ {0,3}:{3,}[ \t]*$/;
+
+/**
+ * Whether a div is open in the list item whose lines have `container` for their prefix, on its
+ * lines up to `from`: its first line (the one with its bullet) and the lines under it, as the
+ * newest view shows them. A fence in an item opens and closes divs in the item only, and a code
+ * block holds none. Where the item's first line isn't found (a lazy line on the way, or more than
+ * 200 lines above), a div is taken to be open, the form that holds either way.
+ */
+function divOpenInItem(plan: Plan, from: number, container: string): boolean {
+  const { text, markers } = plan;
+  const lines: string[] = [];
+  let start = lineStart(text, from);
+  lines.push(visibleText(text, markers, start, from));
+  while (lines.length < 200) {
+    const line = lines[0]!.replace(/\r$/, '');
+    const prefix = line.slice(0, prefixLength(line));
+    // The item's first line: a bullet whose content column is the container's.
+    if (/(?:[-*+]|\d{1,9}[.)])[ \t]/.test(prefix) && continuationPrefix(prefix) === container) {
+      lines[0] = line.slice(prefix.length);
+      break;
+    }
+    if (!line.startsWith(container) && !/^[ \t>]*$/.test(line)) return true;
+    lines[0] = line.slice(container.length);
+    if (start <= plan.bodyStart) return true;
+    start = lineStart(text, start - 1);
+    lines.unshift(visibleText(text, markers, start, lineEnd(text, start)));
+  }
+  if (lines.length >= 200) return true;
+  let open = 0;
+  let code: string | undefined;
+  for (const line of lines) {
+    const fence = /^[ \t]*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (code !== undefined) {
+      if (fence?.startsWith(code.charAt(0)) && fence.length >= code.length) code = undefined;
+    } else if (fence) code = fence;
+    else if (DIV_CLOSING.test(line)) open = Math.max(0, open - 1);
+    else if (DIV_OPENING.test(line)) open++;
+  }
+  return open > 0;
 }
 
 /**
@@ -4322,10 +4549,7 @@ function typedInBreak(
   if (!unit.own) {
     const mark = parsed.marks.find((candidate) => candidate.id === unit.id);
     const name = mark ? nameOf(parsed, mark, plan.ctx.author) : 'this line break';
-    throw new EditError(
-      `Text can't be typed inside ${name} while it is pending. Decide ${name} first.`,
-      'no-legal-placement',
-    );
+    throw new EditError(`Text typed inside ${name} can't be tracked.`, 'no-legal-placement');
   }
   let head = text.slice(unit.marker.to, at);
   let tail = text.slice(at, unit.end);
@@ -4446,7 +4670,7 @@ function planEdit(plan: Plan, edit: TextChange): void {
     if (cut === 'refused' && quoteRunSub(plan, from, to)) return;
     if (cut === 'refused') {
       throw new EditError(
-        "The quote markers of a blank line can't be taken out as a tracked change where the quote goes on after it: the quote would be parted in two.",
+        "This edit would split the quote in two, so it can't be tracked.",
         'no-legal-placement',
       );
     }
@@ -4662,10 +4886,7 @@ function planEdit(plan: Plan, edit: TextChange): void {
           to = unit.end;
           plan.units.push({ ...unit, how: 'join' });
         } else {
-          throw new EditError(
-            "A line break that someone inserted can't be deleted together with other text until that change is decided.",
-            'no-legal-placement',
-          );
+          throw new EditError(THEIR_BREAK_TAKEN, 'no-legal-placement');
         }
       }
     }
@@ -4742,10 +4963,7 @@ function planEdit(plan: Plan, edit: TextChange): void {
       if (unit.own && placed.from <= unit.marker.from && unit.end <= placed.to) {
         plan.units.push({ ...unit, how: 'cancel' });
       } else {
-        throw new EditError(
-          "A line break that someone inserted can't be changed together with other text until that change is decided.",
-          'no-legal-placement',
-        );
+        throw new EditError(THEIR_BREAK_CHANGED, 'no-legal-placement');
       }
     }
   }
@@ -4797,27 +5015,26 @@ function carryFenceOpeners(plan: Plan, start: number, ids: readonly string[]): v
 
 /** Why a tracked change can't go in code, fenced, indented or in a code span, or in an HTML
  * comment (format §2.1). */
-const IN_CODE =
-  "A tracked change can't go inside code or an HTML comment, where its markers would not be read. Change the whole code span or comment instead.";
+const IN_CODE = "A change inside code or an HTML comment can't be tracked here.";
 
 /** Why a change on the line of an empty list item is refused when it would make code of it, as
  * Backspace after Enter does when it puts spaces for the bullet in front of the next item's: the
  * code is the change's own, so the words say what to do instead. */
 const EMPTY_ITEM_IN_CODE =
-  "This would make indented code of the empty list item, where the change's markers would not be read. Undo the line break that made the item instead, or take the item away with Track Changes off.";
+  "This edit would turn the empty list item into code, so it can't be tracked.";
 
 /** Why a change under a bullet that a pending line break turned into an underline is refused when
  * it would make code of it: the newest view reads the bullet as the underline of the text above it
  * (an empty item can't interrupt a paragraph), and the lines under it are indented four columns
  * past that text, which is code there (#143). */
 const UNDERLINED_BULLET_IN_CODE =
-  'The line breaks typed after this bullet make it read as the underline of the text above it, so what is typed under it would be indented code, where its markers would not be read. Reject those line breaks first, or turn Track Changes off.';
+  "Text typed under this bullet would be code, so it can't be tracked.";
 
 /** Why a raw line break at the start of a bullet item's text, under text, is not written (#443): its
  * marker would stand on the bullet's line, which the file reads as an item and the newest view as
  * the underline of the text above it. */
 const UNDERLINING_SPLIT =
-  "A line break at the start of this bullet would read differently in the file than in the document: the empty bullet would turn the text above it into a heading. Type the text first and then the line break, or decide the other person's change first.";
+  "A line break at the start of this bullet can't be tracked: the empty bullet would turn the text above it into a heading.";
 
 /** The line of an empty list item, in a view. */
 const EMPTY_ITEM = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]*$/;
@@ -4877,10 +5094,7 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
     wrote(bare, after) > wrote(bare, plan.text) ||
     carriedBehindText(after, parsed) > carriedBehindText(plan.text, plan.parsed)
   ) {
-    throw new EditError(
-      'A line break typed here would be read as a different break once the changes are made together. Make the changes one at a time.',
-      'no-legal-placement',
-    );
+    throw new EditError("These changes can't be tracked together.", 'no-legal-placement');
   }
   const segments = new Map(parsed.marks.map((mark) => [mark.id, mark.segments.length]));
   const had = new Map(plan.parsed.marks.map((mark) => [mark.id, mark.segments.length]));
@@ -4895,10 +5109,7 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
   // its carrier, which no view shows and no decision keeps.
   for (const id of plan.raw) {
     if (parsed.marks.find((mark) => mark.id === id)?.segments.some((s) => s.carrier)) {
-      throw new EditError(
-        'A line break typed here would be read as a different break once the changes are made together. Make the changes one at a time.',
-        'no-legal-placement',
-      );
+      throw new EditError("These changes can't be tracked together.", 'no-legal-placement');
     }
   }
   // A segment of another person's mark that the edit made, whose text starts with a line break on
@@ -4916,12 +5127,18 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
       ]),
     );
   const carried = carriers(plan.parsed.marks, plan.text);
+  // (Not the author's own deletion that grew into the form of `coverBlocks`, which takes the rest
+  // of an item's first line, the blank line and the indentation, and whose opener stands alone after
+  // the marker by design (#1510, #1519): its line break is the deleted text's.)
+  const grown = (id: string) =>
+    ownNextForm.used &&
+    parsed.marks.some(
+      (mark) => mark.id === id && mark.kind === 'del' && mark.entry.by === plan.ctx.author.handle,
+    );
   for (const [id, count] of carriers(parsed.marks, after)) {
+    if (grown(id)) continue;
     if (count > (carried.get(id) ?? Infinity)) {
-      throw new EditError(
-        'A line break typed here would be read as a different break once the changes are made together. Make the changes one at a time.',
-        'no-legal-placement',
-      );
+      throw new EditError("These changes can't be tracked together.", 'no-legal-placement');
     }
   }
   // Each break is read as long as it was written. It is not when the line it follows has another
@@ -4932,10 +5149,7 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
     const open = mark.segments[0]?.open;
     if (length === undefined || !open) continue;
     if (breakEnd(after, open.to, limit) - open.to !== length) {
-      throw new EditError(
-        'A line break typed here would be read as a different break once the changes are made together. Make the changes one at a time.',
-        'no-legal-placement',
-      );
+      throw new EditError("These changes can't be tracked together.", 'no-legal-placement');
     }
   }
 }
@@ -4950,14 +5164,13 @@ function checkBreaks(plan: Plan, after: string, parsed: Parsed): void {
   if (!depends) return;
   const words = pairWords(parsed, depends, plan.ctx.author, plan.ledger, plan.created);
   throw new EditError(
-    `This edit would leave ${words.pair}, and deciding one would change the other. Decide ${words.first} first.`,
+    `This edit would leave ${words.pair}, so it can't be tracked.`,
     'no-legal-placement',
   );
 }
 
 /** The message of a change that came out different from the edit. */
-export const SELF_CHECK =
-  'This change could not be written as tracked changes without altering other text. Make smaller changes.';
+export const SELF_CHECK = "Track Changes can't record this edit without changing other text.";
 
 /**
  * Looks at what the changes make of the file, as a last check: the newest text is the edits made
@@ -5631,14 +5844,13 @@ function containerOf(text: string, mark: MarkRange): string {
     .join('|');
 }
 
-/** The refusal of an edit under another person's block change, or `next` to it: they decide it
- * first. */
+/** The refusal of an edit under another person's block change, or `next` to it. */
 function decideFirst(parsed: Parsed, block: MarkRange, next = false): EditError {
   const name = parsed.ledger.people.find((person) => person.handle === block.entry.by)?.name;
   return new EditError(
     next
-      ? `Decide ${name ?? block.entry.by}'s change to the block next to this one first.`
-      : `Decide ${name ?? block.entry.by}'s change to this block first.`,
+      ? `This edit can't be tracked beside ${name ?? block.entry.by}'s change to the block next to it.`
+      : `This edit can't be tracked inside ${name ?? block.entry.by}'s change to this block.`,
     'no-legal-placement',
   );
 }
@@ -5658,6 +5870,9 @@ export function trackedEdits(
   return withDialect(ctx.dialect, () => editsWidening(text, edits, ctx, true));
 }
 
+/** Nothing changed: what an edit that writes nothing makes. */
+const NO_EDITS: TrackedEdits = { changes: [], markIds: [], extendedIds: [] };
+
 /**
  * `trackedEdits` for an edit that a key knows no fine form reads right for, though the format's
  * own check accepts one (a reader of the file reads it otherwise than the newest view): it is
@@ -5668,10 +5883,12 @@ export function widenedFirstEdits(
   edits: readonly TextChange[],
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(
-    ctx.dialect,
-    () => widenedAtOnce(text, edits, ctx) ?? editsWidening(text, edits, ctx, true),
-  );
+  return withDialect(ctx.dialect, () => {
+    // Spaces typed at the start of an item's text are left out (format §3.2).
+    const spaced = itemStartSpacesAll(text, cellEdits(text, edits));
+    if (spaced.length === 0) return { ...NO_EDITS };
+    return widenedAtOnce(text, spaced, ctx) ?? editsWidening(text, spaced, ctx, true);
+  });
 }
 
 /** `trackedEdits` as marks at the grain of the edit only: what reads alike in every order, or the
@@ -5745,7 +5962,20 @@ function editsWidening(
   ctx: EditContext,
   widening: boolean,
 ): TrackedEdits {
-  for (const edit of edits) assertWholeCharacters(text, edit);
+  edits = edits.map((edit) => wholeCharacters(text, edit));
+  // Text typed into a cell is written as a cell holds it, a pipe `\|` and a line break `<br>`
+  // (§3.7), before any form is chosen: the edit is then the one the editor's cell filter sends.
+  const raw = edits;
+  edits = cellEdits(text, edits);
+  // An escape that the format wrote, not the caller: its fine write is held to how a reader of the
+  // file reads it, as a widening write is, so that a pipe the base refused is never written wrong.
+  const escaped = edits.some((edit, i) => edit.insert !== raw[i]?.insert);
+  // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
+  // and each moves the column the item's text starts at, to code at the fifth (#1565).
+  edits = itemStartSpacesAll(text, edits);
+  // Text typed at an inserted row's or column's marker goes past the marker's space (#1787).
+  edits = pastTableMarks(text, edits);
+  if (edits.length === 0) return { ...NO_EDITS };
   if (edits.length === 1 && edits[0]!.from === edits[0]!.to && edits[0]!.insert !== '') {
     const at = pastLoneDeletion(text, edits[0]!.from);
     if (at !== edits[0]!.from) edits = [{ ...edits[0]!, from: at, to: at }];
@@ -5763,10 +5993,7 @@ function editsWidening(
   if (edits.some((edit) => startsBlockInEmptyItem(text, edit))) {
     const done = widening ? widenedAtOnce(text, edits, ctx) : undefined;
     if (done) return done;
-    throw new EditError(
-      "This block can't be added as a tracked change here.",
-      'no-legal-placement',
-    );
+    throw new EditError("This block can't be tracked as typed here.", 'no-legal-placement');
   }
   // The ids are drawn through `source`, which a try written again without the form of `coverBlocks`
   // (below) replays, so that it draws the ids the first try did.
@@ -5806,7 +6033,7 @@ function editsWidening(
   };
   // As typed first; where that reads otherwise next to another mark, each way of writing the change
   // again by a character, until one reads alike in every order of decisions, or none does.
-  const fine = (): TrackedEdits => {
+  const fine = (list = edits, start = first): TrackedEdits => {
     for (let mode = 0; ; mode++) {
       // Each way of writing the change is tried once; a change that reads otherwise in all of them
       // is refused, never tried again.
@@ -5814,32 +6041,69 @@ function editsWidening(
         throw new EditError(NO_FINE_FORM, 'no-legal-placement');
       }
       try {
-        const written = editsOnce(text, edits, mode === 0 ? first : again(), mode);
+        const once = editsOnce(text, list, mode === 0 ? start : again(), mode);
+        // A new item between a range's opener and items nested deeper: the opener goes to them
+        // (#1570).
+        const written = { ...once, changes: openerPastNewItem(text, once.changes) };
+        // A deletion of whole lines written so that the newest view reads a line's prefix otherwise
+        // than the edit asked (the list of the block after the deleted ones taken by the block
+        // before them, #438): no fine write, and the unit is replaced.
+        if (prefixesReadOtherwise(text, asked, written.changes)) throw new ReadsOtherwise();
+        if (blockFormReadsOtherwise(text, asked, written.changes)) {
+          throw new ReadsOtherwise();
+        }
         // A hard break typed near another person's pending deletion of a block break or a
         // backslash, which reads otherwise in some order of decisions: the fine write is no write
         // (#265), and the unit is replaced.
-        if (!widening && hardBreakBesideDeletionReadsOtherwise(text, edits, written.changes)) {
+        if (!widening && hardBreakBesideDeletionReadsOtherwise(text, list, written.changes)) {
           throw new ReadsOtherwise();
         }
-        if (widening && readsOtherAtBoundary(text, asked, written.changes)) {
+        // A pipe the format escaped beside a backtick can pair the code spans of the cell otherwise
+        // than its newest view does, away from the edit's boundary (`` `c` `` and `` `\|` `` side
+        // by side, #1791): the whole stretch is read.
+        const escapedOther = escaped && readsOtherMicromark(text, written.changes);
+        if (
+          !widening &&
+          escaped &&
+          (escapedOther || readsOtherAtBoundary(text, asked, written.changes))
+        ) {
+          throw new ReadsOtherwise();
+        }
+        if (widening && (escapedOther || readsOtherAtBoundary(text, asked, written.changes))) {
           // A write the format accepts that a reader of the file reads otherwise than the newest
           // view (#597, #601, #588): the unit is replaced, or the fine write is kept where it
           // can't be.
           let whole: ReturnType<typeof widenedAtOnce>;
           try {
-            whole = widenedAtOnce(text, edits, again(), false, true);
+            // A deletion out of a moved copy past its end is no fine write at all, as for a
+            // paragraph's copy, whose fine form is refused: the replacement is taken (#1831).
+            whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
             // A typed edit in a table's cell is held by the table's own unit, which the cells'
             // rungs of the ladder write (#490): where its fine write reads otherwise in some order
             // of decisions, the table that holds the cell is replaced.
             whole ??=
-              edits.every((edit) => scopeOf(text, edit.from, edit.to) === 'cell') &&
-              readsOtherInDecisions(text, edits, written.changes)
-                ? widenedAtOnce(text, edits, again(), true, true)
+              list.every((edit) => scopeOf(text, edit.from, edit.to) === 'cell') &&
+              (escapedOther || readsOtherInDecisions(text, list, written.changes))
+                ? widenedAtOnce(text, list, again(), true, true)
                 : undefined;
           } catch {
             // no unit holds it: the fine write stays
           }
           if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
+          // The escaped pipe is never written wrong: the base refused it.
+          if (escapedOther) throw new ReadsOtherwise();
+          // The whole text of an item's first block, beside another person's change of the block
+          // after it, that no unit holds (#1519): that change is decided first.
+          const next = itemFirstBeside(text, list, true);
+          if (next)
+            throw decideFirst(
+              parse(text),
+              next,
+              next.segments[0]!.open.from > lineEnd(text, list[0]!.to),
+            );
+          // A line break in front of indented text whose markers stand on the line it leaves
+          // (#1765) is no fine write: it reads otherwise in some order.
+          if (markersAfterIndent(text, list, written.changes)) throw new ReadsOtherwise();
         }
         return noUnderliningSplit(text, written);
       } catch (error) {
@@ -5882,6 +6146,33 @@ function editsWidening(
   } finally {
     ownNextForm = outer;
   }
+  // A deletion of whole lines that no form writes as asked (the selection starts on the blank line
+  // above a block, #1675) leaves the text that the same deletion a line break later or earlier
+  // leaves: that one is written, where it makes the newest view asked for and reads alike in every
+  // order of decisions. Otherwise the unit is replaced, as before. Not where another person's change
+  // is in the lines: the deletion would be written in pieces around their mark, which no check near
+  // the write reads in every order (the review of #1808); the unit's replacement holds it whole.
+  if (
+    !written &&
+    error instanceof EditError &&
+    error.message === NO_FINE_FORM &&
+    !othersInLines(text, edits, ctx.author.handle)
+  ) {
+    for (const turned of sameDeletions(text, edits)) {
+      ownNextForm = { allowed: outer.allowed, used: false };
+      try {
+        const done = fine([turned], again());
+        if (sameDeletionReads(text, edits, done.changes)) {
+          written = done;
+          break;
+        }
+      } catch (thrown) {
+        if (!(thrown instanceof EditError)) throw thrown;
+      } finally {
+        ownNextForm = outer;
+      }
+    }
+  }
   if (written) return written;
   // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12).
   if (!widening) throw error;
@@ -5898,6 +6189,215 @@ function editsWidening(
   }
   if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
   throw error;
+}
+
+/** Whether another person's pending change (not a comment or a highlight) lies whole in the lines
+ * `edits` take, with the line breaks beside them that `sameDeletions` may move the ends over: the
+ * deletion is written around it, in pieces. A change of theirs that the lines are part of (a
+ * deletion inside their insertion) is no such change. */
+function othersInLines(text: string, edits: readonly TextChange[], author: string): boolean {
+  const from = Math.min(...edits.map((edit) => edit.from)) - 4;
+  const to = Math.max(...edits.map((edit) => edit.to)) + 4;
+  return parse(text).marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.kind !== 'cmt' &&
+      mark.kind !== 'hl' &&
+      mark.segments.every(
+        (segment) =>
+          segment.open.from >= from && (segment.close ?? segment.carrier ?? segment.open).to <= to,
+      ),
+  );
+}
+
+/**
+ * The deletions that leave the text `edits` leaves, where `edits` is one deletion of whole lines
+ * (from a line's start to the start of a later line): the same deletion a line break later, where
+ * both lines it starts and ends at are blank (it then runs from the start of a line of text to the
+ * start of one), a line break earlier (from the end of a line to the end of one), and two line breaks
+ * earlier, where both ends follow a blank line (from the end of the text above the blank line: the
+ * join form, which keeps the blank line under the deleted lines). None moves past a marker: the
+ * characters it moves over are the line breaks alone.
+ */
+function sameDeletions(text: string, edits: readonly TextChange[]): TextChange[] {
+  const [edit] = edits;
+  if (edits.length !== 1 || !edit || edit.insert !== '' || edit.from >= edit.to) return [];
+  const { from, to } = edit;
+  const startsLine = (at: number) => at === 0 || text[at - 1] === '\n';
+  if (!startsLine(from) || !startsLine(to)) return [];
+  const breakAt = (at: number) => /^\r?\n/.exec(text.slice(at, at + 2))?.[0] ?? '';
+  const breakBefore = (at: number) => /\r?\n$/.exec(text.slice(Math.max(0, at - 2), at))?.[0] ?? '';
+  const found: TextChange[] = [];
+  const later = breakAt(from);
+  if (later !== '' && breakAt(to) === later) {
+    found.push({ from: from + later.length, to: to + later.length, insert: '' });
+  }
+  const earlier = breakBefore(from);
+  if (earlier !== '' && breakBefore(to) === earlier) {
+    found.push({ from: from - earlier.length, to: to - earlier.length, insert: '' });
+    const before = breakBefore(from - earlier.length);
+    if (before !== '' && breakBefore(to - earlier.length) === before) {
+      const shift = earlier.length + before.length;
+      found.push({ from: from - shift, to: to - shift, insert: '' });
+    }
+  }
+  return found;
+}
+
+/**
+ * Whether `changes`, the write of a deletion that `sameDeletions` found for `edits`, makes the
+ * newest view that `edits` ask for, and reads alike in every order of deciding the marks around it
+ * (micromark): a write that the fine checks let through and the file reads otherwise is no write.
+ */
+function sameDeletionReads(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (changes.length === 0) return false;
+  const view = newestView(text);
+  const asked = applyChanges(
+    view.text,
+    edits.map((edit) => ({
+      from: view.map.fromSource(edit.from),
+      to: view.map.fromSource(edit.to),
+      insert: '',
+    })),
+  );
+  const after = applyChanges(text, changes);
+  if (newestView(after).text !== asked || readsOtherExactly(after)) return false;
+  // The paragraphs the write is in, and one on either side: a list item above or below the deleted
+  // lines reads its list from there (an ordered item after a marker's line starts a list of its own).
+  const from = Math.min(...changes.map((change) => change.from));
+  const to = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+  const next = after.indexOf('\n\n', to);
+  const last = next < 0 ? to : next + 2;
+  return !ordersReadOtherwiseNear(after, first, last) && !ordersDifferNear(after, first, last);
+}
+
+/**
+ * Whether `changes`, a write of `edits` that delete whole lines of words of the newest view, puts a
+ * marker at the start of a line (the deleted blocks in the form of §3.3, their opener on a line of
+ * its own) where the file reads otherwise than its newest view in some order of deciding the marks
+ * of its paragraphs and the paragraph on either side: the marker's line, an HTML block, ends a list
+ * that the newest view goes on with after the deleted blocks (#1675).
+ */
+function blockFormReadsOtherwise(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (!wholeLinesOfWords(text, edits)) return false;
+  // The ledger, written again after the body, is no marker of the body (a comment whose quote the
+  // deletion took is written again there).
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  if (
+    !changes.some(
+      (change) =>
+        change.from < ledger && change.insert.startsWith('<!--') && startsLineAt(text, change.from),
+    )
+  )
+    return false;
+  const after = applyChanges(text, changes);
+  const from = Math.min(...changes.map((change) => change.from));
+  const to = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+  const next = after.indexOf('\n\n', to);
+  const last = next < 0 ? to : next + 2;
+  return bodyReadsOtherMicromark(text, changes) || ordersDifferNear(after, first, last);
+}
+
+/**
+ * `readsOtherMicromark` of the whole body, without the front matter: that is no Markdown, and
+ * micromark, which knows none, reads front matter closed by `...` and the line under it as one
+ * paragraph, where the format reads the body as a file of its own (format §3.8).
+ */
+function bodyReadsOtherMicromark(text: string, changes: readonly TextChange[]): boolean {
+  const start = bodyStart(text);
+  if (start === 0 || changes.some((change) => change.from < start)) {
+    return readsOtherMicromark(text, changes, true);
+  }
+  const shifted = changes.map((change) => ({
+    from: change.from - start,
+    to: change.to - start,
+    insert: change.insert,
+  }));
+  return readsOtherMicromark(text.slice(start), shifted, true);
+}
+
+function startsLineAt(text: string, at: number): boolean {
+  return at === 0 || text[at - 1] === '\n';
+}
+
+/** Whether `edits` delete whole lines that hold words of the newest view: from a line's start to the
+ * start of a later line. */
+function wholeLinesOfWords(text: string, edits: readonly TextChange[]): boolean {
+  if (!edits.every((edit) => edit.insert === '' && edit.from < edit.to)) return false;
+  const view = newestView(text);
+  return edits.every((edit) => {
+    const from = view.map.fromSource(edit.from);
+    const to = view.map.fromSource(edit.to);
+    const startsLine = (pos: number) => pos === 0 || view.text[pos - 1] === '\n';
+    return (
+      from < to && startsLine(from) && startsLine(to) && /\p{L}/u.test(view.text.slice(from, to))
+    );
+  });
+}
+
+/**
+ * Whether `changes`, a write of `edits` that delete whole lines of words of the newest view (from
+ * a line's start to the start of a later line), change the prefix of a line that the edits leave
+ * as it was: a bullet where a number was. The letters are the same (`selfCheck` reads no more), but
+ * the block after the deleted lines is not (#438, seed 1357 of `REDLINES_FUZZ=3000`: the deletion
+ * of a bullet list and the first item of a numbered list after it was written from the bullet's
+ * text to the next item's, and that item came out a bullet).
+ */
+function prefixesReadOtherwise(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (!edits.every((edit) => edit.insert === '' && edit.from < edit.to)) return false;
+  const view = newestView(text);
+  const edited = edits.map((edit) => ({
+    from: view.map.fromSource(edit.from),
+    to: view.map.fromSource(edit.to),
+    insert: '',
+  }));
+  const startsLine = (pos: number) => pos === 0 || view.text[pos - 1] === '\n';
+  // Lines that hold words: a line break or an empty item alone is the Backspace that undoes an
+  // Enter, which takes the line it was split from back as it was (#129).
+  if (
+    !edited.every(
+      (edit) =>
+        edit.from < edit.to &&
+        startsLine(edit.from) &&
+        startsLine(edit.to) &&
+        /\p{L}/u.test(view.text.slice(edit.from, edit.to)),
+    )
+  ) {
+    return false;
+  }
+  const prefixes = (shown: string) =>
+    shown
+      .split('\n')
+      .filter((line) => /\S/.test(line))
+      .map((line) =>
+        (LINE_PREFIX.exec(line)?.[0] ?? '').replace(/\d+/g, '1').replace(/[ \t]+/g, ' '),
+      );
+  const intended = prefixes(
+    applyChanges(
+      view.text,
+      edited.sort((a, b) => a.from - b.from),
+    ),
+  );
+  const got = prefixes(newestView(applyChanges(text, changes)).text);
+  // At the first line that reads otherwise: a prefix the edit asked to keep that the write changed.
+  // Not one the write brought back where the edit left none: deleting the empty item of the
+  // author's own Enter undoes the Enter, and the line it was split from keeps its prefix (#129).
+  const at = intended.findIndex((prefix, i) => prefix !== got[i]);
+  return at >= 0 && intended[at]!.trim() !== '';
 }
 
 /** A marker's closer alone on its line, and an ordered item that doesn't start at 1 on the next. */
@@ -5939,6 +6439,109 @@ function delimiterOrdersDiffer(
   );
 }
 
+/** Another person's mark that starts after an edit taking the whole text of an item's first line
+ * (`takesItemFirstLine`), in the item's next block: the change in the way of a write that reads
+ * otherwise. Undefined for any other edit. */
+function itemFirstBeside(
+  text: string,
+  edits: readonly TextChange[],
+  onLine = false,
+): MarkRange | undefined {
+  const edit = edits.find((candidate) => takesItemFirstLine(text, candidate));
+  if (!edit) return undefined;
+  const parsed = parse(text);
+  const author = parsed.marks.find((mark) =>
+    mark.segments.some((s) => s.open.from <= edit.from && edit.to <= (s.close?.to ?? s.open.to)),
+  )?.entry.by;
+  const end = lineEnd(text, edit.to);
+  return parsed.marks.find(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some(
+        (s) =>
+          (s.open.from > end && s.open.from - end < 8) ||
+          (onLine && s.open.from >= edit.to && s.open.from <= end),
+      ),
+  );
+}
+
+/** Whether `edit` deletes all the text of a list item's first line, from after its marker (a box or
+ * a heading's marks with it) to the line's end. */
+function takesItemFirstLine(text: string, edit: TextChange): boolean {
+  if (edit.insert !== '' || edit.from >= edit.to) return false;
+  const start = lineStart(text, edit.from);
+  let lead = withoutMarkers(text.slice(start, edit.from));
+  // The line after an item's marker whose text starts with a mark's opener, alone after a task's
+  // box (format §3.3, `- [ ] <!--del k3x9 Tw-->⏎  o`): its text is the item's first line (the last
+  // Delete of a task item's text a key at a time, #1715).
+  if (/^[ \t>]*$/.test(lead) && start > 0) {
+    const above = lineStart(text, start - 1);
+    const line = text.slice(above, lineEnd(text, above));
+    if (/<!--(?:ins|del|sub) /.test(line) && /-->[ \t]*$/.test(line)) lead = withoutMarkers(line);
+  }
+  if (!/^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+|#{1,6}[ \t]+)?$/.test(lead))
+    return false;
+  // What stays on the line is markers, and insertions of other people's at most (one typed at the
+  // end of the text, #1519): the item's own text is all taken.
+  const rest = text
+    .slice(edit.to, lineEnd(text, edit.to))
+    .replace(/<!--ins (\w+)-->[^]*?<!--\/\1-->/g, '');
+  return withoutMarkers(rest).trim() === '';
+}
+
+/** A quote's line with markers and nothing else after its `>` and white space (whether that white
+ * space is code's is `indentAfterQuote`'s to say). */
+const MARKERS_AFTER_INDENT = /^([ \t>]*>[ \t]*)(?:<!--[^]*?-->)+[ \t]*$/;
+
+/**
+ * Whether a line break typed in front of indented text after a quote's `>` (`breakAfterIndent`,
+ * #1765) is written with markers on the line it leaves, after the white space of code: blank in
+ * the newest view, that line is text or code in some order of decisions.
+ */
+function markersAfterIndent(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (changes.length === 0 || !breakAfterIndent(text, edits)) return false;
+  const after = applyChanges(text, changes);
+  const first = Math.min(...changes.map((change) => change.from));
+  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const lines = after.slice(lineStart(after, first), lineEnd(after, last)).split(/\r?\n/);
+  return lines.some((line) => {
+    const found = MARKERS_AFTER_INDENT.exec(line);
+    return !!found && indentAfterQuote(found[1]!) >= 4;
+  });
+}
+
+/**
+ * Whether an edit takes text out from inside the copy of a move of blocks past the copy's end, into
+ * the block after it (format §3.14, #1831): it joins the copy's last block to that block. A
+ * paragraph's copy ends past its break, which the mover inserted, so no fine form writes that; a
+ * list item's copy ends at its text's end, and the fine form, half in the copy and half after it,
+ * reads otherwise in some orders once another person's change is in the copy (the move then carries
+ * it, and the half after the copy stays where rejecting the move leaves the copy's text). Either way
+ * it is a replacement of the unit that holds the whole move (§3.12).
+ */
+function runsOutOfCopy(text: string, edits: readonly TextChange[]): boolean {
+  // Cheap first: a deletion, and a move of blocks in the ledger.
+  if (!edits.some((edit) => edit.from < edit.to) || !/\bmove: /.test(text)) return false;
+  return parse(text).marks.some((mark) => {
+    if (mark.kind !== 'ins' || mark.payload !== undefined) return false;
+    if (mark.entry.move === undefined || mark.entry.group === undefined) return false;
+    const last = mark.segments.at(-1);
+    if (!last?.close) return false;
+    const { from: end, to: past } = last.close;
+    return edits.some(
+      (edit) =>
+        edit.from < end &&
+        edit.from >= openerRange(mark.segments[0]!).to &&
+        edit.to > past &&
+        /[\r\n]/.test(text.slice(past, edit.to)),
+    );
+  });
+}
+
 /**
  * Whether `changes`, a fine write of `edits`, are at a block's boundary (`atBlockBoundary`) and
  * make a file that micromark reads otherwise than its newest view (#597, #601, #588), or whether
@@ -5955,6 +6558,9 @@ export function readsOtherAtBoundary(
   // stands and otherwise once the deletion is rejected: the unit is replaced (#1104).
   if (edits.some((edit) => afterBareDeletion(text, edit.from))) return true;
   if (hardBreakBesideDeletionReadsOtherwise(text, edits, changes)) return true;
+  // A deletion from the block before a moved block's copy into it (#1517): the unit that holds the
+  // whole move is replaced, as for one across the copy's end.
+  if (joinsIntoCopy(text, edits)) return true;
   // A deletion that leaves a decision emptying a list item right under a line of text, which the
   // file reads as an item and its newest view as the underline or more of that text (#1509).
   if (emptiesItemInDecisions(text, edits, changes)) return true;
@@ -5968,6 +6574,33 @@ export function readsOtherAtBoundary(
   ) {
     return true;
   }
+  // A line break typed in front of indented text, after a quote's `>` (#1765): the
+  // line it leaves is blank in the newest view, and a fine write that puts markers on it, after
+  // the white space of code, makes it a line of text or code in some order of decisions.
+  if (
+    breakAfterIndent(text, edits) &&
+    (markersAfterIndent(text, edits, changes) || readsOtherMicromark(text, changes))
+  ) {
+    return true;
+  }
+  // A deletion from inside a moved block's copy past its end (#1831): the unit that holds the whole
+  // move is replaced.
+  if (runsOutOfCopy(text, edits)) return true;
+  // The deletion of the whole text of a list item's first block (#1519): beside another person's
+  // deletion of the block after it, a box, a rule or a heading after the marker, or an insertion at
+  // its end, the fine write can read otherwise than the newest view, and the unit is replaced.
+  if (edits.some((edit) => takesItemFirstLine(text, edit))) {
+    if (readsOtherMicromark(text, changes, true)) return true;
+    // Beside another person's change on the line or under it, every order of deciding is read.
+    const first = Math.min(...changes.map((change) => change.from));
+    const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+    if (
+      itemFirstBeside(text, edits, true) &&
+      ordersReadOtherwiseNear(applyChanges(text, changes), first, last)
+    ) {
+      return true;
+    }
+  }
   return (
     ((atBlockBoundary(text, edits) || atDelimiter(text, edits)) &&
       readsOtherMicromark(text, changes)) ||
@@ -5977,6 +6610,58 @@ export function readsOtherAtBoundary(
     // asks here, as `trackedEdits` does, so that both replace the unit.
     delimiterOrdersDiffer(text, edits, changes)
   );
+}
+
+/**
+ * Whether an edit takes text out from before the copy of a move of blocks into the copy, across the
+ * move's first opener (format §3.14, #1517): it joins the block before the copy to the copy's first
+ * block. The half of it in the copy can't go back with the copy, and the half before it would join
+ * that block to whatever followed it once the move is rejected, so that rejecting the move would take
+ * the other person's change away with the copy. Like a deletion across the copy's end, which no fine
+ * form writes, it is a replacement of the unit that holds the whole move (§3.12).
+ */
+function joinsIntoCopy(text: string, edits: readonly TextChange[]): boolean {
+  // Cheap first: a deletion, and a move of blocks in the ledger.
+  if (!edits.some((edit) => edit.from < edit.to) || !/\bmove: /.test(text)) return false;
+  const parsed = parse(text);
+  return parsed.marks.some((mark) => {
+    if (mark.kind !== 'ins' || mark.payload !== undefined) return false;
+    if (mark.entry.move === undefined || mark.entry.group === undefined) return false;
+    const first = mark.segments[0];
+    if (!first) return false;
+    const start = openerRange(first).to;
+    return edits.some((edit) => {
+      if (edit.from >= start) {
+        // The opener at the end of the block above (a list item's copy, whose break after the
+        // move's split starts it): the break taken out from right after the opener and the split
+        // joins that block to the copy all the same (#1818).
+        const line = text.lastIndexOf('\n', first.open.from - 1) + 1;
+        return (
+          /^(?:<!--[\s\S]*?-->)*$/.test(text.slice(start, edit.from)) &&
+          /[\r\n]/.test(text.slice(edit.from, edit.to)) &&
+          text
+            .slice(line, first.open.from)
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/^[ \t>]*(?:[-*+]|\d{1,9}[.)])?[ \t]*/, '')
+            .trim() !== ''
+        );
+      }
+      if (edit.from >= first.open.from) return false;
+      if (edit.to > start) return true;
+      // Up to the copy's first text, with only white space and markers left between: the break
+      // before the copy taken out from the end of a line's text (⌫ at the copy's start), which
+      // joins the two. A deletion of whole lines before the copy joins nothing.
+      const line = text.lastIndexOf('\n', edit.from - 1) + 1;
+      return (
+        /^(?:\s|<!--[\s\S]*?-->)*$/.test(text.slice(edit.to, start)) &&
+        /[\r\n]/.test(text.slice(edit.from, edit.to)) &&
+        text
+          .slice(line, edit.from)
+          .replace(/<!--[\s\S]*?-->/g, '')
+          .trim() !== ''
+      );
+    });
+  });
 }
 
 /**
@@ -6056,7 +6741,7 @@ function codeEdits(
   if (holders.length > 0) {
     // The pending change already holds the block: the edits are the only change to the file.
     const intended = applyChanges(text, typed);
-    const changes = commitEdit(text, typed, plan.ledger, {
+    const changes = commitTracked(text, typed, plan.ledger, {
       parsed: plan.parsed,
       keepLedger: true,
       views,
@@ -6092,7 +6777,7 @@ function codeEdits(
       : '';
   const content =
     now.slice(block.prefix.length) + added + (roomy ? plan.eol : plan.eol + block.prefix);
-  const changes = commitEdit(
+  const changes = commitTracked(
     text,
     [
       {
@@ -6136,13 +6821,12 @@ function codeEdits(
 
 /** The words of the fine form's refusal where no way of writing a change reads alike in every order of
  * decisions: the editor and an agent's edit then write the unit as a replacement (format §3.12). */
-export const NO_FINE_FORM =
-  'This change could not be written so that every order of decisions reads alike. Make smaller changes.';
+export const NO_FINE_FORM = "Track Changes can't record this edit exactly.";
 
 /** How many ways of writing a change next to a mark are tried (as typed, then by a character). */
 const MOST_MODES = 8;
 
-const SPLIT_ALONE = 'A line break here would leave a change marker at the start of the new line.';
+const SPLIT_ALONE = "A line break here can't be tracked.";
 
 /** A split that stands alone on a line, with only closers in front of it, on a line that goes on a
  * paragraph: an HTML block that ends the paragraph, and the list it is in, which the file reads and
@@ -6182,8 +6866,7 @@ function splitsAlone(text: string, changes: readonly TextChange[]): boolean {
   return count(applyChanges(text, changes)) > count(text);
 }
 
-const SPLIT_IN_INDENT =
-  'A line break here would stand inside the change of the indent of this item.';
+const SPLIT_IN_INDENT = "A line break inside a pending indent change can't be tracked.";
 
 /** Whether a split stands inside a change of an indent (`fmt … was=indent=…`): the blank line that
  * the split makes is spaced by which of the two is decided first (#605). */
@@ -6220,6 +6903,8 @@ function editsOnce(
   // (format §3.5).
   const code = codeEdits(plan, edits, views);
   if (code) return code;
+  // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
+  edits = cellEdits(text, edits, plan.parsed);
   checkTableEdits(text, edits, plan.parsed);
   checkAlignGap(text, edits, plan.parsed);
   // Text that starts with a space, typed right after a bare list marker, is written after the
@@ -6268,7 +6953,7 @@ function editsOnce(
     plan.spans.some((a, i) => plan.spans.some((b, j) => i !== j && meets(a, b)))
   ) {
     throw new EditError(
-      'Two of these changes would land in the same place. Make them one change, or one at a time.',
+      "Two of these changes touch the same spot, so they can't be tracked.",
       'no-legal-placement',
     );
   }
@@ -6280,7 +6965,7 @@ function editsOnce(
       if (entry !== undefined && !plan.created.includes(id)) entry.note = ctx.note;
     }
   }
-  const changes = commitEdit(text, plan.changes, plan.ledger, {
+  const changes = commitTracked(text, plan.changes, plan.ledger, {
     parsed: plan.parsed,
     created: [...new Set([...plan.created, ...plan.split])].filter(
       (id) => !plan.exempt.includes(id),
@@ -6306,7 +6991,7 @@ function editsOnce(
           throw new EditError(
             other
               ? changesHow(parsed, other, ctx.author)
-              : 'A marker here would change how the text next to it is emphasized.',
+              : "This edit can't be tracked next to bold or italic text.",
             'no-legal-placement',
           );
         }

@@ -80,6 +80,7 @@ jobs:
       rust: ${{ steps.flags.outputs.rust }}
       quicklook: ${{ steps.flags.outputs.quicklook }}
       ui: ${{ steps.flags.outputs.ui }}
+      notices: ${{ steps.flags.outputs.notices }}
     steps:
       # What to test, and how much. Pull requests and pushes to an Epic branch are thin.
       - name: Choose the commit to test
@@ -206,6 +207,9 @@ jobs:
           else
             flag quicklook '^(apps/desktop/quicklook/|packages/format/|apps/desktop/scripts/build-quicklook)'
           fi
+          # The notices list the npm packages too (#1744): a dependency bump touches only the lockfile
+          # and package.json files, which the rust flag doesn't see.
+          flag notices '^(pnpm-lock\.yaml|package\.json|(apps|packages|plugins)/[^/]+/package\.json|apps/desktop/quicklook/package\.json|apps/desktop/scripts/(make-notices|notice-texts/)|apps/desktop/src-tauri/notices/)'
           flag ui '^(apps/desktop/src/|apps/desktop/journeys/|plugins/|packages/editor/|packages/format/)'
 
   check:
@@ -234,6 +238,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # About Redlines' Acknowledgements (#1656, #1744): the desktop job checks them when Rust code
+      # changes; an npm-only change (the lockfile, a package.json) is checked here. The script reads
+      # `cargo metadata` (cargo is on the runner's PATH) for the crates.
+      - name: Acknowledgements list every shipped package
+        if: ${{ needs.changes.outputs.notices == 'true' }}
+        working-directory: apps/desktop
+        run: node scripts/make-notices.ts --check
+
       - name: Type-check
         run: pnpm typecheck
 
@@ -254,6 +266,7 @@ jobs:
               apps/desktop/src/text-contrast.node.test.ts apps/desktop/src/interface-text.node.test.ts \
               apps/desktop/src/command-permissions.node.test.ts apps/desktop/src/hints.node.test.ts \
               apps/desktop/src/styles.node.test.ts apps/desktop/src/skills.node.test.ts \
+              apps/desktop/src/messages.node.test.ts \
               apps/website-embed/src/workflows.test.ts
           else
             pnpm test
@@ -316,9 +329,9 @@ jobs:
   desktop:
     needs: changes
     if: ${{ needs.changes.outputs.skip != 'true' && needs.changes.outputs.rust == 'true' }}
-    # Ubuntu 26.04 replaces GNU coreutils with uutils, whose multicall binary refuses to run under
-    # another name (the agent tests run /bin/echo as a stand-in for claude) and stops a sleep
-    # differently. Pinned until the tests stop depending on GNU coreutils (#481).
+    # Pinned until #1668 is found and fixed: on ubuntu-latest (Ubuntu 26.04) a Rust test fails now
+    # and then, `agents::setup::tests::stopping_what_runs_stops_each_agent_and_nothing_more`. The
+    # coreutils trouble that pinned it first (#481) is gone.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -358,6 +371,13 @@ jobs:
       # desktop build makes both.
       - name: Build the redlines program and the desktop frontend
         run: pnpm --filter @redlines/desktop build
+
+      # About Redlines' Acknowledgements (#1656): the notices of every package the app ships, written
+      # from the npm packages and, through Cargo, the crates. It fails when the committed file is not
+      # what they make; `node scripts/make-notices.ts --write` writes it.
+      - name: Acknowledgements list every shipped package
+        working-directory: apps/desktop
+        run: node scripts/make-notices.ts --check
 
       - name: Clippy, the redlines program
         working-directory: apps/desktop/redlines

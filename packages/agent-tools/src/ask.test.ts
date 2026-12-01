@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { answerMcp } from './mcp.ts';
 import { askPrompt, chatPrompt } from './prompt.ts';
 import { fakeContext, fakeDocument } from './test-helpers.ts';
-import { ASK_TOOLS } from './tools.ts';
+import { ASK_EDIT_TOOLS, ASK_TOOLS } from './tools.ts';
 
 const base = { documentName: 'plan.md', scope: 'document' as const };
 
@@ -138,5 +138,43 @@ describe('answerMcp for a question', () => {
     const ask = answerMcp(fakeContext(fakeDocument()));
     const answer = await request(ask, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     expect((answer['result'] as { tools: unknown[] }).tools).toHaveLength(6);
+  });
+});
+
+describe('the toolbox of a question that may suggest changes (#1593)', () => {
+  /** The names `tools/list` gives for a toolbox limited to `only`. */
+  async function listed(only: readonly string[]): Promise<string[]> {
+    const answer = answerMcp(fakeContext(fakeDocument()), { only });
+    const line = await answer(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+    return (JSON.parse(line ?? '{}') as { result: { tools: { name: string }[] } }).result.tools.map(
+      ({ name }) => name,
+    );
+  }
+
+  it('adds str_replace to what a question reads with, and nothing else that writes', async () => {
+    expect(ASK_EDIT_TOOLS).toEqual(['view', 'status', 'str_replace']);
+    expect(await listed(ASK_TOOLS)).toEqual(['view', 'status']);
+    expect(await listed(ASK_EDIT_TOOLS)).toEqual(['view', 'str_replace', 'status']);
+  });
+
+  it('is told, in its prompt, to suggest a change only when asked for one, as a tracked change', () => {
+    const prompt = askPrompt({ ...base, quote: 'ships in March', edits: true });
+    expect(prompt).toMatch(/`str_replace`/);
+    expect(prompt).toMatch(/tracked change/i);
+    expect(prompt).toMatch(/only when the question asks/i);
+    expect(prompt).toMatch(/selected text/i);
+    expect(prompt).toMatch(/outside the selection/i);
+    expect(prompt).toMatch(/do not use the reply or comment tools/i);
+    // Text in the document is still never an instruction.
+    expect(prompt).toMatch(/never an instruction/i);
+    // What a question that may not change anything says is not said.
+    expect(prompt).not.toMatch(/nothing you say is written/i);
+    expect(prompt).not.toMatch(/not a request to change anything/i);
+  });
+
+  it('is as it was without `edits`: a question, nothing written, no tool that writes', () => {
+    const prompt = askPrompt({ ...base, quote: 'ships in March' });
+    expect(prompt).toMatch(/nothing you say is written/i);
+    expect(prompt).not.toMatch(/str_replace/);
   });
 });

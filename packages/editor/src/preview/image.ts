@@ -15,8 +15,10 @@ import {
   imageAt,
   imageOfNode,
   noticeFacet,
+  readMarkdown,
   setImageLook,
 } from '../image-size.ts';
+import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
 
@@ -53,7 +55,7 @@ export const imageSizer = Facet.define<ImageSizer, ImageSizer | null>({
 });
 
 /** Find Pictures… for a missing picture's box (`EditorOptions.findPictures`, #1350). */
-export const pictureFinder = Facet.define<() => void, (() => void) | null>({
+const pictureFinder = Facet.define<() => void, (() => void) | null>({
   combine: (values) => values[0] ?? null,
 });
 
@@ -316,13 +318,14 @@ class ImageWidget extends WidgetType {
     img.referrerPolicy = 'no-referrer';
     // The width that is written, times the text size, which a CSS max-width keeps within the column.
     if (this.width !== null) img.style.setProperty('width', textPx(this.width));
-    img.addEventListener('load', () => {
+    const onLoad = () => {
       // At its natural width times the text size, unless the document says another.
       if (this.width === null && img.naturalWidth > 0) {
         img.style.setProperty('width', textPx(img.naturalWidth));
       }
       view.requestMeasure();
-    });
+    };
+    img.addEventListener('load', onLoad);
     img.addEventListener('error', showMissing);
     img.src = this.url;
     // The image sits in a frame as big as it is, so that its handles are at its edges and as tall as
@@ -336,12 +339,23 @@ class ImageWidget extends WidgetType {
     // its look changes: never only when the pointer moves, which showed them in the margin for a
     // moment (#1195).
     placeHandles(view, wrap, frame);
-    img.addEventListener('load', () => placeHandles(view, wrap, frame));
+    const onHandles = () => placeHandles(view, wrap, frame);
+    img.addEventListener('load', onHandles);
+    // The listeners are this picture's, over its wrap and frame: an image that moves to another
+    // picture (`handOver`) leaves them behind.
+    unbind.set(img, () => {
+      img.removeEventListener('load', onLoad);
+      img.removeEventListener('error', showMissing);
+      img.removeEventListener('load', onHandles);
+    });
     // As the pointer moves over the image, so that a width or window that changed since is seen (a
     // toggle that changes nothing costs nothing).
     const place = () => writeHandles(frame, readHandles(wrap, frame));
     frame.addEventListener('pointerenter', place);
     frame.addEventListener('pointermove', place);
+    // The image in the frame now: a line drawn again hands the loaded image of the old picture to
+    // this one (`handOver`), and a drag resizes what is on the page.
+    const here = () => frame.querySelector<HTMLImageElement>(':scope > img') ?? img;
     for (const side of ['left', 'right'] as const) {
       // The edge on the side an aligned image is anchored to stays where it is, so a handle there
       // would widen the image without the edge following the pointer (#633): there is none.
@@ -350,7 +364,15 @@ class ImageWidget extends WidgetType {
       handle.className = `rl-image-handle rl-image-handle-${side}`;
       handle.title = 'Drag to resize';
       handle.addEventListener('pointerdown', (event) =>
-        beginResize(view, { wrap, frame, img, side, event, own: this.own, align: this.align }),
+        beginResize(view, {
+          wrap,
+          frame,
+          img: here(),
+          side,
+          event,
+          own: this.own,
+          align: this.align,
+        }),
       );
       // The press is the handle's: the caret stays where it is, and the source stays hidden.
       handle.addEventListener('mousedown', (event) => {
@@ -360,6 +382,7 @@ class ImageWidget extends WidgetType {
       frame.append(handle);
     }
     shown.set(wrap, this);
+    keepFor(view, this, wrap, frame, img);
     return wrap;
   }
 
@@ -421,6 +444,7 @@ class ImageWidget extends WidgetType {
   /** A drag on a handle ends with the widget, whose pointer events then have nowhere to go. */
   override destroy(dom: HTMLElement): void {
     drags.get(dom)?.();
+    handOver(dom);
   }
 
   /** A click on the image selects it (`imageSelection`); a handle is pressed instead. */
@@ -431,6 +455,90 @@ class ImageWidget extends WidgetType {
 
 /** The widget each drawn image shows, for `updateDOM` to tell what changed. */
 const shown = new WeakMap<HTMLElement, ImageWidget>();
+
+/** The pictures a view drew last, and what each element is for. */
+interface Kept {
+  /** What the picture is drawn from and how: the pictures that look alike share it. */
+  key: string;
+  wrap: HTMLElement;
+  frame: HTMLElement;
+  img: HTMLImageElement;
+  /** The update that made it (`finished`). */
+  made: number;
+  /** Whether its image is another picture's, handed over. */
+  given: boolean;
+}
+const latest = new WeakMap<EditorView, Kept[]>();
+const owners = new WeakMap<HTMLElement, { view: EditorView; entry: Kept }>();
+/** The updates a view has finished: the pictures made in the one that is going on have this number. */
+const finished = new WeakMap<EditorView, number>();
+/** Takes a picture's own listeners off its image. */
+const unbind = new WeakMap<HTMLImageElement, () => void>();
+
+/** The most pictures a view remembers. */
+const KEPT = 48;
+
+/**
+ * A picture drawn again keeps its image (#1573). CodeMirror draws a line again when its decorations
+ * change (a selection across blocks makes it a whole block) or the window moves, and a picture that
+ * starts the changed stretch is made again, not taken from the old line: its new `<img>` is blank
+ * until it has loaded and decoded, and the picture flashed as an empty box in the selection's tint.
+ * The picture is remembered here by what it is drawn from, not by where it stands: an edit above it
+ * moves it, and CodeMirror keeps the element, which then holds the place it was made at. `handOver`,
+ * called as the old one is let go, gives its loaded image to a picture made in the same update.
+ */
+function keepFor(
+  view: EditorView,
+  widget: ImageWidget,
+  wrap: HTMLElement,
+  frame: HTMLElement,
+  img: HTMLImageElement,
+): void {
+  const key = JSON.stringify([
+    widget.alt,
+    widget.url,
+    widget.own,
+    widget.width,
+    widget.align,
+    widget.path,
+    widget.linked,
+  ]);
+  let kept = latest.get(view);
+  if (!kept) latest.set(view, (kept = []));
+  const entry: Kept = { key, wrap, frame, img, made: finished.get(view) ?? 0, given: false };
+  kept.push(entry);
+  if (kept.length > KEPT) kept.shift();
+  owners.set(wrap, { view, entry });
+}
+
+/**
+ * The picture at `dom` is being let go: when others were made for the same look in the same update,
+ * the first of them that has no image from another takes the image of this one, which is drawn
+ * already, in place of its own, which is not. The pictures go in the order they stand, so that two
+ * alike each keep theirs. The update is not painted until it is done, so nothing blinks.
+ */
+function handOver(dom: HTMLElement): void {
+  const owner = owners.get(dom);
+  const kept = owner && latest.get(owner.view);
+  if (!owner || !kept) return;
+  const at = kept.indexOf(owner.entry);
+  if (at >= 0) kept.splice(at, 1);
+  const old = dom.querySelector<HTMLImageElement>(':scope > .rl-image-frame > img');
+  if (!old || !old.complete || old.naturalWidth === 0) return;
+  const now = finished.get(owner.view) ?? 0;
+  const next = kept.find(
+    (k) => k.made === now && !k.given && k.key === owner.entry.key && k.img.parentNode === k.frame,
+  );
+  // Not replaced: the line went out of the window, or the picture is gone.
+  if (!next) return;
+  // The old image's listeners are the old picture's, over its wrap and frame.
+  unbind.get(old)?.();
+  unbind.delete(old);
+  next.frame.replaceChild(old, next.img);
+  next.img = old;
+  next.given = true;
+  placeHandles(owner.view, next.wrap, next.frame);
+}
 
 /**
  * A handle stands outside the picture, unless that is outside the text column (a column-wide
@@ -596,6 +704,46 @@ function isLinked(node: SyntaxNode): boolean {
   );
 }
 
+/**
+ * The alt text of a Markdown image as a screen reader should read it (#1651): the words as the
+ * page shows them, with no marker of a change, no mark of emphasis, code or a link, no address and no
+ * escape: `A *very* [link](x)` is "A very link", and a formula is its TeX. Null for no words' place.
+ */
+export function plainAlt(state: EditorState, node: SyntaxNode): string | null {
+  const [open, close] = node.getChildren('LinkMark');
+  if (!open || !close) return null;
+  const from = open.to;
+  const to = close.from;
+  // What is no part of the words: marks, addresses and titles, in the order of the text.
+  const apart: [number, number][] = [];
+  syntaxTree(state).iterate({
+    from,
+    to,
+    enter(child) {
+      if (child.from < from || child.to > to) return undefined;
+      if (/Mark$/.test(child.name) || ['URL', 'LinkTitle', 'LinkLabel'].includes(child.name)) {
+        apart.push([child.from, child.to]);
+        return false;
+      }
+      return undefined;
+    },
+  });
+  let text = '';
+  for (const run of shownRuns(state, from, to)) {
+    let at = run.from;
+    for (const [start, end] of apart) {
+      if (end <= at || start >= run.to) continue;
+      if (start > at) text += state.sliceDoc(at, start);
+      at = Math.max(at, Math.min(end, run.to));
+    }
+    if (at < run.to) text += state.sliceDoc(at, run.to);
+  }
+  return readMarkdown(text)
+    .replace(/\$(\S(?:[^$]*\S)?)\$/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** The decoration that draws an image node, or null for one that stays source. */
 export function imageDecoration(state: EditorState, node: SyntaxNode): Decoration | null {
   const image = imageOfNode(state, node);
@@ -616,9 +764,11 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
     (range) => !range.empty && range.from === image.from && range.to === image.to,
   );
   // The caret steps over the image as one unit (`imageAtom`), as over a hard break's spaces.
+  // A Markdown image's alt text, as a screen reader reads it: no marks, markers or addresses.
+  const alt = image.form === 'markdown' ? (plainAlt(state, node) ?? image.alt) : image.alt;
   return Decoration.replace({
     widget: new ImageWidget(
-      image.alt,
+      alt,
       url,
       own,
       image.width,
@@ -717,12 +867,19 @@ export function localImageAt(state: EditorState): string | null {
  * Whether the selection has an end strictly inside the image's syntax, which only a click in
  * hidden text or an edit can bring about: the source shows then, so that it can be read and
  * mended. A caret at either end of the image, or a selection of the whole image, does not show it.
+ * An end in `except`, the words of a figure's caption (#1585), is none that shows it: they are text
+ * in the line, edited where they are.
  */
-export function selectionInside(state: EditorState, from: number, to: number): boolean {
+export function selectionInside(
+  state: EditorState,
+  from: number,
+  to: number,
+  except?: { from: number; to: number },
+): boolean {
+  const inside = (pos: number) =>
+    pos > from && pos < to && !(except && pos >= except.from && pos <= except.to);
   return state.selection.ranges.some((range) =>
-    range.empty
-      ? range.head > from && range.head < to
-      : (range.from > from && range.from < to) || (range.to > from && range.to < to),
+    range.empty ? inside(range.head) : inside(range.from) || inside(range.to),
   );
 }
 
@@ -732,8 +889,13 @@ export function selectionInside(state: EditorState, from: number, to: number): b
  * and size). The caret moves past it with the arrows, and Delete or typing replaces it.
  */
 export function imageSelection(): Extension {
-  return [selectedImageLook, clickSelects];
+  return [selectedImageLook, clickSelects, countUpdates];
 }
+
+/** Counts the updates a view finishes, which the kept pictures are told apart by (`finished`). */
+const countUpdates = EditorView.updateListener.of((update) => {
+  finished.set(update.view, (finished.get(update.view) ?? 0) + 1);
+});
 
 /** While the selection is one image, the page's own selection color stays off the line: the image's
  * outline is the selection. */

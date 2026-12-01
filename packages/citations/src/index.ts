@@ -4,13 +4,44 @@ export {
   bracketPieces,
   formatBracket,
   formatNarrative,
+  isEscaped,
   isLocator,
   makeContext,
   narrativePieces,
   parseBracket,
   styleOfCsl,
+  unescapeAt,
+  substituteOfCsl,
 } from './format.ts';
-export type { Context, Item, Piece, StyleName } from './format.ts';
+export type { Context, Item, Piece, StyleName, Substitute } from './format.ts';
+export {
+  CROSSREF,
+  DATACITE,
+  PUBMED,
+  SOURCES,
+  bibliographyFieldEdit,
+  bibtexOf,
+  crossrefSearchUrl,
+  crossrefWorkUrl,
+  dataciteSearchUrl,
+  dataciteWorkUrl,
+  describeWork,
+  doiOf,
+  inlineReferenceIds,
+  keyOfDoi,
+  parseCrossrefSearch,
+  parseCrossrefWork,
+  parseDataciteSearch,
+  parseDataciteWork,
+  parsePubmedSearch,
+  parsePubmedSummary,
+  pmidOf,
+  pubmedDoiTerm,
+  pubmedSearchUrl,
+  pubmedSummaryUrl,
+  suggestKey,
+} from './lookup.ts';
+export type { Source, TextEdit, Work } from './lookup.ts';
 export { formatReference, referenceList } from './references.ts';
 export type { Reference, Run } from './references.ts';
 

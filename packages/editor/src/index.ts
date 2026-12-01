@@ -35,6 +35,8 @@ import type {
 } from './api.ts';
 import {
   activeCommands,
+  askingAhead,
+  commandsSettled,
   commandTitles,
   createCommandRegistry,
   disabledReasons,
@@ -59,7 +61,7 @@ import { tableMarkers } from './table/markers.ts';
 import { imageFetcherFacet, images, imageSpot } from './images.ts';
 export { PROJECT_IMAGE_TYPE } from './image-drop.ts';
 export { dropProjectImage, leaveProjectImage, overProjectImage } from './images.ts';
-import { blockKeys } from './blocks/keys.ts';
+import { blockKeys, canOpenAround, openAround } from './blocks/keys.ts';
 import { blankRun, openBlock, openBlocks, takeBackChanges, throughOpen } from './blocks/open.ts';
 import { emptyLineTyping } from './blocks/shift-line.ts';
 import { typedSyntax } from './blocks/typed.ts';
@@ -96,6 +98,7 @@ import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
 import { quartoDivs } from './preview/quarto-div.ts';
 import { bibliographyUnreadFacet, citationsFacet, quartoCites } from './preview/quarto-cites.ts';
+import { quartoFigureCaptions } from './preview/quarto-figure.ts';
 import { quartoHeadingAttributes } from './preview/quarto-heading-attrs.ts';
 import { quartoRefs } from './preview/quarto-refs.ts';
 import { quartoScripts } from './preview/quarto-script.ts';
@@ -104,6 +107,7 @@ import { includeFacet, quartoIncludes } from './preview/quarto-include.ts';
 import { linkCardsOnHover } from './preview/quarto-hover.ts';
 import { quartoOutputs } from './preview/quarto-output.ts';
 import { readingFacet } from './preview/reading.ts';
+import { readOnlyDocument } from './read-only.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
 import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
@@ -144,7 +148,7 @@ import { barLayer } from './tracked/bar-layer.ts';
 import { barSwitch, lookedAt, switchLookAt } from './tracked/bar-switch.ts';
 import { caretKeys } from './tracked/caret.ts';
 import { clipboard, plainPastes } from './tracked/clipboard.ts';
-import { unmetIn } from './tracked/colors.ts';
+import { ownColor, unmetIn } from './tracked/colors.ts';
 import { trackedChanges, visibleSelection } from './tracked/decorations.ts';
 import { breakCorrection, doubleSpacePeriod } from './tracked/break-correction.ts';
 import { correctText } from './tracked/corrections.ts';
@@ -192,6 +196,7 @@ import {
 
 export type * from './api.ts';
 export { followText } from './anchor.ts';
+export { blockStartAt } from './blocks/structure.ts';
 export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
@@ -199,6 +204,7 @@ export {
   imageSources,
   setImageAlt,
   setImageSrc,
+  imageSrcsText,
   setImageSrcs,
   type ImageElement,
 } from './image-size.ts';
@@ -216,7 +222,7 @@ export {
   undoDepth,
 } from './history/index.ts';
 export { lineChanges } from './diff.ts';
-export { assignColors, colorsOf, meetPeople } from './tracked/colors.ts';
+export { assignColors, colorsOf, meetPeople, ownColor } from './tracked/colors.ts';
 export {
   calloutMenuEffect,
   calloutName,
@@ -238,13 +244,15 @@ export {
 } from './clipboard/document-html.ts';
 export { indentItems } from './blocks/keys.ts';
 export { indentReason } from './blocks/tab.ts';
-export { disabledReasonOf } from './commands.ts';
+export { askingAhead, commandsSettled, disabledReasonOf, isAskingAhead } from './commands.ts';
+export { READ_ONLY_DOCUMENT } from './read-only.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 export type { TwinHere } from './blocks/twin.ts';
 export { checkNow as checkSpellingNow } from './spelling/spelling.ts';
 export { currentChange, setCurrentChange, type CurrentChange } from './tracked/bar-layer.ts';
 export { barClickHandlers } from './tracked/bar-switch.ts';
 export { pastHidden } from './tracked/decorations.ts';
+export { tintRanges } from './tracked/tint-ranges.ts';
 export {
   alignCols,
   caretAlign,
@@ -309,7 +317,7 @@ export {
   setTrackingEffect,
   trackingField,
 } from './tracked/typing.ts';
-export { editSourceFacet } from './tracked/typing.ts';
+export { editSourceFacet, NEEDS_AUTHOR } from './tracked/typing.ts';
 export {
   intentAnnotation,
   intentOf,
@@ -345,6 +353,8 @@ export type { FormatIntent, FormatRequest, FormatWriter } from './tracked/format
 export { agentIntentAnnotation, agentIntentOf } from './tracked/agent-intent.ts';
 export type { AgentIntent } from './tracked/agent-intent.ts';
 export { anchorChanges, rebaseAgentEdit } from './tracked/agent-rebase.ts';
+export { CHANGED_ON_DISK_NAME, outsideChange, placedWhole } from './tracked/outside-change.ts';
+export type { OutsideChange, OutsideChangeOptions } from './tracked/outside-change.ts';
 export { anchorIntent, rederiveIntent } from './tracked/rederive.ts';
 export type { AnchoredIntent, Part, Rederived } from './tracked/rederive.ts';
 export { addLineBreakStyles, docFileText, fileLineBreak, loadFile } from './line-breaks.ts';
@@ -369,8 +379,11 @@ export {
 export type { AnchoredPaste, AnchoredReview, AnchoredTable } from './tracked/rederive-tables.ts';
 export type { Intent, IntentEdit, StepsIntent, TypingIntent, Unnamed } from './tracked/intent.ts';
 export {
+  askUntrackedEdit,
   UNTRACKED_DETAILS,
-  UNTRACKED_TITLE,
+  UNTRACKED_QUESTION,
+  untrackedTitle,
+  untrackedWords,
   type UntrackedAnswer,
   type UntrackedAsker,
   type UntrackedReason,
@@ -424,6 +437,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   const lineBreakMarksCompartment = new Compartment();
   const plainOnlyCompartment = new Compartment();
   const dialectCompartment = new Compartment();
+  /** Whether the document in the window is read-only (`setReadOnly`): per document, so `setDoc` ends it. */
+  const readOnlyCompartment = new Compartment();
   let dialect: MarkdownDialect = options.dialect ?? 'gfm';
   let kind: DocumentKind = options.kind ?? 'markdown';
   let author = options.author;
@@ -491,6 +506,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     quartoScripts(),
     quartoHeadingAttributes(),
     quartoTableCaptions(),
+    quartoFigureCaptions(),
     quartoCites(),
     math(),
     imageFetcherFacet.of(options.onFetchImage),
@@ -561,6 +577,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     quartoScripts(),
     quartoHeadingAttributes(),
     quartoTableCaptions(),
+    quartoFigureCaptions(),
     quartoCites(),
     math(),
     options.resolveImage ? imageResolver.of(options.resolveImage) : [],
@@ -635,12 +652,17 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       // A command's state may read the syntax tree, which a background parse brings further along
       // in a transaction that changes nothing else.
       const parsedFurther = syntaxTree(startState) !== syntaxTree(state);
+      // A command that answered ahead of time from what it knew has asked itself since.
+      const settled = update.transactions.some((tr) =>
+        tr.effects.some((effect) => effect.is(commandsSettled)),
+      );
       if (
         update.docChanged ||
         update.selectionSet ||
         viewChanged ||
         trackingChanged ||
-        parsedFurther
+        parsedFurther ||
+        settled
       )
         report();
     }),
@@ -662,6 +684,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         loaded.extension,
         plainOnlyCompartment.of(plainOnlyFacet.of(kind === 'plain-only')),
         dialectCompartment.of(dialectFacet.of(dialect)),
+        readOnlyCompartment.of([]),
         markupViewCompartment.of(markupViewFacet.of(markupView)),
         view ? viewModeField.init(() => view) : [],
         tracking === undefined ? [] : trackingField.init(() => tracking),
@@ -734,6 +757,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     },
   });
   shownLook = lookOf(view.state);
+  /** The caret is in your color, the one you picked, through the editor's own variable. */
+  const showOwnColor = () =>
+    view.dom.style.setProperty('--rl-author-me', `var(--rl-author-${ownColor(author.color)})`);
+  showOwnColor();
   /** Asks the host to record the people of the document that its record lacks. */
   function tellNewPeople(): void {
     if (destroyed || !people || !options.onNewPeople) return;
@@ -760,9 +787,11 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     // A decision taken back by Undo puts its marks back, and nothing is said of them again.
     decided.prune(from.state.field(parsedField));
   }
-  /** Tells the host when the view, tracking, the pending changes or a command's state changed. */
+  /** Tells the host when the view, tracking, the pending changes or a command's state changed: at
+   * every change, so the commands are asked ahead of time (`askingAhead`), and a command that asks
+   * itself later says so with `commandsSettled`. `getUiState`, asked when the host looks, is not. */
   function report(): void {
-    const ui = uiFor(view.state);
+    const ui = askingAhead(() => uiFor(view.state));
     if (sameUi(ui, reported)) return;
     reported = ui;
     options.onUiState?.(ui);
@@ -970,7 +999,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         trackingChosen = null;
       }
     },
-    applyAgentEdit: (written, step, base) => {
+    applyAgentEdit: (written, step, base, given) => {
       const was = fileText(view.state);
       let doc = written;
       let dropped: AgentEditOutcome['dropped'] = [];
@@ -979,7 +1008,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       if (base !== undefined && written === base) return { rebased: false, dropped: [] };
       const rebased = base !== undefined && base !== was;
       if (rebased) {
-        const placed = rebaseAgentEdit(was, base, written);
+        const placed = given ?? rebaseAgentEdit(was, base, written);
         doc = placed.text;
         dropped = placed.dropped.map(({ removed, insert }) => ({ removed, insert }));
       }
@@ -1085,6 +1114,11 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       typing = next;
       view.dispatch({ effects: typingCompartment.reconfigure(typingNow()) });
     },
+    setReadOnly: (on) => {
+      view.dispatch({ effects: readOnlyCompartment.reconfigure(on ? readOnlyDocument() : []) });
+      // The commands that would change the text are off, or on again.
+      report();
+    },
     setShowLineBreakMarks: (show) => {
       // As when another setting changed: nothing to redraw.
       if (show === lineBreakMarks) return;
@@ -1095,6 +1129,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     },
     setAuthor: (next: Author) => {
       author = next;
+      showOwnColor();
       view.dispatch({ effects: authorCompartment.reconfigure(authorFacet.of(author)) });
     },
     setPeople: (next) => {
@@ -1161,6 +1196,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       if (!done) options.onNothingToUndo?.(true);
       return done;
     },
+    openBlock: (where) => openAround(view, where),
+    canOpenBlock: (where) => canOpenAround(view.state, where),
     pastePlain: (text) => {
       if (!text) return;
       // With focus in a box of another part of the page, a comment, the find field, a popover, the

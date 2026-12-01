@@ -1,7 +1,8 @@
 // Cross-references as links (docs/research/quarto.md, decision 3): `@fig-plot`, `@tbl-x`, `@eq-x`,
 // `@lst-x` and `@sec-x` are drawn as the target's label and number ("Figure 2", or a section's title
 // where the file doesn't number sections) in the text's own look, with a fine dotted underline, where
-// the target exists in the file, and stay plain text where it doesn't. A click puts the caret there,
+// the target exists in the file, and as Quarto prints one whose target is not in it, in bold with a
+// question mark before the label (`?@sec-x`), where it doesn't (#1531). A click puts the caret there,
 // which shows the source (as any syntax does); ⌘-click goes to the target and scrolls the whole
 // figure, table, equation, listing or section into view (`goToTarget`). The file's labels
 // come from `{#fig-x}` attributes (images, tables, divs, headings, equations) and `#| label:` lines
@@ -19,13 +20,16 @@ import {
 } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
+import { tablesOf } from '../table/model.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { imageResolver } from './image.ts';
-import { expansionOf, includeTextsField } from './include-texts.ts';
+import { expansionOf, includesRead, includeTextsField } from './include-texts.ts';
 import { mathFacet, mathOf } from './math.ts';
 import { printedCitations } from './quarto-cites.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
 import { outerDoc, outerFacet } from './reading.ts';
+import { cellText, deletedAway } from './quarto-cell-text.ts';
+import { revealsSource } from './reveal.ts';
 
 /** The kinds of target whose chips are drawn, with the word before the number. */
 const KINDS: Readonly<Record<string, string>> = {
@@ -52,16 +56,35 @@ interface Target {
   text: string;
   pos: number;
   end: number;
+  /** Where the label was first written: its attribute block's `{`, or a chunk's `#| label:` line. */
+  at: number;
   /** A section is shown from its heading down, as far as the window goes. */
   section?: boolean;
 }
 
 /** A reference in the text: where it is, and the label it names. */
-interface Reference {
+export interface Reference {
   from: number;
   to: number;
   label: string;
 }
+
+/**
+ * Whether the character at `index` of `text` is escaped, as pandoc reads it: an odd number of
+ * backslashes just before it (`\@sec-t` is the text "@sec-t", `\\@sec-t` a backslash and a
+ * reference).
+ */
+export function escapedAt(text: string, index: number): boolean {
+  let n = 0;
+  while (index - 1 - n >= 0 && text[index - 1 - n] === '\\') n++;
+  return n % 2 === 1;
+}
+
+/** A text with each escaped `@` as the `@` it stands for: `see \\@a` is "see @a". */
+export const unescapedAt = (text: string): string =>
+  text.replace(/(\\+)@/g, (all, run: string) =>
+    run.length % 2 === 1 ? `${run.slice(0, -1)}@` : all,
+  );
 
 interface Read {
   targets: Map<string, Target>;
@@ -121,9 +144,16 @@ function read(doc: Text): Read {
     // Front matter that is never closed is not front matter.
     if (n === 1) numbered = false;
   }
-  const add = (label: string, text: string, pos: number, end: number, section = false) => {
+  const add = (
+    label: string,
+    text: string,
+    pos: number,
+    end: number,
+    at: number,
+    section = false,
+  ) => {
     if (!targets.has(label))
-      targets.set(label, { text, pos, end, ...(section ? { section } : {}) });
+      targets.set(label, { text, pos, end, at, ...(section ? { section } : {}) });
   };
   /** The first and last line of the block of text lines that line `at` is in. */
   const blockOf = (at: number): [number, number] => {
@@ -165,7 +195,7 @@ function read(doc: Text): Read {
         const chunk = CHUNK_LABEL.exec(line.text);
         if (chunk?.[1]) {
           const kind = chunk[1].slice(0, chunk[1].indexOf('-'));
-          add(chunk[1], `${KINDS[kind]} ${next(kind)}`, chunkFrom, doc.length);
+          add(chunk[1], `${KINDS[kind]} ${next(kind)}`, chunkFrom, doc.length, line.from);
           const made = targets.get(chunk[1]);
           if (made && made.pos === chunkFrom) chunkTargets.push(made);
         }
@@ -202,17 +232,19 @@ function read(doc: Text): Read {
           .trim();
         const named = sectionNumber !== '' ? `Section ${sectionNumber}` : title;
         if (named !== '') {
-          add(label, named, line.from, doc.length, true);
+          add(label, named, line.from, doc.length, line.from + (found.index ?? 0), true);
           const made = targets.get(label);
           if (made && made.pos === line.from && depth >= 0) sections.push({ target: made, depth });
         }
       } else {
         const [from, to] = extentOf(n);
-        add(label, `${KINDS[kind]} ${next(kind)}`, from, to);
+        add(label, `${KINDS[kind]} ${next(kind)}`, from, to, line.from + (found.index ?? 0));
       }
     }
     if (text.includes('@')) {
       for (const found of text.matchAll(TOKEN)) {
+        // An escaped `\@sec-t` is the text "@sec-t", no reference.
+        if (escapedAt(text, found.index)) continue;
         const from = line.from + found.index;
         references.push({ from, to: from + found[0].length, label: found[1] ?? '' });
       }
@@ -249,6 +281,11 @@ function read(doc: Text): Read {
 /** The targets of a document by their label (`fig-plot`), the first of each label. */
 export function targetsOf(doc: Text): Map<string, Target> {
   return read(doc).targets;
+}
+
+/** The references of a document (`@fig-plot`), in order, with the label each names. */
+export function referencesOf(doc: Text): readonly Reference[] {
+  return read(doc).references;
 }
 
 /**
@@ -301,13 +338,72 @@ function said(state: EditorState, text: string): string {
   const plain = blanked(text, { open: false })
     .replace(/[ \t]*\{[^}\n]*\}[ \t]*$/gm, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(TOKEN, (whole, label: string) => targets.get(label)?.text ?? whole)
+    .replace(TOKEN, (whole, label: string, at: number, all: string) =>
+      escapedAt(all, at) ? whole : (targets.get(label)?.text ?? whole),
+    )
     .replace(/(\*\*|__|\*|_|~~|`)(?=\S)(.+?)(?<=\S)\1/g, '$2');
   return printedCitations(state, plain).replace(/\s+/g, ' ').trim();
 }
 
 /** The most of a section's first paragraph a card shows. */
 const SECTION_TEXT = 240;
+
+/** How many body rows, and how many columns, of a table a card shows (#1584). */
+const CARD_ROWS = 3;
+const CARD_COLUMNS = 5;
+
+/**
+ * The first rows of the table a target is the caption of, as a small grid for its card: the header
+ * and the first body rows, each cell's text, a column's alignment kept, and how many rows are left
+ * out. Null where the target holds no table of this document (an include's, for one).
+ */
+function tableGrid(state: EditorState, target: Pick<Target, 'pos' | 'end'>): HTMLElement | null {
+  const table = tablesOf(state).find(
+    (each) => each.from >= target.pos && each.to <= target.end + 1,
+  );
+  if (!table || table.rows.length === 0) return null;
+  const columns = Math.min(table.columns, CARD_COLUMNS);
+  const wrap = document.createElement('div');
+  const grid = document.createElement('table');
+  grid.className = 'rl-xref-card-table';
+  // A row whose every cell is a pending deletion is no row of the table as it reads now.
+  const rows = table.rows.filter(
+    (row) =>
+      row.header ||
+      !row.cells.every(
+        (cell) => !cell.missing && deletedAway(state.sliceDoc(cell.textFrom, cell.textTo)),
+      ),
+  );
+  const shown = rows.slice(0, 1 + CARD_ROWS);
+  for (const row of shown) {
+    const line = grid.insertRow();
+    for (let col = 0; col < columns; col++) {
+      const cell = row.cells[col];
+      const text =
+        cell && !cell.missing ? cellText(state.sliceDoc(cell.textFrom, cell.textTo)) : '';
+      const box = document.createElement(row.header ? 'th' : 'td');
+      box.textContent = text;
+      const align = table.aligns[col];
+      if (align) box.style.textAlign = align;
+      line.append(box);
+    }
+  }
+  wrap.append(grid);
+  const left = rows.length - shown.length;
+  if (left > 0 || table.columns > columns) {
+    const more = document.createElement('div');
+    more.className = 'rl-xref-card-more';
+    const parts = [];
+    if (table.columns > columns)
+      parts.push(
+        `${table.columns - columns} more column${table.columns - columns === 1 ? '' : 's'}`,
+      );
+    if (left > 0) parts.push(`${left} more row${left === 1 ? '' : 's'}`);
+    more.textContent = `… ${parts.join(' and ')}`;
+    wrap.append(more);
+  }
+  return wrap;
+}
 
 /**
  * The card of a cross-reference (quarto-hover.ts), as Quarto's `crossrefs-hover` shows its target: a
@@ -386,6 +482,9 @@ function targetCard(view: EditorView, target: Target): LinkCard {
   } else {
     const words = caption ? said(state, caption[1] ?? '') : '';
     title.textContent = words ? `${target.text}: ${words}` : target.text;
+    // A table's first rows, as the figure's picture and the equation's formula are shown (#1584).
+    const grid = target.text.startsWith('Table') ? tableGrid(state, target) : null;
+    if (grid) body.append(grid);
   }
   return { body, goes: true };
 }
@@ -431,6 +530,65 @@ class RefWidget extends WidgetType {
   }
 }
 
+/** What a reference with no target says on hover: where it is not. */
+const missingTarget = (label: string) => `The target “${label}” isn’t in this file.`;
+
+/** The card of a reference with no target: that it is not in this file, and nowhere to go. */
+function missingCard(label: string): LinkCard {
+  const body = document.createElement('div');
+  const line = document.createElement('div');
+  line.className = 'rl-xref-card-text';
+  line.textContent = missingTarget(label);
+  body.append(line);
+  return { body, goes: false };
+}
+
+/**
+ * A reference whose label no target of the file has, as Quarto prints it: in bold, with a question
+ * mark before the label (`?@sec-methods`), which is what a part of a document says of the targets
+ * that are in the document that includes it (#1531).
+ */
+class MissingRefWidget extends WidgetType {
+  readonly label: string;
+  /** What it prints. */
+  readonly text: string;
+  readonly length: number;
+
+  constructor(label: string, length: number) {
+    super();
+    this.label = label;
+    this.text = `?@${label}`;
+    this.length = length;
+  }
+
+  override eq(other: MissingRefWidget): boolean {
+    return other.label === this.label && other.length === this.length;
+  }
+
+  override toDOM(view: EditorView): HTMLElement {
+    const link = document.createElement('span');
+    link.className = 'rl-xref rl-xref-missing';
+    // A label is no word to check the spelling of.
+    link.spellcheck = false;
+    const printed = document.createElement('strong');
+    printed.textContent = this.text;
+    link.append(printed);
+    const label = this.label;
+    linkCards.set(link, () => missingCard(label));
+    link.setAttribute('role', 'link');
+    // As the citation that has no entry reads: what is printed, then what a click does; why it is
+    // missing is the description.
+    link.setAttribute('aria-label', `${this.text}. Click to edit`);
+    link.setAttribute('aria-description', missingTarget(label));
+    link.addEventListener('mousedown', (event) => pressLink(view, event, link, this.length, null));
+    return link;
+  }
+
+  override ignoreEvent(event: Event): boolean {
+    return event.type === 'mousedown';
+  }
+}
+
 const mapped = new WeakMap<Text, Map<string, Target>>();
 
 /**
@@ -451,10 +609,25 @@ function targetsIn(state: EditorState): Map<string, Target> {
       ...target,
       pos: expansion.toDocument(target.pos),
       end: expansion.toDocument(target.end),
+      at: expansion.toDocument(target.at),
     });
   }
   mapped.set(expansion.doc, targets);
   return targets;
+}
+
+/**
+ * The label that the references of `state` print for the target `id`, "Figure 2": numbered as
+ * Quarto numbers it, across the document's includes. Undefined where the document has no such target.
+ * With `at`, the place of the attribute block that carries the id, it is undefined for a duplicate:
+ * a later block that repeats an id, which Quarto warns of and the references don't reach, they
+ * reach the first. (In a reading view the places are the outer document's, and only the label counts.)
+ */
+export function labelOf(state: EditorState, id: string, at?: number): string | undefined {
+  const target = targetsIn(state).get(id);
+  if (!target) return undefined;
+  if (at !== undefined && !state.facet(outerFacet) && target.at !== at) return undefined;
+  return target.text;
 }
 
 /** The chips of the references in `state`; none outside a pandoc file or in Plain. */
@@ -462,18 +635,23 @@ export function refDecorations(state: EditorState): DecorationSet {
   if (state.facet(dialectFacet) !== 'pandoc') return Decoration.none;
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const { references } = read(state.doc);
+  if (references.length === 0) return Decoration.none;
   const targets = targetsIn(state);
-  if (targets.size === 0 || references.length === 0) return Decoration.none;
+  // A reference that no target answers is called missing only where every file that could hold the
+  // target has been read, and not in a reading view, whose targets are the outer document's (#1531).
+  const mayBeMissing = !state.facet(outerFacet) && includesRead(state);
+  if (targets.size === 0 && !mayBeMissing) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
   const ranges: Range<Decoration>[] = [];
   for (const { from, to, label } of references) {
     const target = targets.get(label);
-    if (!target) continue;
+    if (!target && !mayBeMissing) continue;
     if (ledger && from >= ledger.from) break;
-    if (state.selection.ranges.some((range) => range.from <= to && range.to >= from)) continue;
-    ranges.push(
-      Decoration.replace({ widget: new RefWidget(target.text, target, to - from) }).range(from, to),
-    );
+    if (revealsSource(state, from, to)) continue;
+    const widget = target
+      ? new RefWidget(target.text, target, to - from)
+      : new MissingRefWidget(label, to - from);
+    ranges.push(Decoration.replace({ widget }).range(from, to));
   }
   return Decoration.set(ranges, true);
 }

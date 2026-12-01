@@ -154,6 +154,113 @@ describe('pasting list items into an empty item', () => {
   );
 });
 
+// #1566, build 23's Test Drive: items cut from a loose list (a blank line between them), pasted
+// into an empty nested item, went in as text, `  -   - text`: two markers on one line, an item
+// in an item. Items with blank lines between are items as well, and take the target's spacing.
+describe('pasting the items of a loose list into an empty item (#1566)', () => {
+  scriptRows(
+    both([
+      {
+        name: 'one item, at depth 1',
+        doc: '- one⏎- ‸⏎',
+        paste: '- pasted⏎⏎',
+        off: { file: '- one⏎- pasted⏎', caret: '- one⏎- pasted‸⏎' },
+        on: { newest: '- one⏎- pasted⏎' },
+      },
+      {
+        name: 'two items, at depth 1',
+        doc: '- one⏎- ‸⏎',
+        paste: '- a⏎⏎- b',
+        off: { file: '- one⏎- a⏎- b⏎', caret: '- one⏎- a⏎- b‸⏎' },
+        on: { newest: '- one⏎- a⏎- b⏎' },
+      },
+      {
+        name: 'one item, at depth 2, cut with its indentation',
+        doc: '- one⏎  - two⏎  - ‸⏎',
+        paste: '  - pasted⏎⏎',
+        off: { file: '- one⏎  - two⏎  - pasted⏎', caret: '- one⏎  - two⏎  - pasted‸⏎' },
+        on: { newest: '- one⏎  - two⏎  - pasted⏎' },
+      },
+      {
+        name: 'two items, at depth 2, cut with their indentation',
+        doc: '- one⏎  - two⏎  - ‸⏎',
+        paste: '  - a⏎⏎- b⏎',
+        off: { file: '- one⏎  - two⏎  - a⏎  - b⏎' },
+        on: { newest: '- one⏎  - two⏎  - a⏎  - b⏎' },
+      },
+      {
+        name: 'two items, at depth 2 of a loose list: the list’s blank lines',
+        doc: '- one⏎⏎  - two⏎⏎  - ‸⏎⏎- three⏎',
+        paste: '- a⏎⏎- b',
+        off: { file: '- one⏎⏎  - two⏎⏎  - a⏎⏎  - b⏎⏎- three⏎' },
+        on: { newest: '- one⏎⏎  - two⏎⏎  - a⏎⏎  - b⏎⏎- three⏎' },
+      },
+      {
+        name: 'an item with a nested one after a blank line, at depth 2',
+        doc: '- one⏎  - two⏎  - ‸⏎',
+        paste: '- a⏎⏎  - b⏎⏎- c',
+        off: { file: '- one⏎  - two⏎  - a⏎    - b⏎  - c⏎' },
+        on: { newest: '- one⏎  - two⏎  - a⏎    - b⏎  - c⏎' },
+      },
+    ]),
+  );
+});
+
+// #1652, the review of #1634: at depth 3 and 4. Items cut from that deep in a list come with the
+// indentation their lines share, which wasn't read as items: Track Changes off wrote them as text
+// after the marker (`    -     - a`), and on refused them. The shared indentation is the list's,
+// and goes; the items fill the empty item, loose or tight, in both modes.
+describe('pasting list items into an empty item at depth 3 and 4 (#1652)', () => {
+  const nest = (rows: Row[]): Script[] =>
+    both(rows).map((script) => ({ ...script, keys: ['Enter', 'Tab', ...script.keys] }));
+  scriptRows(
+    nest([
+      {
+        name: 'at depth 3, a loose paste',
+        doc: '- o⏎  - t‸⏎',
+        paste: '- a⏎⏎- b⏎⏎',
+        off: { file: '- o⏎  - t⏎    - a⏎    - b⏎' },
+        on: { newest: '- o⏎  - t⏎    - a⏎    - b⏎', original: '- o⏎  - t⏎' },
+      },
+      {
+        name: 'at depth 3, tight, cut with its indentation',
+        doc: '- o⏎  - t‸⏎',
+        paste: '    - a⏎    - b',
+        off: { file: '- o⏎  - t⏎    - a⏎    - b⏎' },
+        on: { newest: '- o⏎  - t⏎    - a⏎    - b⏎', original: '- o⏎  - t⏎' },
+      },
+      {
+        name: 'at depth 3, loose, cut with its indentation, before a sibling',
+        doc: '- o⏎  - t‸⏎- z⏎',
+        paste: '    - a⏎⏎    - b⏎',
+        off: { file: '- o⏎  - t⏎    - a⏎    - b⏎- z⏎' },
+        on: { newest: '- o⏎  - t⏎    - a⏎    - b⏎- z⏎', original: '- o⏎  - t⏎- z⏎' },
+      },
+      {
+        name: 'at depth 3, nested items cut with their indentation',
+        doc: '- o⏎  - t‸⏎',
+        paste: '      - a⏎        - b⏎      - c',
+        off: { file: '- o⏎  - t⏎    - a⏎      - b⏎    - c⏎' },
+        on: { newest: '- o⏎  - t⏎    - a⏎      - b⏎    - c⏎', original: '- o⏎  - t⏎' },
+      },
+      {
+        name: 'at depth 4, tight',
+        doc: '- o⏎  - t⏎    - u‸⏎',
+        paste: '- a⏎- b',
+        off: { file: '- o⏎  - t⏎    - u⏎      - a⏎      - b⏎' },
+        on: { newest: '- o⏎  - t⏎    - u⏎      - a⏎      - b⏎', original: '- o⏎  - t⏎    - u⏎' },
+      },
+      {
+        name: 'at depth 4, loose, cut with its indentation',
+        doc: '- o⏎  - t⏎    - u‸⏎',
+        paste: '      - a⏎⏎      - b',
+        off: { file: '- o⏎  - t⏎    - u⏎      - a⏎      - b⏎' },
+        on: { newest: '- o⏎  - t⏎    - u⏎      - a⏎      - b⏎', original: '- o⏎  - t⏎    - u⏎' },
+      },
+    ]),
+  );
+});
+
 describe('pasting list items into the empty sub-item Return and Tab just made (#1371)', () => {
   /** Return and Tab at the caret, then the paste: the keys a person nests items with. */
   const nest = (rows: Row[]): Script[] =>
@@ -224,6 +331,56 @@ describe('pasting list items into the empty sub-item Return and Tab just made (#
       },
     ]),
   );
+});
+
+// #1567, build 23's Test Drive, step 12.2: with a block after the list, the empty sub-item that
+// Return and Tab open reads to the file as the underline of the item's text, and a tracked paste
+// into it lost the first item's bullet and level (`  Ship…`), and rejecting it all took the blank
+// line before the block (`launchCaret`). It is written against the file now: Return, Tab and the
+// text as one insertion, the same structure as the untracked paste, and the text as it was when
+// every change is rejected.
+describe('Return, Tab and a paste or a word, before another block (#1567)', () => {
+  const doc = '### Paste target⏎⏎- Plan the beta⏎- Plan the launch‸⏎⏎## Caret⏎';
+  const start = doc.replace('‸', '');
+  const three = '- Ship⏎  - Collect⏎- Write';
+  const pasted =
+    '### Paste target⏎⏎- Plan the beta⏎- Plan the launch⏎  - Ship⏎    - Collect⏎  - Write⏎⏎## Caret⏎';
+  const scripts: Script[] = [false, true].flatMap((tc) => {
+    const on = tc ? 'on' : 'off';
+    const expect = (newest: string): Script['expect'] =>
+      tc ? { newest, original: start } : { file: newest };
+    return [
+      {
+        name: `three lines, one nested, Track Changes ${on}`,
+        doc,
+        keys: ['Enter', 'Tab', { paste: three.replaceAll('⏎', '\n') }],
+        tc,
+        expect: expect(pasted),
+      },
+      {
+        name: `the same with a paragraph after the list, Track Changes ${on}`,
+        doc: '- a‸⏎⏎Text⏎',
+        keys: ['Enter', 'Tab', { paste: three.replaceAll('⏎', '\n') }],
+        tc,
+        expect: tc
+          ? { newest: '- a⏎  - Ship⏎    - Collect⏎  - Write⏎⏎Text⏎', original: '- a⏎⏎Text⏎' }
+          : { file: '- a⏎  - Ship⏎    - Collect⏎  - Write⏎⏎Text⏎' },
+      },
+      {
+        name: `a word typed, Track Changes ${on}`,
+        doc,
+        keys: ['Enter', 'Tab', { type: 'x' }, { type: 'y' }],
+        tc,
+        expect: {
+          ...expect('### Paste target⏎⏎- Plan the beta⏎- Plan the launch⏎  - xy⏎⏎## Caret⏎'),
+          ...(tc
+            ? {}
+            : { caret: '### Paste target⏎⏎- Plan the beta⏎- Plan the launch⏎  - xy‸⏎⏎## Caret⏎' }),
+        },
+      },
+    ];
+  });
+  scriptRows(scripts);
 });
 
 describe('pasting list items into the middle of an item', () => {
@@ -335,11 +492,11 @@ describe('pastes that are not list items go in as text', () => {
         on: { newest: '- one⏎- twomore⏎' },
       },
       {
-        name: 'list items with a blank line between',
+        name: 'an item with a second paragraph',
         doc: '- one⏎- two‸⏎',
-        paste: '- a⏎⏎- b',
-        off: { file: '- one⏎- two- a⏎⏎- b⏎' },
-        on: { newest: '- one⏎- two- a⏎⏎- b⏎' },
+        paste: '- a⏎⏎  more',
+        off: { file: '- one⏎- two- a⏎⏎  more⏎' },
+        on: { newest: '- one⏎- two- a⏎⏎  more⏎' },
       },
       {
         name: 'list items into a paragraph outside any list (a follow-up, #510)',
@@ -576,6 +733,8 @@ describe('a paste at every caret of a list', () => {
           }
         }
         expect(failures).toEqual([]);
+        // At most 4.4 s on a development Mac: the 13.6 s that #1837 gave three minutes was the block
+        // types' grays asked of the format at every paste (#1601), which a keystroke no longer pays.
       }, 60_000);
     }
   }

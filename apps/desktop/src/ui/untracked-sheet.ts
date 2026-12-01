@@ -4,7 +4,6 @@
 // Escape are Cancel, so that a person who types and presses Return doesn't make an untracked edit by
 // habit; Make Edit is a click, or ⌘↩.
 
-import { UNTRACKED_DETAILS, UNTRACKED_TITLE } from '@redlines/editor';
 import type {
   UntrackedAnswer,
   UntrackedAsker,
@@ -12,6 +11,10 @@ import type {
   UntrackedWords,
 } from '@redlines/editor';
 import type { UntrackedAnswers } from '../untracked-answers.ts';
+
+/** How long the sheet waits before a key or a click answers it: the key that raised it may still
+ * be down, and a Return typed fast was meant for the text. */
+const SETTLE_MS = 150;
 
 interface UntrackedSheetOptions {
   /** The window the sheet is attached to. */
@@ -27,7 +30,7 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
   const { container, answers } = options;
   let open = false;
 
-  const ask = (reason: UntrackedReason, words?: UntrackedWords): Promise<UntrackedAnswer> =>
+  const ask = (reason: UntrackedReason, words: UntrackedWords): Promise<UntrackedAnswer> =>
     new Promise((resolve) => {
       open = true;
       const backdrop = document.createElement('div');
@@ -40,15 +43,16 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
       const title = document.createElement('div');
       title.id = 'rl-sheet-title';
       title.className = 'rl-sheet-title';
-      title.textContent = words?.title ?? UNTRACKED_TITLE;
-      // A question with its own words has no detail line, and no "Don't ask again": it decides
-      // other people's changes, and is asked every time (design §3.4).
+      // The title says what can't be tracked, or what accepting decides, and asks (#1601).
+      title.textContent = words.title;
+      // A question of accepting has no detail line, and no "Don't ask again": it decides other
+      // people's changes, and is asked every time (design §3.4).
       const own = reason === 'accept-pending';
       const detail = document.createElement('div');
       detail.id = 'rl-sheet-detail';
       detail.className = 'rl-sheet-detail';
-      if (!own) {
-        detail.textContent = UNTRACKED_DETAILS[reason];
+      if (!own && words.detail) {
+        detail.textContent = words.detail;
         sheet.setAttribute('aria-describedby', 'rl-sheet-detail');
       }
       const label = document.createElement('label');
@@ -68,13 +72,15 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
       make.textContent = 'Make Edit';
       buttons.append(cancel, make);
       if (own) sheet.append(title, buttons);
-      else sheet.append(title, detail, label, buttons);
+      else sheet.append(title, ...(words.detail ? [detail] : []), label, buttons);
       backdrop.append(sheet);
       container.append(backdrop);
       cancel.focus();
       // The key that raised the sheet may still be down: its release must not answer it.
       const opened = Date.now();
-      const settled = () => Date.now() - opened > 150;
+      const settled = () => Date.now() - opened > SETTLE_MS;
+      // Once it answers keys, the sheet says so (`data-ready`), for a check that presses one.
+      setTimeout(() => sheet.setAttribute('data-ready', ''), SETTLE_MS + 10);
 
       const done = (answer: UntrackedAnswer) => {
         if (answer === 'make' && check.checked) answers.skip(options.path());
@@ -87,15 +93,17 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
       make.addEventListener('click', () => settled() && done('make'));
       backdrop.addEventListener('keydown', (event) => {
         const focusable = own ? [cancel, make] : [check, cancel, make];
+        // A key pressed as the sheet opens (the Return after a word typed fast) answers nothing: it
+        // was meant for the text, and the sheet waits until it can have been seen.
         if (event.key === 'Escape') {
           event.preventDefault();
-          done('cancel');
+          if (settled()) done('cancel');
         } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          done('make');
+          if (settled()) done('make');
         } else if (event.key === 'Enter' && event.target !== make) {
           event.preventDefault();
-          done('cancel');
+          if (settled()) done('cancel');
         } else if (event.key === 'Tab') {
           // The sheet is modal: the keyboard stays in it.
           event.preventDefault();

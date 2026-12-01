@@ -85,15 +85,42 @@ function itemOf(text: string, node: Node): PastedItem | null {
 /** The start of a paste of list items: a marker and text, after any line breaks and up to 3 spaces. */
 export const LOOKS_LIKE_ITEMS = /^[\r\n]*[ ]{0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+\S/;
 
+/** `text` without the spaces that all its lines with text start with: the indentation a paste of
+ * lines from a nested list brings. A text with a tab in that indentation is as it is. */
+function withoutSharedIndent(text: string): string {
+  const lines = text.split('\n');
+  let shared = Infinity;
+  for (const line of lines) {
+    if (line.trim() === '') continue;
+    const lead = /^[ \t]*/.exec(line)![0];
+    if (lead.includes('\t')) return text;
+    shared = Math.min(shared, lead.length);
+  }
+  if (!Number.isFinite(shared) || shared === 0) return text;
+  return lines.map((line) => line.slice(Math.min(shared, /^ */.exec(line)![0].length))).join('\n');
+}
+
 /**
  * The list items a pasted text is, or null when it is anything else: a text whose blocks are all
- * lists, with no blank line in it, whose items hold only text and nested items.
+ * lists, whose items hold only text and nested items. The items of a loose list are items as well
+ * (#1566): they take the target list's spacing, as every pasted item does, and the
+ * blank lines between them go.
  */
+/** Whether a paste starts as list items do, once the indentation its lines share is gone: the
+ * cheap test before `pastedItems` reads it. */
+export function looksLikeItems(raw: string): boolean {
+  return LOOKS_LIKE_ITEMS.test(
+    withoutSharedIndent(raw.replace(/\r\n?/g, '\n').replace(/^\n+/, '')),
+  );
+}
+
 export function pastedItems(raw: string): PastedItem[] | null {
+  // Items cut from deep in a list come with the indentation their lines share (#1652): it is the
+  // list's, not theirs, and goes, as it would in a paste at the top of the document.
+  const pasted = withoutSharedIndent(raw.replace(/\r\n?/g, '\n').replace(/^\n+/, ''));
   // The head first, on the text as it is, so that a long paste that is no list costs nothing.
-  if (!LOOKS_LIKE_ITEMS.test(raw)) return null;
-  const text = raw.replace(/\r\n?/g, '\n').replace(/^\n+/, '').trimEnd();
-  if (/\n[ \t]*\n/.test(text)) return null;
+  if (!LOOKS_LIKE_ITEMS.test(pasted)) return null;
+  const text = pasted.trimEnd();
   const items: PastedItem[] = [];
   for (let list = markdown.parse(text).topNode.firstChild; list; list = list.nextSibling) {
     if (list.name !== 'BulletList' && list.name !== 'OrderedList') return null;

@@ -388,11 +388,11 @@ character-level three-way merge wrote invalid markup in 0.6–2%.
   suggestion, with both decisions noted, for someone to decide again.
 - Three or more copies merge one at a time, in a fixed order.
 
-None of this is built:
-- there is no merge driver, no three-way merge, and no recovery from git conflict markers in the
-  ledger;
-- outside edits are reloaded or set aside with a notice (`document.ts`), not shown as tracked changes
-  as design §7.3 says.
+What is built is the third case's window side (#1352, design §7.3): a change on disk under a
+window's unsaved edits comes in as tracked changes by its writer, placed among the edits as an
+agent's edit over a stale base is (`outsideChange`, then `rebaseAgentEdit`, in `packages/editor`).
+The rest isn't built: there is no merge driver, no three-way merge of two copies that both have
+edits of their own, and no recovery from git conflict markers in the ledger.
 
 ### 4.9 Identity, invitations and roles
 

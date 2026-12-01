@@ -234,7 +234,7 @@ describe('the Highlight command', () => {
   });
 
   it('says the format’s words when it refuses, and changes nothing', () => {
-    const code = file('Use `code` here.', PEOPLE);
+    const code = file('Use\n\n```\ncode\n```\n\nhere.', PEOPLE);
     const { editor, notices } = mount(code);
     select(editor, 'od');
     expect(editor.commands.run(HIGHLIGHT_COMMAND)).toBe(false);
@@ -242,10 +242,18 @@ describe('the Highlight command', () => {
     expect(notices[0]).toContain("A highlight can't be made inside code");
     expect(notices[0]).not.toMatch(/comment can't/);
     expect(doc(editor)).toBe(code);
-    // The whole code span is fine.
-    select(editor, '`code`');
+    // Text outside the code is fine.
+    select(editor, 'here');
     expect(editor.commands.run(HIGHLIGHT_COMMAND)).toBe(true);
     expect(notices).toHaveLength(1);
+  });
+
+  it('takes a code span in whole where the selection ends in it (#1601)', () => {
+    const { editor, notices } = mount(file('Use `code` here.', PEOPLE));
+    select(editor, 'od');
+    expect(editor.commands.run(HIGHLIGHT_COMMAND)).toBe(true);
+    expect(notices).toEqual([]);
+    expect(doc(editor)).toMatch(/Use <!--hl (\w+)-->`code`<!--\/\1--> here\./);
   });
 
   it('takes no highlight in Plain, to make or to remove, and says so', () => {
@@ -419,7 +427,7 @@ describe('the Highlight command and the view', () => {
   });
 
   it('leaves a document shown Clean as it was when the highlight is refused', () => {
-    const { editor, notices } = mount(file('Use `code` here.', PEOPLE));
+    const { editor, notices } = mount(file('Use\n\n```\ncode\n```\n\nhere.', PEOPLE));
     select(editor, 'od');
     expect(editor.commands.run(HIGHLIGHT_COMMAND)).toBe(false);
     expect(editor.getUiState().view).toBe('clean');

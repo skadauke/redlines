@@ -10,12 +10,22 @@
 // and while there are no unsaved edits each is written to the file as it lands, so the file holds
 // what the screen shows (design: Where the tools run, Saving).
 //
-// A change on disk that is nothing but the work of the author's agents, such as Claude for Ada
-// writing with the `redlines` command line in a terminal, is a step too, which Undo takes back
-// (`agentWorkOf`). Any other change on disk is a reload, which starts the history over.
+// A change on disk is a step too, which Undo takes back, named for the author's agents when it is
+// nothing but their work, such as Claude for Ada writing with the `redlines` command line in a
+// terminal (`agentWorkOf`). While there are unsaved edits, what changed on disk comes in as tracked
+// changes by its writer, under the edits (`outsideChange`, #1352), and a notice says what came in;
+// only where it can't be placed among them do the edits stay apart, and Save asks before it
+// overwrites the file.
 
-import type { AgentStep, Editor } from '@redlines/editor';
-import { agentWorkOf, type Handle } from '@redlines/format';
+import {
+  CHANGED_ON_DISK_NAME,
+  outsideChange,
+  placedWhole,
+  rebaseAgentEdit,
+  type AgentStep,
+  type Editor,
+} from '@redlines/editor';
+import { agentWorkOf, parse, type Handle } from '@redlines/format';
 import { documentKind, markdownDialect } from './file-names.ts';
 import {
   basename,
@@ -27,6 +37,7 @@ import {
   NotUtf8Error,
   type Host,
 } from './host.ts';
+import type { Message, MessageKind } from './ui/messages.ts';
 
 export interface DocumentState {
   /** The file, or null for a document that was never saved. */
@@ -37,10 +48,20 @@ export interface DocumentState {
   /** A message for the person, such as a conflict with the file on disk. */
   notice: string | null;
   /**
+   * What the notice is (#1556), which decides where it shows: news (the file asks everyone to track
+   * changes, or it changed on disk), what was refused, or a warning. Set with the notice.
+   */
+  noticeKind?: MessageKind;
+  /**
    * An agent's edits are being written to the file: nothing is unsaved, but it isn't on disk yet,
    * so quitting must wait for it.
    */
   writing: boolean;
+  /**
+   * The document is the app's own text, shown to be read (`showReadOnly`): nothing changes it, and
+   * it has no file. Absent for any other document.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -54,6 +75,20 @@ export function isEdited(state: DocumentState, draftsPending = false): boolean {
 }
 
 export const CHANGED_ON_DISK = 'This file changed on disk. Your unsaved edits are kept.';
+/**
+ * What a change on disk brought in under unsaved edits (#1352): `marks` tracked changes by
+ * `writer`, who is "Changed on disk" when the file names no one, and `untracked` plain edits that
+ * came in as they were written, which no suggestion could hold.
+ */
+export function mergedFromDisk(writer: string, marks: number, untracked = 0): string {
+  const by = writer === CHANGED_ON_DISK_NAME ? 'Changed on disk' : `Changed on disk by ${writer}`;
+  const count = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'}`;
+  const plain = untracked > 0 ? `${count(untracked)} not tracked` : '';
+  if (marks === 0) {
+    return `${by}, and merged with your unsaved edits${plain ? `: ${plain}` : ''}.`;
+  }
+  return `${by}: ${count(marks)}, now in your review${plain ? `, and ${plain}` : ''}.`;
+}
 export const DELETED_ON_DISK = 'This file was moved or deleted. Save to keep it.';
 export const NOT_WATCHED =
   'Redlines can’t watch this file for changes. Reopen it to see changes made elsewhere.';
@@ -66,7 +101,7 @@ export const TRACKING_FOR_EVERYONE =
   'Track Changes is on, because this file asks everyone to track their changes.';
 const CHANGED_NOT_UTF8 = 'This file changed on disk and is no longer UTF-8 text.';
 /** How a Save was asked for. */
-export interface SaveOptions {
+interface SaveOptions {
   /**
    * The person asked for it (the Save and Save As… commands, the close question's Save): a
    * failure is said in a sheet too, in this window (#1443). A save made for someone else (the
@@ -111,6 +146,9 @@ const UNTITLED = 'Untitled';
 type DocumentEditor = Pick<
   Editor,
   | 'getDoc'
+  | 'undo'
+  | 'redo'
+  | 'setTracking'
   | 'getParsed'
   | 'setDoc'
   | 'setKind'
@@ -118,6 +156,7 @@ type DocumentEditor = Pick<
   | 'applyAgentEdit'
   | 'recordView'
   | 'recordTracking'
+  | 'setReadOnly'
 >;
 
 /**
@@ -134,6 +173,11 @@ export interface DocumentSession {
   readonly members: number;
   /** Has the file written, by the leader: the text it holds, or null when it couldn't. */
   save(): Promise<string | null>;
+  /**
+   * This window, the leader, wrote the file by its own Save: tells the other windows what it holds,
+   * for none of them asked, and each shows the document as edited until told (#1596).
+   */
+  shareSaved(text: string): void;
 }
 
 /** Line breaks as the session keeps them, for a window that has only the session's text. */
@@ -207,6 +251,11 @@ export class DocumentController {
   readonly #carryPictures: ((from: string, to: string) => Promise<boolean>) | null;
   /** Counts the document's changes on disk that became steps, for each its own group. */
   #diskSteps = 0;
+  /**
+   * The last change on disk brought in under unsaved edits: the file's text before it, and the
+   * editor's before and after. A file changed back takes that step back (#1620).
+   */
+  #lastMerge: { file: string; before: string; after: string } | null = null;
   /** Counts the documents this window has held: a new one each time another replaces it. */
   #generation = 0;
   /** The session this document is in, with other windows, or null. */
@@ -259,7 +308,12 @@ export class DocumentController {
    */
   get untouched(): boolean {
     return (
-      this.#state.path === null && !this.#state.dirty && !this.#isRunLive() && !this.#hasDraft()
+      this.#state.path === null &&
+      !this.#state.dirty &&
+      // A document to read is something, though it has no file and nothing unsaved (#1597).
+      !this.#state.readOnly &&
+      !this.#isRunLive() &&
+      !this.#hasDraft()
     );
   }
 
@@ -268,7 +322,7 @@ export class DocumentController {
    * isn't a document opens nothing, and says so: nothing is asked of the document that is open.
    */
   async open(path: string): Promise<void> {
-    if (!isDocument(path)) return this.#fail(NOT_A_DOCUMENT, path);
+    if (!isDocument(path)) return this.#fail({ kind: 'refusal', text: NOT_A_DOCUMENT }, path);
     if (!(await this.#confirmReplace())) return;
     const before = this.#editor.getDoc();
     let text: string;
@@ -289,7 +343,7 @@ export class DocumentController {
    */
   couldNotOpen(path: string, reason: unknown): void {
     if (isDocument(path) && reason !== NOT_A_DOCUMENT) this.#failToOpen(basename(path), reason);
-    else this.#fail(NOT_A_DOCUMENT, reason);
+    else this.#fail({ kind: 'refusal', text: NOT_A_DOCUMENT }, reason);
   }
 
   /**
@@ -308,7 +362,8 @@ export class DocumentController {
     if (!file) return;
     // The panel lets through any file of a type that conforms to plain text's, which the host
     // refuses before reading it; the same for a host that reads it anyway.
-    if (!isDocument(file.path)) return this.#fail(NOT_A_DOCUMENT, file.path);
+    if (!isDocument(file.path))
+      return this.#fail({ kind: 'refusal', text: NOT_A_DOCUMENT }, file.path);
     if (this.untouched) {
       this.#load(file.path, file.text);
       return;
@@ -336,6 +391,17 @@ export class DocumentController {
   }
 
   /**
+   * Shows `text` as a document the person reads and can't edit, under `name` (#1597): the app's own
+   * text, such as its acknowledgements. It has no file and nothing unsaved, so closing and quitting
+   * ask nothing about it, and nothing changes it (`Editor.setReadOnly`). Save writes a copy, where
+   * the person says (`saveAs`), which is an ordinary document. Another document opened in the
+   * window is editable.
+   */
+  async showReadOnly(name: string, text: string): Promise<void> {
+    if (await this.#confirmReplace()) this.#load(null, text, text, name);
+  }
+
+  /**
    * Saves the unsaved edits, or asks where when there is no file yet. When the file changed on
    * disk since the editor last synced with it, asks first whether to overwrite it. Resolves to
    * whether the edits are saved.
@@ -349,7 +415,7 @@ export class DocumentController {
     if (this.#session && !this.#session.leading) {
       const text = await this.#session.save();
       if (text === null) {
-        this.#say(`Couldn’t save ${this.#state.name}.`);
+        this.#say({ kind: 'warning', text: `Couldn’t save ${this.#state.name}.` });
         return options.tell ? this.#saveFailed(SESSION_DID_NOT_SAVE) : false;
       }
       this.savedBySession(text);
@@ -371,10 +437,12 @@ export class DocumentController {
     try {
       await this.#host.write(path, text);
     } catch (error) {
-      this.#fail(`Couldn’t save ${this.#state.name}.`, error);
+      this.#fail({ kind: 'warning', text: `Couldn’t save ${this.#state.name}.` }, error);
       return options.tell ? this.#saveFailed(whyNotWritten(error)) : false;
     }
     this.#saved(path, text);
+    // The other windows of the document didn't ask: they hear it from here (#1596).
+    this.#session?.shareSaved(text);
     return true;
   }
 
@@ -409,7 +477,7 @@ export class DocumentController {
       // A name that isn't a document's says so, and nothing was written.
       const why =
         error instanceof NotADocumentError ? error.message : `Couldn’t save ${this.#state.name}.`;
-      this.#fail(why, error);
+      this.#fail({ kind: 'warning', text: why }, error);
       // A Save As… the person chose, from the menu or the sheet, says why in a sheet again.
       return options.tell ? this.#saveFailed(whyNotWritten(error)) : false;
     }
@@ -429,7 +497,7 @@ export class DocumentController {
       if (relinked && this.#state.path === path) {
         if (await this.save()) return true;
         // The file holds the old links: said, and Save writes them once it can.
-        this.#update({ notice: PICTURE_LINKS_NOT_SAVED });
+        this.#update({ notice: PICTURE_LINKS_NOT_SAVED, noticeKind: 'warning' });
         return false;
       }
     }
@@ -447,14 +515,20 @@ export class DocumentController {
     const typed = newName.trim();
     if (typed === '') return false;
     if (!isFileName(typed)) {
-      this.#update({ notice: `“${typed}” isn’t a name a file can have.` });
+      this.#update({
+        notice: `“${typed}” isn’t a name a file can have.`,
+        noticeKind: 'refusal',
+      });
       return false;
     }
     const wanted = withExtension(typed, this.#state.name);
     if (wanted === this.#state.name) return true;
     // The other windows of the document would go on with the old name (#1350).
     if (this.#inOtherWindows()) {
-      this.#update({ notice: 'Close the document’s other windows to rename it.' });
+      this.#update({
+        notice: 'Close the document’s other windows to rename it.',
+        noticeKind: 'refusal',
+      });
       return false;
     }
     const folder = dirname(path);
@@ -463,9 +537,12 @@ export class DocumentController {
       await this.#host.rename(path, target);
     } catch (error) {
       if (error instanceof FileExistsError) {
-        this.#update({ notice: `There is already a file called ${wanted}.` });
+        this.#update({
+          notice: `There is already a file called ${wanted}.`,
+          noticeKind: 'refusal',
+        });
       } else {
-        this.#fail(`Couldn’t rename ${this.#state.name}.`, error);
+        this.#fail({ kind: 'refusal', text: `Couldn’t rename ${this.#state.name}.` }, error);
       }
       return false;
     }
@@ -490,19 +567,22 @@ export class DocumentController {
     if (path === null) return this.saveAs();
     // The other windows of the document would go on at the old place (#1350).
     if (this.#inOtherWindows()) {
-      this.#update({ notice: 'Close the document’s other windows to move it.' });
+      this.#update({
+        notice: 'Close the document’s other windows to move it.',
+        noticeKind: 'refusal',
+      });
       return false;
     }
     let target: string | null;
     try {
       target = await this.#host.chooseMoveTarget(path);
     } catch (error) {
-      this.#fail(`Couldn’t move ${this.#state.name}.`, error);
+      this.#fail({ kind: 'refusal', text: `Couldn’t move ${this.#state.name}.` }, error);
       return false;
     }
     if (target === null || target === path || this.#state.path !== path) return false;
     if (!isDocument(target)) {
-      this.#update({ notice: SAVES_DOCUMENTS_ONLY_TO_MOVE });
+      this.#update({ notice: SAVES_DOCUMENTS_ONLY_TO_MOVE, noticeKind: 'refusal' });
       return false;
     }
     // An agent's edit being written goes to the file where it is now.
@@ -512,16 +592,23 @@ export class DocumentController {
       left = await this.#host.moveFile(path, target);
     } catch (error) {
       if (error instanceof FileExistsError) {
-        this.#update({ notice: `There is already a file called ${basename(target)} there.` });
+        this.#update({
+          notice: `There is already a file called ${basename(target)} there.`,
+          noticeKind: 'refusal',
+        });
       } else {
-        this.#fail(`Couldn’t move ${this.#state.name}.`, error);
+        this.#fail({ kind: 'refusal', text: `Couldn’t move ${this.#state.name}.` }, error);
       }
       return false;
     }
     if (this.#state.path !== path) return true;
     const clean = !this.#state.dirty;
     // Copied across volumes with the original left behind: the document is the copy, and says so.
-    this.#update({ path: target, name: basename(target), ...(left ? { notice: left } : {}) });
+    this.#update({
+      path: target,
+      name: basename(target),
+      ...(left ? { notice: left, noticeKind: 'warning' } : {}),
+    });
     this.#editor.setKind(documentKind(target) ?? 'markdown', markdownDialect(target) ?? 'gfm');
     this.#watch(target);
     if (dirname(path) === dirname(target) || !this.#carryPictures) return true;
@@ -531,7 +618,7 @@ export class DocumentController {
     });
     if (!relinked || this.#state.path !== target) return true;
     if (clean && (await this.save())) return true;
-    this.#update({ notice: PICTURE_LINKS_NOT_SAVED });
+    this.#update({ notice: PICTURE_LINKS_NOT_SAVED, noticeKind: 'warning' });
     return true;
   }
 
@@ -556,8 +643,10 @@ export class DocumentController {
   }
 
   /**
-   * Called when the file changes on disk. Without unsaved edits the document reloads; with them,
-   * the edits stay in the editor, the file stays as it is, and a notice says so.
+   * Called when the file changes on disk. Without unsaved edits the document takes the file's text,
+   * as a step; with them, what changed comes in under the edits as tracked changes, and a notice
+   * says what came in. Where it can't, the edits stay in the editor, the file stays as it is, and a
+   * notice says so.
    */
   async externalChange(): Promise<void> {
     // The leader sees the file; this window gets what it saved, and what changed arrives as edits.
@@ -576,12 +665,17 @@ export class DocumentController {
     if (text === GONE || text === NOT_UTF8) {
       // The document stays as it is, with or without edits, and Save writes it back.
       this.#disk = null;
-      this.#update({ notice: text === GONE ? DELETED_ON_DISK : CHANGED_NOT_UTF8 });
+      this.#update({
+        notice: text === GONE ? DELETED_ON_DISK : CHANGED_NOT_UTF8,
+        noticeKind: 'warning',
+      });
       return;
     }
     // The echo of our own save, or nothing new.
     if (text === this.#disk) return;
     this.#disk = text;
+    const lastMerge = this.#lastMerge;
+    this.#lastMerge = null;
     if (text === this.#editor.getDoc()) {
       // The file now holds what the editor shows, such as a deleted file put back.
       this.#base = text;
@@ -591,42 +685,143 @@ export class DocumentController {
       // A file that newly asks everyone to track changes is read as one that is opened: the editor
       // turns Track Changes on (`reloadDoc`), and the person is told why (design §5.4, #364).
       const newlyAsks = this.#takeFromDisk(text);
-      this.#update({ dirty: false, notice: newlyAsks ? TRACKING_FOR_EVERYONE : null });
-    } else {
+      this.#update({
+        dirty: false,
+        notice: newlyAsks ? TRACKING_FOR_EVERYONE : null,
+        noticeKind: 'news',
+      });
+    } else if (text === this.#base) {
       // A file changed back to the base is no conflict.
-      this.#update({ notice: text === this.#base ? null : CHANGED_ON_DISK });
+      this.#update({ notice: null });
+    } else if (
+      lastMerge?.file === text &&
+      this.#editor.getDoc() === lastMerge.after &&
+      this.#takeBack(text, lastMerge.before)
+    ) {
+      // The file changed back to what it was before the last change came in, and nothing was done
+      // since: that change is taken back, rather than another put on it that undoes it.
+      this.#update({ notice: null });
+    } else {
+      // What came in, or that the change on disk stays apart from the edits: news either way.
+      const merged = this.#mergeFromDisk(text);
+      this.#update({ notice: merged ?? CHANGED_ON_DISK, noticeKind: 'news' });
     }
+    // What came in is what the file holds: the other windows hear it, as after a save (#1596), or
+    // each would go on saying Edited. One with edits of its own stays Edited.
+    if (this.#base === text) this.#session?.shareSaved(text);
   }
 
   /**
-   * Shows the file's `text` in place of the editor's, which has no unsaved edits. When the change
-   * is nothing but the work of the author's agents, it is a step of theirs, one per change on disk,
-   * which Undo takes back; any other change is a reload, which starts the history over. Asked once
-   * per change on disk, never per keystroke. Says whether the file newly asks everyone to track
-   * changes, which a reload turns Track Changes on for.
+   * Brings what changed on disk, from the base to `text`, in under the unsaved edits (#1352): as
+   * tracked changes by its writer, placed among the edits as an agent's edit is, in one step that
+   * Undo takes back. The file's text is then the base, so Save writes over it without asking.
+   * Returns what to tell, or null when the change can't be placed whole among the edits, which then
+   * stay apart from it.
+   */
+  #mergeFromDisk(text: string): string | null {
+    const base = this.#base;
+    const path = this.#state.path;
+    const dialect = path === null ? undefined : markdownDialect(path);
+    const current = this.#editor.getDoc();
+    let incoming: ReturnType<typeof outsideChange>;
+    let placed: ReturnType<typeof rebaseAgentEdit>;
+    try {
+      incoming = outsideChange(base, text, dialect ? { dialect } : {});
+      placed = rebaseAgentEdit(current, base, incoming.text);
+      // A change of the writer's whose text the edits took away, or a placing that doesn't hold it
+      // whole: neither side is given up, and they stay apart (#1620).
+      if (placed.dropped.length > 0 || !placedWhole(current, base, incoming.text, placed.text)) {
+        return null;
+      }
+    } catch (error) {
+      console.error('Could not bring the change on disk in under the edits', error);
+      return null;
+    }
+    // The agent the work is by, when it is nothing but the author's agents'.
+    const writer = this.#agentWorkOn(text, base)?.agent ?? incoming.writer;
+    const asked = this.#editor.getParsed().ledger.tracking === 'everyone';
+    // Set first: the step reports an edit, which compares against it.
+    this.#base = text;
+    this.#diskSteps++;
+    try {
+      // Placed once, here: the editor takes it as it is.
+      this.#editor.applyAgentEdit(
+        incoming.text,
+        { group: `disk-${this.#diskSteps}`, agent: writer },
+        base,
+        placed,
+      );
+    } catch (error) {
+      this.#base = base;
+      console.error('Could not take the change on disk as a step', error);
+      return null;
+    }
+    this.#lastMerge = { file: base, before: current, after: this.#editor.getDoc() };
+    const said = mergedFromDisk(writer, incoming.marks, incoming.untracked);
+    // A file that newly asks everyone to track changes turns Track Changes on, as opening it does
+    // (design §5.4), and says why.
+    if (!asked && this.#editor.getParsed().ledger.tracking === 'everyone') {
+      this.#editor.setTracking(true);
+      return `${said} ${TRACKING_FOR_EVERYONE}`;
+    }
+    return said;
+  }
+
+  /**
+   * Takes back the last change on disk brought in, the newest step, now that the file is `file`
+   * again: the editor shows `before` once more. Says whether it did.
+   */
+  #takeBack(file: string, before: string): boolean {
+    const base = this.#base;
+    // Set first: the step taken back reports an edit, which compares against it.
+    this.#base = file;
+    if (!this.#editor.undo()) {
+      this.#base = base;
+      return false;
+    }
+    if (this.#editor.getDoc() === before) return true;
+    // Not the step it was: what was undone is put back, and the change goes on as any does.
+    this.#editor.redo();
+    this.#base = base;
+    return false;
+  }
+
+  /**
+   * Shows the file's `text` in place of the editor's, which has no unsaved edits, as a step, one
+   * per change on disk, which Undo takes back (#1352): named for the author's agents when it is
+   * nothing but their work, and otherwise "Change on Disk". A file that newly asks everyone to track
+   * changes is read as one that is opened, a reload, which starts the history over and turns Track
+   * Changes on; so is a change the editor can't take as a step. Asked once per change on disk, never
+   * per keystroke. Says whether the file newly asks everyone to track changes.
    */
   #takeFromDisk(text: string): boolean {
-    const work = this.#agentWorkOn(text);
-    if (work) {
+    const asked = this.#editor.getParsed().ledger.tracking === 'everyone';
+    if (asked || parse(text).ledger.tracking !== 'everyone') {
+      const work = this.#agentWorkOn(text);
       this.#diskSteps++;
       try {
-        this.#editor.applyAgentEdit(text, { group: `disk-${this.#diskSteps}`, agent: work.agent });
+        this.#editor.applyAgentEdit(text, {
+          group: `disk-${this.#diskSteps}`,
+          agent: work?.agent ?? CHANGED_ON_DISK_NAME,
+        });
         return false;
       } catch (error) {
         // The editor must show the file it now counts as saved: a reload, as for any change.
         console.error('Could not take the change on disk as a step', error);
       }
     }
-    const asked = this.#editor.getParsed().ledger.tracking === 'everyone';
     this.#editor.reloadDoc(text);
     return !asked && this.#editor.getParsed().ledger.tracking === 'everyone';
   }
 
-  /** Whose work alone turns the editor's text into `text`: the author's agents', or null. */
-  #agentWorkOn(text: string): { agent: string } | null {
+  /**
+   * Whose work alone turns `from`, the editor's text by default, into `text`: the author's agents',
+   * or null.
+   */
+  #agentWorkOn(text: string, from: string = this.#editor.getDoc()): { agent: string } | null {
     if (!this.#author) return null;
     try {
-      return agentWorkOf(this.#editor.getDoc(), text, this.#author());
+      return agentWorkOf(from, text, this.#author());
     } catch (error) {
       // A change that can't be told apart is a change from outside, as before.
       console.error('Could not tell whose change on disk this is', error);
@@ -651,6 +846,10 @@ export class DocumentController {
       this.#applyToEditor(next, step, base);
       return Promise.resolve();
     }
+    // A window that doesn't lead never writes the file: the leader does, once, for all of them, as
+    // for a Save, and every window hears it (#1625).
+    const session = this.#session;
+    if (session && !session.leading) return this.#applyThroughLeader(session, next, step, base);
     // Set first: the edit reports an edit, which compares against it, and must find a write
     // pending.
     const before = this.#base;
@@ -666,6 +865,34 @@ export class DocumentController {
     }
     const written = this.#agentWrites.then(() => this.#writeAgentEdit(path, next));
     // A write that went wrong doesn't hold up the next, or Save.
+    this.#agentWrites = written.catch(() => {});
+    return written;
+  }
+
+  /** An agent's edit in a window that doesn't lead: shown here, then written by the leader. */
+  #applyThroughLeader(
+    session: DocumentSession,
+    next: string,
+    step: AgentStep,
+    base?: string,
+  ): Promise<void> {
+    this.#pending(1);
+    try {
+      this.#applyToEditor(next, step, base);
+    } catch (error) {
+      this.#pending(-1);
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+    const written = this.#agentWrites.then(async () => {
+      try {
+        const text = await session.save();
+        if (text === null)
+          this.#say({ kind: 'warning', text: `Couldn’t save ${this.#state.name}.` });
+        else this.savedBySession(text);
+      } finally {
+        this.#pending(-1);
+      }
+    });
     this.#agentWrites = written.catch(() => {});
     return written;
   }
@@ -697,11 +924,14 @@ export class DocumentController {
       this.#update({ dirty: this.#editor.getDoc() !== this.#base });
     } catch (error) {
       if (this.#state.path === path && this.#disk !== null) this.#base = this.#disk;
-      this.#fail(`Couldn’t save ${this.#state.name}.`, error);
+      this.#fail({ kind: 'warning', text: `Couldn’t save ${this.#state.name}.` }, error);
       this.#update({ dirty: this.#editor.getDoc() !== this.#base });
     } finally {
       this.#pending(-1);
     }
+    // After the try, as Save does: a throw here is no failed write. The other windows didn't ask for
+    // it: they hear what the file holds (#1625), and one with edits of its own stays edited.
+    if (this.#disk === next) this.#session?.shareSaved(next);
   }
 
   /** Counts an agent edit waiting to be written, or one that no longer is, and says when it's busy. */
@@ -930,9 +1160,10 @@ export class DocumentController {
    * counts as saved, which is `text` unless it starts with unsaved edits: an untitled document made
    * with text starts from an empty one (`createWith`), and the text is its edit.
    */
-  #load(path: string | null, text: string, saved: string = text): void {
+  #load(path: string | null, text: string, saved: string = text, readOnlyAs?: string): void {
     this.#generation++;
     this.#diskSteps = 0;
+    this.#lastMerge = null;
     // Set first: replacing the editor's text may report an edit, which compares against it.
     this.#base = saved;
     this.#disk = saved;
@@ -944,27 +1175,39 @@ export class DocumentController {
       (path !== null && markdownDialect(path)) || 'gfm',
     );
     const everyone = this.#editor.getParsed().ledger.tracking === 'everyone';
+    // A document to read: made so before the window is told what it holds.
+    if (readOnlyAs !== undefined) this.#editor.setReadOnly(true);
+    // A file that asks everyone to track changes says so, as news (#1556).
+    const told = everyone
+      ? { notice: TRACKING_FOR_EVERYONE, noticeKind: 'news' as const }
+      : { notice: null };
     this.#state = {
       path,
-      name: path === null ? UNTITLED : basename(path),
+      name: readOnlyAs ?? (path === null ? UNTITLED : basename(path)),
       dirty: text !== saved,
-      notice: everyone ? TRACKING_FOR_EVERYONE : null,
+      ...told,
       writing: this.#agentPending > 0,
+      ...(readOnlyAs !== undefined ? { readOnly: true } : {}),
     };
     this.#onState(this.#state);
     this.#watch(path);
   }
 
   #saved(path: string, text: string): void {
+    this.#lastMerge = null;
     this.#savedAt = new Date();
     this.#base = text;
     this.#disk = text;
+    // The copy of a document to read is an ordinary document (#1597).
+    const wasReadOnly = this.#state.readOnly === true;
+    if (wasReadOnly) this.#editor.setReadOnly(false);
     this.#update({
       path,
       name: basename(path),
       // Typing may have gone on while the file was written.
       dirty: this.#editor.getDoc() !== text,
       notice: null,
+      ...(wasReadOnly ? { readOnly: false } : {}),
     });
   }
 
@@ -981,19 +1224,25 @@ export class DocumentController {
         },
         (error: unknown) => {
           console.error(NOT_WATCHED, error);
-          if (this.#state.path === path) this.#update({ notice: NOT_WATCHED });
+          if (this.#state.path === path) {
+            this.#update({ notice: NOT_WATCHED, noticeKind: 'warning' });
+          }
         },
       );
   }
 
   #failToOpen(name: string, error: unknown): void {
     const said = error instanceof NotUtf8Error || error instanceof NotADocumentError;
-    this.#fail(said ? error.message : `Couldn’t open ${name}.`, error);
+    this.#fail({ kind: 'refusal', text: said ? error.message : `Couldn’t open ${name}.` }, error);
   }
 
-  /** Says in a notice what didn't work; the details, often technical, go to the console. */
-  #fail(message: string, error: unknown): void {
-    console.error(message, error);
+  /**
+   * Says in a notice what didn't work; the details, often technical, go to the console. A failed
+   * Save is a warning, since the edits may be lost; a failed open, rename or move is a refusal:
+   * what the person tried didn't happen (#1556).
+   */
+  #fail(message: Message, error: unknown): void {
+    console.error(message.text, error);
     this.#say(message);
   }
 
@@ -1001,13 +1250,14 @@ export class DocumentController {
    * Shows `message` as the document's notice. The same one again, such as a second failed Save, is
    * shown anew: the notice goes for a moment, so that its card comes back if it was closed.
    */
-  #say(message: string): void {
-    if (this.#state.notice === message) this.#update({ notice: null });
-    this.#update({ notice: message });
+  #say({ text, kind }: Message): void {
+    if (this.#state.notice === text) this.#update({ notice: null });
+    this.#update({ notice: text, noticeKind: kind });
   }
 
   #update(change: Partial<DocumentState>): void {
     this.#state = { ...this.#state, ...change };
+    if (this.#state.notice === null) delete this.#state.noticeKind;
     this.#onState(this.#state);
   }
 }

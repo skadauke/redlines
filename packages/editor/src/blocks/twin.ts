@@ -37,8 +37,7 @@ export interface TwinHere {
 }
 
 /** Why a block in a quote or a list item is not converted. */
-const IN_CONTAINER =
-  "This HTML is inside a quote or a list item, so it can't be changed as Markdown. Move it out of the quote or item first.";
+const IN_CONTAINER = "This HTML can't be edited inside a quote or list item. Move it out first.";
 
 /**
  * The HTML block at `pos` that has a Markdown twin shape (a heading, a quote, a list, a table, a

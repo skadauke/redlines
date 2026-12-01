@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { micromark } from 'micromark';
+import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { describe, expect, it } from 'vitest';
 import { parse } from './parse.ts';
 import { scan } from './scan.ts';
@@ -215,5 +216,136 @@ describe('front matter (format §3.8)', () => {
   it('still finds a comment that closes inside it', () => {
     const text = ['---', 'note: <!-- closed -->', '---', '', `Words ${MARK} here.`].join('\n');
     expect(idsIn(...text.split('\n'))).toEqual(['k3x9']);
+  });
+});
+
+describe('code spans in a table (GFM, #376)', () => {
+  /** What micromark with GFM tables shows of a text. */
+  const read = (text: string) =>
+    micromark(text, {
+      allowDangerousHtml: true,
+      extensions: [gfmTable()],
+      htmlExtensions: [gfmTableHtml()],
+    });
+
+  it('end with their cell: a backtick in one cell pairs with none in another cell or row', () => {
+    const cases: [string, string[]][] = [
+      [`| \`a | ${MARK} | b\` |\n| - | - | - |`, ['k3x9']],
+      [`\`a | ${MARK} | b\`\n--- | --- | ---`, ['k3x9']],
+      [`| \`a | b |\n| - | - |\n| ${MARK} | c\` |`, ['k3x9']],
+      [`> | \`a | b |\n> | - | - |\n> | ${MARK} | c\` |`, ['k3x9']],
+      // `- | -` is a bullet, no delimiter row (micromark): the lines are no table, and the span that
+      // a table would end at its cell runs on (the review of #1756).
+      [`| a | b |\n- | -\n| \`x | ${MARK} y\` |`, []],
+      [`| a | b |\n-|-\n| \`x | ${MARK} y\` |`, ['k3x9']],
+      // A header that is a lazy line of a list item or a quote starts no table; after a paragraph's
+      // line it does.
+      [`- item\n\`a | b\n--- | ---\nc | ${MARK} d\``, []],
+      [`1. item\n\`a | b\n--- | ---\nc | ${MARK} d\``, []],
+      [`> q\n\`a | b\n--- | ---\nc | ${MARK} d\``, []],
+      [`Words.\n\`a | b\n--- | ---\nc | ${MARK} d\``, ['k3x9']],
+      [`- item\n  \`a | b\n  --- | ---\n  c | ${MARK} d\``, ['k3x9']],
+      [`> q\n> \`a | b\n> --- | ---\n> c | ${MARK} d\``, ['k3x9']],
+      // In its own cell a code span holds the marker, as anywhere.
+      [`| a | \`b ${MARK}\` |\n| - | - |`, []],
+      // An escaped pipe is in the cell.
+      [`| \`a \\| ${MARK}\` | b |\n| - | - |`, []],
+    ];
+    for (const [text, ids] of cases) {
+      expect(idsIn(text), text).toEqual(ids);
+      // As micromark reads it: the marker shows as code exactly where the scan reads code.
+      expect(read(text).includes('&lt;!--ins'), text).toBe(ids.length === 0);
+    }
+  });
+
+  it('reach across lines in a paragraph, as before', () => {
+    expect(idsIn('One `a', `c ${MARK} b\` two.`)).toEqual([]);
+    // A marker never starts a line (format §3.2). Where a write would start one, the line is read as
+    // the paragraph's, not as the HTML block micromark would make of it, so that the write is read
+    // as in code, and refused.
+    expect(idsIn('One `a', `${MARK} b\` two.`)).toEqual([]);
+    expect(idsIn('> One `a', `> ${MARK} b\` two.`)).toEqual([]);
+    // Lines with pipes and no delimiter row are a paragraph.
+    expect(idsIn('One `a | b', `c ${MARK} | d\` two.`)).toEqual([]);
+  });
+});
+
+describe('where a table or a paragraph ends, as micromark reads it (#1766)', () => {
+  /** What micromark with GFM tables shows of a text. */
+  const read = (text: string) =>
+    micromark(text, {
+      allowDangerousHtml: true,
+      extensions: [gfmTable()],
+      htmlExtensions: [gfmTableHtml()],
+    });
+
+  /** Each case: the text, and whether the scan reads its marker; micromark must show the marker as
+   * code exactly where the scan reads none. */
+  const expectAsMicromark = (cases: [string, boolean][]) => {
+    for (const [text, read_] of cases) {
+      expect(idsIn(text), text).toEqual(read_ ? ['k3x9'] : []);
+      expect(read(text).includes('&lt;!--ins'), text).toBe(!read_);
+    }
+  };
+
+  it('is no table where the header and the delimiter row have other numbers of cells (GFM)', () => {
+    expectAsMicromark([
+      // Two cells over three, and three over two: a paragraph, whose span runs on.
+      [`\`a | b\n--- | --- | ---\nc | ${MARK} d\``, false],
+      [`| \`a | b | c |\n| - | - |\n| ${MARK} | d\` |`, false],
+      [`| \`a |\n| - | - |\n| ${MARK} d\` |`, false],
+      // As many: a table, whose span ends with its cell.
+      [`\`a | b\n--- | ---\nc | ${MARK} d\``, true],
+      [`| \`a | b | c |\n| - | - | - |\n| ${MARK} | d\` | e |`, true],
+      // An escaped pipe is in its cell; an escaped backslash escapes no pipe.
+      [`| \`a \\| b |\n| - |\n| ${MARK} c\` |`, true],
+      [`| \`a \\| b |\n| - | - |\n| ${MARK} c\` |`, false],
+      [`| \`a \\\\| b |\n| - | - |\n| ${MARK} c\` |`, true],
+      // White space alone between two pipes is a cell; a pipe at either end ends none.
+      [`| \`a |  | b |\n| - | - | - |\n| ${MARK} c\` | | |`, true],
+      [`\`a | b |\n-- | -- | --\nd ${MARK} | c\``, false],
+      [`\`a | b |\n-- | --\nd ${MARK} | c\``, true],
+      // A marker in a cell is in the cell, and counts as its text.
+      [`| \`a | <!--cmt w8nn-->\n| - | - |\n| ${MARK} | c\` |`, true],
+      // The header of a list item's table is counted after the item's marker.
+      [`- \`a | b\n  -- | --\n  c | ${MARK} d\``, true],
+      [`- \`a | b\n  -- | -- | --\n  c | ${MARK} d\``, false],
+    ]);
+  });
+
+  it('ends a table at a line that opens a quote, or stands outside its container', () => {
+    expectAsMicromark([
+      // A quote right after the rows is a quote, whose span runs on in it.
+      [`| a | b |\n| - | - |\n| c | d |\n> q \`x\n> m ${MARK} y\` z`, false],
+      [`a | b\n- | -\nc | d\n> q \`x\n> m ${MARK} y\` z`, false],
+      [`> | a | b |\n> | - | - |\n> > q \`x\n> > m ${MARK} y\` z`, false],
+      // A table takes no lazy line: the line after it outside its quote or item is a paragraph.
+      [`> | a | b |\n> | - | - |\n\`x | ${MARK} y\``, false],
+      [`- | a | b |\n  | - | - |\n\`x | ${MARK} y\``, false],
+      [`1. | a | b |\n   | - | - |\n  \`x | ${MARK} y\``, false],
+      // In its container a line is a row.
+      [`> | a | b |\n> | - | - |\n> \`x | ${MARK} y\``, true],
+      [`- | a | b |\n  | - | - |\n  \`x | ${MARK} y\``, true],
+    ]);
+  });
+
+  it('ends a paragraph at a line that opens a quote, or starts with a comment', () => {
+    expectAsMicromark([
+      // A quote interrupts a paragraph; a lazy line goes on in a quote's.
+      [`One \`a\n> c ${MARK} b\` two.`, true],
+      [`> One \`a\n> > c ${MARK} b\` two.`, true],
+      [`> One \`a\nc ${MARK} b\` two.`, false],
+      [`> > One \`a\n> c ${MARK} b\` two.`, false],
+      // A line that starts with a comment starts an HTML block: no span reaches it, and none is in it.
+      [`One \`a\n<!-- note --> ${MARK} b\` two.`, true],
+      [`| a | b |\n| - | - |\n<!-- note --> \`c | ${MARK} d\``, true],
+      [`- One \`a\n  <!-- note --> ${MARK} b\` two.`, true],
+      // Indented further, the comment is in the paragraph.
+      [`One \`a\n    <!-- note --> ${MARK} b\` two.`, false],
+      // An indented line right after the HTML block is indented code.
+      [`<!-- note -->\n    \`x\nc ${MARK} y\` z`, true],
+      // Three backticks with a backtick after them are no fence, and the paragraph goes on.
+      [`One \`a\n\`\`\`b ${MARK} c\` two.`, false],
+    ]);
   });
 });

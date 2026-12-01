@@ -14,7 +14,8 @@ import { fineEdit as trackedEdit } from './track.ts';
 import { untrackedEdit } from './untracked.ts';
 import type { Range, TextChange } from './types.ts';
 
-const STUCK = /between a letter, a digit or punctuation and an emoji shortcode/;
+// The reason #1601 words for the editor's question (`inline.ts`).
+const STUCK = /between a word and the emoji shortcode after it can't be tracked/;
 const IDS = ['k3x9', 'p7qd'];
 const bold: FormatOp = { kind: 'inline', format: 'bold', on: true };
 
@@ -111,11 +112,18 @@ describe('a character outside the first plane, in a tracked change (#312)', () =
     );
   });
 
-  it('is refused when an edit starts or ends between its two code units, or types half of one', () => {
-    const why = /cut a character in two/;
-    expect(refusal(() => edit(text, { from: 2, to: 3, insert: '' }))).toMatch(why);
-    expect(refusal(() => edit(text, { from: 3, to: 4, insert: '' }))).toMatch(why);
-    expect(refusal(() => edit(text, { from: 3, to: 3, insert: 'x' }))).toMatch(why);
+  it('takes it whole when an edit starts or ends between its two code units (#1601)', () => {
+    const deleted = 'A <!--del k3x9 😀--> here.\n';
+    expect(body(edit(text, { from: 2, to: 3, insert: '' }))).toBe(deleted);
+    expect(body(edit(text, { from: 3, to: 4, insert: '' }))).toBe(deleted);
+    // Typed between them: after it.
+    expect(body(edit(text, { from: 3, to: 3, insert: 'x' }))).toBe(
+      'A 😀<!--ins k3x9-->x<!--/k3x9--> here.\n',
+    );
+  });
+
+  it('is refused where an edit types half of one', () => {
+    const why = /write half a character/;
     expect(refusal(() => edit(text, { from: 5, to: 5, insert: '\ud83d' }))).toMatch(why);
     expect(refusal(() => edit(text, { from: 5, to: 5, insert: '\ude00' }))).toMatch(why);
   });
@@ -124,25 +132,18 @@ describe('a character outside the first plane, in a tracked change (#312)', () =
 describe('a character outside the first plane, in a plain edit (#312)', () => {
   const text = 'A 😀 here.\n';
 
-  it('is deleted or typed whole, and refused when an edit cuts it in two or types half of one', () => {
-    expect(applyChanges(text, untrackedEdit(text, { from: 2, to: 4, insert: '' }))).toBe(
-      'A  here.\n',
+  it('is deleted or typed whole, taken whole by an edit that cuts it, refused when half is typed', () => {
+    const plain = (edit: { from: number; to: number; insert: string }) =>
+      applyChanges(text, untrackedEdit(text, edit));
+    expect(plain({ from: 2, to: 4, insert: '' })).toBe('A  here.\n');
+    expect(plain({ from: 4, to: 4, insert: '🎉' })).toBe('A 😀🎉 here.\n');
+    // Between its two code units: the whole character (#1601).
+    expect(plain({ from: 2, to: 3, insert: '' })).toBe('A  here.\n');
+    expect(plain({ from: 3, to: 4, insert: '' })).toBe('A  here.\n');
+    expect(plain({ from: 3, to: 3, insert: 'x' })).toBe('A 😀x here.\n');
+    expect(refusal(() => untrackedEdit(text, { from: 5, to: 5, insert: '\ud83d' }))).toMatch(
+      /write half a character/,
     );
-    expect(applyChanges(text, untrackedEdit(text, { from: 4, to: 4, insert: '🎉' }))).toBe(
-      'A 😀🎉 here.\n',
-    );
-    const why = /cut a character in two/;
-    for (const edit of [
-      { from: 2, to: 3, insert: '' },
-      { from: 3, to: 4, insert: '' },
-      { from: 3, to: 3, insert: 'x' },
-      { from: 5, to: 5, insert: '\ud83d' },
-    ]) {
-      expect(
-        refusal(() => untrackedEdit(text, edit)),
-        JSON.stringify(edit),
-      ).toMatch(why);
-    }
   });
 });
 
@@ -207,14 +208,28 @@ describe('no marker goes between a letter, a digit or punctuation and a shortcod
   const text = 'Say abc:tent: here.\n';
   const at = text.indexOf(':');
 
-  it('refuses to delete or replace the letter in front of one, in words that say why', () => {
-    expect(refusal(() => edit(text, { from: at - 1, to: at, insert: '' }))).toMatch(STUCK);
-    for (const glued of ['Say a9:smile: here.\n', 'Say né:tent: here.\n']) {
+  it('takes the word and the shortcode into the deletion of the letter in front of one (#1601)', () => {
+    // The opener would stand between the letter and the shortcode: the change starts in front of
+    // the word instead, and its closer takes the shortcode in, as the old refusal told the person
+    // to do ("Select the shortcode along with the text before it").
+    const deleted = edit(text, { from: at - 1, to: at, insert: '' });
+    expect(body(deleted)).toBe('Say <!--sub k3x9 abc:tent:-->ab:tent:<!--/k3x9--> here.\n');
+    expect(rejected(deleted)).toBe(text);
+    expect(accepted(deleted)).toBe('Say ab:tent: here.\n');
+    for (const [glued, expected] of [
+      ['Say a9:smile: here.\n', 'Say <!--sub k3x9 a9:smile:-->a:smile:<!--/k3x9--> here.\n'],
+      ['Say né:tent: here.\n', 'Say <!--sub k3x9 né:tent:-->n:tent:<!--/k3x9--> here.\n'],
+      // Punctuation in front goes with the word.
+      ['Say x(ab:tent: y\n', 'Say <!--sub k3x9 x(ab:tent:-->x(a:tent:<!--/k3x9--> y\n'],
+      // A line's own prefix stays out of it: at the start of a block's text the opener goes on the
+      // line before it (format §3.3).
+      ['> ab:tent: y\n', '> <!--sub k3x9 ab:tent:-->\n>\n> a:tent:<!--/k3x9--> y\n'],
+    ] as const) {
       const colon = glued.indexOf(':');
-      expect(
-        refusal(() => edit(glued, { from: colon - 1, to: colon, insert: '' })),
-        glued,
-      ).toMatch(STUCK);
+      const after = edit(glued, { from: colon - 1, to: colon, insert: '' });
+      expect(body(after), glued).toBe(expected);
+      expect(rejected(after), glued).toBe(glued);
+      expect(accepted(after), glued).toBe(glued.slice(0, colon - 1) + glued.slice(colon));
     }
   });
 
@@ -250,11 +265,12 @@ describe('no marker goes between a letter, a digit or punctuation and a shortcod
     expect(accepted(started)).toBe('G:tent: Camp\n');
   });
 
-  it('refuses the opener that would stand between a letter and a shortcode, with words to follow', () => {
-    const why = refusal(() => edit(text, { from: at - 1, to: at, insert: '' }));
-    expect(why).toMatch(STUCK);
-    // Plain is read-only while Track Changes is on, which is when this is said: it is no advice.
-    expect(why).not.toMatch(/Plain/);
+  it('takes the word in front into a shortcode typed right after it (#1601)', () => {
+    const plain = 'Say abc here.\n';
+    const after = edit(plain, { from: 7, to: 7, insert: ':tent:' });
+    expect(body(after)).toBe('Say <!--sub k3x9 abc-->abc:tent:<!--/k3x9--> here.\n');
+    expect(rejected(after)).toBe(plain);
+    expect(accepted(after)).toBe('Say abc:tent: here.\n');
   });
 
   it('takes a space or punctuation typed there, and a word replaced by one that ends in a space', () => {

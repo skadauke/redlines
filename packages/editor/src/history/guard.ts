@@ -27,12 +27,7 @@ import { hardBreakAtoms } from '../preview/decorations.ts';
 import { atomsOf } from '../tracked/decorations.ts';
 import { intentOf } from '../tracked/intent.ts';
 import { bodyEnd, parsedField } from '../tracked/field.ts';
-import {
-  authoredChanges,
-  RAW_READ_ONLY,
-  rawIsReadOnly,
-  refusedEditEffect,
-} from '../tracked/typing.ts';
+import { authoredChanges, rawIsReadOnly, refusedEditEffect } from '../tracked/typing.ts';
 import { agentCaret } from './caret.ts';
 import {
   history,
@@ -48,7 +43,10 @@ import {
 } from './history.ts';
 import { labelOf } from './names.ts';
 
-export const UNDO_AFTER_RELOAD = 'Undo isn’t available after the file changed on disk.';
+export const UNDO_AFTER_RELOAD = 'Undo starts again after the file reloads from disk.';
+/** What Undo and Redo say in Plain while Track Changes is on, where the file's own text is read-only. */
+export const UNDO_IN_PLAIN = 'Undo is off in Plain while Track Changes is on.';
+export const REDO_IN_PLAIN = 'Redo is off in Plain while Track Changes is on.';
 export const REDO_AFTER_RELOAD = 'Redo isn’t available after the file changed on disk.';
 
 /** An empty history, which the history starts over with. */
@@ -109,8 +107,8 @@ export function startOver(state: EditorState): StateEffect<unknown>[] {
 }
 
 /** Why Undo or Redo would do nothing, when there is something to say: Plain, or a reload. */
-function whyNot(state: EditorState, afterReload: string): string | null {
-  if (rawIsReadOnly(state)) return RAW_READ_ONLY;
+function whyNot(state: EditorState, afterReload: string, inPlain: string): string | null {
+  if (rawIsReadOnly(state)) return inPlain;
   return !state.readOnly && state.field(droppedField, false) ? afterReload : null;
 }
 
@@ -125,21 +123,21 @@ export const redoHasSomething = (state: EditorState) => redoDepth(state) > 0;
  * steps away, or Plain is read-only (a hint for the Edit menu and the toolbar, as a command's is).
  */
 export const undoDisabledReason = (state: EditorState): string | undefined =>
-  undoDepth(state) > 0 ? undefined : (whyNot(state, UNDO_AFTER_RELOAD) ?? undefined);
+  undoDepth(state) > 0 ? undefined : (whyNot(state, UNDO_AFTER_RELOAD, UNDO_IN_PLAIN) ?? undefined);
 
 /** Why Redo is grayed, likewise. */
 export const redoDisabledReason = (state: EditorState): string | undefined =>
-  redoDepth(state) > 0 ? undefined : (whyNot(state, REDO_AFTER_RELOAD) ?? undefined);
+  redoDepth(state) > 0 ? undefined : (whyNot(state, REDO_AFTER_RELOAD, REDO_IN_PLAIN) ?? undefined);
 
 /**
  * Undo or Redo, which says why it does nothing: in Plain while Track Changes is on, which is
  * read-only, or after a reload took its steps away.
  */
-function sayingWhy(command: StateCommand, message: string): Command {
+function sayingWhy(command: StateCommand, message: string, inPlain: string): Command {
   return (view) => {
     // Raw while edits are tracked takes no step back, with or without a sheet that asks about typing.
     if (!rawIsReadOnly(view.state) && command(view)) return true;
-    const why = whyNot(view.state, message);
+    const why = whyNot(view.state, message, inPlain);
     if (!why) return false;
     view.dispatch({ effects: refusedEditEffect.of(why) });
     return true;
@@ -147,9 +145,9 @@ function sayingWhy(command: StateCommand, message: string): Command {
 }
 
 /** Undo, saying why it does nothing, for the host's Edit menu. */
-export const undoSayingWhy = sayingWhy(undo, UNDO_AFTER_RELOAD);
+export const undoSayingWhy = sayingWhy(undo, UNDO_AFTER_RELOAD, UNDO_IN_PLAIN);
 /** Redo, likewise. */
-export const redoSayingWhy = sayingWhy(redo, REDO_AFTER_RELOAD);
+export const redoSayingWhy = sayingWhy(redo, REDO_AFTER_RELOAD, REDO_IN_PLAIN);
 
 /**
  * Undo or Redo as the editor's own, which the Edit menu and the keys share: it says why it does

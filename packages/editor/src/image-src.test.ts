@@ -5,7 +5,13 @@ import { forceParsing } from '@codemirror/language';
 import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { undo } from './history/index.ts';
-import { imageInSelection, imageSources, setImageSrc, setImageSrcs } from './image-size.ts';
+import {
+  imageInSelection,
+  imageSources,
+  imageSrcsText,
+  setImageSrc,
+  setImageSrcs,
+} from './image-size.ts';
 import { createEditor, type Editor } from './index.ts';
 
 const open: Editor[] = [];
@@ -222,5 +228,34 @@ describe('Every image of the document pointed elsewhere at once (Save As, #1350)
     expect(first).toMatch(/^x <!--ins k3x9--><!--sub \w{4} !\[f\]\(\.\.\/i\/f\.png\)-->/);
     expect(first).toContain('![f](images/f.png)');
     expect(parse(editor.getDoc()).warnings).toEqual([]);
+  });
+});
+
+describe('Embedded pictures and files (#1604)', () => {
+  const URI = 'data:image/png;base64,iVBORw0KGgo+/=';
+  const DOC = `One ![Cat](${URI}) and <img src="${URI}" width="80">.\n\nTwo ![Dog](pics/dog.png).\n`;
+
+  it('lists an embedded picture by its address, once', () => {
+    expect(imageSources(load(DOC).view.state)).toEqual([URI, 'pics/dog.png']);
+  });
+
+  it('points an embedded picture at a file, untracked even with Track Changes on, as one Undo', () => {
+    const editor = load(DOC);
+    editor.setTracking(true, { inFile: false });
+    expect(setImageSrcs(editor.view, new Map([[URI, 'pics/cat.png']]), { tracked: false })).toBe(2);
+    const file = text(editor);
+    expect(parse(file).marks).toEqual([]);
+    expect(file).toBe(DOC.replaceAll(URI, 'pics/cat.png'));
+    expect(undo(editor.view)).toBe(true);
+    expect(text(editor)).toBe(DOC);
+  });
+
+  it('writes a data address as it is, never percent coded, and makes a copy’s text without changing the editor', () => {
+    const editor = load(DOC);
+    editor.setTracking(true, { inFile: false });
+    const copy = imageSrcsText(editor.view.state, new Map([['pics/dog.png', URI]]));
+    expect(copy).toBe(DOC.replace('pics/dog.png', URI));
+    expect(text(editor)).toBe(DOC);
+    expect(parse(copy).marks).toEqual([]);
   });
 });

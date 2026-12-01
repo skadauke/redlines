@@ -15,13 +15,7 @@ import type {
 } from '@redlines/plugin-api';
 import { findProgram, runProgram } from './agent-programs.ts';
 
-export {
-  acpAgents,
-  commandLine,
-  homeAccess,
-  listedAcpAgents,
-  type AcpAgent,
-} from './agent-programs.ts';
+export { acpAgents, commandLine, homeAccess, listedAcpAgents } from './agent-programs.ts';
 
 /** What the Rust side says about a run (`RunMessage` in agents/process.rs). */
 type RunMessage =
@@ -99,7 +93,10 @@ async function startThrough(
  * to give. The agent's command line names them, and the app checks the line against the same when
  * the agent starts.
  */
-export const homeReach = () => invoke<{ home: string; roots: string[] } | null>('agent_home_reach');
+export const homeReach = () =>
+  invoke<{ home: string; roots: string[]; links: { from: string; to: string }[] } | null>(
+    'agent_home_reach',
+  );
 
 /** Programs on this machine, as the app's Rust side allows them. */
 export function createProcesses(): HostProcesses {

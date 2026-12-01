@@ -49,6 +49,30 @@ export interface AppCommand {
   available?(): boolean;
 }
 
+/** Where a block goes by ⌥↩ and ⌘↩: above or below the block the caret is in. */
+export type Where = 'above' | 'below';
+
+/** The commands of the registry that are a block's kind (Image isn't one: its panel opens after the block would be, and a cancelled panel would leave an empty paragraph), and what Return does with them. */
+const BLOCKS: Readonly<Record<string, 'turn' | 'insert'>> = {
+  'block.body': 'turn',
+  'block.h1': 'turn',
+  'block.h2': 'turn',
+  'block.h3': 'turn',
+  'block.h4': 'turn',
+  'block.h5': 'turn',
+  'block.h6': 'turn',
+  'block.quote': 'turn',
+  'block.ul': 'turn',
+  'block.ol': 'turn',
+  'block.task': 'turn',
+  'block.code': 'insert',
+  'block.table': 'insert',
+  'block.details': 'insert',
+  'block.alert': 'insert',
+  'block.rule': 'insert',
+  'insert.quote': 'insert',
+};
+
 /** One line of the palette. */
 export interface Entry {
   /** The registry's id, or the app command's. */
@@ -62,6 +86,14 @@ export interface Entry {
   control: Control | null;
   /** Chooses the line: runs the command, or for a control does what Return does. */
   run(): void;
+  /**
+   * A block's line, which Return runs on the block the caret is in (`turn`: Turn into, for a
+   * block's type; `insert`: Insert) and which ⌥↩ and ⌘↩ write as a new, empty block above or below
+   * it (#1580). Null for every other line.
+   */
+  block: 'turn' | 'insert' | null;
+  /** For a block's line: writes a new, empty block of its kind above or below the caret's block. */
+  runAround?(where: Where): void;
   /** Whether the line runs a registry command (and the toolbar goes), or an app's own. */
   kind: 'command' | 'app';
 }
@@ -131,7 +163,7 @@ export function entriesOf(
   commands: readonly EditorCommand[],
   state: EditorState,
   app: readonly AppCommand[],
-  run: (id: string) => void,
+  run: (id: string, where?: Where) => void,
 ): Entry[] {
   const fromRegistry = commands.flatMap((command): Entry[] => {
     // The toolbar's own commands aren't for the palette that is in it.
@@ -140,6 +172,7 @@ export function entriesOf(
     const title = titleOf(command, state).replace(/…$/, '');
     const name = PALETTE_NAMES[command.id] ?? title;
     const menu = MENU_WORD.get(command.id);
+    const block = BLOCKS[command.id] ?? null;
     return [
       {
         id: command.id,
@@ -149,6 +182,8 @@ export function entriesOf(
         words: [title, menu ?? '', SYNONYMS[command.id] ?? ''].join(' '),
         control: null,
         run: () => run(command.id),
+        block,
+        ...(block ? { runAround: (where: Where) => run(command.id, where) } : {}),
         kind: 'command',
       },
     ];
@@ -163,6 +198,7 @@ export function entriesOf(
       words: [each.title, ...(each.synonyms ?? [])].join(' '),
       control: each.control ?? null,
       run: () => each.run?.(),
+      block: null,
       kind: 'app',
     }));
   return [...fromRegistry, ...fromApp];
@@ -173,7 +209,8 @@ const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N
 /**
  * How well `entry` answers `query`, or null for no match. Every word of the query must start a word
  * of the entry (whole words: "ordered list" finds Numbered List, never "unordered"). A word of the
- * name scores best, and an earlier word and a shorter name better.
+ * name scores best, and an earlier word and a shorter name better. A word that is a synonym or the
+ * menu's word, whole, comes next, ahead of a name that merely starts with the word.
  */
 function score(entry: Entry, query: string): number | null {
   const wanted = wordsOf(query);
@@ -185,6 +222,10 @@ function score(entry: Entry, query: string): number | null {
     const inName = names.findIndex((each) => each.startsWith(word));
     if (inName >= 0) {
       total += (names[inName] === word ? 0 : 1) + inName * 0.1;
+    } else if (others.includes(word)) {
+      // A synonym that is the word itself ("picture" for Insert Image) beats a name that only
+      // starts with it ("Save a Copy with Pictures Inside"), and trails a name's own word.
+      total += 0.9;
     } else if (others.some((each) => each.startsWith(word))) {
       total += 5;
     } else return null;

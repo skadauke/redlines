@@ -6,9 +6,9 @@
 import type { BlockedNotice } from './runs.ts';
 
 /** What a notification's button does: the window knows how. */
-export type BlockedAction = 'privacy-settings' | 'log';
+type BlockedAction = 'privacy-settings' | 'log';
 
-export interface BlockedMessage {
+interface BlockedMessage {
   text: string;
   action?: { label: string; do: BlockedAction };
 }
@@ -47,6 +47,35 @@ export function privacyMessage(path: string, place?: string): BlockedMessage {
   };
 }
 
+/**
+ * Why a read failed, in Redlines' own words, for the few reasons the system gives. What the agent
+ * wrote of it is its own text, which a notification of the app's isn't the place to repeat as it
+ * is (#382): it stays in the run's log, which the card offers.
+ */
+function reasonOf(words: string | undefined, path: string): string | undefined {
+  if (words === undefined || words === '') return undefined;
+  // Only the start of the words, where the system's own error stands, and with the file's path
+  // taken out first: a word in a file name ("timeout-notes.md") is no reason. The home folder's
+  // `~` form and the name alone go too, since agents quote a path both ways.
+  const name = path.split('/').filter(Boolean).at(-1);
+  let head = words.split(path).join(' ').split(path.replace(HOME, '~')).join(' ');
+  if (name) head = head.split(name).join(' ');
+  const start = head
+    .trim()
+    .match(/^(?:\w*Error:\s*)?(ETIMEDOUT|EIO|ECANCELED|input\/output error)\b/i);
+  switch (start?.[1]?.toUpperCase()) {
+    case 'ETIMEDOUT':
+      return 'it took too long';
+    case 'EIO':
+    case 'INPUT/OUTPUT ERROR':
+      return 'the disk reported an error';
+    case 'ECANCELED':
+      return 'the system cancelled the read';
+    default:
+      return undefined;
+  }
+}
+
 export function blockedMessage(notice: BlockedNotice): BlockedMessage {
   const { agentName, path, place, words, logPath } = notice;
   switch (notice.cause) {
@@ -58,10 +87,12 @@ export function blockedMessage(notice: BlockedNotice): BlockedMessage {
       return {
         text: `${agentName}’s settings don’t allow reading ${shown(path)}. An organization’s settings can do this.`,
       };
-    case 'other':
+    case 'other': {
+      const why = reasonOf(words, path);
       return {
-        text: `${agentName} couldn’t read ${shown(path)}${words ? `: ${words.replace(/[.\s]+$/, '')}` : ''}.`,
+        text: `${agentName} couldn’t read ${shown(path)}${why === undefined ? '' : `: ${why}`}.`,
         ...(logPath === undefined ? {} : { action: { label: 'Show log', do: 'log' as const } }),
       };
+    }
   }
 }

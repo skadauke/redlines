@@ -905,8 +905,7 @@ describe('a mark that ends with a fenced code block closes on the line after it 
     }
     return undefined;
   };
-  const FENCE_REFUSED =
-    "no-legal-placement: This code block can't be added as a tracked change here. Add it whole, from its opening fence to its closing one, and with a blank line after it in a list or a quote.";
+  const FENCE_REFUSED = "no-legal-placement: A code block can't be tracked as typed here.";
 
   it('still refuses a fence that the typed text does not close', () => {
     // `code` then a fence right before `middle`: the line is ```middle, which closes nothing.
