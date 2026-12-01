@@ -11,6 +11,7 @@ import { type EditorState, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView } from '@codemirror/view';
 import {
+  askUntrackedEdit,
   type Author,
   boxChange,
   calloutMenuEffect,
@@ -26,6 +27,7 @@ import {
   rectOf,
   selectedCells,
   type EditorCommand,
+  type FormatRequest,
   indentItems,
   indentReason,
   inFrontMatter,
@@ -39,6 +41,7 @@ import {
   trackedEditAnnotation,
   trackingField,
   type Unnamed,
+  untrackedTitle,
   viewModeField,
   writeFormat,
 } from '@redlines/editor';
@@ -57,6 +60,7 @@ import {
   TYPE_INSIDE,
   TYPE_QUOTE_BLOCKS,
   TYPE_QUOTE_PARAGRAPHS,
+  untrackedWhat,
 } from '@redlines/format';
 import type { Plugin } from '@redlines/plugin-api';
 import { calloutMenuTheme, closeCalloutMenu, openCalloutMenu } from './callout-menu.ts';
@@ -92,8 +96,7 @@ const NOT_IN_CELL_HINT =
 const ITEM_NEEDS_TEXT_HINT = "Write the item first. An item with no text can't change type.";
 /** Said where the preview draws a pair of subscript or superscript tags that the format doesn't
  * read, as one that crosses emphasis: no change could be made, and none is silent (#310). */
-const TAGS_NOT_A_PAIR =
-  "These <sub> or <sup> tags can't be changed here: they are not a pair that Redlines reads, as when they cross other formatting. Edit them in Plain.";
+const TAGS_NOT_A_PAIR = 'These <sub> or <sup> tags cross other formatting. Edit them in Plain.';
 const ALREADY_CODE = 'This is already a code block.';
 const MARKS_IN_CODE =
   'Accept or reject the changes in these lines first, then make them a code block.';
@@ -647,6 +650,48 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     return random ? { random } : {};
   };
 
+  /**
+   * A tracked format change that `error` refused, and that no unit holds: where the refusal is one
+   * that Track Changes can't hold and the change can be made without tracking, the person is asked
+   * whether to make it so ("Formatting beside pending changes can't be tracked. Make the edit
+   * without tracking?"), and Make Edit makes it (#1601). False where it isn't asked, and the
+   * refusal stands.
+   */
+  const askedUntracked = (
+    error: EditError,
+    request: Pick<FormatRequest, 'ranges' | 'op' | 'compose'>,
+    userEvent: string,
+  ): boolean => {
+    if (!view.state.field(trackingField)) return false;
+    const what = untrackedWhat(error.message);
+    if (what === undefined) return false;
+    let made;
+    try {
+      made = writeFormat(view.state.doc.toString(), {
+        ...request,
+        tracking: false,
+        author: personOf(options.author),
+        time: ledgerTime(new Date()),
+        dialect: view.state.facet(dialectFacet),
+        ...sourceOf(),
+      });
+    } catch (untracked) {
+      if (untracked instanceof EditError) return false;
+      throw untracked;
+    }
+    if (made.changes.length === 0) return false;
+    return askUntrackedEdit(view, {
+      title: untrackedTitle(what),
+      changes: made.changes,
+      userEvent,
+      annotations: [
+        isolateHistory.of('full'),
+        trackedEditAnnotation.of(true),
+        recordedAs(made.intent),
+      ],
+    });
+  };
+
   /** Changes the format of `range`: tracked, or written directly with Track Changes off. */
   const format = (
     range: Range,
@@ -672,6 +717,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
+      if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
       notice(explain(error));
       return false;
     }
@@ -741,6 +787,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
+      if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
       notice(explain(error));
       return false;
     }

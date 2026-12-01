@@ -597,10 +597,22 @@ describe('block types (format §2.6)', () => {
     ).toMatch(/can't change type/);
   });
 
-  it("refuses another person's pending change in the block", () => {
+  it("refuses another person's pending change in the block, and makes it with Track Changes off", () => {
     const text = file('Some <!--ins k3x9-->new <!--/k3x9-->text.', { k3x9: 'bo' });
     expect(message(() => changed(text, rangeOf(text, 'Some'), block('h2')))).toBe(IN_PARAGRAPH);
-    expect(message(() => typed(text, rangeOf(text, 'Some'), block('h2')))).toBe(IN_PARAGRAPH);
+    // With Track Changes off the block's syntax is written, and Bo's insertion stays pending: every
+    // order of the decisions reads alike (format §2.6, "Track Changes off").
+    for (const to of ['h2', 'quote', 'ul', 'task'] as const) {
+      const after = typed(text, rangeOf(text, 'Some'), block(to));
+      expect(body(after), to).toMatch(
+        /^(?:## |> |- |- \[ \] )Some <!--ins k3x9-->new <!--\/k3x9-->text\.\n$/,
+      );
+      expectEveryDecision(to, text, after, [], {
+        inPlace: true,
+        structure: block(to),
+        alsoChanged: 1,
+      });
+    }
   });
 
   it('tries every decision of your own changes in the block with the new mark', () => {
@@ -679,7 +691,7 @@ describe('deciding a block change that stands where none can', () => {
       expect(
         message(() => reject(text, 'm2bd')),
         payload,
-      ).toMatch(/no longer has that syntax/);
+      ).toMatch(/type change can't be rejected/);
     }
   });
 });
@@ -1939,7 +1951,7 @@ describe('indent (format §2.6)', () => {
       expect(
         message(() => changed(text, rangeOf(text, word), indent(by))),
         text,
-      ).toMatch(/Markdown would read it as part of that text/);
+      ).toMatch(/can.t go right under a line of text/);
     }
   });
 
@@ -2115,7 +2127,7 @@ describe('outdenting an item whose numbered sibling would become its child', () 
       expect(
         message(() => changed(text, rangeOf(text, 'a'), indent(-1))),
         text,
-      ).toMatch(/would become its first child/);
+      ).toMatch(/the next item would join its text/);
     }
     // Numbered 1, after a blank line, a bullet, or its own child item: an item or a sibling.
     for (const text of [
@@ -2134,10 +2146,10 @@ describe('outdenting where a child is text already', () => {
   it('refuses, and never turns the sibling into text', () => {
     const text = '1. one\n   1. a\n      2. x\n   2. b\n';
     expect(message(() => changed(text, rangeOf(text, 'a'), indent(-1)))).toMatch(
-      /would become its first child/,
+      /the next item would join its text/,
     );
     expect(message(() => typed(text, rangeOf(text, 'a'), indent(-1)))).toMatch(
-      /would become its first child/,
+      /the next item would join its text/,
     );
   });
 });

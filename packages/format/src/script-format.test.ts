@@ -344,12 +344,12 @@ describe('a pair that is written must read as a pair (#310 review)', () => {
       const name = source.includes('<sup>') ? 'sup' : 'sub';
       for (const run of [plain, tracked]) {
         expect(run(source, selected, inline(name, true)), source).toMatch(
-          /^no-legal-placement: .*tag without its pair/,
+          /^no-legal-placement: .*has no partner here/,
         );
       }
     }
     const own = file('Plain <!--ins k3x9-->new </sub> text<!--/k3x9--> here.', { k3x9: 'ada' });
-    expect(tracked(own, 'new </sub> text', inline('sub', true))).toMatch(/tag without its pair/);
+    expect(tracked(own, 'new </sub> text', inline('sub', true))).toMatch(/has no partner here/);
   });
 
   it('writes a pair around a text that holds whole pairs of another tag, and leaves a stray one outside', () => {

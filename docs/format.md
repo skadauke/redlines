@@ -361,7 +361,7 @@ applies its inverse:
     and turning a format off does nothing to it, with a notice that says so.
   - A format is written only around text whose tags of its name are whole pairs: a stray `</sub>`
     or `<sub>` in the text would pair with the one written, and the change is refused, in words
-    that say so ("This text has a <sub> or <sup> tag without its pair…"). A backslash in front of
+    that say so ("A <sub> or <sup> tag has no partner here…"). A backslash in front of
     the text, which would escape the opening tag, goes into the pair with the character it
     escapes (`<sub>\b</sub>`); text that ends in a backslash, which would escape the closing tag,
     is refused, as it is for the other formats.
@@ -397,7 +397,8 @@ off in a part of a run turns it off in the whole run: `**more text**` with `text
 covers all of it (§3.5). A change in code, an HTML block or an HTML comment is refused with the error
 code `inside-code`, except that code can be turned off in code.
 
-**Other people's changes.** A format change is refused while another person's pending change (an
+**Other people's changes.** A tracked format change is refused (with Track Changes off it is written
+beside them, below) while another person's pending change (an
 insertion, a deletion, a substitution, a format change or a split) is in the paragraph, with the
 message "Accept or reject the changes in this paragraph first." (`no-legal-placement`). The
 paragraph goes on into the paragraphs that a pending mark in it reaches into, as rejecting a split or
@@ -537,9 +538,20 @@ insertion is rejected, as `****` or `** text**`.
   that holds a line break cuts it: rejecting the deletion would part the syntax on either side.
 
 **Track Changes off.** A format change writes no mark, and its syntax is typed and deleted text
-(§3.10). The same rule refuses it next to another person's pending change in the paragraph. It stays
-outside pending insertions, and syntax that would have to go in the middle of one is refused, because
-it would split the insertion, and its new part has no decisions of the old.
+(§3.10). Another person's pending change in the paragraph (outside a table's cells) doesn't stop it:
+the syntax is written beside their change, which stays pending, and every order of deciding the
+changes in its block is tried, as for a tracked change (below). The file must read as the same words
+in each, and a decision must work exactly where it works without the format; where that fails the
+change is refused, "This formatting can't be written next to these pending changes…". So Bold on
+words beside Bo's pending insertion, with Track Changes off, bolds them and leaves his insertion to
+decide, and Heading 2 on the paragraph makes it a heading with his change in it. In a cell the rule
+of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
+stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
+because it would split the insertion, and its new part has no decisions of the old.
+
+With Track Changes on, where no unit holds the change either, the editor asks whether to make it
+without tracking ("Formatting beside pending changes can't be tracked. Make the edit without
+tracking?"), and Make Edit writes it as above (§3.13).
 
 **What can't be written.** A format change is refused (`no-legal-placement`) when its result can't be
 shown to read right, so that the plain text stays as it was, as above. Before it is written, it is
@@ -1852,7 +1864,7 @@ line break that parts the item from the text above it with a blank line, which a
 other than 1 needs (`X` and `3. two` on two lines are one paragraph), and rejecting the change takes
 it away with the text. It is so where Return on an empty item in the middle of a list leaves an
 empty paragraph between two lists, and where Delete joins a paragraph with the first item of a list
-numbered from another number (review I5). Behind text that is itself an item of that list, where a
+numbered from another number (review I5). A line of three or more dashes below it is the same, where the change starts at the line break of the text above (a rule under an item that Backspace takes out of its list: without the blank line the text would underline as a heading, #291). Behind text that is itself an item of that list, where a
 blank line would make the list loose, the line break stays what it was. Line breaks alone, with no text typed in them, are written so
 too, behind text that is no item of that list (Return on the first item of a list, which is empty): with an item of the list above them
 the newest view reads the blank lines as a loose list, and the closer in front of the next item would
@@ -3175,8 +3187,8 @@ it, one per line:
     It is decided after the table's other marks, its columns and the moves of its rows, each on the
     text the ones before leave, so that every order of decisions writes the same bytes. A mark
     whose table has other columns than `SPEC` has, and a mark that no table holds, can be accepted
-    and not rejected: "This alignment change can't be rejected, because its table no longer has
-    the columns it had. Accept it, or change the text in Plain with Track Changes off."
+    and not rejected: "This alignment change can't be rejected: the table has changed since.
+    Accept it, or fix the table in Plain."
   - **One change per table.** The author's own pending alignment change is changed in place, the
     mark staying where it is, and is taken away, with its old row written back as it was, when the
     new alignments are the old ones. Another person's pending alignment change refuses yours: "Bo
@@ -3933,7 +3945,15 @@ payload, whoever's they are.
   the line break after it (§3.3). Otherwise (the edit changed its words, or the line a marker stands
   on, or the comment is in an old text inside the old text), and where the decision would read
   otherwise with the markers there, it becomes a point comment at the start of the new text, as for
-  a deleted block (§3.4, §3.7).
+  a deleted block (§3.4, §3.7). Where the new text starts with lines that hold nothing but splits
+  (and containers' prefixes), and then plain text at the opener's column, the point comment stands
+  before that first line of text instead, alone on a line of its own, as an opener of a block's first
+  character does (§3.3): in place of the opener it would stand alone on a line that accepting the
+  split leaves with nothing under it, which reads otherwise, and the split could be decided in no
+  state (walk seed 563, #1321). Where the text after the splits starts a block of its own (a
+  heading, a list item, a fence, a tag, a table, a rule) or is indented past the opener's column
+  (code), the comment stays in place of the opener: rejecting the split takes that syntax away, and
+  a comment's line in front of it would keep it.
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all

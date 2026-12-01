@@ -465,7 +465,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/format-blocks.ts',
-    '"${type}" is not a type of alert: a type is a wo',
+    'An alert type can use lowercase letters, digits ',
     'disable',
     'inventory #46',
   ],
@@ -550,7 +550,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   ['packages/format/src/formatting.ts', 'HOLDER_UNTRACKED', 'widen', 'inventory #148'],
   ['packages/format/src/formatting.ts', 'IN_CODE_SPAN', 'disable', 'inventory #136'],
-  ['packages/format/src/formatting.ts', 'IN_PARAGRAPH', 'widen', 'inventory #146'],
+  [
+    'packages/format/src/formatting.ts',
+    'IN_PARAGRAPH',
+    'widen',
+    "inventory #146: with Track Changes off the syntax is written beside the other person's change, the untracked write's walk trying every order; tracked, where no unit holds it, the editor asks to make it without tracking (`untrackedWhat`, #1601)",
+  ],
   ['packages/format/src/formatting.ts', 'IN_VERBATIM', 'disable', 'inventory #135'],
   ['packages/format/src/formatting.ts', 'JOINS', 'widen', 'inventory #144'],
   ['packages/format/src/formatting.ts', 'JOINS_MARKED', 'widen', 'inventory #145'],
