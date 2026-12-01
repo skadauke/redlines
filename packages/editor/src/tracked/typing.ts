@@ -1233,13 +1233,12 @@ function throughOpenBlock(state: EditorState, edits: readonly Edit[]): OpenBlock
  * An edit typed in the empty paragraph Return opened, as `throughOpenBlock` writes it: the text that
  * the take-back deletes round the paragraph's line (the Returns' line breaks, and a split of the
  * author's own on the line, as in a quote), typed again with the edit, as one insertion into the
- * file's text, put as far back as it goes (`a<ins>⏎⏎x</ins>⏎⏎b`, the Return's break first). Where
- * the take-back keeps line breaks between what it deletes (Return at the end of a heading with a
- * paragraph right under it writes breaks on both sides of the one it had), those are the
- * insertion's too: the file's text is the same. Null where the edit, or what it leaves, isn't text
- * of a paragraph of its own: white space and quote markers alone, which a reader sees as no block,
- * or other markers in the way. Where the format has no fine form of the insertion (a line break
- * at the end of that heading's text, the end of a fence), the edit is written as typed.
+ * file's text, put as far back as it goes (`a<ins>⏎⏎x</ins>⏎⏎b`, the Return's break first). Null
+ * where the edit, or what it leaves, isn't text of a paragraph of its own (white space and quote
+ * markers alone, which a reader sees as no block, or other markers in the way), or where the
+ * take-back keeps line breaks of the file's between what it deletes (Return at the end of a heading
+ * with a block right under it): the edit is then written as typed, as it is where the format has no
+ * fine form of the insertion (the end of a fence, a setext underline).
  */
 function throughOpenParagraph(
   state: EditorState,
@@ -1266,7 +1265,10 @@ function throughOpenParagraph(
     edit.insert +
     doc.sliceString(edit.to, to)
   ).replace(/<!--split [a-z0-9]+-->/g, '');
-  if (typed.includes('<!--') || /^[\s>]*$/.test(typed) || /\S/.test(kept)) return null;
+  // The take-back's deletion whole, with nothing of the file's between its pieces: where Return
+  // wrote breaks on both sides of one it had (a heading with a block right under it), the insertion
+  // would end in a line break of its own, which typing and deleting at its end then meet.
+  if (typed.includes('<!--') || /^[\s>]*$/.test(typed) || kept !== '') return null;
   // The kept text is the start and the end of the typed text, with the insertion between them.
   let head = 0;
   while (head < kept.length && kept[head] === typed[head]) head++;
@@ -1319,7 +1321,7 @@ function emptiedParagraph(
       m.segments[0]!.content.to === edit.to,
   );
   const segment = mark?.segments[0];
-  if (!mark || !segment?.close || segment.carrier) return null;
+  if (!mark || !segment?.close) return null;
   // The author's split, the breaks after it, then the text deleted: the last paragraph of the
   // insertion, which may hold paragraphs before it (a line of room, Return again).
   const before = doc.sliceString(segment.content.from, edit.from);
@@ -1327,10 +1329,14 @@ function emptiedParagraph(
   if (!found || doc.sliceString(edit.from, edit.to).includes('<!--')) return null;
   const split = parsed.marks.find((m) => m.id === found[1]);
   if (split?.kind !== 'split' || split.entry.by !== me) return null;
-  const line = doc.lineAt(segment.open.from);
-  const above = doc.sliceString(line.from, segment.open.from);
   // The text of a block of the top level or of a quote: in a list, the open paragraph's take-back
-  // reads the list round it, which the plain breaks would make another (loose or tight).
+  // reads the list round it, which the plain breaks would make another (loose or tight). The
+  // insertion stands at the end of the text above, or, written on a line of its own (an opener
+  // with its carrier), its text starts a line.
+  const line = doc.lineAt(segment.carrier ? segment.content.from : segment.open.from);
+  const above = segment.carrier
+    ? doc.sliceString(line.from, segment.content.from + 1)
+    : doc.sliceString(line.from, segment.open.from);
   if (!/\S/.test(above) || /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|^[ \t]/.test(above))
     return null;
   const breaks = found[2]!;
@@ -1347,7 +1353,7 @@ function emptiedParagraph(
   if (after < ledger && !/^\n[ \t>]*\n/.test(rest)) return null;
   try {
     if (found.index === 0) {
-      if (mark.kind !== 'ins') return null;
+      if (mark.kind !== 'ins' || segment.carrier) return null;
       // All of the insertion: it goes, and the breaks go in where it stood, at the end of the text
       // above.
       const revert = reject(doc.toString(), mark.id);

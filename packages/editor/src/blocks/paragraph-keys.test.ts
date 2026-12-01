@@ -554,6 +554,39 @@ describe('Text typed in the empty paragraph, Track Changes on, deleted (#1826)',
       tc: true,
       expect: { file: 'One <sub old>new</sub>⏎⏎Next.', caret: 'One <sub old>new</sub>⏎⏎‸⏎⏎Next.' },
     },
+    // A block right under a heading: the first paragraph is written on a line of its own, and the
+    // second goes into it; Backspace takes one character at a time, and stops at the insertion's
+    // start (review of #1834). (A quote right under the heading takes the text into the heading,
+    // and refuses the second Return, as before.)
+    ...(
+      [
+        ['a paragraph', 'Para.'],
+        ['a list item', '- item'],
+      ] as const
+    ).flatMap(([what, block]): Script[] => [
+      {
+        name: `two paragraphs under a heading with ${what} right under it, Backspace twice`,
+        doc: `# Head‸⏎${block}`,
+        keys: ['Enter', { type: 'X' }, 'Enter', { type: 'Y' }, 'Backspace', 'Backspace'],
+        tc: true,
+        expect: { file: `# Head⏎⏎<ins>⏎⏎X</ins>⏎⏎${block}` },
+      },
+      {
+        name: `two paragraphs under a heading with ${what} right under it, Backspace three times`,
+        doc: `# Head‸⏎${block}`,
+        keys: [
+          'Enter',
+          { type: 'X' },
+          'Enter',
+          { type: 'Y' },
+          'Backspace',
+          'Backspace',
+          'Backspace',
+        ],
+        tc: true,
+        expect: { file: `# Head⏎⏎${block}` },
+      },
+    ]),
     {
       name: 'a letter, Backspace, another letter',
       doc: 'One two.‸⏎⏎Next.',
