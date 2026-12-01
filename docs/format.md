@@ -397,7 +397,8 @@ off in a part of a run turns it off in the whole run: `**more text**` with `text
 covers all of it (§3.5). A change in code, an HTML block or an HTML comment is refused with the error
 code `inside-code`, except that code can be turned off in code.
 
-**Other people's changes.** A format change is refused while another person's pending change (an
+**Other people's changes.** A tracked format change is refused (with Track Changes off it is written
+beside them, below) while another person's pending change (an
 insertion, a deletion, a substitution, a format change or a split) is in the paragraph, with the
 message "Accept or reject the changes in this paragraph first." (`no-legal-placement`). The
 paragraph goes on into the paragraphs that a pending mark in it reaches into, as rejecting a split or
@@ -549,9 +550,20 @@ insertion is rejected, as `****` or `** text**`.
   that holds a line break cuts it: rejecting the deletion would part the syntax on either side.
 
 **Track Changes off.** A format change writes no mark, and its syntax is typed and deleted text
-(§3.10). The same rule refuses it next to another person's pending change in the paragraph. It stays
-outside pending insertions, and syntax that would have to go in the middle of one is refused, because
-it would split the insertion, and its new part has no decisions of the old.
+(§3.10). Another person's pending change in the paragraph (outside a table's cells) doesn't stop it:
+the syntax is written beside their change, which stays pending, and every order of deciding the
+changes in its block is tried, as for a tracked change (below). The file must read as the same words
+in each, and a decision must work exactly where it works without the format; where that fails the
+change is refused, "This formatting can't be written next to these pending changes…". So Bold on
+words beside Bo's pending insertion, with Track Changes off, bolds them and leaves his insertion to
+decide, and Heading 2 on the paragraph makes it a heading with his change in it. In a cell the rule
+of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
+stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
+because it would split the insertion, and its new part has no decisions of the old.
+
+With Track Changes on, where no unit holds the change either, the editor asks whether to make it
+without tracking ("Formatting beside pending changes can't be tracked. Make the edit without
+tracking?"), and Make Edit writes it as above (§3.13).
 
 **What can't be written.** A format change is refused (`no-legal-placement`) when its result can't be
 shown to read right, so that the plain text stays as it was, as above. Before it is written, it is
@@ -881,7 +893,16 @@ away.
   the type: `was=ol=3.\x20`, `was=ul=*\x20`, `was=task=-\x20[x]\x20`, `was=h2=##\x20\x20`. So
   rejecting gives back the bytes. A quote whose lines don't all start with `> `, a quote that holds
   a list or another quote, a heading with closing `#`s, a setext heading and a paragraph indented by
-  spaces don't change type.
+  spaces don't change type with a mark. With Track Changes off three of them do, as the person would
+  write them: a paragraph of one line indented by one to three spaces (not a tab) loses them, a heading's
+  closing `#`s go where text comes before them, and a quote's `>` with no space after it goes as
+  `> ` does (`>One` made a paragraph is `One`). Tracked, the first two are a replacement of the
+  block (§3.12), which rejecting gives back byte for byte. Each keeps the refusal where a pending
+  change stands in the block or in the block after it, whose decisions could read the lines around
+  it otherwise, and an indented paragraph of more lines keeps it too: a line under it would be read
+  against the new syntax's column (` a⏎    - [ ] c` made a numbered item would nest the box). The end of the block is held to the rule of a closer's place with
+  Track Changes off too, since the tracked replacement is written from that change: after a hard
+  break's backslash, a closer on a line of its own would end the list the block is in.
 - Old syntax must be what its type writes: `[-+*]` and spaces for `ul`, `\d{1,9}[.)]` and spaces for
   `ol`, a list marker, spaces, `[ ]`, `[x]` or `[X]` and spaces for `task`, `#`s of its level and
   spaces for a heading, `>` and at most one space for `quote`, and nothing for `p`. `N` is at most two
@@ -1104,7 +1125,8 @@ the brackets is the new type.
 - The author's own change of the type is changed in place: turned back to the old type it goes,
   and changed again it stays one mark, with the first old type. In an alert of the author's own
   pending insertion the type is written plainly, with no mark. With Track Changes off the new type
-  is written plainly.
+  is written plainly, the word alone, also where the alert ends in a line that takes no marker at
+  its end (a fence, a rule, HTML), which refuses the tracked change.
 - A change of the type changes no words (the readings that decisions are held to leave the type
   out), so every order of decisions reads alike.
 
@@ -2768,7 +2790,12 @@ pending split in front of the table would strand (#1775): a table pasted after a
 Track Changes on is an insertion with a split in front of it, and accepting the insertion and
 rejecting the split joins the header to the paragraph, where the lines are no table and a row's or a
 column's mark could not be decided. The operation is written at the grain of a row or a column where
-rejecting the split leaves every such mark in a table, as the last row inserted below the table does. The words stay for what no unit holds (a table that is the whole text, where
+rejecting the split leaves every such mark in a table, as the last row inserted below the table does. A table pasted in the middle of a paragraph has a split after it as well, whose break the table's
+replacement can't hold alone (#1804): there the operation is written as the replacement of the
+paragraph, the table and the paragraph after it together, with the paste in its old text. So is
+an operation that would take the paragraph after such a table into a row's deletion (a row moved
+from the last line, which carries the split): a tracked operation leaves the original text as it
+was. The words stay for what no unit holds (a table that is the whole text, where
 the closer would stand alone on its line; a marker inside an unclosed comment; a row with no
 leading pipe; a header alignment while the header's row change is pending), where the person is
 asked and the operation or the paste is made without tracking, as §3.13 says (the app asks; a host

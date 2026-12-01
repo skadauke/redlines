@@ -75,6 +75,15 @@ const micromarkWords = (text: string) =>
 /** Every way of deciding every mark of `after`, each accepted or rejected in turn, reads to
  * micromark as the same decisions of `before`, a bold left out: the words of an inline bold's
  * walk judged by micromark too, not only by the editor's reading. Returns how many were compared. */
+/** A format written with Track Changes off beside another person's pending change in its paragraph
+ * (format §2.6): every order of the decisions reads alike, to the format's reading and to
+ * micromark, with the bold's own tags left out. */
+function expectBeside(label: string, before: string, after: string): void {
+  expect(after, label).toContain('**word**');
+  expectEveryDecision(`off: ${label}`, before, after, [], { inPlace: true, structure: bold(true) });
+  expectMicromarkAlike(`off: ${label}`, before, after);
+}
+
 function expectMicromarkAlike(label: string, before: string, after: string): number {
   const ids = [
     ...new Set(
@@ -511,15 +520,13 @@ describe('pending changes apart from the change (format §2.6)', { timeout: 120_
       const word = rangeOf(text, 'word');
       const IN_PARAGRAPH = 'Accept or reject the changes in this paragraph first.';
       expect(() => trackedFormat(text, word, bold(true), ctx()), line).toThrow(IN_PARAGRAPH);
-      expect(() => untrackedFormat(text, word, bold(true), { author: ada }), line).toThrow(
-        IN_PARAGRAPH,
-      );
       expect(() => tryingEveryMark.trackedFormat(text, word, bold(true), ctx())).toThrow(
         IN_PARAGRAPH,
       );
-      expect(() =>
-        tryingEveryMark.untrackedFormat(text, word, bold(true), { author: ada }),
-      ).toThrow(IN_PARAGRAPH);
+      // With Track Changes off the bold is written beside it, and every order of the decisions
+      // reads alike (format §2.6, "Track Changes off").
+      const off = untrackedFormat(text, word, bold(true), { author: ada });
+      expectBeside(line, text, applyChanges(text, off));
     }
   });
 
@@ -654,9 +661,8 @@ describe('pending changes apart from the change (format §2.6)', { timeout: 120_
       });
       const word = rangeOf(text, 'word');
       expect(() => trackedFormat(text, word, bold(true), ctx()), line).toThrow(/in this paragraph/);
-      expect(() => untrackedFormat(text, word, bold(true), { author: ada }), line).toThrow(
-        /in this paragraph/,
-      );
+      const off = untrackedFormat(text, word, bold(true), { author: ada });
+      expectBeside(line, text, applyChanges(text, off));
     }
   });
 
@@ -756,9 +762,8 @@ describe('pending changes apart from the change (format §2.6)', { timeout: 120_
       const text = file(`- six x*word here\n${second} <!--del g3rp y-->*z`, { g3rp: 'bo' });
       const word = rangeOf(text, 'word');
       expect(() => format(text, word, bold(true)), second).toThrow(/in this paragraph/);
-      expect(() => untrackedFormat(text, word, bold(true), { author: ada }), second).toThrow(
-        /in this paragraph/,
-      );
+      const off = untrackedFormat(text, word, bold(true), { author: ada });
+      expectBeside(second, text, applyChanges(text, off));
       const bolded = (t: string) => t.replace('word', '**word**');
       for (const bo of [accepted, rejected]) {
         expect(html(bolded(bo(text, 'g3rp'))), second).toBe(html(bo(text, 'g3rp')));

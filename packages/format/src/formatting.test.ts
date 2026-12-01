@@ -876,13 +876,35 @@ describe('next to pending changes', () => {
   ];
 
   it("nests around another author's insertion: no, it is refused until that is decided", () => {
-    for (const [written, word] of [
-      ['Hello<!--ins k3x9-->, big<!--/k3x9--> world here.', 'Hello'],
-      ['Hello <!--del k3x9 big -->world here.', 'world'],
-      ['Hello <!--sub k3x9 big-->small<!--/k3x9--> world here.', 'world'],
-      ['Hello <!--fmt k3x9 +bold-->**big**<!--/k3x9--> world here.', 'world'],
+    // With Track Changes off, the syntax is written beside it, which stays pending, and every order
+    // of the decisions reads alike (format §2.6, "Track Changes off").
+    for (const [written, word, off] of [
+      [
+        'Hello<!--ins k3x9-->, big<!--/k3x9--> world here.',
+        'Hello',
+        '**Hello**<!--ins k3x9-->, big<!--/k3x9--> world here.',
+      ],
+      [
+        'Hello <!--del k3x9 big -->world here.',
+        'world',
+        'Hello <!--del k3x9 big -->**world** here.',
+      ],
+      [
+        'Hello <!--sub k3x9 big-->small<!--/k3x9--> world here.',
+        'world',
+        'Hello <!--sub k3x9 big-->small<!--/k3x9--> **world** here.',
+      ],
+      [
+        'Hello <!--fmt k3x9 +bold-->**big**<!--/k3x9--> world here.',
+        'world',
+        'Hello <!--fmt k3x9 +bold-->**big**<!--/k3x9--> **world** here.',
+      ],
       // Rejecting the split makes one paragraph of the two.
-      ['Hello big.<!--split k3x9-->\n\nWorld here.', 'World'],
+      [
+        'Hello big.<!--split k3x9-->\n\nWorld here.',
+        'World',
+        'Hello big.<!--split k3x9-->\n\n**World** here.',
+      ],
     ] as const) {
       const text = file(written, { k3x9: 'bo' });
       expect(() => trackedFormat(text, rangeOf(text, word), bold(true), ctx()), text).toThrow(
@@ -891,9 +913,12 @@ describe('next to pending changes', () => {
       expect(codeOf(() => trackedFormat(text, rangeOf(text, word), bold(true), ctx()))).toBe(
         'no-legal-placement',
       );
-      expect(() => untrackedFormat(text, rangeOf(text, word), bold(true), { author: ada })).toThrow(
-        IN_PARAGRAPH,
+      const after = applyChanges(
+        text,
+        untrackedFormat(text, rangeOf(text, word), bold(true), { author: ada }),
       );
+      expect(body(after), text).toBe(`${off}\n`);
+      expectEveryDecision(text, text, after, [], { inPlace: true, structure: bold(true) });
     }
   });
 
@@ -1848,8 +1873,10 @@ describe('untrackedFormat', () => {
     expect(body(after)).toBe('**Hello<!--ins k3x9-->, big<!--/k3x9--> world** here.\n');
     expect(parse(after).ledger.marks['k3x9']?.by).toBe('ada');
     expect(body(rejected(after, 'k3x9'))).toBe('**Hello world** here.\n');
-    // Whose the insertion is goes by who edits; nobody's is anybody's.
-    expect(() => untrackedFormat(pending, whole, bold(true))).toThrow(IN_PARAGRAPH);
+    // Whose the insertion is goes by who edits; nobody's is anybody's, and the syntax is written
+    // beside it all the same.
+    const nobody = applyChanges(pending, untrackedFormat(pending, whole, bold(true)));
+    expectEveryDecision('nobody', pending, nobody, [], { inPlace: true, structure: bold(true) });
   });
 
   it('refuses syntax that would hold nothing but a pending insertion', () => {
