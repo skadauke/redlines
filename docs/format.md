@@ -361,7 +361,7 @@ applies its inverse:
     and turning a format off does nothing to it, with a notice that says so.
   - A format is written only around text whose tags of its name are whole pairs: a stray `</sub>`
     or `<sub>` in the text would pair with the one written, and the change is refused, in words
-    that say so ("This text has a <sub> or <sup> tag without its pair…"). A backslash in front of
+    that say so ("A <sub> or <sup> tag has no partner here…"). A backslash in front of
     the text, which would escape the opening tag, goes into the pair with the character it
     escapes (`<sub>\b</sub>`); text that ends in a backslash, which would escape the closing tag,
     is refused, as it is for the other formats.
@@ -397,20 +397,33 @@ off in a part of a run turns it off in the whole run: `**more text**` with `text
 covers all of it (§3.5). A change in code, an HTML block or an HTML comment is refused with the error
 code `inside-code`, except that code can be turned off in code.
 
-**Other people's changes.** A format change is refused while another person's pending change (an
+**Other people's changes.** A tracked format change is refused (with Track Changes off it is written
+beside them, below) while another person's pending change (an
 insertion, a deletion, a substitution, a format change or a split) is in the paragraph, with the
 message "Accept or reject the changes in this paragraph first." (`no-legal-placement`). The
 paragraph goes on into the paragraphs that a pending mark in it reaches into, as rejecting a split or
 an insertion with a break in it joins two paragraphs. Comments and highlights don't count, and nor
 do changes in other paragraphs, though those in the same list, table or block quote are tried with
 the change (below). The change of a block that is all your own new text is the exception
-(below).
+(below). Nor does the copy of a move of blocks that holds the paragraph (§3.14): the move's
+insertion and its splits stand around the whole block, and deciding the move takes the block, its
+syntax with it, to the one place or the other, so an inline format change of text in a moved copy is
+a mark of its own there, whoever makes it, the mover too, and rejecting the move takes it back with
+the copy (#1517). A block format change in a copy is written as before (another person's as a
+replacement of the whole move, the mover's in her copy as typed text), and so is an inline one where
+another person's change is in the paragraph as well: a replacement of the whole move. So is a range
+that runs into the copy from outside it, as from the item above a moved item, whose first opener
+stands at the end of that item: its pieces outside and inside the copy would read otherwise once the
+move is rejected. Wherever the copy's own form is refused, the change is written as it was before
+it, so that the copy refuses nothing that was written before (the mover's change in a copy that
+another person has moved again is typed text in it, as before).
 
 Your own pending changes don't count:
 
 - Text that is all inside your own insertion, or the new text of your own substitution, takes the
   syntax as typed text, with no mark, whatever else the paragraph has: the insertion grows, and
-  rejecting it takes the syntax with it.
+  rejecting it takes the syntax with it. (The copy of a block you moved is no insertion of yours in
+  this sense, §3.14.)
 - **A block change of a block that is all your own pending insertion**, such as a paragraph you typed
   (`One.\n\n<!--ins k3x9-->\n\n## Title<!--/k3x9-->`) or an item your pending split made and you typed
   in, is an edit of that insertion: the block's new syntax is written in it as Track Changes off
@@ -429,7 +442,10 @@ Your own pending changes don't count:
     end of the line rest in front of it, #434). The block is read by its text, not by the side of a
     marker.
   - *What is all your own.* Every character of the line or lines the change reads or writes is inside
-    insertions of yours, the syntax of the block included. A paragraph you typed qualifies, and so
+    insertions of yours, or the new text of substitutions of yours (which is typed text too, as above:
+    rejecting the substitution gives back its old text, the block change with the rest, and a
+    replacement of a list that Tab or Shift-Tab wrote is edited further in place, not replaced again
+    inside itself, #1321), the syntax of the block included. A paragraph you typed qualifies, and so
     does any paragraph of a document you typed in one go, which is one insertion with your split
     between its paragraphs: the title, the first of them, as the last. A block that is only partly
     yours, such as words typed in front of or behind older text, or into a heading, an item or a quote
@@ -534,9 +550,20 @@ insertion is rejected, as `****` or `** text**`.
   that holds a line break cuts it: rejecting the deletion would part the syntax on either side.
 
 **Track Changes off.** A format change writes no mark, and its syntax is typed and deleted text
-(§3.10). The same rule refuses it next to another person's pending change in the paragraph. It stays
-outside pending insertions, and syntax that would have to go in the middle of one is refused, because
-it would split the insertion, and its new part has no decisions of the old.
+(§3.10). Another person's pending change in the paragraph (outside a table's cells) doesn't stop it:
+the syntax is written beside their change, which stays pending, and every order of deciding the
+changes in its block is tried, as for a tracked change (below). The file must read as the same words
+in each, and a decision must work exactly where it works without the format; where that fails the
+change is refused, "This formatting can't be written next to these pending changes…". So Bold on
+words beside Bo's pending insertion, with Track Changes off, bolds them and leaves his insertion to
+decide, and Heading 2 on the paragraph makes it a heading with his change in it. In a cell the rule
+of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
+stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
+because it would split the insertion, and its new part has no decisions of the old.
+
+With Track Changes on, where no unit holds the change either, the editor asks whether to make it
+without tracking ("Formatting beside pending changes can't be tracked. Make the edit without
+tracking?"), and Make Edit writes it as above (§3.13).
 
 **What can't be written.** A format change is refused (`no-legal-placement`) when its result can't be
 shown to read right, so that the plain text stays as it was, as above. Before it is written, it is
@@ -866,7 +893,16 @@ away.
   the type: `was=ol=3.\x20`, `was=ul=*\x20`, `was=task=-\x20[x]\x20`, `was=h2=##\x20\x20`. So
   rejecting gives back the bytes. A quote whose lines don't all start with `> `, a quote that holds
   a list or another quote, a heading with closing `#`s, a setext heading and a paragraph indented by
-  spaces don't change type.
+  spaces don't change type with a mark. With Track Changes off three of them do, as the person would
+  write them: a paragraph of one line indented by one to three spaces (not a tab) loses them, a heading's
+  closing `#`s go where text comes before them, and a quote's `>` with no space after it goes as
+  `> ` does (`>One` made a paragraph is `One`). Tracked, the first two are a replacement of the
+  block (§3.12), which rejecting gives back byte for byte. Each keeps the refusal where a pending
+  change stands in the block or in the block after it, whose decisions could read the lines around
+  it otherwise, and an indented paragraph of more lines keeps it too: a line under it would be read
+  against the new syntax's column (` a⏎    - [ ] c` made a numbered item would nest the box). The end of the block is held to the rule of a closer's place with
+  Track Changes off too, since the tracked replacement is written from that change: after a hard
+  break's backslash, a closer on a line of its own would end the list the block is in.
 - Old syntax must be what its type writes: `[-+*]` and spaces for `ul`, `\d{1,9}[.)]` and spaces for
   `ol`, a list marker, spaces, `[ ]`, `[x]` or `[X]` and spaces for `task`, `#`s of its level and
   spaces for a heading, `>` and at most one space for `quote`, and nothing for `p`. `N` is at most two
@@ -878,9 +914,15 @@ away.
   a blank line or the end of the file. Markdown would otherwise read the new block into the one
   next to it, as a lazy line. The same holds in the original text, with every pending change
   rejected. A paragraph under a heading, a thematic break or a closing fence is a block of its own,
-  also for the marks of other changes (the line is not a line of the block above). A
-  heading is one line, so a paragraph of more than one line doesn't become one. A quote of more than
-  one paragraph doesn't change type.
+  also for the marks of other changes (the line is not a line of the block above). With Track
+  Changes off, an item of a list at the left edge with no lines under it is taken out of its list
+  to be a heading, which starts a block of its own after any line, or a quote, after a blank line or
+  at the start of the file (a quote line above would take it in): its bullet goes, the heading's `#`s
+  or the quote's `>` take its place, and the items after it start a list again (#1601). Not where a
+  number other than 1 follows a quote, which would go on its text, nor a number other than 1 right
+  under a line that is no item, which is that line's text. Tracked, the list is replaced where a unit
+  holds the change (§3.12). A heading is one line, so a paragraph of more than one line doesn't
+  become one. A quote of more than one paragraph doesn't change type.
 - A block doesn't change type, indent or quote while a pending change, anyone's and your own
   included, adds or takes away a line break in it or between it and the block before or after it.
   What the block is, and where it ends, would depend on that change. Decide it first (a block that is
@@ -920,7 +962,12 @@ away.
   a block of its own in the new block (a list marker, a `>`, a `#`, a fence, a thematic break or an
   HTML block at its start, as a heading `# 1. Intro` would as a paragraph), where a box at the start of
   its text would make a bulleted or numbered item a task, and where the block after the blank line is
-  indented far enough to become the new list item's.
+  indented far enough to become the new list item's. That block is read in every decision of the
+  pending changes in the lines after the block, as far as the first line with text and no marker,
+  accepting or rejecting each in every order (#1827): another person's change of its indentation,
+  a paragraph they inserted or deleted in front of it, can bring it to the new item's column in one
+  decision while the text as it stands keeps it apart. A line right under a paragraph's text goes on
+  with it in every decision, as a lazy line does, and is no block after it.
 - A list item changes between the types of list (`ul`, `ol`, `task`) wherever it is, nested or not,
   except where a numbered item after it and the lines under it would then be read into it. Where
   its marker gets wider (`- ` to `1. `), its text starts a column further in, and the lines under
@@ -947,9 +994,13 @@ away.
   there, each read at the column it starts at, its quote markers included; and a child three
   columns past the text of `1. `, four past that of `- `, would be code): there the new marker
   gets the spaces that keep its text at the old column, `-  ` for `1. `, and nothing under it
-  moves. Rejecting writes the old marker back, as for any type. More than four spaces after a
-  marker would start code, so an item whose text starts further in than that is refused, and so
-  is a numbered item that doesn't start at 1 where nothing shows it is an item (no item of its list
+  moves. The lines under it are read so in every decision of the pending changes in them, as for a
+  block made a list item (above): where another person's change brings such a line there in one
+  decision, the new marker gets the spaces too, and a wider one, which can't move a line the text
+  doesn't show there, is refused with the words of a wider bullet (#1827).
+  Rejecting writes the old marker back, as for any type. More than four spaces after a marker
+  would start code, so an item whose text starts further in than that is refused, and so is a
+  numbered item that doesn't start at 1 where nothing shows it is an item (no item of its list
   above it, and no blank line under text that isn't code): a bullet there would start a list where
   the number is read as text. Both say: "This
   item can't get a narrower bullet: lines under it that are not part of it now would be read as
@@ -1083,7 +1134,8 @@ the brackets is the new type.
 - The author's own change of the type is changed in place: turned back to the old type it goes,
   and changed again it stays one mark, with the first old type. In an alert of the author's own
   pending insertion the type is written plainly, with no mark. With Track Changes off the new type
-  is written plainly.
+  is written plainly, the word alone, also where the alert ends in a line that takes no marker at
+  its end (a fence, a rule, HTML), which refuses the tracked change.
 - A change of the type changes no words (the readings that decisions are held to leave the type
   out), so every order of decisions reads alike.
 
@@ -1609,8 +1661,9 @@ works in fewer of them). Return in the empty paragraph that a Return opened, at 
 and opens the next empty paragraph below it; each further Return writes another. Every view of the
 editor draws a paragraph of `&nbsp;` alone as an empty line, with the caret before or after it and
 never inside the entity. With Track Changes on the line is the author's insertion of a paragraph
-like any typed one (`<!--ins k3x9-->\n\n&nbsp;<!--/k3x9-->`), and reads the same in every order of
-decisions. Backspace takes back the Returns one by one, byte for byte. A paragraph that holds
+like any typed one, the break before it a split of the author's own inside it
+(`a<!--ins k3x9--><!--split m2b4-->\n\n&nbsp;<!--/k3x9-->`, as the editor writes what is typed in
+the empty paragraph, #1826), and reads the same in every order of decisions. Backspace takes back the Returns one by one, byte for byte. A paragraph that holds
 `&nbsp;` with other text, or inside a table cell, a list item or a quote, is ordinary text.
 
 **A deletion across blocks** is one mark in the merged block. Deleting from the middle of one
@@ -1831,7 +1884,7 @@ line break that parts the item from the text above it with a blank line, which a
 other than 1 needs (`X` and `3. two` on two lines are one paragraph), and rejecting the change takes
 it away with the text. It is so where Return on an empty item in the middle of a list leaves an
 empty paragraph between two lists, and where Delete joins a paragraph with the first item of a list
-numbered from another number (review I5). Behind text that is itself an item of that list, where a
+numbered from another number (review I5). A line of three or more dashes below it is the same, where the change starts at the line break of the text above (a rule under an item that Backspace takes out of its list: without the blank line the text would underline as a heading, #291). Behind text that is itself an item of that list, where a
 blank line would make the list loose, the line break stays what it was. Line breaks alone, with no text typed in them, are written so
 too, behind text that is no item of that list (Return on the first item of a list, which is empty): with an item of the list above them
 the newest view reads the blank lines as a loose list, and the closer in front of the next item would
@@ -2693,7 +2746,13 @@ that the text of a cell a mark ends is the text in front of the closer.
 - The row's own text carries no marks. Every character outside other people's marks belongs to
   the row's insertion, including text its author types later. Other people's typing, deletions
   and format changes in the row are marked as usual, and accepting one leaves its text in the row,
-  still pending with the row. Typing at the start of the first cell goes after the marker.
+  still pending with the row. Typing at the start of the first cell goes after the marker and the
+  one space after it, where the cell's text starts, whether it is typed right after the marker or
+  in front of it: accepting the row takes the marker and that space, and a mark between the two
+  would leave that space to decide otherwise in some order (#1787). Text typed right after the
+  marker, in front of the cell's text, keeps a space after it, so that it reads as typed; a
+  deletion or a replacement from the marker leaves the marker's space out, and that space alone
+  deleted writes nothing. The same holds for a column's marker in its header cell.
 - Accepting the row removes the marker; other pending marks inside stay pending. Rejecting the row
   removes it with everything in it, and a highlight with a marker in it and the other outside the
   row would be left with one: while a row is pending, a highlight is not made across rows or out
@@ -2747,7 +2806,17 @@ this table first", a marker that can't follow), the operation is made as Track C
 on the table as the newest view reads it, and written as the replacement of the table (§3.12), with
 other people's pending changes in its old text. A paste that needs more rows or columns than the table has is written the same
 way, and an operation on a table in the new text of another person's pending replacement is written
-into that text (#726). The words stay for what no unit holds (a table that is the whole text, where
+into that text (#726). So is a change of a table's rows, columns or alignment that rejecting a
+pending split in front of the table would strand (#1775): a table pasted after a paragraph with
+Track Changes on is an insertion with a split in front of it, and accepting the insertion and
+rejecting the split joins the header to the paragraph, where the lines are no table and a row's or a
+column's mark could not be decided. The operation is written at the grain of a row or a column where
+rejecting the split leaves every such mark in a table, as the last row inserted below the table does. A table pasted in the middle of a paragraph has a split after it as well, whose break the table's
+replacement can't hold alone (#1804): there the operation is written as the replacement of the
+paragraph, the table and the paragraph after it together, with the paste in its old text. So is
+an operation that would take the paragraph after such a table into a row's deletion (a row moved
+from the last line, which carries the split): a tracked operation leaves the original text as it
+was. The words stay for what no unit holds (a table that is the whole text, where
 the closer would stand alone on its line; a marker inside an unclosed comment; a row with no
 leading pipe; a header alignment while the header's row change is pending), where the person is
 asked and the operation or the paste is made without tracking, as §3.13 says (the app asks; a host
@@ -2978,9 +3047,14 @@ it, one per line:
   rejecting it moves the column itself back, with what was typed in it since and its comments, and
   takes the deletion line away. Either half decides both. Another person's pending changes travel
   with a moved column; their pending insertion or move can't be moved. A column that is your own
-  pending insertion is moved plainly. A column that has no cell in some row of the table (a row
-  shorter than the header) can't be deleted (with Track Changes on) or moved ("A row of this table
-  has fewer cells than its header. Fill it in first."). **With Track Changes off, an edit in a cell
+  pending insertion is moved plainly. A column deleted or moved in a table with a row shorter than the
+  header is made after the cells the short rows lack are written, plain, as typing into a cell a
+  row lacks writes them (below): both versions have the pipes, and GFM reads a missing cell and an
+  empty one alike, so every order of decisions reads as before. Where a short row is the copy of a
+  pending row move, or ends in a marker, its cells are not written (the kept copy would not have
+  them, or they would stand outside the change the marker ends): a column it lacks can't be deleted
+  (with Track Changes on) or moved ("A row of this table has fewer cells than its header. Fill it in
+  first."), and Track Changes writes the operation as a replacement of the table (§3.12). **With Track Changes off, an edit in a cell
   of a pending move's copy (a moved column or a moved row) is written in both halves of the move:**
   the cell at its new place, and the same cell in the kept copy below the table, escaped as the
   payload is. A plain edit changes both views as it says, and the original reads the cell at the old
@@ -3041,10 +3115,16 @@ it, one per line:
   while its opener stands in another row, takes its closer to the point where the row was, as its
   opener does.
 - **A cell is one line.** Text in a row never holds an unescaped `|` or a line break: a pipe in
-  a cell is written `\|`, a line break `<br>`. An edit that changes a table's lines or the
-  unescaped pipes in them, so that it would add a cell, take one away or split a row, is refused:
-  "In a table, write a pipe as \| and a line break as <br>." An agent's `str_replace` is held to
-  the same rule. An edit over the whole table is a change of a block, not of its cells, and is not
+  a cell is written `\|`, a line break `<br>`. Text typed into one cell (an edit whose old text lies
+  between the pipes of one cell of the header or a body row, and takes none of them) is written so,
+  with Track Changes on and off, as the editor writes what goes into a cell: `a|b` typed in `Apples`
+  gives `App<!--ins k3x9-->a\|b<!--/k3x9-->les`, and a line break `<br>`. A pipe that a backslash in
+  front of it escapes already is left. Any other edit that changes a table's lines or the unescaped
+  pipes in them, so that it would add a cell, take one away or split a row (a pipe or a line break
+  deleted, a line break after a row's closing pipe), is refused: "In a table, write a pipe as \| and
+  a line break as <br>." An agent's `str_replace` is held to the rule as it asks: a pipe or a line
+  break it writes in a row is a cell or a row it means to make, and is refused in those words, not
+  written as text. An edit over the whole table is a change of a block, not of its cells, and is not
   held to this: a deletion of a whole table is the block deletion of §3.4 (rule 6 above), and the
   table is the marker's payload. A row whose cells are all dashes is a row like any
   other; with Track Changes on, only the delimiter row takes no change. With it off, a plain edit
@@ -3143,8 +3223,8 @@ it, one per line:
     It is decided after the table's other marks, its columns and the moves of its rows, each on the
     text the ones before leave, so that every order of decisions writes the same bytes. A mark
     whose table has other columns than `SPEC` has, and a mark that no table holds, can be accepted
-    and not rejected: "This alignment change can't be rejected, because its table no longer has
-    the columns it had. Accept it, or change the text in Plain with Track Changes off."
+    and not rejected: "This alignment change can't be rejected: the table has changed since.
+    Accept it, or fix the table in Plain."
   - **One change per table.** The author's own pending alignment change is changed in place, the
     mark staying where it is, and is taken away, with its old row written back as it was, when the
     new alignments are the old ones. Another person's pending alignment change refuses yours: "Bo
@@ -3901,7 +3981,15 @@ payload, whoever's they are.
   the line break after it (§3.3). Otherwise (the edit changed its words, or the line a marker stands
   on, or the comment is in an old text inside the old text), and where the decision would read
   otherwise with the markers there, it becomes a point comment at the start of the new text, as for
-  a deleted block (§3.4, §3.7).
+  a deleted block (§3.4, §3.7). Where the new text starts with lines that hold nothing but splits
+  (and containers' prefixes), and then plain text at the opener's column, the point comment stands
+  before that first line of text instead, alone on a line of its own, as an opener of a block's first
+  character does (§3.3): in place of the opener it would stand alone on a line that accepting the
+  split leaves with nothing under it, which reads otherwise, and the split could be decided in no
+  state (walk seed 563, #1321). Where the text after the splits starts a block of its own (a
+  heading, a list item, a fence, a tag, a table, a rule) or is indented past the opener's column
+  (code), the comment stays in place of the opener: rejecting the split takes that syntax away, and
+  a comment's line in front of it would keep it.
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all
@@ -4165,10 +4253,15 @@ deletion.
   and others not (#1052). Where no unit holds the replacement, the fine write is tried after it.
 - **Changes in the copy (#1463).** The copy at the new place is the insertion of a move, and what
   anyone does in it afterwards is a change of its own, as in a moved row (§3.7): typing, deleting,
-  replacing and comments stand in the copy as marks, live, the move's insertion split around an
-  insertion (§3.6). That holds for the mover too: the copy is no insertion of hers to extend or take
-  text out of, and nor are the move's splits, so that what she types there is not taken back by
-  rejecting the move, and the kept copy stays the copy as the original view reads it. Where the copy
+  replacing, comments and inline format changes stand in the copy as marks, live, the move's
+  insertion split around an insertion (§3.6). That holds for the mover too: the copy is no insertion
+  of hers to extend or take text out of, or to take an inline format's syntax as typed text (§2.6), and nor
+  are the move's splits, so that what she types there is not taken back by rejecting the move, and
+  the kept copy stays the copy as the original view reads it. A format change of text in the copy is
+  written so where the copy holds the whole range and no other person's change is in its paragraph
+  (#1517): the move's insertion and splits around the block are not in its way (§2.6), and the walk
+  of its decisions leaves the move pending, since either half decides the whole move and takes the
+  block, syntax and all, to one place or the other. Elsewhere it is written as before (§2.6). Where the copy
   holds such marks, and the kept copy (the deletion's old text) is the copy as the original view
   reads it, with the break that set it apart before or after it (and, for a list item, the bullet of
   the next item), the move is decided as a moved row is:
@@ -4207,16 +4300,39 @@ deletion.
   copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
   builds wrote it, at its edges too), and one whose marks can't stand at the old place as they are
   (the decision would change the original view): there the marks in the copy go with its insertion,
-  as in any insertion. A copy that holds a mark
-  reaching out of it (a comment or a deletion across its edge) is decided as an insertion and a
-  deletion too. Where the mark runs out across the copy's end, either half still decides the whole
-  move, and accepting a change in the copy still writes the kept copy again, so that every order
-  reads alike; where it runs in across the copy's start, the copy can't be read on its own, and each
-  half is decided alone, as in any move with no marks in its copy.
+  as in any insertion. A comment or a highlight across the copy's edge, at its start or its end, is
+  no part of the copy (#1517): it stays where it is, as an annotation does on text that a decision
+  takes away, and keeps its end outside the copy, so that rejecting the move leaves it on the text
+  outside, and the copy goes back without its marker, carrying the other marks in it. (Before, such
+  a comment made the move an insertion and a deletion, and rejecting it took another person's change
+  in the copy away with the copy; with one across the end, two orders read otherwise.) Where such a
+  note is all that touches the copy, the copy is decided as an insertion and a deletion, but either
+  half still decides the whole move: a comment from a moved table's last cell out past it ends after
+  the move's split, and with the halves decided apart its markers would be left around the split
+  alone, which no decision could take. A deletion
+  across the copy's start joins the block before it to the copy, and neither half of it could stand
+  once the move is decided otherwise: it is widened over the whole move, as one across the end is
+  (below). Where no unit holds the whole move, it is written at its grain, and the copy, which holds
+  a change reaching out of it, is decided as an insertion and a deletion: either half still decides
+  the whole move, and accepting a change in the copy still writes the kept copy again, so that every
+  order reads alike, but rejecting the move takes the copy away with what is in it. The same holds
+  after the deleting person typed in the copy (#1818): their insertion splits the move's in two in
+  the file, and folds into their replacement, whose old text holds the move whole. Tested:
+  `block-move-copy-edges.test.ts` (a comment and a highlight across the start and the end of a
+  paragraph moved down and up, with another person's typing in the copy, and from a moved table's
+  last cell out past it, alone or with another person's deletion in the copy; a deletion across the
+  copy's start and of the break before it, first or after typing in the copy, and of the break
+  that starts a moved list item's copy; LF and CRLF; in every order, exactly) and the keys' own,
+  `move-copy-join.test.ts` (⌫ at the copy's start, ⌦ before it, first or after typing in the copy).
   - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
     the whole move: the kept copy, the copy, the move's splits and the text after their breaks, with
     the blocks between them. Deleting the whole copy, a format change in it, deleting a row or a
-    column of a moved table, and a deletion across the copy's end are written so. The move stands in
+    column of a moved table, and a deletion across the copy's start or its end (⌫ at the copy's
+    start, ⌦ at the end of the block before it, which join the two; for a list item's copy, whose
+    opener and split stand at the end of the item above, the break after them) are written so. The move stands in
+    the blocks between them. Deleting the whole copy, a block format change in it (and an inline one
+    where another person's change is in its paragraph too), deleting a row or a column of a moved
+    table, and a deletion across the copy's end are written so. The move stands in
     the old text with its link, decided there as in the file: rejecting the replacement gives it
     back pending, and accepting it takes the move with the old text, so the block is never left at
     both places. Where no unit holds the whole move (more than eight blocks, `WIDEN_MOST_BLOCKS`, or
@@ -4224,14 +4340,12 @@ deletion.
     two are an insertion and a deletion from then on, since no decision in the old text could reach
     the kept copy. While the replacement is pending, its new text is what the newest view reads,
     whatever is decided in the old: rejecting the move there doesn't take the block back to the old
-    place until the replacement is rejected too. Moving a row or a column of a moved table is
-    written so too: its old place would be kept below the table, after the move's closer and split,
-    outside the copy (§3.7, "The table's end"). A row inserted in a moved table, below its last row
-    too, and a column inserted in it are written in the copy, and the move carries them back. An
-    edit written inside the copy, as in a moved row, which the move would carry back, is left in
-    #1517: a format change, a whole-copy deletion, a moved table's row and column deletions and
-    moves (each needs the move's decisions to take the deletions kept below the table with the
-    copy), and a mark across the copy's edge.
+    place until the replacement is rejected too. An edit written inside the copy, as in a moved row,
+    which the move would carry back, is left in #1517: another person's block format change (heading, quote, list; the mover's is typed text in her copy), a whole-copy deletion.
+    Moving a row or a column of a moved table is written so too: its old place would be kept below the
+    table, after the move's closer and split, outside the copy (§3.7, "The table's end"). A row inserted in a
+    moved table, below its last row too, and a column inserted in it are written in the copy, and the
+    move carries them back.
 
   Tested: `block-move-carried.test.ts`
   (another person's insertion, deletion and substitution in a moved table, up and down; their
@@ -4241,12 +4355,29 @@ deletion.
   insertion; a list item; the file's last block, moved up; a paragraph and a table in a CRLF file; in
   every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
   tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,
-  by a third, judged by micromark), and `block-move-widened.test.ts` (the whole copy deleted, a word
-  of a paragraph and of a moved table's cell made bold, a row and a column of a moved table deleted,
+  by a third, judged by micromark), `block-move-copy-format.test.ts` (a word made bold in a moved
+  paragraph, the file's last block, a heading, a list item and a table's cell, moved down and up, by
+  another person and by the mover, LF and CRLF: rejecting the move from its card gives the file the
+  same change makes before the move, byte for byte; in every order, exactly), and
+  `block-move-widened.test.ts` (the whole copy deleted, a row and a column of a moved table deleted,
   a deletion across the copy's end, and a move past more blocks than a replacement holds; in every
-  order, exactly), and `block-move-table-ops.test.ts` (rows inserted below a moved table's last row,
-  moved up and down, in a CRLF file too; a row and a column of a moved table moved; the same with
-  Track Changes off; in every order, exactly).
+  order, exactly).
+
+  **A deletion out of a list item's copy past its end (#1831).** A paragraph's copy ends past its
+  break, which the mover inserted, so a deletion from inside it past its end has no fine form and is
+  widened over the whole move (above). A list item's copy ends at its text's end, before the line
+  break, and the fine form of the same deletion, one half in the copy and one after it, is a write
+  the format accepts: once another person's change is in the copy, which the move then carries, it
+  read otherwise in some orders (rejecting the move took the half in the copy back with the copy and
+  left the half after it to join what stood there). A deletion that starts in a moved copy, after its
+  first opener, and runs past its last closer across a line break is widened over the whole move
+  too, with or without a change in the copy, as for a paragraph, and the keys write the same. Where
+  no unit holds the whole move, the fine form stands as before. Tested:
+  `block-move-item-end.test.ts` (a list item moved down and up, with nothing, another person's
+  typing or their deletion in the copy, the deletion by them or by the mover, LF and CRLF: one
+  replacement, every order alike, exactly, and rejecting it gives the file before the deletion with
+  the deleter's own changes rejected) and the keys' own, `move-item-end.test.ts` (⌫ over the copy's
+  end, first or after typing in the copy).
 - **What the move must not break.** A fine write that puts a marker right after a tag alone on its
   line (CommonMark's seventh kind of HTML block, a picture given a size) or a thematic break is not
   used: the line would read as a paragraph, and a closer there goes on the next line (§3.5). The next way is tried, then
@@ -4474,7 +4605,7 @@ front matter in R Markdown and Quarto.
 - A `<!--` with no `-->` of its own, anywhere in the text, opens a comment that runs to the first
   `-->` after it, and in a file with a ledger that is the ledger's own. A reader (and every other
   renderer) then finds no ledger and no marks, though the ledger is in the file. Redlines refuses
-  every edit that writes a change or a ledger in such a file, a tracked edit or a table operation, with "Close or remove the `<!--` first.", so that the file keeps exactly
+  every edit that writes a change or a ledger in such a file, a tracked edit or a table operation, and says the file ends inside a code block or comment that never closes ("Close it, then try again."), so that the file keeps exactly
   one ledger, and the `<!--` stays text until its owner closes or removes it. Once the comment is
   closed, or removed, the ledger is read again and edits write as they always do.
 

@@ -9,7 +9,14 @@ import { applyChanges, parse, reply, suggestReplace } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { lineChanges } from '../diff.ts';
 import { createEditor, type Editor } from '../index.ts';
-import { REDO_AFTER_RELOAD, redo, UNDO_AFTER_RELOAD, undo } from './index.ts';
+import {
+  REDO_AFTER_RELOAD,
+  REDO_IN_PLAIN,
+  redo,
+  UNDO_AFTER_RELOAD,
+  UNDO_IN_PLAIN,
+  undo,
+} from './index.ts';
 
 // A path rather than a URL: under happy-dom, `URL` is the DOM's class, which node:fs rejects.
 const fixture = readFileSync(
@@ -149,6 +156,17 @@ describe('undo after the file changed on disk', () => {
       expect(event.defaultPrevented).toBe(true);
     }
     expect(notices).toEqual([UNDO_AFTER_RELOAD, REDO_AFTER_RELOAD]);
+  });
+
+  it('says Undo and Redo are off in Plain while Track Changes is on, in their own words', () => {
+    const notices: string[] = [];
+    const editor = load(fixture, notices);
+    editor.setViewMode('raw');
+    editor.setTracking(true);
+    press(editor, UNDO);
+    press(editor, REDO);
+    expect(notices).toEqual([UNDO_IN_PLAIN, REDO_IN_PLAIN]);
+    expect(UNDO_IN_PLAIN).toBe('Undo is off in Plain while Track Changes is on.');
   });
 
   it('says nothing when there was nothing to undo before the reload', () => {

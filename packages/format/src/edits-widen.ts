@@ -6,6 +6,7 @@
 import { EditError } from './errors.ts';
 import { SYNTAX_ONLY } from './inline.ts';
 import { parse } from './parse.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { PENDING_PIPE } from './table-rules.ts';
 import { tierOfCode } from './refusals.ts';
 import type { TrackedEdits } from './track.ts';
@@ -65,19 +66,18 @@ export function widenedAtOnce(
     if (!cells && done.touchingOthers.length > 0) return undefined;
     // Where the fine write stands if this is not taken (`optional`), an edit that joins blocks, with a
     // format change of theirs on either side, is not held in the old text: rejecting leaves the
-    // marker behind.
+    // marker behind. So is one with a mark of theirs in pieces, as the old text holds it: a mark
+    // that the author's own insertion split is one piece again there, since that insertion folds
+    // into the replacement (a moved copy that the author typed in, then deleted across its start,
+    // #1818).
     if (
       optional &&
       done.held.length > 0 &&
       edits.some((edit) => /\n[ \t>]*\n/.test(text.slice(edit.from, edit.to)))
     ) {
-      const before = parse(text);
-      if (
-        before.marks.some(
-          (mark) =>
-            (done.held.includes(mark.id) && mark.segments.length > 1) || mark.kind === 'fmt',
-        )
-      ) {
+      if (parse(text).marks.some((mark) => mark.kind === 'fmt')) return undefined;
+      const held = payloadMarksOf(parse(done.text)).map((found) => found.mark);
+      if (held.some((mark) => done.held.includes(mark.id) && mark.segments.length > 1)) {
         return undefined;
       }
     }

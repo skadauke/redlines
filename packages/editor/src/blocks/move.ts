@@ -310,7 +310,7 @@ export function moveRunTo(
 
 /** Why a code block whose fence nothing closes has nowhere to go. */
 const UNCLOSED_FENCE =
-  'This code block has no closing fence, so it holds everything after it. Close it to move it.';
+  'This code block never ends, so it holds everything after it. Add the closing ``` line to move it.';
 
 /** The sheet's question for a move that no tracked write holds (#1601). */
 const TOO_MANY_BLOCKS = untrackedTitle('This move is too large to be tracked.');

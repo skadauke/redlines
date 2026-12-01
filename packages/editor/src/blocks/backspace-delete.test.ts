@@ -48,7 +48,6 @@ const BS: Step[] = ['Backspace'];
 const DEL: Step[] = ['Delete'];
 
 /** The words for taking the first numbered item out of its list at the start of the file. */
-const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
 
 /** Words for a join onto a setext heading: its underline can't be written again behind a marker. */
 const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
@@ -782,12 +781,13 @@ describe('At the start of the document, Track Changes on', () => {
       },
 
       {
-        // The line below would be the underline of a heading: no blank line keeps it apart.
+        // The line below would be the underline of a heading: a blank line keeps it the rule it
+        // was, with Track Changes on (a replacement of the list) and off (#291).
         name: 'a bullet above a line of dashes',
         doc: '- ‸one⏎---',
         keys: BS,
-        off: { caret: '‸one⏎---' },
-        on: { caret: '- ‸one⏎---', refusal: FIRST_NUMBERED },
+        off: { caret: '‸one⏎⏎---' },
+        on: { caret: '<sub - one>⏎‸one⏎</sub>⏎---', newest: 'one⏎⏎---' },
       },
       {
         name: 'an empty code block at the start of the document',
@@ -974,7 +974,7 @@ describe('Atoms at an edge', () => {
 // silent wrong write, a list whose later items the file read as text; now written soundly or refused.
 /** The format's words for an outdent that would leave a numbered item under the item's text. */
 const OUTDENT_NUMBERED =
-  "This item can't be outdented: the numbered item after it would become its first child, and right under its text Markdown would read that item as part of the text. Put a blank line between them, or number it 1.";
+  "This item can't be outdented here: the next item would join its text. Put a blank line between them, or number it 1.";
 /** The key's words where a pending change below would make the lines after it read otherwise. */
 const BELOW_CHANGES =
   "A pending change in the line below would make it read differently once this item has moved: an item that the change leaves empty can't follow text, and would turn it into a heading. Accept or reject that change first.";

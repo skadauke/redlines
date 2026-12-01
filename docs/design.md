@@ -1801,7 +1801,15 @@ Export as PDF are built.
   asks for files in the system's panel) all do the same. The file is copied into the folder for
   images, never moved, and a link to the copy goes in, relative to
   the document (`![](images/screenshot.png)`), so it works on GitHub and in other editors. A paste
-  goes in at the caret. A dropped file lands between blocks (#674): a block of its own at the gap
+  goes in at the caret. Where the caret is somewhere no image would be drawn (front matter, an HTML
+  block or tag, an HTML comment, display math, a link's address or its `](`, inside another image's
+  link, a pending change's marker), or where the link would break the syntax around it (a heading's
+  `#`s, its closing `#`s, a bullet, a number, a quote's `>`, a rule or a heading's underline, the
+  start or the end of an HTML block, a blank line between blocks), the image goes on a line of its
+  own after the block the caret is in, the nearest place where it is drawn, and nothing is said
+  (#1601). Where Track Changes takes nothing in front of the next block (a list, a quote), it goes
+  at the end of the block above instead, set apart by a blank line. Pictures pasted as HTML, from
+  another app, go there too, with the rest of the paste. In code it is refused, with the reason. A dropped file lands between blocks (#674): a block of its own at the gap
   between top-level blocks nearest the pointer, never in the middle of a paragraph, with a gray drop
   line while files are dragged over the text (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
@@ -2093,7 +2101,14 @@ syntax Markdown needs, and never shows them.
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
 - **The empty paragraph exists while you're in it.** Markdown keeps no empty paragraph, so the one
   Return opens is taken back when the caret leaves it, and the file never gets it: saving, the
-  edited state and agents read the document without it.
+  edited state and agents read the document without it. With Track Changes on, what is typed in
+  it is written against the file, as the empty item's text is: the Return's break and the text in
+  one insertion at the end of the block above, the break as the author's split
+  (`a<ins><split>⏎⏎x</ins>⏎⏎b`), so that rejecting it gives the file back as it was, with the one
+  blank line it had, in every order (#1826). Deleting all that was typed leaves the empty paragraph
+  open, as Return left it, and the file as it was. Where the block above can't take that insertion
+  at its end (a fence, a setext heading's underline, a heading with a paragraph right under it),
+  the text is written on its own line, as before.
 - **Typed syntax makes a block on the space.** In an empty paragraph `#` and a space is a heading,
   `-` or `1.` and a space an item, `>` a quote at once, three backticks a code block closed at
   once, `---` and Return a thematic break, and `| a | b |` and Return a table. A lone `#` or `-`
@@ -2153,7 +2168,11 @@ syntax Markdown needs, and never shows them.
   item's text (`1. a⏎   2. b`) is more of that text, not a sublist, so Return at its end makes the
   next item of the list that holds `a`, and the file reads, in every order of decisions, as the
   view shows it (format §3.2).
-- **The caret crosses a break in one press,** ← and → over hidden syntax and blank lines alike.
+- **The caret crosses a break in one press,** ← and → over hidden syntax and blank lines alike, and
+  ⇧← and ⇧→ select across it the same way: from the start of a block's text, the break and the
+  syntax in front of the text, never a part of that syntax (the space of a heading's `## `, which
+  Return or a letter would replace and leave `##alpha`, no heading). Return over the break alone
+  changes nothing and leaves the caret at the start of the text below, as Word does.
 
 Where Redlines departs from Word, and why: Return in an empty paragraph does nothing, because
 Markdown has no form for a second empty paragraph; a hard break is a backslash, not two trailing

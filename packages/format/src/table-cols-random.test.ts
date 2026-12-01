@@ -94,8 +94,7 @@ const HALVES = ['`', '<!--', '-->'];
 const HIDES =
   /^This decision would hide other changes in code or an HTML comment, where they would no longer be read\./;
 /** The refusal of rejecting an alignment change whose table has not the columns of its old row. */
-const LOST =
-  /^This alignment change can't be rejected, because its table no longer has the columns it had\./;
+const LOST = /^This alignment change can't be rejected: the table has changed since\./;
 /** The refusal of a decision that would change the original text, which a rejection keeps: the words of the views
  * check that every decision is held to. Rejecting an alignment change may be refused in them, with a column change
  * pending, and in no other state (the one decision of a merge that may be refused, with `LOST`). */
