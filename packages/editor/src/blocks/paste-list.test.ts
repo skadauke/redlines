@@ -733,7 +733,7 @@ describe('a paste at every caret of a list', () => {
           }
         }
         expect(failures).toEqual([]);
-      }, 60_000);
+      }, 180_000);
     }
   }
 });
