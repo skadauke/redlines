@@ -405,13 +405,25 @@ paragraph goes on into the paragraphs that a pending mark in it reaches into, as
 an insertion with a break in it joins two paragraphs. Comments and highlights don't count, and nor
 do changes in other paragraphs, though those in the same list, table or block quote are tried with
 the change (below). The change of a block that is all your own new text is the exception
-(below).
+(below). Nor does the copy of a move of blocks that holds the paragraph (§3.14): the move's
+insertion and its splits stand around the whole block, and deciding the move takes the block, its
+syntax with it, to the one place or the other, so an inline format change of text in a moved copy is
+a mark of its own there, whoever makes it, the mover too, and rejecting the move takes it back with
+the copy (#1517). A block format change in a copy is written as before (another person's as a
+replacement of the whole move, the mover's in her copy as typed text), and so is an inline one where
+another person's change is in the paragraph as well: a replacement of the whole move. So is a range
+that runs into the copy from outside it, as from the item above a moved item, whose first opener
+stands at the end of that item: its pieces outside and inside the copy would read otherwise once the
+move is rejected. Wherever the copy's own form is refused, the change is written as it was before
+it, so that the copy refuses nothing that was written before (the mover's change in a copy that
+another person has moved again is typed text in it, as before).
 
 Your own pending changes don't count:
 
 - Text that is all inside your own insertion, or the new text of your own substitution, takes the
   syntax as typed text, with no mark, whatever else the paragraph has: the insertion grows, and
-  rejecting it takes the syntax with it.
+  rejecting it takes the syntax with it. (The copy of a block you moved is no insertion of yours in
+  this sense, §3.14.)
 - **A block change of a block that is all your own pending insertion**, such as a paragraph you typed
   (`One.\n\n<!--ins k3x9-->\n\n## Title<!--/k3x9-->`) or an item your pending split made and you typed
   in, is an edit of that insertion: the block's new syntax is written in it as Track Changes off
@@ -4221,10 +4233,15 @@ deletion.
   and others not (#1052). Where no unit holds the replacement, the fine write is tried after it.
 - **Changes in the copy (#1463).** The copy at the new place is the insertion of a move, and what
   anyone does in it afterwards is a change of its own, as in a moved row (§3.7): typing, deleting,
-  replacing and comments stand in the copy as marks, live, the move's insertion split around an
-  insertion (§3.6). That holds for the mover too: the copy is no insertion of hers to extend or take
-  text out of, and nor are the move's splits, so that what she types there is not taken back by
-  rejecting the move, and the kept copy stays the copy as the original view reads it. Where the copy
+  replacing, comments and inline format changes stand in the copy as marks, live, the move's
+  insertion split around an insertion (§3.6). That holds for the mover too: the copy is no insertion
+  of hers to extend or take text out of, or to take an inline format's syntax as typed text (§2.6), and nor
+  are the move's splits, so that what she types there is not taken back by rejecting the move, and
+  the kept copy stays the copy as the original view reads it. A format change of text in the copy is
+  written so where the copy holds the whole range and no other person's change is in its paragraph
+  (#1517): the move's insertion and splits around the block are not in its way (§2.6), and the walk
+  of its decisions leaves the move pending, since either half decides the whole move and takes the
+  block, syntax and all, to one place or the other. Elsewhere it is written as before (§2.6). Where the copy
   holds such marks, and the kept copy (the deletion's old text) is the copy as the original view
   reads it, with the break that set it apart before or after it (and, for a list item, the bullet of
   the next item), the move is decided as a moved row is:
@@ -4271,8 +4288,9 @@ deletion.
   half is decided alone, as in any move with no marks in its copy.
   - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
     the whole move: the kept copy, the copy, the move's splits and the text after their breaks, with
-    the blocks between them. Deleting the whole copy, a format change in it, deleting a row or a
-    column of a moved table, and a deletion across the copy's end are written so. The move stands in
+    the blocks between them. Deleting the whole copy, a block format change in it (and an inline one
+    where another person's change is in its paragraph too), deleting a row or a column of a moved
+    table, and a deletion across the copy's end are written so. The move stands in
     the old text with its link, decided there as in the file: rejecting the replacement gives it
     back pending, and accepting it takes the move with the old text, so the block is never left at
     both places. Where no unit holds the whole move (more than eight blocks, `WIDEN_MOST_BLOCKS`, or
@@ -4281,7 +4299,7 @@ deletion.
     the kept copy. While the replacement is pending, its new text is what the newest view reads,
     whatever is decided in the old: rejecting the move there doesn't take the block back to the old
     place until the replacement is rejected too. An edit written inside the copy, as in a moved row,
-    which the move would carry back, is left in #1517: a format change, a whole-copy deletion, the
+    which the move would carry back, is left in #1517: another person's block format change (heading, quote, list; the mover's is typed text in her copy), a whole-copy deletion, the
     table operations of a moved table (moving a row or a column of one, and inserting a row in one
     moved up, are written at their own grain today, and rejecting the move after them is refused),
     and a mark across the copy's edge.
@@ -4294,8 +4312,11 @@ deletion.
   insertion; a list item; the file's last block, moved up; a paragraph and a table in a CRLF file; in
   every order, exactly) and `block-move-carried-random.test.ts` (moves of paragraphs, headings,
   tables, lists and quotes, edited in the copy by another person or by the mover, and again, nested,
-  by a third, judged by micromark), and `block-move-widened.test.ts` (the whole copy deleted, a word
-  of a paragraph and of a moved table's cell made bold, a row and a column of a moved table deleted,
+  by a third, judged by micromark), `block-move-copy-format.test.ts` (a word made bold in a moved
+  paragraph, the file's last block, a heading, a list item and a table's cell, moved down and up, by
+  another person and by the mover, LF and CRLF: rejecting the move from its card gives the file the
+  same change makes before the move, byte for byte; in every order, exactly), and
+  `block-move-widened.test.ts` (the whole copy deleted, a row and a column of a moved table deleted,
   a deletion across the copy's end, and a move past more blocks than a replacement holds; in every
   order, exactly).
 - **What the move must not break.** A fine write that puts a marker right after a tag alone on its
