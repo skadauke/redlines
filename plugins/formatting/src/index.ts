@@ -11,6 +11,7 @@ import { type EditorState, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView } from '@codemirror/view';
 import {
+  askUntrackedEdit,
   type Author,
   boxChange,
   calloutMenuEffect,
@@ -26,6 +27,7 @@ import {
   rectOf,
   selectedCells,
   type EditorCommand,
+  type FormatRequest,
   indentItems,
   indentReason,
   inFrontMatter,
@@ -39,6 +41,7 @@ import {
   trackedEditAnnotation,
   trackingField,
   type Unnamed,
+  untrackedTitle,
   viewModeField,
   writeFormat,
 } from '@redlines/editor';
@@ -50,12 +53,14 @@ import {
   idsIn,
   type InlineFormat,
   newId,
+  parse,
   type Person,
   type Range,
   type TextChange,
   TYPE_INSIDE,
   TYPE_QUOTE_BLOCKS,
   TYPE_QUOTE_PARAGRAPHS,
+  untrackedWhat,
 } from '@redlines/format';
 import type { Plugin } from '@redlines/plugin-api';
 import { calloutMenuTheme, closeCalloutMenu, openCalloutMenu } from './callout-menu.ts';
@@ -91,8 +96,7 @@ const NOT_IN_CELL_HINT =
 const ITEM_NEEDS_TEXT_HINT = "Write the item first. An item with no text can't change type.";
 /** Said where the preview draws a pair of subscript or superscript tags that the format doesn't
  * read, as one that crosses emphasis: no change could be made, and none is silent (#310). */
-const TAGS_NOT_A_PAIR =
-  "These <sub> or <sup> tags can't be changed here: they are not a pair that Redlines reads, as when they cross other formatting. Edit them in Plain.";
+const TAGS_NOT_A_PAIR = 'These <sub> or <sup> tags cross other formatting. Edit them in Plain.';
 const ALREADY_CODE = 'This is already a code block.';
 const MARKS_IN_CODE =
   'Accept or reject the changes in these lines first, then make them a code block.';
@@ -347,10 +351,8 @@ function blockReason(
   // On an empty paragraph the menu writes the block's syntax there; Body does nothing.
   if (empty && onEmptyLineAt(state)) return undefined;
   const toggledOff = to !== 'p' && activeBlocks(state).has(id);
-  const what = /^h[1-6]$/.test(to) ? 'a heading' : to === 'quote' ? 'a quote' : null;
-  if (what && !toggledOff && atSelection(state).some(({ name }) => name === 'ListItem')) {
-    return NOT_IN_ITEM(what);
-  }
+  // An item nested in another is grayed for what holds it (`containerReason`); one at the left edge
+  // is taken out of its list where the format can (#1601), and the click says why where it can't.
   if (EMPTY_ITEM.test(state.doc.lineAt(from).text)) return ITEM_NEEDS_TEXT_HINT;
   // Grayed only where the format refuses it (#1601), so that a command the click would make is
   // never grayed: for what holds the block, in the format's words where it says them, or in the
@@ -556,12 +558,32 @@ function inlineReason(state: EditorState): string | undefined {
   if (inFrontMatter(state, true)) return FRONT_MATTER_HINT;
   const verbatim = nodes.find(({ name }) => CODE_BLOCK.has(name) || name === 'HTMLBlock');
   if (verbatim && range.to <= verbatim.to) return IN_CODE_HINT;
-  if (inMarker(state, range)) return MARKER_ONLY;
+  if (inMarker(state, range) && !changeTextOf(state, range)) return MARKER_ONLY;
   const span = nodes.find(({ name }) => name === 'InlineCode');
   if (span && range.to <= span.to && !(range.from <= span.from && range.to >= span.to)) {
     return IN_CODE_SPAN_HINT;
   }
   if (nodes.some(({ name }) => name === 'LinkReference')) return DEFINES_HINT;
+  return undefined;
+}
+
+/**
+ * The text of the change whose marker holds `range`, which a format command takes in its place
+ * (#1601): a selection of a marker is an accident of selecting. Undefined where the change has no
+ * text there, as a deletion's marker holds its text in the comment.
+ */
+function changeTextOf(state: EditorState, range: Range): Range | undefined {
+  const text = state.doc.toString();
+  for (const mark of parse(text).marks) {
+    for (const segment of mark.segments) {
+      const markers = [segment.open, ...(segment.close ? [segment.close] : [])];
+      if (!markers.some((m) => m.from <= range.from && range.to <= m.to)) continue;
+      const { content } = segment;
+      if (mark.kind === 'del' || content.from >= content.to) return undefined;
+      if (/^\s*$/.test(text.slice(content.from, content.to))) return undefined;
+      return { from: content.from, to: content.to };
+    }
+  }
   return undefined;
 }
 
@@ -711,6 +733,48 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     return random ? { random } : {};
   };
 
+  /**
+   * A tracked format change that `error` refused, and that no unit holds: where the refusal is one
+   * that Track Changes can't hold and the change can be made without tracking, the person is asked
+   * whether to make it so ("Formatting beside pending changes can't be tracked. Make the edit
+   * without tracking?"), and Make Edit makes it (#1601). False where it isn't asked, and the
+   * refusal stands.
+   */
+  const askedUntracked = (
+    error: EditError,
+    request: Pick<FormatRequest, 'ranges' | 'op' | 'compose'>,
+    userEvent: string,
+  ): boolean => {
+    if (!view.state.field(trackingField)) return false;
+    const what = untrackedWhat(error.message);
+    if (what === undefined) return false;
+    let made;
+    try {
+      made = writeFormat(view.state.doc.toString(), {
+        ...request,
+        tracking: false,
+        author: personOf(options.author),
+        time: ledgerTime(new Date()),
+        dialect: view.state.facet(dialectFacet),
+        ...sourceOf(),
+      });
+    } catch (untracked) {
+      if (untracked instanceof EditError) return false;
+      throw untracked;
+    }
+    if (made.changes.length === 0) return false;
+    return askUntrackedEdit(view, {
+      title: untrackedTitle(what),
+      changes: made.changes,
+      userEvent,
+      annotations: [
+        isolateHistory.of('full'),
+        trackedEditAnnotation.of(true),
+        recordedAs(made.intent),
+      ],
+    });
+  };
+
   /** Changes the format of `range`: tracked, or written directly with Track Changes off. */
   const format = (
     range: Range,
@@ -736,6 +800,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
+      if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
       notice(explain(error));
       return false;
     }
@@ -837,6 +902,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
+      if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
       notice(explain(error));
       return false;
     }
@@ -868,13 +934,21 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         const on = !texts.every((cell) => wholeIn(view.state, cell, INLINE_NODE[format_]));
         return formatCells({ kind: 'inline', format: format_, on }, `format.${format_}`);
       }
-      const range = target();
-      if (!range) return false;
-      if (inMarker(view.state, range)) {
-        notice(MARKER_ONLY);
-        return false;
+      const picked = target();
+      if (!picked) return false;
+      let range = picked;
+      if (inMarker(view.state, picked)) {
+        const text = changeTextOf(view.state, picked);
+        if (!text) {
+          notice(MARKER_ONLY);
+          return false;
+        }
+        range = text;
       }
-      const on = !atSelection(view.state).some(({ name }) => name === INLINE_NODE[format_]);
+      // On unless the text it takes has the format: where the selection is only a change's marker,
+      // that is the change's text, read at its start as a selection of it would be.
+      const nodes = range === picked ? atSelection(view.state) : around(view.state, range.from, 1);
+      const on = !nodes.some(({ name }) => name === INLINE_NODE[format_]);
       const saidBefore = noticed;
       const done = format(range, { kind: 'inline', format: format_, on }, `format.${format_}`);
       // The parse says the format is on and the format's reader finds none to take off, as it can
@@ -897,17 +971,19 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       }
       const toggledOff = to !== 'p' && activeBlocks(view.state).has(id);
       const what = /^h[1-6]$/.test(to) ? 'a heading' : to === 'quote' ? 'a quote' : null;
-      if (what && !toggledOff && atSelection(view.state).some(({ name }) => name === 'ListItem')) {
-        notice(NOT_IN_ITEM(what));
-        return false;
-      }
+      // A list item is taken out of its list to be a heading or a quote, where the format can write
+      // it (#1601); where it can't, the old words say how to do it by hand.
+      const inItem =
+        what !== null &&
+        !toggledOff &&
+        atSelection(view.state).some(({ name }) => name === 'ListItem');
       // An item with no text can't change type, and the library's words are about another thing.
       const emptyItem = EMPTY_ITEM.test(view.state.doc.lineAt(from).text);
       return format(
         { from, to: end },
         { kind: 'block', to: toggledOff ? 'p' : to },
         'format.block',
-        emptyItem ? () => WRITE_ITEM : undefined,
+        emptyItem ? () => WRITE_ITEM : inItem ? () => NOT_IN_ITEM(what) : undefined,
       );
     };
 

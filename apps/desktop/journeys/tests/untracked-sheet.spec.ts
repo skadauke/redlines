@@ -209,6 +209,27 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     await j.shot('sheet-table');
   });
 
+  test('Bold beside a pending change that no tracked write holds asks the same question', async ({
+    start,
+  }) => {
+    // Bo's insertion in the emphasis next to the word: no format mark and no unit holds Ada's
+    // tracked bold, and with Track Changes off it is written beside his change (#1601).
+    const doc = `> ~~lemon~~ *delt<!--ins k3x9-->qq<!--/k3x9-->a* _charm_\n\n${BO}`;
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    await j.selectText('charm');
+    expect(await j.menu('Bold')).toBe(true);
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet.locator('.rl-sheet-title')).toHaveText(
+      "Formatting beside pending changes can't be tracked. Make the edit without tracking?",
+    );
+    expect(await j.text()).toBe(doc);
+    await j.shot('sheet-format');
+    await expect(sheet).toHaveAttribute('data-ready', '');
+    await sheet.getByRole('button', { name: 'Make Edit' }).click();
+    await expect(sheet).toBeHidden();
+    expect(await j.text()).toBe(doc.replace('_charm_', '**_charm_**'));
+  });
+
   test('Plain asks once for a word, and the answer holds for the run', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: true, view: 'raw' });
     await j.caretAfter('then more');
