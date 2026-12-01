@@ -183,10 +183,13 @@ export const editSourceFacet = Facet.define<EditSource, EditSource>({
   combine: (sources) => sources[0] ?? { now: () => new Date() },
 });
 
+/** What an edit says when it is tracked and no one is named. The app offers Preferences with it. */
+export const NEEDS_AUTHOR = 'Add your name in Preferences to track changes.';
+
 /** The editing author, at the current minute (format §2.4). */
 export function contextFor(state: EditorState): EditContext {
   const author = state.facet(authorFacet);
-  if (!author) throw new EditError('Track Changes needs to know who is editing.');
+  if (!author) throw new EditError(NEEDS_AUTHOR);
   const { now, random } = state.facet(editSourceFacet);
   return {
     author,

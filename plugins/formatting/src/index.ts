@@ -1199,6 +1199,19 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     menu,
     group,
     ...fields,
+    // Run past its gray (a caller that doesn't ask the registry), a block command in a cell still
+    // writes nothing: Code Block and Alert would put their block below the table (#1601).
+    run: (...args) => {
+      if (
+        menu !== 'format' &&
+        selectionInTable(view.state) &&
+        !(WRAPS.has(fields.id) && reachesOut(view.state))
+      ) {
+        notice(NOT_IN_CELL_HINT);
+        return false;
+      }
+      return fields.run(...args);
+    },
     disabledReason: (state: EditorState) => {
       // Plain shows the file's own text: nothing in it can be marked (typing there is asked about).
       if (rawTracked(state)) return RAW_FORMAT;
@@ -1571,7 +1584,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
             ? NOT_IN_CELL_HINT
             : undefined,
       isActive: (state) => activeBlocks(state).has('block.quote'),
-      run: quoteBlock,
+      // Run past its gray in a cell, it writes nothing, as the commands made by `command` do.
+      run: () => {
+        if (selectionInTable(view.state) && !reachesOut(view.state)) {
+          notice(NOT_IN_CELL_HINT);
+          return false;
+        }
+        return quoteBlock();
+      },
     },
     command('insert', 'insert', {
       id: 'block.rule',
