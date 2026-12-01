@@ -53,6 +53,7 @@ import {
   idsIn,
   type InlineFormat,
   newId,
+  drainWidenings,
   parse,
   type Person,
   type Range,
@@ -871,6 +872,9 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       // A gray never throws: what the format can't be asked about is read as before.
       said = error instanceof EditError ? error.message : UNKNOWN;
+    } finally {
+      // The question writes nothing: the widenings it queued would be told with the next edit.
+      drainWidenings();
     }
     known.set(to, said);
     return said;
