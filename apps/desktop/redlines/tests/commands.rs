@@ -352,7 +352,7 @@ fn a_ledger_with_crs_alone_for_line_breaks_is_left_alone() {
         assert_eq!(done.code, Some(1), "{command}: {}", done.stdout);
         assert!(
             done.stderr
-                .contains("The ledger at the end of this file can't be read"),
+                .contains("The list of changes at the end of this file is damaged"),
             "{command}: {}",
             done.stderr
         );

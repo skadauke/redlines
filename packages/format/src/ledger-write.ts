@@ -314,7 +314,7 @@ export function setLedger(
   const existing = spans.at(-1);
   if (spans.some((span) => !options.replaceUnreadable && !readSpan(span).valid)) {
     throw new EditError(
-      "The ledger at the end of this file can't be read, so Redlines won't change it. Fix or remove it first.",
+      "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it.",
       'unreadable-ledger',
     );
   }
@@ -405,7 +405,7 @@ export function assertLedgerVisible(text: string): void {
 
 function unclosedEnd(): EditError {
   return new EditError(
-    "The end of this file is inside a code block or a comment that is never closed, or a `<!--` with no `-->` of its own hides its ledger, so Redlines can't write the ledger. Close or remove the `<!--` first.",
+    "This file ends inside an unclosed code block or comment, so changes can't be recorded. Close it, then try again.",
     'unclosed-end',
   );
 }

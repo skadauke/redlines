@@ -76,7 +76,7 @@ describe('what a joined file keeps of each part', () => {
   it('refuses to write beside a ledger it cannot read, and writes when asked to', () => {
     const text = `${A}Broken.\n\n<!-- redlines\nmarks: [\n-->\n`;
     const parsed = parse(text);
-    expect(() => setLedger(text, parsed.ledger)).toThrow(/can't be read/);
+    expect(() => setLedger(text, parsed.ledger)).toThrow(/is damaged/);
     expect(() => setLedger(text, parsed.ledger, { replaceUnreadable: true })).not.toThrow();
   });
 

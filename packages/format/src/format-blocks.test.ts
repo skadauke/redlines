@@ -569,6 +569,47 @@ describe('block types (format §2.6)', () => {
     expect(message(() => untypedAt(hard, 'one', 'h2'))).toContain('A heading is one line');
   });
 
+  it('takes an item at the left edge out of its list to be a heading or a quote (#1601)', () => {
+    // With Track Changes off the item's bullet goes and the heading's #s or the quote's > take its
+    // place: a heading starts a block of its own after any line, and the items after it start a
+    // list again. Tracked, the list is replaced where a unit holds it.
+    for (const [text, word, to, out] of [
+      ['- One\n- Two\n', 'One', 'h2', '## One\n- Two\n'],
+      ['- One\n- Two\n', 'Two', 'h2', '- One\n## Two\n'],
+      ['1. One\n2. Two\n3. Three\n', 'Two', 'h3', '1. One\n### Two\n3. Three\n'],
+      ['- [ ] One\n- [x] Two\n', 'Two', 'h1', '- [ ] One\n# Two\n'],
+      ['Intro.\n\n- One\n- Two\n', 'One', 'quote', 'Intro.\n\n> One\n- Two\n'],
+      ['- One\r\n- Two\r\n', 'Two', 'h2', '- One\r\n## Two\r\n'],
+    ] as const) {
+      expect(untypedAt(text, word, to), JSON.stringify(text)).toBe(out);
+    }
+    const first = '- One\n- Two\n';
+    const { changes, markIds } = trackedFormatOne(first, rangeOf(first, 'One'), block('h2'), ctx());
+    const after = applyChanges(first, changes);
+    expectEveryDecision('h2', first, after, markIds, { structure: block('h2') });
+    expect(rejected(after, markIds[0]!)).toBe(first);
+    // Not an item with lines under it, nor one nested in another; not a quote right under a line,
+    // which a quote above would take in; nor a number from 2 right under text, which is that text.
+    for (const [text, word, to] of [
+      ['- One\n  - sub\n- Two\n', 'One', 'h2'],
+      ['- One\n  - Two\n', 'Two', 'h2'],
+      ['* eff\n > q\n* see\n', 'see', 'quote'],
+      ['- One\n- Two\n', 'Two', 'quote'],
+      ['text a\n10. bee\n', 'bee', 'h2'],
+      ['- One\n\n- Two\n2. Three\n', 'Two', 'quote'],
+      // Nor under indented code, after which a number from 2 starts no list, and the lines are text
+      // (#1813 review).
+      ['    - w0\n10. w1\n3) w2\n3) w3\n', 'w3', 'h2'],
+      ['    - w0\n10. w1\n3) w2\n', 'w2', 'h2'],
+      ['## Title\n    code\n10. w1\n3) w2\n', 'w2', 'h2'],
+    ] as const) {
+      expect(
+        message(() => untypedAt(text, word, to)),
+        JSON.stringify(text),
+      ).not.toBe('no error');
+    }
+  });
+
   it('refuses what it cannot give back the bytes of, or a heading of more than one line', () => {
     // The fine form of a tracked change can't take line breaks away.
     expect(
@@ -585,10 +626,22 @@ describe('block types (format §2.6)', () => {
     ).toMatch(/can't change type/);
   });
 
-  it("refuses another person's pending change in the block", () => {
+  it("refuses another person's pending change in the block, and makes it with Track Changes off", () => {
     const text = file('Some <!--ins k3x9-->new <!--/k3x9-->text.', { k3x9: 'bo' });
     expect(message(() => changed(text, rangeOf(text, 'Some'), block('h2')))).toBe(IN_PARAGRAPH);
-    expect(message(() => typed(text, rangeOf(text, 'Some'), block('h2')))).toBe(IN_PARAGRAPH);
+    // With Track Changes off the block's syntax is written, and Bo's insertion stays pending: every
+    // order of the decisions reads alike (format §2.6, "Track Changes off").
+    for (const to of ['h2', 'quote', 'ul', 'task'] as const) {
+      const after = typed(text, rangeOf(text, 'Some'), block(to));
+      expect(body(after), to).toMatch(
+        /^(?:## |> |- |- \[ \] )Some <!--ins k3x9-->new <!--\/k3x9-->text\.\n$/,
+      );
+      expectEveryDecision(to, text, after, [], {
+        inPlace: true,
+        structure: block(to),
+        alsoChanged: 1,
+      });
+    }
   });
 
   it('tries every decision of your own changes in the block with the new mark', () => {
@@ -667,7 +720,7 @@ describe('deciding a block change that stands where none can', () => {
       expect(
         message(() => reject(text, 'm2bd')),
         payload,
-      ).toMatch(/no longer has that syntax/);
+      ).toMatch(/type change can't be rejected/);
     }
   });
 });
@@ -717,6 +770,109 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
       '> Text\n\n    code\n',
     );
   });
+
+  // #1827: Bo's pending change of the next block's indentation reads it otherwise in one of his
+  // decisions, which the text as it stands doesn't show.
+  // Two columns join a bullet's item, three a number's too.
+  const indentedByBo: [string, BlockType[]][] = [
+    // Bo took the spaces away: rejecting him brings them back.
+    ['Text\n\n<!--sub bbbb   more-->\n\nmore<!--/bbbb-->', ['ul', 'task']],
+    ['Text\n\n<!--sub bbbb    more-->\n\nmore<!--/bbbb-->', ['ul', 'ol', 'task']],
+    // Bo indented it: accepting him indents it.
+    ['Text\n\n<!--sub bbbb more-->\n\n  more<!--/bbbb-->', ['ul', 'task']],
+    ['Text\n\n<!--sub bbbb more-->\n\n    more\n<!--/bbbb-->', ['ul', 'ol', 'task']],
+    // Bo inserted an indented paragraph after it.
+    ['Text\n\n<!--ins bbbb-->\n\n   more<!--/bbbb-->\n\nLast.', ['ul', 'ol', 'task']],
+    // Bo deleted the paragraph that stood in front of an indented one.
+    ['## Text\n\n<!--del bbbb Mid.-->\n\n   more', ['ul', 'ol', 'task']],
+  ];
+
+  it('refuses to make a list item of a block that a change of the next one would join (#1827)', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const [shape, types] of indentedByBo) {
+        const text = file(shape.replace(/\n/g, eol), { bbbb: 'bo' });
+        for (const to of types) {
+          const label = `${JSON.stringify(shape)} to ${to}`;
+          expect(
+            message(() => changed(text, rangeOf(text, 'Text'), block(to))),
+            label,
+          ).toMatch(/indented block after it would become part of the item/);
+          expect(
+            message(() => untypedAt(text, 'Text', to)),
+            label,
+          ).toMatch(/indented block after it would become part of the item/);
+        }
+      }
+    }
+  }, 60_000);
+
+  it('makes a list item of a block beside a change of the next one that keeps it apart (#1827)', () => {
+    for (const [shape, types] of [
+      // Bo's change leaves the next block at the margin in every decision.
+      ['Text\n\n<!--sub bbbb more-->\n\nmost<!--/bbbb-->', ['ul', 'ol']],
+      ['Text\n\n<!--del bbbb Mid.-->\n\nmore', ['ul', 'ol']],
+      // Two columns are short of a number's item in every decision.
+      ['Text\n\n<!--sub bbbb   more-->\n\nmore<!--/bbbb-->', ['ol']],
+      ['Text\n\n<!--sub bbbb more-->\n\n  more<!--/bbbb-->', ['ol']],
+    ] as const) {
+      const text = file(shape, { bbbb: 'bo' });
+      for (const to of types) {
+        changed(text, rangeOf(text, 'Text'), block(to));
+        const after = untypedAt(text, 'Text', to);
+        for (const decide of [accepted, rejected]) {
+          expectBlocksAs(
+            `${shape} to ${to}`,
+            decide(after, 'bbbb'),
+            decide(text, 'bbbb'),
+            block(to),
+            1,
+          );
+        }
+      }
+    }
+  });
+
+  it('keeps the column of a narrower item where a change under it would bring a line between (#1827)', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const shape of [
+        '1. item\nZed one.\n\n<!--sub bbbb indented-->\n\n  zz indented<!--/bbbb-->',
+        '1. item\n\n<!--sub bbbb   indented-->\n\nindented<!--/bbbb-->',
+        '1. item\n\n<!--sub bbbb indented-->\n\n  indented<!--/bbbb-->',
+      ]) {
+        const text = file(shape.replace(/\n/g, eol), { bbbb: 'bo' });
+        const label = JSON.stringify(shape);
+        // Tracked: every decision reads as the change asks (`changed`).
+        const after = changed(text, rangeOf(text, 'item'), block('ul'));
+        expect(after, label).toContain(`-  <!--fmt m2bd was=ol-->${eol}   item`);
+        // Off: Bo's decisions read as they did, the item a bullet.
+        const off = untypedAt(text, 'item', 'ul');
+        expect(off, label).toContain('-  item');
+        for (const decide of [accepted, rejected]) {
+          expectBlocksAs(label, decide(off, 'bbbb'), decide(text, 'bbbb'), block('ul'), 1);
+        }
+      }
+    }
+  }, 60_000);
+
+  it('refuses a wider item where a change under it would bring a line between (#1827)', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const shape of [
+        '- item\n\n<!--sub bbbb indented-->\n\n  indented<!--/bbbb-->',
+        '- item\n\n<!--sub bbbb   indented-->\n\nindented<!--/bbbb-->',
+      ]) {
+        const text = file(shape.replace(/\n/g, eol), { bbbb: 'bo' });
+        const label = JSON.stringify(shape);
+        expect(
+          message(() => changed(text, rangeOf(text, 'item'), block('ol'))),
+          label,
+        ).toMatch(/can't get a wider bullet/);
+        expect(
+          message(() => untypedAt(text, 'item', 'ol')),
+          label,
+        ).toMatch(/can't get a wider bullet/);
+      }
+    }
+  }, 60_000);
 
   it('refuses a heading while a pending change adds or takes away a line break', () => {
     for (const edit of [
@@ -1927,7 +2083,7 @@ describe('indent (format §2.6)', () => {
       expect(
         message(() => changed(text, rangeOf(text, word), indent(by))),
         text,
-      ).toMatch(/Markdown would read it as part of that text/);
+      ).toMatch(/can.t go right under a line of text/);
     }
   });
 
@@ -2103,7 +2259,7 @@ describe('outdenting an item whose numbered sibling would become its child', () 
       expect(
         message(() => changed(text, rangeOf(text, 'a'), indent(-1))),
         text,
-      ).toMatch(/would become its first child/);
+      ).toMatch(/the next item would join its text/);
     }
     // Numbered 1, after a blank line, a bullet, or its own child item: an item or a sibling.
     for (const text of [
@@ -2122,10 +2278,10 @@ describe('outdenting where a child is text already', () => {
   it('refuses, and never turns the sibling into text', () => {
     const text = '1. one\n   1. a\n      2. x\n   2. b\n';
     expect(message(() => changed(text, rangeOf(text, 'a'), indent(-1)))).toMatch(
-      /would become its first child/,
+      /the next item would join its text/,
     );
     expect(message(() => typed(text, rangeOf(text, 'a'), indent(-1)))).toMatch(
-      /would become its first child/,
+      /the next item would join its text/,
     );
   });
 });
