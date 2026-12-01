@@ -987,12 +987,15 @@ describe('line breaks and blocks (format §3.4)', () => {
   });
 
   it('makes text typed after Enter twice a block of its own', () => {
-    const editor = load(doc, { ids: ['q4gt'] });
+    const editor = load(doc, { ids: ['q4gt', 'k3x9'] });
     caret(editor, 'Para one.'.length);
     press(editor, 'Enter');
     press(editor, 'Enter');
     for (const char of 'New') type(editor, char);
-    expect(body(editor)).toBe('Para one.\n\n<!--ins q4gt-->\n\nNew<!--/q4gt-->\n\nPara two.');
+    // The Return's break is in the insertion, as the author's split (#1826).
+    expect(body(editor)).toBe(
+      'Para one.<!--ins q4gt--><!--split k3x9-->\n\nNew<!--/q4gt-->\n\nPara two.',
+    );
     expect(beforeCaret(editor)).toBe('Para one.\nNew');
     expect(head(editor)).toBe(docText(editor).indexOf('<!--/q4gt-->'));
     // The opener's line and the blank lines don't show.
@@ -1716,7 +1719,7 @@ describe('Enter and Backspace in list items, headings and quotes (#129)', () => 
       const back = run(file, at, [...enter, '=x', 'Backspace']).editor;
       expect(back.getDoc()).toBe(entered);
       expect(back.getParsed().marks).toEqual([]);
-      expect(originalView(editor.getDoc()).text).toBe(originalView(live).text);
+      expect(originalView(editor.getDoc()).text).toBe(originalView(entered).text);
     },
   );
 

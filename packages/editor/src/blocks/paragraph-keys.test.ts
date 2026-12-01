@@ -68,11 +68,11 @@ describe('Return in a paragraph', () => {
         keys: ['Enter', { type: 'X' }],
         off: { file: 'One two.⏎⏎X⏎⏎Next.' },
         on: {
-          file: 'One two.⏎⏎<ins>⏎⏎X</ins>⏎⏎Next.',
+          file: 'One two.<ins><split>⏎⏎X</ins>⏎⏎Next.',
           newest: 'One two.⏎⏎X⏎⏎Next.',
-          // The Return's line breaks were plain: rejecting the paragraph leaves them, which read
-          // as the one blank line that was there.
-          original: 'One two.⏎⏎⏎⏎Next.',
+          // The Return's break is in the insertion, as the author's split: rejecting the paragraph
+          // gives the one blank line that was there, not two (#1826).
+          original: 'One two.⏎⏎Next.',
         },
       },
       {
@@ -85,7 +85,7 @@ describe('Return in a paragraph', () => {
         doc: `One two.‸<!--split q2hw-->⏎⏎Next.${BO}`,
         keys: ['Enter', { type: 'X' }],
         off: { file: 'One two.<split>⏎⏎X⏎⏎Next.' },
-        on: { file: 'One two.<split>⏎⏎<ins>⏎⏎X</ins>⏎⏎Next.', newest: 'One two.⏎⏎X⏎⏎Next.⏎' },
+        on: { file: 'One two.<ins><split>⏎⏎X</ins><split>⏎⏎Next.', newest: 'One two.⏎⏎X⏎⏎Next.⏎' },
       },
       {
         name: 'at the end, the next block right under it',
@@ -249,7 +249,7 @@ describe('Return in a heading', () => {
         doc: '## Head‸⏎Para.',
         keys: ['Enter', { type: 'X' }],
         off: { file: '## Head⏎⏎X⏎⏎Para.' },
-        on: { file: '## Head⏎⏎<ins>⏎⏎X</ins>⏎⏎Para.' },
+        on: { file: '## Head⏎<ins><split>⏎X</ins><split>⏎⏎Para.' },
       },
       {
         name: 'in the middle',
@@ -286,7 +286,7 @@ describe('Return in a heading', () => {
         doc: `Para.⏎⏎<!--fmt q2hw was=p-->⏎⏎## Head line‸<!--/q2hw-->⏎⏎Next.${ledger}`,
         keys: ['Enter', { type: 'X' }],
         off: { file: 'Para.⏎⏎<fmt was=p>⏎⏎## Head line</fmt>⏎⏎X⏎⏎Next.' },
-        on: { file: 'Para.⏎⏎<fmt was=p>⏎⏎## Head line</fmt>⏎⏎<ins>⏎⏎X</ins>⏎⏎Next.' },
+        on: { file: 'Para.⏎⏎<fmt was=p>⏎⏎## Head line</fmt>⏎⏎<ins>⏎⏎X</ins><split>⏎⏎Next.' },
       },
       {
         name: "in the middle, with another person's pending change to the heading",
@@ -325,7 +325,7 @@ describe('Return in a quote', () => {
         doc: '> One two.‸⏎⏎After.',
         keys: ['Enter', { type: 'X' }],
         off: { file: '> One two.⏎>⏎> X⏎⏎After.' },
-        on: { file: '> One two.⏎>⏎> <ins>⏎>⏎> X</ins>⏎⏎After.' },
+        on: { file: '> One two.<ins><split>⏎>⏎> X</ins>⏎⏎After.' },
       },
       {
         name: 'at the end of a paragraph with another after it',
@@ -368,7 +368,7 @@ describe('Return in a quote', () => {
         doc: '> One two.‸⏎⏎After.',
         keys: ['Enter', 'Enter', { type: 'X' }],
         off: { file: '> One two.⏎⏎X⏎⏎After.' },
-        on: { file: '> One two.⏎⏎<ins>⏎⏎X</ins>⏎⏎After.' },
+        on: { file: '> One two.<ins><split>⏎⏎X</ins>⏎⏎After.' },
       },
       {
         name: 'in an empty paragraph in the middle of a quote: it parts the quote',
@@ -441,4 +441,100 @@ describe('the file around Return', () => {
       expect(editor.getDoc()).toBe(file);
     },
   );
+});
+
+// Typed in the empty paragraph with Track Changes on, the Return's break goes in the insertion, as
+// the author's split, so that rejecting the paragraph gives back the one blank line the file had,
+// in every order (#1826). Rejecting it once the caret had left it gave `One two.⏎⏎⏎⏎Next.`.
+describe('Text typed in the empty paragraph, Track Changes on, rejected (#1826)', () => {
+  const reject: Step = { decide: 'reject' };
+  scriptRows([
+    {
+      name: 'a paragraph, the caret gone on',
+      doc: 'One two.‸⏎⏎Next.',
+      keys: ['Enter', { type: 'X' }, 'ArrowRight', reject],
+      tc: true,
+      expect: { file: 'One two.⏎⏎Next.' },
+    },
+    {
+      name: 'a paragraph that ends the file',
+      doc: 'One two.‸',
+      keys: ['Enter', { type: 'X' }, 'ArrowUp', reject],
+      tc: true,
+      expect: { file: 'One two.' },
+    },
+    {
+      name: 'a heading',
+      doc: '# Head‸⏎⏎Next.',
+      keys: ['Enter', { type: 'X' }, 'ArrowDown', reject],
+      tc: true,
+      expect: { file: '# Head⏎⏎Next.' },
+    },
+    {
+      name: 'a quote',
+      doc: '> One two.‸⏎⏎Next.',
+      keys: ['Enter', { type: 'X' }, 'ArrowDown', reject],
+      tc: true,
+      expect: { file: '> One two.⏎⏎Next.' },
+    },
+    {
+      name: 'two paragraphs typed',
+      doc: 'One two.‸⏎⏎Next.',
+      keys: ['Enter', { type: 'X' }, 'Enter', { type: 'Y' }, 'ArrowDown', reject],
+      tc: true,
+      expect: { file: 'One two.⏎⏎Next.' },
+    },
+    {
+      name: 'a line of room and a paragraph',
+      doc: 'One two.‸⏎⏎Next.',
+      keys: ['Enter', 'Enter', { type: 'X' }, 'ArrowDown', reject],
+      tc: true,
+      expect: { file: 'One two.⏎⏎Next.' },
+    },
+  ]);
+});
+
+// Deleting all that was typed there leaves the empty paragraph open, as Return left it, and the
+// file as it was: no split of the Return's break is left behind (#1826).
+describe('Text typed in the empty paragraph, Track Changes on, deleted (#1826)', () => {
+  scriptRows([
+    {
+      name: 'a letter, Backspace',
+      doc: 'One two.‸⏎⏎Next.',
+      keys: ['Enter', { type: 'X' }, 'Backspace'],
+      tc: true,
+      expect: { file: 'One two.⏎⏎Next.', caret: 'One two.⏎⏎‸⏎⏎Next.' },
+    },
+    {
+      name: 'a word, selected and deleted',
+      doc: 'One two.‸⏎⏎Next.',
+      keys: ['Enter', { type: 'XY' }, 'Shift-ArrowLeft', 'Shift-ArrowLeft', 'Backspace'],
+      tc: true,
+      expect: { file: 'One two.⏎⏎Next.', caret: 'One two.⏎⏎‸⏎⏎Next.' },
+    },
+    {
+      name: 'in a quote',
+      doc: '> One two.‸⏎⏎Next.',
+      keys: ['Enter', { type: 'X' }, 'Backspace'],
+      tc: true,
+      expect: { file: '> One two.⏎⏎Next.', caret: '> One two.⏎>⏎> ‸⏎⏎Next.' },
+    },
+    {
+      name: 'after a line of room',
+      doc: 'One two.‸⏎⏎Next.',
+      keys: ['Enter', 'Enter', { type: 'X' }, 'Backspace'],
+      tc: true,
+      expect: {
+        file: 'One two.<ins><split>⏎⏎&nbsp;</ins>⏎⏎Next.',
+        caret: 'One two.<ins><split>⏎⏎&nbsp;</ins>⏎⏎‸⏎⏎Next.',
+      },
+    },
+    {
+      name: 'a letter, Backspace, another letter',
+      doc: 'One two.‸⏎⏎Next.',
+      keys: ['Enter', { type: 'X' }, 'Backspace', { type: 'Y' }],
+      tc: true,
+      expect: { file: 'One two.<ins><split>⏎⏎Y</ins>⏎⏎Next.' },
+    },
+  ]);
 });
