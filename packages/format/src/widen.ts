@@ -766,13 +766,13 @@ function tryRung(
   const codeColumn =
     codeEnd !== null &&
     codeEnd.plain &&
-    !riskyByPrefix(now, rung.prefix) &&
+    !riskyByPrefix(now, rung.prefix, next) &&
     /^\r?\n[ \t]*\r?\n/.test(next)
       ? codeEnd.column
       : null;
   const codeQuote = codeEnd?.quote.trim() === '' ? '' : (codeEnd?.quote ?? '');
   const trail =
-    rung.prefix !== '' && !rung.atomic && !endsInDelimiter(now) && !riskyEnd(now, rung.prefix)
+    rung.prefix !== '' && !rung.atomic && !endsInDelimiter(now) && !riskyEnd(now, rung.prefix, next)
       ? (/(?<![\r\n])\r?\n$/.exec(now)?.[0] ?? '')
       : '';
   if (trail !== '' && now.slice(0, now.length - trail.length).trim() !== '') {
@@ -781,7 +781,7 @@ function tryRung(
     rung.prefix !== '' &&
     !rung.atomic &&
     (endsInDelimiter(now) ||
-      (riskyEnd(now, rung.prefix) && codeColumn === null) ||
+      (riskyEnd(now, rung.prefix, next) && codeColumn === null) ||
       /\n[ \t>]*$/.test(now))
   ) {
     return giveUp('delimiter');
@@ -804,7 +804,7 @@ function tryRung(
     endsInFence(now) ||
     endsInBare(now) ||
     endsInDelimiter(now) ||
-    riskyEnd(now, rung.prefix);
+    riskyEnd(now, rung.prefix, next);
   const blankAfter =
     atomic &&
     rung.prefix === '' &&
@@ -815,8 +815,6 @@ function tryRung(
   if (blankAfter && /(?:^|\n)( {4}|\t)[^\n]*$/.test(now) && /^\r?\n\r?\n( {4}|\t)/.test(next)) {
     return giveUp('code goes on');
   }
-  const payload = blankAfter ? `${old}${eol}` : old;
-  const opener = `<!--sub ${id} ${encodePayload(payload, eol)}-->`;
   const closer = `<!--/${id}-->`;
   // The lines before and after the unit stand in its container, whose tightness is the item's: a
   // list's own tightness (it holds a blank line) says nothing of the blank line before it.
@@ -826,8 +824,14 @@ function tryRung(
   const trailBreak = /^\r?\n[ \t>]*\r?\n/.test(next)
     ? ''
     : trail.replaceAll('\r\n', '\n').replaceAll('\n', eol);
-  /** The file with the unit written, its opener standing in a container as tight as `asTight`. */
-  const writeAs = (asTight: boolean): string | undefined => {
+  /** The file with the unit written, its opener standing in a container as tight as `asTight`.
+   * With `keepBlank`, the closer of an atomic unit stands on a line of its own before the blank
+   * line after the unit, which stays: text right after it would otherwise go on from the closer's
+   * line (a paragraph after a quote that ends in code, #1518). */
+  const writeAs = (asTight: boolean, keepBlank = false): string | undefined => {
+    const takesBlank = blankAfter && !keepBlank;
+    const payload = takesBlank ? `${old}${eol}` : old;
+    const opener = `<!--sub ${id} ${encodePayload(payload, eol)}-->`;
     const lead = scaffold(rung.prefix, eol, asTight);
     let written: string;
     let end = to;
@@ -837,7 +841,7 @@ function tryRung(
           ? `${codeQuote}${' '.repeat(codeColumn)}${closer}`
           : `${continuationPrefix(rung.prefix)}${closer}`;
       written = `${opener}${lead}${body}${html || (bare && rung.prefix === '') ? eol : ''}${eol}${line}`;
-      if (blankAfter) end = to + eol.length;
+      if (takesBlank) end = to + eol.length;
     } else {
       written = `${opener}${lead}${body}${closer}${trailBreak}`;
     }
@@ -845,6 +849,12 @@ function tryRung(
   };
   let done = writeAs(tight);
   if (!done) return giveUp('ledger');
+  // Text right after the blank line that the closer took goes on from the closer's line: the closer
+  // stands before the blank line instead, which stays.
+  if (blankAfter && !passes(text, parsed, done, intended, id)) {
+    const kept = writeAs(tight, true);
+    if (kept && passes(text, parsed, kept, intended, id)) done = kept;
+  }
   if (!passes(text, parsed, done, intended, id)) {
     // An outdent that ends in code under its own item splits the list it leaves, and the part
     // that stays is as tight as the new text makes it, not as the old one was (#1482): the
@@ -1093,9 +1103,11 @@ function codeUnderItem(
   return null;
 }
 
-function riskyEnd(text: string, prefix: string): boolean {
+function riskyEnd(text: string, prefix: string, after: string): boolean {
   return (
-    codeUnderItem(text, prefix) !== null || riskyByPrefix(text, prefix) || endsInCode(text, prefix)
+    codeUnderItem(text, prefix) !== null ||
+    riskyByPrefix(text, prefix, after) ||
+    endsInCode(text, prefix)
   );
 }
 
@@ -1113,11 +1125,77 @@ function endsInCode(text: string, prefix: string): boolean {
   return indentedCodeBlocks(whole).some((block) => block.to >= whole.length);
 }
 
-/** Whether the last line of `text`, read with the container prefix `prefix`, takes no closer. */
-function riskyByPrefix(text: string, prefix: string): boolean {
+/**
+ * Whether the last line of `text`, a unit's new text that starts a list item (`prefix` ends in its
+ * bullet), is a `:::` line in that item that pandoc reads as text, so that a closer may follow it as
+ * it follows any text. A fence in an item opens and closes only divs in the item, so the item's
+ * lines tell: those of `text`, and those of `after`, the text after the unit. A bare `:::` is text
+ * where no div is open in the item's lines before it (#1777); an opening fence, with attributes,
+ * where nothing of the item follows the unit, since a div that no fence closes is no div (#1789).
+ * Anywhere else a div opened above the unit may be the one the fence closes, or one after it may
+ * close the one it opens, and a quote in the item is left to that rule too.
+ */
+function fenceIsText(text: string, prefix: string, after: string): boolean {
+  if (!/(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(prefix)) return false;
+  const inner = continuationPrefix(prefix);
+  // (A CR alone, which a reader reads as a line break, is left to the rule. A blank line in the item
+  // keeps its quote markers: one with fewer ends the quote, and the item with it.)
+  if (/\r(?!\n)/.test(text) || /\r(?!\n)/.test(after.slice(0, 16384))) return false;
+  const quotes = inner.trimEnd();
+  const lines = text.split(/\r?\n/);
+  const last = lines.pop() ?? '';
+  // (An item whose bullet's line is blank ends at a blank line after it: left to the rule.)
+  if (lines.length === 0 || /^[ \t]*$/.test(lines[0]!) || !last.startsWith(inner)) return false;
+  const fence = last.slice(inner.length);
+  const closing = /^ {0,3}:{3,}[ \t]*$/.test(fence);
+  if (!closing && !(/^ {0,3}:{3,}[ \t]*\S/.test(fence) && itemEndsAt(after, inner))) return false;
+  let open = 0;
+  let code: string | undefined;
+  for (const [i, whole] of lines.entries()) {
+    const blank = /^[ \t>]*$/.test(whole) && whole.startsWith(quotes);
+    if (i > 0 && !whole.startsWith(inner) && !blank) return false;
+    const line = i === 0 ? whole : whole.slice(inner.length);
+    // (A quote in the item can hold a div whose lines go on lazily: not told here.)
+    if (/^ {0,3}>/.test(line)) return false;
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (code !== undefined) {
+      if (fence?.startsWith(code.charAt(0)) && fence.length >= code.length) code = undefined;
+    } else if (fence) code = fence;
+    else if (/^ {0,3}:{3,}[ \t]*$/.test(line)) open = Math.max(0, open - 1);
+    else if (/^ {0,3}:{3,}[ \t]*\S/.test(line)) open++;
+  }
+  return (open === 0 || !closing) && code === undefined;
+}
+
+/**
+ * Whether the list item whose lines have `inner` for their prefix ends where `after` starts, at the
+ * end of a line: the text goes on with no line of the item, nor a line that a paragraph could take
+ * lazily (a line with text right after, that is no item's bullet).
+ */
+function itemEndsAt(after: string, inner: string): boolean {
+  if (!/^(?:\r?\n|$)/.test(after)) return false;
+  let blank = false;
+  const lines = after
+    .slice(0, 16384)
+    .replace(/^\r?\n/, '')
+    .split(/\r?\n/);
+  for (const line of lines.slice(0, 200)) {
+    if (/^[ \t>]*$/.test(line)) {
+      blank = true;
+      continue;
+    }
+    if (line.startsWith(inner)) return false;
+    return blank || /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line);
+  }
+  return true;
+}
+
+/** Whether the last line of `text`, read with the container prefix `prefix`, takes no closer; `after`
+ * is the text after the unit. */
+function riskyByPrefix(text: string, prefix: string, after: string): boolean {
   const line = lastLineOf(text, prefix);
   // The fence of a pandoc div: nothing but the fence may be on its line (format §3.1, rule 9).
-  if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return true;
+  if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return !fenceIsText(text, prefix, after);
   // A Quarto include line, alone on its line, takes no marker after it either (#1087).
   if (isPandoc() && INCLUDE_LINE.test(line)) return true;
   return RISKY_LINES.some((risky) => risky.test(line));

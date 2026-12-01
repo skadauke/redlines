@@ -52,6 +52,8 @@ export function logNotices(
   notice: Notice,
   devLog: DevLog,
   context: () => Promise<EventContext>,
+  /** Shows a refusal that offers a button as a card, and says whether it did (linked-notices.ts). */
+  card: (message: string) => boolean = () => false,
 ): LoggedNotices {
   if (devLog.enabled) {
     const flash = notice.flash.bind(notice);
@@ -62,7 +64,9 @@ export function logNotices(
   }
   const refuse = (message: string) => {
     if (devLog.keepsRefusals) void context().then((read) => devLog.writeRefusal(message, read));
-    notice.flash(message);
+    if (!card(message)) return notice.flash(message);
+    // A card is no flash, which would have made the line of the log.
+    if (devLog.enabled) devLog.log('alert', message);
   };
   return {
     refuse,

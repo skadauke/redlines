@@ -10,7 +10,7 @@ import {
   selectAll,
 } from '@codemirror/commands';
 import { deleteMarkupBackward, insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
-import { Annotation, Transaction } from '@codemirror/state';
+import { Annotation, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import {
   EditError,
@@ -37,7 +37,8 @@ import {
 import { list, visibleText, withoutBlankLines } from './test-helpers.ts';
 
 import { widenedNotice } from './intent.ts';
-import { editSourceFacet, RAW_READ_ONLY } from './typing.ts';
+import { UNDO_IN_PLAIN } from '../history/index.ts';
+import { contextFor, editSourceFacet, NEEDS_AUTHOR, RAW_READ_ONLY } from './typing.ts';
 
 // A path rather than a URL: under happy-dom, `URL` is the DOM's class, which node:fs rejects.
 const fixture = readFileSync(
@@ -652,7 +653,7 @@ describe('tracked typing', () => {
     dispatch(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
     expect(said()).toEqual([RAW_READ_ONLY]);
     press(editor, 'Mod-z');
-    expect(said()).toEqual([RAW_READ_ONLY]);
+    expect(said()).toEqual([UNDO_IN_PLAIN]);
     expect(editor.getDoc()).toBe(doc);
 
     // With tracking off, Plain takes edits, and says nothing.
@@ -986,12 +987,15 @@ describe('line breaks and blocks (format §3.4)', () => {
   });
 
   it('makes text typed after Enter twice a block of its own', () => {
-    const editor = load(doc, { ids: ['q4gt'] });
+    const editor = load(doc, { ids: ['q4gt', 'k3x9'] });
     caret(editor, 'Para one.'.length);
     press(editor, 'Enter');
     press(editor, 'Enter');
     for (const char of 'New') type(editor, char);
-    expect(body(editor)).toBe('Para one.\n\n<!--ins q4gt-->\n\nNew<!--/q4gt-->\n\nPara two.');
+    // The Return's break is in the insertion, as the author's split (#1826).
+    expect(body(editor)).toBe(
+      'Para one.<!--ins q4gt--><!--split k3x9-->\n\nNew<!--/q4gt-->\n\nPara two.',
+    );
     expect(beforeCaret(editor)).toBe('Para one.\nNew');
     expect(head(editor)).toBe(docText(editor).indexOf('<!--/q4gt-->'));
     // The opener's line and the blank lines don't show.
@@ -1702,8 +1706,6 @@ describe('Enter and Backspace in list items, headings and quotes (#129)', () => 
       // The letter is a block of its own. Deleting it deleted a line break of the file too.
       const enteredEditor = run(file, at, enter).editor;
       const entered = enteredEditor.getDoc();
-      // The text as it is, with an empty paragraph the file doesn't get yet.
-      const live = enteredEditor.view.state.doc.toString();
       const { editor, shown } = run(file, at, [...enter, '=x', 'Backspace', '=y']);
       const lines = enter.length;
       const view = (letter: string) =>
@@ -1715,7 +1717,9 @@ describe('Enter and Backspace in list items, headings and quotes (#129)', () => 
       const back = run(file, at, [...enter, '=x', 'Backspace']).editor;
       expect(back.getDoc()).toBe(entered);
       expect(back.getParsed().marks).toEqual([]);
-      expect(originalView(editor.getDoc()).text).toBe(originalView(live).text);
+      // Rejected, the new letter gives the file as it was: the Return's breaks were in the
+      // insertion, not the file's (#1826).
+      expect(originalView(editor.getDoc()).text).toBe(originalView(entered).text);
     },
   );
 
@@ -2395,5 +2399,12 @@ describe("text typed after another person's pending line break (#107, #276)", ()
       // The split is still pending, whoever's change holds it now.
       expect(docText(editor), `${name}: ${typed}`).toContain('b2b2: {by: bo');
     }
+  });
+});
+
+describe('a tracked edit with no one named (#1601)', () => {
+  it('throws the words that send the person to Preferences', () => {
+    expect(NEEDS_AUTHOR).toBe('Add your name in Preferences to track changes.');
+    expect(() => contextFor(EditorState.create({ doc: 'Hello.\n' }))).toThrow(NEEDS_AUTHOR);
   });
 });

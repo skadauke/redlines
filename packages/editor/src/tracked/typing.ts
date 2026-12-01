@@ -65,6 +65,7 @@ import {
   unitsOf,
   untrackedEdit,
   readsOtherAtBoundary,
+  reject,
   widenedFirstEdits,
   newestView,
   pendingInTheWay,
@@ -91,7 +92,14 @@ import {
   type UntrackedWords,
 } from './ask.ts';
 import { AUTOCORRECTION, systemCorrections } from './corrections.ts';
-import { recordedAs, recording, replaying, type TypingIntent, type Unnamed } from './intent.ts';
+import {
+  plainIntent,
+  recordedAs,
+  recording,
+  replaying,
+  type TypingIntent,
+  type Unnamed,
+} from './intent.ts';
 import { type FormatIntent, writeFormat } from './format-intent.ts';
 import { atomsOf, onlyHidden, pastHidden } from './decorations.ts';
 import {
@@ -175,10 +183,13 @@ export const editSourceFacet = Facet.define<EditSource, EditSource>({
   combine: (sources) => sources[0] ?? { now: () => new Date() },
 });
 
+/** What an edit says when it is tracked and no one is named. The app offers Preferences with it. */
+export const NEEDS_AUTHOR = 'Add your name in Preferences to track changes.';
+
 /** The editing author, at the current minute (format §2.4). */
 export function contextFor(state: EditorState): EditContext {
   const author = state.facet(authorFacet);
-  if (!author) throw new EditError('Track Changes needs to know who is editing.');
+  if (!author) throw new EditError(NEEDS_AUTHOR);
   const { now, random } = state.facet(editSourceFacet);
   return {
     author,
@@ -1141,42 +1152,59 @@ function underlineItemEdit(state: EditorState, edit: Edit | undefined): Edit | n
 }
 
 /**
- * The open empty item (`blocks/open.ts`): an empty list item that Markdown can't hold at its level
- * yet, as the empty sub-item that Return and Tab open under a line of text, which the file reads as
- * that text's setext underline. Its line, from start to end, and the changes that take it back out
- * of the document with the Returns that opened it. Null when none is open. Provided by the block
- * keys, which keep the open block.
+ * The open empty block (`blocks/open.ts`) that typing with Track Changes on is written through: an
+ * empty list item that Markdown can't hold at its level yet, as the empty sub-item that Return and
+ * Tab open under a line of text, which the file reads as that text's setext underline; or the empty
+ * paragraph Return opened, which the file doesn't have. Its line, from start to end, the changes
+ * that take it back out of the document with the Returns that opened it, and whether it is an
+ * item. Null when neither is open. Provided by the block keys, which keep the open block.
  */
-export const openItemFacet = Facet.define<OpenItemOf>();
+export const openBlockFacet = Facet.define<OpenBlockOf>();
 
-/** The open empty item of a state, as `openItemFacet` gives it. */
-type OpenItemOf = (state: EditorState) => { back: ChangeSet; from: number; to: number } | null;
+/** The open empty block of a state, as `openBlockFacet` gives it. */
+type OpenBlockOf = (
+  state: EditorState,
+) => { back: ChangeSet; from: number; to: number; item: boolean } | null;
 
-/** What an edit typed in the open empty item is, as an edit of the text without it (`throughOpenItem`). */
-interface OpenItemEdit {
-  /** The changes that take the open item back, from the document to `text`. */
+/** What an edit typed in the open empty block is, as an edit of the text without it (`throughOpenBlock`). */
+interface OpenBlockEdit {
+  /** The changes that take the open block back, from the document to `text`. */
   back: ChangeSet;
-  /** The document's text without the open item: the file's. */
+  /** The document's text without the open block: the file's. */
   text: Text;
-  /** The edit, in the offsets of `text`: the item's line typed again with what was typed in it. */
+  /** The edit, in the offsets of `text`: the block's line typed again with what was typed in it. */
   edit: Edit;
+  /**
+   * For the empty paragraph, where the caret goes: after `length` characters from `at` in `text`, as
+   * the newest text has them once the edit is in, wherever the insertion stands.
+   */
+  caret?: { at: number; length: number };
+  /** Whether the open block is an empty item (else the empty paragraph). */
+  item: boolean;
 }
 
 /**
- * An edit typed in the open empty item, with Track Changes on, as the file sees it (#1567): the
- * line of the item, and the line break before it, typed with the edit as one insertion at the end of
- * the line above, in the text without the open item. The document holds the item's line after the
- * Return's split, where the file would read it as the underline of the text above (a split's break
- * then reaches past it, to the next block), so the edit is written against the file's text, as the
- * text of an input method is against the text before it. Null for any other edit.
+ * An edit typed in the open empty block, with Track Changes on, as the file sees it: the block's
+ * line, and the line breaks the Return wrote before it, typed with the edit as one insertion at the
+ * end of the text above, in the text without the open block, so that the Return's break is inside
+ * the insertion and rejecting it gives the file back as it was before the Return.
+ *
+ * For an empty item (#1567): the document holds the item's line after the Return's split, where the
+ * file would read it as the underline of the text above (a split's break then reaches past it, to
+ * the next block). For the empty paragraph (#1826): the document holds its line between two blank
+ * lines where the file has one, and the edit written there kept both of them as the file's own, so
+ * that rejecting it left two blank lines where the file had one (`a⏎⏎⏎⏎b`). So the edit is written
+ * against the file's text, as the text of an input method is against the text before it. Null for
+ * any other edit.
  */
-function throughOpenItem(state: EditorState, edits: readonly Edit[]): OpenItemEdit | null {
+function throughOpenBlock(state: EditorState, edits: readonly Edit[]): OpenBlockEdit | null {
   const edit = edits.length === 1 ? edits[0] : undefined;
   if (!edit || edit.insert === '') return null;
   const open = state
-    .facet(openItemFacet)
-    .reduce<ReturnType<OpenItemOf>>((found, of) => found ?? of(state), null);
+    .facet(openBlockFacet)
+    .reduce<ReturnType<OpenBlockOf>>((found, of) => found ?? of(state), null);
   if (!open || edit.from < open.from || edit.to > open.to) return null;
+  if (!open.item) return throughOpenParagraph(state, open.back, edit);
   // The take-back deletes the line with what the Returns wrote before it (and the ledger's entries
   // for them, which is elsewhere): that deletion is where the line goes again.
   const found: { from: number; to: number; deleted: boolean }[] = [];
@@ -1188,7 +1216,7 @@ function throughOpenItem(state: EditorState, edits: readonly Edit[]): OpenItemEd
   const range = found[0];
   if (!range?.deleted) return null;
   const { doc } = state;
-  // The Return's own split goes with the take-back; anything else in the line is no open item's.
+  // The Return's own split goes with the take-back; anything else in the line is no open block's.
   const line = (
     doc.sliceString(range.from, edit.from) +
     edit.insert +
@@ -1200,7 +1228,176 @@ function throughOpenItem(state: EditorState, edits: readonly Edit[]): OpenItemEd
     back: open.back,
     text: open.back.apply(doc),
     edit: { from: at, to: at, insert: line, main: edit.main },
+    item: open.item,
   };
+}
+
+/**
+ * An edit typed in the empty paragraph Return opened, as `throughOpenBlock` writes it: the text that
+ * the take-back deletes round the paragraph's line (the Returns' line breaks, and a split of the
+ * author's own on the line, as in a quote), typed again with the edit, as one insertion into the
+ * file's text, put as far back as it goes (`a<ins>⏎⏎x</ins>⏎⏎b`, the Return's break first). Null
+ * where the edit, or what it leaves, isn't text of a paragraph of its own (white space and quote
+ * markers alone, which a reader sees as no block, or other markers in the way), or where the
+ * take-back keeps line breaks of the file's between what it deletes (Return at the end of a heading
+ * with a block right under it): the edit is then written as typed, as it is where the format has no
+ * fine form of the insertion (the end of a fence, a setext underline).
+ */
+function throughOpenParagraph(
+  state: EditorState,
+  back: ChangeSet,
+  edit: Edit,
+): OpenBlockEdit | null {
+  const { doc } = state;
+  const ledger = state.field(parsedField).ledgerRange?.from ?? doc.length;
+  let from = doc.length;
+  let to = 0;
+  let inserts = false;
+  back.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    if (fromA >= ledger) return;
+    if (inserted.length) inserts = true;
+    from = Math.min(from, fromA);
+    to = Math.max(to, toA);
+  });
+  if (inserts || from > edit.from || to < edit.to) return null;
+  const text = back.apply(doc);
+  const start = back.mapPos(from, -1);
+  const kept = text.sliceString(start, back.mapPos(to, 1));
+  const typed = (
+    doc.sliceString(from, edit.from) +
+    edit.insert +
+    doc.sliceString(edit.to, to)
+  ).replace(/<!--split [a-z0-9]+-->/g, '');
+  // The take-back's deletion whole, with nothing of the file's between its pieces: where Return
+  // wrote breaks on both sides of one it had (a heading with a block right under it), the insertion
+  // would end in a line break of its own, which typing and deleting at its end then meet.
+  if (typed.includes('<!--') || /^[\s>]*$/.test(typed) || kept !== '') return null;
+  // Nor a block's syntax alone (`# `, `- ` put in at once): the format writes it as a split of its
+  // own with no text in it, which the next Return leaves behind. Typed a character at a time, the
+  // marker's first character is text, and the rest goes into its insertion.
+  if (
+    !/\S/.test(
+      typed.replace(/^[\s>]*(?:(?:#{1,6}|[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/, ''),
+    )
+  )
+    return null;
+  // The kept text is the start and the end of the typed text, with the insertion between them.
+  let head = 0;
+  while (head < kept.length && kept[head] === typed[head]) head++;
+  if (!typed.endsWith(kept.slice(head)) || typed.length - kept.length < 1) return null;
+  let insert = typed.slice(head, typed.length - (kept.length - head));
+  let pos = start + head;
+  // As far back as it goes: the Return's break goes first, at the end of the text above.
+  while (pos > 0 && insert.endsWith('\n') && text.sliceString(pos - 1, pos) === '\n') {
+    insert = insert.at(-1) + insert.slice(0, -1);
+    pos--;
+  }
+  // A paragraph of its own: the Return's break, a blank line, first. Where the Return wrote a line
+  // of the block above (a single break), the edit is written as typed.
+  if (!/^\n[ \t>]*\n/.test(insert)) return null;
+  // The caret goes after what was typed, which the insertion may hold line breaks after.
+  const length = (doc.sliceString(from, edit.from) + edit.insert).replace(
+    /<!--split [a-z0-9]+-->/g,
+    '',
+  ).length;
+  const at = { from: pos, to: pos, insert, main: edit.main };
+  return { back, text, edit: at, caret: { at: start, length }, item: false };
+}
+
+/**
+ * A deletion of all the text of a paragraph typed in the empty paragraph Return opened, which the
+ * write through it made one insertion of the author's own with the Return's break first
+ * (`a<ins><split>⏎⏎x</ins>⏎⏎b`, `throughOpenParagraph`): the paragraph is empty again, as Return
+ * left it. Deleting the text alone would leave the split on the break, the file's own (#1826): so
+ * the insertion is taken back (`revert`, its rejection, which takes the split's entry with it),
+ * and the Return's line breaks are typed again at the end of the text above, where the empty
+ * paragraph opens as the Return opened it, the caret in it. Null for any other edit.
+ */
+function emptiedParagraph(
+  state: EditorState,
+  edits: readonly Edit[],
+): { revert: TextChange[]; edit: Edit } | null {
+  const edit = edits.length === 1 ? edits[0] : undefined;
+  if (!edit || edit.insert !== '' || edit.from === edit.to) return null;
+  const parsed = state.field(parsedField);
+  const me = state.facet(authorFacet)?.handle;
+  const { doc } = state;
+  // An insertion of the author's own, or the new text of a replacement of theirs that the typing
+  // went into.
+  const mark = parsed.marks.find(
+    (m) =>
+      (m.kind === 'ins' || m.kind === 'sub') &&
+      m.entry.by === me &&
+      m.segments.length === 1 &&
+      m.segments[0]!.content.from <= edit.from &&
+      m.segments[0]!.content.to === edit.to,
+  );
+  const segment = mark?.segments[0];
+  if (!mark || !segment?.close) return null;
+  // The author's split, the breaks after it, then the text deleted: the last paragraph of the
+  // insertion, which may hold paragraphs before it (a line of room, Return again).
+  const before = doc.sliceString(segment.content.from, edit.from);
+  const found = /<!--split ([a-z0-9]+)-->(\n[ \t>]*\n[ \t>]*)$/.exec(before);
+  if (!found || doc.sliceString(edit.from, edit.to).includes('<!--')) return null;
+  const split = parsed.marks.find((m) => m.id === found[1]);
+  if (split?.kind !== 'split' || split.entry.by !== me) return null;
+  // The text of a block of the top level or of a quote: in a list, the open paragraph's take-back
+  // reads the list round it, which the plain breaks would make another (loose or tight). The
+  // insertion stands at the end of the text above, or, written on a line of its own (an opener
+  // with its carrier), its text starts a line.
+  const line = doc.lineAt(segment.carrier ? segment.content.from : segment.open.from);
+  const above = segment.carrier
+    ? doc.sliceString(line.from, segment.content.from + 1)
+    : doc.sliceString(line.from, segment.open.from);
+  if (!/\S/.test(above) || /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|^[ \t]/.test(above))
+    return null;
+  const breaks = found[2]!;
+  // The breaks go in after the splits that stand right after the mark's closer (the author's own
+  // split of the text above, which the insertion stood in front of), as Return put them.
+  let after = segment.close.to;
+  for (let next; (next = /^<!--split [a-z0-9]+-->/.exec(doc.sliceString(after, after + 40)));) {
+    after += next[0].length;
+  }
+  // A paragraph of its own: a blank line, or the end of the body, after it (a deletion of the
+  // break after it, Delete at its end, joined the next block into it).
+  const rest = doc.sliceString(after, Math.min(doc.length, after + 200));
+  const ledger = parsed.ledgerRange?.from ?? doc.length;
+  if (after < ledger && !/^\n[ \t>]*\n/.test(rest)) return null;
+  try {
+    if (found.index === 0) {
+      if (mark.kind !== 'ins' || segment.carrier) return null;
+      // All of the insertion: it goes, and the breaks go in where it stood, at the end of the text
+      // above.
+      const revert = reject(doc.toString(), mark.id);
+      const at = segment.open.from + (after - segment.close.to);
+      return { revert, edit: { from: at, to: at, insert: breaks, main: edit.main } };
+    }
+    // Its last paragraph: the split and the text go, with the split's entry, and the breaks go in
+    // after the mark's closer.
+    const entry = reject(doc.toString(), split.id).filter((change) => change.from >= ledger);
+    const gone = { from: segment.content.from + found.index, to: edit.to, insert: '' };
+    const at = after - (gone.to - gone.from);
+    return {
+      revert: [gone, ...entry],
+      edit: { from: at, to: at, insert: breaks, main: edit.main },
+    };
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
+}
+
+/** The write through the open paragraph's take-back, turned down for the write as typed. */
+class ThroughRefused extends Error {}
+
+/** Whether tracked changes delete any of the body of `text` (the ledger's own changes aside). */
+function deletesBody(changes: ChangeSet, parsed: Parsed): boolean {
+  const ledger = parsed.ledgerRange?.from ?? Infinity;
+  let deletes = false;
+  changes.iterChangedRanges((fromA, toA) => {
+    if (fromA < toA && fromA < ledger) deletes = true;
+  });
+  return deletes;
 }
 
 /**
@@ -1215,12 +1412,13 @@ function trackedSpec(
   plain: Edit[],
 ): TransactionSpec | readonly (Transaction | TransactionSpec)[] {
   const start = tr.startState;
-  let tracked: Tracked;
-  // Typed in the open empty item: written against the text without it, then put after its take-back.
-  const through = throughOpenItem(start, edits);
-  const text = through ? through.text.toString() : start.doc.toString();
-  const parsed = through ? parse(text, start.field(parsedField)) : start.field(parsedField);
+  let tracked: Tracked | null = null;
+  // Typed in the open empty block: written against the text without it, then put after its
+  // take-back.
+  let through = throughOpenBlock(start, edits);
   const track = (widening: boolean | 'first', these: readonly Edit[] = edits) => {
+    const text = through ? through.text.toString() : start.doc.toString();
+    const parsed = through ? parse(text, start.field(parsedField)) : start.field(parsedField);
     const made = trackEdits(
       start,
       text,
@@ -1231,6 +1429,19 @@ function trackedSpec(
       widening,
     );
     if (!through) return made;
+    // In the empty paragraph, a write that would replace a unit of the text round it to hold the
+    // Return's break is turned down: the edit is written as typed instead, in the document as it
+    // stands (#1826).
+    if (!through.item && deletesBody(made.changes, parsed)) throw new ThroughRefused();
+    let { caret } = made;
+    if (through.caret && caret !== null) {
+      // In the newest text, which holds the typed text whole wherever the insertion stands.
+      const offset = newestOffset(newestOf(parsed), through.caret.at) + through.caret.length;
+      const after = parse(made.changes.apply(through.text).toString(), parsed);
+      const pos = positionAt(newestOf(after), offset, -1);
+      const end = bodyEnd(after);
+      caret = end === null ? pos : Math.min(pos, end);
+    }
     const revert: TextChange[] = [];
     through.back.iterChanges((from, to, _fromB, _toB, inserted) => {
       revert.push({ from, to, insert: inserted.toString() });
@@ -1238,12 +1449,36 @@ function trackedSpec(
     return {
       ...made,
       changes: through.back.compose(made.changes),
+      caret,
       ...(made.intent ? { intent: { ...made.intent, revert } } : {}),
     };
   };
+  // All the text of a paragraph typed in the empty paragraph deleted: the paragraph empty again, as
+  // Return left it (`emptiedParagraph`). Its line breaks are the open paragraph's, which the file
+  // never gets: they go in as they are, as Return wrote them.
+  const emptied = through ? null : emptiedParagraph(start, edits);
+  if (emptied) {
+    const revert = ChangeSet.of(emptied.revert, start.doc.length);
+    const breaks = ChangeSet.of(emptied.edit, revert.newLength);
+    tracked = {
+      changes: revert.compose(breaks),
+      caret: emptied.edit.from + emptied.edit.insert.length,
+      intent: { ...plainIntent(start, breaks), revert: emptied.revert },
+    };
+  }
+  // The empty paragraph's write through its take-back is tried alone first; where it has no fine
+  // form, the edit is written as before, in the document as it stands.
+  if (through && !through.item && !tracked) {
+    try {
+      tracked = track(tr.annotation(widenFirstAnnotation) === true ? 'first' : false);
+    } catch (error) {
+      if (!(error instanceof EditError) && !(error instanceof ThroughRefused)) throw error;
+      through = null;
+    }
+  }
   try {
     try {
-      tracked = tr.annotation(widenFirstAnnotation) === true ? track('first') : track(false);
+      tracked ??= tr.annotation(widenFirstAnnotation) === true ? track('first') : track(false);
     } catch (error) {
       // No fine form: the unit that holds the edit is replaced, unless a key has another form to
       // try first.

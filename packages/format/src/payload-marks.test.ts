@@ -275,7 +275,7 @@ describe('old text that takes the ledger into itself', () => {
 
   it('is shown as it is, and a mark in it is refused, not decided with the ledger written in', () => {
     expect(originalView(text).text).not.toContain('redlines');
-    expect(() => reject(text, 'n3n3')).toThrow(/never closed/);
-    expect(() => accept(text, 'n3n3')).toThrow(/never closed/);
+    expect(() => reject(text, 'n3n3')).toThrow(/never closes/);
+    expect(() => accept(text, 'n3n3')).toThrow(/never closes/);
   });
 });

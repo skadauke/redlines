@@ -315,7 +315,7 @@ export {
   setTrackingEffect,
   trackingField,
 } from './tracked/typing.ts';
-export { editSourceFacet } from './tracked/typing.ts';
+export { editSourceFacet, NEEDS_AUTHOR } from './tracked/typing.ts';
 export {
   intentAnnotation,
   intentOf,
@@ -377,6 +377,7 @@ export {
 export type { AnchoredPaste, AnchoredReview, AnchoredTable } from './tracked/rederive-tables.ts';
 export type { Intent, IntentEdit, StepsIntent, TypingIntent, Unnamed } from './tracked/intent.ts';
 export {
+  askUntrackedEdit,
   UNTRACKED_DETAILS,
   UNTRACKED_QUESTION,
   untrackedTitle,

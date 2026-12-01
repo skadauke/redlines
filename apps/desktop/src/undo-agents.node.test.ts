@@ -22,8 +22,7 @@ import {
   write,
 } from './undo-harness.ts';
 
-const RAW_READ_ONLY =
-  'Plain is read-only while Track Changes is on. Turn Track Changes off to edit the source.';
+const RAW_UNDO = 'Undo is off in Plain while Track Changes is on.';
 
 const windows: Window[] = [];
 afterEach(() => {
@@ -349,7 +348,7 @@ describe('undo of a run', () => {
     expect(w.editor.getDoc()).toBe(mixed);
   });
 
-  it('refuses ⌘Z in Plain with Track Changes on, in Plain’s words, and takes the run back with it off', async () => {
+  it('refuses ⌘Z in Plain with Track Changes on, in the Undo words, and takes the run back with it off', async () => {
     const w = await open();
     w.claude.script = script([replace('Try it', 'Try it now'), reply('Done.')]);
     const posted = await ask(w, '@Claude go');
@@ -358,7 +357,7 @@ describe('undo of a run', () => {
     w.editor.setTracking(true);
     w.undoKey();
     expect(w.editor.getDoc()).toBe(after);
-    expect(w.notices.at(-1)).toBe(RAW_READ_ONLY);
+    expect(w.notices.at(-1)).toBe(RAW_UNDO);
     w.editor.setTracking(false);
     w.undoKey();
     expect(w.editor.getDoc()).toBe(posted);

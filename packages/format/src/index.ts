@@ -82,8 +82,14 @@ export type {
   InlineFormat,
   ParsedFormatOp,
 } from './format-ops.ts';
-export { fineFormat, trackedFormat, trackedFormatRanges, untrackedFormat } from './formatting.ts';
-export { serializeLedger, setLedger } from './ledger-write.ts';
+export {
+  fineFormat,
+  trackedFormat,
+  trackedFormatRanges,
+  untrackedFormat,
+  untrackedWhat,
+} from './formatting.ts';
+export { serializeLedger, setLedger, UNREADABLE_LEDGER } from './ledger-write.ts';
 export type { SetLedgerOptions } from './ledger-write.ts';
 export {
   applyLedgerOp,

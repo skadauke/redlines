@@ -20,6 +20,10 @@ import type {
   YamlValue,
 } from './types.ts';
 
+/** What a write says when the file's ledger can't be read. The app offers Open in Plain with it. */
+export const UNREADABLE_LEDGER =
+  "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it.";
+
 const NOTE =
   "# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.";
 
@@ -313,10 +317,7 @@ export function setLedger(
   const spans = findLedgers(text, scanned);
   const existing = spans.at(-1);
   if (spans.some((span) => !options.replaceUnreadable && !readSpan(span).valid)) {
-    throw new EditError(
-      "The ledger at the end of this file can't be read, so Redlines won't change it. Fix or remove it first.",
-      'unreadable-ledger',
-    );
+    throw new EditError(UNREADABLE_LEDGER, 'unreadable-ledger');
   }
   // A joined document has a ledger for each part: an entry goes to the one its marker reads
   // (format §5.1).
@@ -405,7 +406,7 @@ export function assertLedgerVisible(text: string): void {
 
 function unclosedEnd(): EditError {
   return new EditError(
-    "The end of this file is inside a code block or a comment that is never closed, or a `<!--` with no `-->` of its own hides its ledger, so Redlines can't write the ledger. Close or remove the `<!--` first.",
+    "This file ends inside an unclosed code block or comment, so changes can't be recorded. Close it, then try again.",
     'unclosed-end',
   );
 }

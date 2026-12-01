@@ -46,8 +46,10 @@ import {
 } from '../tracked/typing.ts';
 import {
   type KeyEdit,
+  inEmptyItemOverList,
   inRoomParagraph,
   NBSP_LINE,
+  openAfterNestedList,
   planOpenAround,
   planReturn,
   planSelectionReturn,
@@ -343,8 +345,18 @@ export function applyKeyEdit(
     return true;
   }
   if (edit.fallback && (held || tr.effects.some((effect) => effect.is(refusedEditEffect)))) {
+    // The other form is the same step of the history: one that joins the step before it (the
+    // deletion of a selection that Shift-Return replaces) joins it in either form, under the same
+    // name, or Undo would take back only the key and leave the deletion (#1821).
+    const step = {
+      ...(edit.join ? { join: true, userEvent: edit.userEvent } : {}),
+      ...(edit.record !== undefined ? { record: edit.record } : {}),
+      ...(edit.joinsNewest ? { joinsNewest: true } : {}),
+      ...(edit.isolateBefore ? { isolateBefore: true } : {}),
+    };
     return applyKeyEdit(view, {
       ...edit.fallback,
+      ...step,
       ...(edit.untrackedAnswer ? { untrackedAnswer: true } : {}),
     });
   }
@@ -581,6 +593,22 @@ function takeBackEmptyLine(view: EditorView): boolean {
   return closeOpen(view, EditorSelection.single(above.to - syntax));
 }
 
+/**
+ * Return or Shift-Return again in the empty item that Return at the end of an item's text just left
+ * above the item's nested list, with Track Changes on (#1814): that Return is taken back, and the
+ * key opens the empty paragraph after the list, as it does with Track Changes off. The format takes
+ * the item's removal and the list's move only as two changes, which it can't track together.
+ */
+function leaveNestedItem(view: EditorView): boolean {
+  if (!inEmptyItemOverList(view.state)) return false;
+  if (!takeBack(view, 'delete.selection', undefined, 'before')) return false;
+  const again = openAfterNestedList(view.state);
+  if (again) {
+    applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true });
+  }
+  return true;
+}
+
 const returnKey = blockKey((view) => {
   // In the open empty item Markdown can't hold at its level: out one level, where it can.
   const open = openBlock(view.state);
@@ -609,6 +637,7 @@ const returnKey = blockKey((view) => {
       ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
       : true;
   }
+  if (leaveNestedItem(view)) return true;
   // Return again in the empty paragraph: `&nbsp;` is typed into it, a line of room (format §3.4;
   // with Track Changes on, the paragraph is the author's insertion), and Return opens the next
   // empty paragraph below it: one step to undo.
@@ -674,12 +703,23 @@ const shiftReturnKey = blockKey((view) => {
       isolateBefore: true,
     });
     if (view.state.doc.eq(before)) return true;
-    // Named as the deletion is, which the history joins it to; kept in the record of Returns.
+    // Named as the deletion is, which the history joins it to; kept in the record of Returns. It
+    // joins the deletion's step whatever came between: a deletion the tracked layer widened, with
+    // its notice, left the step closed to a join by time and selection, and Undo took back only
+    // the line break (#1821).
     const then = planShiftReturn(view.state);
-    if (then)
-      applyKeyEdit(view, { ...then, userEvent: 'delete.selection', join: true, record: true });
+    if (then) {
+      applyKeyEdit(view, {
+        ...then,
+        userEvent: 'delete.selection',
+        join: true,
+        joinsNewest: true,
+        record: true,
+      });
+    }
     return true;
   }
+  if (leaveNestedItem(view)) return true;
   const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });
@@ -773,6 +813,29 @@ const groupKey = (forward: boolean, extend: boolean) =>
       ...crossing,
       selection: extend ? EditorSelection.single(anchor, at) : EditorSelection.single(at),
     });
+  });
+
+/**
+ * ⇧← and ⇧→ at a block's edge: the selection's head goes where ← and → take the caret, across the
+ * break to the end of the text above or the start of the text below in one press, over the prefix
+ * between whether it shows or not (design: block editing, "Arrows, clicks, selection"). CodeMirror's
+ * would stop in the prefix, and select the space of a heading's `## ` (walk seed 539, #1321), which
+ * Return or typing then replaced, taking the heading's syntax apart. Inside the text it is
+ * CodeMirror's.
+ */
+const extendKey = (forward: boolean) =>
+  blockKey((view) => {
+    const { state } = view;
+    if (state.selection.ranges.length > 1) return false;
+    const { anchor, head } = state.selection.main;
+    const crossing = (forward ? planArrowRight : planArrowLeft)(
+      state.update({ selection: EditorSelection.cursor(head) }).state,
+    );
+    if (!crossing) return false;
+    const at = crossing.selection.main.head;
+    // At the end of the last block, nowhere to go: the selection stays.
+    if (at === head) return true;
+    return applyKeyEdit(view, { ...crossing, selection: EditorSelection.single(anchor, at) });
   });
 
 /**
@@ -979,6 +1042,8 @@ export function blockKeys(): Extension {
         { key: 'Alt-Delete', run: deleteKey },
         { key: 'ArrowLeft', run: motionKey(planArrowLeft) },
         { key: 'ArrowRight', run: motionKey(planArrowRight) },
+        { key: 'Shift-ArrowLeft', run: extendKey(false) },
+        { key: 'Shift-ArrowRight', run: extendKey(true) },
         { key: 'Alt-ArrowUp', run: blockKey((view) => moveBlocks(view, true)) },
         { key: 'Alt-ArrowDown', run: blockKey((view) => moveBlocks(view, false)) },
         { key: 'Shift-Alt-ArrowUp', run: paragraphKey(false, true) },
