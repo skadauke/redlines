@@ -249,7 +249,9 @@ describe('Return in a heading', () => {
         doc: '## Head‸⏎Para.',
         keys: ['Enter', { type: 'X' }],
         off: { file: '## Head⏎⏎X⏎⏎Para.' },
-        on: { file: '## Head⏎<ins><split>⏎X</ins><split>⏎⏎Para.' },
+        // No fine form puts the Return's break in the insertion at the heading's end (a line break
+        // at the end of the text there can't be tracked): the text goes on a line of its own.
+        on: { file: '## Head⏎⏎<ins>⏎⏎X</ins>⏎⏎Para.' },
       },
       {
         name: 'in the middle',
@@ -286,7 +288,7 @@ describe('Return in a heading', () => {
         doc: `Para.⏎⏎<!--fmt q2hw was=p-->⏎⏎## Head line‸<!--/q2hw-->⏎⏎Next.${ledger}`,
         keys: ['Enter', { type: 'X' }],
         off: { file: 'Para.⏎⏎<fmt was=p>⏎⏎## Head line</fmt>⏎⏎X⏎⏎Next.' },
-        on: { file: 'Para.⏎⏎<fmt was=p>⏎⏎## Head line</fmt>⏎⏎<ins>⏎⏎X</ins><split>⏎⏎Next.' },
+        on: { file: 'Para.⏎⏎<fmt was=p>⏎⏎## Head line</fmt>⏎⏎<ins>⏎⏎X</ins>⏎⏎Next.' },
       },
       {
         name: "in the middle, with another person's pending change to the heading",

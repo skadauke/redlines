@@ -2107,8 +2107,8 @@ syntax Markdown needs, and never shows them.
   (`a<ins><split>⏎⏎x</ins>⏎⏎b`), so that rejecting it gives the file back as it was, with the one
   blank line it had, in every order (#1826). Deleting all that was typed leaves the empty paragraph
   open, as Return left it, and the file as it was. Where the block above can't take that insertion
-  at its end (a heading with a paragraph right under it), it goes after the line break there;
-  where nothing takes it, the text is written on its own line, as before.
+  at its end (a fence, a setext heading's underline, a heading with a paragraph right under it),
+  the text is written on its own line, as before.
 - **Typed syntax makes a block on the space.** In an empty paragraph `#` and a space is a heading,
   `-` or `1.` and a space an item, `>` a quote at once, three backticks a code block closed at
   once, `---` and Return a thematic break, and `| a | b |` and Return a table. A lone `#` or `-`

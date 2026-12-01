@@ -1164,8 +1164,6 @@ interface OpenBlockEdit {
   text: Text;
   /** The edit, in the offsets of `text`: the block's line typed again with what was typed in it. */
   edit: Edit;
-  /** The same edit at the places after it that give the same text, to try where it has no fine form. */
-  later?: Edit[];
   /**
    * For the empty paragraph, where the caret goes: after `length` characters from `at` in `text`, as
    * the newest text has them once the edit is in, wherever the insertion stands.
@@ -1233,7 +1231,8 @@ function throughOpenBlock(state: EditorState, edits: readonly Edit[]): OpenBlock
  * paragraph right under it writes breaks on both sides of the one it had), those are the
  * insertion's too: the file's text is the same. Null where the edit, or what it leaves, isn't text
  * of a paragraph of its own: white space and quote markers alone, which a reader sees as no block,
- * or other markers in the way.
+ * or other markers in the way. Where the format has no fine form of the insertion (a line break
+ * at the end of that heading's text, the end of a fence), the edit is written as typed.
  */
 function throughOpenParagraph(
   state: EditorState,
@@ -1253,8 +1252,8 @@ function throughOpenParagraph(
   });
   if (inserts || from > edit.from || to < edit.to) return null;
   const text = back.apply(doc);
-  const at = back.mapPos(from, -1);
-  const kept = text.sliceString(at, back.mapPos(to, 1));
+  const start = back.mapPos(from, -1);
+  const kept = text.sliceString(start, back.mapPos(to, 1));
   const typed = (
     doc.sliceString(from, edit.from) +
     edit.insert +
@@ -1266,27 +1265,19 @@ function throughOpenParagraph(
   while (head < kept.length && kept[head] === typed[head]) head++;
   if (!typed.endsWith(kept.slice(head)) || typed.length - kept.length < 1) return null;
   let insert = typed.slice(head, typed.length - (kept.length - head));
-  let pos = at + head;
+  let pos = start + head;
   // As far back as it goes: the Return's break goes first, at the end of the text above.
   while (pos > 0 && insert.endsWith('\n') && text.sliceString(pos - 1, pos) === '\n') {
     insert = insert.at(-1) + insert.slice(0, -1);
     pos--;
   }
-  const first: Edit = { from: pos, to: pos, insert, main: edit.main };
   // The caret goes after what was typed, which the insertion may hold line breaks after.
   const length = (doc.sliceString(from, edit.from) + edit.insert).replace(
     /<!--split [a-z0-9]+-->/g,
     '',
   ).length;
-  // Then the same insertion further on, over the line breaks after it, for where the format has no
-  // fine form of the first (a heading with a paragraph right under it: `## h⏎<ins>⏎x</ins>⏎⏎p`).
-  const later: Edit[] = [];
-  while (later.length < 2 && insert.startsWith('\n') && text.sliceString(pos, pos + 1) === '\n') {
-    insert = insert.slice(1) + insert[0];
-    pos++;
-    later.push({ from: pos, to: pos, insert, main: edit.main });
-  }
-  return { back, text, edit: first, later, caret: { at, length }, item: false };
+  const at = { from: pos, to: pos, insert, main: edit.main };
+  return { back, text, edit: at, caret: { at: start, length }, item: false };
 }
 
 /**
@@ -1325,7 +1316,11 @@ function emptiedParagraph(
   const split = parsed.marks.find((m) => m.id === found[1]);
   if (split?.kind !== 'split' || split.entry.by !== me) return null;
   const line = doc.lineAt(segment.open.from);
-  if (!/\S/.test(doc.sliceString(line.from, segment.open.from))) return null;
+  const above = doc.sliceString(line.from, segment.open.from);
+  // The text of a block of the top level or of a quote: in a list, the open paragraph's take-back
+  // reads the list round it, which the plain breaks would make another (loose or tight).
+  if (!/\S/.test(above) || /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|^[ \t]/.test(above))
+    return null;
   const breaks = found[2]!;
   try {
     if (found.index === 0) {
@@ -1443,17 +1438,12 @@ function trackedSpec(
   // The empty paragraph's write through its take-back is tried alone first; where it has no fine
   // form, the edit is written as before, in the document as it stands.
   if (through && !through.item && !tracked) {
-    const paragraph = through;
-    for (const edit of [paragraph.edit, ...(paragraph.later ?? [])]) {
-      through = { ...paragraph, edit };
-      try {
-        tracked = track(tr.annotation(widenFirstAnnotation) === true ? 'first' : false);
-        break;
-      } catch (error) {
-        if (!(error instanceof EditError) && !(error instanceof ThroughRefused)) throw error;
-      }
+    try {
+      tracked = track(tr.annotation(widenFirstAnnotation) === true ? 'first' : false);
+    } catch (error) {
+      if (!(error instanceof EditError) && !(error instanceof ThroughRefused)) throw error;
+      through = null;
     }
-    if (!tracked) through = null;
   }
   try {
     try {
