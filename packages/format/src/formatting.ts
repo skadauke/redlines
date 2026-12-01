@@ -2883,6 +2883,19 @@ function ownBlockEdit(
   // Every character of the lines the change is asked on and writes in is your own new text.
   const lines = [shown, ...plain].map(linesOf);
   if (!allOwn([shown, ...plain])) return undefined;
+  // A heading is one line, and its lines are joined with a space (format §2.6). A line break that is
+  // your own split's can't be: rejecting the split would join the lines with none, which the heading
+  // doesn't read as, and the join would take the split's decision away. It is a block with a
+  // pending line break in it, as for any block.
+  if (op.kind === 'block' && /^h[1-6]$/.test(op.to)) {
+    const splits = markerRanges(parsed).filter((marker) => marker.mark?.kind === 'split');
+    const seams = plain.filter((change) => view.slice(change.from, change.to).includes('\n'));
+    for (const seam of seams) {
+      const from = map.toSource(seam.from, -1);
+      const to = map.toSource(seam.to, 1);
+      if (splits.some((marker) => from <= marker.from && marker.to <= to)) return undefined;
+    }
+  }
   // Between the block and the text around it stand only the markers of the insertion it is in, and
   // of marks inside that: another mark there could, once decided, bring the block into the text
   // next to it, where its new syntax would read as text.
