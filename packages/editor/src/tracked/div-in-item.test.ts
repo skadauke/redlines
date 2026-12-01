@@ -70,23 +70,21 @@ describe('a callout typed in a list item, Track Changes on', () => {
     expect(file).not.toContain('<!--split');
   });
 
-  // A line of the div that leaves the item has no form that reads alike, and no list holds it: the
-  // person is asked before it is made without tracking (design §3.1), with a title that says why.
+  // A line of the div that leaves the item, with a blank line after the item: the unit is written
+  // tracked, its closer on a line before the blank line that stays (#1518), and it reads alike in
+  // every order. It was asked about as untrackable.
   const LAZY = '\n  ::: {.callout-tip}\nA.\n  :::';
 
-  it('a div with a line that leaves the item: asked; Cancel leaves the file, Make Edit writes it plain', async () => {
-    const cancelled = load('- one\n\nAfter.\n', 5, 'cancel');
-    type(cancelled.editor, LAZY);
+  it('a div with a line that leaves the item: written tracked, with no sheet', async () => {
+    const { editor, asked } = load('- one\n\nAfter.\n', 5, 'cancel');
+    type(editor, LAZY);
     await tick();
-    expect(cancelled.asked).toEqual(['untrackable']);
-    expect(cancelled.editor.getDoc()).toBe('- one\n\nAfter.\n');
-    const made = load('- one\n\nAfter.\n', 5, 'make');
-    type(made.editor, LAZY);
-    await tick();
-    expect(made.asked).toEqual(['untrackable']);
-    const file = made.editor.getDoc();
+    expect(asked).toEqual([]);
+    const file = editor.getDoc();
     expect(file).toContain('::: {.callout-tip}');
-    expect(file).not.toContain('<!--ins');
+    expect(file).toContain('<!--sub');
+    expect(file).toContain('\n<!--/');
+    expect(file).toContain('\n\nAfter.\n');
     expect(fenceMarkers(file)).toEqual([]);
   });
 });
