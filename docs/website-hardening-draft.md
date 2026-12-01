@@ -129,9 +129,7 @@ We would rather say it than have you find it.
   still writes something that reads differently from what it shows, or leaves a change that can't be
   decided. The list is what has been found, not a count of what is there:
   - a highlight that runs from the text above a table into its header row can make another person's
-    pending column change impossible to decide (#396);
-  - pandoc's `~x~` and `^x^` in Quarto and R Markdown files, which a marker can stand inside: the
-    random tests draw no such document yet, and a probe holds the two (#370).
+    pending column change impossible to decide (#396).
 - In a file with mixed line breaks, the editor writes a break whose line feed a tracked edit takes out
   as the file's own kind. The command line writes it as it was (#924).
 - A unit of more than eight blocks is not written as a replacement: the edit is asked about and made
