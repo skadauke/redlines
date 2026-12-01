@@ -95,8 +95,11 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(field).toHaveValue('Who decides when it ships?');
     await expect(field).toBeFocused();
 
-    // The chat holds the Ask as its last turn, and suggests the same.
-    await j.press('Control+Meta+c');
+    // The chat holds the Ask as its last turn, and suggests the same. The Chat tab lists the
+    // document's conversations (#1592), so the Ask is opened from its bubble, which shows the
+    // conversation with its composer.
+    await bubble.getByRole('button', { name: 'Open in Chat' }).click();
+    await expect(j.page.locator('.rl-chat-field')).toBeVisible();
     const chat = j.page.locator('.rl-chat-field');
     await j.shot(`chat-suggestion-${scheme}`);
     await shotAround(j, chat, `chat-suggestion-field-${scheme}`);
