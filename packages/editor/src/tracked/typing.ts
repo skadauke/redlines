@@ -1269,6 +1269,15 @@ function throughOpenParagraph(
   // wrote breaks on both sides of one it had (a heading with a block right under it), the insertion
   // would end in a line break of its own, which typing and deleting at its end then meet.
   if (typed.includes('<!--') || /^[\s>]*$/.test(typed) || kept !== '') return null;
+  // Nor a block's syntax alone (`# `, `- ` put in at once): the format writes it as a split of its
+  // own with no text in it, which the next Return leaves behind. Typed a character at a time, the
+  // marker's first character is text, and the rest goes into its insertion.
+  if (
+    !/\S/.test(
+      typed.replace(/^[\s>]*(?:(?:#{1,6}|[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/, ''),
+    )
+  )
+    return null;
   // The kept text is the start and the end of the typed text, with the insertion between them.
   let head = 0;
   while (head < kept.length && kept[head] === typed[head]) head++;
