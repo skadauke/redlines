@@ -136,7 +136,9 @@ test.describe('the toolbar @views', () => {
     const accept = toolbar(j).locator('[data-command="change.accept"]');
     await expect(accept).toHaveAttribute('aria-disabled', 'true');
     await accept.hover();
-    await expect(j.page.locator('.rl-toolbar-tip')).toContainText('tracked change');
+    await expect(j.page.locator('.rl-toolbar-tip')).toContainText(
+      'Put the caret in a change first.',
+    );
     await j.shot('review-grayed');
     await j.caretAfter('very');
     await expect(accept).toHaveAttribute('aria-disabled', 'false');

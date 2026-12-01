@@ -41,7 +41,9 @@ test.describe('the palette in the toolbar @views', () => {
     await j.page.locator('.rl-toolbar-input').fill('h2o');
     expect(await names(j)).toEqual(['Subscript']);
     await j.page.locator('.rl-toolbar-input').fill('picture');
-    expect(await names(j)).toEqual(['Insert Image']);
+    // File › Save a Copy with Pictures Inside… is found too (#1604), after the command a person
+    // who types "picture" most likely means.
+    expect(await names(j)).toEqual(['Insert Image', 'Save a Copy with Pictures Inside']);
     await j.shot('picture');
   });
 
