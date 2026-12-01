@@ -189,9 +189,16 @@ stands beside the move's insertion and is read as the copy's (`edgeInsertions` i
 another at the edge is in the copy before either is decided and after, and accepting one makes its
 markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
 when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
-alone at the edge). What another person writes in the copy that the move can't carry back yet (an
-edit that would be written inside the copy, which is widened over the whole move instead, and a mark
-across its edge) is listed in #1517.
+alone at the edge). An inline format change in the copy is a mark there too (#1517): the move's
+marks are not in its way (`copyHolding` in `formatting.ts`), and its walk of decisions leaves the
+move pending (`carriersOf`), which, decided in a slice of the file, would see one half without the
+other. What holds it is `block-move-copy-format.test.ts`, every order alike, exactly, and the card's
+rejection giving the file the same change makes before the move, byte for byte; its differential
+(896 format changes in moved paragraphs, headings, items, quotes and tables' cells, by the mover
+and others, with their insertions beside it, LF and CRLF) found no write sound before and unsound
+after. What another person writes in the copy that the move can't carry back yet (an edit that would
+be written inside the copy, which is widened over the whole move instead, and a mark across its
+edge) is listed in #1517.
 
 ### The session harness: `packages/collab-sim`
 
