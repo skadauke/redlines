@@ -35,6 +35,8 @@ import type {
 } from './api.ts';
 import {
   activeCommands,
+  askingAhead,
+  commandsSettled,
   commandTitles,
   createCommandRegistry,
   disabledReasons,
@@ -242,7 +244,7 @@ export {
 } from './clipboard/document-html.ts';
 export { indentItems } from './blocks/keys.ts';
 export { indentReason } from './blocks/tab.ts';
-export { disabledReasonOf } from './commands.ts';
+export { askingAhead, commandsSettled, disabledReasonOf, isAskingAhead } from './commands.ts';
 export { READ_ONLY_DOCUMENT } from './read-only.ts';
 export { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 export type { TwinHere } from './blocks/twin.ts';
@@ -650,12 +652,17 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       // A command's state may read the syntax tree, which a background parse brings further along
       // in a transaction that changes nothing else.
       const parsedFurther = syntaxTree(startState) !== syntaxTree(state);
+      // A command that answered ahead of time from what it knew has asked itself since.
+      const settled = update.transactions.some((tr) =>
+        tr.effects.some((effect) => effect.is(commandsSettled)),
+      );
       if (
         update.docChanged ||
         update.selectionSet ||
         viewChanged ||
         trackingChanged ||
-        parsedFurther
+        parsedFurther ||
+        settled
       )
         report();
     }),
@@ -780,9 +787,11 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     // A decision taken back by Undo puts its marks back, and nothing is said of them again.
     decided.prune(from.state.field(parsedField));
   }
-  /** Tells the host when the view, tracking, the pending changes or a command's state changed. */
+  /** Tells the host when the view, tracking, the pending changes or a command's state changed: at
+   * every change, so the commands are asked ahead of time (`askingAhead`), and a command that asks
+   * itself later says so with `commandsSettled`. `getUiState`, asked when the host looks, is not. */
   function report(): void {
-    const ui = uiFor(view.state);
+    const ui = askingAhead(() => uiFor(view.state));
     if (sameUi(ui, reported)) return;
     reported = ui;
     options.onUiState?.(ui);

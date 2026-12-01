@@ -15,7 +15,13 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
-import { columnsPosAt, type Editor, type EditorCommand } from '@redlines/editor';
+import {
+  askingAhead,
+  columnsPosAt,
+  commandsSettled,
+  type Editor,
+  type EditorCommand,
+} from '@redlines/editor';
 import type { Plugin } from '@redlines/plugin-api';
 import {
   type Dismissal,
@@ -271,7 +277,12 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
 
   /** Draws the bar as the registry has it now, with the spelling rows above it if there are any. */
   const draw = (rows: SpellingRows | null) => {
-    drawn = drawPanel(panel, bar(), rows, bubble, handlers, () => hideHint());
+    drawn = drawPanel(panel, bar(), rows, bubble, handlers, (menu) => {
+      hideHint();
+      // A menu that opens shows its items as they are now, not as they were asked ahead of time
+      // while the person typed (`askingAhead`).
+      if (menu !== null) refresh();
+    });
   };
 
   /** Draws the items as the registry has them now; in place when they are the ones drawn. */
@@ -806,14 +817,19 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       // Suggestions are for the word where it was found: text that moves takes them away.
       if (update.docChanged && spelling) dropSpelling();
       // The review card is for the place as it was: text that moves takes it away too.
+      // At every keystroke the items are asked ahead of time (`askingAhead`): one whose answer costs
+      // more than a keystroke gives the one it gave last, and says when it has asked itself.
       if (update.docChanged && bubble) {
         bubble = null;
         if (!searching) {
-          draw(spelling?.rows ?? null);
+          askingAhead(() => draw(spelling?.rows ?? null));
           placeAgain();
         }
       }
-      if (update.selectionSet || update.docChanged) refresh();
+      if (update.selectionSet || update.docChanged) askingAhead(refresh);
+      else if (update.transactions.some((tr) => tr.effects.some((e) => e.is(commandsSettled)))) {
+        refresh();
+      }
     }),
   ]);
 
