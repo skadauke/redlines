@@ -253,6 +253,77 @@ describe('block types grayed for their container (#1601)', () => {
     }
   }, 60_000);
 
+  it('grays exactly where the click is refused for what holds the block (a sweep)', () => {
+    // Both ways: a grayed command would be refused or do nothing, and one that isn't grayed is
+    // never refused in the words of what holds its block. The documents are the review's of #1752:
+    // fenced code in an item, nested items, a heading in an item, an item with a quote or a heading
+    // under it.
+    const CONTAINER = /can't change type/;
+    const docs = [
+      '- a\n\n  ```\n  code\n  ```\n',
+      '- a\n  - b\n    - c\n- d\n',
+      '1. a\n   1. b\n2. c\n',
+      '- a\n\n  # h\n',
+      '- a\n\n> q\n',
+      '- a\n\n# h\n',
+      '> one\n>\n> two\n',
+      '- a\n\n  para\n',
+    ];
+    const ids = ['block.body', 'block.h1', 'block.quote', 'block.ul', 'block.ol', 'block.task'];
+    const wrong: string[] = [];
+    for (const tracking of [false, true]) {
+      for (const doc of docs) {
+        for (const id of ids) {
+          const { editor, notices } = mount(doc, { tracking });
+          const command = editor.commands.list().find((one) => one.id === id)!;
+          for (let anchor = 0; anchor <= doc.length; anchor++) {
+            for (let head = anchor; head <= doc.length; head += 2) {
+              if (editor.getDoc() !== doc) editor.setDoc(doc);
+              select(editor, anchor, head);
+              const reason = editor.getUiState().disabledReasons[id];
+              notices.length = 0;
+              const ran = command.run(editor);
+              const changed = editor.getDoc() !== doc;
+              const label = `${JSON.stringify(doc)} ${anchor}..${head} ${id} tracking ${tracking}`;
+              if (reason !== undefined && CONTAINER.test(reason) && ran && changed) {
+                wrong.push(`grayed, made: ${label}`);
+              }
+              if (reason === undefined && notices.some((said) => CONTAINER.test(said))) {
+                wrong.push(`not grayed, refused: ${label}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 180_000);
+
+  it('never throws for a selection in blank lines, an empty document or at the very end', () => {
+    // The review of #1769: a selection from a leading blank line gave the format a range outside
+    // the text it was asked about, and the menus' state threw.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const tracking of [false, true]) {
+        for (const doc of ['\n- a\n', '\n\n> q\n\n', '', '- a\n\n\n', '- a\n- b']) {
+          const { editor } = mount(doc, { tracking });
+          for (let anchor = 0; anchor <= doc.length; anchor++) {
+            for (let head = anchor; head <= doc.length; head++) {
+              select(editor, anchor, head);
+              const label = `${JSON.stringify(doc)} ${anchor}..${head} tracking ${tracking}`;
+              expect(() => editor.getUiState(), label).not.toThrow();
+              expect(() => editor.commands.run('block.ol'), label).not.toThrow();
+              if (editor.getDoc() !== doc) editor.setDoc(doc);
+            }
+          }
+        }
+      }
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  }, 60_000);
+
   it('is not grayed in a list whose items hold a tracked change of type', () => {
     const { editor } = mount('Intro.\n\n- First.\n- Second.\n', { tracking: true });
     select(editor, 'Intro.\n\n- F'.length, 'Intro.\n\n- First.\n- Sec'.length);
@@ -571,6 +642,32 @@ describe('blocks on an empty line (#167)', () => {
     expect(notices.concat(refused)).toEqual([
       "Write the item first. An item with no text can't change type.",
     ]);
+  });
+});
+
+describe('an item with no text, in a selection that reaches one with text (#1601)', () => {
+  const reasonOf = (editor: Editor, id: string) => editor.getUiState().disabledReasons[id];
+
+  it.each([
+    [2, 4],
+    [2, 7],
+  ])('does not gray Numbered List and Checkboxes at %i..%i, which make the list', (from, to) => {
+    const doc = '- \n- b\n';
+    for (const id of ['block.ol', 'block.task']) {
+      const { editor } = mount(doc);
+      select(editor, from, to);
+      expect(reasonOf(editor, id), id).toBeUndefined();
+      expect(editor.commands.run(id), id).toBe(true);
+      expect(editor.getDoc(), id).not.toBe(doc);
+    }
+  });
+
+  it('still grays them on the item with no text alone', () => {
+    const { editor } = mount('- \n- b\n');
+    select(editor, 1, 2);
+    expect(reasonOf(editor, 'block.ol')).toBe(
+      "Write the item first. An item with no text can't change type.",
+    );
   });
 });
 
