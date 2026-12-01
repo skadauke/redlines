@@ -742,6 +742,109 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
     );
   });
 
+  // #1827: Bo's pending change of the next block's indentation reads it otherwise in one of his
+  // decisions, which the text as it stands doesn't show.
+  // Two columns join a bullet's item, three a number's too.
+  const indentedByBo: [string, BlockType[]][] = [
+    // Bo took the spaces away: rejecting him brings them back.
+    ['Text\n\n<!--sub bbbb   more-->\n\nmore<!--/bbbb-->', ['ul', 'task']],
+    ['Text\n\n<!--sub bbbb    more-->\n\nmore<!--/bbbb-->', ['ul', 'ol', 'task']],
+    // Bo indented it: accepting him indents it.
+    ['Text\n\n<!--sub bbbb more-->\n\n  more<!--/bbbb-->', ['ul', 'task']],
+    ['Text\n\n<!--sub bbbb more-->\n\n    more\n<!--/bbbb-->', ['ul', 'ol', 'task']],
+    // Bo inserted an indented paragraph after it.
+    ['Text\n\n<!--ins bbbb-->\n\n   more<!--/bbbb-->\n\nLast.', ['ul', 'ol', 'task']],
+    // Bo deleted the paragraph that stood in front of an indented one.
+    ['## Text\n\n<!--del bbbb Mid.-->\n\n   more', ['ul', 'ol', 'task']],
+  ];
+
+  it('refuses to make a list item of a block that a change of the next one would join (#1827)', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const [shape, types] of indentedByBo) {
+        const text = file(shape.replace(/\n/g, eol), { bbbb: 'bo' });
+        for (const to of types) {
+          const label = `${JSON.stringify(shape)} to ${to}`;
+          expect(
+            message(() => changed(text, rangeOf(text, 'Text'), block(to))),
+            label,
+          ).toMatch(/indented block after it would become part of the item/);
+          expect(
+            message(() => untypedAt(text, 'Text', to)),
+            label,
+          ).toMatch(/indented block after it would become part of the item/);
+        }
+      }
+    }
+  }, 60_000);
+
+  it('makes a list item of a block beside a change of the next one that keeps it apart (#1827)', () => {
+    for (const [shape, types] of [
+      // Bo's change leaves the next block at the margin in every decision.
+      ['Text\n\n<!--sub bbbb more-->\n\nmost<!--/bbbb-->', ['ul', 'ol']],
+      ['Text\n\n<!--del bbbb Mid.-->\n\nmore', ['ul', 'ol']],
+      // Two columns are short of a number's item in every decision.
+      ['Text\n\n<!--sub bbbb   more-->\n\nmore<!--/bbbb-->', ['ol']],
+      ['Text\n\n<!--sub bbbb more-->\n\n  more<!--/bbbb-->', ['ol']],
+    ] as const) {
+      const text = file(shape, { bbbb: 'bo' });
+      for (const to of types) {
+        changed(text, rangeOf(text, 'Text'), block(to));
+        const after = untypedAt(text, 'Text', to);
+        for (const decide of [accepted, rejected]) {
+          expectBlocksAs(
+            `${shape} to ${to}`,
+            decide(after, 'bbbb'),
+            decide(text, 'bbbb'),
+            block(to),
+            1,
+          );
+        }
+      }
+    }
+  });
+
+  it('keeps the column of a narrower item where a change under it would bring a line between (#1827)', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const shape of [
+        '1. item\nZed one.\n\n<!--sub bbbb indented-->\n\n  zz indented<!--/bbbb-->',
+        '1. item\n\n<!--sub bbbb   indented-->\n\nindented<!--/bbbb-->',
+        '1. item\n\n<!--sub bbbb indented-->\n\n  indented<!--/bbbb-->',
+      ]) {
+        const text = file(shape.replace(/\n/g, eol), { bbbb: 'bo' });
+        const label = JSON.stringify(shape);
+        // Tracked: every decision reads as the change asks (`changed`).
+        const after = changed(text, rangeOf(text, 'item'), block('ul'));
+        expect(after, label).toContain(`-  <!--fmt m2bd was=ol-->${eol}   item`);
+        // Off: Bo's decisions read as they did, the item a bullet.
+        const off = untypedAt(text, 'item', 'ul');
+        expect(off, label).toContain('-  item');
+        for (const decide of [accepted, rejected]) {
+          expectBlocksAs(label, decide(off, 'bbbb'), decide(text, 'bbbb'), block('ul'), 1);
+        }
+      }
+    }
+  }, 60_000);
+
+  it('refuses a wider item where a change under it would bring a line between (#1827)', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const shape of [
+        '- item\n\n<!--sub bbbb indented-->\n\n  indented<!--/bbbb-->',
+        '- item\n\n<!--sub bbbb   indented-->\n\nindented<!--/bbbb-->',
+      ]) {
+        const text = file(shape.replace(/\n/g, eol), { bbbb: 'bo' });
+        const label = JSON.stringify(shape);
+        expect(
+          message(() => changed(text, rangeOf(text, 'item'), block('ol'))),
+          label,
+        ).toMatch(/can't get a wider bullet/);
+        expect(
+          message(() => untypedAt(text, 'item', 'ol')),
+          label,
+        ).toMatch(/can't get a wider bullet/);
+      }
+    }
+  }, 60_000);
+
   it('refuses a heading while a pending change adds or takes away a line break', () => {
     for (const edit of [
       { from: 10, to: 11, insert: '' },
