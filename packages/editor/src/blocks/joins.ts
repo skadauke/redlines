@@ -994,6 +994,15 @@ function outdent(state: EditorState, block: Block): KeyEdit {
 /** The prefix and number of a numbered item on `line`, or of an empty item (no number): an item
  * that reads as text of a paragraph right above it, unless it is numbered 1. Null for any other
  * line. */
+/**
+ * `itemNumberedOn`, or a line of three or more dashes and nothing else (a rule under the item
+ * now, an underline of the text above it once the item leaves its list), its prefix first: what
+ * needs a blank line after the item's text when its marker goes. (Two dashes are text of the item.)
+ */
+function numberOrRuleOn(line: { text: string }): RegExpExecArray | null {
+  return itemNumberedOn(line) ?? /^([ \t>]*)-{3,}[ \t]*$/.exec(line.text);
+}
+
 function itemNumberedOn(line: { text: string }): RegExpExecArray | null {
   return (
     /^([ \t>]*)(\d{1,9})[.)](?:[ \t]|$)/.exec(line.text) ??
@@ -1058,8 +1067,10 @@ function outOfList(
   // Only an item of its own list, at its own column: a number further in is text of this item's
   // paragraph to CommonMark (it can't interrupt it), which the editor's parse may read as a
   // sublist, and the line keeps the item, as before (`1. a⏎   2. b⏎      - c`).
+  // A line of dashes right under it (`---`, a rule under the item, #291) would be the underline of
+  // the paragraph the item's text becomes, a heading: the blank line keeps it a rule, as it was.
   const numberBelow =
-    ownEnd.number < doc.lines ? itemNumberedOn(doc.line(ownEnd.number + 1)) : null;
+    ownEnd.number < doc.lines ? numberOrRuleOn(doc.line(ownEnd.number + 1)) : null;
   const blankBelow =
     numberBelow !== null &&
     numberBelow[2] !== '1' &&
@@ -1115,7 +1126,7 @@ function outOfList(
   // The next item, numbered other than 1, right under it would be read into the paragraph.
   const last = ownEnd;
   if (last.number < doc.lines) {
-    const number = itemNumberedOn(doc.line(last.number + 1));
+    const number = numberOrRuleOn(doc.line(last.number + 1));
     if (number && number[2] !== '1') {
       // The first line of the file, Track Changes on: the format takes the marker out as a change
       // of its own, and has no place for the blank line that this item's number needs after it
