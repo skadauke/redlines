@@ -155,10 +155,10 @@ test.describe('moving blocks @blocks', () => {
     });
   }
 
-  // Bo's move of a paragraph, pending; Ada makes a word of its copy bold, which no fine form writes
-  // there: the replacement takes in the whole move, the old place with the new, so that it is one
-  // change, and the block is never left at both places (#1517). Before, the old place's deletion was
-  // left beside it as a change of its own.
+  // Bo's move of a paragraph, pending; Ada makes a word of its copy bold. Her format change is a mark
+  // of its own in the copy, as in a moved row, and rejecting Bo's move from its card takes the
+  // paragraph back with the bold in it, pending (#1517). Before, it was a replacement of the whole
+  // move (#1741), which kept the block at the new place until the replacement was rejected too.
   const BO_MOVED = [
     '## Notes',
     '',
@@ -187,21 +187,37 @@ test.describe('moving blocks @blocks', () => {
   ].join('\n');
 
   for (const scheme of ['light', 'dark'] as const) {
-    test(`a format change in a moved block's copy takes in the whole move, ${scheme} (#1517)`, async ({
+    test(`a format change in a moved block's copy goes back with the block, ${scheme} (#1517)`, async ({
       start,
     }) => {
       const j = await start({ doc: BO_MOVED, tracking: true, view: 'redlines', scheme });
       await j.selectText('old', (await j.cmText()).indexOf('Next paragraph.'));
       await j.press('ControlOrMeta+b');
       await j.settle();
+      // The caret out of the bold word, which shows its syntax while it is there.
+      const last = await j.pointOf('Last.');
+      await j.page.mouse.click(last.x, last.y);
       await j.page.mouse.move(5, 5);
       await j.settle();
       await j.shot(`copy-bold-${scheme}`);
       const file = body(await j.text());
-      expect(file, 'one replacement, from the old place').toMatch(/^## Notes\n\n<!--sub \w+ /);
-      expect(file, 'both halves of the move in its old text').toContain('<!-\\-del p9kt');
-      expect(file).toContain('<!-\\-ins jk7d-\\->');
-      expect(file, 'the new text').toContain('Two **old** words.');
+      expect(file, 'the move as it was, at the old place').toMatch(/^## Notes\n\n<!--del p9kt /);
+      expect(file, 'Ada’s format change in the copy').toMatch(
+        /<!--ins jk7d-->\n\nTwo <!--fmt \w+ \+bold-->\*\*old\*\*<!--\/\w+--> words\.<!--\/jk7d-->/,
+      );
+      await j.page.locator('.rl-ins.rl-moved').first().click();
+      await j.settle();
+      const card = j.page.locator('.rl-card', { hasText: 'Moved block' });
+      await expect(card).toBeVisible();
+      await card.getByRole('button', { name: 'Reject' }).click();
+      await j.settle();
+      await j.page.mouse.move(5, 5);
+      await j.settle();
+      await j.shot(`copy-bold-rejected-${scheme}`);
+      const back = body(await j.text());
+      expect(back, 'the paragraph at its old place, with Ada’s bold pending').toMatch(
+        /^## Notes\n\nTwo <!--fmt \w+ \+bold-->\*\*old\*\*<!--\/\w+--> words\.\n\nNext paragraph\.\n\nLast\./,
+      );
     });
   }
 
