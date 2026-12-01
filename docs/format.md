@@ -2972,7 +2972,9 @@ it, one per line:
     closing `#`s or attributes (`## Head ##`, `## Head {#intro}`), which takes no change at its end.
     In these shapes the deletion is not refused: it is written as the replacement of a larger unit
     (§3.12), the table with the line above it or the block beside it, that holds the table's old text,
-    and it reads alike in every order of decisions (#726). Another person's pending change in the
+    and it reads alike in every order of decisions (#726). Between indented code above and below
+    the table, the unit is the table with both code blocks, which the newest view reads as one code
+    block, as with Track Changes off (#1675). Another person's pending change in the
     table is taken into the old text, as above. Only where no unit holds it is the person asked
     (§3.13).
   - **With Track Changes off** the table goes as text, with the changes in it, its deletion lines

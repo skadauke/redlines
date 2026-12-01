@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { reject } from './decide.ts';
+import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
@@ -104,6 +105,27 @@ describe('a deletion of whole lines from the blank line above a block (#1675)', 
     const after = deleted(text, lines(text, 1, 6));
     expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
     expect(newestView(after).text).toBe('1. a one\n- e five\n');
+  });
+
+  it('replaces no blocks so that the file reads otherwise once another person’s change is decided', () => {
+    // Bo deleted the break above `3) hazel jolt`, which is a paragraph's text in the newest view and
+    // an item again once his deletion is rejected. The replacement of the blocks under it, its
+    // opener on a line of its own, would end that item's list, and `4) hazel iris` would start a
+    // list of its own. Not written so: it stays as it was before #1675's widened write (the editor
+    // asks, as beside any mark at a unit's edge).
+    const before = file('Intro.\n\n3) hazel jolt\n\n4) hazel iris\n\njolt cedar\n\n## delta hazel');
+    const at = before.indexOf('\n\n3) ');
+    const text = applyChanges(
+      before,
+      trackedEdit(before, { from: at, to: at + 5, insert: '' }, context(bo, ['bbbb'])),
+    );
+    let after: string | undefined;
+    try {
+      after = applyChanges(text, trackedEdit(text, lines(text, 3, 6), context(ada, IDS)));
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+    if (after !== undefined) expectSound(JSON.stringify(bodyOf(text)), after);
   });
 
   it('joins two quotes where the deletion takes the blank line between them', () => {

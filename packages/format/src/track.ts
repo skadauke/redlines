@@ -6289,8 +6289,14 @@ function blockFormReadsOtherwise(
   changes: readonly TextChange[],
 ): boolean {
   if (!wholeLinesOfWords(text, edits)) return false;
+  // The ledger, written again after the body, is no marker of the body (a comment whose quote the
+  // deletion took is written again there).
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
   if (
-    !changes.some((change) => change.insert.startsWith('<!--') && startsLineAt(text, change.from))
+    !changes.some(
+      (change) =>
+        change.from < ledger && change.insert.startsWith('<!--') && startsLineAt(text, change.from),
+    )
   )
     return false;
   const after = applyChanges(text, changes);

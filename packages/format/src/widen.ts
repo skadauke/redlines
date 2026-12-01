@@ -135,17 +135,43 @@ export function widen(
       // link is dropped (below).
       const parsed = parse(text);
       const halves = movesOf(text, parsed);
-      const attempt = (gap: boolean): Widened => {
-        if (halves.size === 0) return widenIn(text, parsed, edits, ctx, beside, halves, gap);
+      // The try across a blank line (below) draws the ids the first try drew, and no more: it is
+      // the same replacement, of other blocks.
+      const original = ctx.random;
+      const drawn: Uint8Array[] = [];
+      const first: EditContext = original
+        ? {
+            ...ctx,
+            random: (n) => {
+              const bytes = original(n);
+              drawn.push(Uint8Array.from(bytes));
+              return bytes;
+            },
+          }
+        : ctx;
+      const replay = (): EditContext => {
+        let next = 0;
+        return original
+          ? {
+              ...ctx,
+              random: (n) => {
+                const bytes = drawn[next++];
+                return bytes?.length === n ? bytes : original(n);
+              },
+            }
+          : ctx;
+      };
+      const attempt = (gap: boolean, by: EditContext): Widened => {
+        if (halves.size === 0) return widenIn(text, parsed, edits, by, beside, halves, gap);
         try {
-          return widenIn(text, parsed, edits, ctx, beside, halves, gap);
+          return widenIn(text, parsed, edits, by, beside, halves, gap);
         } catch (error) {
           if (!(error instanceof Untrackable)) throw error;
-          return widenIn(text, parsed, edits, ctx, beside, new Map(), gap);
+          return widenIn(text, parsed, edits, by, beside, new Map(), gap);
         }
       };
       try {
-        return attempt(false);
+        return attempt(false, first);
       } catch (error) {
         // A deletion that starts or ends on a blank line between blocks (whole lines selected from
         // the blank line above a block, #1675) is held by the blocks on both sides of the blank
@@ -158,10 +184,13 @@ export function widen(
           throw error;
         }
         try {
-          const done = attempt(true);
+          const done = attempt(true, replay());
           // The block on the far side may be read with the next one (an item made a lazy line of
-          // the paragraph above), line breaks and all: such a write is none.
-          if (readsOtherExactly(done.text)) throw error;
+          // the paragraph above), line breaks and all: such a write is none. Nor is one that reads
+          // otherwise once another person's change beside it is decided (their deletion of the
+          // break above an item: rejected, the item is of the list that the replacement's opener,
+          // on a line of its own, ends).
+          if (readsOtherExactly(done.text) || nearOrdersReadOtherwise(text, done)) throw error;
           return done;
         } catch (again) {
           if (again instanceof Untrackable) throw error;
@@ -479,6 +508,38 @@ function widenIn(
     undefined,
     others({ from: sourceFrom, to: sourceTo }),
   );
+}
+
+/**
+ * Whether `done`, a replacement of `text` across a blank line (`acrossGap`), reads otherwise than its
+ * newest view (micromark), or leaves different texts, in some order of deciding the marks of the
+ * paragraphs it is in and the paragraph on either side.
+ */
+function nearOrdersReadOtherwise(text: string, done: Widened): boolean {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const body = done.changes
+    .filter((change) => change.from < ledger)
+    .toSorted((a, b) => a.from - b.from);
+  if (body.length === 0) return false;
+  // Where the changes stand in the text they make.
+  let shift = 0;
+  let from = Infinity;
+  let to = 0;
+  for (const change of body) {
+    from = Math.min(from, change.from + shift);
+    to = Math.max(to, change.from + shift + change.insert.length);
+    shift += change.insert.length - (change.to - change.from);
+  }
+  // Without the front matter, which micromark would read as Markdown (format §3.8).
+  const start = bodyStart(done.text);
+  const cut = from >= start ? start : 0;
+  const after = done.text.slice(cut);
+  from -= cut;
+  to -= cut;
+  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+  const next = after.indexOf('\n\n', to);
+  const last = next < 0 ? to : next + 2;
+  return ordersReadOtherwiseNear(after, first, last) || ordersDifferNear(after, first, last);
 }
 
 /**

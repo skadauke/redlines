@@ -893,7 +893,7 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
       expect(said(() => remove(below))).not.toBe(CODE_BETWEEN);
     });
 
-    it('says what to do for an HTML block right under the table, and for code above and below it', () => {
+    it('writes it with an HTML block right under the table, and between code above and below it', () => {
       // An HTML comment or block right under the table is written as a replacement of the table with
       // it, in which the block stands alone (#454).
       for (const below of ['<!-- note -->', '<div>x</div>', '<!-- a\n   b -->']) {
@@ -903,8 +903,20 @@ describe('deleting a whole table (format §3.7, rule 6)', () => {
         expectEveryOrderAlike(below, written.after, exactly);
         expectEveryOrderRead(below, written.after);
       }
+      // Indented code above and below the table: written as a replacement of the table with the
+      // code on both sides, whose newest view is what Track Changes off leaves, the two code blocks
+      // one (#1675's blocks on both sides of the blank line).
       const between = file(`Intro.\n\n    one\n\n${FRUIT}\n\n    two\n\nAfter.`);
-      expect(refusal(() => remove(between)).message).toBe(CODE_BETWEEN);
+      const across = remove(between);
+      const [sub] = parse(across.after).marks;
+      expect(parse(across.after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+      const off = bodyOf(remove(between, null).after);
+      expect(off).toBe('Intro.\n\n    one\n\n    two\n\nAfter.');
+      expect(newestView(across.after).text.trimEnd()).toBe(off);
+      expectEveryOrderAlike('code on both sides', across.after, exactly);
+      expectEveryOrderRead('code on both sides', across.after);
+      const back = applyChanges(across.after, reject(across.after, sub?.id ?? ''));
+      expect(bodyOf(back).trimEnd()).toBe(bodyOf(between).trimEnd());
       // The ways out are what the words say.
       for (const fixed of [
         `Intro.\n\n${FRUIT}\n\n<!-- note -->\n\nAfter.`,
