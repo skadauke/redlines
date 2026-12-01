@@ -397,7 +397,8 @@ off in a part of a run turns it off in the whole run: `**more text**` with `text
 covers all of it (§3.5). A change in code, an HTML block or an HTML comment is refused with the error
 code `inside-code`, except that code can be turned off in code.
 
-**Other people's changes.** A format change is refused while another person's pending change (an
+**Other people's changes.** A tracked format change is refused (with Track Changes off it is written
+beside them, below) while another person's pending change (an
 insertion, a deletion, a substitution, a format change or a split) is in the paragraph, with the
 message "Accept or reject the changes in this paragraph first." (`no-legal-placement`). The
 paragraph goes on into the paragraphs that a pending mark in it reaches into, as rejecting a split or
@@ -537,9 +538,20 @@ insertion is rejected, as `****` or `** text**`.
   that holds a line break cuts it: rejecting the deletion would part the syntax on either side.
 
 **Track Changes off.** A format change writes no mark, and its syntax is typed and deleted text
-(§3.10). The same rule refuses it next to another person's pending change in the paragraph. It stays
-outside pending insertions, and syntax that would have to go in the middle of one is refused, because
-it would split the insertion, and its new part has no decisions of the old.
+(§3.10). Another person's pending change in the paragraph (outside a table's cells) doesn't stop it:
+the syntax is written beside their change, which stays pending, and every order of deciding the
+changes in its block is tried, as for a tracked change (below). The file must read as the same words
+in each, and a decision must work exactly where it works without the format; where that fails the
+change is refused, "This formatting can't be written next to these pending changes…". So Bold on
+words beside Bo's pending insertion, with Track Changes off, bolds them and leaves his insertion to
+decide, and Heading 2 on the paragraph makes it a heading with his change in it. In a cell the rule
+of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
+stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
+because it would split the insertion, and its new part has no decisions of the old.
+
+With Track Changes on, where no unit holds the change either, the editor asks whether to make it
+without tracking ("Formatting beside pending changes can't be tracked. Make the edit without
+tracking?"), and Make Edit writes it as above (§3.13).
 
 **What can't be written.** A format change is refused (`no-legal-placement`) when its result can't be
 shown to read right, so that the plain text stays as it was, as above. Before it is written, it is

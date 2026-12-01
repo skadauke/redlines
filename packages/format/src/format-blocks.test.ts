@@ -597,10 +597,22 @@ describe('block types (format §2.6)', () => {
     ).toMatch(/can't change type/);
   });
 
-  it("refuses another person's pending change in the block", () => {
+  it("refuses another person's pending change in the block, and makes it with Track Changes off", () => {
     const text = file('Some <!--ins k3x9-->new <!--/k3x9-->text.', { k3x9: 'bo' });
     expect(message(() => changed(text, rangeOf(text, 'Some'), block('h2')))).toBe(IN_PARAGRAPH);
-    expect(message(() => typed(text, rangeOf(text, 'Some'), block('h2')))).toBe(IN_PARAGRAPH);
+    // With Track Changes off the block's syntax is written, and Bo's insertion stays pending: every
+    // order of the decisions reads alike (format §2.6, "Track Changes off").
+    for (const to of ['h2', 'quote', 'ul', 'task'] as const) {
+      const after = typed(text, rangeOf(text, 'Some'), block(to));
+      expect(body(after), to).toMatch(
+        /^(?:## |> |- |- \[ \] )Some <!--ins k3x9-->new <!--\/k3x9-->text\.\n$/,
+      );
+      expectEveryDecision(to, text, after, [], {
+        inPlace: true,
+        structure: block(to),
+        alsoChanged: 1,
+      });
+    }
   });
 
   it('tries every decision of your own changes in the block with the new mark', () => {
