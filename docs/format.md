@@ -962,7 +962,12 @@ away.
   a block of its own in the new block (a list marker, a `>`, a `#`, a fence, a thematic break or an
   HTML block at its start, as a heading `# 1. Intro` would as a paragraph), where a box at the start of
   its text would make a bulleted or numbered item a task, and where the block after the blank line is
-  indented far enough to become the new list item's.
+  indented far enough to become the new list item's. That block is read in every decision of the
+  pending changes in the lines after the block, as far as the first line with text and no marker,
+  accepting or rejecting each in every order (#1827): another person's change of its indentation,
+  a paragraph they inserted or deleted in front of it, can bring it to the new item's column in one
+  decision while the text as it stands keeps it apart. A line right under a paragraph's text goes on
+  with it in every decision, as a lazy line does, and is no block after it.
 - A list item changes between the types of list (`ul`, `ol`, `task`) wherever it is, nested or not,
   except where a numbered item after it and the lines under it would then be read into it. Where
   its marker gets wider (`- ` to `1. `), its text starts a column further in, and the lines under
@@ -989,9 +994,13 @@ away.
   there, each read at the column it starts at, its quote markers included; and a child three
   columns past the text of `1. `, four past that of `- `, would be code): there the new marker
   gets the spaces that keep its text at the old column, `-  ` for `1. `, and nothing under it
-  moves. Rejecting writes the old marker back, as for any type. More than four spaces after a
-  marker would start code, so an item whose text starts further in than that is refused, and so
-  is a numbered item that doesn't start at 1 where nothing shows it is an item (no item of its list
+  moves. The lines under it are read so in every decision of the pending changes in them, as for a
+  block made a list item (above): where another person's change brings such a line there in one
+  decision, the new marker gets the spaces too, and a wider one, which can't move a line the text
+  doesn't show there, is refused with the words of a wider bullet (#1827).
+  Rejecting writes the old marker back, as for any type. More than four spaces after a marker
+  would start code, so an item whose text starts further in than that is refused, and so is a
+  numbered item that doesn't start at 1 where nothing shows it is an item (no item of its list
   above it, and no blank line under text that isn't code): a bullet there would start a list where
   the number is read as text. Both say: "This
   item can't get a narrower bullet: lines under it that are not part of it now would be read as
@@ -4282,14 +4291,36 @@ deletion.
   copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
   builds wrote it, at its edges too), and one whose marks can't stand at the old place as they are
   (the decision would change the original view): there the marks in the copy go with its insertion,
-  as in any insertion. A copy that holds a mark
-  reaching out of it (a comment or a deletion across its edge) is decided as an insertion and a
-  deletion too. Where the mark runs out across the copy's end, either half still decides the whole
-  move, and accepting a change in the copy still writes the kept copy again, so that every order
-  reads alike; where it runs in across the copy's start, the copy can't be read on its own, and each
-  half is decided alone, as in any move with no marks in its copy.
+  as in any insertion. A comment or a highlight across the copy's edge, at its start or its end, is
+  no part of the copy (#1517): it stays where it is, as an annotation does on text that a decision
+  takes away, and keeps its end outside the copy, so that rejecting the move leaves it on the text
+  outside, and the copy goes back without its marker, carrying the other marks in it. (Before, such
+  a comment made the move an insertion and a deletion, and rejecting it took another person's change
+  in the copy away with the copy; with one across the end, two orders read otherwise.) Where such a
+  note is all that touches the copy, the copy is decided as an insertion and a deletion, but either
+  half still decides the whole move: a comment from a moved table's last cell out past it ends after
+  the move's split, and with the halves decided apart its markers would be left around the split
+  alone, which no decision could take. A deletion
+  across the copy's start joins the block before it to the copy, and neither half of it could stand
+  once the move is decided otherwise: it is widened over the whole move, as one across the end is
+  (below). Where no unit holds the whole move, it is written at its grain, and the copy, which holds
+  a change reaching out of it, is decided as an insertion and a deletion: either half still decides
+  the whole move, and accepting a change in the copy still writes the kept copy again, so that every
+  order reads alike, but rejecting the move takes the copy away with what is in it. The same holds
+  after the deleting person typed in the copy (#1818): their insertion splits the move's in two in
+  the file, and folds into their replacement, whose old text holds the move whole. Tested:
+  `block-move-copy-edges.test.ts` (a comment and a highlight across the start and the end of a
+  paragraph moved down and up, with another person's typing in the copy, and from a moved table's
+  last cell out past it, alone or with another person's deletion in the copy; a deletion across the
+  copy's start and of the break before it, first or after typing in the copy, and of the break
+  that starts a moved list item's copy; LF and CRLF; in every order, exactly) and the keys' own,
+  `move-copy-join.test.ts` (⌫ at the copy's start, ⌦ before it, first or after typing in the copy).
   - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
     the whole move: the kept copy, the copy, the move's splits and the text after their breaks, with
+    the blocks between them. Deleting the whole copy, a format change in it, deleting a row or a
+    column of a moved table, and a deletion across the copy's start or its end (⌫ at the copy's
+    start, ⌦ at the end of the block before it, which join the two; for a list item's copy, whose
+    opener and split stand at the end of the item above, the break after them) are written so. The move stands in
     the blocks between them. Deleting the whole copy, a block format change in it (and an inline one
     where another person's change is in its paragraph too), deleting a row or a column of a moved
     table, and a deletion across the copy's end are written so. The move stands in
@@ -4303,8 +4334,7 @@ deletion.
     place until the replacement is rejected too. An edit written inside the copy, as in a moved row,
     which the move would carry back, is left in #1517: another person's block format change (heading, quote, list; the mover's is typed text in her copy), a whole-copy deletion, the
     table operations of a moved table (moving a row or a column of one, and inserting a row in one
-    moved up, are written at their own grain today, and rejecting the move after them is refused),
-    and a mark across the copy's edge.
+    moved up, are written at their own grain today, and rejecting the move after them is refused).
 
   Tested: `block-move-carried.test.ts`
   (another person's insertion, deletion and substitution in a moved table, up and down; their

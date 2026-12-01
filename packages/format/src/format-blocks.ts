@@ -37,7 +37,8 @@ import {
   typeOfWord,
 } from './callout.ts';
 import { closeOfDiv, readFenceLine, readFenceWas, rewriteFence, titleOf } from './callout-fence.ts';
-import { eolOf, plainPayload } from './changes.ts';
+import { applyChanges, eolOf, plainPayload } from './changes.ts';
+import { accept, reject } from './decide.ts';
 import { isPandoc } from './dialect.ts';
 import { EditError } from './errors.ts';
 import { decodePayload } from './payload.ts';
@@ -53,9 +54,11 @@ import {
 import type { BlockType, FormatOp, ParsedFormatOp } from './format-ops.ts';
 import type { FormatReader } from './format-reader.ts';
 import { DELIMITER_ROW, inspectPlace, paragraphRange } from './inline.ts';
+import { parse } from './parse.ts';
 import { alignChange } from './table-align.ts';
 import { lineStartsTouched, linesAboveStart, listGoesOnEveryWay } from './list-run.ts';
 import type { DocView, MarkRange, Parsed, Range, Segment, TextChange } from './types.ts';
+import { newestView } from './views.ts';
 
 const refused = (reason: string) => new EditError(reason, 'no-legal-placement');
 
@@ -944,6 +947,95 @@ function changesMembership(reader: BlockReader, block: Block, from: number, to: 
   return false;
 }
 
+/** The most pending changes after a block that `readingsAfter` decides in every order. */
+const MOST_AFTER = 6;
+/** The most lines after a block that `readingsAfter` reads for the changes in them. */
+const MOST_AFTER_LINES = 40;
+
+/**
+ * The lines after the line that ends at `end` in every decision of the pending changes in them
+ * (#1827): each the newest view of a file that has a line `x` in place of the block, without the
+ * ledger. The lines read are those up to the first with text and no marker that `last` takes, which
+ * no decision changes, and every change that reaches into them; each is decided one at a time in
+ * every order, accepting or rejecting it. Empty where no change stands there, where one reaches back
+ * into the block, or where there are more than `MOST_AFTER` of them.
+ */
+function readingsAfter(
+  reader: BlockReader,
+  end: number,
+  last: (line: string) => boolean,
+): string[] {
+  const { text, parsed } = reader;
+  const limit = parsed.ledgerRange?.from ?? text.length;
+  let to = end;
+  for (let at = nextLine(reader, end), n = 0; ; at = nextLine(reader, at), n++) {
+    if (at === undefined) {
+      to = limit;
+      break;
+    }
+    if (n > MOST_AFTER_LINES) return [];
+    to = lineEnd(text, at);
+    const line = lineAt(text, at);
+    if (line.trim() !== '' && !line.includes('<!--') && last(line)) break;
+  }
+  const extent = (mark: MarkRange) => {
+    const first = mark.segments[0]!;
+    const final = mark.segments.at(-1)!;
+    return { from: first.open.from, to: final.close?.to ?? final.content.to };
+  };
+  const decidable = parsed.marks.filter((mark) => mark.kind !== 'cmt' && mark.kind !== 'hl');
+  let near: MarkRange[] = [];
+  // A change that reaches past the last line read takes its lines in too.
+  for (let grown = true; grown;) {
+    grown = false;
+    near = decidable.filter((mark) => {
+      const { from, to: until } = extent(mark);
+      return from < to && until > end;
+    });
+    for (const mark of near) {
+      const until = lineEnd(text, Math.min(extent(mark).to, limit));
+      if (until > to) {
+        to = until;
+        grown = true;
+      }
+    }
+  }
+  if (near.length === 0 || near.length > MOST_AFTER) return [];
+  if (near.some((mark) => extent(mark).from < end)) return [];
+  const readings = new Set<string>();
+  const seen = new Set<string>();
+  const walk = (current: string) => {
+    if (seen.has(current)) return;
+    seen.add(current);
+    const view = newestView(current).text;
+    const ledger = view.lastIndexOf('<!-- redlines');
+    readings.add((ledger === -1 ? view : view.slice(0, ledger)).replace(/\s+$/, ''));
+    for (const { id, kind } of parse(current).marks) {
+      if (kind === 'cmt' || kind === 'hl') continue;
+      for (const decide of [accept, reject]) {
+        let next: string;
+        try {
+          next = applyChanges(current, decide(current, id));
+        } catch (error) {
+          if (error instanceof EditError) continue;
+          throw error;
+        }
+        walk(next);
+      }
+    }
+  };
+  // The lines after the block, under a line of text of their own, with the ledger.
+  walk(`x${text.slice(end, to)}${text.slice(limit)}`);
+  return [...readings];
+}
+
+/** The first line of `reading` after its first, past blank lines, and whether one stood between. */
+function firstAfter(reading: string): { line: string; blank: boolean } | undefined {
+  const lines = reading.split(/\r?\n/).slice(1);
+  const first = lines.findIndex((line) => line.trim() !== '');
+  return first === -1 ? undefined : { line: lines[first]!, blank: first > 0 };
+}
+
 /**
  * The plan of a change of a block's type, or undefined where the block has that type already.
  *
@@ -1023,14 +1115,17 @@ function planType(
     // The block after the blank line, indented to the item's text or more, would be the item's.
     let next = nextLine(reader, block.end);
     while (next !== undefined && isBlank(text, next)) next = nextLine(reader, next);
+    const width = to === 'ol' ? 3 : 2;
     // A tab is four columns, to the next multiple of four (#445).
-    let indent = 0;
-    if (next !== undefined) {
-      for (const ch of /^[ \t]*/.exec(lineAt(text, next))?.[0] ?? '') {
-        indent = ch === '\t' ? indent + 4 - (indent % 4) : indent + 1;
-      }
+    if (next !== undefined && columnsOf(lineAt(text, next)) >= width) throw refused(PULLS_IN);
+    // The same in every decision of the pending changes after it: another person's change of the
+    // next block's indentation, or of the blocks between (#1827). A line right under a paragraph's
+    // text, with no blank line between, goes on with its text, in the item as before.
+    for (const reading of readingsAfter(reader, block.end, () => true)) {
+      const after = firstAfter(reading);
+      if (!after || (!after.blank && block.type === 'p')) continue;
+      if (columnsOf(after.line) >= width) throw refused(PULLS_IN);
     }
-    if (next !== undefined && indent >= (to === 'ol' ? 3 : 2)) throw refused(PULLS_IN);
   }
   if (isList(block.type) && isList(to)) {
     // Between the types of list, an item changes where it stands.
@@ -1042,9 +1137,21 @@ function planType(
     // an item of `- [ ] `; so is a quote, a fence or a line of HTML): the change would read a line it
     // does not write otherwise. Each line is read at the column it starts at, its quote markers
     // included (#263).
-    const between =
-      width !== old &&
-      changesMembership(reader, block, lead + Math.min(width, old), lead + Math.max(width, old));
+    const membership = (r: BlockReader) =>
+      changesMembership(r, block, lead + Math.min(width, old), lead + Math.max(width, old));
+    let between = width !== old && membership(reader);
+    // The same in every decision of the pending changes under it (#1827): another person's change
+    // can bring a line between the columns that the file doesn't show there. A narrower marker
+    // keeps its text's column for it, as below; a wider one can't move a line that isn't there.
+    if (width !== old && !between) {
+      const parsed = { ...reader.parsed, ledgerRange: null };
+      const moves = readingsAfter(reader, block.end, (line) => columnsOf(line) <= lead).some(
+        (reading) =>
+          membership({ ...reader, parsed, text: text.slice(0, block.end) + reading.slice(1) }),
+      );
+      if (moves && width > old) throw refused(UNDER_IT);
+      between = moves;
+    }
     // A line of `-` or `=` right under the item's text, at a column its text reaches, makes the text
     // a heading, which a box can't start and a move can read otherwise: refused as before.
     const below = nextLine(reader, block.end);
