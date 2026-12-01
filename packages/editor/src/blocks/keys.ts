@@ -345,8 +345,18 @@ export function applyKeyEdit(
     return true;
   }
   if (edit.fallback && (held || tr.effects.some((effect) => effect.is(refusedEditEffect)))) {
+    // The other form is the same step of the history: one that joins the step before it (the
+    // deletion of a selection that Shift-Return replaces) joins it in either form, under the same
+    // name, or Undo would take back only the key and leave the deletion (#1821).
+    const step = {
+      ...(edit.join ? { join: true, userEvent: edit.userEvent } : {}),
+      ...(edit.record !== undefined ? { record: edit.record } : {}),
+      ...(edit.joinsNewest ? { joinsNewest: true } : {}),
+      ...(edit.isolateBefore ? { isolateBefore: true } : {}),
+    };
     return applyKeyEdit(view, {
       ...edit.fallback,
+      ...step,
       ...(edit.untrackedAnswer ? { untrackedAnswer: true } : {}),
     });
   }
@@ -693,10 +703,20 @@ const shiftReturnKey = blockKey((view) => {
       isolateBefore: true,
     });
     if (view.state.doc.eq(before)) return true;
-    // Named as the deletion is, which the history joins it to; kept in the record of Returns.
+    // Named as the deletion is, which the history joins it to; kept in the record of Returns. It
+    // joins the deletion's step whatever came between: a deletion the tracked layer widened, with
+    // its notice, left the step closed to a join by time and selection, and Undo took back only
+    // the line break (#1821).
     const then = planShiftReturn(view.state);
-    if (then)
-      applyKeyEdit(view, { ...then, userEvent: 'delete.selection', join: true, record: true });
+    if (then) {
+      applyKeyEdit(view, {
+        ...then,
+        userEvent: 'delete.selection',
+        join: true,
+        joinsNewest: true,
+        record: true,
+      });
+    }
     return true;
   }
   if (leaveNestedItem(view)) return true;

@@ -51,7 +51,7 @@ import {
 import { EditError } from './errors.ts';
 import { holdsMisreadItem, marksApart, segmentName } from './format-apart.ts';
 import type { Apart } from './format-apart.ts';
-import { assertCalloutType, isBlockOp, planBlock } from './format-blocks.ts';
+import { assertCalloutType, BLOCK_UNTRACKED_WHAT, isBlockOp, planBlock } from './format-blocks.ts';
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds } from './edits-widen.ts';
@@ -368,7 +368,12 @@ function holdersIn(planning: Planning, layout: Layout): Holder[] {
       if (segment.content.to <= layout.range.from || start >= layout.range.to) continue;
       holders.push({
         mark,
-        own: mark.entry.by === planning.me,
+        // A move's copy that holds the block whole (`copyHolding`) is no insertion of the mover's own
+        // (format §3.14): her format change there is a mark of its own, which rejecting the move
+        // takes back with the copy (#1517). Elsewhere it is her insertion, as before.
+        own:
+          mark.entry.by === planning.me &&
+          (!isCopy(mark) || copyHolding(planning, layout.range) !== mark.entry.group),
         from: indexAt(layout, start),
         to: indexAt(layout, segment.content.to),
       });
@@ -1316,17 +1321,110 @@ function othersIn(planning: Planning, range: Range): boolean {
  * take the mark away and write the delimiter row, so they can't change how the cell's syntax reads. The
  * walk that tries every order of the decisions still holds it, and judges what is written beside it.
  */
-function othersMark(planning: Planning, range: Range): MarkRange | undefined {
+function othersMark(
+  planning: Planning,
+  range: Range,
+  /** The group of a move of blocks whose copy holds `range`, whose marks are not in the way. */
+  carrier?: string,
+): MarkRange | undefined {
   return planning.parsed.marks.find(
     (mark) =>
       CHANGE_KINDS.has(mark.kind) &&
       mark.entry.by !== planning.owner &&
       !isAlignPoint(mark) &&
+      (carrier === undefined || mark.entry.group !== carrier) &&
       mark.segments.some((segment) => {
         const span = segmentSpan(mark, segment, planning);
         return span.from <= range.to && range.from <= span.to;
       }),
   );
+}
+
+/**
+ * Whether a move's copy is read as it was before #1517: the mover's insertion, in which her format
+ * change is typed text, and another person's change in the way of anyone else's. The try after the
+ * copy's own form is refused (a range that runs in from outside the copy, or the mover's format in
+ * her copy beside another person's move): what the copy's own form can't write is written as before,
+ * so that it refuses nothing that was written before it (the review of #1794).
+ */
+let copiesAsBefore = false;
+
+/** `write` with moves' copies read as before #1517 (`copiesAsBefore`). */
+function asBefore<T>(write: () => T): T {
+  const outer = copiesAsBefore;
+  copiesAsBefore = true;
+  try {
+    return write();
+  } finally {
+    copiesAsBefore = outer;
+  }
+}
+
+/**
+ * After the fine form of a format change is refused (`error`): where the file has a move of blocks,
+ * the change as it was written before #1517 (`copiesAsBefore`), its fine form and then its widened
+ * one, so that the copy's own form refuses or widens nothing that was written before it; elsewhere
+ * the widened form alone.
+ */
+function afterRefusal(
+  error: unknown,
+  text: string,
+  fine: () => TrackedEdits,
+  widened: (cause: unknown) => TrackedEdits,
+): TrackedEdits {
+  if (!(error instanceof EditError) || !/\bmove: /.test(text)) return widened(error);
+  return asBefore(() => {
+    try {
+      return fine();
+    } catch (again) {
+      return widened(again);
+    }
+  });
+}
+
+/** Whether a mark is the copy of a move of blocks (format §3.14): an insertion linked to a deletion
+ * by `move`, in a group, and no table's row or column. */
+function isCopy(mark: MarkRange): boolean {
+  return (
+    mark.kind === 'ins' &&
+    mark.payload === undefined &&
+    mark.entry.move !== undefined &&
+    mark.entry.group !== undefined
+  );
+}
+
+/**
+ * The group of a move of blocks (format §3.14) whose copy holds all of `range`: the copy is the
+ * insertion of a move, and a format change in it is a mark of its own there, as in a moved row
+ * (§3.7), which rejecting the move takes back with the copy (#1517). Its marks, the copy's insertion
+ * and the move's splits, are not in the way of the change.
+ */
+function copyHolding(planning: Planning, range: Range): string | undefined {
+  if (copiesAsBefore || !planning.tracked) return undefined;
+  for (const mark of planning.parsed.marks) {
+    const group = mark.entry.group;
+    if (!isCopy(mark) || group === undefined) continue;
+    const first = mark.segments[0];
+    const last = mark.segments.at(-1);
+    if (!first || !last?.close) continue;
+    const end = closerRange(planning.text, last.close).to;
+    // A split of the move in the block's own text (a line break of a paragraph that the move wrote
+    // as one): the block is no text that the copy holds whole, and a format change there is written
+    // as before. (The split at the end of the line above a moved item's copy is no part of it.)
+    const inside = planning.parsed.marks.some(
+      (other) =>
+        other.kind === 'split' &&
+        other.entry.group === group &&
+        other.segments.some((s) => s.open.from >= range.from && s.open.to < end),
+    );
+    if (inside) continue;
+    // The block's text in the copy: what is on its line after the copy's last closer is markers
+    // only (the move's split).
+    const after = planning.text.slice(end, Math.max(end, range.to));
+    if (first.open.from <= range.from && range.from < end && /^(?:<!--[\s\S]*?-->)*$/.test(after))
+      return group;
+  }
+  return undefined;
 }
 
 function planFormat(
@@ -1410,7 +1508,8 @@ function planFormat(
       // Another person's change in a block that the change leaves as it is, as a box that is
       // checked already, is not in the way.
       const near = paragraphRegion(planning, spans, paragraph);
-      const others = othersIn(planning, near);
+      // With Track Changes off, as for text (below), the walk of the untracked write tries them.
+      const others = tracked && othersIn(planning, near);
       let plan;
       try {
         if (parsed.marks.some(isTextChange)) {
@@ -1422,7 +1521,7 @@ function planFormat(
         throw others ? refused(IN_PARAGRAPH) : error;
       }
       if (!plan) continue;
-      if (others || othersIn(planning, plan.extent)) throw refused(IN_PARAGRAPH);
+      if (others || (tracked && othersIn(planning, plan.extent))) throw refused(IN_PARAGRAPH);
       taken = plan.extent.to;
       const lines = {
         from: Math.min(near.from, plan.extent.from),
@@ -1455,11 +1554,21 @@ function planFormat(
     // apart").
     const cell = cellAt(text, parsed, Math.max(from, paragraph.from), Math.min(to, paragraph.to));
     const near = cell?.content ?? paragraphRegion(planning, spans, paragraph);
-    if (!typing) {
+    // With Track Changes off, outside a table's cells, the syntax is written beside them: the walk
+    // of the untracked write tries every order of their decisions (format §2.6, "Track Changes
+    // off"), and refuses what reads otherwise in one.
+    if (!typing && (tracked || cell)) {
       // A cell in another person's inserted row is theirs as long as the row is pending.
       const row = cell?.table.rows[cell.row]?.insertion;
+      // Only where the copy holds the whole range: one that runs in from outside it is decided by
+      // the move's decisions in some order (the review of #1794).
+      const carrier =
+        copyHolding(planning, { from, to }) === undefined
+          ? undefined
+          : copyHolding(planning, cell?.content ?? paragraph);
       const mark =
-        othersMark(planning, near) ?? (row && row.entry.by !== planning.owner ? row : undefined);
+        othersMark(planning, near, carrier) ??
+        (row && row.entry.by !== planning.owner ? row : undefined);
       if (mark) {
         throw refused(
           cell
@@ -1493,6 +1602,30 @@ const SELF_CHECK =
 
 const NEAR_PENDING =
   "This formatting can't be written next to these pending changes: deciding them could leave stray syntax. Accept or reject them first.";
+
+/**
+ * What a tracked format change can't be, where one of these refusals stops it and no unit holds it
+ * either, in the words of the question that offers to make it without tracking (#1601): the editor
+ * asks "Formatting beside pending changes can't be tracked. Make the edit without tracking?" where
+ * `untrackedFormat` makes it. The words are the audit's; the refusals keep theirs.
+ */
+const UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
+  [IN_PARAGRAPH, "Formatting beside pending changes can't be tracked."],
+  [READS_OTHERWISE, "This formatting can't be tracked here."],
+  [JOINS, "This formatting can't be tracked next to your new paragraph."],
+  [JOINS_MARKED, "This formatting can't be tracked here."],
+  [BOX_START, "This formatting can't be tracked next to a pending change."],
+  [STRADDLES, "This formatting runs across a pending change and can't be tracked."],
+  [SELF_CHECK, "This formatting can't be tracked exactly."],
+  [NEAR_PENDING, "This formatting can't be tracked next to these pending changes."],
+  ...BLOCK_UNTRACKED_WHAT,
+]);
+
+/** What a tracked format change that was refused with `message` can't be, in the question's
+ * words, where the question is asked (`UNTRACKED_WHAT`); undefined where the refusal stays. */
+export function untrackedWhat(message: string): string | undefined {
+  return UNTRACKED_WHAT.get(message);
+}
 
 /** Why a block change counts marks that a bulleted list would leave apart. */
 const REREAD = ' The lines below would be read again.';
@@ -2151,9 +2284,14 @@ function selfCheck(
       const local = fileOf(before, []);
       const after = fileOf(ledger, touching);
       const marks = parse(after).marks;
+      const carriers = carriersOf(after, marks, created);
       const others = marks
         .filter(
-          (mark) => mark.kind !== 'cmt' && !created.includes(mark.id) && !elsewhere.has(mark.id),
+          (mark) =>
+            mark.kind !== 'cmt' &&
+            !created.includes(mark.id) &&
+            !elsewhere.has(mark.id) &&
+            !carriers.has(mark.entry.group ?? ''),
         )
         .map((mark) => mark.id);
       const apart =
@@ -2176,6 +2314,42 @@ function selfCheck(
       }
     }
   }
+}
+
+/**
+ * The groups of the moves of blocks whose copy holds a new mark (format §3.14, #1517). The move's
+ * decisions are not tried with the change: either half decides the whole move, which takes the copy
+ * back to the old place with the change in it or leaves it at the new, so no decision of it can make
+ * the change's syntax read otherwise; and the move is decided so only where the copy can go back as
+ * it is (`moved-blocks.ts`). Here, without the rest of the file, a half of it would be decided alone.
+ */
+function carriersOf(
+  text: string,
+  marks: readonly MarkRange[],
+  created: readonly string[],
+): Set<string> {
+  const carriers = new Set<string>();
+  if (copiesAsBefore) return carriers;
+  const fresh = marks.filter((mark) => created.includes(mark.id));
+  for (const mark of marks) {
+    const group = mark.entry.group;
+    const first = mark.segments[0];
+    const last = mark.segments.at(-1);
+    if (!isCopy(mark) || group === undefined || !first || !last?.close) continue;
+    const from = first.open.from;
+    const to = closerRange(text, last.close).to;
+    // Every new mark in the copy: a change that runs in from outside it (from the item before a
+    // moved item, say) is tried with the move's decisions, which refuse it (the review of #1794).
+    const holds =
+      fresh.length > 0 &&
+      fresh.every((made) =>
+        made.segments.every(
+          (segment) => segment.open.from >= from && (segment.close ?? segment.open).to <= to,
+        ),
+      );
+    if (holds) carriers.add(group);
+  }
+  return carriers;
 }
 
 /**
@@ -2243,8 +2417,14 @@ export function trackedFormat(
     try {
       return formatTracked(text, [range], op, recorded.ctx, LEAVING_MARKS_APART);
     } catch (error) {
-      // Where the fine form has no place, it is a replacement of the unit that holds it.
-      return widenedCellFormat(text, [range], op, recorded.replay(), error);
+      // Where the fine form has no place, it is a replacement of the unit that holds it; what the
+      // copy's own form of a move can't write is written as before it (`afterRefusal`).
+      return afterRefusal(
+        error,
+        text,
+        () => formatTracked(text, [range], op, recorded.replay(), LEAVING_MARKS_APART),
+        (cause) => widenedCellFormat(text, [range], op, recorded.replay(), cause),
+      );
     }
   });
 }
@@ -2282,7 +2462,12 @@ export function trackedFormatRanges(
     try {
       return formatTracked(text, ranges, op, recorded.ctx, LEAVING_MARKS_APART);
     } catch (error) {
-      return widenedCellFormat(text, ranges, op, recorded.replay(), error);
+      return afterRefusal(
+        error,
+        text,
+        () => formatTracked(text, ranges, op, recorded.replay(), LEAVING_MARKS_APART),
+        (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
+      );
     }
   });
 }
