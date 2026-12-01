@@ -22,7 +22,16 @@ import { carriedMoves } from './moved-blocks.ts';
 import { expectEveryOrderRead } from './oracle.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
-import { ada, bo, bodyOf, context, exactly, expectEveryOrderAlike, file } from './test-helpers.ts';
+import {
+  ada,
+  blockLeaves,
+  bo,
+  bodyOf,
+  context,
+  exactly,
+  expectEveryOrderAlike,
+  file,
+} from './test-helpers.ts';
 import type { Person } from './types.ts';
 import { trackedEdit } from './track.ts';
 import { newestView, originalView } from './views.ts';
@@ -151,6 +160,64 @@ describe('a comment or a highlight across a moved copy’s edge (#1517)', () => 
             expect(parse(none).warnings).toEqual([]);
           }, 60_000);
         }
+      }
+    }
+  }
+});
+
+describe('a comment or a highlight from a moved table’s last cell out past it (#1517)', () => {
+  // The note's end is written after the move's closer and split: `| Q3 |<!--cmt…--> Bo
+  // |<!--/ins--><!--split…--><!--/cmt-->`. The move's halves are decided together, as they were
+  // while the note counted as the copy's: decided apart, the note's markers would wrap the split
+  // with nothing between, and no decision could take it.
+  for (const kind of ['cmt', 'hl'] as const) {
+    for (const boDeletes of [false, true]) {
+      for (const crlf of [false, true]) {
+        it(`Cy's ${kind}${boDeletes ? ', Bo deleting a word in the copy' : ''}${crlf ? ', CRLF' : ''}`, () => {
+          let before = file(
+            '## Roadmap\n\n| A | B |\n| --- | --- |\n| Q1 | Ada |\n| Q3 | Bo |\n\nA paragraph.\n\nLast.\n',
+            {},
+          );
+          if (crlf) before = before.replace(/\n/g, '\r\n');
+          const start = at(before, '| A |');
+          const run = blockRunAt(before, { from: start, to: start })!;
+          const gap = run.gaps.find((g) => g.index === run.last + 2)!;
+          let text = applyChanges(
+            before,
+            trackedBlockMove(before, run, gap, { ...context(ada), random: source(7) })!.changes,
+          );
+          if (boDeletes) {
+            text = applyChanges(
+              text,
+              trackedEdit(
+                text,
+                { from: at(text, 'Ada'), to: at(text, 'Ada', 3), insert: '' },
+                { ...context(bo), random: source(5) },
+              ),
+            );
+          }
+          // From ` Bo` to the start of the paragraph after the copy, which the writer ends at the
+          // table's end.
+          const view = newestView(text);
+          const range = {
+            from: view.map.toSource(view.text.lastIndexOf(' Bo'), 1),
+            to: view.map.toSource(view.text.lastIndexOf('Last.'), -1),
+          };
+          const ctx = { ...context(cy), random: source(9) };
+          const done =
+            kind === 'cmt'
+              ? addComment(text, range, 'A note.', ctx)
+              : addHighlight(text, range, ctx);
+          const after = applyChanges(text, done.changes);
+          expect(after).toMatch(/<!--split [a-z0-9]+--><!--\/[a-z0-9]+-->/);
+          expect(parse(after).warnings).toEqual([]);
+          expectEveryOrderRead(kind, after);
+          expectEveryOrderAlike(kind, after, exactly);
+          // Rejecting everything gives the blocks before the move (the note's marker stays on a line
+          // of its own where the copy was, as it did before #1517's change).
+          const none = applyChanges(after, rejectAll(after));
+          expect(blockLeaves(none)).toEqual(blockLeaves(before));
+        }, 60_000);
       }
     }
   }

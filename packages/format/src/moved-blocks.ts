@@ -294,8 +294,12 @@ export function carriedMoves(
     if (!reaching && inner.some((mark) => !inside(extent(text, mark)))) continue;
     const { live, prefix } = copyOf(text, content, [...members, ...notes]);
     // A copy with no marks in it is rejected as an insertion and a deletion are, which reads the same.
-    // What the mover writes in it is a mark of its own too (`track.ts`), and goes back with it.
-    if (inner.length === 0) continue;
+    // What the mover writes in it is a mark of its own too (`track.ts`), and goes back with it. But
+    // where a comment or a highlight reaches out of it, the move's halves are still decided together
+    // (`reaching`), as they were while the note counted as the copy's: decided apart, a note that
+    // ends at a moved table's last cell would wrap the move's split with nothing between, and no
+    // decision could take it (#1517).
+    if (inner.length === 0 && !(reaching && notes.length > 0)) continue;
     const read = originalOfCopy(parsed, live, prefix, inner);
     const old = (deletion.payload ?? '').replace(/\r\n?/g, '\n');
     const around = read === undefined ? undefined : aroundCopy(old, read);

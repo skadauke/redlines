@@ -4200,15 +4200,22 @@ deletion.
   takes away, and keeps its end outside the copy, so that rejecting the move leaves it on the text
   outside, and the copy goes back without its marker, carrying the other marks in it. (Before, such
   a comment made the move an insertion and a deletion, and rejecting it took another person's change
-  in the copy away with the copy; with one across the end, two orders read otherwise.) A deletion
+  in the copy away with the copy; with one across the end, two orders read otherwise.) Where such a
+  note is all that touches the copy, the copy is decided as an insertion and a deletion, but either
+  half still decides the whole move: a comment from a moved table's last cell out past it ends after
+  the move's split, and with the halves decided apart its markers would be left around the split
+  alone, which no decision could take. A deletion
   across the copy's start joins the block before it to the copy, and neither half of it could stand
   once the move is decided otherwise: it is widened over the whole move, as one across the end is
   (below). Where no unit holds the whole move, it is written at its grain, and the copy, which holds
   a change reaching out of it, is decided as an insertion and a deletion: either half still decides
   the whole move, and accepting a change in the copy still writes the kept copy again, so that every
-  order reads alike, but rejecting the move takes the copy away with what is in it. Tested:
+  order reads alike, but rejecting the move takes the copy away with what is in it. One case is
+  open (#1818): another person types in the copy, then deletes across its start; that deletion is
+  written at its grain, and some orders of the decisions read otherwise. Tested:
   `block-move-copy-edges.test.ts` (a comment and a highlight across the start and the end of a
-  paragraph moved down and up, with another person's typing in the copy, and a deletion across the
+  paragraph moved down and up, with another person's typing in the copy, and from a moved table's
+  last cell out past it, alone or with another person's deletion in the copy; a deletion across the
   copy's start and of the break before it; LF and CRLF; in every order, exactly) and the keys' own,
   `move-copy-join.test.ts` (⌫ at the copy's start, ⌦ before it).
   - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
