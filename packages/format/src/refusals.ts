@@ -283,6 +283,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'format and block commands are grayed in Plain while edits are tracked (R6a)',
   ],
   [
+    'plugins/formatting/src/index.ts',
+    'NOT_IN_CELL_HINT',
+    'disable',
+    'a block command run past its gray in a table cell says the gray reason and writes nothing (#1784)',
+  ],
+  [
     'packages/editor/src/images.ts',
     'RAW_READ_ONLY',
     'disable',
