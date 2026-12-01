@@ -1052,6 +1052,8 @@ function planType(
   const { own } = block;
   const lead = block.indent - block.line;
   let was = wasOp(block);
+  /** The lines of a paragraph that a heading joins to the line above, with Track Changes off. */
+  let joined: number[] = [];
   /** The syntax the block's container gets, and where the change ends. */
   let container = isContainer(to) ? SYNTAX[to] : '';
   let end = block.end;
@@ -1238,7 +1240,19 @@ function planType(
       }
       outdented = true;
     }
-    if (isHeading(to) && block.lines.length > 0) throw refused(ONE_LINE);
+    // A heading is one line: with Track Changes off its lines are joined, as the person would join
+    // them. A tracked change can't give the line breaks back, and is a replacement of the block
+    // (`trackedFormat`, format §3.12).
+    if (isHeading(to) && block.lines.length > 0) {
+      // A line that ends in a hard break's backslash reads otherwise once joined.
+      const hard = block.lines.some((at) =>
+        /(?:^|[^\\])(?:\\\\)*\\[ \t]*$/.test(
+          text.slice(lineStart(text, at - 1), lineEnd(text, at - 1)),
+        ),
+      );
+      if (tracked || hard) throw refused(ONE_LINE);
+      joined = block.lines;
+    }
     const after = nextLine(reader, block.end);
     if (isList(block.type) && subtreeEnd(reader, block) > block.end) throw refused(ON_ITS_OWN);
     // With Track Changes off, an item of a list at the left edge is taken out of its list to be a
@@ -1297,6 +1311,16 @@ function planType(
       insert: open + (isHeading(to) ? SYNTAX[to] : ''),
     });
     for (const at of block.lines) {
+      if (joined.includes(at)) {
+        // The line goes on the one above it after a space: the white space at the seam (a hard
+        // break of two spaces among it) and a quote's `> ` go.
+        const above = text.slice(lineStart(text, at - 1), lineEnd(text, at - 1));
+        const kept = above.replace(/[ \t]+$/, '');
+        const from = lineStart(text, at - 1) + kept.length;
+        const lead = /^(?:> ?)?[ \t]*/.exec(text.slice(at, lineEnd(text, at)))?.[0].length ?? 0;
+        changes.push({ from, to: at + lead, insert: ' ' });
+        continue;
+      }
       if (quoted && to !== 'quote') {
         changes.push({ from: at, to: at + (quoteMarkOf(text, at) ?? '> ').length, insert: '' });
       }
