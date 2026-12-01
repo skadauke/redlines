@@ -367,7 +367,7 @@ describe('setLedger', () => {
     };
     const empty: Ledger = { version: 1, people: [], marks: {}, comments: [] };
     const message =
-      "The ledger at the end of this file can't be read, so Redlines won't change it. Fix or remove it first.";
+      "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it.";
     const broken =
       'Body.\n\n<!-- redlines\nversion: 1\npeople: {ada: {name: Ada\ncomments:\n  c8d2:\n    by: bo\n-->\n';
     const conflict = [
@@ -452,7 +452,7 @@ describe('setLedger', () => {
 
     it('refuses to add a ledger where it would not be read', () => {
       const message =
-        "The end of this file is inside a code block or a comment that is never closed, or a `<!--` with no `-->` of its own hides its ledger, so Redlines can't write the ledger. Close or remove the `<!--` first.";
+        "This file ends inside an unclosed code block or comment, so changes can't be recorded. Close it, then try again.";
       expect(() => setLedger('Text\n\n```js\nlet x;\n', ledger)).toThrow(message);
       expect(() => setLedger('Text <!-- never closed\n', ledger)).toThrow(EditError);
       // A file that does not end in either is fine.
@@ -660,7 +660,7 @@ describe("the ledger's line breaks (format §2.5, §5.1)", () => {
       `\r\r${serializeLedger(ledger).replaceAll('\n', '\r')}\r`;
     const old = editors('Hello world.\r\rSecond line here.\r');
     const message =
-      "The ledger at the end of this file can't be read, so Redlines won't change it. Fix or remove it first.";
+      "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it.";
     const ctx = () => context(ada, ['w8nn']);
 
     it('is a ledger that cannot be read', () => {

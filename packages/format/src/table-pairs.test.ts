@@ -89,7 +89,6 @@ const REFUSALS = [
   /row is pending\. Decide it first\.$/,
   /^Accept or reject the column changes in this table first\.$/,
   /^Accept or reject the row changes in this table first\.$/,
-  /^The rows are already there\.$/,
   /^The columns are already there\.$/,
   /column is pending\. Decide it first\.$/,
   /pending change is in this column\. Decide it first\.$/,

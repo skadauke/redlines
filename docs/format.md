@@ -361,7 +361,7 @@ applies its inverse:
     and turning a format off does nothing to it, with a notice that says so.
   - A format is written only around text whose tags of its name are whole pairs: a stray `</sub>`
     or `<sub>` in the text would pair with the one written, and the change is refused, in words
-    that say so ("This text has a <sub> or <sup> tag without its pair…"). A backslash in front of
+    that say so ("A <sub> or <sup> tag has no partner here…"). A backslash in front of
     the text, which would escape the opening tag, goes into the pair with the character it
     escapes (`<sub>\b</sub>`); text that ends in a backslash, which would escape the closing tag,
     is refused, as it is for the other formats.
@@ -429,7 +429,10 @@ Your own pending changes don't count:
     end of the line rest in front of it, #434). The block is read by its text, not by the side of a
     marker.
   - *What is all your own.* Every character of the line or lines the change reads or writes is inside
-    insertions of yours, the syntax of the block included. A paragraph you typed qualifies, and so
+    insertions of yours, or the new text of substitutions of yours (which is typed text too, as above:
+    rejecting the substitution gives back its old text, the block change with the rest, and a
+    replacement of a list that Tab or Shift-Tab wrote is edited further in place, not replaced again
+    inside itself, #1321), the syntax of the block included. A paragraph you typed qualifies, and so
     does any paragraph of a document you typed in one go, which is one insertion with your split
     between its paragraphs: the title, the first of them, as the last. A block that is only partly
     yours, such as words typed in front of or behind older text, or into a heading, an item or a quote
@@ -878,9 +881,15 @@ away.
   a blank line or the end of the file. Markdown would otherwise read the new block into the one
   next to it, as a lazy line. The same holds in the original text, with every pending change
   rejected. A paragraph under a heading, a thematic break or a closing fence is a block of its own,
-  also for the marks of other changes (the line is not a line of the block above). A
-  heading is one line, so a paragraph of more than one line doesn't become one. A quote of more than
-  one paragraph doesn't change type.
+  also for the marks of other changes (the line is not a line of the block above). With Track
+  Changes off, an item of a list at the left edge with no lines under it is taken out of its list
+  to be a heading, which starts a block of its own after any line, or a quote, after a blank line or
+  at the start of the file (a quote line above would take it in): its bullet goes, the heading's `#`s
+  or the quote's `>` take its place, and the items after it start a list again (#1601). Not where a
+  number other than 1 follows a quote, which would go on its text, nor a number other than 1 right
+  under a line that is no item, which is that line's text. Tracked, the list is replaced where a unit
+  holds the change (§3.12). A heading is one line, so a paragraph of more than one line doesn't
+  become one. A quote of more than one paragraph doesn't change type.
 - A block doesn't change type, indent or quote while a pending change, anyone's and your own
   included, adds or takes away a line break in it or between it and the block before or after it.
   What the block is, and where it ends, would depend on that change. Decide it first (a block that is
@@ -1831,7 +1840,7 @@ line break that parts the item from the text above it with a blank line, which a
 other than 1 needs (`X` and `3. two` on two lines are one paragraph), and rejecting the change takes
 it away with the text. It is so where Return on an empty item in the middle of a list leaves an
 empty paragraph between two lists, and where Delete joins a paragraph with the first item of a list
-numbered from another number (review I5). Behind text that is itself an item of that list, where a
+numbered from another number (review I5). A line of three or more dashes below it is the same, where the change starts at the line break of the text above (a rule under an item that Backspace takes out of its list: without the blank line the text would underline as a heading, #291). Behind text that is itself an item of that list, where a
 blank line would make the list loose, the line break stays what it was. Line breaks alone, with no text typed in them, are written so
 too, behind text that is no item of that list (Return on the first item of a list, which is empty): with an item of the list above them
 the newest view reads the blank lines as a loose list, and the closer in front of the next item would
@@ -2693,7 +2702,13 @@ that the text of a cell a mark ends is the text in front of the closer.
 - The row's own text carries no marks. Every character outside other people's marks belongs to
   the row's insertion, including text its author types later. Other people's typing, deletions
   and format changes in the row are marked as usual, and accepting one leaves its text in the row,
-  still pending with the row. Typing at the start of the first cell goes after the marker.
+  still pending with the row. Typing at the start of the first cell goes after the marker and the
+  one space after it, where the cell's text starts, whether it is typed right after the marker or
+  in front of it: accepting the row takes the marker and that space, and a mark between the two
+  would leave that space to decide otherwise in some order (#1787). Text typed right after the
+  marker, in front of the cell's text, keeps a space after it, so that it reads as typed; a
+  deletion or a replacement from the marker leaves the marker's space out, and that space alone
+  deleted writes nothing. The same holds for a column's marker in its header cell.
 - Accepting the row removes the marker; other pending marks inside stay pending. Rejecting the row
   removes it with everything in it, and a highlight with a marker in it and the other outside the
   row would be left with one: while a row is pending, a highlight is not made across rows or out
@@ -2736,7 +2751,12 @@ this table first", a marker that can't follow), the operation is made as Track C
 on the table as the newest view reads it, and written as the replacement of the table (§3.12), with
 other people's pending changes in its old text. A paste that needs more rows or columns than the table has is written the same
 way, and an operation on a table in the new text of another person's pending replacement is written
-into that text (#726). The words stay for what no unit holds (a table that is the whole text, where
+into that text (#726). So is a change of a table's rows, columns or alignment that rejecting a
+pending split in front of the table would strand (#1775): a table pasted after a paragraph with
+Track Changes on is an insertion with a split in front of it, and accepting the insertion and
+rejecting the split joins the header to the paragraph, where the lines are no table and a row's or a
+column's mark could not be decided. The operation is written at the grain of a row or a column where
+rejecting the split leaves every such mark in a table, as the last row inserted below the table does. The words stay for what no unit holds (a table that is the whole text, where
 the closer would stand alone on its line; a marker inside an unclosed comment; a row with no
 leading pipe; a header alignment while the header's row change is pending), where the person is
 asked and the operation or the paste is made without tracking, as §3.13 says (the app asks; a host
@@ -2967,9 +2987,14 @@ it, one per line:
   rejecting it moves the column itself back, with what was typed in it since and its comments, and
   takes the deletion line away. Either half decides both. Another person's pending changes travel
   with a moved column; their pending insertion or move can't be moved. A column that is your own
-  pending insertion is moved plainly. A column that has no cell in some row of the table (a row
-  shorter than the header) can't be deleted (with Track Changes on) or moved ("A row of this table
-  has fewer cells than its header. Fill it in first."). **With Track Changes off, an edit in a cell
+  pending insertion is moved plainly. A column deleted or moved in a table with a row shorter than the
+  header is made after the cells the short rows lack are written, plain, as typing into a cell a
+  row lacks writes them (below): both versions have the pipes, and GFM reads a missing cell and an
+  empty one alike, so every order of decisions reads as before. Where a short row is the copy of a
+  pending row move, or ends in a marker, its cells are not written (the kept copy would not have
+  them, or they would stand outside the change the marker ends): a column it lacks can't be deleted
+  (with Track Changes on) or moved ("A row of this table has fewer cells than its header. Fill it in
+  first."), and Track Changes writes the operation as a replacement of the table (§3.12). **With Track Changes off, an edit in a cell
   of a pending move's copy (a moved column or a moved row) is written in both halves of the move:**
   the cell at its new place, and the same cell in the kept copy below the table, escaped as the
   payload is. A plain edit changes both views as it says, and the original reads the cell at the old
@@ -3030,10 +3055,16 @@ it, one per line:
   while its opener stands in another row, takes its closer to the point where the row was, as its
   opener does.
 - **A cell is one line.** Text in a row never holds an unescaped `|` or a line break: a pipe in
-  a cell is written `\|`, a line break `<br>`. An edit that changes a table's lines or the
-  unescaped pipes in them, so that it would add a cell, take one away or split a row, is refused:
-  "In a table, write a pipe as \| and a line break as <br>." An agent's `str_replace` is held to
-  the same rule. An edit over the whole table is a change of a block, not of its cells, and is not
+  a cell is written `\|`, a line break `<br>`. Text typed into one cell (an edit whose old text lies
+  between the pipes of one cell of the header or a body row, and takes none of them) is written so,
+  with Track Changes on and off, as the editor writes what goes into a cell: `a|b` typed in `Apples`
+  gives `App<!--ins k3x9-->a\|b<!--/k3x9-->les`, and a line break `<br>`. A pipe that a backslash in
+  front of it escapes already is left. Any other edit that changes a table's lines or the unescaped
+  pipes in them, so that it would add a cell, take one away or split a row (a pipe or a line break
+  deleted, a line break after a row's closing pipe), is refused: "In a table, write a pipe as \| and
+  a line break as <br>." An agent's `str_replace` is held to the rule as it asks: a pipe or a line
+  break it writes in a row is a cell or a row it means to make, and is refused in those words, not
+  written as text. An edit over the whole table is a change of a block, not of its cells, and is not
   held to this: a deletion of a whole table is the block deletion of §3.4 (rule 6 above), and the
   table is the marker's payload. A row whose cells are all dashes is a row like any
   other; with Track Changes on, only the delimiter row takes no change. With it off, a plain edit
@@ -3067,8 +3098,9 @@ it, one per line:
   - **With no text** the operation writes the pipes alone, so that the cell is there to put a caret
     in, and every row then ends in a closing pipe: `| 1 | 2` becomes `| 1 | 2 |  |`. The editor
     does this when an input method starts to compose in the cell.
-  - **Refused:** a pipe or a line break in the text, as in any cell; a cell the row has, and a
-    column the table lacks ("That cell is not one its row lacks."); the header, and a row the
+  - **Refused:** a pipe or a line break in the text, as in any cell; a column the table
+    lacks ("That part of the table is no longer there."); a cell the row has is written as nothing,
+    with no message; the header, and a row the
     table lacks ("That row is no longer there.").
   - **A row at the new place of a move that is not yet decided** (the row with the
     `<!--ins ID row-->` mark, whose old place is kept below the table) would get the pipes in that
@@ -3131,8 +3163,8 @@ it, one per line:
     It is decided after the table's other marks, its columns and the moves of its rows, each on the
     text the ones before leave, so that every order of decisions writes the same bytes. A mark
     whose table has other columns than `SPEC` has, and a mark that no table holds, can be accepted
-    and not rejected: "This alignment change can't be rejected, because its table no longer has
-    the columns it had. Accept it, or change the text in Plain with Track Changes off."
+    and not rejected: "This alignment change can't be rejected: the table has changed since.
+    Accept it, or fix the table in Plain."
   - **One change per table.** The author's own pending alignment change is changed in place, the
     mark staying where it is, and is taken away, with its old row written back as it was, when the
     new alignments are the old ones. Another person's pending alignment change refuses yours: "Bo
@@ -3889,7 +3921,15 @@ payload, whoever's they are.
   the line break after it (§3.3). Otherwise (the edit changed its words, or the line a marker stands
   on, or the comment is in an old text inside the old text), and where the decision would read
   otherwise with the markers there, it becomes a point comment at the start of the new text, as for
-  a deleted block (§3.4, §3.7).
+  a deleted block (§3.4, §3.7). Where the new text starts with lines that hold nothing but splits
+  (and containers' prefixes), and then plain text at the opener's column, the point comment stands
+  before that first line of text instead, alone on a line of its own, as an opener of a block's first
+  character does (§3.3): in place of the opener it would stand alone on a line that accepting the
+  split leaves with nothing under it, which reads otherwise, and the split could be decided in no
+  state (walk seed 563, #1321). Where the text after the splits starts a block of its own (a
+  heading, a list item, a fence, a tag, a table, a rule) or is indented past the opener's column
+  (code), the comment stays in place of the opener: rejecting the split takes that syntax away, and
+  a comment's line in front of it would keep it.
 - Accepting or rejecting a mark in the payload decides it in the old text, as it would be decided
   in the file, and writes the payload again; the new text is not touched. It is refused exactly when
   it would be refused in the file. Accept all and reject all decide the replacement, and reject all
@@ -4474,7 +4514,7 @@ front matter in R Markdown and Quarto.
 - A `<!--` with no `-->` of its own, anywhere in the text, opens a comment that runs to the first
   `-->` after it, and in a file with a ledger that is the ledger's own. A reader (and every other
   renderer) then finds no ledger and no marks, though the ledger is in the file. Redlines refuses
-  every edit that writes a change or a ledger in such a file, a tracked edit or a table operation, with "Close or remove the `<!--` first.", so that the file keeps exactly
+  every edit that writes a change or a ledger in such a file, a tracked edit or a table operation, and says the file ends inside a code block or comment that never closes ("Close it, then try again."), so that the file keeps exactly
   one ledger, and the `<!--` stays text until its owner closes or removes it. Once the comment is
   closed, or removed, the ledger is read again and edits write as they always do.
 

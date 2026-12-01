@@ -421,7 +421,7 @@ describe('str-replace', () => {
       { 'plan.md': PLAIN },
     );
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain('This text holds Redlines markup');
+    expect(result.stderr).toContain("This text holds Redlines' own marks.");
     expect(result.writes).toEqual([]);
   });
 
@@ -1059,7 +1059,7 @@ describe('a file whose ledger cannot be read', () => {
     );
     expect(result.code).toBe(1);
     expect(result.stderr).toBe(
-      "The ledger at the end of this file can't be read, so Redlines won't change it. Fix or remove it first.\n",
+      "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it.\n",
     );
     expect(result.writes).toEqual([]);
   });

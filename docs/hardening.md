@@ -356,8 +356,9 @@ its case; each is a bug. The list is what has been found, not a count of what is
   writes the blank line that keeps it apart (#446); the keys of Return, Tab and Shift-Tab read such
   a line as the text it is since #600 (format §3.2). At the first line of the file with Track
   Changes on, the marker's removal and that blank line are written as a replacement of the list
-  (#291); the key still refuses above an underline (`---`), and where another person's change is
-  in the item's line.
+  (#291), above a rule (`---`, which would underline the text as a heading) as well, with Track
+  Changes off too; the key still refuses where another person's change is in the item's lines, as
+  beside any other person's change.
 - The last check (`selfCheck`) compares letters and digits, and where the edit takes no line break
   away, where the line breaks fall among them: a line break that an edit lost between lines of
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement
