@@ -932,6 +932,29 @@ describe('commands in a table', () => {
     expect(editor.getDoc()).toBe(T);
   });
 
+  it('writes nothing when a grayed block command is run past its gray in a cell (#1601)', () => {
+    for (const tracking of [false, true]) {
+      for (const id of [...BLOCKS.filter((each) => each !== 'block.table'), 'insert.quote']) {
+        const { editor, notices } = mount(T, { tracking });
+        select(editor, T.indexOf('one') + 1);
+        const command = editor.commands.list().find((each) => each.id === id)!;
+        expect(command.run(editor), `${id} ${tracking}`).toBe(false);
+        expect(editor.getDoc(), `${id} ${tracking}`).toBe(T);
+        expect(notices.at(-1), id).toMatch(/^A table cell holds inline text/);
+      }
+    }
+    // Insert Alert is another command with the same place.
+    const { editor } = mount(T);
+    select(editor, T.indexOf('one') + 1);
+    expect(
+      editor.commands
+        .list()
+        .find((each) => each.id === 'block.alert')!
+        .run(editor),
+    ).toBe(false);
+    expect(editor.getDoc()).toBe(T);
+  });
+
   it('bolds the text of a cell', () => {
     const { editor } = mount(T);
     select(editor, T.indexOf('one'), T.indexOf('one') + 3);

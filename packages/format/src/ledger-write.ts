@@ -20,6 +20,10 @@ import type {
   YamlValue,
 } from './types.ts';
 
+/** What a write says when the file's ledger can't be read. The app offers Open in Plain with it. */
+export const UNREADABLE_LEDGER =
+  "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it.";
+
 const NOTE =
   "# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.";
 
@@ -313,10 +317,7 @@ export function setLedger(
   const spans = findLedgers(text, scanned);
   const existing = spans.at(-1);
   if (spans.some((span) => !options.replaceUnreadable && !readSpan(span).valid)) {
-    throw new EditError(
-      "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it.",
-      'unreadable-ledger',
-    );
+    throw new EditError(UNREADABLE_LEDGER, 'unreadable-ledger');
   }
   // A joined document has a ledger for each part: an entry goes to the one its marker reads
   // (format §5.1).

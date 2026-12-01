@@ -315,7 +315,7 @@ export {
   setTrackingEffect,
   trackingField,
 } from './tracked/typing.ts';
-export { editSourceFacet } from './tracked/typing.ts';
+export { editSourceFacet, NEEDS_AUTHOR } from './tracked/typing.ts';
 export {
   intentAnnotation,
   intentOf,

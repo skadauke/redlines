@@ -106,6 +106,7 @@ interface Hook {
   openFile(path: string, text: string): Promise<void>;
   keepMovedChat(key: string, text: string): Promise<void>;
   dockToolbar(docked: boolean): void;
+  refuse(message: string): void;
   askAboutRefusals(kept: number, fit: number): Promise<string>;
   menuRow(text: string): { enabled: boolean; run(): boolean } | null;
   parsedAtViewport(): boolean;
