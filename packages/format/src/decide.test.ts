@@ -374,7 +374,8 @@ describe('the carrier of an opener that stands alone before a block (format §3.
       k3x9: 'ada',
     });
     expect(bodyText(applyChanges(text, accept(text, 'k3x9')))).toBe('Para.\n\nNew start.\n\nEnd.');
-    expect(bodyText(applyChanges(text, reject(text, 'k3x9')))).toBe('Para.\n\n\n\nEnd.');
+    // Rejecting it takes the block break the paragraph came with too (#1826).
+    expect(bodyText(applyChanges(text, reject(text, 'k3x9')))).toBe('Para.\n\nEnd.');
   });
 
   it('goes when a deletion is decided: the text comes back where the block starts', () => {

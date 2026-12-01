@@ -155,7 +155,7 @@ import {
   readsOtherMicromark,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
-import { newestView, originalView, viewsOnce } from './views.ts';
+import { newestView, originalView, originalViewKeepingBreaks, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
 import { scopeOf } from './widen-scope.ts';
@@ -5224,7 +5224,12 @@ function selfCheck(
     const [a, b] = differingBlocks(is, was);
     return quiet(a) === quiet(b);
   };
-  const kept = plan.plain ? blank(is) === blank(was) || quietly() : is === was;
+  // Text typed in the blank lines between two blocks is written as a block's insertion, which takes
+  // the block break above it when it is rejected (format §3.3, #1826): the original view then has
+  // a blank line less than the text typed in, and is the same with those breaks kept.
+  const kept =
+    (plan.plain ? blank(is) === blank(was) || quietly() : is === was) ||
+    lf(originalViewKeepingBreaks(after).text) === lf(originalViewKeepingBreaks(text).text);
   // Most edits come out as they were meant, to the letter; the comparison of the letters is for
   // those that differ in white space.
   const now = views.newest(after).text;

@@ -62,7 +62,7 @@ import { decideRows, originalRowText, rowMarkIds } from './table-ops.ts';
 import { acceptEdge, carriedMoves, rejectCarried, resyncCarried } from './moved-blocks.ts';
 import type { CarriedMove } from './moved-blocks.ts';
 import type { MarkRange, Parsed, PayloadMarks, Range, Segment, TextChange } from './types.ts';
-import { newestView, originalView, syntaxOnly } from './views.ts';
+import { newestView, originalView, rejectedInsertion, syntaxOnly } from './views.ts';
 
 type Action = 'accept' | 'reject';
 
@@ -235,7 +235,8 @@ function decisionChanges(
       if (action === 'accept') changes.push(...acceptedOpener(parsed, mark, index, segment));
       else changes.push({ from: open.from, to: open.to, insert: restored });
     } else if (action === 'reject' && mark.kind === 'ins') {
-      changes.push({ ...whole, insert: '' });
+      // With the block break that came with whole blocks (format §3.3, #1826).
+      changes.push({ ...rejectedInsertion(text, parsed, mark, segment), insert: '' });
     } else if (action === 'reject' && mark.kind === 'sub') {
       changes.push({ ...whole, insert: restored });
     } else if (action === 'accept' && mark.kind === 'sub') {

@@ -64,6 +64,116 @@ function wholeSegment(segment: Segment, insert: string): TextChange {
   return { from: segment.open.from, to: (segment.close ?? openerRange(segment)).to, insert };
 }
 
+/** A line's text without its line break, and nothing but white space and `>` on it: blank in a
+ * container whose blank lines are `blank` (`>` in a quote, nothing at the top level or in a list). */
+function blankIn(line: string, blank: string): boolean {
+  return /^[ \t>]*$/.test(line) && line.replace(/[ \t]/g, '') === blank;
+}
+
+/**
+ * What rejecting a segment of an insertion takes away (format §3.3): its markers and everything
+ * between them, and, where the segment holds whole blocks, the block break that came with them.
+ * Such a segment is written as a block's insertion is: the opener alone on its line before the
+ * first block, after the container prefix, with its carrier, and the closer at the end of the last
+ * block's last line, with a blank line of the container, or the end of the body, after it. The
+ * break the insertion brought is the blank lines above the opener, back to the end of the line
+ * above, when that is a line of the body after them that no carrier reaches into; else, at the start
+ * of the body, the blank lines after the closer, up to the next block's text in the same container.
+ * Without it both breaks would stay, two blank lines where the file had one (#1826). Rejecting the
+ * insertion and the original view take the same text away.
+ */
+export function rejectedInsertion(
+  text: string,
+  parsed: Parsed,
+  mark: MarkRange,
+  segment: Segment,
+): Range {
+  const { open, carrier } = segment;
+  const whole = { from: open.from, to: (segment.close ?? openerRange(segment)).to };
+  if (!carrier || !segment.close) return whole;
+  // The pieces of the insertion that follow this one right after its closer are one text with it
+  // (another person's insertion accepted between them leaves them so): the last one's closer ends
+  // the blocks.
+  let close = segment.close;
+  for (const next of mark.segments)
+    if (next.open.from === close.to && next.close) close = next.close;
+  const lineOf = (at: number) => {
+    const from = at === 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
+    const next = text.indexOf('\n', at);
+    const to = next === -1 ? text.length : next;
+    return { from, to, text: text.slice(from, to).replace(/\r$/, '') };
+  };
+  // The opener stands after the container prefix of its line, and nothing else.
+  const own = lineOf(open.from);
+  const prefix = text.slice(own.from, open.from);
+  if (!/^[ \t>]*$/.test(prefix)) return whole;
+  const blank = prefix.replace(/[ \t]/g, '');
+  const end = parsed.ledgerRange?.from ?? text.length;
+  // The author's own split right after the closer is the break below that came with the blocks
+  // (text typed with its line break at the start of a block, and a moved block's copy, are written
+  // so): it goes with them, and the break above stays. Not one in front of a fence, which can't be
+  // rejected (format §3.3).
+  const split = parsed.marks.find(
+    (other) =>
+      other.kind === 'split' &&
+      other.entry.by === mark.entry.by &&
+      other.segments[0]?.open.from === close.to,
+  )?.segments[0];
+  if (split) {
+    const deletions = parsed.marks.flatMap((other) => (other.kind === 'del' ? other.segments : []));
+    const to = splitEnd(text, split.open, deletions, end);
+    const fence = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:`{3,}|~{3,})/;
+    if (to === split.open.to || fence.test(text.slice(lineOf(to).from, lineOf(to).to))) {
+      return whole;
+    }
+    return { from: whole.from, to };
+  }
+  // The last closer ends its line, but for other closers, and the line after it is blank in the same
+  // container, or the body ends.
+  const closing = lineOf(close.to);
+  const after = text.slice(close.to, closing.to).replace(/\r$/, '');
+  if (!/^(?:<!--\/[a-z0-9]+-->)*[ \t]*$/.test(after)) return whole;
+  if (closing.to >= end || text.slice(closing.to, end).trim() === '') {
+    // Nothing follows: only the break above can go.
+  } else {
+    const next = lineOf(closing.to + 1);
+    if (!blankIn(next.text, blank)) return whole;
+  }
+  // The break above: the blank lines back to the end of the line above.
+  let at = own.from;
+  let blanks = 0;
+  while (at > 0) {
+    const line = lineOf(at - 1);
+    if (!blankIn(line.text, blank)) break;
+    blanks++;
+    at = line.from;
+  }
+  if (at > 0) {
+    if (blanks === 0) return whole;
+    const above = lineOf(at - 1);
+    const from = above.from + above.text.length;
+    const reached = parsed.marks.some((other) =>
+      other.segments.some((s) => s.carrier && s.carrier.to > from && s.carrier.from < open.from),
+    );
+    if (above.text.trim() === '' || reached) return whole;
+    return { from, to: close.to };
+  }
+  // At the start of the body: the break below, up to the next block's text in the same container.
+  if (closing.to >= end) return whole;
+  let below = closing.to + 1;
+  while (below < end) {
+    const line = lineOf(below);
+    if (!blankIn(line.text, blank)) {
+      if (!line.text.startsWith(prefix) || /^[ \t>]/.test(line.text.slice(prefix.length))) {
+        return whole;
+      }
+      return { from: whole.from, to: line.from + prefix.length };
+    }
+    below = line.to + 1;
+  }
+  return whole;
+}
+
 /** The ledger and its blank line, as a change; and those of the other parts of a joined file. */
 function ledgerChanges(parsed: Parsed): TextChange[] {
   const ranges = [...parsed.earlierLedgers, ...(parsed.ledgerRange ? [parsed.ledgerRange] : [])];
@@ -275,6 +385,9 @@ export function originalChanges(
   parsed: Parsed = parse(text),
   /** False to keep the format changes and the ledger, which a second step undoes. */
   formats = true,
+  /** False to keep the block break that a rejected insertion of whole blocks takes with it
+   * (`rejectedInsertion`): the original view as it was read before #1826. */
+  breaks = true,
 ): OriginalChange[] {
   const changes: OriginalChange[] = [];
   const deletions = parsed.marks.flatMap((mark) => (mark.kind === 'del' ? mark.segments : []));
@@ -315,8 +428,12 @@ export function originalChanges(
     if (handled.has(mark.id)) continue;
     for (const segment of mark.segments) {
       if (mark.kind === 'ins' && segment.close) {
-        // Everything inside an insertion goes with it, other people's marks included.
-        changes.push(wholeSegment(segment, ''));
+        // Everything inside an insertion goes with it, other people's marks included, and the
+        // block break that came with whole blocks.
+        const reach = breaks
+          ? rejectedInsertion(text, parsed, mark, segment)
+          : wholeSegment(segment, '');
+        changes.push({ ...reach, insert: '' });
       } else if (mark.kind === 'sub') {
         changes.push({
           ...wholeSegment(segment, restored(mark, segment)),
@@ -340,8 +457,8 @@ export function originalChanges(
 /** Every change rejected: inserted text gone, deleted and replaced text back, and no ledger. A
  * format change's markers are hidden, and its operations are not undone: what typing with Track
  * Changes off checks itself against, as it types the same into both. */
-export function originalViewOfText(text: string): DocView {
-  const changes = originalChanges(text);
+export function originalViewOfText(text: string, breaks = true): DocView {
+  const changes = originalChanges(text, parse(text), true, breaks);
   return { text: applyChanges(text, changes), map: positionMap(changes) };
 }
 
@@ -353,10 +470,20 @@ export function originalViewOfText(text: string): DocView {
  */
 export const originalView = remembered((text) => originalViewOf(text), longOriginal);
 
-function originalViewOf(text: string): DocView {
+/**
+ * The original view with the block break that a rejected insertion of whole blocks takes with it
+ * kept, as it was read before #1826: what Track Changes checks a write against where text typed in
+ * the blank lines between two blocks is written as a block's insertion. The view without those
+ * blank lines is the one the file then has, which no reader tells from the other.
+ */
+export function originalViewKeepingBreaks(text: string): DocView {
+  return originalViewOf(text, false);
+}
+
+function originalViewOf(text: string, breaks = true): DocView {
   const parsed = parse(text);
-  if (!parsed.marks.some((mark) => mark.kind === 'fmt')) return originalViewOfText(text);
-  const first = originalChanges(text, parsed, false);
+  if (!parsed.marks.some((mark) => mark.kind === 'fmt')) return originalViewOfText(text, breaks);
+  const first = originalChanges(text, parsed, false, breaks);
   const maps = [positionMap(first)];
   let current = applyChanges(text, first);
   // A format change inside another is undone first, as rejecting them one by one does: the outer

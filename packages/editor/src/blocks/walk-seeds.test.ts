@@ -857,3 +857,47 @@ describe('walk seeds 186, 24 and 265 (fuzz 300): a moved copy edited by the move
     },
   ]);
 });
+
+// Walk seed 74 (lists side by side, fuzz 300, with #1820): a paragraph typed in the empty paragraph
+// Return opened, the caret gone from it, then rejected. The insertion holds the whole paragraph,
+// its opener alone on its line after the blank line above, and rejecting it takes that break with
+// it: the file has the one blank line it had, not an empty paragraph (#1826).
+describe('walk seed 74: rejecting a typed paragraph leaves the blank line the file had', () => {
+  scriptRows([
+    {
+      name: 'the caret gone from the paragraph',
+      doc: 'a‸⏎⏎b',
+      keys: ['Enter', { type: 'x' }, 'ArrowRight', { decide: 'reject' }],
+      tc: true,
+      expect: { file: 'a⏎⏎b' },
+    },
+    {
+      name: 'the caret still in it',
+      doc: 'a‸⏎⏎b',
+      keys: ['Enter', { type: 'x' }, { decide: 'reject' }],
+      tc: true,
+      expect: { file: 'a⏎⏎b' },
+    },
+    {
+      name: 'in a quote',
+      doc: '> a‸⏎>⏎> b',
+      keys: ['Enter', { type: 'x' }, 'ArrowRight', { decide: 'reject' }],
+      tc: true,
+      expect: { file: '> a⏎>⏎> b' },
+    },
+    {
+      name: 'two paragraphs, the second rejected',
+      doc: 'a‸⏎⏎b',
+      keys: ['Enter', { type: 'x' }, 'Enter', { type: 'y' }, 'ArrowRight', { decide: 'reject' }],
+      tc: true,
+      expect: {},
+    },
+    {
+      name: 'rejected and taken back',
+      doc: '# a‸⏎⏎b',
+      keys: ['Enter', { type: 'x' }, 'ArrowRight', { decide: 'reject' }, 'Mod-z'],
+      tc: true,
+      expect: {},
+    },
+  ]);
+});

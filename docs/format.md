@@ -1534,6 +1534,21 @@ The importer ships in April.
   typed at the start of the line after a paragraph break inside another person's insertion): the
   carrier would stay or go with the order of decisions. Such an edit is written as a replacement of
   the block (§3.12) (#108).
+- An insertion of whole blocks written this way (its opener alone on its line after the container
+  prefix, its closer at the end of the last block's last line, with nothing after it but other
+  closers, and a blank line of the container or the end of the body after that) brought a block
+  break with it: `a\n\n<!--ins k3x9-->\n\nx<!--/k3x9-->\n\nb` was `a\n\nb`. Rejecting it, and the
+  original view, take that break away with the blocks: the blank lines above the opener, back to
+  the end of the line above, when a line of the body stands there and no carrier reaches into
+  them; at the start of the body, the blank lines after the closer, up to the next block's text in
+  the same container. Otherwise the file would keep both breaks, an empty paragraph where it had
+  one blank line, which no reader sees (#1826). Text typed in the blank lines between two blocks
+  is written so; Track Changes checks that write against the original view with that break kept.
+  Pieces of the insertion right after the closer (`<!--/k3x9--><!--ins k3x9-->…`) count as one
+  text with it. Where the author's own split follows the last closer (`x⏎⏎` typed at the start of
+  a block, or a moved block's copy, is written so), that split is the break that came with the
+  blocks: rejecting the insertion takes it, with its break, and the break above stays. Another
+  person's split there is decided on its own.
 - At top level, a blank line follows the opener. In a tight list none does, because a blank line
   would make the list loose.
 - For a list item's first block, the opener follows the bullet, and the content starts on the next
