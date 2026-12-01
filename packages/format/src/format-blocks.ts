@@ -116,6 +116,21 @@ const ALERT_END =
 const ALERT_LOST =
   "This alert's type change can't be rejected: its first line was edited. Accept it, or fix it in Plain.";
 
+/** What a tracked change of a block's type can't be, where these refusals stop it, in the words of
+ * the question that offers it without tracking (`untrackedWhat` in formatting.ts, #1601). */
+export const BLOCK_UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
+  [NOT_A_TYPE, "This block's type can't be changed with tracking."],
+  [STARTS_BLOCK, "Changing this block's type can't be tracked."],
+  [INDENTED, "This indented paragraph's type can't be changed with tracking."],
+  [PLACE, "This change of type can't be tracked here."],
+  [
+    AT_START,
+    "A pending change or comment starts this block, so its type can't be changed with tracking.",
+  ],
+  [AT_START_OWN, "Your new text starts this block, so its type can't be changed with tracking."],
+  [ALERT_END, "This alert's type can't be changed with tracking."],
+]);
+
 /** The syntax that the serializer writes for each type. */
 const SYNTAX: Record<BlockType, string> = {
   p: '',

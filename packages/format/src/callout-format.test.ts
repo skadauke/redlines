@@ -230,13 +230,18 @@ describe('changing the type of an alert, with Track Changes off (#311)', () => {
     );
   });
 
-  it('refuses where a pending change holds the alert, as tracked formatting does', () => {
+  it("changes the type where another person's pending change is in the alert, which stays pending", () => {
+    // Tracked formatting refuses it; with Track Changes off the type is written beside the change,
+    // and every order of the decisions reads alike (format §2.6, "Track Changes off").
     const marked = file('> [!NOTE]\n> Useful <!--ins k3x9-->new <!--/k3x9-->information.', {
       k3x9: 'bo',
     });
-    expect(() =>
+    const after = applyChanges(
+      marked,
       untrackedFormat(marked, inside(marked, 'Useful'), callout('tip'), { author: ada }),
-    ).toThrow(EditError);
+    );
+    expect(body(after)).toBe('> [!TIP]\n> Useful <!--ins k3x9-->new <!--/k3x9-->information.\n');
+    expectEveryDecision('tip', marked, after, [], { inPlace: true });
   });
 });
 
