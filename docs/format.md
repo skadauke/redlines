@@ -2845,9 +2845,28 @@ it, one per line:
   own insertion removes it. Deleting your own moved row removes the row at its new place and leaves
   the old place a plain deletion. With Track Changes off the row goes as text, and what was pending in
   it goes with it.
-- **Rule 4, comments in a deleted row.** A comment in a row that leaves the table, deleted or
-  rejected (a moved row does not leave: it goes back with its comments, "Moving rows", below),
-  becomes a point comment at the start of the text of the first cell of the row below, or at the end
+- **Rule 4, comments in a deleted row.** A comment wholly in a row that is deleted with Track
+  Changes on stays in the deletion, its markers in the payload in the payload's encoding (§2.5), as
+  another person's mark stays in a replacement's old text (§3.12):
+  `<!--del k3x9 row=2 \| <!-\-cmt c9qf-\->Pears<!-\-/c9qf-\-> \| 5 \|-->`. While the deletion is
+  pending, the comment keeps its range: the original view reads the row with the comment on its
+  words, as the file before the deletion did, and the newest view has no row, so the comment is on
+  deleted text there, as a comment over a pending deletion of words is (§4, #1376). The rule
+  below is applied when the deletion is decided, not when it is made (#1475):
+  - **Rejecting the deletion** writes the row back from the payload, the comment's markers with it:
+    the file before the deletion, byte for byte, the comment on its words.
+  - **Accepting it** makes the comment a point comment, where the rule below puts one, with the
+    thread's `quote`, so that its note can say what it was on.
+  - **Every order** of the deletion's decision and the other decisions in the table reads alike
+    (micromark 4.0.2): a decision of another change takes the comment's markers with the row,
+    as it takes the rest of the payload.
+  - Resolving the thread keeps its markers in the payload; deleting it takes them out, as it takes
+    them out of the text. A reply, a like or an edit of the thread touches no marker.
+
+  A comment in a row that leaves the table otherwise (the row deleted with Track Changes off, a
+  tracked deletion accepted, or another person's pending row rejected; a moved row does not leave:
+  it goes back with its comments, "Moving rows", below) becomes a point comment at the start of
+  the text of the first cell of the row below, or at the end
   of the text of the last cell of the row above for the last row (and where the row below has no
   pipe at its start, which could not hold the marker, there too). A point at the end of a cell's text
   that ends in an unescaped backslash goes in front of the backslash, since after it the backslash
@@ -2860,13 +2879,24 @@ it, one per line:
   taken off the row above. Before, it stayed there with the closer written in front of it, which
   hid it after a closing pipe, and the deletion was refused (#295). A comment with a part that stays
   loses only the part in the row, and one with an end in the row keeps its other end, the end that
-  left standing where the point goes. A highlight has no point form and goes.
+  left standing where the point goes. That holds for a row deleted with Track Changes on too, at
+  once: a payload holds a mark's opener and closer together or neither (§3.12), so the end in the
+  row is moved when the row is deleted, and rejecting the deletion gives the row back without it. A
+  highlight has no point form and goes, when the row is deleted, tracked or not.
 - **Rules 3 and 4 for columns.** A column with another person's pending change in it, and a column
   that is another person's pending insertion or move, is deleted as a replacement of the table
   (§3.12), with their change in its old text; it can be moved, and its changes travel with it. Your own
   pending column is removed outright, deleting your own moved column removes the column at its new
   place and leaves the old place a plain deletion, and your own pending changes in a column you
-  delete fold into the deletion. A comment in a column that leaves the table, deleted or rejected,
+  delete fold into the deletion. A comment wholly in a cell of a column that is deleted with Track
+  Changes on stays in the deletion, in that cell's text in the payload, encoded, and keeps its range
+  while the deletion is pending, as in a row (rule 4):
+  `<!--del k3x9 col=2  <!-\-cmt c9qf-\->Count<!-\-/c9qf-\-> \n -\-\-\-\- \n 3     \n 5     -->`.
+  Rejecting the deletion writes the column back with the comment's markers, byte for byte; accepting
+  it makes the comment a point comment, as below, with its thread's `quote`; every order of the
+  decisions reads alike. A comment in a column that leaves the table otherwise (deleted with Track
+  Changes off, a tracked deletion accepted, another person's pending column rejected), and the end
+  in the column of one with a part outside it (at once, tracked or not, as in a row),
   becomes a point comment at the start of the text of the cell after it in the same row, or at the
   end of the text of the cell before it for the last column (in front of the mark of an alignment
   change that ends that cell, rule 5, and in front of an unescaped backslash that ends the text, as
