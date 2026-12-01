@@ -48,7 +48,6 @@ const BS: Step[] = ['Backspace'];
 const DEL: Step[] = ['Delete'];
 
 /** The words for taking the first numbered item out of its list at the start of the file. */
-const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
 
 /** Words for a join onto a setext heading: its underline can't be written again behind a marker. */
 const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
@@ -782,12 +781,13 @@ describe('At the start of the document, Track Changes on', () => {
       },
 
       {
-        // The line below would be the underline of a heading: no blank line keeps it apart.
+        // The line below would be the underline of a heading: a blank line keeps it the rule it
+        // was, with Track Changes on (a replacement of the list) and off (#291).
         name: 'a bullet above a line of dashes',
         doc: '- ‸one⏎---',
         keys: BS,
-        off: { caret: '‸one⏎---' },
-        on: { caret: '- ‸one⏎---', refusal: FIRST_NUMBERED },
+        off: { caret: '‸one⏎⏎---' },
+        on: { caret: '<sub - one>⏎‸one⏎</sub>⏎---', newest: 'one⏎⏎---' },
       },
       {
         name: 'an empty code block at the start of the document',
