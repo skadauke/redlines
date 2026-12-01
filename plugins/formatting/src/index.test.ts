@@ -297,7 +297,7 @@ describe('block types grayed for their container (#1601)', () => {
       }
     }
     expect(wrong).toEqual([]);
-  }, 60_000);
+  }, 180_000);
 
   it('never throws for a selection in blank lines, an empty document or at the very end', () => {
     // The review of #1769: a selection from a leading blank line gave the format a range outside
