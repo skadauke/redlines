@@ -15,6 +15,7 @@ import { readTables } from './table.ts';
 import type { TableRead } from './table.ts';
 import { isAlignMark } from './table-align.ts';
 import type { MarkRange, Parsed, TextChange } from './types.ts';
+import { originalView } from './views.ts';
 
 /** A change of a table's structure: a row or a column inserted, deleted or moved, an alignment. */
 const isStructure = (mark: MarkRange): boolean =>
@@ -91,4 +92,44 @@ function decidable(text: string, id: string): boolean {
     }
   }
   return false;
+}
+
+/**
+ * Whether a split has its marker on a line of the table at `table` in `text` (a table pasted in the
+ * middle of a paragraph, whose split after the table joins its last line to the paragraph below
+ * when it is rejected, #1804) and `changes` make the original view read otherwise than it did. An
+ * operation on the table, tracked, leaves the original text as it was; a row taken from the last
+ * line takes the paragraph's text into its deletion where it is written at the grain of a row, and
+ * the original view gets it twice.
+ */
+export function splitAfterMovesOriginal(
+  text: string,
+  table: number,
+  changes: readonly TextChange[],
+): boolean {
+  if (changes.length === 0) return false;
+  const parsed = parse(text);
+  const read = readTables(text, parsed).find((one) => one.from === table);
+  if (!read) return false;
+  const start = lineStart(text, read.from);
+  const end = tableEnd(read);
+  const beside = parsed.marks.some(
+    (mark) =>
+      mark.kind === 'split' &&
+      mark.segments.some(({ open }) => open.from >= start && open.from <= end),
+  );
+  if (!beside) return false;
+  const original = (file: string) => withoutComments(originalView(file).text);
+  return original(applyChanges(text, changes)) !== original(text);
+}
+
+/** `text` without the markers of its comments and highlights, whose points a row's move may move
+ * (§3.7, rule 4) where the text itself stays. */
+function withoutComments(text: string): string {
+  const parsed = parse(text);
+  const markers = parsed.marks
+    .filter((mark) => mark.kind === 'cmt' || mark.kind === 'hl')
+    .flatMap((mark) => mark.segments.flatMap(({ open, close }) => (close ? [open, close] : [open])))
+    .map((range) => ({ from: range.from, to: range.to, insert: '' }));
+  return applyChanges(text, markers);
 }

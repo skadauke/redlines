@@ -2768,7 +2768,12 @@ pending split in front of the table would strand (#1775): a table pasted after a
 Track Changes on is an insertion with a split in front of it, and accepting the insertion and
 rejecting the split joins the header to the paragraph, where the lines are no table and a row's or a
 column's mark could not be decided. The operation is written at the grain of a row or a column where
-rejecting the split leaves every such mark in a table, as the last row inserted below the table does. The words stay for what no unit holds (a table that is the whole text, where
+rejecting the split leaves every such mark in a table, as the last row inserted below the table does. A table pasted in the middle of a paragraph has a split after it as well, whose break the table's
+replacement can't hold alone (#1804): there the operation is written as the replacement of the
+paragraph, the table and the paragraph after it together, with the paste in its old text. So is
+an operation that would take the paragraph after such a table into a row's deletion (a row moved
+from the last line, which carries the split): a tracked operation leaves the original text as it
+was. The words stay for what no unit holds (a table that is the whole text, where
 the closer would stand alone on its line; a marker inside an unclosed comment; a row with no
 leading pipe; a header alignment while the header's row change is pending), where the person is
 asked and the operation or the paste is made without tracking, as §3.13 says (the app asks; a host
