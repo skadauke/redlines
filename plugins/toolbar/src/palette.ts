@@ -209,7 +209,8 @@ const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N
 /**
  * How well `entry` answers `query`, or null for no match. Every word of the query must start a word
  * of the entry (whole words: "ordered list" finds Numbered List, never "unordered"). A word of the
- * name scores best, and an earlier word and a shorter name better.
+ * name scores best, and an earlier word and a shorter name better. A word that is a synonym or the
+ * menu's word, whole, comes next, ahead of a name that merely starts with the word.
  */
 function score(entry: Entry, query: string): number | null {
   const wanted = wordsOf(query);
@@ -221,6 +222,10 @@ function score(entry: Entry, query: string): number | null {
     const inName = names.findIndex((each) => each.startsWith(word));
     if (inName >= 0) {
       total += (names[inName] === word ? 0 : 1) + inName * 0.1;
+    } else if (others.includes(word)) {
+      // A synonym that is the word itself ("picture" for Insert Image) beats a name that only
+      // starts with it ("Save a Copy with Pictures Inside"), and trails a name's own word.
+      total += 0.9;
     } else if (others.some((each) => each.startsWith(word))) {
       total += 5;
     } else return null;
