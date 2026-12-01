@@ -204,6 +204,21 @@ describe('where an alert’s type can not change (#311)', () => {
     }
   });
 
+  it('changes the type with Track Changes off where the alert ends in a fence or a rule (#1601)', () => {
+    // No closer goes at the end of the alert: the word is all that changes.
+    for (const text of [
+      '> [!NOTE]\n> Run:\n> ```bash\n> npm i\n> ```\n',
+      '> [!NOTE]\n> Run:\n>\n> ---\n',
+      '> [!NOTE]\n> Run:\n>\n> <div>x</div>\n',
+    ]) {
+      const after = applyChanges(
+        text,
+        untrackedFormat(text, inside(text, 'Run'), callout('tip'), { author: ada }),
+      );
+      expect(after, text).toBe(text.replace('[!NOTE]', '[!TIP]'));
+    }
+  });
+
   it('is refused inside code, and is made after front matter as anywhere', () => {
     expect(refusals('```\n> [!NOTE]\n> Body.\n```\n', 'Body')).toMatch(/code/);
     for (const text of [
@@ -230,13 +245,18 @@ describe('changing the type of an alert, with Track Changes off (#311)', () => {
     );
   });
 
-  it('refuses where a pending change holds the alert, as tracked formatting does', () => {
+  it("changes the type where another person's pending change is in the alert, which stays pending", () => {
+    // Tracked formatting refuses it; with Track Changes off the type is written beside the change,
+    // and every order of the decisions reads alike (format §2.6, "Track Changes off").
     const marked = file('> [!NOTE]\n> Useful <!--ins k3x9-->new <!--/k3x9-->information.', {
       k3x9: 'bo',
     });
-    expect(() =>
+    const after = applyChanges(
+      marked,
       untrackedFormat(marked, inside(marked, 'Useful'), callout('tip'), { author: ada }),
-    ).toThrow(EditError);
+    );
+    expect(body(after)).toBe('> [!TIP]\n> Useful <!--ins k3x9-->new <!--/k3x9-->information.\n');
+    expectEveryDecision('tip', marked, after, [], { inPlace: true });
   });
 });
 

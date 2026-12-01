@@ -51,7 +51,7 @@ import {
 import { EditError } from './errors.ts';
 import { holdsMisreadItem, marksApart, segmentName } from './format-apart.ts';
 import type { Apart } from './format-apart.ts';
-import { assertCalloutType, isBlockOp, planBlock } from './format-blocks.ts';
+import { assertCalloutType, BLOCK_UNTRACKED_WHAT, isBlockOp, planBlock } from './format-blocks.ts';
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds } from './edits-widen.ts';
@@ -1410,7 +1410,8 @@ function planFormat(
       // Another person's change in a block that the change leaves as it is, as a box that is
       // checked already, is not in the way.
       const near = paragraphRegion(planning, spans, paragraph);
-      const others = othersIn(planning, near);
+      // With Track Changes off, as for text (below), the walk of the untracked write tries them.
+      const others = tracked && othersIn(planning, near);
       let plan;
       try {
         if (parsed.marks.some(isTextChange)) {
@@ -1422,7 +1423,7 @@ function planFormat(
         throw others ? refused(IN_PARAGRAPH) : error;
       }
       if (!plan) continue;
-      if (others || othersIn(planning, plan.extent)) throw refused(IN_PARAGRAPH);
+      if (others || (tracked && othersIn(planning, plan.extent))) throw refused(IN_PARAGRAPH);
       taken = plan.extent.to;
       const lines = {
         from: Math.min(near.from, plan.extent.from),
@@ -1455,7 +1456,10 @@ function planFormat(
     // apart").
     const cell = cellAt(text, parsed, Math.max(from, paragraph.from), Math.min(to, paragraph.to));
     const near = cell?.content ?? paragraphRegion(planning, spans, paragraph);
-    if (!typing) {
+    // With Track Changes off, outside a table's cells, the syntax is written beside them: the walk
+    // of the untracked write tries every order of their decisions (format §2.6, "Track Changes
+    // off"), and refuses what reads otherwise in one.
+    if (!typing && (tracked || cell)) {
       // A cell in another person's inserted row is theirs as long as the row is pending.
       const row = cell?.table.rows[cell.row]?.insertion;
       const mark =
@@ -1493,6 +1497,30 @@ const SELF_CHECK =
 
 const NEAR_PENDING =
   "This formatting can't be written next to these pending changes: deciding them could leave stray syntax. Accept or reject them first.";
+
+/**
+ * What a tracked format change can't be, where one of these refusals stops it and no unit holds it
+ * either, in the words of the question that offers to make it without tracking (#1601): the editor
+ * asks "Formatting beside pending changes can't be tracked. Make the edit without tracking?" where
+ * `untrackedFormat` makes it. The words are the audit's; the refusals keep theirs.
+ */
+const UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
+  [IN_PARAGRAPH, "Formatting beside pending changes can't be tracked."],
+  [READS_OTHERWISE, "This formatting can't be tracked here."],
+  [JOINS, "This formatting can't be tracked next to your new paragraph."],
+  [JOINS_MARKED, "This formatting can't be tracked here."],
+  [BOX_START, "This formatting can't be tracked next to a pending change."],
+  [STRADDLES, "This formatting runs across a pending change and can't be tracked."],
+  [SELF_CHECK, "This formatting can't be tracked exactly."],
+  [NEAR_PENDING, "This formatting can't be tracked next to these pending changes."],
+  ...BLOCK_UNTRACKED_WHAT,
+]);
+
+/** What a tracked format change that was refused with `message` can't be, in the question's
+ * words, where the question is asked (`UNTRACKED_WHAT`); undefined where the refusal stays. */
+export function untrackedWhat(message: string): string | undefined {
+  return UNTRACKED_WHAT.get(message);
+}
 
 /** Why a block change counts marks that a bulleted list would leave apart. */
 const REREAD = ' The lines below would be read again.';

@@ -12,14 +12,14 @@
 
 import {
   Annotation,
-  type ChangeSet,
+  ChangeSet,
   type EditorSelection,
   type EditorState,
   Facet,
   StateEffect,
   StateField,
   type Text,
-  type Transaction,
+  Transaction,
 } from '@codemirror/state';
 import { type EditorView, ViewPlugin } from '@codemirror/view';
 
@@ -269,4 +269,50 @@ export const untrackedAsking = ViewPlugin.fromClass(
 /** The annotations of a transaction, which CodeMirror reads by type and keeps in a list. */
 export function annotationsOfTransaction(tr: Transaction): readonly Annotation<unknown>[] {
   return (tr as unknown as { annotations?: readonly Annotation<unknown>[] }).annotations ?? [];
+}
+
+/**
+ * A command's edit that Track Changes can't hold, and that is made without tracking (`changes`, on
+ * the document as it is): asked about in the words of `title` ("Formatting beside pending changes
+ * can't be tracked. Make the edit without tracking?"), and made on Make Edit; made at once where the
+ * person answered already (#1601). False where there is no host to ask, and nothing is done.
+ */
+export function askUntrackedEdit(
+  view: EditorView,
+  edit: {
+    title: string;
+    changes: readonly { from: number; to: number; insert: string }[];
+    userEvent: string;
+    annotations: readonly Annotation<unknown>[];
+  },
+): boolean {
+  const { state } = view;
+  if (!state.facet(untrackedAskFacet)) return false;
+  const changes = ChangeSet.of(
+    edit.changes.map(({ from, to, insert }) => ({ from, to, insert })),
+    state.doc.length,
+  );
+  const annotations = [Transaction.userEvent.of(edit.userEvent), ...edit.annotations];
+  const now = Date.now();
+  if (answeredAlready(state, 'untrackable', now, edit.title)) {
+    view.dispatch({
+      changes,
+      annotations: [...annotations, untrackedAnswerAnnotation.of(true)],
+      effects: runOf('untrackable', now, edit.title),
+      scrollIntoView: true,
+    });
+    return true;
+  }
+  view.dispatch({
+    effects: heldEditEffect.of({
+      reason: 'untrackable',
+      words: { title: edit.title },
+      doc: state.doc,
+      changes,
+      selection: undefined,
+      annotations,
+      scrollIntoView: true,
+    }),
+  });
+  return true;
 }
