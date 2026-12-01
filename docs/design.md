@@ -110,11 +110,13 @@ website shows eleven of these rows, those only Redlines has first, and `npm run 
 | AI agents suggest changes in their own name |    ✅    |  ❌  |     ❌      |   ❌   |   ❌    |
 | Word files with tracked changes, in and out |    ✅    |  ✅  |     ✅      |   ❌   |   ❌    |
 | Quarto files to Word, with tracked changes  |    ✅    |  ❌  |     ❌      |   ❌   |   ❌    |
+| Citation lookup (DOI, Crossref, PubMed)     |    ✅    |  ❌  |     ❌      |   ❌   |   ✅    |
 | Desktop app for Mac, Windows and Linux      | Planned  |  ❌  |     ❌      |   ❌   |   ✅    |
 | Embeddable editor component                 | Planned  |  ❌  |     ❌      |   ❌   |   ✅    |
 | Free and open source                        |    ✅    |  ❌  |     ❌      |   ❌   |   ✅    |
 
-The Mac app is built; Windows and Linux are planned (§10). Live collaboration with people is built
+The citation row is Insert › Citation… (§5.12, #1603), and VS Code has it through the Quarto
+extension's visual editor. The Mac app is built; Windows and Linux are planned (§10). Live collaboration with people is built
 between windows of one Mac and planned across networks (§7). The editor is not yet published as a
 package others can embed: the packages are private, and the website's embed is a demo. R Markdown
 and Quarto files are edited with their divs, callouts, citations, cross-references, includes and

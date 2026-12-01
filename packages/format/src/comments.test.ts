@@ -281,16 +281,42 @@ describe('addComment', () => {
     expect(parse(result).warnings.map((w) => w.code)).toEqual([]);
   });
 
-  it('refuses a range whose ends are in code, where the anchor would not be read', () => {
+  it('anchors a range whose ends are in a code span on the whole span (#1601)', () => {
+    // As the refusal of it told the person to do: the markers stand outside the span, where they
+    // are read.
     const text = 'Use `code` here.';
-    expect(() => addComment(text, { from: 6, to: 8 }, 'Hm', context(ada, ['c9qf']))).toThrow(
-      EditError,
-    );
-    expect(() => addComment(text, { from: 6, to: 8 }, 'Hm', context(ada, ['c9qf']))).toThrow(
+    const commented = (range: { from: number; to: number }) =>
+      applyChanges(text, addComment(text, range, 'Hm', context(ada, ['c9qf'])).changes).split(
+        '\n\n<!-- redlines',
+      )[0];
+    expect(commented(at(text, '`code`'))).toBe('Use <!--cmt c9qf-->`code`<!--/c9qf--> here.');
+    expect(commented({ from: 6, to: 8 })).toBe(commented(at(text, '`code`')));
+    expect(commented({ from: 5, to: 9 })).toBe(commented(at(text, '`code`')));
+    // A range from outside into the span takes the span in at that end.
+    expect(commented({ from: 0, to: 7 })).toBe('<!--cmt c9qf-->\n\nUse `code`<!--/c9qf--> here.');
+    // An HTML comment is still no place.
+    const html = 'A <!-- a note -->b.';
+    expect(() => addComment(html, { from: 6, to: 10 }, 'Hm', context(ada, ['c9qf']))).toThrow(
       "can't be anchored inside code",
     );
-    // The whole code span is fine.
-    expect(() => addComment(text, at(text, '`code`'), 'Hm', context(ada, ['c9qf']))).not.toThrow();
+  });
+
+  it("anchors a range that ends after a row's last pipe whatever backticks the file holds (review of #1778)", () => {
+    // micromark drops a closer after a row's trailing pipe from the table: that is no code, and a
+    // backtick elsewhere in the file changes nothing.
+    const table = '| a | b |\n|---|---|\n| c | z |\n\nAfter.';
+    for (const lead of ['Plain here.', 'Use `x` here.']) {
+      const text = `${lead}\n\n${table}`;
+      const row = text.indexOf('| c');
+      for (const from of [row + 2, 0]) {
+        const range = { from, to: text.indexOf('z |') + 3 };
+        const written = applyChanges(
+          text,
+          addComment(text, range, 'Hm', context(ada, ['c9qf'])).changes,
+        );
+        expect(written, `${lead} ${from}`).toContain('| z |<!--/c9qf-->');
+      }
+    }
   });
 
   it('throws a RangeError for a range outside the text', () => {
@@ -694,8 +720,8 @@ describe('attachThread', () => {
   });
 
   it('is refused where a comment would be, and for a thread that is not there', () => {
-    const code = file('Text `code here` more.', {}, thread('c8d2'));
-    expect(() => attachThread(code, 'c8d2', at(code, 'de he'), context(bo, ['m4vf']))).toThrow(
+    const code = file('Text <!-- a note here --> more.', {}, thread('c8d2'));
+    expect(() => attachThread(code, 'c8d2', at(code, 'te he'), context(bo, ['m4vf']))).toThrow(
       EditError,
     );
     expect(() =>
