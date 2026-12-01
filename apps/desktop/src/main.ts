@@ -174,6 +174,7 @@ import { fieldSpelling } from './ui/field-spelling.ts';
 import { createDevLog, tauriDevLogLink, type MarkState } from './dev-log.ts';
 import { noteCommands, showBugMenu } from './dev-log-menu.ts';
 import { eventContext, logNotices } from './dev-log-notices.ts';
+import { linkedNotice } from './linked-notices.ts';
 import { runTour } from './onboarding.ts';
 import { requestWelcome, watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
@@ -300,7 +301,19 @@ installContextMenus(document, {
 const devLog = await createDevLog(isTauri ? tauriDevLogLink() : null);
 // Each notice is a line of it, and a refusal, whoever says it, is an entry too (dev-log-notices.ts,
 // #1561): the editor's own through `onNotice`, and a command's through `refuse`.
-const notices = logNotices(notice, devLog, () => eventContext(editor, controller.state.name));
+const notices = logNotices(
+  notice,
+  devLog,
+  () => eventContext(editor, controller.state.name),
+  (message) => {
+    const linked = linkedNotice(message, {
+      openPreferences: () => openPreferencesPane('general'),
+      openInPlain: () => editor.showView('raw'),
+    });
+    if (linked) notifications.show(linked);
+    return linked !== null;
+  },
+);
 if (devLog.enabled) devLog.watchKeys(document);
 // The warnings and refusals that stay are cards at the top center, in the notice's column; news and
 // questions are in the lower right (ui/messages.ts, #1556).
@@ -3187,6 +3200,7 @@ if (isTauri) {
   if (import.meta.env.DEV) {
     exposeForJourneys(editor, controller, {
       dockToolbar: (docked) => toolbar.setAtBottom(docked),
+      refuse: notices.fromEditor,
       // The offer Report a Problem makes (the page has no report to make it from).
       askAboutRefusals: (kept, fit) =>
         askAboutRefusals({ container: app, kept, fit, restoreFocus: () => editor.focus() }),

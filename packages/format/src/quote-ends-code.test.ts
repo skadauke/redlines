@@ -67,3 +67,44 @@ describe('an edit that ends a quote around an item, with code after it (#1518)',
     }
   }
 });
+
+// The same three shapes with a block right after the quote, past a blank line: a paragraph, another
+// quote, or a paragraph with another person's mark (the review of #1759). The quote's replacement
+// wrote its closer in that blank line, and the paragraph went on from the closer's line, which the
+// gate refused: no rung held the edit. The closer stands before the blank line now, which stays.
+describe('the same, with a block after the quote (#1518)', () => {
+  const tails: [label: string, tail: string, marks?: Record<string, string>][] = [
+    ['a paragraph', '\n\nafter'],
+    ['another quote', '\n\n> other'],
+    [
+      'a paragraph with another person’s insertion',
+      '\n\nafter<!--ins bcd2-->z<!--/bcd2-->',
+      { bcd2: 'bo' },
+    ],
+  ];
+  for (const crlf of [false, true]) {
+    for (const [label, body, edit] of shapes) {
+      for (const [after, tail, marks] of tails) {
+        it(`${label}, ${after}${crlf ? ', CRLF' : ''}`, () => {
+          let text = file(body + tail, marks);
+          let change = edit;
+          if (crlf) {
+            const lines = (text.slice(0, edit.from).match(/\n/g) ?? []).length;
+            text = text.replaceAll('\n', '\r\n');
+            change = {
+              from: edit.from + lines,
+              to: edit.to + lines,
+              insert: edit.insert.replaceAll('\n', '\r\n'),
+            };
+          }
+          const ids = ['k3x9', 'q2hw', 'g4hz', 'b5cd', 'm7np', 'r8st'];
+          const out = applyChanges(text, trackedEdits(text, [change], context(ada, ids)).changes);
+          // Written as the quote's replacement (refused before), and every order reads alike.
+          expect(out).toContain('<!--sub ');
+          expect(out).not.toMatch(/\n> {5}\S[^\n]*<!--\/\w+-->/);
+          expectSound(`${label}, ${after}`, out);
+        }, 60_000);
+      }
+    }
+  }
+});
