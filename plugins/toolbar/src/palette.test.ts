@@ -105,6 +105,28 @@ describe('searching the palette', () => {
     expect(names('picture')).toEqual(['Insert Image']);
   });
 
+  it('puts a whole synonym ahead of a name that only starts with the word', () => {
+    // File › Save a Copy with Pictures Inside… is a line of the palette too (#1192): a person who
+    // types "picture" wants Insert Image first, and still finds the copy.
+    const withCopy: AppCommand[] = [
+      ...APP,
+      {
+        id: 'menu.File/Save a Copy with Pictures Inside…',
+        title: 'Save a Copy with Pictures Inside',
+        synonyms: ['File'],
+        run: () => {},
+      },
+    ];
+    const found = search(
+      entriesOf(COMMANDS, state, withCopy, () => {}),
+      'picture',
+    );
+    expect(found.map((entry) => entry.name)).toEqual([
+      'Insert Image',
+      'Save a Copy with Pictures Inside',
+    ]);
+  });
+
   it('finds a setting by a synonym', () => {
     expect(names('dark mode')).toEqual(['Appearance']);
   });
