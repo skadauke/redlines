@@ -522,7 +522,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/format-blocks.ts', 'NO_ROOM', 'widen', 'inventory #21'],
   ['packages/format/src/format-blocks.ts', 'NUMBERED_CHILD', 'widen', 'inventory #18'],
   ['packages/format/src/format-blocks.ts', 'NUMBERED_UNDER', 'widen', 'inventory #29'],
-  ['packages/format/src/format-blocks.ts', 'ONE_LINE', 'widen', 'inventory #25'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'ONE_LINE',
+    'widen',
+    "inventory #25: the lines are joined with Track Changes off, and tracked the block is replaced (#1601); the fine form, and a line that ends in a hard break's backslash, keep it",
+  ],
   ['packages/format/src/format-blocks.ts', 'OWN_FIRST', 'widen', 'inventory #39'],
   ['packages/format/src/format-blocks.ts', 'PLACE', 'widen', 'inventory #33'],
   ['packages/format/src/format-blocks.ts', 'PULLS_IN', 'widen', 'inventory #28'],
