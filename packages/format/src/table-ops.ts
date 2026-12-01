@@ -8,7 +8,7 @@ import { lineEnd } from './blocks.ts';
 import { applyChanges, eolOf } from './changes.ts';
 import { EditError } from './errors.ts';
 import { widenedTableEdit } from './table-widen.ts';
-import { strandedBySplit } from './table-stranded.ts';
+import { splitAfterMovesOriginal, strandedBySplit } from './table-stranded.ts';
 import { Untrackable } from './widen.ts';
 import { addPerson, changesBetween, commitEdit, workingLedger } from './edit-support.ts';
 import type { CommitOptions } from './edit-support.ts';
@@ -1545,15 +1545,16 @@ export function tableEdit(text: string, op: TableOp, ctx: EditContext): TableEdi
       }
     }
     // A change of the table's rows or columns that rejecting a split in front of the table would
-    // strand, the table joined to the line above (#1775): written as a replacement of the table,
-    // where a unit holds it.
+    // strand, the table joined to the line above (#1775), or that the split after a table pasted
+    // mid-paragraph makes read otherwise in the original view (#1804): written as a replacement of
+    // the table, where a unit holds it, or of the table with the block beside it.
     if (
       op.kind !== 'deleteTable' &&
       op.kind !== 'fillCells' &&
-      strandedBySplit(text, fine.changes)
+      (strandedBySplit(text, fine.changes) || splitAfterMovesOriginal(text, op.table, fine.changes))
     ) {
       try {
-        return widenedTableEdit(text, op, ctx);
+        return widenedTableEdit(text, op, ctx, true);
       } catch (second) {
         if (!(second instanceof EditError) && !(second instanceof Untrackable)) throw second;
       }
