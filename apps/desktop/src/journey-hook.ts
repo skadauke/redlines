@@ -20,6 +20,11 @@ interface JourneyHook {
   openFile(path: string, text: string): Promise<void>;
   /** Keeps `text` as the chats of a document at `key` that is gone: the list of moved chats shows it. */
   keepMovedChat(key: string, text: string): Promise<void>;
+  /**
+   * Says a refusal the way the editor's `onNotice` does, for one that no state of the page reaches
+   * (a missing author: the page always has one).
+   */
+  refuse(message: string): void;
   /** Whether the parse covers the middle of the viewport: the text there is styled, not plain. */
   parsedAtViewport(): boolean;
 }
@@ -35,7 +40,7 @@ export function exposeForJourneys(
   controller: DocumentController,
   menu: Pick<
     JourneyHook,
-    'menuRow' | 'openFile' | 'dockToolbar' | 'askAboutRefusals' | 'keepMovedChat'
+    'menuRow' | 'openFile' | 'dockToolbar' | 'askAboutRefusals' | 'keepMovedChat' | 'refuse'
   >,
 ): void {
   const parsedAtViewport = () => {
