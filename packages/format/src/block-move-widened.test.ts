@@ -4,13 +4,13 @@
 // the file: every order of the decisions reads alike, rejecting the replacement gives the move back
 // pending, and accepting it never leaves the block at both places. Before, the old text took the copy
 // alone, the link was dropped, and deciding a split in that old text kept a break that the same
-// decision in the file took away.
+// decision in the file took away. A format change of text in the copy is written in the copy now, as
+// a mark of its own (`block-move-copy-format.test.ts`).
 
 import { describe, expect, it } from 'vitest';
 import { blockRunAt, trackedBlockMove } from './block-move.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject, rejectAll, rejectMarks } from './decide.ts';
-import { trackedFormat } from './formatting.ts';
 import { expectEveryOrderRead } from './oracle.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { parse } from './parse.ts';
@@ -55,20 +55,6 @@ const typed =
       ),
     );
 
-/** Bo makes the copy's `find` bold. */
-const bolded =
-  (find: string): Step =>
-  (text) =>
-    applyChanges(
-      text,
-      trackedFormat(
-        text,
-        rangeOf(text, find),
-        { kind: 'inline', format: 'bold', on: true },
-        { ...context(bo), random: source(12) },
-      ).changes,
-    );
-
 /** Bo's operation on the moved table, the last in the file. */
 const tableOp =
   (op: (table: number) => TableOp): Step =>
@@ -104,8 +90,6 @@ const T = [
 
 const cases: [string, string[], string, Step][] = [
   ['Bo deletes the whole copy', P, 'Two old', typed('Two old words.', 0, 14, '')],
-  ['Bo bolds a word of the copy', P, 'Two old', bolded('old')],
-  ['Bo bolds a word in a cell of a moved table', T, '| A |', bolded('Ada')],
   [
     'Bo deletes a row of a moved table',
     T,
