@@ -962,7 +962,12 @@ away.
   a block of its own in the new block (a list marker, a `>`, a `#`, a fence, a thematic break or an
   HTML block at its start, as a heading `# 1. Intro` would as a paragraph), where a box at the start of
   its text would make a bulleted or numbered item a task, and where the block after the blank line is
-  indented far enough to become the new list item's.
+  indented far enough to become the new list item's. That block is read in every decision of the
+  pending changes in the lines after the block, as far as the first line with text and no marker,
+  accepting or rejecting each in every order (#1827): another person's change of its indentation,
+  a paragraph they inserted or deleted in front of it, can bring it to the new item's column in one
+  decision while the text as it stands keeps it apart. A line right under a paragraph's text goes on
+  with it in every decision, as a lazy line does, and is no block after it.
 - A list item changes between the types of list (`ul`, `ol`, `task`) wherever it is, nested or not,
   except where a numbered item after it and the lines under it would then be read into it. Where
   its marker gets wider (`- ` to `1. `), its text starts a column further in, and the lines under
@@ -989,9 +994,13 @@ away.
   there, each read at the column it starts at, its quote markers included; and a child three
   columns past the text of `1. `, four past that of `- `, would be code): there the new marker
   gets the spaces that keep its text at the old column, `-  ` for `1. `, and nothing under it
-  moves. Rejecting writes the old marker back, as for any type. More than four spaces after a
-  marker would start code, so an item whose text starts further in than that is refused, and so
-  is a numbered item that doesn't start at 1 where nothing shows it is an item (no item of its list
+  moves. The lines under it are read so in every decision of the pending changes in them, as for a
+  block made a list item (above): where another person's change brings such a line there in one
+  decision, the new marker gets the spaces too, and a wider one, which can't move a line the text
+  doesn't show there, is refused with the words of a wider bullet (#1827).
+  Rejecting writes the old marker back, as for any type. More than four spaces after a marker
+  would start code, so an item whose text starts further in than that is refused, and so is a
+  numbered item that doesn't start at 1 where nothing shows it is an item (no item of its list
   above it, and no blank line under text that isn't code): a bullet there would start a list where
   the number is read as text. Both say: "This
   item can't get a narrower bullet: lines under it that are not part of it now would be read as
