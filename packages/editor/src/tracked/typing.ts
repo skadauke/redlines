@@ -1340,6 +1340,11 @@ function emptiedParagraph(
   for (let next; (next = /^<!--split [a-z0-9]+-->/.exec(doc.sliceString(after, after + 40)));) {
     after += next[0].length;
   }
+  // A paragraph of its own: a blank line, or the end of the body, after it (a deletion of the
+  // break after it, Delete at its end, joined the next block into it).
+  const rest = doc.sliceString(after, Math.min(doc.length, after + 200));
+  const ledger = parsed.ledgerRange?.from ?? doc.length;
+  if (after < ledger && !/^\n[ \t>]*\n/.test(rest)) return null;
   try {
     if (found.index === 0) {
       if (mark.kind !== 'ins') return null;
@@ -1351,7 +1356,6 @@ function emptiedParagraph(
     }
     // Its last paragraph: the split and the text go, with the split's entry, and the breaks go in
     // after the mark's closer.
-    const ledger = parsed.ledgerRange?.from ?? doc.length;
     const entry = reject(doc.toString(), split.id).filter((change) => change.from >= ledger);
     const gone = { from: segment.content.from + found.index, to: edit.to, insert: '' };
     const at = after - (gone.to - gone.from);
