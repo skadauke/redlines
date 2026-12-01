@@ -2760,11 +2760,14 @@ that the text of a cell a mark ends is the text in front of the closer.
 - A new header row has the marker in its first header cell. The old header becomes body row 1, and
   rejecting the insertion makes it the header again. Making an existing row the header is a move
   to the top.
-- **The table's end.** Closers and splits after the closing pipe of the last row, and nothing else,
-  end marks that the whole table stands in: the insertion of a moved table's copy and its split
-  (§3.14), or someone's insertion of the table. They are the table's end, not the last row's. A row
-  inserted below the last one goes in front of them, in those marks, so that rejecting the move or
-  the insertion takes it with the table; a row moved there, or the last row moved up, leaves them
+- **The table's end.** Closers of insertions and splits after the closing pipe of the last row, and
+  nothing else, end marks that the whole table stands in: the insertion of a moved table's copy and
+  its split (§3.14), or someone's insertion of the table. A comment's or a highlight's closer there
+  is the row's, as any annotation in a row is, and so is what stands in front of it. They are the
+  table's end, not the last row's. A row inserted below the last one goes in front of them, in
+  those marks, so that rejecting the move or the insertion takes it with the table (where a pending
+  split in front of the table would strand it there, #1775, it goes after them, as below); a row
+  moved there, or the last row moved up, leaves them
   at the end of the table's last line; and a row's old text (a moved or deleted row's payload) is
   the row without them, read on its own where the table is in no original view (#1517). Rows and
   columns kept as deletions below such a table would stand outside those marks: deleting or

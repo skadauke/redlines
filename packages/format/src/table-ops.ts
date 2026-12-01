@@ -12,6 +12,7 @@ import { splitAfterMovesOriginal, strandedBySplit } from './table-stranded.ts';
 import { Untrackable } from './widen.ts';
 import { addPerson, changesBetween, commitEdit, workingLedger } from './edit-support.ts';
 import type { CommitOptions } from './edit-support.ts';
+import { recordIds } from './edits-widen.ts';
 import { idsIn, newId } from './ids.ts';
 import { encodePayload } from './payload.ts';
 import { parse } from './parse.ts';
@@ -300,13 +301,15 @@ function headerCheck(op: TableOp & { kind: 'insertRows' }, table: TableRead, par
 }
 
 /** Where the new rows go: the end of the line of the row they go below, and below the last row, in
- * front of the markers that end the table (`tableTail`), so that they are in the marks it stands in. */
-function insertionPoint(table: TableRead, text: string, after: number): number {
+ * front of the markers that end the table (`tableTail`), so that they are in the marks it stands in.
+ * With `inTail` false, below the last row is after those markers, outside the marks (`tableEdit`
+ * writes it so where the rows inside them would be stranded by a split, #1775). */
+function insertionPoint(table: TableRead, text: string, after: number, inTail = true): number {
   if (!Number.isInteger(after) || after < 0 || after >= table.rows.length) {
     throw new EditError('That row is no longer there.');
   }
   if (after === 0) return table.delimiter.to;
-  const tail = after === table.rows.length - 1 ? tableTail(text, table) : null;
+  const tail = inTail && after === table.rows.length - 1 ? tableTail(text, table) : null;
   return tail?.from ?? lineEnd(text, table.rows[after]?.from ?? table.to);
 }
 
@@ -721,8 +724,15 @@ function moveRows(
  *
  * @throws EditError when the operation is refused, or the ledger can't be read.
  */
-/** The operation at the grain it was made, refused where its rules say so (`tableEdit` widens). */
-export function fineTableEdit(text: string, op: TableOp, ctx: EditContext): TableEdit {
+/** The operation at the grain it was made, refused where its rules say so (`tableEdit` widens).
+ * `inTail` false writes rows below the last one after the markers that end the table
+ * (`insertionPoint`). */
+export function fineTableEdit(
+  text: string,
+  op: TableOp,
+  ctx: EditContext,
+  inTail = true,
+): TableEdit {
   return withDialect(ctx.dialect, () => {
     const parsed = parse(text);
     // A table in the new text of a pending replacement takes no mark of its own there (a decision of
@@ -768,7 +778,7 @@ export function fineTableEdit(text: string, op: TableOp, ctx: EditContext): Tabl
       ledger.marks[id] = entry;
       lines.push(rowText(table, text, `<!--ins ${id} row-->`, op.texts?.[i]));
     }
-    const body = insertBody(text, table, op, eol, lines);
+    const body = insertBody(text, table, op, eol, lines, inTail);
     const changes = commitEdit(text, body, ledger, { parsed, created: ids });
     return { changes, caret: caretOf(applyChanges(text, changes), table, op) };
   });
@@ -800,6 +810,7 @@ function insertBody(
   op: TableOp & { kind: 'insertRows' },
   eol: string,
   lines: readonly string[],
+  inTail = true,
 ): TextChange[] {
   const index = op.after + 1;
   const shifted = table.deletions.map((d) =>
@@ -811,7 +822,7 @@ function insertBody(
   if (!Number.isInteger(op.after) || op.after >= table.rows.length) {
     throw new EditError(NO_SUCH_ROW);
   }
-  const at = insertionPoint(table, text, op.after);
+  const at = insertionPoint(table, text, op.after, inTail);
   return [
     { from: at, to: at, insert: lines.map((line) => eol + line).join('') },
     ...setPositions(text, table, shifted),
@@ -1556,8 +1567,9 @@ export function tableEdit(text: string, op: TableOp, ctx: EditContext): TableEdi
     } catch (first) {
       if (!(first instanceof EditError) && !(first instanceof Untrackable)) throw first;
     }
+    const recorded = recordIds(ctx);
     try {
-      fine = fineTableEdit(text, op, ctx);
+      fine = fineTableEdit(text, op, recorded.ctx);
     } catch (error) {
       if (!(error instanceof EditError) || !WIDENABLE.includes(error.code ?? 'markup')) throw error;
       // A request with no meaning (the last column, rows already there, columns already aligned that
@@ -1575,11 +1587,19 @@ export function tableEdit(text: string, op: TableOp, ctx: EditContext): TableEdi
     // strand, the table joined to the line above (#1775), or that the split after a table pasted
     // mid-paragraph makes read otherwise in the original view (#1804): written as a replacement of
     // the table, where a unit holds it, or of the table with the block beside it.
-    if (
-      op.kind !== 'deleteTable' &&
-      op.kind !== 'fillCells' &&
-      (strandedBySplit(text, fine.changes) || splitAfterMovesOriginal(text, op.table, fine.changes))
-    ) {
+    const strands = (edit: TableEdit) =>
+      strandedBySplit(text, edit.changes) || splitAfterMovesOriginal(text, op.table, edit.changes);
+    if (op.kind !== 'deleteTable' && op.kind !== 'fillCells' && strands(fine)) {
+      // Rows below the last one, written inside the marks that end the table (#1517), which a split in
+      // front of it would strand: after those marks, as #1775 writes them, where that strands nothing.
+      if (op.kind === 'insertRows') {
+        try {
+          const outside = fineTableEdit(text, op, recorded.replay(), false);
+          if (!strands(outside)) return outside;
+        } catch (second) {
+          if (!(second instanceof EditError)) throw second;
+        }
+      }
       try {
         return widenedTableEdit(text, op, ctx, true);
       } catch (second) {

@@ -48,9 +48,25 @@ export function tableTail(text: string, table: TableRead): Range | null {
   return length > 0 ? { from: last.to - length, to: last.to } : null;
 }
 
-/** The length of the closers and splits after a row's closing pipe (`tableTail`), or 0. */
+/** A closer or a split, the parts of a table's tail. */
+const TAIL_PART = /<!--(?:\/(\w+)|split \w+)-->/g;
+
+/**
+ * The length of the closers and splits after a row's closing pipe (`tableTail`), or 0. Only the
+ * closers of insertions and the splits at the end are the table's end: a comment's or a highlight's
+ * closer, and what stands in front of it, is the row's, as any annotation in a row is.
+ */
 export function rowTail(text: string, row: TableRowRead): number {
-  return TAIL.exec(text.slice(row.from, row.to))?.[1]?.length ?? 0;
+  const run = TAIL.exec(text.slice(row.from, row.to))?.[1];
+  if (!run) return 0;
+  let start = 0;
+  for (const part of run.matchAll(TAIL_PART)) {
+    const id = part[1];
+    if (id !== undefined && !new RegExp(`<!--ins ${id}(?:-->| )`).test(text)) {
+      start = part.index + part[0].length;
+    }
+  }
+  return run.length - start;
 }
 
 /** Where a row's own text ends: before the table's tail, for the last row (`tableTail`). */
