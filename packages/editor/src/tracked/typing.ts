@@ -1295,6 +1295,8 @@ function throughOpenParagraph(
   // A paragraph of its own: the Return's break, a blank line, first. Where the Return wrote a line
   // of the block above (a single break), the edit is written as typed.
   if (!/^\n[ \t>]*\n/.test(insert)) return null;
+  // Not after a table, a picture or a tag alone, whose last line the split would change.
+  if (!splitsFromText(state, pos)) return null;
   // The caret goes after what was typed, which the insertion may hold line breaks after.
   const length = (doc.sliceString(from, edit.from) + edit.insert).replace(
     /<!--split [a-z0-9]+-->/g,
@@ -1302,6 +1304,35 @@ function throughOpenParagraph(
   ).length;
   const at = { from: pos, to: pos, insert, main: edit.main };
   return { back, text, edit: at, caret: { at: start, length }, item: false };
+}
+
+/** An image alone in its paragraph: `![…](…)`, with pandoc's attributes or not, or an `<img>` tag. */
+const PICTURE = /^(?:!\[[^\]]*\]\([^)]*\)(?:\{[^}]*\})?|<img\b[^<>]*>)$/i;
+
+/** A line that is one HTML tag alone, which starts an HTML block only while nothing follows it. */
+const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
+
+/**
+ * Whether the paragraph typed below the text that ends at `pos` (the same in the document and in the
+ * file's text, since the open paragraph is below it) may start with a split at the end of that text
+ * (`throughOpenParagraph`, #1826). Not after a table's last row: with the split rejected and the
+ * insertion accepted, the text would stand after the row's last pipe, a cell past the header's that
+ * every reader drops, so that what was accepted shows nowhere. Nor after an image alone in its
+ * paragraph, which a marker on its line keeps from being a figure (format §3.3), nor after a tag
+ * alone on its line, whose HTML block a marker after it makes a paragraph while the change is
+ * pending. There the text is written on its own line below the block, as ↓ at the end of the
+ * document wrote it (#514), and the block's lines are left as they are. False where the parse
+ * hasn't reached `pos`.
+ */
+function splitsFromText(state: EditorState, pos: number): boolean {
+  const tree = syntaxTree(state);
+  if (tree.length < pos) return false;
+  for (let node: SyntaxNode | null = tree.resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === 'Table') return false;
+    if (node.name === 'Paragraph') return !PICTURE.test(state.sliceDoc(node.from, pos).trim());
+    if (node.name === 'HTMLBlock') return !LONE_TAG.test(state.sliceDoc(node.from, pos));
+  }
+  return true;
 }
 
 /**

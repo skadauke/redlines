@@ -374,6 +374,10 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
 
+- Rejecting a paragraph typed below a table, an image alone, a tag alone or a rule at the end of a
+  file that ends with a line break leaves blank lines after the block, which nothing reads (#1847):
+  the paragraph's opener sits alone on its line there (format §3.4), and no form yet takes its blank
+  line back with it. Main has the same; #1846 chose it over a marker on the block's own line.
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert
   (#443, #1098). Left: typing before a deletion that empties a bullet.

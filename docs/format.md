@@ -1677,6 +1677,22 @@ like any typed one, the break before it a split of the author's own inside it
 the empty paragraph, #1826), and reads the same in every order of decisions. Backspace takes back the Returns one by one, byte for byte. A paragraph that holds
 `&nbsp;` with other text, or inside a table cell, a list item or a quote, is ordinary text.
 
+**A paragraph typed below a block.** With Track Changes on, a paragraph typed in the empty
+paragraph that Return (or ↓ at the end of the document) opens below a paragraph, a heading, a quote,
+an alert or an HTML block (but a tag alone on its line, below) is one insertion at the end of that block's last line, the break first as
+a split of the author's own: `> quoted words<!--ins k3x9--><!--split m2b4-->\n\nx<!--/k3x9-->`
+(#1826). Rejecting it gives the file back byte for byte; rejecting only the split joins the text to
+the line above, as any rejected split does. Below a table, an image alone in its paragraph (with
+pandoc's attributes or not) or a tag alone on its line, it is an insertion of its own, its opener
+alone on a line after a blank line (`| 1 | 2 |\n\n<!--ins k3x9-->\n\nx<!--/k3x9-->`, #514), and
+the block's lines are left as they are: a split ending a table's last row, rejected with the
+insertion accepted, would leave the text after the row's last pipe, a cell past the header's that
+every reader drops; a marker on an image's line keeps pandoc from making it a figure (§3.3); and a
+marker after a tag alone makes its HTML block a paragraph while the change is pending. So it is
+below a fence and a rule, which no marker may follow on their line. There, rejecting the insertion
+leaves the blank lines around its opener, which read as the one blank line the file had (at the end
+of the file, blank lines that nothing reads).
+
 **A deletion across blocks** is one mark in the merged block. Deleting from the middle of one
 paragraph, across a heading, to the middle of a third paragraph:
 
