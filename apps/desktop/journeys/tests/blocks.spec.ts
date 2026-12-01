@@ -1,21 +1,26 @@
 // The end of the document, after a block that has no line below it (#514): ↓ reaches a new line,
 // a paragraph of its own below the block, written as the file needs it (a blank line above, and
 // outside the quote), with Track Changes on and off. Code with no closing fence is closed by ↓, and
-// typed in with Track Changes on (#570).
+// typed in with Track Changes on (#570). With Track Changes on, what is typed below a quote or an
+// alert is one insertion at the end of its last line, the break first as the author's split, as
+// below any paragraph, so that rejecting it gives the file back as it was (#1834); below a table, an
+// image, a rule or code it is an insertion of its own, its opener on a line of its own, and the
+// block's own lines are left as they are.
 
 import { expect, test } from '../src/journey.ts';
 
-const BLOCKS: Record<string, { doc: string; last: string; downs: number }> = {
+const BLOCKS: Record<string, { doc: string; last: string; downs: number; split?: true }> = {
   table: { doc: 'Intro\n\n| A | B |\n| - | - |\n| 1 | 2 |\n', last: '2', downs: 1 },
   // The first ↓ in code goes to the closing fence, the second leaves the block.
   code: { doc: 'Intro\n\n```ts\nconst a = 1;\n```\n', last: 'const a = 1;', downs: 2 },
-  quote: { doc: 'Intro\n\n> quoted words\n', last: 'quoted words', downs: 1 },
+  quote: { doc: 'Intro\n\n> quoted words\n', last: 'quoted words', downs: 1, split: true },
   'quote without a final line break': {
     doc: 'Intro\n\n> quoted words',
     last: 'quoted words',
     downs: 1,
+    split: true,
   },
-  alert: { doc: 'Intro\n\n> [!NOTE]\n> the note\n', last: 'the note', downs: 1 },
+  alert: { doc: 'Intro\n\n> [!NOTE]\n> the note\n', last: 'the note', downs: 1, split: true },
   image: { doc: 'Intro\n\n![a picture](picture.png)\n', last: 'a picture', downs: 1 },
   rule: { doc: 'Intro\n\n---\n', last: '---', downs: 1 },
 };
@@ -23,7 +28,7 @@ const BLOCKS: Record<string, { doc: string; last: string; downs: number }> = {
 const body = (text: string) => text.split('\n<!-- redlines')[0]!;
 
 test.describe('the end of the document @blocks', () => {
-  for (const [kind, { doc, last, downs }] of Object.entries(BLOCKS)) {
+  for (const [kind, { doc, last, downs, split }] of Object.entries(BLOCKS)) {
     for (const tracking of [false, true]) {
       test(`↓ after a ${kind} at the end reaches a new line, Track Changes ${tracking ? 'on' : 'off'}`, async ({
         start,
@@ -39,12 +44,13 @@ test.describe('the end of the document @blocks', () => {
         // A blank line above it, and the block above that is as it was.
         expect(lines[at - 1], 'a blank line parts it from the block').toBe('');
         const kept = body(doc).trimEnd();
-        // (With Track Changes on, a marker line of the new paragraph's insertion is between.)
-        const above = lines
-          .slice(0, at)
-          .join('\n')
-          .replace(/<!--ins \w+-->/, '');
-        expect(above.trimEnd()).toBe(kept);
+        // With Track Changes on, the new paragraph's insertion opens on a line of its own between
+        // them, or, below a quote or an alert, at the end of its last line with the author's split
+        // (#1834): nothing else of the block's lines changes.
+        const opener = tracking && split ? /<!--ins \w+--><!--split \w+-->$/ : /\n<!--ins \w+-->$/;
+        const above = lines.slice(0, at).join('\n').trimEnd();
+        if (tracking) expect(above, 'the insertion opens where the file needs it').toMatch(opener);
+        expect(above.replace(opener, '').trimEnd()).toBe(kept);
         expect((await j.caret()).lineText.startsWith('x')).toBe(true);
       });
     }
