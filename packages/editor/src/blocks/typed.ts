@@ -116,7 +116,7 @@ const closeFence = EditorState.transactionFilter.of((tr) => {
             (g) =>
               g.close?.from === main.head &&
               g.content.to === main.head &&
-              /^\n*$/.test(start.sliceDoc(g.content.from, line.from)),
+              /^(?:<!--split [a-z0-9]+-->)?\n*$/.test(start.sliceDoc(g.content.from, line.from)),
           ),
       );
     if (!mine) return tr;

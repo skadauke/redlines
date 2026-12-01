@@ -87,7 +87,7 @@ describe('the linked issues', () => {
         doc: '> See <https://x.org>.‸⏎⏎After.',
         keys: ['Enter', { type: 'x' }],
         off: { caret: '> See <https://x.org>.⏎>⏎> x‸⏎⏎After.' },
-        on: { caret: '> See <https://x.org>.⏎>⏎> <ins>⏎>⏎> x‸</ins>⏎⏎After.' },
+        on: { caret: '> See <https://x.org>.<ins><split>⏎>⏎> x‸</ins>⏎⏎After.' },
       },
       {
         name: '#120: Return in a list item, then text typed right after it',

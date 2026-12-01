@@ -178,7 +178,7 @@ describe('End rests in front of the hidden closers at the end of a block’s tex
       doc: 'One.‸⏎⏎Next.',
       keys: ['Enter', { type: 'Para one.' }, 'End'],
       tc: true,
-      expect: { caret: 'One.⏎⏎<ins>⏎⏎Para one.‸</ins>⏎⏎Next.' },
+      expect: { caret: 'One.<ins><split>⏎⏎Para one.‸</ins>⏎⏎Next.' },
     },
     {
       name: 'End in an insertion that ends its block: in front of the closer',
