@@ -1,5 +1,5 @@
 {
-  "gzipBytes": 665600,
+  "gzipBytes": 666624,
   "epicAllowanceBytes": 49152,
-  "note": "Set by Epic #1563's final sweep to what its finished code measured (epic/1563 with #1842 and #1808): 665,301 bytes gzipped, rounded up to a KB (650 KB), 42,319 over the last measurement (622,982 on main 276790a9). On an Epic's branch each PR may go epicAllowanceBytes over this (48 KB since Epic #1563); the Epic's final sweep sets it to what it measures. The history of earlier raises is in git: git log -p apps/embed-smoke/size-budget.json."
+  "note": "Set by Epic #1563's final sweep to what its finished code measured (epic/1563 at b591f656b, after #1845, #1846 and #1808): 665,742 bytes gzipped, rounded up to a KB (651 KB), 42,760 over the last measurement (622,982 on main 276790a9). On an Epic's branch each PR may go epicAllowanceBytes over this (48 KB since Epic #1563); the Epic's final sweep sets it to what it measures. The history of earlier raises is in git: git log -p apps/embed-smoke/size-budget.json."
 }
