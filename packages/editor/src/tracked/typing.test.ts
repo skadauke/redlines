@@ -1706,8 +1706,6 @@ describe('Enter and Backspace in list items, headings and quotes (#129)', () => 
       // The letter is a block of its own. Deleting it deleted a line break of the file too.
       const enteredEditor = run(file, at, enter).editor;
       const entered = enteredEditor.getDoc();
-      // The text as it is, with an empty paragraph the file doesn't get yet.
-      const live = enteredEditor.view.state.doc.toString();
       const { editor, shown } = run(file, at, [...enter, '=x', 'Backspace', '=y']);
       const lines = enter.length;
       const view = (letter: string) =>
@@ -1719,6 +1717,8 @@ describe('Enter and Backspace in list items, headings and quotes (#129)', () => 
       const back = run(file, at, [...enter, '=x', 'Backspace']).editor;
       expect(back.getDoc()).toBe(entered);
       expect(back.getParsed().marks).toEqual([]);
+      // Rejected, the new letter gives the file as it was: the Return's breaks were in the
+      // insertion, not the file's (#1826).
       expect(originalView(editor.getDoc()).text).toBe(originalView(entered).text);
     },
   );
