@@ -197,14 +197,20 @@ half decides the whole: the review's differential found a comment from a moved t
 out past it, which ends after the move's split, left around the split alone (and stuck) when the
 halves were decided apart. A deletion across the copy's start is widened over the whole move
 (`joinsIntoCopy` in `track.ts`, read by `readsOtherAtBoundary`, which both the library and the keys
-ask). `block-move-copy-edges.test.ts` holds them. The differential over seven shapes (a paragraph, a
+ask), and so is the break that starts a list item's copy, after the opener and split at the end of
+the item above. After the deleting person typed in the copy, their insertion splits the move's in two
+in the file; `widenedAtOnce` judges a held mark's pieces as the replacement's old text holds them,
+where that insertion has folded and the move's is whole again (#1818: before, the split kept the
+replacement from being written, and the deletion written at its grain read otherwise in some
+orders). `block-move-copy-edges.test.ts` holds them. The differential over seven shapes (a paragraph, a
 heading, a list item, a list, a quote, a table and a paragraph of two lines; moved down and up; LF
 and CRLF; comments and highlights, with a reply and a resolve, across the copy's start and end; and
 deletions across its start, the break before it and its end; with nothing, another person's typing
-or their deletion in the copy beforehand) found no write sound before and wrong after, and 69 that
-read two ways or got stuck before and read alike now. What is still unsound there: another person
-types in the copy, then deletes across its start (#1818), and a deletion across a list item's copy's
-end with another person's change in the copy (the same before). What another person writes in the
+or their deletion in the copy beforehand) found no write sound before and wrong after, and 72 that
+read two ways or got stuck before and read alike now; lane W19's differential of deletions around
+the copy (six kinds, seven shapes) found the 12 of #1818 sound now and none worse. What is still
+unsound there: a deletion across a list item's copy's end with another person's change in the copy
+(the same before, #1831). What another person writes in the
 copy that the move can't carry back yet (an edit that would be written inside the copy, which is
 widened over the whole move instead) is listed in #1517.
 

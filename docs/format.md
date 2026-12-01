@@ -4262,19 +4262,21 @@ deletion.
   (below). Where no unit holds the whole move, it is written at its grain, and the copy, which holds
   a change reaching out of it, is decided as an insertion and a deletion: either half still decides
   the whole move, and accepting a change in the copy still writes the kept copy again, so that every
-  order reads alike, but rejecting the move takes the copy away with what is in it. One case is
-  open (#1818): another person types in the copy, then deletes across its start; that deletion is
-  written at its grain, and some orders of the decisions read otherwise. Tested:
+  order reads alike, but rejecting the move takes the copy away with what is in it. The same holds
+  after the deleting person typed in the copy (#1818): their insertion splits the move's in two in
+  the file, and folds into their replacement, whose old text holds the move whole. Tested:
   `block-move-copy-edges.test.ts` (a comment and a highlight across the start and the end of a
   paragraph moved down and up, with another person's typing in the copy, and from a moved table's
   last cell out past it, alone or with another person's deletion in the copy; a deletion across the
-  copy's start and of the break before it; LF and CRLF; in every order, exactly) and the keys' own,
-  `move-copy-join.test.ts` (⌫ at the copy's start, ⌦ before it).
+  copy's start and of the break before it, first or after typing in the copy, and of the break
+  that starts a moved list item's copy; LF and CRLF; in every order, exactly) and the keys' own,
+  `move-copy-join.test.ts` (⌫ at the copy's start, ⌦ before it, first or after typing in the copy).
   - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
     the whole move: the kept copy, the copy, the move's splits and the text after their breaks, with
     the blocks between them. Deleting the whole copy, a format change in it, deleting a row or a
     column of a moved table, and a deletion across the copy's start or its end (⌫ at the copy's
-    start, ⌦ at the end of the block before it, which join the two) are written so. The move stands in
+    start, ⌦ at the end of the block before it, which join the two; for a list item's copy, whose
+    opener and split stand at the end of the item above, the break after them) are written so. The move stands in
     the old text with its link, decided there as in the file: rejecting the replacement gives it
     back pending, and accepting it takes the move with the old text, so the block is never left at
     both places. Where no unit holds the whole move (more than eight blocks, `WIDEN_MOST_BLOCKS`, or

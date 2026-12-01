@@ -225,55 +225,107 @@ describe('a comment or a highlight from a moved table’s last cell out past it 
 
 describe('a deletion across a moved copy’s start replaces the whole move (#1517)', () => {
   /** Bo deletes from the block before the copy (`from`, in the newest view) to inside its `Two`, or
-   * only the break before it (⌫ at the copy's start). */
+   * only the break before it (⌫ at the copy's start); first, or after typing `new ` in the copy
+   * (#1818). His typing splits Ada's insertion in two, and folds into his replacement, whose old text
+   * holds the move whole: before, the split kept the replacement from being written, and the
+   * deletion written at its grain read otherwise in some orders. */
   const deletions: [string, 'down' | 'up', string | null][] = [
     ['into the copy, moved down', 'down', 'paragraph.'],
     ['into the copy, moved up', 'up', 'Notes'],
     ['the break before the copy, moved down', 'down', null],
   ];
   for (const [label, where, from] of deletions) {
+    for (const typed of [false, true]) {
+      for (const crlf of [false, true]) {
+        it(`${label}${typed ? ', after Bo typed in the copy' : ''}${crlf ? ', CRLF' : ''}`, () => {
+          const { before, after: move } = moved(where, crlf);
+          const start = typed ? boTypes(move) : move;
+          const view = newestView(start);
+          const two = view.text.lastIndexOf('Two');
+          const range =
+            from === null
+              ? {
+                  from: view.map.toSource(view.text.lastIndexOf('paragraph.', two) + 10, 1),
+                  to: view.map.toSource(two, -1),
+                }
+              : {
+                  from: view.map.toSource(view.text.lastIndexOf(from, two), 1),
+                  to: view.map.toSource(two + 3, -1),
+                };
+          const after = applyChanges(
+            start,
+            trackedEdit(start, { ...range, insert: '' }, { ...context(bo), random: source(11) }),
+          );
+          const read = parse(after);
+          expect(read.warnings).toEqual([]);
+          // Bo's replacement is the one change at the top; Ada's move is in its old text, both
+          // halves, each naming the other.
+          expect(read.marks.map((mark) => `${mark.kind} ${mark.entry.by}`)).toEqual(['sub bo']);
+          const held = payloadMarksOf(read).map((found) => found.mark);
+          const del = held.find((mark) => mark.kind === 'del' && mark.entry.move !== undefined);
+          const ins = held.find((mark) => mark.kind === 'ins' && mark.entry.move !== undefined);
+          expect(del?.entry.move).toBe(ins?.id);
+          expect(ins?.entry.move).toBe(del?.id);
+          expectEveryOrderRead(label, after);
+          expectEveryOrderAlike(label, after, exactly);
+          // Rejecting it gives the move back, pending (without Bo's typing, his own, which folded
+          // into the replacement); accepting it leaves the block at one place.
+          const sub = read.marks[0]!;
+          expect(bodyOf(applyChanges(after, reject(after, sub.id)))).toBe(bodyOf(move));
+          const accepted = applyChanges(after, accept(after, sub.id));
+          expect(parse(accepted).marks).toEqual([]);
+          expect(newestView(accepted).text).toBe(newestView(after).text);
+          // The move rejected in the old text, then everything: the file before the move.
+          const first = applyChanges(after, reject(after, del!.id));
+          expect(newestView(applyChanges(first, rejectAll(first))).text).toBe(
+            newestView(before).text,
+          );
+        }, 60_000);
+      }
+    }
+  }
+});
+
+describe('a join into a moved list item’s copy replaces the whole move (#1818)', () => {
+  // A moved item's copy starts after a break: the move's opener and split stand at the end of the
+  // item above. Taking that break out (⌫ at the copy's start) joins the item above to the copy, as a
+  // deletion across a paragraph's copy's start does. Before, it was written at its grain, and with
+  // Bo's typing in the copy, rejecting the move read otherwise in some orders.
+  for (const typed of [false, true]) {
     for (const crlf of [false, true]) {
-      it(`${label}${crlf ? ', CRLF' : ''}`, () => {
-        const { before, after: move } = moved(where, crlf);
-        const view = newestView(move);
-        const two = view.text.lastIndexOf('Two');
-        const range =
-          from === null
-            ? {
-                from: view.map.toSource(view.text.lastIndexOf('paragraph.', two) + 10, 1),
-                to: view.map.toSource(two, -1),
-              }
-            : {
-                from: view.map.toSource(view.text.lastIndexOf(from, two), 1),
-                to: view.map.toSource(two + 3, -1),
-              };
+      it(`${typed ? 'after Bo typed in the copy' : 'alone'}${crlf ? ', CRLF' : ''}`, () => {
+        let before = file(
+          'Intro.\n\n- alpha one\n- beta old two\n- gamma three\n\nLast line.\n',
+          {},
+        );
+        if (crlf) before = before.replace(/\n/g, '\r\n');
+        const start = at(before, 'beta');
+        const run = blockRunAt(before, { from: start, to: start })!;
+        const gap = run.gaps.find((g) => g.index === run.last + 2)!;
+        const move = applyChanges(
+          before,
+          trackedBlockMove(before, run, gap, { ...context(ada), random: source(7) })!.changes,
+        );
+        const text = typed ? boTypes(move) : move;
+        const view = newestView(text);
+        const range = {
+          from: view.map.toSource(view.text.lastIndexOf('three') + 5, 1),
+          to: view.map.toSource(view.text.lastIndexOf('beta'), -1),
+        };
+        expect(text.slice(range.from, range.to)).toMatch(/^\r?\n- $/);
         const after = applyChanges(
-          move,
-          trackedEdit(move, { ...range, insert: '' }, { ...context(bo), random: source(11) }),
+          text,
+          trackedEdit(text, { ...range, insert: '' }, { ...context(bo), random: source(11) }),
         );
         const read = parse(after);
         expect(read.warnings).toEqual([]);
-        // Bo's replacement is the one change at the top; Ada's move is in its old text, both
-        // halves, each naming the other.
         expect(read.marks.map((mark) => `${mark.kind} ${mark.entry.by}`)).toEqual(['sub bo']);
-        const held = payloadMarksOf(read).map((found) => found.mark);
-        const del = held.find((mark) => mark.kind === 'del' && mark.entry.move !== undefined);
-        const ins = held.find((mark) => mark.kind === 'ins' && mark.entry.move !== undefined);
-        expect(del?.entry.move).toBe(ins?.id);
-        expect(ins?.entry.move).toBe(del?.id);
-        expectEveryOrderRead(label, after);
-        expectEveryOrderAlike(label, after, exactly);
-        // Rejecting it gives the move back, pending; accepting it leaves the block at one place.
+        expect(newestView(after).text).toContain(`gamma threebeta ${typed ? 'new ' : ''}old two`);
+        expectEveryOrderRead('join', after);
+        expectEveryOrderAlike('join', after, exactly);
+        // Rejecting it gives the move back, pending, without Bo's own typing, which folded into it.
         const sub = read.marks[0]!;
         expect(bodyOf(applyChanges(after, reject(after, sub.id)))).toBe(bodyOf(move));
-        const accepted = applyChanges(after, accept(after, sub.id));
-        expect(parse(accepted).marks).toEqual([]);
-        expect(newestView(accepted).text).toBe(newestView(after).text);
-        // The move rejected in the old text, then everything: the file before the move.
-        const first = applyChanges(after, reject(after, del!.id));
-        expect(newestView(applyChanges(first, rejectAll(first))).text).toBe(
-          newestView(before).text,
-        );
       }, 60_000);
     }
   }

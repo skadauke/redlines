@@ -6413,6 +6413,21 @@ function joinsIntoCopy(text: string, edits: readonly TextChange[]): boolean {
     if (!first) return false;
     const start = openerRange(first).to;
     return edits.some((edit) => {
+      if (edit.from >= start) {
+        // The opener at the end of the block above (a list item's copy, whose break after the
+        // move's split starts it): the break taken out from right after the opener and the split
+        // joins that block to the copy all the same (#1818).
+        const line = text.lastIndexOf('\n', first.open.from - 1) + 1;
+        return (
+          /^(?:<!--[\s\S]*?-->)*$/.test(text.slice(start, edit.from)) &&
+          /[\r\n]/.test(text.slice(edit.from, edit.to)) &&
+          text
+            .slice(line, first.open.from)
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/^[ \t>]*(?:[-*+]|\d{1,9}[.)])?[ \t]*/, '')
+            .trim() !== ''
+        );
+      }
       if (edit.from >= first.open.from) return false;
       if (edit.to > start) return true;
       // Up to the copy's first text, with only white space and markers left between: the break

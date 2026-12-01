@@ -17,21 +17,42 @@ const MOVED = [
   '  zktk: {by: bo, at: 2026-10-31T09:00Z, group: s77m}⏎-->⏎',
 ].join('');
 
-const cases: [string, string, Step[]][] = [
+/** The same, after Ada typed `new ` in the copy: her insertion splits Bo's in two, and folds into
+ * her replacement (#1818). */
+const TYPED = MOVED.replace(
+  'Two old words.<!--/jk7d-->',
+  'Two <!--/jk7d--><!--ins tnv3-->new <!--/tnv3--><!--ins jk7d-->old words.<!--/jk7d-->',
+).replace('group: s77m}⏎-->⏎', 'group: s77m}⏎  tnv3: {by: ada, at: 2026-10-31T09:00Z}⏎-->⏎');
+
+const cases: [string, string, Step[], string][] = [
   [
     '⌫ at the start of the copy',
     MOVED.replace('CARET_A', '').replace('CARET_B', '‸'),
     ['Backspace'],
+    'Next paragraph.Two old words.',
   ],
   [
     '⌦ at the end of the block before it',
     MOVED.replace('CARET_A', '‸').replace('CARET_B', ''),
     ['Delete'],
+    'Next paragraph.Two old words.',
+  ],
+  [
+    '⌫ at the start of the copy, after typing in it',
+    TYPED.replace('CARET_A', '').replace('CARET_B', '‸'),
+    ['Backspace'],
+    'Next paragraph.Two new old words.',
+  ],
+  [
+    '⌦ at the end of the block before it, after typing in the copy',
+    TYPED.replace('CARET_A', '‸').replace('CARET_B', ''),
+    ['Delete'],
+    'Next paragraph.Two new old words.',
   ],
 ];
 
 describe('a join into a moved block’s copy replaces the whole move (#1517)', () => {
-  for (const [label, doc, keys] of cases) {
+  for (const [label, doc, keys, joined] of cases) {
     it(label, () => {
       const result = runScript({ name: label, doc, keys, tc: true, expect: {} }, { light: true });
       expect(result.refusals).toEqual([]);
@@ -45,7 +66,7 @@ describe('a join into a moved block’s copy replaces the whole move (#1517)', (
       const ins = held.find((mark) => mark.kind === 'ins' && mark.entry.move !== undefined);
       expect(del?.entry.move).toBe(ins?.id);
       expect(ins?.entry.move).toBe(del?.id);
-      expect(result.file).toContain('Next paragraph.Two old words.');
+      expect(result.file).toContain(joined);
     });
   }
 });
