@@ -98,7 +98,7 @@ const HIDES_LEDGER =
 /** The words of a refusal to align while more changes than are looked at in every order are pending in the header's last cell. */
 const TOO_MANY = "Decide the changes in the last cell of this table's header first, then align.";
 const LOST =
-  "This alignment change can't be rejected, because its table no longer has the columns it had. Accept it, or change the text in Plain with Track Changes off.";
+  "This alignment change can't be rejected: the table has changed since. Accept it, or fix the table in Plain.";
 
 type Shape =
   | { kind: 'align'; cols: number[]; align: TableAlign }

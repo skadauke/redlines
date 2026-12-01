@@ -189,9 +189,40 @@ stands beside the move's insertion and is read as the copy's (`edgeInsertions` i
 another at the edge is in the copy before either is decided and after, and accepting one makes its
 markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
 when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
-alone at the edge). What another person writes in the copy that the move can't carry back yet (an
-edit that would be written inside the copy, which is widened over the whole move instead, and a mark
-across its edge) is listed in #1517.
+alone at the edge). A comment or a highlight across the copy's edge is no part of the copy
+(`carriedMoves` leaves it out of `live`, and the decision leaves its marker where it stands, as for
+any annotation on text a decision takes away), so the move still carries the rest. Where such a note
+is all that touches the copy, `carriedMoves` with `reaching` still finds the move, so that either
+half decides the whole: the review's differential found a comment from a moved table's last cell
+out past it, which ends after the move's split, left around the split alone (and stuck) when the
+halves were decided apart. A deletion across the copy's start is widened over the whole move
+(`joinsIntoCopy` in `track.ts`, read by `readsOtherAtBoundary`, which both the library and the keys
+ask), and so is the break that starts a list item's copy, after the opener and split at the end of
+the item above. After the deleting person typed in the copy, their insertion splits the move's in two
+in the file; `widenedAtOnce` judges a held mark's pieces as the replacement's old text holds them,
+where that insertion has folded and the move's is whole again (#1818: before, the split kept the
+replacement from being written, and the deletion written at its grain read otherwise in some
+orders). `block-move-copy-edges.test.ts` holds them. The differential over seven shapes (a paragraph, a
+heading, a list item, a list, a quote, a table and a paragraph of two lines; moved down and up; LF
+and CRLF; comments and highlights, with a reply and a resolve, across the copy's start and end; and
+deletions across its start, the break before it and its end; with nothing, another person's typing
+or their deletion in the copy beforehand) found no write sound before and wrong after, and 72 that
+read two ways or got stuck before and read alike now; lane W19's differential of deletions around
+the copy (six kinds, seven shapes) found the 12 of #1818 sound now and none worse. What is still
+unsound there: a deletion across a list item's copy's end with another person's change in the copy
+(the same before, #1831). What another person writes in the
+copy that the move can't carry back yet (an edit that would be written inside the copy, which is
+widened over the whole move instead) is listed in #1517.
+alone at the edge). An inline format change in the copy is a mark there too (#1517): the move's
+marks are not in its way (`copyHolding` in `formatting.ts`), and its walk of decisions leaves the
+move pending (`carriersOf`), which, decided in a slice of the file, would see one half without the
+other. What holds it is `block-move-copy-format.test.ts`, every order alike, exactly, and the card's
+rejection giving the file the same change makes before the move, byte for byte; its differential
+(896 format changes in moved paragraphs, headings, items, quotes and tables' cells, by the mover
+and others, with their insertions beside it, LF and CRLF) found no write sound before and unsound
+after. What another person writes in the copy that the move can't carry back yet (an edit that would
+be written inside the copy, which is widened over the whole move instead, and a mark across its
+edge) is listed in #1517.
 
 ### The session harness: `packages/collab-sim`
 
@@ -341,8 +372,9 @@ its case; each is a bug. The list is what has been found, not a count of what is
   writes the blank line that keeps it apart (#446); the keys of Return, Tab and Shift-Tab read such
   a line as the text it is since #600 (format §3.2). At the first line of the file with Track
   Changes on, the marker's removal and that blank line are written as a replacement of the list
-  (#291); the key still refuses above an underline (`---`), and where another person's change is
-  in the item's line.
+  (#291), above a rule (`---`, which would underline the text as a heading) as well, with Track
+  Changes off too; the key still refuses where another person's change is in the item's lines, as
+  beside any other person's change.
 - The last check (`selfCheck`) compares letters and digits, and where the edit takes no line break
   away, where the line breaks fall among them: a line break that an edit lost between lines of
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement
