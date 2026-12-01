@@ -1319,7 +1319,7 @@ describe('a new comment', () => {
   });
 
   it('scrolls to why it was refused, which can be past the foot of the window', async () => {
-    const doc = file('Run `the importer` now.', PEOPLE);
+    const doc = file('Run\n\n```\nthe importer\n```\n\nnow.', PEOPLE);
     const { editor, review } = mount(doc);
     select(editor, 'importer');
     review.startComment();
@@ -1340,7 +1340,7 @@ describe('a new comment', () => {
   });
 
   it('moves a refused draft to the new selection, and keeps its text', () => {
-    const doc = file('Run `the importer` now.', PEOPLE);
+    const doc = file('Run\n\n```\nthe importer\n```\n\nnow.', PEOPLE);
     const { editor, review } = mount(doc);
     caretIn(editor, 'importer');
     review.startComment();
@@ -1350,8 +1350,8 @@ describe('a new comment', () => {
     const error = box.closest('.rl-note-box')!.querySelector<HTMLElement>('.rl-note-error')!;
     expect(error.hidden).toBe(false);
 
-    // As the message says: the whole span.
-    select(editor, '`the importer`');
+    // Another place, outside the code.
+    select(editor, 'now');
     expect(review.startComment()).toBe(true);
     expect(field(editor)).toBe(box);
     expect(box.value).toBe('Which?');
@@ -1359,7 +1359,7 @@ describe('a new comment', () => {
     press(box, 'Enter', { metaKey: true });
     const { id, text } = thisOne(editor);
     expect(text).toBe('Which?');
-    expect(editor.getDoc()).toContain(`Run <!--cmt ${id}-->\`the importer\`<!--/${id}--> now.`);
+    expect(editor.getDoc()).toMatch(new RegExp(`<!--cmt ${id}-->\\s*now<!--/${id}-->`));
     expect(field(editor)).toBeUndefined();
   });
 
@@ -1397,7 +1397,7 @@ describe('a new comment', () => {
       const box = field(editor)!.closest('.rl-note-box')!;
       return box.querySelector<HTMLElement>('.rl-note-error')!.textContent;
     };
-    expect(refusal('Run `the importer` now.', 'importer')).toBe(
+    expect(refusal('Run\n\n```\nthe importer\n```\n\nnow.', 'importer')).toBe(
       'To comment on code, select all of it.',
     );
     expect(refusal('---\ntitle: Plan\n---\n\nText.', 'Plan')).toBe(

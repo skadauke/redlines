@@ -385,7 +385,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     'widened to rows that are not pending, and else anchored inside one row, as the words asked (#1601); what is left is a range that holds no text of any row',
   ],
-  ['packages/format/src/comments.ts', 'IN_CODE', 'widen', 'inventory #123'],
+  [
+    'packages/format/src/comments.ts',
+    'IN_CODE',
+    'widen',
+    'inventory #123: an end in a code span takes the whole span in (#1601); in an HTML comment, a code block, or a span whose edges readers differ on, refused (an HTML block is widened)',
+  ],
   [
     'packages/format/src/comments.ts',
     'There is no comment thread with the id ${id}.',
