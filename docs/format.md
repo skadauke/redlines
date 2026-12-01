@@ -1845,9 +1845,13 @@ the end of the paragraph's last line (or the break above it) through the item's 
 deletion of the marker (`<!--del k3x9 * -->⏎⏎note<!--sub m2bd \n    - a-->⏎  - a<!--/m2bd-->`): it reads
 alike in every order of decisions. A fence or indented code among those lines is not held by a
 substitution in an item, so the key is refused in words (not widened yet into a replacement of the
-whole item, #497). Shift-Tab in indented code outdents it as it always did, to a paragraph at the end,
-and keeps the four columns that make it code only where a line stands right under the code (an item
-or text), which the paragraph would take in; there it is refused in words, with Track Changes off too. Tested: `nested-keep.test.ts` of
+whole item, #497). Shift-Tab in indented code outdents it as it always did, to a paragraph at the end.
+Where a line stands right under the code (an item or text), which the paragraph would take in, a
+blank line goes under the code with the move, in the code's container (`>` in a quote), so that the
+line keeps the block it is in (#1601). Tracked, the move and the blank line are one change from the
+first line it outdents through the line break under the code, which the code's lane writes as a
+replacement; where no unit holds it, the key asks to make the edit without tracking, in the words of
+what can't be tracked. Tested: `nested-keep.test.ts` of
 `packages/editor/src/blocks`, and the editor's walks.
 
 **An inserted break** is a `split` point marker at the end of the first block. Rejecting it
