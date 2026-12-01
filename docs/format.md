@@ -1852,7 +1852,7 @@ line break that parts the item from the text above it with a blank line, which a
 other than 1 needs (`X` and `3. two` on two lines are one paragraph), and rejecting the change takes
 it away with the text. It is so where Return on an empty item in the middle of a list leaves an
 empty paragraph between two lists, and where Delete joins a paragraph with the first item of a list
-numbered from another number (review I5). Behind text that is itself an item of that list, where a
+numbered from another number (review I5). A line of three or more dashes below it is the same, where the change starts at the line break of the text above (a rule under an item that Backspace takes out of its list: without the blank line the text would underline as a heading, #291). Behind text that is itself an item of that list, where a
 blank line would make the list loose, the line break stays what it was. Line breaks alone, with no text typed in them, are written so
 too, behind text that is no item of that list (Return on the first item of a list, which is empty): with an item of the list above them
 the newest view reads the blank lines as a loose list, and the closer in front of the next item would
