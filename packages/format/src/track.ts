@@ -6299,7 +6299,25 @@ function blockFormReadsOtherwise(
   const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
   const next = after.indexOf('\n\n', to);
   const last = next < 0 ? to : next + 2;
-  return readsOtherMicromark(text, changes, true) || ordersDifferNear(after, first, last);
+  return bodyReadsOtherMicromark(text, changes) || ordersDifferNear(after, first, last);
+}
+
+/**
+ * `readsOtherMicromark` of the whole body, without the front matter: that is no Markdown, and
+ * micromark, which knows none, reads front matter closed by `...` and the line under it as one
+ * paragraph, where the format reads the body as a file of its own (format §3.8).
+ */
+function bodyReadsOtherMicromark(text: string, changes: readonly TextChange[]): boolean {
+  const start = bodyStart(text);
+  if (start === 0 || changes.some((change) => change.from < start)) {
+    return readsOtherMicromark(text, changes, true);
+  }
+  const shifted = changes.map((change) => ({
+    from: change.from - start,
+    to: change.to - start,
+    insert: change.insert,
+  }));
+  return readsOtherMicromark(text.slice(start), shifted, true);
 }
 
 function startsLineAt(text: string, at: number): boolean {

@@ -152,4 +152,28 @@ describe('a deletion of whole lines between two items of one list (#1675)', () =
     deleted(text, lines(text, 3, 4));
     deleted(text, lines(text, 3, 6));
   });
+
+  it('under front matter, is written as in the body alone (format §3.8)', () => {
+    // The checks read the body, never the front matter: micromark knows none, and reads front
+    // matter closed by `...` and the line under it as one paragraph. The first block deleted in the
+    // form of §3.3 (the check of the block form), and a paragraph deleted between a paragraph and
+    // a heading, which the blocks on both sides of it hold (the check of the widened write).
+    const bodies: [string, number, number][] = [
+      ['First words of the text.\n\nLast paragraph.', 0, 2],
+      ['ember iris\n\nfjord delta\n\n## fjord gamma\n\niris beta', 1, 4],
+    ];
+    for (const [body, from, to] of bodies) {
+      const alone = file(body);
+      const asAlone = deleted(alone, lines(alone, from, to));
+      for (const close of ['---', '...']) {
+        const front = `---\ntitle: Notes\n${close}\n`;
+        const text = front + alone;
+        const after = applyChanges(
+          text,
+          trackedEdit(text, lines(text, from + 3, to + 3), context(ada, IDS)),
+        );
+        expect(after, `${close} ${body}`).toBe(front + asAlone);
+      }
+    }
+  });
 });

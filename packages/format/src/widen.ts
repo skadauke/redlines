@@ -1897,8 +1897,11 @@ export function readsOtherAsIs(text: string): boolean {
 export function readsOtherExactly(text: string): boolean {
   const parsed = parse(text);
   const ledger = parsed.ledgerRange;
-  const body = ledger ? text.slice(0, ledger.from) : text;
-  return exactText(body) !== exactText(newestView(text).text);
+  // Without the front matter, which micromark would read as Markdown (one closed by `...` and the
+  // line under it as one paragraph), where the format reads the body as a file of its own (§3.8).
+  const body = text.slice(bodyStart(text), ledger ? ledger.from : text.length);
+  const view = newestView(text).text;
+  return exactText(body) !== exactText(view.slice(bodyStart(view)));
 }
 
 function exactText(source: string): string {
