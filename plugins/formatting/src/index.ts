@@ -339,6 +339,19 @@ function blockContext(state: EditorState): { text: string; range: Range } | null
   return { text: text.slice(a, b) + tail, range: { from: from - a, to: to - a } };
 }
 
+/**
+ * Whether every line the selection touches is an item with no text: only then is there nothing to
+ * change the type of. A selection that reaches an item with text, or a paragraph, has something
+ * (#1601: the command makes the list there, so it is not grayed).
+ */
+function onlyEmptyItems(state: EditorState): boolean {
+  const { from, to } = state.selection.main;
+  for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n++) {
+    if (!EMPTY_ITEM.test(state.doc.line(n).text)) return false;
+  }
+  return true;
+}
+
 /** Why the Paragraph menu's block types can't apply where the caret is, or undefined. `formatSays` asks
  * the format what it says of the block type at the selection. */
 function blockReason(
@@ -353,7 +366,7 @@ function blockReason(
   const toggledOff = to !== 'p' && activeBlocks(state).has(id);
   // An item nested in another is grayed for what holds it (`containerReason`); one at the left edge
   // is taken out of its list where the format can (#1601), and the click says why where it can't.
-  if (EMPTY_ITEM.test(state.doc.lineAt(from).text)) return ITEM_NEEDS_TEXT_HINT;
+  if (onlyEmptyItems(state)) return ITEM_NEEDS_TEXT_HINT;
   // Grayed only where the format refuses it (#1601), so that a command the click would make is
   // never grayed: for what holds the block, in the format's words where it says them, or in the
   // words of what holds it where the format first says another thing of the same block (the second
