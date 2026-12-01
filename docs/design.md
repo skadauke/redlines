@@ -480,7 +480,10 @@ The window, on the desktop:
   another kind, or take them out of the list, with Track Changes on and off, as the Paragraph
   menu's commands do. No List is grayed, with its reason, where the selection holds no list item,
   and a conversion the block commands can't make (in a table cell, in Plain while tracking) is
-  grayed with their own hint.
+  grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
+  typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
+  key or click runs a command. Until then a type keeps the gray it last showed, so typing never
+  waits on them, and a command run from a stale item still gets the format's real answer.
   Table (#552) is in the bar only with the caret in a
   table. Its header says where the caret is or what is selected ("Table · Row 2, column 2", "Row 3
   selected", "2 columns selected", "Whole table selected"). Its menu is two sides, Row and Column,
