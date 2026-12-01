@@ -554,8 +554,15 @@ function returnInEmptyItem(state: EditorState, block: Block, items: Item[], bare
     // It holds nested items: they go back under the item above, and the empty paragraph opens
     // after them, as taking back the Return that made it and leaving the list would give. A blank
     // line above the empty item stays: the text above had it before the list (#1814), where a list
-    // numbered from other than 1 needs it, or it would be more of that text.
-    const blankAbove = line.number > 1 && BLANK.test(doc.line(line.number - 1).text);
+    // numbered from other than 1 needs it, or it would be more of that text. That is the write that
+    // puts the new item right over its list; where Return kept a blank line between them too (a
+    // task item over a list numbered from 3, or from 2, an empty sublist, a second paragraph), the
+    // blank above is the loose item's own, and it goes with the empty item, or two would stand
+    // over the list (review of #1820).
+    const blankAbove =
+      line.number > 1 &&
+      BLANK.test(doc.line(line.number - 1).text) &&
+      !(line.number < doc.lines && BLANK.test(doc.line(line.number + 1).text));
     const gone = blankAbove ? line.from - 1 : from;
     const end = doc.lineAt(nested.to);
     const apart = end.number < doc.lines && !BLANK.test(doc.line(end.number + 1).text);

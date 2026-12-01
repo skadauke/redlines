@@ -174,6 +174,11 @@ const fromThree: [string, string][] = [
   ['a numbered item', '1. plan‸⏎⏎   3. ship⏎   4. delta⏎⏎2. beta'],
   ['a bullet item', '- plan‸⏎⏎  3. ship⏎  4. delta⏎⏎- beta'],
   ['a numbered task item over bullets', '1. [x] plan‸⏎⏎   - ship⏎   - delta⏎⏎2. [ ] beta'],
+  // Return keeps a blank line between the new item and the list in these too: Return again takes
+  // the blank above the empty item with it (review of #1820).
+  ['a numbered task item over a list from 2', '1. [ ] plan‸⏎⏎   2. ship⏎   3. delta⏎⏎2. [ ] beta'],
+  ['a task item over an empty sublist', '- [ ] plan‸⏎⏎  - ⏎⏎- [ ] beta'],
+  ['a task item’s second paragraph', '- [ ] plan⏎⏎  more‸⏎⏎  3. ship⏎  4. delta⏎⏎- [ ] beta'],
 ];
 
 describe('Return over a nested list numbered from other than 1, a task item’s too', () => {
@@ -197,7 +202,14 @@ describe('Return over a nested list numbered from other than 1, a task item’s 
     fromThree.flatMap(([name, doc]): Script[] =>
       [false, true].flatMap((tc) =>
         (
-          [['Enter'], ['Enter', { type: 'x' }], ['Enter', 'Enter'], ['Enter', 'Backspace']] as const
+          [
+            ['Enter'],
+            ['Enter', { type: 'x' }],
+            ['Enter', 'Enter'],
+            ['Enter', 'Backspace'],
+            // The empty paragraph's take-back gone, then Undo: the file as Return again left it.
+            ['Enter', 'Enter', 'Delete', 'Mod-z'],
+          ] as const
         ).map((keys): Script => ({
           name: `${name}: ${keys.map((k) => (typeof k === 'string' ? k : 'x')).join(', ')}, Track Changes ${tc ? 'on' : 'off'}`,
           doc,
