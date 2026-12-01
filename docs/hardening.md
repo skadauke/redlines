@@ -208,12 +208,13 @@ and CRLF; comments and highlights, with a reply and a resolve, across the copy's
 deletions across its start, the break before it and its end; with nothing, another person's typing
 or their deletion in the copy beforehand) found no write sound before and wrong after, and 72 that
 read two ways or got stuck before and read alike now; lane W19's differential of deletions around
-the copy (six kinds, seven shapes) found the 12 of #1818 sound now and none worse. What is still
-unsound there: a deletion across a list item's copy's end with another person's change in the copy
-(the same before, #1831). What another person writes in the
-copy that the move can't carry back yet (an edit that would be written inside the copy, which is
-widened over the whole move instead) is listed in #1517.
-alone at the edge). An inline format change in the copy is a mark there too (#1517): the move's
+the copy (six kinds, seven shapes) found the 12 of #1818 sound now and none worse. A deletion from
+a list item's copy past its end, with another person's change in the copy, replaces the whole move
+(#1831: it was unsound, and `block-move-item-end.test.ts` holds it). What another person writes
+in the copy that the move can't carry back yet (an edit that would be written inside the copy,
+which is widened over the whole move instead) is listed in #1517.
+
+An inline format change in the copy is a mark there too (#1517): the move's
 marks are not in its way (`copyHolding` in `formatting.ts`), and its walk of decisions leaves the
 move pending (`carriersOf`), which, decided in a slice of the file, would see one half without the
 other. What holds it is `block-move-copy-format.test.ts`, every order alike, exactly, and the card's
@@ -406,15 +407,6 @@ its case; each is a bug. The list is what has been found, not a count of what is
   holds it (#1519). Next to a rule, a task box or a heading, and a key at a time, it is written and
   reads alike; files that already hold another person's widened replacement with an empty item
   under the text, which new edits no longer write, are not checked.
-- A tracked edit that ends a quote around a list item writes its closer into indented code (#1518).
-- A line break typed in front of the text of a line of code in a quote in a list item (`- a⏎⏎  > q⏎  >     ‸r`)
-  is written by its fine form, which reads otherwise than its newest view (found with #1518).
-- A line break and a quote's prefix typed in front of a paragraph after a blank line, under a quote in
-  a list item whose last line is indented code (`- a⏎  > q⏎  >     r⏎⏎‸after`, typing `⏎  > `), is
-  written by its fine form, which reads otherwise in some order (found with #1765).
-- A callout in a list two levels inside a quote, or a lone fence line in an item, reads otherwise
-  (#1300).
-- Two seeds of `track.test.ts`'s random suites fail at `REDLINES_FUZZ=3000` (#438).
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks
