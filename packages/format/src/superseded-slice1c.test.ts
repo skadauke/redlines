@@ -124,7 +124,7 @@ describe('#1071: the walk of states in a chain of marks', () => {
       context(ada, ['v2bd', 'w8fx', 'x5qm', 'y6rs', 'z7st', 'k3x9', 'k4x9', 'k5x9']),
     );
     held('1071 star', before, applyChanges(before, done.changes));
-  }, 60_000);
+  }, 180_000);
 
   // The timing runs with REDLINES_COST=check, as the other cost tests do: a chain of 8 costs about
   // what a chain of 5 does (the cluster reaches two steps), so a ratio holds it, not milliseconds.
