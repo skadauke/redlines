@@ -189,6 +189,30 @@ stands beside the move's insertion and is read as the copy's (`edgeInsertions` i
 another at the edge is in the copy before either is decided and after, and accepting one makes its
 markers the move's insertion's (`acceptEdge`). The random suite found the order that read otherwise
 when the copy was read by whole insertions (seed 17: rejecting Bo's split insertion first left Cy's
+alone at the edge). A comment or a highlight across the copy's edge is no part of the copy
+(`carriedMoves` leaves it out of `live`, and the decision leaves its marker where it stands, as for
+any annotation on text a decision takes away), so the move still carries the rest. Where such a note
+is all that touches the copy, `carriedMoves` with `reaching` still finds the move, so that either
+half decides the whole: the review's differential found a comment from a moved table's last cell
+out past it, which ends after the move's split, left around the split alone (and stuck) when the
+halves were decided apart. A deletion across the copy's start is widened over the whole move
+(`joinsIntoCopy` in `track.ts`, read by `readsOtherAtBoundary`, which both the library and the keys
+ask), and so is the break that starts a list item's copy, after the opener and split at the end of
+the item above. After the deleting person typed in the copy, their insertion splits the move's in two
+in the file; `widenedAtOnce` judges a held mark's pieces as the replacement's old text holds them,
+where that insertion has folded and the move's is whole again (#1818: before, the split kept the
+replacement from being written, and the deletion written at its grain read otherwise in some
+orders). `block-move-copy-edges.test.ts` holds them. The differential over seven shapes (a paragraph, a
+heading, a list item, a list, a quote, a table and a paragraph of two lines; moved down and up; LF
+and CRLF; comments and highlights, with a reply and a resolve, across the copy's start and end; and
+deletions across its start, the break before it and its end; with nothing, another person's typing
+or their deletion in the copy beforehand) found no write sound before and wrong after, and 72 that
+read two ways or got stuck before and read alike now; lane W19's differential of deletions around
+the copy (six kinds, seven shapes) found the 12 of #1818 sound now and none worse. What is still
+unsound there: a deletion across a list item's copy's end with another person's change in the copy
+(the same before, #1831). What another person writes in the
+copy that the move can't carry back yet (an edit that would be written inside the copy, which is
+widened over the whole move instead) is listed in #1517.
 alone at the edge). An inline format change in the copy is a mark there too (#1517): the move's
 marks are not in its way (`copyHolding` in `formatting.ts`), and its walk of decisions leaves the
 move pending (`carriersOf`), which, decided in a slice of the file, would see one half without the

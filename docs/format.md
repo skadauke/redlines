@@ -4279,14 +4279,36 @@ deletion.
   copy whose kept copy says otherwise (text the mover typed into it as her own insertion, as earlier
   builds wrote it, at its edges too), and one whose marks can't stand at the old place as they are
   (the decision would change the original view): there the marks in the copy go with its insertion,
-  as in any insertion. A copy that holds a mark
-  reaching out of it (a comment or a deletion across its edge) is decided as an insertion and a
-  deletion too. Where the mark runs out across the copy's end, either half still decides the whole
-  move, and accepting a change in the copy still writes the kept copy again, so that every order
-  reads alike; where it runs in across the copy's start, the copy can't be read on its own, and each
-  half is decided alone, as in any move with no marks in its copy.
+  as in any insertion. A comment or a highlight across the copy's edge, at its start or its end, is
+  no part of the copy (#1517): it stays where it is, as an annotation does on text that a decision
+  takes away, and keeps its end outside the copy, so that rejecting the move leaves it on the text
+  outside, and the copy goes back without its marker, carrying the other marks in it. (Before, such
+  a comment made the move an insertion and a deletion, and rejecting it took another person's change
+  in the copy away with the copy; with one across the end, two orders read otherwise.) Where such a
+  note is all that touches the copy, the copy is decided as an insertion and a deletion, but either
+  half still decides the whole move: a comment from a moved table's last cell out past it ends after
+  the move's split, and with the halves decided apart its markers would be left around the split
+  alone, which no decision could take. A deletion
+  across the copy's start joins the block before it to the copy, and neither half of it could stand
+  once the move is decided otherwise: it is widened over the whole move, as one across the end is
+  (below). Where no unit holds the whole move, it is written at its grain, and the copy, which holds
+  a change reaching out of it, is decided as an insertion and a deletion: either half still decides
+  the whole move, and accepting a change in the copy still writes the kept copy again, so that every
+  order reads alike, but rejecting the move takes the copy away with what is in it. The same holds
+  after the deleting person typed in the copy (#1818): their insertion splits the move's in two in
+  the file, and folds into their replacement, whose old text holds the move whole. Tested:
+  `block-move-copy-edges.test.ts` (a comment and a highlight across the start and the end of a
+  paragraph moved down and up, with another person's typing in the copy, and from a moved table's
+  last cell out past it, alone or with another person's deletion in the copy; a deletion across the
+  copy's start and of the break before it, first or after typing in the copy, and of the break
+  that starts a moved list item's copy; LF and CRLF; in every order, exactly) and the keys' own,
+  `move-copy-join.test.ts` (⌫ at the copy's start, ⌦ before it, first or after typing in the copy).
   - **An edit widened over the copy (#1517).** A replacement (§3.12) that takes in the copy takes in
     the whole move: the kept copy, the copy, the move's splits and the text after their breaks, with
+    the blocks between them. Deleting the whole copy, a format change in it, deleting a row or a
+    column of a moved table, and a deletion across the copy's start or its end (⌫ at the copy's
+    start, ⌦ at the end of the block before it, which join the two; for a list item's copy, whose
+    opener and split stand at the end of the item above, the break after them) are written so. The move stands in
     the blocks between them. Deleting the whole copy, a block format change in it (and an inline one
     where another person's change is in its paragraph too), deleting a row or a column of a moved
     table, and a deletion across the copy's end are written so. The move stands in
@@ -4300,8 +4322,7 @@ deletion.
     place until the replacement is rejected too. An edit written inside the copy, as in a moved row,
     which the move would carry back, is left in #1517: another person's block format change (heading, quote, list; the mover's is typed text in her copy), a whole-copy deletion, the
     table operations of a moved table (moving a row or a column of one, and inserting a row in one
-    moved up, are written at their own grain today, and rejecting the move after them is refused),
-    and a mark across the copy's edge.
+    moved up, are written at their own grain today, and rejecting the move after them is refused).
 
   Tested: `block-move-carried.test.ts`
   (another person's insertion, deletion and substitution in a moved table, up and down; their
