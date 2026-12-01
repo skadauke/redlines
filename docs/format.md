@@ -1661,8 +1661,9 @@ works in fewer of them). Return in the empty paragraph that a Return opened, at 
 and opens the next empty paragraph below it; each further Return writes another. Every view of the
 editor draws a paragraph of `&nbsp;` alone as an empty line, with the caret before or after it and
 never inside the entity. With Track Changes on the line is the author's insertion of a paragraph
-like any typed one (`<!--ins k3x9-->\n\n&nbsp;<!--/k3x9-->`), and reads the same in every order of
-decisions. Backspace takes back the Returns one by one, byte for byte. A paragraph that holds
+like any typed one, the break before it a split of the author's own inside it
+(`a<!--ins k3x9--><!--split m2b4-->\n\n&nbsp;<!--/k3x9-->`, as the editor writes what is typed in
+the empty paragraph, #1826), and reads the same in every order of decisions. Backspace takes back the Returns one by one, byte for byte. A paragraph that holds
 `&nbsp;` with other text, or inside a table cell, a list item or a quote, is ordinary text.
 
 **A deletion across blocks** is one mark in the merged block. Deleting from the middle of one

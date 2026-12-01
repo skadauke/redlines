@@ -1334,7 +1334,7 @@ function tableFromRow(state: EditorState, block: Block, head: number): KeyEdit |
             (g) =>
               g.close?.from === head &&
               g.content.to === head &&
-              /^\n*$/.test(state.sliceDoc(g.content.from, first.from)),
+              /^(?:<!--split [a-z0-9]+-->)?\n*$/.test(state.sliceDoc(g.content.from, first.from)),
           ),
       );
     if (!own) return null;
