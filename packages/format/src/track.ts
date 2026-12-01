@@ -6071,7 +6071,9 @@ function editsWidening(
           // can't be.
           let whole: ReturnType<typeof widenedAtOnce>;
           try {
-            whole = widenedAtOnce(text, edits, again(), false, true);
+            // A deletion out of a moved copy past its end is no fine write at all, as for a
+            // paragraph's copy, whose fine form is refused: the replacement is taken (#1831).
+            whole = widenedAtOnce(text, edits, again(), false, !runsOutOfCopy(text, edits));
             // A typed edit in a table's cell is held by the table's own unit, which the cells'
             // rungs of the ladder write (#490): where its fine write reads otherwise in some order
             // of decisions, the table that holds the cell is replaced.
@@ -6328,6 +6330,34 @@ function markersAfterIndent(
 }
 
 /**
+ * Whether an edit takes text out from inside the copy of a move of blocks past the copy's end, into
+ * the block after it (format §3.14, #1831): it joins the copy's last block to that block. A
+ * paragraph's copy ends past its break, which the mover inserted, so no fine form writes that; a
+ * list item's copy ends at its text's end, and the fine form, half in the copy and half after it,
+ * reads otherwise in some orders once another person's change is in the copy (the move then carries
+ * it, and the half after the copy stays where rejecting the move leaves the copy's text). Either way
+ * it is a replacement of the unit that holds the whole move (§3.12).
+ */
+function runsOutOfCopy(text: string, edits: readonly TextChange[]): boolean {
+  // Cheap first: a deletion, and a move of blocks in the ledger.
+  if (!edits.some((edit) => edit.from < edit.to) || !/\bmove: /.test(text)) return false;
+  return parse(text).marks.some((mark) => {
+    if (mark.kind !== 'ins' || mark.payload !== undefined) return false;
+    if (mark.entry.move === undefined || mark.entry.group === undefined) return false;
+    const last = mark.segments.at(-1);
+    if (!last?.close) return false;
+    const { from: end, to: past } = last.close;
+    return edits.some(
+      (edit) =>
+        edit.from < end &&
+        edit.from >= openerRange(mark.segments[0]!).to &&
+        edit.to > past &&
+        /[\r\n]/.test(text.slice(past, edit.to)),
+    );
+  });
+}
+
+/**
  * Whether `changes`, a fine write of `edits`, are at a block's boundary (`atBlockBoundary`) and
  * make a file that micromark reads otherwise than its newest view (#597, #601, #588), or whether
  * an edit has a delimiter beside a break (`delimiterBesideBreak`, which the fine form can't hold
@@ -6368,6 +6398,9 @@ export function readsOtherAtBoundary(
   ) {
     return true;
   }
+  // A deletion from inside a moved block's copy past its end (#1831): the unit that holds the whole
+  // move is replaced.
+  if (runsOutOfCopy(text, edits)) return true;
   // The deletion of the whole text of a list item's first block (#1519): beside another person's
   // deletion of the block after it, a box, a rule or a heading after the marker, or an insertion at
   // its end, the fine write can read otherwise than the newest view, and the unit is replaced.
