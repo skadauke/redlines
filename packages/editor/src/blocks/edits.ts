@@ -338,6 +338,18 @@ function interruptsParagraph(line: string): boolean {
 }
 
 /**
+ * Whether a list whose first line is `line` would be nested under a new item written as `sibling`:
+ * its indentation, past the quote markers, reaches the new item's text. A wider marker than the
+ * item's (`9.` to `10.`) leaves the list out of it.
+ */
+function nestsUnder(sibling: string, line: string): boolean {
+  const unquoted = (text: string) => text.replace(/^(?:[ \t]*>[ ]?)*/, '');
+  const column = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]*/.exec(unquoted(sibling))?.[0].length ?? 0;
+  const indent = /^[ \t]*/.exec(unquoted(line))?.[0].length ?? 0;
+  return indent >= column;
+}
+
+/**
  * Where `block`, the last text of `item`, has the item's nested list after it with blank lines
  * between: the end of the last of those blank lines. Null where the list follows right under the
  * text, or no list does.
@@ -397,7 +409,9 @@ export function openAfterNestedList(state: EditorState): KeyEdit | null {
     ...item.node.getChildren('OrderedList'),
   ].sort((a, b) => b.to - a.to)[0];
   if (!nested || nested.from < block.lines.to) return null;
-  const end = doc.lineAt(nested.to);
+  // The list's last line of text: in a quote the list's node takes in the `>` line after it.
+  let end = doc.lineAt(nested.to);
+  while (end.from > nested.from && BLANK.test(end.text)) end = doc.line(end.number - 1);
   const cont = blankOf(item.indent);
   const apart = end.number < doc.lines && !BLANK.test(doc.line(end.number + 1).text);
   const insert = `\n${blankOf(cont)}\n${cont}${apart ? `\n${blankOf(cont)}` : ''}`;
@@ -564,7 +578,9 @@ function returnInEmptyItem(state: EditorState, block: Block, items: Item[], bare
       BLANK.test(doc.line(line.number - 1).text) &&
       !(line.number < doc.lines && BLANK.test(doc.line(line.number + 1).text));
     const gone = blankAbove ? line.from - 1 : from;
-    const end = doc.lineAt(nested.to);
+    // The list's last line of text: in a quote the list's node takes in the `>` line after it.
+    let end = doc.lineAt(nested.to);
+    while (end.number > line.number + 1 && BLANK.test(end.text)) end = doc.line(end.number - 1);
     const apart = end.number < doc.lines && !BLANK.test(doc.line(end.number + 1).text);
     caret = end.to - (line.to - gone) + insert.length;
     changes.push({ from: gone, to: line.to });
@@ -847,7 +863,7 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       below !== null &&
       /\[[ xX]\][ \t]*$/.test(sibling) &&
       !interruptsParagraph(state.doc.lineAt(below + 1).text);
-    if (below !== null && !boxed) {
+    if (below !== null && !boxed && nestsUnder(sibling, state.doc.lineAt(below + 1).text)) {
       const over = `\n${sibling}`;
       return {
         changes: [{ from: below, insert: over }],

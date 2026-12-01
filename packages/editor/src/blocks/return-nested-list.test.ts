@@ -133,7 +133,7 @@ describe('then typing, Backspace and Return again', () => {
       doc: '> 1. plan⏎>⏎> 2. review‸⏎>⏎>    - ship⏎>⏎> 3. beta',
       keys: ['Enter', 'Shift-Enter'],
       tc: true,
-      expect: { caret: '> 1. plan⏎>⏎> 2. review⏎>⏎>    - ship⏎>⏎>⏎>‸⏎>⏎> 3. beta' },
+      expect: { caret: '> 1. plan⏎>⏎> 2. review⏎>⏎>    - ship⏎>⏎>‸⏎>⏎> 3. beta' },
     },
     {
       // Delete in an empty item that holds the list after it, tracked (walk seed 280 of the lists
@@ -179,6 +179,11 @@ const fromThree: [string, string][] = [
   ['a numbered task item over a list from 2', '1. [ ] plan‸⏎⏎   2. ship⏎   3. delta⏎⏎2. [ ] beta'],
   ['a task item over an empty sublist', '- [ ] plan‸⏎⏎  - ⏎⏎- [ ] beta'],
   ['a task item’s second paragraph', '- [ ] plan⏎⏎  more‸⏎⏎  3. ship⏎  4. delta⏎⏎- [ ] beta'],
+  // The new item's marker is wider (`10.`): the list after the blank line can't be its own.
+  ['an item whose next number is wider than its own', '9. a‸⏎⏎   - b⏎⏎10. c'],
+  // In a quote, the list's node takes in the `>` line after it: the empty paragraph opens after
+  // the list's last line, one blank line under it.
+  ['a quote', '> 1. plan⏎>⏎> 2. review‸⏎>⏎>    - ship⏎>⏎> 3. beta'],
 ];
 
 describe('Return over a nested list numbered from other than 1, a task item’s too', () => {
@@ -206,6 +211,7 @@ describe('Return over a nested list numbered from other than 1, a task item’s 
             ['Enter'],
             ['Enter', { type: 'x' }],
             ['Enter', 'Enter'],
+            ['Enter', 'Enter', { type: 'x' }],
             ['Enter', 'Backspace'],
             // The empty paragraph's take-back gone, then Undo: the file as Return again left it.
             ['Enter', 'Enter', 'Delete', 'Mod-z'],
