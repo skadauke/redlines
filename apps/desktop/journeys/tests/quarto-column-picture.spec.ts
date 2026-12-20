@@ -82,10 +82,13 @@ test.describe('a picture in a quarto column @blocks', () => {
     });
     expect(image, 'scaled to the column').toBeLessThanOrEqual(column + 0.5);
     expect(image, 'and as wide as it').toBeGreaterThan(column * 0.9);
-    // In its frame, with the handles the others have.
-    await expect(
-      j.page.locator('.rl-columns .rl-column').first().locator('.rl-image-frame .rl-image-handle'),
-    ).toHaveCount(2);
+    // In its frame, with the handle the others have: at its right, since it stands at the left (#1866).
+    const handle = j.page
+      .locator('.rl-columns .rl-column')
+      .first()
+      .locator('.rl-image-frame .rl-image-handle');
+    await expect(handle).toHaveCount(1);
+    await expect(handle).toHaveClass(/rl-image-handle-right/);
     // A click on it opens the columns, with the caret on its line.
     const box = (await picture.boundingBox())!;
     await j.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

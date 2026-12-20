@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Draws the gray lines of text in the six marks of the icon family as felt-tip strokes (#1895).
+
+The lines of text on the paper were crisp gray bars (6 units tall, round ends). Stephan chose to
+draw them as with a gray marker (option A of #1895, "Felt-tip"): the same bars in the same places,
+with a centre line that wobbles by about half a unit, a weight that is a little uneven, and ends
+that are not quite where the bar's were. The red mark of each icon is as it was.
+
+The caret's three strokes are the ones he chose, as they are in `caret.svg` (polygons; curves are
+turned into polygons the first time). `caret-insertion` has the same rows a few units up and down,
+so it takes the same strokes, moved. The other four marks are drawn here in the same hand: each
+bar's wobble and weight come from a few hand-set numbers below, with no random number, so a run
+always draws the same shapes. Every stroke is a polygon (M, L and Z), which `rsvg-convert`, WebKit
+and the website's `icons:check` all read alike.
+
+It rewrites the gray group (`<g fill="#CDC9C1">`) of each master in src-tauri/icons/family, and
+the website's copies held to them by `npm run icons:check`: public/favicons/*.svg, src/app/icon.svg
+and the BrandMark of components/icons.tsx (with fewer points, as the site's copies have). Then run
+`scripts/make-icons` for the PNGs and the platform icons.
+
+    scripts/felt-tip-lines            # in apps/desktop
+    scripts/felt-tip-lines --check    # exits 1 when a file isn't what this would write
+"""
+
+import math
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+FAMILY = HERE / "src-tauri" / "icons" / "family"
+WEBSITE = HERE.parent.parent / "website"
+
+# The rows of each mark: (x, y, width) of each bar of the old masters, 6 units tall, and the
+# hand-set character of its stroke: phases of the centre line's slow and quick wobble and of the
+# weight's two rhythms, and how far the left and right ends move (a felt tip never stops on the mark).
+# The caret and caret-insertion take the caret's chosen strokes instead (`CARET_ROWS`).
+MARKS = {
+    "change-bar": [
+        (34, 24, 44, (0.4, 2.1, 1.3, 0.2, -0.2, 0.3)),
+        (34, 39, 38, (2.6, 0.7, 4.0, 2.2, 0.2, -0.3)),
+        (34, 54, 46, (4.9, 3.3, 0.6, 5.1, -0.1, 0.2)),
+        (34, 69, 28, (1.7, 5.0, 2.8, 1.0, 0.1, -0.2)),
+    ],
+    "delete-mark": [
+        (20, 28, 58, (3.4, 1.2, 5.5, 0.8, -0.2, 0.2)),
+        (20, 47, 14, (0.9, 4.4, 2.0, 3.6, 0.2, -0.1)),
+        (39, 47, 22, (5.6, 2.5, 3.1, 4.7, -0.1, 0.2)),
+        (20, 66, 44, (2.2, 0.3, 1.7, 2.9, 0.2, -0.3)),
+    ],
+    "redline": [
+        (22, 28, 52, (1.1, 3.8, 4.6, 1.9, -0.2, 0.3)),
+        (22, 44, 56, (4.2, 1.6, 0.9, 3.3, 0.1, -0.2)),
+        (22, 66, 40, (0.2, 5.3, 2.4, 0.5, -0.1, 0.2)),
+    ],
+}
+# The margin bracket's page is the change bar's.
+MARKS["margin-bracket"] = MARKS["change-bar"]
+
+# The caret's rows, and how far caret-insertion's are from them (its rows are at 24 and 48, the
+# caret's at 26 and 45).
+CARET_ROWS = [(22, 26, 56), (22, 45, 21), (57, 45, 21)]
+INSERTION_SHIFT = [-2, 3, 3]
+
+GRAY = re.compile(r'(<g fill="#(?:CDC9C1|cdc9c1)">)(.*?)(</g>)', re.S)
+JSX_GRAY = re.compile(r'(<g fill="#cdc9c1">\n)(.*?)(\n\s*</g>)', re.S)
+
+
+def felt_tip(x, y, width, character):
+    """One bar as a felt-tip stroke: a closed polygon of (x, y) points."""
+    slow, quick, weight, beat, left_end, right_end = character
+    left, right = x + 3 + left_end, x + width - 3 + right_end
+
+    def middle(at):
+        t = at - x
+        wobble = 0.85 * math.sin(2 * math.pi * t / 31 + slow) + 0.15 * math.sin(
+            2 * math.pi * t / 17 + quick
+        )
+        return y + 3 + 0.5 * wobble
+
+    def half(at):
+        t = at - x
+        return 3 * (
+            1
+            + 0.04 * math.sin(2 * math.pi * t / 16 + weight)
+            + 0.008 * math.sin(2 * math.pi * t / 9 + beat)
+        )
+
+    steps = max(2, round((right - left) / 0.33))
+    stations = [left + (right - left) * i / steps for i in range(steps + 1)]
+    top = [(at, middle(at) - half(at)) for at in stations]
+    bottom = [(at, middle(at) + half(at)) for at in reversed(stations)]
+
+    def cap(at, side):
+        c, r = middle(at), half(at)
+        # From the top edge round the end to the bottom edge (right), or back up (left).
+        angles = [-90 + 180 * i / 12 for i in range(1, 12)]
+        if side < 0:
+            angles = [90 + 180 * i / 12 for i in range(1, 12)]
+        return [
+            (at + r * math.cos(math.radians(a)), c + r * math.sin(math.radians(a))) for a in angles
+        ]
+
+    return top + cap(right, 1) + bottom + cap(left, -1)
+
+
+def bezier_polygon(d):
+    """A path of M, C, L and Z in absolute coordinates as a polygon, its curves in short steps."""
+    tokens = re.findall(r"[MCLZ]|-?\d*\.?\d+", d)
+    points, i, current = [], 0, None
+    while i < len(tokens):
+        token = tokens[i]
+        if token in ("M", "L"):
+            current = (float(tokens[i + 1]), float(tokens[i + 2]))
+            points.append(current)
+            i += 3
+        elif token == "C":
+            p = [float(n) for n in tokens[i + 1 : i + 7]]
+            for k in range(1, 9):
+                s = k / 8
+                u = 1 - s
+                points.append(
+                    (
+                        u**3 * current[0] + 3 * u * u * s * p[0] + 3 * u * s * s * p[2] + s**3 * p[4],
+                        u**3 * current[1] + 3 * u * u * s * p[1] + 3 * u * s * s * p[3] + s**3 * p[5],
+                    )
+                )
+            current = (p[4], p[5])
+            i += 7
+        elif token == "Z":
+            i += 1
+        else:
+            # Another number after L: an implicit L.
+            current = (float(tokens[i]), float(tokens[i + 1]))
+            points.append(current)
+            i += 2
+    if len(points) > 1 and points[0] == points[-1]:
+        points.pop()
+    return points
+
+
+def simplify(points, tolerance):
+    """Fewer points, none of the outline moved more than `tolerance` (Douglas–Peucker, closed)."""
+
+    def distance(p, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = dx * dx + dy * dy
+        t = 0 if length == 0 else max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length))
+        return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+    def run(segment):
+        if len(segment) < 3:
+            return segment
+        far, at = 0, 0
+        for i in range(1, len(segment) - 1):
+            d = distance(segment[i], segment[0], segment[-1])
+            if d > far:
+                far, at = d, i
+        if far <= tolerance:
+            return [segment[0], segment[-1]]
+        return run(segment[: at + 1])[:-1] + run(segment[at:])
+
+    # A closed outline: split it at its first point and the point farthest from it.
+    far = max(range(len(points)), key=lambda i: math.dist(points[0], points[i]))
+    first = run(points[: far + 1])
+    second = run(points[far:] + [points[0]])
+    return first[:-1] + second[:-1]
+
+
+def path_data(points):
+    return "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in points) + " Z"
+
+
+def caret_strokes():
+    """The caret's three chosen strokes, from its master."""
+    text = (FAMILY / "caret.svg").read_text()
+    group = GRAY.search(text)
+    if not group:
+        sys.exit("felt-tip-lines: caret.svg has no gray group")
+    strokes = [bezier_polygon(d) for d in re.findall(r'd="([^"]+)"', group.group(2))]
+    if len(strokes) != len(CARET_ROWS):
+        sys.exit(f"felt-tip-lines: caret.svg has {len(strokes)} gray strokes, not {len(CARET_ROWS)}")
+    # Curves (the chosen strokes as they came) become polygons once; polygons are kept as they are,
+    # so that a second run writes the same file.
+    if "C" in group.group(2):
+        return [simplify(stroke, 0.01) for stroke in strokes]
+    return strokes
+
+
+def strokes_of(name, caret):
+    if name == "caret":
+        return caret
+    if name == "caret-insertion":
+        return [[(x, y + dy) for x, y in stroke] for stroke, dy in zip(caret, INSERTION_SHIFT)]
+    return [simplify(felt_tip(x, y, w, c), 0.01) for x, y, w, c in MARKS[name]]
+
+
+def rewrite(path, pattern, body, changed, check):
+    text = path.read_text()
+    match = pattern.search(text)
+    if not match:
+        sys.exit(f"felt-tip-lines: {path} has no gray group")
+    new = text[: match.start(2)] + body + text[match.end(2) :]
+    if new != text:
+        changed.append(path)
+        if not check:
+            path.write_text(new)
+
+
+def main():
+    check = "--check" in sys.argv[1:]
+    caret = caret_strokes()
+    changed = []
+    for name in ["caret", "caret-insertion", "change-bar", "delete-mark", "margin-bracket", "redline"]:
+        strokes = strokes_of(name, caret)
+        master = "".join(f'<path d="{path_data(s)}"/>' for s in strokes)
+        rewrite(FAMILY / f"{name}.svg", GRAY, master, changed, check)
+        # The site's copies: fewer points, well inside icons:check's 0.25.
+        site = [path_data(simplify(s, 0.06)) for s in strokes]
+        favicon = WEBSITE / "public" / "favicons" / f"{name}.svg"
+        rewrite(favicon, GRAY, "".join(f'<path d="{d}"/>' for d in site), changed, check)
+        if name == "caret":
+            icon = WEBSITE / "src" / "app" / "icon.svg"
+            text = icon.read_text()
+            indent = re.search(r'\n(\s*)<g fill="#cdc9c1">', text)
+            inner = (indent.group(1) if indent else "") + "  "
+            rewrite(
+                icon,
+                GRAY,
+                "".join(f'\n{inner}<path d="{d}"/>' for d in site) + "\n" + inner[:-2],
+                changed,
+                check,
+            )
+            rewrite(
+                WEBSITE / "components" / "icons.tsx",
+                JSX_GRAY,
+                "\n".join(f'        <path d="{d}" />' for d in site),
+                changed,
+                check,
+            )
+    for path in changed:
+        print(("differs: " if check else "wrote: ") + str(path.relative_to(HERE.parent.parent)))
+    if check and changed:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
