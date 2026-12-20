@@ -67,6 +67,7 @@ import {
   listedAcpAgents,
 } from './agent-host.ts';
 import { openCitation, opensFromLink } from './citation-open.ts';
+import { createFileHistory } from './file-history.ts';
 import { openPassageFile } from './chat-sources.ts';
 import { reportIconRotation } from './dock-icon.ts';
 import { createDocumentData, createShelf, memoryStorage } from './document-data.ts';
@@ -147,7 +148,7 @@ import { addRecent, dropRecent, shownRecent } from './recent.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
 import { publishShortcutEntries } from './shortcuts-published.ts';
 import { displayKey } from './shortcuts.ts';
-import { placeBack, readingPlace, topRoom, type ReadingPlace } from './reading-place.ts';
+import { placeAt, placeBack, readingPlace, topRoom, type ReadingPlace } from './reading-place.ts';
 import {
   authorFrom,
   meetPeopleInSettings,
@@ -1274,6 +1275,37 @@ const documentHost: Host = {
   },
 };
 
+/** Where the person is in a file: the selection, and the line at the top of what shows. */
+interface FilePlace {
+  anchor: number;
+  head: number;
+  top: ReadingPlace;
+}
+
+// File › Back and Forward (#1865): the files this window has shown, as a browser keeps its pages.
+// Every document that takes the window is told to it (`showDocument`), whoever opened it.
+const fileHistory = createFileHistory<FilePlace>({
+  // As a click in the sidebar opens a file: the question about unsaved edits, then the keyboard.
+  open: (path) => openHere(path),
+  exists: (path) => host.exists(path),
+  // A run's tools act on this window's document: the file opens in a new window, as from the sidebar.
+  opensElsewhere: () => runs.isLive(),
+  openInNewWindow: (path) => void openInNewWindow(path),
+  onChange: () => render(),
+});
+
+/** Puts the caret and the scroll of a file gone back to where they were left. */
+function putBack(place: FilePlace): void {
+  const { length } = editor.view.state.doc;
+  // The file may have changed meanwhile: a place past its end is its end.
+  editor.view.dispatch({
+    selection: { anchor: Math.min(place.anchor, length), head: Math.min(place.head, length) },
+    effects: placeBack(editor.view, scroller, place.top),
+  });
+  // Drafts that come back for the document leave the place as it is.
+  review.keepPlace();
+}
+
 // A run's document is the editor's: only another document in the editor stops it
 // (`documentReplaced`).
 const controller = new DocumentController(documentHost, editor, showDocument, {
@@ -1284,6 +1316,9 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
   // The editor draws a new document before `showDocument` hears of it: until then its images
   // would be looked for in the folder of the document it replaces.
   onLoading: (path) => {
+    // The place in the document that goes, for Back and Forward to come back to (#1865).
+    const { anchor, head } = editor.view.state.selection.main;
+    fileHistory.leaving({ anchor, head, top: placeAt(editor.view, scroller, null) });
     if (path === imageDocument) return;
     imageDocument = path;
     imageFolder = null;
@@ -1511,6 +1546,9 @@ function showDocument(state: DocumentState): void {
   }
   doc = state;
   imageDocument = state.path;
+  // A step of the window's history (#1865); one that Back or Forward brought has its place back.
+  const leftAt = fileHistory.shows(state.path, controller.generation);
+  if (leftAt) putBack(leftAt);
   if (renamed && isTauri) void getCurrentWindow().setTitle(state.name);
   if (moved || controller.generation !== chatGeneration) {
     chatGeneration = controller.generation;
@@ -2641,6 +2679,8 @@ const commands: MenuCommands = {
   open: () => void controller.openWithDialog().then(focusEditor),
   // Opens as Open does: in this window while it is untouched, else in a new one.
   openRecent: (path) => (controller.untouched ? void openHere(path) : void openInNewWindow(path)),
+  goBack: () => void fileHistory.back(),
+  goForward: () => void fileHistory.forward(),
   clearRecent: () => {
     settings = { ...settings, recent: updateSettings({ recent: [] }).recent };
     void refreshRecent();
@@ -3018,6 +3058,8 @@ function render(): void {
     hasFile: doc.path !== null,
     quartoRender: quartoFound && isQuartoFile(doc.path),
     recent: recentShown,
+    canGoBack: fileHistory.canGoBack,
+    canGoForward: fileHistory.canGoForward,
     activeCommands: ui.activeCommands,
     enabledCommands: ui.enabledCommands,
     disabledReasons: ui.disabledReasons,
