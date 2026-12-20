@@ -386,7 +386,11 @@ describe('the tour (#1206, #1871, #1873)', () => {
       expect(document.activeElement?.textContent).toBe('Next');
       click('Next');
       expect(card()?.getAttribute('aria-label')).toBe('Report a problem');
-      expect(card()!.textContent).toContain('never your document’s text');
+      // Exactly true: the lines around a refusal go in only when the person adds them (#1562).
+      expect(card()!.textContent).toContain(
+        'and your document’s text only if you choose to add it.',
+      );
+      expect(card()!.textContent).not.toContain('never');
       expect(sidebar.restore).not.toHaveBeenCalled();
       click('Done');
       await ended;

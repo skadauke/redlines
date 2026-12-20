@@ -138,7 +138,7 @@ const TOUR: readonly {
   {
     key: 'report',
     title: 'Report a problem',
-    text: 'Writes a GitHub issue for you to send, with the app’s build, your system and what went wrong, and never your document’s text.',
+    text: 'Writes a GitHub issue for you to send, with the app’s build, your system and what went wrong, and your document’s text only if you choose to add it.',
   },
 ];
 

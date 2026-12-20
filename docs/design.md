@@ -2055,7 +2055,8 @@ look for in bold: the Redlines pen (Track Changes); the views button (**Clean**,
 window, where the palette opens, with no arrow); the sidebar's button (#1873), which the card opens
 at Files and shows Chat a moment later, the card standing beside the sidebar with its arrow on the
 two tabs; and the report button at the sidebar's foot, the card above it: what a report sends (the
-build, the system, what went wrong), and that the document's text stays out of it. After the
+build, the system, what went wrong), and that the document's text goes in only if the person
+chooses to add it (the lines around a refusal, #1562). After the
 report button's card the sidebar is put back as it was, closed if it was closed. The last card
 says **Done**.
 
