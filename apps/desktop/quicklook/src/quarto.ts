@@ -6,7 +6,9 @@
 // - a table's caption (`: Who owns what {#tbl-owners}`, the paragraph beside a table) is a caption,
 //   with its label ("Table 1:");
 // - a cross-reference (`@fig-plot`) is its target's label ("Figure 1") with a fine dotted underline,
-//   and stays as written where the file has no such target;
+//   and, where the file has no such target, what Quarto prints, in bold with a question mark
+//   (`?@fig-plot`, #1709); in a file that includes others, whose targets the preview doesn't read,
+//   it stays as written;
 // - `H~2~O` and `x^2^` are a subscript and a superscript, by Pandoc's rule: no space between the
 //   marks, `~~` is strikethrough, and a mark in code or math is none.
 //
@@ -99,15 +101,18 @@ const REFERENCE = /(?<![\w@])@((?:fig|tbl|eq|lst|sec)-[\w][\w:.-]*)(?<![:.-])/g;
 const SCRIPT = /(?<![~\\])~([^\s~\\]+)~(?!~)|(?<![\^\\])\^([^\s^\\[][^\s^\\]*)\^/g;
 const MATH = /\$[^$\n]+\$/g;
 
-/** HTML text (no tags), with its references and scripts drawn. */
-function drawText(text: string, targets: ReadonlyMap<string, string>): string {
+/** A Quarto include (`{{< include _methods.qmd >}}`), whose text the preview doesn't read. */
+const INCLUDE = /^[ \t]*\{\{<\s*include\s/m;
+
+/** HTML text (no tags), with its references and scripts drawn. `whole` says that every target of
+ * the document is in `targets`: a reference to none of them is then one Quarto can't resolve. */
+function drawText(text: string, targets: ReadonlyMap<string, string>, whole: boolean): string {
   let out = text;
   if (out.includes('@')) {
-    out = out.replace(REFERENCE, (whole, label: string) => {
+    out = out.replace(REFERENCE, (written, label: string) => {
       const shown = targets.get(label);
-      return shown === undefined
-        ? whole
-        : `<span class="rl-xref">${escape(unescape(shown))}</span>`;
+      if (shown !== undefined) return `<span class="rl-xref">${escape(unescape(shown))}</span>`;
+      return whole ? `<strong>?@${label}</strong>` : written;
     });
   }
   if (out.includes('~') || out.includes('^')) {
@@ -165,11 +170,12 @@ function captionOf(text: string, targets: ReadonlyMap<string, string>): string {
  * text, front matter and all, which the numbers of its targets are read from. */
 export function quartoHtml(html: string, source: string): string {
   const targets = targetsOf(source);
+  const whole = !INCLUDE.test(source);
   const captioned = html
     .replace(CAPTION_BEFORE, (_, table: string, text: string) => table + captionOf(text, targets))
     .replace(CAPTION_AFTER, (_, text: string, table: string) => captionOf(text, targets) + table);
   return mapText(
     captioned.replace(TRAILING, (_, inner: string) => chip(inner)),
-    (text) => drawText(text, targets),
+    (text) => drawText(text, targets, whole),
   );
 }

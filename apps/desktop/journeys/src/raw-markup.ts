@@ -122,16 +122,7 @@ export interface KnownCase {
  * longer shows": delete the entry in that PR (and nothing else). A case that comes back after that
  * is then a failure of this check, with no entry to hide behind.
  */
-const KNOWN: readonly KnownCase[] = [
-  {
-    issue: 1709,
-    doc: '_results.qmd',
-    surfaces: ['word', 'quicklook'],
-    rule: 'reference',
-    text: /^@(?:sec|fig)-/,
-    why: 'a part opened by itself: a reference whose target is in the file that includes it',
-  },
-];
+const KNOWN: readonly KnownCase[] = [];
 
 export interface Found {
   doc: string;

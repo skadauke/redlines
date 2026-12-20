@@ -32,6 +32,7 @@ import {
   substituteOfCsl,
 } from '@redlines/citations';
 import type { Bibliography, Piece, StyleName, Substitute } from '@redlines/citations';
+import type { MarkdownDialect } from '@redlines/format';
 import { type Formulas, INLINE_MATH } from './math.ts';
 import { Boxes, type CalloutType } from './boxes.ts';
 
@@ -83,11 +84,13 @@ const NAMES: Record<string, string> = {
 };
 
 /**
- * Whether a text has Quarto's own syntax: a callout, a cross-reference target or a code chunk.
- * Only the text itself counts (#1537): what a fence or a code span shows, an HTML comment (and so
- * the text a change deleted), the front matter and the ledger are no part of it.
+ * Whether a text has Quarto's own syntax: a callout, a cross-reference target or a code chunk, and,
+ * in a file of the pandoc dialect (`.qmd`, `.Rmd`), a cross-reference: a part of a document opened
+ * by itself has references to the targets of the file that includes it, and nothing else of
+ * Quarto's (#1709). Only the text itself counts (#1537): what a fence or a code span shows, an HTML
+ * comment (and so the text a change deleted), the front matter and the ledger are no part of it.
  */
-export function isQuarto(text: string): boolean {
+export function isQuarto(text: string, dialect?: MarkdownDialect): boolean {
   const ledger = LEDGER.exec(text)?.[0] ?? '';
   const lines = (ledger ? text.slice(0, text.length - ledger.length) : text).split('\n');
   const { code, opens } = codeLines(lines);
@@ -106,6 +109,7 @@ export function isQuarto(text: string): boolean {
     /^[ \t>]*:{3,}\s*\{[^}]*\.(?:callout-|columns?\b)/m.test(prose) ||
     /\{[^{}]*#(?:sec|fig|tbl|eq|lst)-[\w:.-]+[^{}]*\}/.test(prose) ||
     /^[ \t]*\{\{<\s*include\s/m.test(prose) ||
+    (dialect === 'pandoc' && new RegExp(REFERENCE.source).test(prose)) ||
     // Citations that a bibliography prints.
     (/\[[^\]\n]*@\w/.test(prose) && bibliographyRefs(text) !== undefined)
   );
@@ -304,7 +308,9 @@ export function quartoToMarkdown(
           },
         )
       : plain;
-  const label = (id: string) => numbers.get(id) ?? `${NAMES[id.slice(0, id.indexOf('-'))]} ?`;
+  // A reference whose target isn't in the file is printed as Quarto prints it, and as the editor
+  // draws it: in bold, with a question mark before the label (#1709).
+  const label = (id: string) => numbers.get(id) ?? `**${escapeMarkdown(`?@${id}`)}**`;
   /** The prose of a line: references, superscripts and subscripts, outside code spans. */
   const prose = (line: string) =>
     outsideSpans(line, (plain) =>

@@ -1,3 +1,4 @@
+import { partText, readParts } from '@redlines/word';
 import { describe, expect, it, vi } from 'vitest';
 import type { Host } from './host.ts';
 import { exportToWord, wordName } from './word-export.ts';
@@ -27,6 +28,18 @@ describe('Export to Word', () => {
     // A Quarto or R Markdown document's name loses its extension too (#1363).
     expect(wordName('Build 22.qmd')).toBe('Build 22.docx');
     expect(wordName('Report.Rmd')).toBe('Report.docx');
+  });
+
+  it('prints a reference with no target in a .qmd part as Quarto does, and leaves a .md one (#1709)', async () => {
+    const written = async (path: string) => {
+      const run = parts('These follow @sec-methods.\n', '/notes/Plan.docx');
+      await exportToWord({ ...run.parts, path });
+      const bytes = run.exportWord.mock.calls[0]?.[0] ?? new Uint8Array();
+      const xml = partText(readParts(bytes), 'word/document.xml') ?? '';
+      return [...xml.matchAll(/<w:t\b[^>]*>([^<]*)</g)].map((m) => m[1]).join('');
+    };
+    expect(await written('/notes/_results.qmd')).toBe('These follow ?@sec-methods.');
+    expect(await written('/notes/Plan.md')).toBe('These follow @sec-methods.');
   });
 
   it('writes a Word file from the panel and says so, passing by', async () => {
