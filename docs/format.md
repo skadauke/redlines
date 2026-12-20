@@ -1151,7 +1151,11 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   A list may become a list, a quote and a list, and a quote a quote, a paragraph and a quote: the
   replacement is kept only where micromark reads its file as the newest view, and where rejecting
   it reads as the original view (tested: `quote-level.test.ts`, on every shape above and on random
-  documents with other people's changes, every order of decisions).
+  documents with other people's changes, every order of decisions). A replacement whose old and
+  new text have the same words on the same lines, each line held by the same quotes or by one more,
+  or one fewer (`quoteLevelChange`), is shown as the format change it is: no text struck, none
+  underlined as new, and its card says "Quote" or "Removed quote". With another person's pending
+  change in its old text it is shown as any replacement.
 - *Another person's change that ends at the unit's edge* (their quote's mark on the paragraph
   above, an insertion right after the blocks) is decided with the block next to it, so the unit
   takes that block in too, and holds their mark whole in its old text (§3.12, #107).

@@ -543,7 +543,8 @@ The window, on the desktop:
   which it then takes off them: one level, in a quote in a quote. The blocks stay what they are
   (a heading, a list, a table, code), a list is parted around the items quoted, and nothing is
   grayed for what holds a block. On an empty paragraph it writes the quote's `> `. With Track
-  Changes on it is one change, "Formatted: Quote" or "Formatted: Removed quote" on its card; where
+  Changes on it is one change, drawn as a format change (the bar, a dotted underline, no text
+  struck) with "Formatted: Quote" or "Formatted: Removed quote" on its card; where
   no tracked change can hold it (more than eight blocks at once), it asks to make it without
   tracking ([format §2.6](format.md#26-format-changes), "Quote levels").
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar

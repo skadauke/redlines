@@ -1,6 +1,6 @@
-import { parse } from '@redlines/format';
+import { parse, quoteLevelOf } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
-import { changeTexts, formatLabel, quoteLevelOf } from './shared.ts';
+import { changeTexts, formatLabel } from './shared.ts';
 import { file, PEOPLE } from './test-helpers.ts';
 
 describe('formatLabel', () => {

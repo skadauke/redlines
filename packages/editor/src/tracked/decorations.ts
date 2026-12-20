@@ -43,6 +43,7 @@ import {
   type Segment,
   plainPayload,
   pictureOf,
+  quoteLevelChange,
 } from '@redlines/format';
 import {
   blankLines,
@@ -567,6 +568,10 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
     const color = colors.get(mark.entry.by) ?? 0;
     const author = colorClass(color);
     const change = isDrawnChange(mark);
+    // Blocks put in a quote, or taken out of one, as a replacement of them (format §2.6, "Quote
+    // levels", #1882): the words are the same, so it is drawn as the format change it is, with no
+    // text struck and none underlined as new. The bar and the card mark it.
+    const quoteLevel = mark.kind === 'sub' && quoteLevelChange(parsed, mark) !== null;
     // A resolved comment is settled, and its text is no longer tinted.
     const tinted = mark.kind === 'hl' || (mark.kind === 'cmt' && !threads.get(mark.id)?.resolved);
     for (const segment of mark.segments) {
@@ -591,7 +596,8 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             mark.kind === 'sub' &&
             pictureOf(plainPayload(segment.payload)) !== null &&
             pictureOf(state.sliceDoc(from, to)) !== null;
-          const text = redlines && !picture ? deletedText(segment.payload, marks) : '';
+          const text =
+            redlines && !picture && !quoteLevel ? deletedText(segment.payload, marks) : '';
           const whole =
             redlines &&
             text !== '' &&
@@ -695,7 +701,13 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
           // Simple: the author's color, without the underline.
           // The new place of moved blocks (format §3.14): a double underline, as a moved row has.
           const moved = mark.kind === 'ins' && mark.entry.move !== undefined ? ' rl-moved' : '';
-          const className = redlines ? `rl-ins${moved} ${author}` : `rl-ins-plain ${author}`;
+          const className = quoteLevel
+            ? redlines
+              ? `rl-fmt ${author}`
+              : ''
+            : redlines
+              ? `rl-ins${moved} ${author}`
+              : `rl-ins-plain ${author}`;
           // A substitution's text starts after the carrier of an opener alone on its line, which
           // its old text is drawn after: struck text is no inserted text.
           const start =

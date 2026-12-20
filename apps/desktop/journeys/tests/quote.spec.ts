@@ -1,7 +1,8 @@
 // Quote, the one command (#1882): Paragraph › Quote puts the blocks of the selection in a quote, and
 // takes one quote off them where one holds them, with a check mark while the caret is in a quote.
 // The blocks stay what they are (a heading, list items). With Track Changes on it is one change,
-// whose card says "Quote" or "Removed quote", and what no tracked change holds is asked about.
+// drawn as a format change (no text struck) whose card says "Quote" or "Removed quote", and what no
+// tracked change holds is asked about.
 
 import { expect, test, type Journey } from '../src/journey.ts';
 
@@ -24,6 +25,12 @@ const DOC = [
 
 const card = (j: Journey) => j.page.locator('.cm-tooltip .rl-card');
 
+/** Clicks in the last word of `needle`: a replacement's old text holds the same words, hidden. */
+async function clickIn(j: Journey, needle: string) {
+  const { x, y } = await j.pointAt((await j.offsetAfter(needle)) - 2);
+  await j.page.mouse.click(x, y);
+}
+
 test.describe('Quote @blocks', () => {
   test('puts blocks in a quote and takes one level off, with a check mark', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'clean' });
@@ -36,7 +43,7 @@ test.describe('Quote @blocks', () => {
     expect(await j.menuChecked('Quote')).toBe(true);
     await j.shot('paragraph-quoted');
 
-    // A heading stays a heading, and the two quotes are one.
+    // A heading stays a heading, in a quote of its own above the paragraph's.
     await j.caretAfter('A heading');
     expect(await j.menu('Quote')).toBe(true);
     expect(await j.text()).toContain('> ## A heading\n\n> First paragraph of text.\n\n- One');
@@ -81,7 +88,7 @@ test.describe('Quote @blocks', () => {
     await j.selectText('One\n- Two');
     expect(await j.menu('Quote')).toBe(true);
     expect(await j.text()).toMatch(/<!--sub \w+ - One\\n- Two\\n- Three-->/);
-    await j.click('Two');
+    await clickIn(j, '> - Two');
     await expect(card(j)).toContainText('Formatted: Quote');
     await j.shot('tracked-items');
     await j.press('Escape');
@@ -90,7 +97,7 @@ test.describe('Quote @blocks', () => {
     await j.caretAfter('Quoted already');
     expect(await j.menuChecked('Quote')).toBe(true);
     expect(await j.menu('Quote')).toBe(true);
-    await j.click('Quoted already');
+    await clickIn(j, '\nQuoted already');
     await expect(card(j)).toContainText('Formatted: Removed quote');
     await j.shot('tracked-removed');
   });
