@@ -90,18 +90,16 @@ export function renderPreview(
   const { notice, frontMatter, shown, more } = prepare(source, cut);
   const pandoc = /\.(?:qmd|rmd)$/i.test(name);
   // Formulas are taken out before the text is read, which would read their TeX as emphasis, and put
-  // back typeset (math.ts).
-  const math = pandoc ? takeMath(shown) : null;
-  const drawn = markdownToHtml(math ? math.text : shown, images, pandoc);
+  // back typeset (math.ts): in any file, as the app draws them (#1855).
+  const math = takeMath(shown);
+  const drawn = markdownToHtml(math.text, images, pandoc);
   const whole = `${frontMatter ?? ''}${shown}`;
   return page({
     title: name,
     notice,
     frontMatter,
     // A Quarto or R Markdown file has what Quarto draws (quarto.ts); Markdown has no such syntax.
-    body: pandoc
-      ? putMath(quartoHtml(drawn, whole), math ?? { formulas: [], mark: '' }, targetsOf(whole))
-      : drawn,
+    body: putMath(pandoc ? quartoHtml(drawn, whole) : drawn, math, targetsOf(whole)),
     after: more ? CUT_SHORT : null,
   });
 }

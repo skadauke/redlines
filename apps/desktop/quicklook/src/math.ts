@@ -1,10 +1,11 @@
-// Math in the preview of a Quarto file (#1216, as #1173 draws it in the app): `$x^2$` and
-// `$$ E = mc^2 $$` are typeset as MathML by Temml, which the preview's WebKit draws with the system's
-// math font, so the page holds no font and no script. Markdown would read the TeX as emphasis, so the
-// formulas are taken out of the text before it is parsed, as words that nothing reads as markup, and
-// put back, typeset, in the page's HTML. The rules are pandoc's: an opening `$` has no space after
-// it, a closing one no space before it and no digit after it ("costs $5 and $6" is no math); `\$` is
-// a dollar; code, a fence or a span, is text. A display's label (`{#eq-mass}`) becomes its number.
+// Math in the preview of a Quarto or a Markdown file (#1216, #1855, as #1173 draws it in the app):
+// `$x^2$` and `$$ E = mc^2 $$` are typeset as MathML by Temml, which the preview's WebKit draws
+// with the system's math font, so the page holds no font and no script. Markdown would read the TeX
+// as emphasis, so the formulas are taken out of the text before it is parsed, as words that nothing
+// reads as markup, and put back, typeset, in the page's HTML. The rules are pandoc's: an opening
+// `$` has no space after it, a closing one no space before it and no digit after it ("costs $5 and
+// $6" is no math); `\$` is a dollar; code, a fence or a span, is text. A display's label
+// (`{#eq-mass}`) becomes its number.
 
 import temml from 'temml';
 

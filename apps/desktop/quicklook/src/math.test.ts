@@ -7,6 +7,7 @@ import { putMath, takeMath } from './math.ts';
 import { renderPreview } from './render.ts';
 
 const FIXTURE = readFileSync(new URL('../fixtures/math.qmd', import.meta.url), 'utf8');
+const MARKDOWN = readFileSync(new URL('../fixtures/math.md', import.meta.url), 'utf8');
 const bodyOf = (html: string) => html.slice(html.indexOf('<body'));
 const textOf = (html: string) =>
   bodyOf(html)
@@ -51,6 +52,35 @@ describe('formulas taken out of the text', () => {
   });
 });
 
+describe('the preview of a .md file with math (#1855)', () => {
+  const page = renderPreview(MARKDOWN, 'math.md');
+  const body = bodyOf(page);
+
+  it('typesets its formulas as the app draws them', () => {
+    expect(body.match(/<math/g)?.length).toBe(4);
+    expect(body).toContain('<span class="rl-math">');
+    expect(body).toContain('class="rl-math rl-math-display"');
+    expect(body).toContain('<msqrt>');
+    expect(body).toContain('<mfrac>');
+  });
+
+  it('leaves a price, a code span and a code block as they are written', () => {
+    const text = textOf(page);
+    expect(text).not.toContain('$$');
+    expect(text).not.toContain('$a^2');
+    expect(text).not.toContain('RLMATHQX');
+    expect(text).toContain('It costs $5 and $6 here');
+    expect(text).toContain('$x$ is code');
+    expect(text).toContain('$HOME and $PATH');
+  });
+
+  it('numbers a labelled display, as the app does in any file', () => {
+    const html = renderPreview('$$ E = mc^2 $$ {#eq-mass}\n', 'label.md');
+    expect(bodyOf(html)).toContain('<span class="rl-math-number">(1)</span>');
+    expect(textOf(html)).not.toContain('{#eq-');
+  });
+});
+
 describe('the preview of a .qmd file with math', () => {
   const page = renderPreview(FIXTURE, 'math.qmd');
   const body = bodyOf(page);
@@ -82,12 +112,6 @@ describe('the preview of a .qmd file with math', () => {
     const html = renderPreview('A $\\notacommand{x}$ here.\n', 'bad.qmd');
     expect(bodyOf(html)).toContain('notacommand');
     expect(bodyOf(html)).not.toContain('<script');
-  });
-
-  it('leaves a Markdown file’s dollars alone', () => {
-    const html = renderPreview('A $x^2$ here.\n', 'plain.md');
-    expect(bodyOf(html)).not.toContain('<math');
-    expect(textOf(html)).toContain('$x^2$');
   });
 
   it('reads a display across lines in a file with CRLF line ends', () => {
