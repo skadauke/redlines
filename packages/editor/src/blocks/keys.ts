@@ -70,6 +70,7 @@ import {
   lineText,
   planArrowLeft,
   planArrowRight,
+  planMarksLeft,
   planParagraphMotion,
   transposeCrosses,
 } from './motion.ts';
@@ -1040,7 +1041,10 @@ export function blockKeys(): Extension {
         { key: 'Mod-Backspace', run: backspaceKey },
         { key: 'Delete', run: deleteKey },
         { key: 'Alt-Delete', run: deleteKey },
-        { key: 'ArrowLeft', run: motionKey(planArrowLeft) },
+        {
+          key: 'ArrowLeft',
+          run: motionKey((state) => planMarksLeft(state) ?? planArrowLeft(state)),
+        },
         { key: 'ArrowRight', run: motionKey(planArrowRight) },
         { key: 'Shift-ArrowLeft', run: extendKey(false) },
         { key: 'Shift-ArrowRight', run: extendKey(true) },
