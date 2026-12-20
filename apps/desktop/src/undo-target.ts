@@ -38,6 +38,9 @@ export function historyIsDocuments(
   if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
     return !takesText(active);
   }
+  // Editable text inside the editor that is no field is the document's. Every box of the rail, Ask
+  // and the find bar is a textarea or an input; a box made editable some other way would have to
+  // be named here.
   if (editor.contains(active)) return true;
   return !takesText(active);
 }

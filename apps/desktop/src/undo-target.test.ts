@@ -108,6 +108,20 @@ describe("routing the menu's Undo and Redo", () => {
     expect(refused.made.editor.undo).not.toHaveBeenCalled();
   });
 
+  it("asks the app in a comment's box in the rail, and beeps with nothing left there: the document's history is never touched (#1716)", async () => {
+    // ⌘Z and ⇧⌘Z in the app: the page leaves the key, the menu bar's Undo or Redo runs, and the
+    // field's own history has nothing left (`undo_in_field` answers false).
+    const box = document.createElement('textarea');
+    const askApp = vi.fn<(redo: boolean) => Promise<boolean>>(() => Promise.resolve(false));
+    const made = route({ active: () => box, askApp }).made;
+    made.editor.dom.append(box);
+    for (const redo of [false, true, false, false]) routeHistory(made, redo);
+    expect(askApp.mock.calls).toEqual([[false], [true], [false], [false]]);
+    await vi.waitFor(() => expect(made.beep).toHaveBeenCalledTimes(4));
+    expect(made.editor.undo).not.toHaveBeenCalled();
+    expect(made.editor.redo).not.toHaveBeenCalled();
+  });
+
   it("says when the app can't be asked", async () => {
     const error = new Error('no');
     const { get } = route();
