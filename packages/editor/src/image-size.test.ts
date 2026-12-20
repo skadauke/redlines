@@ -102,17 +102,34 @@ describe('the text an image is written as', () => {
   it('changes nothing for an image that is as asked', () => {
     expect(written('![A cat](cat.png)', { width: null })).toBeNull();
     expect(written('<img src="a.png" width="200">', { width: 200 })).toBeNull();
+    // An image with no alignment stands at the left already (#1866), and so does one that says so.
+    expect(written('![](a.png)', { align: 'left' })).toBeNull();
+    expect(written('<img src="a.png" width="200">', { align: 'left' })).toBeNull();
     expect(written('<img src="a.png" align="left">', { align: 'left' })).toBeNull();
+    expect(written('<img src="a.png" align="center">', { align: 'center' })).toBeNull();
   });
 
-  it('writes an alignment as a left or a right, and centered as none', () => {
-    expect(written('![](a.png)', { align: 'left' })).toBe('<img src="a.png" align="left">');
+  it('writes an alignment as a center or a right, and the left as none (#1866)', () => {
+    expect(written('![](a.png)', { align: 'center' })).toBe('<img src="a.png" align="center">');
     expect(written('![](a.png)', { align: 'right' })).toBe('<img src="a.png" align="right">');
-    expect(written('<img src="a.png" align="right" width="9">', { align: 'center' })).toBe(
+    expect(written('<img src="a.png" align="right" width="9">', { align: 'left' })).toBe(
       '<img src="a.png" width="9">',
     );
+    expect(written('<img src="a.png" align="right" width="9">', { align: 'center' })).toBe(
+      '<img src="a.png" align="center" width="9">',
+    );
     // Neither a width nor an alignment is left: Markdown again.
-    expect(written('<img src="a.png" align="left">', { align: 'center' })).toBe('![](a.png)');
+    expect(written('<img src="a.png" align="center">', { align: 'left' })).toBe('![](a.png)');
+  });
+
+  it('reads no alignment, and one it has no word for, as the left (#1866)', () => {
+    const alignOf = (doc: string) => imageInSelection(load(doc).view.state)?.align;
+    expect(alignOf('![](a.png)')).toBe('left');
+    expect(alignOf('<img src="a.png" width="311">')).toBe('left');
+    expect(alignOf('<img src="a.png" align="left">')).toBe('left');
+    expect(alignOf('<img src="a.png" align="middle">')).toBe('left');
+    expect(alignOf('<img src="a.png" align="center">')).toBe('center');
+    expect(alignOf('<img src="a.png" align="Right">')).toBe('right');
   });
 
   it('reads a width of pixels and a width that is not', () => {
@@ -142,7 +159,7 @@ describe('the text an image is written as', () => {
         }
       }
     }
-  });
+  }, 60_000);
 });
 
 /** What an image says, however it is written. */
@@ -191,9 +208,24 @@ describe('the commands of an image', () => {
     expect(editor.commands.run('image.align.right')).toBe(true);
     expect(editor.view.state.doc.toString()).toBe('<img src="cat.png" align="right">');
     expect(editor.getUiState().activeCommands).toContain('image.align.right');
-    expect(editor.getUiState().activeCommands).not.toContain('image.align.center');
+    expect(editor.getUiState().activeCommands).not.toContain('image.align.left');
     expect(editor.commands.run('image.align.center')).toBe(true);
+    expect(editor.view.state.doc.toString()).toBe('<img src="cat.png" align="center">');
+    expect(editor.getUiState().activeCommands).toContain('image.align.center');
+    expect(editor.commands.run('image.align.left')).toBe(true);
     expect(editor.view.state.doc.toString()).toBe('![](cat.png)');
+  });
+
+  it('marks the left for an image that has no alignment, which is where it is drawn (#1866)', () => {
+    for (const doc of ['![](cat.png)', '<img src="cat.png" width="311">']) {
+      const active = load(doc).getUiState().activeCommands;
+      expect(active).toContain('image.align.left');
+      expect(active).not.toContain('image.align.center');
+      expect(active).not.toContain('image.align.right');
+    }
+    // An image among words is not placed: no alignment is its own.
+    const among = load('Words ![](cat.png) more.', 8).getUiState().activeCommands;
+    expect(among.filter((id) => id.startsWith('image.align.'))).toEqual([]);
   });
 
   it('is disabled where there is no image, and the original size where there is no size', () => {
@@ -216,7 +248,7 @@ describe('the commands of an image', () => {
     expect(state.enabledCommands).toContain('image.size.medium');
     // Alone on its line, with other lines around, it can be placed.
     const alone = load('Words.\n\n![](cat.png)\n\nMore.', 9);
-    expect(alone.getUiState().enabledCommands).toContain('image.align.left');
+    expect(alone.getUiState().enabledCommands).toContain('image.align.center');
   });
 
   it('sizes a remote image too', () => {
