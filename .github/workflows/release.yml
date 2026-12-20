@@ -12,7 +12,10 @@
 #   - workflow_dispatch: a test build, signed and notarized the same way, attached to the workflow
 #     run for 14 days instead of a release. Its build tag is a development build's ("0.1.0-dev
 #     (1a2b3c4-20261101.1430)", in About Redlines), and it never updates itself. Nothing is
-#     published.
+#     published. Its `build` input is the Test Drive's number (`-f build=25`): About shows it first
+#     ("0.1.0-dev (build 25 · 1a2b3c4-20261101.1430)") and the disk image is named for it
+#     ("Redlines-macOS-build-25.dmg"), so the page of the Test Drive, the file and the app agree
+#     (#1888).
 #
 # One universal app, for Apple silicon and Intel, built on an Apple silicon runner. The `redlines`
 # program goes inside it (bundle.externalBin), and the same steps compile and sign it. So does the
@@ -59,6 +62,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      build:
+        description: The Test Drive's build number, such as 25 (About and the disk image's name show it)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -106,6 +114,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           TAG: ${{ github.event.release.tag_name }}
+          TEST_BUILD: ${{ inputs.build }}
         run: |
           set -euo pipefail
           version="$(cargo metadata --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml |
@@ -120,6 +129,17 @@ jobs:
           else
             kind="test"
           fi
+          # A test build's number, for the tag (build.rs reads it) and the disk image's name: a whole
+          # number from 1, or nothing.
+          number=""
+          if [ "$kind" = test ] && [ -n "${TEST_BUILD:-}" ]; then
+            if ! [[ "$TEST_BUILD" =~ ^[1-9][0-9]{0,8}$ ]]; then
+              echo "::error::The build input is the Test Drive's number, such as 25. It can't be '$TEST_BUILD'."
+              exit 1
+            fi
+            number="$TEST_BUILD"
+            echo "REDLINES_TEST_BUILD=$number" >> "$GITHUB_ENV"
+          fi
           {
             echo "REDLINES_COMMIT=$GITHUB_SHA"
             echo "SOURCE_DATE_EPOCH=$(date +%s)"
@@ -127,6 +147,7 @@ jobs:
           {
             echo "version=$version"
             echo "kind=$kind"
+            echo "number=$number"
             echo "dmg=src-tauri/target/universal-apple-darwin/release/bundle/dmg/Redlines_${version}_universal.dmg"
           } >> "$GITHUB_OUTPUT"
 
@@ -134,6 +155,7 @@ jobs:
         id: credentials
         env:
           KIND: ${{ steps.build.outputs.kind }}
+          NUMBER: ${{ steps.build.outputs.number }}
           FORK: ${{ github.event.repository.fork }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -171,15 +193,17 @@ jobs:
             fi
             echo "::warning title=Missing secrets::The release environment lacks:$missing."
           fi
-          name="Redlines-macOS.dmg"
-          # A test build's files say what it lacks; a fork's release keeps the name its website
-          # links to, and its notes say it.
+          # A test build's files say its number and what it lacks; a fork's release keeps the name
+          # its website links to, and its notes say it.
+          stem="Redlines-macOS"
+          if [ "$KIND" = test ] && [ -n "${NUMBER:-}" ]; then stem="$stem-build-$NUMBER"; fi
+          name="$stem.dmg"
           if [ "$sign" = false ]; then
             echo "::warning title=Unsigned build::This build is NOT SIGNED and NOT NOTARIZED. macOS won't open it as it is."
-            if [ "$KIND" = test ]; then name="Redlines-macOS-UNSIGNED.dmg"; fi
+            if [ "$KIND" = test ]; then name="$stem-UNSIGNED.dmg"; fi
           elif [ "$notarize" = false ]; then
             echo "::warning title=Not notarized::This build is signed but NOT NOTARIZED. macOS warns before opening it."
-            if [ "$KIND" = test ]; then name="Redlines-macOS-NOT-NOTARIZED.dmg"; fi
+            if [ "$KIND" = test ]; then name="$stem-NOT-NOTARIZED.dmg"; fi
           fi
           if [ "$update" = false ]; then
             echo "::warning title=No update::This build has NO UPDATE: installed copies won't update to it."
@@ -542,6 +566,7 @@ jobs:
         env:
           VERSION: ${{ steps.build.outputs.version }}
           KIND: ${{ steps.build.outputs.kind }}
+          NUMBER: ${{ steps.build.outputs.number }}
           SIGN: ${{ steps.credentials.outputs.sign }}
           NOTARIZE: ${{ steps.credentials.outputs.notarize }}
           UPDATE: ${{ steps.credentials.outputs.update }}
@@ -549,7 +574,11 @@ jobs:
         run: |
           mark() { if [ "$1" = true ]; then echo yes; else echo "**NO**"; fi; }
           {
-            echo "### Redlines $VERSION, $KIND build: $OUTCOME"
+            if [ -n "${NUMBER:-}" ]; then
+              echo "### Redlines $VERSION, test build $NUMBER: $OUTCOME"
+            else
+              echo "### Redlines $VERSION, $KIND build: $OUTCOME"
+            fi
             echo
             if [ "$SIGN" != true ]; then
               echo "> [!WARNING]"
