@@ -370,6 +370,27 @@ function selfCheck(
   if (emptyCount(read) > emptyCount(parsed)) fail();
 }
 
+/** A list marker and the white space after it, with a task's box after that or none, at the end of
+ * what comes before a place on its line. */
+const ENDS_IN_ITEM_START = /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
+/** Whether `at` is at the start of an item's text where a mark starts it: between the item's
+ * marker, or a task's box, and the mark's opener, which is alone after it with its carrier (format
+ * §3.3), or right after the carrier, where the text is. */
+function startsItemAtCarrier(text: string, markers: readonly MarkerRange[], at: number): boolean {
+  const carries = (marker: MarkerRange) => marker.role === 'open' && !!marker.segment?.carrier;
+  // Back over the openers that end here, each with its carrier: to the first of them.
+  let start = at;
+  for (let m = markers.find((r) => r.to === start && carries(r)); m;) {
+    start = m.from;
+    const from = start;
+    m = markers.find((r) => r.to === from && r.from < from && carries(r));
+  }
+  if (!markers.some((marker) => marker.from === start && carries(marker))) return false;
+  const before = text.slice(lineStart(text, start), start).replace(/<!--.*?-->/g, '');
+  return ENDS_IN_ITEM_START.test(before);
+}
+
 /**
  * The plain edit, as the one change, when it is away from every mark: no marker, carrier or
  * ledger stands on the lines it touches, no new text of an insertion or a substitution and no
@@ -861,6 +882,12 @@ function editedIn(
     to = Math.max(from, snapOut(markers, edit.to, false));
   }
   if (from === to && typed === '') return [];
+  // Spaces typed at the start of an item's text write nothing where a mark starts the text, as
+  // they do where none does (format §3.2, `itemStartSpaces`, which reads one line and so not the
+  // text under the opener's line, nor past a task's box): no view shows them. In the file they
+  // would go in front of the opener, on the marker's line and apart from the text, where they
+  // move the column of the item, or after a box are read as no text at all (#1948).
+  if (from === to && /^[ \t]+$/.test(typed) && startsItemAtCarrier(text, markers, from)) return [];
   // All the text of a wrapped line goes with the line break in front of it, as it does with Track
   // Changes on (`wrappedLineStart`): the line left empty would part the paragraph (#427).
   if (typed === '' && !half) {

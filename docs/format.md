@@ -1493,7 +1493,11 @@ stop): `- one⏎⏎      code` without `one⏎⏎` is still code. A lazy line, o
 its spaces like any other (`- one⏎        lazy` without `one⏎` is `- lazy`).
 The rule holds where nothing but the line's containers, the item's marker, white space and the
 markers of changes stand before the edit on its line, and the edit may reach on into later lines
-(a selection replaced by a space and a word). Front matter, code, an HTML block and a comment take
+(a selection replaced by a space and a word). Where a mark starts the item's text (§3.3: its
+opener alone after the marker or a task's box, the text on the next line), an edit with Track
+Changes off that is nothing but spaces writes nothing in front of the opener or at the start of
+the text under it, after a task's box too: there the spaces would stand on the marker's line,
+apart from the text (#1948). Front matter, code, an HTML block and a comment take
 every space as typed, and so does Plain (with Track Changes on, a space typed on a line of an
 HTML block that holds only a list marker, `<div>⏎-    ‸⏎</div>`, is refused for now, as any change
 on a line that is only Markdown syntax: "A line that is only Markdown syntax takes no change."); a file that already holds five spaces is read as it is.
@@ -1560,7 +1564,12 @@ The importer ships in April.
   line of text (its parent's, or a paragraph's) with no blank line after it: Markdown has no empty
   item there (an empty bullet is the setext underline of the text above, #1509), so the line after
   the marker is the opener's carrier as it was, and a decision that would leave that item empty is
-  refused (a marker would be left alone on its line before a carrier). Text typed in
+  refused (a marker would be left alone on its line before a carrier). That holds for a carrier
+  that is read, not for one an edit leaves behind: when the item's marker is typed over (`- `
+  made `1. ` or `10. `), or a marker is typed in front of the opener (`- - `), with Track Changes
+  off, the column of the item's text moves, and the carrier is written again for the new one,
+  wherever the item stands in its list (`- one⏎1. <!--ins k3x9-->⏎   two…`, #1948). Left at the
+  old column, the text would be outside the item: an empty item and a paragraph. Text typed in
   front
   of the opener of another person's
   change of the block's type, quote or indent goes behind it, at the start of the block's text

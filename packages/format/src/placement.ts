@@ -14,6 +14,8 @@ import {
   openerRange,
   carrierEnd,
   closerRange,
+  continuationPrefix,
+  holdsPrefix,
   lineEnd,
   lineStart,
   lineStartKind,
@@ -43,6 +45,14 @@ function touches(changes: readonly TextChange[], from: number, to: number): bool
   return changes.some((change) => change.from < to && change.to > from);
 }
 
+/** Whether the line that a carrier ends on, the first of the opener's block, holds the whole prefix
+ * of the container the opener at `from` is in: what comes before it on its line, without markers. */
+function inContainer(text: string, from: number, carrierTo: number): boolean {
+  const before = text.slice(lineStart(text, from), from).replace(/<!--.*?-->/g, '');
+  const line = lineStart(text, carrierTo);
+  return holdsPrefix(text.slice(line, lineEnd(text, line)), continuationPrefix(before));
+}
+
 /**
  * The openers that had a carrier in `before` and, after the changes, stand where it no longer
  * belongs: the carrier is still there in the new text, and the opener has text in front of it on its
@@ -69,8 +79,21 @@ function staleCarriers(
       const carrier = text.slice(end, segment.carrier.to);
       const newEnd = start + markerLength;
       if (!current.startsWith(carrier, newEnd)) continue;
-      // Still the carrier of the opener in its new place, or more of it than before.
-      if (carrierEnd(current.slice(0, bodyEnd), start, newEnd) >= newEnd + carrier.length) continue;
+      // Still the carrier of the opener in its new place, or more of it than before. Not where
+      // the block's first line was in the opener's container and no longer is: a list marker typed
+      // over, or text typed in front of the opener, moved the column the item's text starts at,
+      // and the carrier is read on only because the item now starts a list under a line of text
+      // (`carrierEnd`, #1509). The text at the old column would be outside the item (#1948): the
+      // carrier goes, and the opener gets the one of its new place (`scaffolds`).
+      if (
+        carrierEnd(current.slice(0, bodyEnd), start, newEnd) >= newEnd + carrier.length &&
+        !(
+          inContainer(text, open.from, segment.carrier.to) &&
+          !inContainer(current, start, newEnd + carrier.length)
+        )
+      ) {
+        continue;
+      }
       repairs.push({ from: newEnd, to: newEnd + carrier.length, insert: '' });
     }
   }
