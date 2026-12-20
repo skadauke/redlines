@@ -57,7 +57,14 @@ export interface SetupUnderWay {
 /** An agent of the pane, and what the host can do about it. */
 export interface PaneAgent {
   id: string;
+  /** What the agent is called: Claude (#1870). */
   name: string;
+  /**
+   * The program it runs, where that isn't called as the agent is: Claude Code. What is about the
+   * program says it: Advanced's programs and install commands, Copy, and Update. Without it, the
+   * agent's name.
+   */
+  program?: string;
   /** The models the agent can be told to run (#530); without any, the card has no Model field. */
   models?: readonly AgentModel[];
   /** Installs the Redlines skill for the agent. Without it, the row says nothing of a skill. */

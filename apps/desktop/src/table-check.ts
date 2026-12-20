@@ -3601,11 +3601,9 @@ const CHECKS: Check[] = [
     },
   },
   {
-    // ⌫ on a selected row clears its cells and the row stays, with its text or without; ⌫ again, the
-    // cells being empty (what the page shows), deletes it: with Track Changes off the row's text goes
-    // and the caret is in the row then there; on, a ghost row appears (in Redlines) in its place, the
-    // clearing folded into the one deletion line.
-    name: 'second-backspace-deletes-an-emptied-row-and-a-ghost-row-appears-tracked',
+    // ⌫ on a selected row deletes it (#1877): with Track Changes off the row's text goes and the caret
+    // is in the row then there; on, a ghost row appears (in Redlines) in its place, one deletion line.
+    name: 'backspace-deletes-a-selected-row-and-a-ghost-row-appears-tracked',
     async run(editor) {
       const problems: Record<string, unknown> = {};
       for (const tracking of [false, true]) {
@@ -3622,34 +3620,20 @@ const CHECKS: Check[] = [
         }
         press(editor, 'Backspace');
         await frames();
-        // The first: the row's text is cleared (a deletion in each cell, tracked), and the row stays,
-        // selected.
-        if (lineElements(editor).length !== 4 || ghostElements(editor).length)
-          problems[`${label}-first-rows`] = [
-            lineElements(editor).length,
-            ghostElements(editor).length,
-          ];
-        if (!tracking && doc(editor) !== ROWS.replace('| Plums | 4 | ok |', '|  |  |  |'))
-          problems[`${label}-first`] = doc(editor);
-        if (tracking && (doc(editor).match(/<!--del /g) ?? []).length !== 3)
-          problems[`${label}-first-marks`] = doc(editor).match(/<!--del /g)?.length;
-        if (rect(editor)?.whole !== 'row') problems[`${label}-first-selected`] = rect(editor);
-        press(editor, 'Backspace');
-        await frames();
-        // The second: the row goes.
+        // The row goes.
         if (
           lineElements(editor).length !== 3 ||
           firstColumn(editor).join() !== 'Fruit,Apples,Pears'
         )
-          problems[`${label}-second-rows`] = firstColumn(editor);
+          problems[`${label}-rows`] = firstColumn(editor);
         if (!tracking && doc(editor) !== ROWS.replace('| Plums | 4 | ok |\n', ''))
-          problems[`${label}-second`] = doc(editor);
+          problems[`${label}-text`] = doc(editor);
         if (tracking) {
           if (ghostElements(editor).length !== 1)
             problems[`${label}-ghost-row`] = ghostElements(editor).length;
           const marks = doc(editor).match(/<!--del /g) ?? [];
           if (marks.length !== 1 || !/<!--del [a-z0-9]{4} row=2 /.test(doc(editor)))
-            problems[`${label}-second-marks`] = marks.length;
+            problems[`${label}-marks`] = marks.length;
         }
         if (!inText(cellOf(editor, 2, 0), head(editor))) problems[`${label}-caret`] = head(editor);
         editor.setViewMode('clean');
@@ -3661,10 +3645,9 @@ const CHECKS: Check[] = [
     },
   },
   {
-    // The same on a selected column, and on the whole table: ⌫ clears and they stay; ⌫ again deletes the
-    // column (a ghost cell in every row, tracked) or the table (the ghost table, tracked; the text
-    // gone, untracked).
-    name: 'second-backspace-deletes-an-emptied-column-and-the-whole-table',
+    // The same on a selected column, and on the whole table: ⌫ deletes the column (a ghost cell in
+    // every row, tracked) or the table (the ghost table, tracked; the text gone, untracked).
+    name: 'backspace-deletes-a-selected-column-and-the-whole-table',
     async run(editor) {
       const problems: Record<string, unknown> = {};
       for (const tracking of [false, true]) {
@@ -3676,17 +3659,14 @@ const CHECKS: Check[] = [
         await place(editor, cellOf(editor, 1, 1).textFrom);
         editor.commands.run('table.selectColumn');
         await frames();
-        press(editor, 'Backspace');
-        await frames();
-        if (table(editor).columns !== 3 || rect(editor)?.whole !== 'column')
-          problems[`${label}-column-first`] = [table(editor).columns, rect(editor)?.whole];
+        if (rect(editor)?.whole !== 'column') problems[`${label}-column-selected`] = rect(editor);
         press(editor, 'Backspace');
         await frames();
         if (tracking) {
           const ghosts = ghostCols(editor).map((g) => g.textContent);
           if (ghosts.join('|') !== 'Count|3|4|5') problems[`${label}-column-ghosts`] = ghosts;
         } else if (table(editor).columns !== 2 || /\| 3 \|/.test(doc(editor))) {
-          problems[`${label}-column-second`] = doc(editor);
+          problems[`${label}-column`] = doc(editor);
         }
         // The table.
         await load(editor, ROWS, tracking);
@@ -3695,27 +3675,16 @@ const CHECKS: Check[] = [
         await place(editor, cellOf(editor, 2, 1).textFrom);
         editor.commands.run('table.selectTable');
         await frames();
-        press(editor, 'Backspace');
-        await frames();
-        if (
-          editor.view.contentDOM.querySelectorAll('.rl-tbl').length !== 1 ||
-          ghostTables(editor).length ||
-          rect(editor)?.whole !== 'table'
-        )
-          problems[`${label}-table-first`] = [
-            editor.view.contentDOM.querySelectorAll('.rl-tbl').length,
-            ghostTables(editor).length,
-            rect(editor)?.whole,
-          ];
+        if (rect(editor)?.whole !== 'table') problems[`${label}-table-selected`] = rect(editor);
         press(editor, 'Backspace');
         await frames();
         if (editor.view.contentDOM.querySelector('.rl-tbl') || tablesOf(editor.view.state).length)
-          problems[`${label}-table-second`] = 'a table of the document is still drawn';
+          problems[`${label}-table`] = 'a table of the document is still drawn';
         if (tracking) {
           const [ghost] = ghostTables(editor);
           if (ghostTables(editor).length !== 1 || ghost?.dataset['rows'] !== '4')
             problems[`${label}-ghost`] = ghostTables(editor).map((g) => g.dataset['rows']);
-          // The clearing is folded into the deletion: the table is drawn as it read before it.
+          // The table is drawn as it read.
           if (ghost && gridTexts(ghostGrid(ghost))[2] !== 'Plums|4|ok')
             problems[`${label}-ghost-text`] = gridTexts(ghostGrid(ghost));
         } else if (doc(editor) !== 'Intro.\n\nBelow.') {

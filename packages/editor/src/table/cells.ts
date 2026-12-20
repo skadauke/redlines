@@ -17,7 +17,6 @@ import {
   type SelectionRange,
 } from '@codemirror/state';
 import { type EditorView } from '@codemirror/view';
-import { pastHidden } from '../tracked/decorations.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { editGroupAnnotation } from '../tracked/typing.ts';
 import {
@@ -133,22 +132,6 @@ export function cellsOfRect(rect: Rect): Cell[] {
 export function selectedCells(state: EditorState): Cell[] {
   const rect = rectOf(state);
   return rect ? cellsOfRect(rect) : [];
-}
-
-/** How many cells `cellIsEmpty` has read, for tests: the second ⌫ reads the cells it selects, once. */
-export const emptyStats = { cells: 0 };
-
-/**
- * Whether a cell shows no text: it holds nothing, or only what the page leaves out of it (a deletion,
- * the markers round an insertion, a comment's anchor; an author's own HTML comment too, in Clean and
- * Simple, where it is hidden, and not in Redlines, which draws it as a note). It is what the page shows
- * of the cell, read from the stretches the caret steps over (`pastHidden`), so that it costs the cell's
- * own markers and never the table or the document. A cell that holds a line break shows one, and has
- * text in this sense.
- */
-export function cellIsEmpty(state: EditorState, cell: Cell): boolean {
-  emptyStats.cells++;
-  return pastHidden(state, cell.textFrom, true) >= cell.textTo;
 }
 
 /** What a rectangle is, when it reaches the table's edges: whole rows, whole columns, the table. */

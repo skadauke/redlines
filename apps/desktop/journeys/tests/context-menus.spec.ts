@@ -180,7 +180,7 @@ test.describe('the right-click of the app @views', () => {
 
   test('is answered on the sidebar, and the file names in it', async ({ start }) => {
     const j = await start({ doc: 'Hello.\n', tracking: false });
-    await j.page.getByRole('button', { name: 'Show files' }).click();
+    await j.page.getByRole('button', { name: 'Show Sidebar' }).click();
     await j.settle();
     await expectAnswered(j.page, 5);
   });
