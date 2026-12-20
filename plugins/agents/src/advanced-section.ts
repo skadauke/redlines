@@ -15,7 +15,8 @@ export interface AdvancedOptions {
   deps: AgentsPaneDeps;
   alive: () => boolean;
   /** The agents Redlines runs itself, in the order of the list. */
-  cards: readonly { id: string; name: string; card: AgentCard }[];
+  /** Redlines' own agents, each with its program's name (Claude Code), which Advanced is about. */
+  cards: readonly { id: string; name: string; program: string; card: AgentCard }[];
   openclaw: OpenClawSection | undefined;
   /** The guided connections, as they were last looked at. */
   connections: () => readonly OpenClawConnection[];
@@ -82,9 +83,9 @@ export function advancedSection(options: AdvancedOptions): {
   /** Draws what depends on the agents' states, when it differs from what is drawn. */
   const refresh = () => {
     // What Advanced says, and nothing it doesn't: a chip that says Checking… redraws nothing here.
-    const facts = options.cards.map(({ id, name, card }) => {
+    const facts = options.cards.map(({ id, name, program, card }) => {
       const { found, version, path, install } = card.summary();
-      return { id, name, skill: card.skillFolder(), found, version, path, install };
+      return { id, name, program, skill: card.skillFolder(), found, version, path, install };
     });
     const others = options.openclaw?.agents() ?? [];
     const connected = options.connections();
@@ -98,7 +99,8 @@ export function advancedSection(options: AdvancedOptions): {
     programs.dataset['advanced'] = 'programs';
     programs.append(subhead('Programs'));
     for (const fact of facts) {
-      const check = button('Check Again', `Check ${fact.name} again`);
+      // The programs are named as they are installed (#1870): Claude Code, not the agent.
+      const check = button('Check Again', `Check ${fact.program} again`);
       const card = options.cards.find(({ id }) => id === fact.id)?.card;
       check.addEventListener('click', () => card?.check(true));
       const value =
@@ -107,7 +109,7 @@ export function advancedSection(options: AdvancedOptions): {
           : fact.found === false
             ? 'Not found on this Mac'
             : 'Checking…';
-      programs.append(line(fact.name, value, check));
+      programs.append(line(fact.program, value, check));
     }
     blocks.push(programs);
 
@@ -121,7 +123,7 @@ export function advancedSection(options: AdvancedOptions): {
         const command = fact.install as string;
         let copy: HTMLElement | undefined;
         if (deps.copy) {
-          const made = button('Copy', `Copy the command that installs ${fact.name}`);
+          const made = button('Copy', `Copy the command that installs ${fact.program}`);
           made.addEventListener('click', () => {
             void deps.copy?.(command).then(
               () => {
@@ -132,7 +134,7 @@ export function advancedSection(options: AdvancedOptions): {
           });
           copy = made;
         }
-        installs.append(line(fact.name, command, copy));
+        installs.append(line(fact.program, command, copy));
       }
       blocks.push(installs);
     }
