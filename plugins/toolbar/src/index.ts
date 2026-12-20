@@ -563,6 +563,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
    */
   function keepRoom(): void {
     const docked = how === 'docked' && !panel.hidden;
+    dockOnColumn(docked);
     if (docked) {
       const room = `${panel.offsetHeight + DOCK_BOTTOM + DOCK_GAP}px`;
       if (container.style.getPropertyValue('--rl-toolbar-room') !== room) {
@@ -572,7 +573,29 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       container.style.removeProperty('--rl-toolbar-room');
     }
   }
-  // A docked toolbar that wraps in a narrow window changes height.
+  /**
+   * Centers a docked toolbar on its container, the text column, rather than on the window: with the
+   * sidebar open the column is to the right of the window's middle (#1896). The column's edges are
+   * the toolbar's `--rl-dock-left` and `--rl-dock-right`, which its CSS centers it between.
+   */
+  function dockOnColumn(docked: boolean): void {
+    if (!docked) {
+      panel.style.removeProperty('--rl-dock-left');
+      panel.style.removeProperty('--rl-dock-right');
+      return;
+    }
+    const column = container.getBoundingClientRect();
+    const left = `${Math.max(0, Math.round(column.left))}px`;
+    const right = `${Math.max(0, Math.round(win.innerWidth - column.right))}px`;
+    if (panel.style.getPropertyValue('--rl-dock-left') !== left) {
+      panel.style.setProperty('--rl-dock-left', left);
+    }
+    if (panel.style.getPropertyValue('--rl-dock-right') !== right) {
+      panel.style.setProperty('--rl-dock-right', right);
+    }
+  }
+  // A docked toolbar that wraps in a narrow window changes height, and the column it is centered on
+  // moves when the sidebar opens or closes and when the window is resized.
   // (Next frame: what it publishes changes the layout around the toolbar, which an observer's own
   // callback may not do.)
   let sizing = 0;
@@ -584,6 +607,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
           sizing = requestAnimationFrame(keepRoom);
         });
   watchSize?.observe(panel);
+  watchSize?.observe(container);
   /** Tells the host whether the toolbar shows, when that has changed. */
   function tell(): void {
     const shown = how !== null;
