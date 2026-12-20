@@ -3,8 +3,27 @@
 // dev-openclaw.ts); what is looked at is the layout of each step, and that Cancel finishes the
 // sheet. In the app the window is closed by it, which a plain page can't do.
 
+import type { Page } from '@playwright/test';
 import { expect, test } from '../src/journey.ts';
 import { shotName, writeShot } from '../src/shots.ts';
+
+/**
+ * The step's last row (Cancel, Back and the step's main button) is in the window, and the agent's
+ * name field is as high as the setup code's (#1859): at the window's size the step used to run past
+ * its foot, and squeezed the name to a bar.
+ */
+async function expectStepFits(page: Page): Promise<void> {
+  const view = page.viewportSize();
+  const foot = await page.locator('.rl-oc-foot').boundingBox();
+  expect(foot, 'the foot is drawn').not.toBeNull();
+  expect((foot?.y ?? 0) + (foot?.height ?? 0), 'the foot is in view').toBeLessThanOrEqual(
+    view?.height ?? 0,
+  );
+  const heights = await page
+    .locator('input.rl-oc-field')
+    .evaluateAll((fields) => fields.map((field) => (field as HTMLElement).offsetHeight));
+  expect(new Set(heights).size, `the fields' heights are alike: ${heights.join(', ')}`).toBe(1);
+}
 
 test.describe('the OpenClaw setup window @views', () => {
   test('its steps have room, in a window of the app’s size', async ({ start }) => {
@@ -63,6 +82,24 @@ test.describe('the OpenClaw setup window @views', () => {
     await page.goto('/openclaw-setup.html?oc=prompt&agent=Moby');
     await expect(page.locator('.rl-oc-sheet')).toContainText('Step 3 of 5');
     await shot('setup-window-prompt');
+    await expectStepFits(page);
+    // With no name typed yet, the field is the height of its sibling, and the row stays in view.
+    await page.goto('/openclaw-setup.html?oc=prompt&agent=');
+    await expect(page.locator('.rl-oc-sheet')).toContainText('Step 3 of 5');
+    await shot('setup-window-prompt-no-name');
+    await expectStepFits(page);
+    // The window at 150% zoom is a page of 520 by 480 points: the step scrolls, the row stays in
+    // view, and the page doesn't scroll sideways.
+    await page.setViewportSize({ width: 520, height: 480 });
+    await shot('setup-window-prompt-zoomed');
+    await expectStepFits(page);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      ),
+      'no sideways scroll at 150% zoom',
+    ).toBe(false);
+    await page.setViewportSize({ width: 780, height: 720 });
 
     // A new Mac's two requests with one code, the chat's and then the tools' (#1338).
     await page.goto('/openclaw-setup.html?oc=approve&node=pairing-node');
@@ -230,6 +267,7 @@ test.describe('the OpenClaw setup window @views', () => {
     await expect(sheet).toContainText('Step 3 of 5');
     await expect(sheet).toContainText('studio-mini');
     await shot('setup-gateways-connect');
+    await expectStepFits(page);
 
     // Nothing answers as OpenClaw: the choice, as ever.
     await page.goto('/openclaw-setup.html?discover=1&probe=none');

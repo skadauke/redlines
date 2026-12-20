@@ -1836,6 +1836,38 @@ const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
  */
 let ownNextForm = { allowed: true, used: false };
 
+/**
+ * The form the deletion of whole blocks is written in (`coverBlocks`): `first`, as the rules there
+ * say; `front`, the break in front of the blocks taken in place of the one after them; `inside`, the
+ * opener after the part of the blocks' prefix that the block after shares. `offered` is whether a
+ * write could have taken another form than the first: `editsWidening` writes a change again in the
+ * next one where the file reads otherwise than its newest view.
+ */
+let deletedForm: { form: 'first' | 'front' | 'inside'; offered: boolean } = {
+  form: 'first',
+  offered: false,
+};
+
+/** A line that starts inside a container: indented, or with a quote's or a list's marker (or with
+ * a marker, which hides what it starts with). */
+const STARTS_IN_CONTAINER = /^(?:[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|<!--)/;
+
+/** The start of the first line of the block that ends at the break starting at `end`. */
+function firstLineBefore(
+  plan: Plan,
+  blocks: readonly { start: number; end: number }[],
+  end: number,
+) {
+  const { text } = plan;
+  const prior = blocks.findLast((found) => found.end <= end);
+  let line = prior ? lineStart(text, prior.end) : plan.bodyStart;
+  // The blank lines at the start of the body are no line of the block.
+  while (!prior && line < end && /^[ \t]*\r?\n/.test(text.slice(line, line + 200))) {
+    line = nextLineStart(text, lineEnd(text, line));
+  }
+  return text.slice(line, line + 12);
+}
+
 /** What a block's first line has in front of its text: a container prefix, then the `#`s of a
  * heading. */
 const BLOCK_LEAD =
@@ -1971,7 +2003,45 @@ function coverBlocks(plan: Plan, from: number, to: number): Cover | undefined {
       newlines(before.start, lineStart(text, before.end)) < newlines(firstAfter.start, next);
     if (keepsAfter) return { from: before.start, to: Math.max(firstAfter.start, start) };
     if (sibling) return { from: start, to: after.end };
-    return lead === '' ? { from: first, to: next } : { from: first, to: next, at: start };
+    // The opener goes to the start of the blocks' line, and their prefix goes with them: its line,
+    // an HTML block at the left edge, ends every quote and list item. Where the block in front and
+    // the block after are in one (a loose item's last paragraph, with an item after it; a paragraph
+    // of a quote, with a heading of the quote after it; a paragraph between two lists, which are
+    // one without it), the file would read as two quotes or two lists, or the block after as no
+    // part of the item, and its newest view otherwise. Two more forms are offered there, and
+    // `editsWidening` takes the first that the file reads as its newest view: the break in front of
+    // the blocks goes instead, as above, the opener at the end of the block in front; or the opener
+    // stays on the blocks' line, after the part of their prefix that the block after has too,
+    // inside the container the two share. The breaks that can't go are the ones above.
+    if (
+      before &&
+      STARTS_IN_CONTAINER.test(text.slice(next, next + 12)) &&
+      STARTS_IN_CONTAINER.test(firstLineBefore(plan, blocks, before.start))
+    ) {
+      deletedForm.offered = true;
+      if (
+        deletedForm.form === 'front' &&
+        !underlined &&
+        underlineOfBreak(text, firstAfter.start) === undefined &&
+        visibleText(text, markers, plan.bodyStart, before.start).trim() !== ''
+      ) {
+        return { from: before.start, to: Math.max(firstAfter.start, start) };
+      }
+      if (deletedForm.form === 'inside') {
+        // The white space and quote markers that start both lines.
+        let shared = 0;
+        while (
+          line + shared < start &&
+          /[ \t>]/.test(text[line + shared]!) &&
+          text[line + shared] === text[next + shared]
+        ) {
+          shared++;
+        }
+        if (shared > 0) return { from: line + shared, to: next + shared, at: start };
+      }
+    }
+    if (lead === '') return { from: first, to: next };
+    return { from: first, to: next, at: start };
   }
   if (before && !underlined) return { from: before.start, to };
   return lead === '' ? { from: first, to } : { from: first, to, at: start };
@@ -6118,9 +6188,33 @@ function editsWidening(
   let written: TrackedEdits | undefined;
   let error: unknown;
   const outer = ownNextForm;
+  const outerForm = deletedForm;
   ownNextForm = { allowed: outer.allowed, used: false };
+  deletedForm = { form: 'first', offered: false };
   try {
     written = fine();
+    // Deleted blocks whose opener's line, at the left edge, parts the quote or the list that the
+    // blocks around them share (micromark): the change is written again in the other forms of
+    // `coverBlocks`, with the same ids, the break in front of the blocks first, then the opener
+    // inside the container, and the first that reads as its newest view, and alike in every order
+    // of deciding the marks around it, is taken. Where neither does, or is written, no fine form
+    // is, and the unit is replaced.
+    if (deletedForm.offered && cutsContainer(text, written.changes)) {
+      written = undefined;
+      error = new EditError(NO_FINE_FORM, 'no-legal-placement');
+      for (const form of ['front', 'inside'] as const) {
+        deletedForm = { form, offered: false };
+        try {
+          const other = fine(edits, again());
+          if (!cutsContainer(text, other.changes) && !ordersDifferAround(text, other.changes)) {
+            written = other;
+            break;
+          }
+        } catch (thrown) {
+          if (!(thrown instanceof EditError)) throw thrown;
+        }
+      }
+    }
   } catch (thrown) {
     error = thrown;
     if (ownNextForm.used && thrown instanceof EditError) {
@@ -6145,6 +6239,7 @@ function editsWidening(
     }
   } finally {
     ownNextForm = outer;
+    deletedForm = outerForm;
   }
   // A deletion of whole lines that no form writes as asked (the selection starts on the blank line
   // above a block, #1675) leaves the text that the same deletion a line break later or earlier
@@ -6306,6 +6401,30 @@ function blockFormReadsOtherwise(
   const next = after.indexOf('\n\n', to);
   const last = next < 0 ? to : next + 2;
   return bodyReadsOtherMicromark(text, changes) || ordersDifferNear(after, first, last);
+}
+
+/** Whether `changes`, the write of deleted blocks, puts a marker in the body and makes a file that
+ * micromark reads otherwise than its newest view (`deletedForm`). */
+function cutsContainer(text: string, changes: readonly TextChange[]): boolean {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  return (
+    changes.some((change) => change.from < ledger && change.insert.includes('<!--')) &&
+    bodyReadsOtherMicromark(text, changes)
+  );
+}
+
+/** Whether the marks of the paragraphs `changes` are written in, and of the paragraph on either
+ * side, give another text in one order of deciding them than in another (`ordersDifferNear`). */
+function ordersDifferAround(text: string, changes: readonly TextChange[]): boolean {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const body = changes.filter((change) => change.from < ledger);
+  if (body.length === 0) return false;
+  const after = applyChanges(text, changes);
+  const from = Math.min(...body.map((change) => change.from));
+  const to = Math.max(...body.map((change) => change.from + change.insert.length));
+  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+  const next = after.indexOf('\n\n', to);
+  return ordersDifferNear(after, first, next < 0 ? to : next + 2);
 }
 
 /**
