@@ -618,6 +618,17 @@ function onlyDeletedText(state: EditorState, block: Block): string | null {
   return `This block holds only text that ${names.join(' and ')} deleted, so it can't be joined while the change is pending. Decide that change first.`;
 }
 
+/** The text from `from` to `to` with a backslash at each of `at` in it. */
+function withBackslashes(state: EditorState, from: number, to: number, at: number[]): string {
+  let text = '';
+  let pos = from;
+  for (const point of at.filter((p) => p >= from && p < to).sort((x, y) => x - y)) {
+    text += `${state.sliceDoc(pos, point)}\\`;
+    pos = point;
+  }
+  return text + state.sliceDoc(pos, to);
+}
+
 /**
  * A blank line right after the text a change leaves (a numbered item other than 1 below it needs
  * one), written as part of that change, as the format's form wants: the change takes the text up
@@ -1076,12 +1087,37 @@ function outOfList(
   // sublist, and the line keeps the item, as before (`1. a⏎   2. b⏎      - c`).
   // A line of dashes right under it (`---`, a rule under the item, #291) would be the underline of
   // the paragraph the item's text becomes, a heading: the blank line keeps it a rule, as it was.
+  // A rule indented one to three spaces, short of the item's text, is one too (#1838): out of the
+  // list, it would underline the text as well.
   const numberBelow =
     ownEnd.number < doc.lines ? numberOrRuleOn(doc.line(ownEnd.number + 1)) : null;
+  const outer = state.sliceDoc(line.from, own.prefix.from);
+  const ruleIndent =
+    numberBelow !== null && numberBelow[2] === undefined && numberBelow[1]!.startsWith(outer)
+      ? numberBelow[1]!.slice(outer.length)
+      : null;
   const blankBelow =
     numberBelow !== null &&
     numberBelow[2] !== '1' &&
-    numberBelow[1] === state.sliceDoc(line.from, own.prefix.from);
+    (numberBelow[1] === outer ||
+      (ruleIndent !== null &&
+        /^ {1,3}$/.test(ruleIndent) &&
+        ruleIndent.length < textOffset(state, item) &&
+        /-{3,}[ \t]*$/.test(doc.line(ownEnd.number + 1).text)));
+  // Lines of the item's own paragraph that would underline its text once the bullet goes (`--`,
+  // `===`, a lazy line of the item that a rule's dashes or an item's marker are not): each is
+  // written with a backslash in front, which keeps it text, as it reads in the item (#1838). (With
+  // Track Changes on under front matter, the format's replacement would keep the marker: the key
+  // keeps the item there, as before.)
+  const underlines: number[] = [];
+  if (block.kind === 'paragraph' && !(matter && state.field(trackingField, false))) {
+    for (let n = line.number + 1; n <= ownEnd.number; n++) {
+      const row = doc.line(n);
+      if (!row.text.startsWith(outer)) continue;
+      const shape = /^( {0,3})(?:=+|-+)[ \t]*$/.exec(row.text.slice(outer.length));
+      if (shape) underlines.push(row.from + outer.length + shape[1]!.length);
+    }
+  }
   // A pending change in the lines the replacement takes in is no part of it: the format holds a list
   // with one only as several lists, not a paragraph and a list (the review of #1754), and the key
   // keeps the item, in its own words, as before.
@@ -1094,10 +1130,27 @@ function outOfList(
   ) {
     return { ...nothing(state), refusal: FIRST_NUMBERED };
   }
+  let ruleUnder = false;
   if (!prev && !blankBelow && state.field(trackingField, false)) {
     for (let n = line.number + 1; n <= doc.lines; n++) {
       const row = doc.line(n).text;
       if (/^[ \t>]*$/.test(row)) break;
+      // Escaped, it stays text (above).
+      if (underlines.includes(doc.line(n).from + /^[ \t>]*/.exec(row)![0].length)) continue;
+      // The next item that starts a list of its own, at this one's column: the lines under it are
+      // its own, and read as they did (a rule under the second item, #1838).
+      if (
+        n > ownEnd.number &&
+        row.startsWith(outer) &&
+        /^(?:[-+*]|1[.)])[ \t]+\S/.test(row.slice(outer.length))
+      ) {
+        // A rule or an underline among them is one the format won't take the marker out above
+        // alone: the key writes the list's replacement at once (below).
+        for (let m = n + 1; m <= doc.lines && !/^[ \t>]*$/.test(doc.line(m).text); m++) {
+          if (/^[ \t>]*(?:=+|-{2,}|[*_]{3,})[ \t]*$/.test(doc.line(m).text)) ruleUnder = true;
+        }
+        break;
+      }
       if (bodyFirst && readsAsText(row)) {
         return { ...nothing(state), refusal: FIRST_NUMBERED };
       }
@@ -1117,8 +1170,9 @@ function outOfList(
       }
     }
   }
-  const outer = state.sliceDoc(line.from, own.prefix.from);
   const changes: ChangeSpec[] = [];
+  // Whether the backslashes are in a change that takes in their lines already.
+  let folded = false;
   const lineAbove = line.number > 1 ? doc.line(line.number - 1) : null;
   let before: string | null = null;
   if (prev && lineAbove && !isGapLine(state, lineAbove)) {
@@ -1153,9 +1207,30 @@ function outOfList(
       if (words) {
         changes.push({ from: last.to + 1, insert: `${blankOf(number[1]!)}\n` });
       } else {
-        changes[0] = withBlankAfter(state, first, last.to, blankOf(number[1]!));
+        // The lines it takes in are written with the backslashes (above) in them.
+        const escaped = {
+          ...first,
+          to: last.to,
+          insert: `${first.insert ?? ''}${withBackslashes(state, first.to, last.to, underlines)}`,
+        };
+        changes[0] = withBlankAfter(state, escaped, last.to, blankOf(number[1]!));
+        folded = true;
       }
     }
+  }
+  if (!folded) for (const at of underlines) changes.push({ from: at, insert: '\\' });
+  // With Track Changes on, a backslash alone on a line of syntax is no change the format writes:
+  // the marker's removal and the item's own lines are one replacement, which it writes as a
+  // replacement of the list at once (`widenFirst`), where its finer form would keep the marker as
+  // the prefix of the text typed over it (format §3.4) (#1838).
+  const widenFirst = state.field(trackingField, false) && (underlines.length > 0 || ruleUnder);
+  if (widenFirst && !folded) {
+    const mapped = state.changes(changes);
+    const from = Math.min(...changes.map((c) => (c as { from: number }).from));
+    const to = ownEnd.to;
+    const text = mapped.apply(doc).sliceString(mapped.mapPos(from, -1), mapped.mapPos(to, 1));
+    changes.length = 0;
+    changes.push({ from, to, insert: text });
   }
   const moving = movedLines(state, under);
   if (moving.length && prev && state.field(trackingField, false)) {
@@ -1177,15 +1252,32 @@ function outOfList(
   } else {
     changes.push(...moving);
   }
+  // The list's replacement written at once has its opener alone on its line, in front of the new
+  // text: the caret goes to the start of that text, after the first line break and the quote's
+  // prefix, as for the numbered item below (#291, #1838).
+  if (widenFirst && !folded) {
+    const from = Math.min(...changes.map((c) => (c as { from: number }).from));
+    // Under a block, after the break the key wrote in front of the text.
+    const text = prev && before !== null && from === prev.lines.to ? before : `\n${outer}`;
+    return {
+      ...edit(state, changes, block.text.from, userEvent),
+      widenFirst,
+      caretAfterText: { from, text },
+    };
+  }
   // In front of the text, however the format writes the break: right after the break's line
   // breaks, which a marker's payload never holds as they are.
   if (before && prev) {
     return {
       ...edit(state, changes, block.text.from, userEvent),
       caretAfterText: { from: prev.lines.to, text: before },
+      ...(widenFirst ? { widenFirst } : {}),
     };
   }
-  const done = edit(state, changes, block.text.from, userEvent, block.text.from);
+  const done = {
+    ...edit(state, changes, block.text.from, userEvent, block.text.from),
+    ...(widenFirst ? { widenFirst } : {}),
+  };
   // With no block above, the marker's removal and the blank line after are one replacement of the
   // item's first line to its end, and the text starts where the replacement does: the caret, an
   // interior point of it, would map to its end (review I1).
