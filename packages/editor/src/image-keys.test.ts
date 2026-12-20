@@ -1,0 +1,151 @@
+// @vitest-environment happy-dom
+// A selected picture's keys (#1884): ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, make it a step bigger or
+// smaller, and ⌘K crops it. Without a selected picture the keys are what they were: the next
+// binding's, without a word.
+import { forceParsing } from '@codemirror/language';
+import { afterEach, describe, expect, it } from 'vitest';
+import { undo } from './history/index.ts';
+import { createEditor, type Editor } from './index.ts';
+import { isWidenedNotice } from './tracked/intent.ts';
+
+const mac = /Mac/.test(navigator.platform);
+const open: Editor[] = [];
+afterEach(() => {
+  for (const editor of open.splice(0)) editor.destroy();
+  document.body.replaceChildren();
+});
+
+/** An editor on `doc` with `from`–`to` selected, in a host with an Image menu and a crop. */
+function load(doc: string, from: number, to = from, notices: string[] = []) {
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  const editor = createEditor(parent, {
+    doc,
+    author: { handle: 'ada', name: 'Ada Lovelace' },
+    onNotice: (message) => {
+      if (!isWidenedNotice(message)) notices.push(message);
+    },
+    openImage: () => {},
+    cropImage: () => Promise.resolve('cat-crop.png'),
+    resolveImage: (src) => `app://${src}`,
+  });
+  open.push(editor);
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  editor.view.dispatch({ selection: { anchor: from, head: to } });
+  return editor;
+}
+
+/** Presses a key in the editor, as the browser does: `Mod` is ⌘ on a Mac and Ctrl elsewhere. */
+function press(editor: Editor, key: string, char = key.split('-').pop()!): KeyboardEvent {
+  const parts = key.split(/-(?!$)/);
+  const event = new KeyboardEvent('keydown', {
+    key: char,
+    ctrlKey: parts.includes('Mod') && !mac,
+    metaKey: parts.includes('Mod') && mac,
+    shiftKey: parts.includes('Shift'),
+    bubbles: true,
+    cancelable: true,
+  });
+  // The key's place, which CodeMirror reads for a shifted key: ⇧. types > on a US keyboard.
+  const code = { '.': 190, ',': 188 }[parts.at(-1)!];
+  if (code) Object.defineProperty(event, 'keyCode', { value: code });
+  editor.view.contentDOM.dispatchEvent(event);
+  return event;
+}
+
+const PICTURE = '![](cat.png)';
+const text = (editor: Editor) => editor.view.state.doc.toString();
+
+describe('a selected picture’s keys (#1884)', () => {
+  it('⌘R, ⌘E and ⌘L align it, each with one Undo', () => {
+    const editor = load(PICTURE, 0, PICTURE.length);
+    expect(press(editor, 'Mod-r').defaultPrevented).toBe(true);
+    expect(text(editor)).toBe('<img src="cat.png" align="right">');
+    editor.view.dispatch({ selection: { anchor: 0, head: editor.view.state.doc.length } });
+    press(editor, 'Mod-e');
+    expect(text(editor)).toBe('<img src="cat.png" align="center">');
+    editor.view.dispatch({ selection: { anchor: 0, head: editor.view.state.doc.length } });
+    press(editor, 'Mod-l');
+    expect(text(editor)).toBe(PICTURE);
+    undo(editor.view);
+    expect(text(editor)).toBe('<img src="cat.png" align="center">');
+  });
+
+  it('⇧⌘. and ⇧⌘, step its width through Small, Medium, Large and the column', () => {
+    // The column is 720 px where nothing is laid out: the steps are 180, 360, 540 and 720.
+    const doc = '<img src="cat.png" width="200">';
+    const notices: string[] = [];
+    const editor = load(doc, 0, doc.length, notices);
+    const selectAll = () =>
+      editor.view.dispatch({ selection: { anchor: 0, head: editor.view.state.doc.length } });
+    expect(press(editor, 'Mod-Shift-.', '>').defaultPrevented).toBe(true);
+    expect(text(editor)).toBe('<img src="cat.png" width="360">');
+    selectAll();
+    press(editor, 'Mod-Shift-.', '>');
+    selectAll();
+    press(editor, 'Mod-Shift-.', '>');
+    expect(text(editor)).toBe('<img src="cat.png" width="720">');
+    selectAll();
+    press(editor, 'Mod-Shift-.', '>');
+    expect(text(editor)).toBe('<img src="cat.png" width="720">');
+    expect(notices).toEqual(['This image is as wide as the text column.']);
+    selectAll();
+    press(editor, 'Mod-Shift-,', '<');
+    expect(text(editor)).toBe('<img src="cat.png" width="540">');
+  });
+
+  it('⇧⌘, from between two steps goes to the step below, and says so at the smallest', () => {
+    const doc = '<img src="cat.png" width="200">';
+    const notices: string[] = [];
+    const editor = load(doc, 0, doc.length, notices);
+    press(editor, 'Mod-Shift-,', '<');
+    expect(text(editor)).toBe('<img src="cat.png" width="180">');
+    editor.view.dispatch({ selection: { anchor: 0, head: editor.view.state.doc.length } });
+    press(editor, 'Mod-Shift-,', '<');
+    expect(text(editor)).toBe('<img src="cat.png" width="180">');
+    expect(notices).toHaveLength(1);
+  });
+
+  it('⌘K starts the crop of a selected picture', () => {
+    const editor = load(PICTURE, 0, PICTURE.length);
+    const img = editor.view.contentDOM.querySelector<HTMLImageElement>('.rl-image img')!;
+    Object.defineProperty(img, 'complete', { value: true });
+    Object.defineProperty(img, 'naturalWidth', { value: 800 });
+    Object.defineProperty(img, 'naturalHeight', { value: 400 });
+    img.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
+    expect(press(editor, 'Mod-k').defaultPrevented).toBe(true);
+    expect(editor.view.dom.querySelector('.rl-crop')).not.toBeNull();
+  });
+
+  it('a picture with Track Changes on is aligned as a tracked change', () => {
+    const editor = load(PICTURE, 0, PICTURE.length);
+    editor.setTracking(true, { inFile: false });
+    press(editor, 'Mod-r');
+    // An HTML block, written apart from the Markdown it replaces.
+    expect(text(editor)).toMatch(
+      /^<!--sub (\w{4}) !\[\]\(cat\.png\)-->\n\n<img src="cat\.png" align="right">\n<!--\/\1-->/,
+    );
+  });
+});
+
+describe('the keys without a selected picture (#1884)', () => {
+  it('go on to the next binding: the caret beside a picture, and words around one', () => {
+    for (const [doc, from, to] of [
+      [PICTURE, 0, 0],
+      [`Words ${PICTURE} more`, 0, 6 + PICTURE.length + 5],
+      ['One two.', 0, 3],
+    ] as const) {
+      const editor = load(doc, from, to);
+      const taken: string[] = [];
+      editor.commands.register([
+        { id: 'test.after', title: 'After', shortcut: 'Mod-e', run: () => !!taken.push('e') },
+      ]);
+      press(editor, 'Mod-e');
+      press(editor, 'Mod-r');
+      press(editor, 'Mod-Shift-.', '>');
+      expect(text(editor)).toBe(doc);
+      expect(taken).toEqual(['e']);
+      editor.destroy();
+    }
+  });
+});

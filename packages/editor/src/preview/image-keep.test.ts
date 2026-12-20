@@ -71,6 +71,19 @@ describe('a picture drawn again', () => {
     expect(pictures(editor)[1]).toBe(before[1]);
   });
 
+  it('is drawn at its size at the text size when handed over before its load was told (#1884)', () => {
+    // The image had loaded (complete, with its size) and its load event was still to come when its
+    // line was drawn again: the event went to listeners taken away, and the picture stayed at its
+    // natural size, half its width at 200%.
+    const editor = editorOf();
+    const before = loaded(editor);
+    expect(before[0]!.style.width).toBe('');
+    editor.view.dispatch({ selection: { anchor: 0, head: DOC.length } });
+    const after = pictures(editor);
+    expect(after[0]).toBe(before[0]);
+    expect(after[0]!.style.width).toBe('calc(120px * var(--rl-text-scale, 1))');
+  });
+
   it('keeps the element of one the selection passes, a block at a time', () => {
     const editor = editorOf();
     const before = loaded(editor);

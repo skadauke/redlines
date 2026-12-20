@@ -318,6 +318,18 @@ export function imageInSelection(state: EditorState): ImageElement | null {
   return found;
 }
 
+/**
+ * The picture that is selected, as a click selects it: the selection is all of one image and nothing
+ * else. Its keys (⌘L, ⌘E, ⌘R, ⇧⌘. and ⇧⌘,, ⌘K, #1884) are the picture's only then, so that a
+ * selection of words that holds a picture keeps them for the words.
+ */
+export function selectedImage(state: EditorState): ImageElement | null {
+  const { main } = state.selection;
+  if (main.empty || state.selection.ranges.length !== 1) return null;
+  const image = imageInSelection(state);
+  return image && image.from === main.from && image.to === main.to ? image : null;
+}
+
 /** The host's way to tell the person something (`EditorOptions.onNotice`), for a drag's refusal. */
 export const noticeFacet = Facet.define<
   ((message: string) => void) | undefined,
