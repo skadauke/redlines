@@ -223,7 +223,7 @@ export function mayDoSection(options: MayDoOptions): {
       el(
         'div',
         'rl-pref-note',
-        'Lets Claude Code and Codex look things up and check sources. Off, they ask first: Allow Once, or Allow Always, which turns this on. An agent you added can’t use the web.',
+        'Lets Claude and Codex look things up and check sources. Off, they ask first: Allow Once, or Allow Always, which turns this on. An agent you added can’t use the web.',
       ),
     ),
   );

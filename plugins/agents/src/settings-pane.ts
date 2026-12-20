@@ -476,9 +476,7 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
         ? [{ label: 'OpenClaw on another computer…', run: () => guided.openSetup() }]
         : []),
     ],
-    deps.openclaw?.guided
-      ? 'Claude Code, Codex, or OpenClaw on another computer.'
-      : 'Claude Code and Codex.',
+    deps.openclaw?.guided ? 'Claude, Codex, or OpenClaw on another computer.' : 'Claude and Codex.',
   );
   yours.append(yoursHead, list.element, add.element);
   if (guided) yours.append(guided.problem);

@@ -640,14 +640,14 @@ describe('the Agents pane', () => {
       buttonOf(container, 'Claude', 'Update').click();
       await settle();
       expect(row(container, 'Claude').textContent).toContain(
-        'The update ran, but Claude 2.1.201 is still too old. It said: Already up to date.',
+        'The update ran, but version 2.1.201 is still too old. It said: Already up to date.',
       );
       // With nothing said, nothing is quoted.
       updater.mockResolvedValueOnce({ ok: true, message: '' });
       buttonOf(container, 'Claude', 'Update').click();
       await settle();
       expect(row(container, 'Claude').textContent).toContain(
-        'The update ran, but Claude 2.1.201 is still too old.',
+        'The update ran, but version 2.1.201 is still too old.',
       );
       expect(row(container, 'Claude').textContent).not.toContain('It said');
     });
@@ -2472,7 +2472,7 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
         (b) => b.textContent === 'Add Agent…',
       )!;
       expect(made.container.textContent).toContain(
-        'Claude Code, Codex, or OpenClaw on another computer.',
+        'Claude, Codex, or OpenClaw on another computer.',
       );
       add.click();
       const items = [...made.container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
@@ -2489,7 +2489,7 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       const { deps, container } = setup({ claude: ready, codex: signedOut });
       renderAgentsPane(container, deps);
       await settle();
-      expect(container.textContent).toContain('Claude Code and Codex.');
+      expect(container.textContent).toContain('Claude and Codex.');
       [...container.querySelectorAll<HTMLButtonElement>('button')]
         .find((b) => b.textContent === 'Add Agent…')!
         .click();

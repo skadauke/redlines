@@ -294,8 +294,8 @@ const deps: PaneDeps = {
     renderAgentsPane(container, {
       agents: providers.map((provider) => ({
         id: provider.id,
-        // The card is the program's: what is shown of the agent in a document is its handle.
-        name: provider.id === 'claude' ? 'Claude Code' : provider.name,
+        // The agent's name, Claude (#1870): what is shown of it in a document is its handle.
+        name: provider.name,
         ...(provider.models ? { models: provider.models } : {}),
         detect: (fresh?: boolean) => {
           if (fresh) detections.delete(provider.id);
@@ -605,7 +605,7 @@ async function startWelcome(): Promise<void> {
     const installs = isTauri
       ? (await import('../onboarding-tauri.ts')).tauriInstalls
       : {
-          skills: () => pretend('Installed for Claude Code and Codex.'),
+          skills: () => pretend('Installed for Claude and Codex.'),
           quickLook: () => pretend('System Settings is open: turn on Redlines under Quick Look.'),
           commandLine: () => pretend('Installed: type redlines in Terminal.'),
         };
@@ -622,7 +622,7 @@ async function startWelcome(): Promise<void> {
         .filter(({ state }) => state.found)
         .map(({ provider }) => ({
           id: provider.id,
-          name: provider.id === 'claude' ? 'Claude Code' : provider.name,
+          name: provider.name,
         }));
     };
     const ended = await runWelcome({
