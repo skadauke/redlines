@@ -153,7 +153,7 @@ jobs:
         working-directory: website
         timeout-minutes: 6
         env:
-          # Fail a download that goes quiet in 20 seconds, which the default is 30 seconds of.
+          # A download that goes quiet fails in 20 seconds.
           PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '20000'
         # With the cache restored this finds the browsers and downloads nothing.
         run: |
