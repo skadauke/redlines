@@ -88,6 +88,22 @@ describe('a closing word after a negation (#1841)', () => {
     expect(closedBy(body, REPO)).toEqual([22, 23, 24]);
   });
 
+  it('reads "cannot", "can\'t" and "without", an aside, a soft line break and a joined word', () => {
+    const body = [
+      'This cannot close #31, and it can not close #32, and it can’t fix #33.',
+      'Merged without fixes #34, and without fixing #35 (no closing word).',
+      'It does not, however, close #36. It does not (yet) close #37.',
+      'It does not',
+      'close #38.',
+      '',
+      'It does not close #39 or fix #40, nor resolve #41, and closes #42 later on.',
+      '',
+      'close #43 starts a paragraph after one that ends with not',
+    ].join('\n');
+    expect(negatedIn(body, REPO)).toEqual([31, 32, 33, 34, 36, 37, 38, 39, 40, 41]);
+    expect(closedBy(body, REPO)).toEqual([42, 43]);
+  });
+
   it('is named among the problems, for a lane PR and for the final PR', () => {
     const facts = {
       epic: 1563,
@@ -102,7 +118,8 @@ describe('a closing word after a negation (#1841)', () => {
     const result = check(facts, REPO);
     expect(result.fixed).toEqual([1690, 1691]);
     expect(result.problems).toEqual([
-      '#1702 names #401 after a negation; check it by hand.',
+      "#1702 names #401 after a negation, so it is left off the list (into the Epic's branch " +
+        "it closes nothing on GitHub either): check by hand that it isn't done.",
       'The final PR #1839 names #1692 after a negation, which GitHub reads as closing it: ' +
         'reword it.',
     ]);

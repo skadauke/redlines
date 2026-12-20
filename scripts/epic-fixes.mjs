@@ -50,10 +50,16 @@ export function proseOf(body) {
 }
 
 /**
- * A negation right before a closing word, at the end of the text before it on its line, with
- * Markdown's emphasis taken out: "does not", "does **not**", "doesn't", "never", "no longer" (#1841).
+ * A negation right before a closing word, at the end of the text before it in its paragraph, with
+ * Markdown's emphasis taken out (#1841): "does not", "does **not**", "doesn't", "cannot", "can't",
+ * "never", "no longer", "without". An aside may stand between, in commas or brackets ("does not,
+ * however, close", "does not (yet) close"), and so may a soft line break.
  */
-const NEGATION = /(?:\bnot|\bnever|\bno longer|n['’]t)\s*$/i;
+const NEGATION =
+  /(?:\bnot|\bcannot|\bnever|\bno longer|\bwithout|n['’]t)(?:\s*(?:,[^,\n]{1,40},|\([^()\n]{1,40}\)))?\s*$/i;
+
+/** What joins a second closing word, a bare verb, to a negated first: "does not close #5 or fix #6". */
+const JOINED = /^\s*,?\s*(?:or|and|nor)\s*$/i;
 
 /**
  * Every number a body names with GitHub's closing keywords and an optional colon (`#N`,
@@ -69,13 +75,30 @@ function closingWords(body, repo) {
     'gi',
   );
   const prose = proseOf(body);
-  return [...prose.matchAll(keyword)].map((match) => {
-    const line = prose.slice(prose.lastIndexOf('\n', match.index) + 1, match.index);
-    return {
-      number: Number(match[1]),
-      negated: NEGATION.test(line.replace(/[*_~]/g, '')),
-    };
-  });
+  /** @type {{ number: number, negated: boolean }[]} */
+  const out = [];
+  let previousEnd = -1;
+  /** @type {boolean} */
+  let previousNegated = false;
+  for (const match of prose.matchAll(keyword)) {
+    // The paragraph so far: a soft line break doesn't end a sentence, a blank line does.
+    const start = prose.lastIndexOf('\n\n', match.index);
+    const before = prose.slice(start < 0 ? 0 : start + 2, match.index).replace(/[*_~]/g, '');
+    // Only the bare verb carries the negation on: "does not close #5 or fix #6", while "and
+    // closes #7" says it does.
+    /** @type {boolean} */
+    const joined =
+      previousNegated &&
+      /^(?:close|fix|resolve)\b/i.test(match[0]) &&
+      previousEnd >= 0 &&
+      JOINED.test(prose.slice(previousEnd, match.index).replace(/[*_~]/g, ''));
+    /** @type {boolean} */
+    const negated = joined || NEGATION.test(before);
+    out.push({ number: Number(match[1]), negated });
+    previousEnd = match.index + match[0].length;
+    previousNegated = negated;
+  }
+  return out;
 }
 
 /**
@@ -178,7 +201,10 @@ export function check(facts, repo) {
   // "Does not close #N" closes nothing here, but GitHub would close it: read by hand (#1841).
   for (const pr of facts.lanePrs) {
     for (const issue of negatedIn(pr.body, repo)) {
-      problems.push(`#${pr.number} names #${issue} after a negation; check it by hand.`);
+      problems.push(
+        `#${pr.number} names #${issue} after a negation, so it is left off the list (into ` +
+          "the Epic's branch it closes nothing on GitHub either): check by hand that it isn't done.",
+      );
     }
   }
   for (const issue of facts.finalPr ? negatedIn(facts.finalPr.body, repo) : []) {
