@@ -153,7 +153,7 @@ otherwise.
   document. Markdown syntax appears only around the caret, while you edit that spot: a heading's
   `#`s show as soon as the caret reaches the start of its text, by the arrows, Home, ⌘←, a click
   or a move from the line above or below, as bold's asterisks do at the start of the bold text, and
-  go when it moves on (#1579); when a tracked change's hidden mark follows the space (`## <!--ins k3x9-->Title`),
+  go when it moves on (#1579), and ← from there steps into them, a `#` a press (#1861); when a tracked change's hidden mark follows the space (`## <!--ins k3x9-->Title`),
   the first visible letter is the start of the text, and they show with the caret there (#1713). A selection
   across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
   stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
@@ -322,7 +322,22 @@ The window, on the desktop:
   says why in plain words (the disk is full, Redlines isn't allowed to write there, the folder is
   gone), with Save As… and OK, besides the card that stays as the record (#1443). Nothing saves
   on its own, so a failure missed would leave the edits at risk.
-- **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
+- **Back and Forward.** File › Back and Forward (⌃⌘← and ⌃⌘→, and in the command palette; no
+  button on screen) step through the files this window has shown, as a browser steps through its
+  pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
+  whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
+  untouched window. A file opened from the middle of the history drops what was ahead. Going to a
+  file brings back its caret and its scroll as it was left; a file opened anew starts at its top.
+  Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
+  sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
+  window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
+  and is forgotten, so the next step goes past it. The history is the window's own and lasts as
+  long as the window: a file opened in a new window starts that window's history, and Back there
+  does nothing (it doesn't go to the window the file was opened from, which Window's own list
+  does). A document with no file is no step: Back from it goes to the file it took the place of.
+  The keys are not ⌥⌘← and ⌥⌘→, which are a table's Insert Column Left and Right, nor a browser's
+  ⌘[ and ⌘], which are Outdent and Indent.
+- **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
   its pictures along, §5.10), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -799,7 +814,8 @@ Redlines covers everything in the Markdown Guide's
   the caret is on it; one that a letter, a digit or punctuation is before (`a:tent:`, `(:tent:`) is text, as GitHub shows
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
-- **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists.
+- **Table cells** with line breaks (Return writes `<br>`, §5.8). A list in a cell is not drawn yet
+  (§5.8, "What a cell can hold").
 - **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
   stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
   rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
@@ -1419,6 +1435,30 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   merge and the table keeps its shape; a typed `|` is written `\|`, and text pasted or dropped on a
   cell goes in as its text. A cell is one line of the file, and the format refuses an edit that
   adds, takes away or splits a cell (format §3.7).
+- **What a cell can hold** (#1867). A pipe table's cell is one line of inline text, in GitHub's
+  Markdown and in Quarto's alike, so the Paragraph menu's block commands and Insert › Quote, Code
+  Block, Table, Alert, Collapsible Section and Horizontal Rule are gray with the caret or the
+  selection inside the cell ("A table cell holds inline text."), and the Format menu works there
+  as anywhere. What the three read, from the specs, micromark 4.0.2 with GFM, pandoc's manual and
+  the editor of build 24:
+
+  | In a cell | GitHub (`.md`) | Quarto and pandoc (`.qmd`, `.Rmd`) | Redlines |
+  | --- | --- | --- | --- |
+  | Bold, italic, code, strikethrough, links, pictures, footnote references, inline HTML | yes | yes | yes, edited in place |
+  | A line break | `<br>` only | `<br>`, kept in HTML output only | Return writes `<br>`, drawn as a line break |
+  | A pipe | with a backslash before it, in a code span too | the same | a typed pipe gets its backslash for you |
+  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | its tags show as text (#1900); Quick Look draws the list |
+  | `-`, `>`, `#` or a fence written in the cell | plain characters (three backticks make a code span) | the same | the same |
+  | A quote, a code block, a heading, a second paragraph | no | no | no; the command is gray |
+
+  A cell holds blocks in two other kinds of table, and Redlines draws neither as a table yet. A
+  **grid table** (pandoc's `grid_tables`, in `.qmd` and `.Rmd` only; GitHub reads it as a
+  paragraph) has cells of "arbitrary block elements (multiple paragraphs, code blocks, lists,
+  etc.)", and is drawn as its pluses and pipes (#1901). An **HTML table** with blank lines around
+  the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
+  pieces, with its closing tags as text (#1902). Insert › Table writes a pipe table in every file
+  type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
+  Word table's cell comes in the same way (its paragraphs joined by `<br>`).
 - **A row of another width than the header.** A row with fewer cells than the header is drawn with
   empty cells after its last, each in the column of its header cell, as GFM reads it. The caret can
   be in one (Tab, ⇧Tab, the arrows and a press go there), and nothing is written until text is
@@ -1471,6 +1511,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   the system's selection color with the text highlight hidden; both looks of Redlines draw them the
   same. When the editor loses the focus (another field, another window, the window inactive) they
   turn a quiet gray, as an inactive text selection does, and a grip's menu keeps them blue.
+  A right-click anywhere in a selected cell's box, on its text or beside it, keeps the cells
+  selected and opens the toolbar for them; one on a cell that isn't selected, or beside the table,
+  selects there as it does with no cells selected (#1885). A click on a row's, a column's or the
+  table's handle leaves the handle under the pointer.
   Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
   nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
   rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ clear every selected
@@ -1709,6 +1753,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
 | Zoom in, zoom out, actual size | ⌘=, ⌘- and ⌘0                                                                                 | Ctrl+=, Ctrl+- and Ctrl+0 |
 | Larger, smaller, actual text size | ⌃⌘=, ⌃⌘- and ⌃⌘0, or a pinch                                                               | a pinch                   |
+| Back, forward between the files a window has shown | ⌃⌘← and ⌃⌘→                                                                 | —                         |
 | Show or hide the file sidebar  | ⌃⌘S                                                                                           | —                         |
 | Show or hide the chat          | ⌃⌘C (the sidebar at its Chat view)                                                            | —                         |
 | Preferences                    | ⌘,                                                                                            | —                         |
@@ -2186,7 +2231,12 @@ syntax Markdown needs, and never shows them.
   ⇧← and ⇧→ select across it the same way: from the start of a block's text, the break and the
   syntax in front of the text, never a part of that syntax (the space of a heading's `## `, which
   Return or a letter would replace and leave `##alpha`, no heading). Return over the break alone
-  changes nothing and leaves the caret at the start of the text below, as Word does.
+  changes nothing and leaves the caret at the start of the text below, as Word does. A heading's
+  `#`s are the exception for ← alone (#1861): from the heading's first letter, where they show, ←
+  steps over the space to their end, then over one `#` a press, and from their start it leaves for
+  the line above. A `#` typed or deleted anywhere in them changes the heading's level, tracked as
+  a change of the heading when Track Changes is on. → goes back through them a character a press;
+  ⇧← and ⌥← still cross in one.
 
 Where Redlines departs from Word, and why: Return in an empty paragraph does nothing, because
 Markdown has no form for a second empty paragraph; a hard break is a backslash, not two trailing
@@ -2201,7 +2251,8 @@ says is one of four kinds, and its kind decides where it shows.**
 
 - **A refusal** is something the person tried that didn't happen: a key the app won't take, a name
   no file can have, a file it can't open. It shows at the **top center**, under the title bar and over
-  the page, where the eyes are. It passes by (the line below, 2.4 seconds), or stays when the
+  the page, where the eyes are. It passes by (the line below, for as long as its words take to
+  read), or stays when the
   document keeps saying it (a rename that clashes, until the name is changed or the card is closed).
 - **A warning** is something that went wrong or may be lost: a Save that failed, a file that was
   deleted under the window, pictures that weren't carried along, an error in the page. It shows at
@@ -2228,7 +2279,15 @@ None takes the focus or makes a sound. Their buttons are on the keyboard's way, 
 card that has the keyboard. A message shown again with the same key takes the place of the one
 before it, in either place. What the person's own action did, in a word or two ("Track Changes on",
 "Text size 137%"), is no message of the four kinds: it is **passing words**, the one slim line at the
-top center for 2.4 seconds.
+top center.
+
+**How long a message that leaves by itself stays** is one rule (#1863, `stayMs` in the plugin API's
+`reading.ts`): two seconds to find it and its words at 200 a minute (0.3 seconds a word), and never
+less than a floor that is its kind's: 2.4 seconds for the passing line, 4 for a card that passes by
+and for the line of a refused action in a review card, 8 for a card with a button to reach. So "Zoom
+110%" is up for 2.6 seconds and a refusal of nine words for 4.4. **It stays while the pointer rests
+on it** (or the keyboard is in it), and its whole time starts again when they leave
+(`leaveWhenRead`, which every one of them uses).
 
 The place of a kind is one table in the code (`MESSAGE_PLACES`, `ui/messages.ts`); every message
 that is a card says its kind (`kind` in its options), and the table below has a row for each kind of
@@ -3335,7 +3394,19 @@ differences:
   `/var`, `/etc` are in `/private`) are no reason to refuse it. The question says where the document and the thread go, warns of a `ws://`
   address, which isn't encrypted, unless it is on this Mac (`localhost`, `127.0.0.1`, `[::1]`: what
   goes there stays on it, or goes through a tunnel its owner made), and of a token file that other
-  people on the Mac can read.
+  people on the Mac can read. For such a file a question of its own comes first, **Make the token
+  file private?**, with Not Now, the default, and Make Private, which makes the file the person's
+  alone to read and change (`chmod 600`, #401). It is the one thing Redlines ever changes about the
+  file, and only that click does it: the file is opened without following a link, nothing is read
+  from it, and the mode is set on the open file once the system says again that it is a file of
+  the person's own with one name and no larger than a token file. A file the person can't read
+  themself (mode 044) can't be opened, so it is changed by its name in its folder, which is opened
+  without following a link, under the same checks and without following a link at the name. The
+  file is looked at again after
+  the question, whatever the answer, and the question that allows the agent then says what is
+  true: that the file is private now, that others can still read it, or that it couldn't be made
+  private and why. Not Now changes nothing, and an agent that is already listed is offered it when
+  it is added again under its name.
 - **Commands the Gateway asks to run** (its exec approvals, relayed as `session/request_permission`)
   are refused, as for any agent of this kind; the Gateway's default mode asks nothing.
 - **Skill.** The section offers Install Skill for OpenClaw when an agent's Gateway is on this Mac
