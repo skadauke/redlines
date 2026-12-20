@@ -5338,6 +5338,17 @@ A file changes only when its content does.
   pulled in to the body, its opener alone on the line under the opening fence and its closer alone on
   the line above the closing fence. Every view reads the file as it was, and deleting the threads
   gives the bytes back in every order.
+  In a quote or a list item, at any depth, each of these lines starts with the white space and the
+  quote markers of the line its marker stands beside, so that it is a line of the same quote and
+  item (`  <!--cmt k3x9-->` under `  ::: {.callout-note}`, `> <!--/k3x9-->` under `> :::`): at the
+  left edge it is an HTML block, which ends both for every other reader, and leaves the div or its
+  closing fence outside them. The line break in front of such a closer and its prefix are its
+  syntax, as the line break alone is at the left edge, and the body's first column is the one after
+  the prefix its first line shares with the fence (#1704). A fence is read where the editor draws a
+  div: after its quote markers, indented by three columns at most past the text of the item it is
+  in. Closers that end with the body stand one under the other above the closing fence, and each is
+  read with its line break. A file written before, with these markers at the left edge, is read as
+  it was.
 - Fenced divs (`:::`, callouts, columns, tabsets) and cross-references. Pandoc takes a fence only
   when nothing else is on its line, and reads `@fig-x`, `@sec-x` and `[@a; @b]` as one key, so
   these are held in a file of the pandoc dialect (§9.1), where a marker never stands on a `:::`
