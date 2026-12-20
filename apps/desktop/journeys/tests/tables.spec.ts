@@ -623,6 +623,12 @@ test.describe('tables @tables', () => {
     });
   });
 
+  /** The pointer goes below the text, and the table's handles with it. */
+  const away = async (j: Journey) => {
+    await j.page.mouse.move(10, 700, { steps: 4 });
+    await expect(j.page.locator('.rl-grip, .rl-col-grip, .rl-table-select')).toHaveCount(0);
+  };
+
   // #522: a selection of cells is one even highlight in each cell; the page's own text highlight is
   // not drawn over it or beside it (it was: boxes on the hidden pipes' widgets, offset from the cell).
   const selections: Record<string, (j: Journey) => Promise<void>> = {
@@ -631,13 +637,17 @@ test.describe('tables @tables', () => {
       const to = await j.pointOf('4');
       await j.drag({ x: from.x + 2, y: from.y }, { x: to.x + 2, y: to.y });
     },
+    // The handle stays under the pointer after its click (#1885): the pointer goes, and the handle
+    // with it, so that the picture is the highlight's.
     row: async (j) => {
       await j.hover('1');
       await j.page.locator('.rl-grip').first().click();
+      await away(j);
     },
     column: async (j) => {
       await j.hover('A');
       await j.page.locator('.rl-col-grip').click();
+      await away(j);
     },
     table: async (j) => {
       await j.caretAfter('1');

@@ -10,7 +10,9 @@ import { Facet, StateEffect } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import {
+  figureId,
   type ImageAlign,
+  type ImageElement,
   IMAGE_NODES,
   imageAt,
   imageOfNode,
@@ -80,7 +82,10 @@ const missingTheme = EditorView.baseTheme({
     lineHeight: '1.4',
     verticalAlign: 'middle',
   },
-  '.rl-image-own.rl-image-box': { display: 'flex', width: 'fit-content', margin: '0 auto' },
+  // The box stands where its picture would: at the left, unless the picture is placed (#1866).
+  '.rl-image-own.rl-image-box': { display: 'flex', width: 'fit-content', margin: '0' },
+  '.rl-image-own.rl-image-center.rl-image-box': { margin: '0 auto' },
+  '.rl-image-own.rl-image-right.rl-image-box': { margin: '0 0 0 auto' },
   '.rl-image-box-name': {
     fontFamily: 'var(--rl-font-mono)',
     overflow: 'hidden',
@@ -215,10 +220,11 @@ class ImageWidget extends WidgetType {
   readonly alt: string;
   /** What the image loads from; null draws the alt text. */
   readonly url: string | null;
-  /** The image is a line of its own, which centers it. */
+  /** The image is a line of its own: a block, which an alignment places. */
   readonly own: boolean;
   /** The width the document gives it, in px at the theme's own text size, or null. */
   readonly width: number | null;
+  /** Where it is drawn in its line (`drawnAlign`): at the left unless the document places it. */
   readonly align: ImageAlign;
   /** The local path the host may know the size of, or null. */
   readonly path: string | null;
@@ -232,7 +238,7 @@ class ImageWidget extends WidgetType {
     url: string | null,
     own: boolean,
     width: number | null = null,
-    align: ImageAlign = 'center',
+    align: ImageAlign = 'left',
     path: string | null = null,
     selected = false,
     linked = false,
@@ -264,7 +270,7 @@ class ImageWidget extends WidgetType {
   override toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('span');
     wrap.className = this.own ? 'rl-image rl-image-own' : 'rl-image';
-    if (this.own && this.align !== 'center') wrap.classList.add(`rl-image-${this.align}`);
+    if (this.own && this.align !== 'left') wrap.classList.add(`rl-image-${this.align}`);
     if (this.selected) wrap.classList.add('rl-image-selected');
     // The link that holds the image is drawn on it: a mark has no text of its own to wrap.
     if (this.linked) wrap.classList.add('rl-link');
@@ -742,13 +748,23 @@ const MARKER = new RegExp(
 /**
  * Whether the image stands alone in its paragraph's line: nothing but space and the markers of a
  * pending change around it. Track Changes on writes the markers beside an image it adds, which must
- * not draw it at the left where the same image is centered with it off.
+ * not draw it in the line of text where the same image is a block with it off.
  */
 export function aloneInItsLine(state: EditorState, node: { from: number; to: number }): boolean {
   const line = state.doc.lineAt(node.from);
   if (node.to > line.to) return false;
   const around = state.sliceDoc(line.from, node.from) + state.sliceDoc(node.to, line.to);
   return around.replace(MARKER, '').trim() === '';
+}
+
+/**
+ * Where an image is drawn in its line (#1866): where its `align` says, and at the left with none,
+ * as GitHub, Word and Quick Look draw it. A figure of a pandoc file (`{#fig-sketch}`, alone in its
+ * line) is centered with its caption, as Quarto prints a figure. What the picture is drawn with,
+ * and what the Image menu checks.
+ */
+export function drawnAlign(state: EditorState, image: ImageElement): ImageAlign {
+  return figureId(image) !== null && aloneInItsLine(state, image) ? 'center' : image.align;
 }
 
 /** Whether an image node is inside a link that is drawn as one (it has a destination or a label). */
@@ -827,7 +843,7 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
       url,
       own,
       image.width,
-      image.align,
+      drawnAlign(state, image),
       path,
       selected,
       isLinked(node),

@@ -193,6 +193,22 @@ describe('row grips', () => {
     expect(menuItems(editor)).toEqual([]);
   });
 
+  // #1885: the new selection put the handle away, and it came back only when the pointer moved.
+  it('keeps the handle under the pointer after the click that selected its row', () => {
+    const editor = mount();
+    move(editor, LEFT + 50, rowY(2));
+    mouse(grip(editor)!, 'mousedown', { clientX: 90, clientY: rowY(2) });
+    mouse(window, 'mouseup', { clientX: 90, clientY: rowY(2) });
+    expect(touchedRows(editor.view.state)).toMatchObject({ first: 2, last: 2 });
+    expect(grip(editor)?.dataset['row']).toBe('2');
+    // A release that was no handle's shows none: the keys put them away, and a click in the text
+    // elsewhere is no move of the pointer.
+    editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    expect(grip(editor)).toBeNull();
+    mouse(window, 'mouseup', { clientX: 90, clientY: rowY(2) });
+    expect(grip(editor)).toBeNull();
+  });
+
   it('selects the row on a right-click and opens its menu, with counted titles', () => {
     const editor = mount();
     move(editor, LEFT + 50, rowY(2));
@@ -391,6 +407,8 @@ describe('column grips', () => {
     mouse(window, 'mouseup', { clientX: colX(0), clientY: TOP - 10 });
     expect(touchedCols(editor.view.state)).toMatchObject({ first: 0, last: 0, rectangle: true });
     expect(menuItems(editor)).toEqual([]);
+    // The handle is still there, under the pointer (#1885).
+    expect(colGrip(editor)?.dataset['col']).toBe('0');
   });
 
   it('selects the column on a right-click and opens its menu, with counted titles', () => {
@@ -674,6 +692,10 @@ describe('edge widgets', () => {
     expect(touchedRows(editor.view.state)?.first).toBe(0);
     expect(touchedRows(editor.view.state)?.last).toBe(3);
     expect(touchedCols(editor.view.state)?.last).toBe(1);
+    // Gone while the press may become a drag of the table, and back when it is released (#1885).
+    expect(q(editor, '.rl-table-select')).toBeNull();
+    mouse(window, 'mouseup', { clientX: LEFT - 12, clientY: TOP - 12 });
+    expect(q(editor, '.rl-table-select')).not.toBeNull();
   });
 
   it('go at the next keystroke', () => {

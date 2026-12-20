@@ -479,7 +479,8 @@ The window, on the desktop:
   it, gives the keyboard back to the text); one at the caret or the pointer goes away on a press
   elsewhere, a scroll, a resize or Esc, and one at the pointer also when you type. Preferences ›
   Editor › Show the toolbar at the bottom keeps it docked from the start, for those who want it
-  always shown. Nothing else is drawn at the bottom
+  always shown. Docked, it is centered under the text column, not the window, with the sidebar
+  open or closed (#1896). Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
   small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
   Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘A, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
@@ -510,8 +511,8 @@ The window, on the desktop:
   dims with the Column side, since it changes the columns the selection touches. The header row and the last column
   keep the Table menu's own refusals as dimmed items with their reasons; Merge is not offered.
   Image (#553) is in the bar only where an image is under the caret or in the selection. Its menu is
-  Align (Left | Center | Right, the image's own checked, centered by default; disabled on an image
-  among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
+  Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
+  with no alignment (#1866); disabled on an image among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
   and Crop… (#624, §5.10). Alt Text… (`image.altText`, Edit Image Alt Text… in the
   palette; the agents' plugin) opens a small bubble by the image: a field with the alt text it has, Cancel and
@@ -711,6 +712,7 @@ Redlines covers everything in the Markdown Guide's
   to the front, and drawn again if it changed. It is read-only in place: a click gives it the focus,
   and typing in it says it is a file of its own and offers Open; the arrows and Escape go back to
   the text. The source shows while the caret is on the line. Editing in place is a later step.
+<<<<<<< HEAD
 - **Image size:** while the pointer is over an image or it is selected, a handle on its left edge and
   one on its right edge, standing just outside it (inside it, where the image is as wide as the
   column), resize it, with its aspect kept; an aligned image has no handle on the edge it is
@@ -721,6 +723,14 @@ Redlines covers everything in the Markdown Guide's
   with Track Changes on. A right-click on a picture or on any of its handles selects it and opens the
   toolbar at the pointer with the Image menu down, as a right-click on a table's handle opens the
   Table menu. A large image fits the text column and a small one keeps its own
+=======
+- **Image size:** while the pointer is over an image or it is selected, a handle on its right edge,
+  standing just outside it (inside it, where the image is as wide as the column), resizes it, with
+  its aspect kept; a centered image has one on each edge, and one at the right has it on its left:
+  an image has no handle on the edge it is anchored to (#798, #1866); the image follows the pointer
+  as it is dragged, and
+  one Undo takes the size back. A large image fits the text column and a small one keeps its own
+>>>>>>> origin/epic/1899
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
@@ -735,8 +745,13 @@ Redlines covers everything in the Markdown Guide's
   selection scrolled past pictures never shows one as an empty box or at another size (#1573). The
   size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
-  and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
-  right) is the tag's `align`. A new size is tracked as a substitution of the whole image
+  and the image's own size, which a drag to it also gives, turns it back. An image alone on its
+  line stands at the left, as GitHub, Word and Quick Look draw one that has no alignment, and so it
+  does in the editor, in print and PDF, in the Word export and a copy, in the Quick Look preview and
+  in the website's editor (#1866); centered and at the right are the tag's `align`
+  (`align="center"`, `align="right"`), which each of those draws too, as it draws an image in a
+  centered paragraph (`<p align="center">`). A figure of a Quarto file keeps Quarto's centering,
+  with its caption. A new size is tracked as a substitution of the whole image
   ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Small, Medium, Large,
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
@@ -1517,6 +1532,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   the system's selection color with the text highlight hidden; both looks of Redlines draw them the
   same. When the editor loses the focus (another field, another window, the window inactive) they
   turn a quiet gray, as an inactive text selection does, and a grip's menu keeps them blue.
+  A right-click anywhere in a selected cell's box, on its text or beside it, keeps the cells
+  selected and opens the toolbar for them; one on a cell that isn't selected, or beside the table,
+  selects there as it does with no cells selected (#1885). A click on a row's, a column's or the
+  table's handle leaves the handle under the pointer.
   Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
   nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
   rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ clear every selected
@@ -2028,17 +2047,17 @@ new email under the same name becomes an alias in the ledger ([format §5.3](for
 
 #### 5.11a The first-launch onboarding (#1206)
 
-The first time the app starts it shows an onboarding of about five minutes in four screens, in two
-windows. The first three are the **Welcome mode of the Preferences window**: the first window asks
+The first time the app starts it shows an onboarding of about five minutes, in two windows: a
+setup of three screens, and then a tour, which is a thing of its own and no fourth step (#1871).
+The setup is the **Welcome mode of the Preferences window**: the first window asks
 for it (through the page's storage, as it asks Preferences for a pane) and opens Preferences, which
 shows a sheet over its panes, in the alert's look (§3.1), with the step's place above the title
-("1 of 4"), **Continue** as the default button and **Skip** beside it. The sheet fits the window:
+("1 of 3"), **Continue** as the default button and **Skip** beside it. The sheet fits the window:
 where a screen's words are taller than it, they scroll, and the buttons stay in view (#1323). Its
 text keeps the interface's sizes at every text size, as Preferences does, and Esc on a screen is
 its Skip: only Skip Setup ends the Welcome mode. Preferences is where it runs
 because it holds the app's install commands, which the window that draws documents is never granted.
-The fourth is the **tour**, which the document window runs when Preferences says the first three
-are done.
+Then comes the **tour**, which the document window runs when Preferences says the setup is done.
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
@@ -2047,20 +2066,28 @@ are done.
    this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
    on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
-   (Preferences › Agents: the agent's sheet, Use when no agent is named). With none found it says so and points to Preferences ›
+   (Preferences › Agents: the agent's sheet, Use when no agent is named); with more than one, the
+   line under the menu says only where to change it. With none found it says so and points to Preferences ›
    Agents.
-3. **Set up this Mac.** Three rows, each with a checkbox and a line on what it does: the Redlines
+3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox and a line on what it does: the Redlines
    skill for the agents found (what Preferences › Agents installs, for Claude Code and Codex), the
    Quick Look preview (the app's extension: the row opens System Settings, where macOS turns it
    on), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
    it). Nothing is installed before **Install and Continue**; a row left unchecked is skipped, and
    a row that fails says why and where Preferences can try it another way. Each install is the
    app's own command: the onboarding writes nothing itself.
-4. **A short tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
-   document in the first window, if nothing else is open in it, and points, one card at a time
-   with **Next**, at the Redlines pen (Track Changes) and the views button (Clean, Redlines, Plain),
-   and then says how to reach the command palette (⇧⌘P, which has no button, so its card hangs
-   under the title). The last card says **Done**.
+**The tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
+document in the first window, if nothing else is open in it, and shows five cards, one at a time
+with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to
+look for in bold: the Redlines pen (Track Changes); the views button (**Clean**, **Redlines**,
+**Plain**); the command palette (**⇧⌘P**: it has no button, so its card stands in the middle of the
+window, where the palette opens, with no arrow); the sidebar's button (#1873), which the card opens
+at Files and shows Chat a moment later, the card standing beside the sidebar with its arrow on the
+two tabs; and the report button at the sidebar's foot, the card above it: what a report sends (the
+build, the system, what went wrong), and that the document's text goes in only if the person
+chooses to add it (the lines around a refusal, #1562). After the
+report button's card the sidebar is put back as it was, closed if it was closed. The last card
+says **Done**.
 
 **Skip and resume.** Skip on a screen goes on to the next; **Skip Setup**, a button at the left of
 the row, apart from Skip and Continue, ends the Welcome mode from any screen, and the tour with it (Preferences tells the
@@ -2155,10 +2182,10 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. A heading and a table cell
-  are one line in Markdown: Shift-Return is refused inside them, with a word of why, and over a
-  selection there it refuses before it deletes anything. At a heading's start or end it does what
-  Return does (an empty paragraph beside it).
+  does. A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  and over a selection there it refuses before it deletes anything. At a heading's start or end it
+  does what Return does (an empty paragraph beside it). A table cell is one line too, and there
+  Return and Shift-Return write a line break as `<br>` (§5.8).
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
@@ -2244,8 +2271,9 @@ syntax Markdown needs, and never shows them.
   a change of the heading when Track Changes is on. → goes back through them a character a press;
   ⇧← and ⌥← still cross in one.
 
-Where Redlines departs from Word, and why: Return in an empty paragraph does nothing, because
-Markdown has no form for a second empty paragraph; a hard break is a backslash, not two trailing
+Where Redlines departs from Word, and why: Return in an empty paragraph at the top level writes a
+line that holds only `&nbsp;` (above), because Markdown has no form for an empty paragraph; a hard
+break is a backslash, not two trailing
 spaces, because it survives editors that trim spaces; Backspace and Delete never take a character out of a code fence (the code would stop being code, and the fences after it would pair up differently) nor join text into code or a
 table; and Return in a table cell writes a line break in the cell (`<br>`), as the other word
 processors start a new paragraph there (§5.8).
@@ -3397,7 +3425,10 @@ differences:
   alone to read and change (`chmod 600`, #401). It is the one thing Redlines ever changes about the
   file, and only that click does it: the file is opened without following a link, nothing is read
   from it, and the mode is set on the open file once the system says again that it is a file of
-  the person's own with one name and no larger than a token file. The file is looked at again after
+  the person's own with one name and no larger than a token file. A file the person can't read
+  themself (mode 044) can't be opened, so it is changed by its name in its folder, which is opened
+  without following a link, under the same checks and without following a link at the name. The
+  file is looked at again after
   the question, whatever the answer, and the question that allows the agent then says what is
   true: that the file is private now, that others can still read it, or that it couldn't be made
   private and why. Not Now changes nothing, and an agent that is already listed is offered it when

@@ -404,6 +404,8 @@ class Grips {
     first: number;
     last: number;
   } | null = null;
+  /** A press on the select-table handle that has not been released. */
+  private cornerPressed = false;
   private addCol: HTMLElement | null = null;
   private addRow: HTMLElement | null = null;
   private selectAll: HTMLElement | null = null;
@@ -435,7 +437,13 @@ class Grips {
     }
     this.hide();
   };
-  private readonly onUp = (event: MouseEvent) => this.released(event);
+  private readonly onUp = (event: MouseEvent) => {
+    const mine = this.press !== null || this.cornerPressed;
+    this.cornerPressed = false;
+    this.released(event);
+    // The handle that was pressed is there again, with the pointer still on it.
+    if (mine) this.showAt(event.clientX, event.clientY);
+  };
   private readonly onAway = (event: MouseEvent) => {
     if (this.menu && !this.menu.contains(event.target as Node)) this.closeMenu();
   };
@@ -529,10 +537,19 @@ class Grips {
       this.drag.move(event.clientX, event.clientY);
       return;
     }
-    if (this.menu) return;
-    const tables = drawnTables(this.view, { x: event.clientX, y: event.clientY });
-    this.movedOverGrips(tables, event.clientX, event.clientY);
-    this.movedOverEdges(tables, event.clientX, event.clientY);
+    this.showAt(event.clientX, event.clientY);
+  }
+
+  /**
+   * Shows the handles and widgets that belong to a pointer at `x`, `y`: what its last move there
+   * showed. A click on a handle selects, and a new selection puts the handles away (`update`), so
+   * the release shows them again under the pointer, which has not moved (#1885).
+   */
+  private showAt(x: number, y: number): void {
+    if (this.drag || this.menu) return;
+    const tables = drawnTables(this.view, { x, y });
+    this.movedOverGrips(tables, x, y);
+    this.movedOverEdges(tables, x, y);
   }
 
   /** The row handle and the + between rows and columns, for the pointer at `x`, `y`. */
@@ -677,6 +694,7 @@ class Grips {
         if (which === 'addCol') insertColsAt(this.view, table, table.columns);
         else if (which === 'addRow') insertRowsAt(this.view, table, table.rows.length);
         else {
+          this.cornerPressed = true;
           this.selectTable(table);
           // A drag from the handle moves the whole table, with its caption, as blocks are moved
           // (#1199). The press already selected the cells, which is all a click does: nothing to run.

@@ -483,8 +483,9 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-callout-menu:focus, .rl-callout-menu:focus-visible': { outline: 'none' },
   '.rl-callout-pending, .rl-callout-pending .rl-callout-icon': { color: 'var(--rl-color)' },
 
-  // Images: no frame. One on a line of its own is centered, at most as wide as the text column;
-  // inline, it sits in the text. A missing one is its alt text, quietly.
+  // Images: no frame. One on a line of its own stands at the left, as every reader of Markdown
+  // draws it (#1866), or where its `align` says, at most as wide as the text column; inline, it sits
+  // in the text. A missing one is its alt text, quietly.
   '.rl-image': { position: 'relative' },
   // The pointer is the frame's, never the picture's: WebKit's Live Text finds the text in a picture
   // the pointer rests on and lays selectable lines over it, which a click on the picture then drew
@@ -492,14 +493,14 @@ export const baseThemeSpec: ThemeSpec = {
   // so a click, a double-click and the handles' hover are the same.
   '.cm-content img': { pointerEvents: 'none', WebkitUserDrag: 'none' },
   '.rl-image img': { maxWidth: '100%', height: 'auto', verticalAlign: 'middle' },
-  '.rl-image-own': { display: 'block', textAlign: 'center', padding: `${s(6)} 0`, textIndent: '0' },
+  '.rl-image-own': { display: 'block', textAlign: 'left', padding: `${s(6)} 0`, textIndent: '0' },
   // CodeMirror's zero-width buffers beside a widget each made a line box of their own next to a picture
   // that is a block: an empty line above it, so that in a column it started a line below the text
   // beside it, and another below (#1552). Out of the flow, they make none.
   '.cm-line .cm-widgetBuffer:has(+ .rl-image-own), .cm-line .rl-image-own + .cm-widgetBuffer': {
     position: 'absolute',
   },
-  '.rl-image-own.rl-image-left': { textAlign: 'left' },
+  '.rl-image-own.rl-image-center': { textAlign: 'center' },
   '.rl-image-own.rl-image-right': { textAlign: 'right' },
   '.rl-image-frame': {
     display: 'inline-block',
@@ -557,8 +558,8 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-image-frame:hover .rl-image-handle, .rl-image:not(.rl-image-own):hover .rl-image-handle, .rl-image-resizing .rl-image-handle':
     { opacity: '1' },
   // The move handle of a picture on a line of its own (#1883): a table's, at the top left, outside
-  // the corner, and shown with the resize handles. A drag from it moves the picture, a click selects
-  // it.
+  // the corner (in the margin, as the table's is, for a picture at the column's left edge), and shown
+  // with the resize handles. A drag from it moves the picture, a click selects it.
   '.rl-image-move': {
     position: 'absolute',
     right: 'calc(100% + 2px)',
@@ -581,8 +582,6 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-image-move:hover': { backgroundColor: '#f0f0f0', color: '#000' },
   '.rl-image-move:active': { cursor: 'grabbing' },
   '.rl-image-move svg': { width: '14px', height: '14px', pointerEvents: 'none' },
-  // Where that is outside the text column (a column-wide picture): above its left edge.
-  '.rl-handle-in-left .rl-image-move': { right: 'auto', left: '0' },
   '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move': { opacity: '1' },
   '.rl-image-resizing .rl-image-move': { opacity: '0' },
   // The line a dragged image file shows between blocks (#681), the faint blue of every drop marker.
