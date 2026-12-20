@@ -150,6 +150,41 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     expect(container.textContent).not.toContain('Quick Look');
   });
 
+  it('keeps Tab in the sheet: it reaches the fields, the chosen color and the buttons, and comes round (#1868)', () => {
+    const { container, deps } = setup();
+    // The Preferences under the sheet have fields of their own, which Tab must never reach.
+    const under = document.createElement('input');
+    under.setAttribute('aria-label', 'Under the sheet');
+    container.before(under);
+    void runWelcome(deps);
+    const tab = (shiftKey = false) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const at = () => {
+      const node = document.activeElement as HTMLElement;
+      return node.getAttribute('aria-label') ?? node.textContent;
+    };
+    expect(at()).toBe('Name');
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      expect(tab(), 'the sheet moves the focus itself').toBe(true);
+      seen.push(at());
+    }
+    expect(seen).toEqual(['Handle', 'Red', 'Skip Setup', 'Skip', 'Continue', 'Name']);
+    // And back: from the first to the last.
+    tab(true);
+    expect(at()).toBe('Continue');
+    tab(true);
+    expect(at()).toBe('Skip');
+  });
+
   it('on Windows, says agents aren’t available, and offers no skill', async () => {
     const reason = 'Agents aren’t available on Windows yet.';
     const { container, deps, click, step } = setup({

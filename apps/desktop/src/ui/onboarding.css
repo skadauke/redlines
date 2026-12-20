@@ -14,9 +14,15 @@
   margin-top: 36px;
 }
 
+/* What scrolls is clipped at its edge, and a field is as wide as it is: the room around it, taken
+   back by the margin so that nothing moves, is where a focused field's outline, the first color's
+   ring and a box's are drawn whole (#1868). A field the keys scroll to keeps that room too. */
 .rl-onb-content {
   min-height: 0;
+  margin: -6px;
+  padding: 6px;
   overflow-y: auto;
+  scroll-padding: 6px;
 }
 
 .rl-onb .rl-sheet-buttons {
@@ -70,6 +76,13 @@
 
 .rl-onb-install input {
   margin-top: 3px;
+}
+
+/* A box the keys are on shows the sheet's gray ring, as its fields and buttons do. */
+.rl-onb-install input:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--rl-ink-2);
+  outline-offset: 1px;
 }
 
 .rl-onb-install-words {

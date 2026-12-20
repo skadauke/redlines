@@ -205,6 +205,26 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         if (event.key === 'Escape') {
           event.preventDefault();
           onSkip();
+        } else if (event.key === 'Tab') {
+          // The sheet is modal: the keyboard stays in it and reaches its buttons, and never the
+          // Preferences under it, where a focused field would show no outline at all (#1868).
+          const stops = [
+            ...sheet.querySelectorAll<HTMLElement>('input, select, button, [tabindex]'),
+          ].filter(
+            (node) =>
+              node.getAttribute('tabindex') !== '-1' &&
+              !node.hidden &&
+              !(node as HTMLButtonElement).disabled,
+          );
+          if (!stops.length) return;
+          event.preventDefault();
+          const at = stops.indexOf(document.activeElement as HTMLElement);
+          const to = event.shiftKey
+            ? at <= 0
+              ? stops.length - 1
+              : at - 1
+            : (at + 1) % stops.length;
+          stops[to]?.focus();
         }
       };
     };

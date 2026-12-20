@@ -669,14 +669,15 @@ leaves its thread waiting for the full `SETTLE_TIMEOUT`; one that was reported o
 - **A run answers on its own relay.** The first run at a Gateway to name a relay of the window
   claims it (`Relays::claim`, from `acp_send`, after the gate has passed the line); a relay another
   run has claimed, or that a program is already connected to, is neither named nor taken, so a
-  `session/new` can't point a run's calls at another run's line. What remains: the window opens a
+  `session/new` can't point a run's calls at another run's line
+  (`a_run_claims_one_relay_of_its_window_and_no_other_run_takes_it`, `relay.rs`). What remains: the window opens a
   relay before its run starts, so the claim is the first run's to make, and a page that names an
   unclaimed relay that a local agent's program has not yet connected to could take it. A page can
   already do anything its own relays do, so this is not a door, only a mix-up that is now caught.
   The node's call goes to the line registered for that run's session, as before.
 - **Stop ends a registration that is still waiting.** Registering waits for the thread's last run (up
   to 8 s) and for the window's handshake (up to 20 s); it now looks every 50 ms at whether the run
-  was stopped, and gives up at once. An edit already in flight when Stop is pressed may still land:
+  was stopped, and gives up at once (`stop_ends_a_registration_that_is_still_waiting`). An edit already in flight when Stop is pressed may still land:
   the window had begun it, and Stop ends the run's tools, not the page's work in progress; the
   agent is told the call was refused only if it hadn't been answered yet.
 - **Keys are matched whole** (`canonical` in `openclaw_tools.rs`). A key that names an agent
