@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // Walk seeds of the deep run (`REDLINES_FUZZ=300`, the `deep.yml` workflow, run 44184581590), each
 // as the smallest script that shows it. The invariants of the suite are held after every script.
-import { describe } from 'vitest';
-import { scriptRows } from './script.ts';
+import { forceParsing, syntaxTree } from '@codemirror/language';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { checkInvariants, runScript, scriptRows, type Step } from './script.ts';
 
 describe('walk seed 276: Return in the indentation of an indented code block opens the paragraph above it', () => {
   scriptRows([
@@ -83,6 +84,53 @@ describe('walk seed 270: Undo of an agent’s step leaves the caret out of a tab
       expect: {},
     },
   ]);
+});
+
+// #1843: the same script once failed on CI, and passed on its rerun. CodeMirror parses to a budget of
+// time, and on a slow runner the parse in Undo's step stopped short of the table: the caret was put
+// where the table's hidden syntax is, and the table's stops weren't known yet. When the parse went
+// on and found the table, nothing took the caret out (a transaction that moves neither the text nor
+// the selection was left alone). Here the clock leaps at each look during Undo, as a slow machine's
+// does, and the parse is then finished, as the page's idle parse finishes it.
+describe('walk seed 270 with the parse cut short in Undo, as on a slow runner (#1843)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('the caret is taken out of the table’s hidden syntax when the parse goes on and finds it', () => {
+    let now = Date.now();
+    let leap = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += leap));
+    const keys: Step[] = [
+      { agent: 'The agent wrote this.' },
+      'Enter',
+      { agent: 'The agent wrote this.' },
+      'Mod-Shift-z',
+    ];
+    let cutShort = false;
+    const result = runScript(
+      {
+        name: 'seed 270, the parse cut short',
+        doc: '| | |⏎| - | - |⏎text ship‸',
+        keys,
+        tc: true,
+        expect: {},
+      },
+      {
+        light: true,
+        onStep: (editor, index) => {
+          const { view } = editor;
+          if (index === keys.length - 2) leap = 30;
+          if (index === keys.length - 1) {
+            leap = 0;
+            cutShort = syntaxTree(view.state).length < view.state.doc.length;
+            forceParsing(view, view.state.doc.length, 5000);
+          }
+        },
+      },
+    );
+    expect(cutShort, 'the parse in Undo stopped short of the end').toBe(true);
+    expect(result.hiddenCaret).toBeNull();
+    checkInvariants(result);
+  });
 });
 
 describe('walk seed 201: an agent’s edit on the open empty paragraph’s lines', () => {
