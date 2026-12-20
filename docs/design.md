@@ -799,7 +799,8 @@ Redlines covers everything in the Markdown Guide's
   the caret is on it; one that a letter, a digit or punctuation is before (`a:tent:`, `(:tent:`) is text, as GitHub shows
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
-- **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists.
+- **Table cells** with line breaks (Return writes `<br>`, §5.8). A list in a cell is not drawn yet
+  (§5.8, "What a cell can hold").
 - **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
   stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
   rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
@@ -1419,6 +1420,30 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   merge and the table keeps its shape; a typed `|` is written `\|`, and text pasted or dropped on a
   cell goes in as its text. A cell is one line of the file, and the format refuses an edit that
   adds, takes away or splits a cell (format §3.7).
+- **What a cell can hold** (#1867). A pipe table's cell is one line of inline text, in GitHub's
+  Markdown and in Quarto's alike, so the Paragraph menu's block commands and Insert › Quote, Code
+  Block, Table, Alert, Collapsible Section and Horizontal Rule are gray in a cell ("A table cell
+  holds inline text."), and the Format menu works there as anywhere. What the three read, from
+  the specs, micromark 4.0.2 with GFM, pandoc's manual and the editor on `epic/1899`:
+
+  | In a cell | GitHub (`.md`) | Quarto and pandoc (`.qmd`, `.Rmd`) | Redlines |
+  | --- | --- | --- | --- |
+  | Bold, italic, code, strikethrough, links, pictures, footnote references, inline HTML | yes | yes | yes, edited in place |
+  | A line break | `<br>` only | `<br>`, kept in HTML output only | Return writes `<br>`, drawn as a line break |
+  | A pipe | with a backslash before it, in a code span too | the same | a typed pipe gets its backslash for you |
+  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, dropped from every output but HTML | its tags show as text (#1900); Quick Look draws the list |
+  | `-`, `>`, `#` or a fence written in the cell | plain characters (three backticks make a code span) | the same | the same |
+  | A quote, a code block, a heading, a second paragraph | no | no | no; the command is gray |
+
+  A cell holds blocks in two other kinds of table, and Redlines draws neither as a table yet. A
+  **grid table** (pandoc's `grid_tables`, in `.qmd` and `.Rmd` only; GitHub reads it as a
+  paragraph) has cells of "arbitrary block elements (multiple paragraphs, code blocks, lists,
+  etc.)", and is drawn as its pluses and pipes (#1901). An **HTML table** with blank lines around
+  the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
+  pieces, with its closing tags as text (#1902). Pandoc's simple and multiline tables
+  are text to Redlines too. Insert › Table writes a pipe table in every file
+  type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
+  Word table's cell comes in the same way (its paragraphs joined by `<br>`).
 - **A row of another width than the header.** A row with fewer cells than the header is drawn with
   empty cells after its last, each in the column of its header cell, as GFM reads it. The caret can
   be in one (Tab, ⇧Tab, the arrows and a press go there), and nothing is written until text is
