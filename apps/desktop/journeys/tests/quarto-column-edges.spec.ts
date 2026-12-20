@@ -103,6 +103,9 @@ test.describe('quarto column edges @blocks', () => {
     );
     expect(fences, 'the three columns have a chip each').toHaveLength(3);
     const after = read.lines.findIndex((line) => line.text === 'After the columns.');
+    // The room above a fence and the outline's place in it are lengths at the theme's own text
+    // size, which the text size multiplies (#1857).
+    const size = j.options.textSize;
     read.edges.forEach((edge, i) => {
       const first = read.lines[fences[i]!]!;
       // From the column's fence line, inside the room it is given above it, to a little past its
@@ -110,13 +113,13 @@ test.describe('quarto column edges @blocks', () => {
       expect(
         edge.top - first.top,
         `column ${i + 1} starts inside the room above its fence`,
-      ).toBeGreaterThan(3);
-      expect(edge.top - first.top).toBeLessThan(9);
+      ).toBeGreaterThan(3 * size);
+      expect(edge.top - first.top).toBeLessThan(9 * size);
       const next = i < 2 ? read.lines[fences[i + 1]!]!.top : read.lines[after]!.top;
       expect(
         edge.bottom - next,
         `column ${i + 1} ends a little past its last line`,
-      ).toBeLessThanOrEqual(5);
+      ).toBeLessThanOrEqual(5 * size);
       expect(edge.bottom, `column ${i + 1} holds its last line`).toBeGreaterThan(first.bottom);
       // A little outside the text on each side, and the width on its top edge.
       expect(edge.left).toBeLessThan(read.text.left);

@@ -38,6 +38,9 @@ test.describe('a comment deleted from a replacement’s old text @review', () =>
   for (const scheme of ['light', 'dark'] as const) {
     test(`is gone when the replacement is rejected, ${scheme} (#1753)`, async ({ start }) => {
       const j = await start({ doc: DOC, tracking: true, view: 'redlines', scheme });
+      // At 200% text size the column fills a window 1,280 wide, which then has no rail of notes:
+      // a wider one has, as the comment badges' journeys use (#1857).
+      if (j.options.textSize > 1) await j.page.setViewportSize({ width: 2200, height: 1100 });
       await j.settle();
       const note = j.page.locator('.rl-note').first();
       await note.hover();

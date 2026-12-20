@@ -26,8 +26,15 @@ test.describe('Ask and the chat', () => {
 
     // The bubble stays for a click in the text, and goes by its close button, which says once,
     // the first time, where the ask is kept. The line is as wide as the column, and the bubble,
-    // 400 wide (#1590), is over its middle: the click is at its right.
-    await j.page.getByText('The tests run in CI.').click({ position: { x: 600, y: 10 } });
+    // 400 wide (#1590) and 800 at 200% text size, is over it: the click is beside the bubble, at
+    // its right, or at its left where the bubble reaches the line's end (#1857).
+    const line = (await j.page.getByText('The tests run in CI.').boundingBox())!;
+    const over = (await bubble.boundingBox())!;
+    const beside = [line.x + line.width - 20, line.x + 20].find(
+      (x) => x < over.x - 4 || x > over.x + over.width + 4,
+    );
+    expect(beside, 'the line shows beside the bubble').toBeDefined();
+    await j.page.mouse.click(beside!, line.y + line.height / 2);
     await j.page.waitForTimeout(500);
     await expect(bubble).toBeVisible();
     await bubble.getByRole('button', { name: 'Close' }).click();

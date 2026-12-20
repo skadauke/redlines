@@ -53,9 +53,14 @@ async function shotBubble(j: Journey, name: string): Promise<void> {
   });
 }
 
-/** Opens Ask on the second sentence of the first paragraph, asks nothing yet. */
-async function openAsk(j: Journey): Promise<void> {
+/** Selects the second paragraph, which Ask is opened on. */
+async function selectPassage(j: Journey): Promise<void> {
   await j.page.locator('.cm-content').getByText('The tests run in CI').click({ clickCount: 3 });
+}
+
+/** Opens Ask on the second paragraph, asks nothing yet. */
+async function openAsk(j: Journey): Promise<void> {
+  await selectPassage(j);
   await j.press('Alt+Meta+a');
   await expect(j.page.locator('.rl-qa')).toBeVisible();
   await j.settle();
@@ -124,9 +129,12 @@ for (const scheme of ['light', 'dark'] as const) {
     const placed = await bubbleBox(j);
     await j.shot(`ask-moves-placed-${scheme}`);
 
-    await dragByTopEdge(j, -520, 200);
+    // As far across as the window lets it go: at 200% text size the bubble is 800 wide and stands
+    // over the column, 170 from the window's left edge, which it never leaves (#1857).
+    const across = Math.min(520, Math.floor(placed.x) - 40);
+    await dragByTopEdge(j, -across, 200);
     const moved = await bubbleBox(j);
-    expect(Math.abs(moved.x - (placed.x - 520)), 'moved across').toBeLessThan(2);
+    expect(Math.abs(moved.x - (placed.x - across)), 'moved across').toBeLessThan(2);
     expect(Math.abs(moved.y - (placed.y + 200)), 'moved down').toBeLessThan(2);
     expect(moved.width, 'its width stays').toBeCloseTo(placed.width, 0);
     await j.shot(`ask-moves-moved-${scheme}`);
@@ -223,15 +231,20 @@ for (const scheme of ['light', 'dark'] as const) {
     start,
   }) => {
     const j = await start({ doc: WITH_COMMENT, tracking: false, view: 'redlines', scheme });
-    await j.page.setViewportSize({ width: 1280, height: 800 });
+    // The width it wants: 400 at the theme's size, which the text size multiplies.
+    const wants = 400 * j.options.textSize;
+    // In the rail at 1,280 the margin leaves it less than the 400 it wants. At 200% text size a
+    // window that wide has no rail (the column fills it), and the one of 1,700 has, whose margin
+    // leaves it less than its 800 (#1857).
+    await j.page.setViewportSize({ width: j.options.textSize > 1 ? 1700 : 1280, height: 800 });
     await j.settle();
     await openAsk(j);
-    // In the rail at 1,280 the margin leaves it less than the 400 it wants.
+    await expect(j.page.locator('.rl-qa')).toHaveClass(/rl-qa-railed/);
     const held = await bubbleBox(j);
-    expect(held.width, 'held to the margin').toBeLessThan(399);
+    expect(held.width, 'held to the margin').toBeLessThan(wants - 1);
     await dragByTopEdge(j, -500, 120);
     const moved = await bubbleBox(j);
-    expect(Math.abs(moved.width - 400), 'as wide as it wants').toBeLessThan(2);
+    expect(Math.abs(moved.width - wants), 'as wide as it wants').toBeLessThan(2);
     // Its right edge makes it wider than the margin ever left it.
     const edge = (await j.page.locator('.rl-qa .rl-qa-edge-right').boundingBox())!;
     const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2];
@@ -241,7 +254,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await j.page.mouse.move(x + 120, y, { steps: 4 });
     await j.page.mouse.up();
     await j.settle();
-    expect((await bubbleBox(j)).width, 'wider by its edge').toBeGreaterThan(500);
+    expect((await bubbleBox(j)).width, 'wider by its edge').toBeGreaterThan(wants + 100);
     await j.shot(`ask-moved-wider-${scheme}`);
   });
 
@@ -253,6 +266,11 @@ for (const scheme of ['light', 'dark'] as const) {
     await j.settle();
     const note = j.page.locator('.rl-note').first();
     const noteTop = async () => (await note.boundingBox())!.y;
+    // Its place with the passage selected, as it is once the bubble has moved. Before the click
+    // the caret is in the heading's "#", which makes the heading's line a little lower and so
+    // puts the note a little higher (3 px, and 6 at 200% text size): that isn't the bubble's doing.
+    await selectPassage(j);
+    await j.settle();
     const alone = await noteTop();
     await openAsk(j);
     const bubble = j.page.locator('.rl-qa');
