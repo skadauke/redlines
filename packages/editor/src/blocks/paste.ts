@@ -3,14 +3,23 @@
 // item, adds items to the list as Return does: after the item at its end, before it at its start,
 // in place of it when it is empty, and between its two halves in the middle. The pasted items take
 // the target list's kind (a `1.` pasted into a bullet list is a bullet, a bullet pasted into a
-// numbered list is the next number), a task keeps its checkbox, and nested items keep their depth.
+// numbered list is the next number, an item pasted into a list of tasks is a task), a task keeps
+// its checkbox, and nested items keep their depth.
 //
 // The edits are the ones Return makes (`returnInItem`: a line break and the new item's syntax at the
-// end of the text, the start of the text or the caret), with the pasted text written after each
-// marker, so that Track Changes writes them as it writes Return and typing, and every order of
-// decisions reads alike. Where the paste is not that (no item at the caret, a selection across
-// items, a pasted item that holds more than text and nested items) this declines, and the paste
+// end of the text, the start of the text, the caret or a line break of the text), with the pasted
+// text written after each marker, so that Track Changes writes them as it writes Return and typing,
+// and every order of decisions reads alike. Where the paste is not that (no item at the caret, a
+// selection across items, a paste that holds other blocks than lists) this declines, and the paste
 // goes in as text, as before.
+//
+// A paste that goes in as text into an item leaves its first marker in the item's text, two
+// bullets on one line (`- - Example`, #1876). So the shapes a list comes in are all read as items:
+// a marker with nothing after it at either end (what a selection that stops at the start of the
+// next item's text copies) is left out, indentation the lines share goes, in spaces or in tabs,
+// and an item that holds more than text (a second paragraph, code, a quote) keeps its lines; and
+// an empty item is one whatever stands behind its marker (white space after the caret, the closer
+// of the insertion that a marker typed with Track Changes on is in).
 
 import { GFM, parser } from '@lezer/markdown';
 import { EditorSelection, type EditorState } from '@codemirror/state';
@@ -40,13 +49,18 @@ interface PastedItem {
   /** The text, its lines after the first without their indentation. */
   text: string;
   kids: PastedItem[];
+  /**
+   * For an item that holds more than text and nested items (a second paragraph, code, a quote, a
+   * table): its lines after the first as they were pasted, without the indentation of its text,
+   * a blank line as an empty one. Its nested items are among them, and `text` is its first line.
+   */
+  more?: string[];
 }
 
 type Node = ReturnType<typeof markdown.parse>['topNode'];
 
-function itemOf(text: string, node: Node): PastedItem | null {
-  const mark = node.getChild('ListMark');
-  if (!mark) return null;
+/** An item as its text and its nested items, or null for one that holds more (or nothing). */
+function plainItemOf(text: string, node: Node, mark: Node): PastedItem | null {
   let content: PastedItem | null = null;
   const kids: PastedItem[] = [];
   for (let child = node.firstChild; child; child = child.nextSibling) {
@@ -66,7 +80,8 @@ function itemOf(text: string, node: Node): PastedItem | null {
     } else if ((child.name === 'BulletList' || child.name === 'OrderedList') && content) {
       for (let li = child.firstChild; li; li = li.nextSibling) {
         const kid = itemOf(text, li);
-        if (!kid) return null;
+        // A nested item with more than text makes the whole item one of lines as pasted.
+        if (!kid || kid.more) return null;
         kids.push(kid);
       }
     } else {
@@ -82,45 +97,107 @@ function itemOf(text: string, node: Node): PastedItem | null {
   return content;
 }
 
+/**
+ * An item that holds more than text and nested items (#1876), as its lines: the first after its
+ * marker and its checkbox, the rest without the indentation of its text, which the list it is
+ * pasted into gives them again. Null for an item whose first line is empty, or whose lines are
+ * indented with tabs (their width depends on where they stand).
+ */
+function linesItemOf(text: string, node: Node, mark: Node): PastedItem | null {
+  const first = mark.nextSibling;
+  const lineFrom = text.lastIndexOf('\n', mark.from - 1) + 1;
+  const lineEnd = text.indexOf('\n', mark.from);
+  if (!first || (lineEnd !== -1 && first.from > lineEnd)) return null;
+  const box = first.name === 'Task' ? first.getChild('TaskMarker') : null;
+  const textFrom = box ? box.to : first.from;
+  const lines = text.slice(textFrom, node.to).split('\n');
+  const head = (lines.shift() ?? '').replace(/^[ \t]+/, '');
+  if (!head.trim()) return null;
+  // The column of the item's text: its later lines stand there, or deeper.
+  const column = first.from - lineFrom;
+  const more: string[] = [];
+  for (const line of lines) {
+    const lead = /^[ \t]*/.exec(line)![0];
+    if (lead.includes('\t')) return null;
+    more.push(line.trim() === '' ? '' : line.slice(Math.min(lead.length, column)));
+  }
+  return {
+    marker: text.slice(mark.from, mark.to),
+    box: box ? (text.slice(box.from, box.to).toLowerCase() === '[ ]' ? '[ ]' : '[x]') : null,
+    text: head,
+    kids: [],
+    more,
+  };
+}
+
+function itemOf(text: string, node: Node): PastedItem | null {
+  const mark = node.getChild('ListMark');
+  if (!mark) return null;
+  return plainItemOf(text, node, mark) ?? linesItemOf(text, node, mark);
+}
+
 /** The start of a paste of list items: a marker and text, after any line breaks and up to 3 spaces. */
 export const LOOKS_LIKE_ITEMS = /^[\r\n]*[ ]{0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+\S/;
 
-/** `text` without the spaces that all its lines with text start with: the indentation a paste of
- * lines from a nested list brings. A text with a tab in that indentation is as it is. */
+/** A line that holds a list marker, with or without a checkbox, and nothing after it. */
+const BARE_ITEM = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/;
+
+/**
+ * `text` without the spaces that all its lines with text start with: the indentation a paste of
+ * lines from a nested list brings. Tabs that every such line starts with go first, whole (a tab
+ * at the start of a line is four columns wherever the line stands); a text with a tab left in
+ * that indentation is otherwise as it is.
+ */
 function withoutSharedIndent(text: string): string {
-  const lines = text.split('\n');
+  let lines = text.split('\n');
+  const withText = () => lines.filter((line) => line.trim() !== '');
+  while (withText().length > 0 && withText().every((line) => line.startsWith('\t'))) {
+    lines = lines.map((line) => (line.startsWith('\t') ? line.slice(1) : line));
+  }
   let shared = Infinity;
-  for (const line of lines) {
-    if (line.trim() === '') continue;
+  for (const line of withText()) {
     const lead = /^[ \t]*/.exec(line)![0];
-    if (lead.includes('\t')) return text;
+    if (lead.includes('\t')) return lines.join('\n');
     shared = Math.min(shared, lead.length);
   }
-  if (!Number.isFinite(shared) || shared === 0) return text;
+  if (!Number.isFinite(shared) || shared === 0) return lines.join('\n');
   return lines.map((line) => line.slice(Math.min(shared, /^ */.exec(line)![0].length))).join('\n');
 }
 
 /**
- * The list items a pasted text is, or null when it is anything else: a text whose blocks are all
- * lists, whose items hold only text and nested items. The items of a loose list are items as well
- * (#1566): they take the target list's spacing, as every pasted item does, and the
- * blank lines between them go.
+ * A paste as its list items are read from: line breaks as `\n`, and without the empty items at
+ * its two ends, which a selection that starts or ends at the start of an item's text brings (the
+ * marker of the item it stops in front of, #1876): they are no items to add, and Markdown reads an
+ * empty one right under a line of text as that text's underline. Then without the indentation
+ * its lines share.
  */
+function listText(raw: string): string {
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  const blankOrBare = (line: string | undefined) =>
+    line !== undefined && (line.trim() === '' || BARE_ITEM.test(line));
+  while (lines.length > 0 && blankOrBare(lines[0])) lines.shift();
+  while (lines.length > 0 && blankOrBare(lines.at(-1))) lines.pop();
+  return withoutSharedIndent(lines.join('\n'));
+}
+
 /** Whether a paste starts as list items do, once the indentation its lines share is gone: the
  * cheap test before `pastedItems` reads it. */
 export function looksLikeItems(raw: string): boolean {
-  return LOOKS_LIKE_ITEMS.test(
-    withoutSharedIndent(raw.replace(/\r\n?/g, '\n').replace(/^\n+/, '')),
-  );
+  return LOOKS_LIKE_ITEMS.test(listText(raw));
 }
 
+/**
+ * The list items a pasted text is, or null when it is anything else: a text whose blocks are all
+ * lists. The items of a loose list are items as well (#1566): they take the target list's
+ * spacing, as every pasted item does, and the blank lines between them go. An item that holds
+ * more than text and nested items (a second paragraph, code, a quote) keeps its lines as they are.
+ */
 export function pastedItems(raw: string): PastedItem[] | null {
   // Items cut from deep in a list come with the indentation their lines share (#1652): it is the
   // list's, not theirs, and goes, as it would in a paste at the top of the document.
-  const pasted = withoutSharedIndent(raw.replace(/\r\n?/g, '\n').replace(/^\n+/, ''));
+  const text = listText(raw);
   // The head first, on the text as it is, so that a long paste that is no list costs nothing.
-  if (!LOOKS_LIKE_ITEMS.test(pasted)) return null;
-  const text = pasted.trimEnd();
+  if (!LOOKS_LIKE_ITEMS.test(text)) return null;
   const items: PastedItem[] = [];
   for (let list = markdown.parse(text).topNode.firstChild; list; list = list.nextSibling) {
     if (list.name !== 'BulletList' && list.name !== 'OrderedList') return null;
@@ -146,6 +223,8 @@ function chunk(
   const out = [
     `${indent}${marker}${after}${box ? `${box} ` : ''}${lines[0]}`,
     ...lines.slice(1).map((line) => `${indent}${width}${line}`),
+    // The lines of an item that holds more than text, at the depth of its text.
+    ...(item.more ?? []).map((line) => (line ? `${indent}${width}${line}` : blankOf(indent))),
   ];
   for (const kid of item.kids) {
     out.push(chunk(kid, `${indent}${width}`, kid.marker, ' ', kid.box));
@@ -180,7 +259,21 @@ export function planListPaste(state: EditorState, pasted: PastedItem[]): KeyEdit
   const open = openBlock(state);
   if (open) return open.item ? openItemPaste(state, pasted, open.empty, head) : null;
   const block = blockAt(state, head);
-  if (!block || block.kind !== 'paragraph' || block.containers.at(-1)?.kind !== 'item') return null;
+  if (!block || block.containers.at(-1)?.kind !== 'item') return null;
+  // The closers behind an empty item's syntax (of the insertion that holds a typed marker, or a
+  // Return's break and the new line, `- <!--/id-->`) are no text of it, as for Return (#464):
+  // alone on the line they read as an HTML block, and the item is empty all the same.
+  const closers = /(?:<!--\/[a-z0-9]+-->)+[ \t]*$/.exec(
+    state.sliceDoc(block.text.from, block.text.to),
+  );
+  const closersOnly =
+    !!closers && !state.sliceDoc(block.text.from, block.text.from + closers.index).trim();
+  // A heading in an item takes items after it, at its end; anywhere else in it, and in any other
+  // block (code, a table), the paste is text.
+  const heading = block.kind === 'heading' && head >= textEnd(state, block);
+  if (block.kind !== 'paragraph' && !(block.kind === 'html' && closersOnly) && !heading) {
+    return null;
+  }
   const item: Item | undefined = itemsAround(state, block)[0];
   if (!item) return null;
   const { doc } = state;
@@ -196,7 +289,7 @@ export function planListPaste(state: EditorState, pasted: PastedItem[]): KeyEdit
       .replace(/\[[ xX]\]/, '')
       .trim() === '';
   const text = state.sliceDoc(block.text.from, block.text.to);
-  const empty = block.text.from >= block.text.to || !text.trim();
+  const empty = block.text.from >= block.text.to || !text.trim() || closersOnly;
   const start = textStart(state, block);
   const end = textEnd(state, block);
 
@@ -212,9 +305,14 @@ export function planListPaste(state: EditorState, pasted: PastedItem[]): KeyEdit
       ? `${alike ? Number.parseInt(number[1]!, 10) : Number.parseInt(number[1]!, 10) + k}${number[2]}`
       : item.marker;
   const sep = `${item.loose ? `\n${blankOf(item.indent)}` : ''}\n`;
-  /** The pasted items from the `k`th marker on, as lines of their own. */
+  /** The pasted items from the `k`th marker on, as lines of their own. In a list of tasks an item
+   * pasted without a checkbox is a task not done, as the item Return makes there is. */
   const items = (k: number, from = 0) =>
-    pasted.slice(from).map((it, i) => chunk(it, item.indent, markerAt(k + i), item.after, it.box));
+    pasted
+      .slice(from)
+      .map((it, i) =>
+        chunk(it, item.indent, markerAt(k + i), item.after, it.box ?? (item.task ? '[ ]' : null)),
+      );
   /** The first pasted item written after the item's own marker, which stays where it is. */
   const inPlace = () => {
     const [firstItem] = pasted;
@@ -238,14 +336,19 @@ export function planListPaste(state: EditorState, pasted: PastedItem[]): KeyEdit
   });
 
   if (empty) {
-    // Only with the caret at the end of the item's own line (not inside its marker, nor on a line
-    // after it), and, with Track Changes on, after a space: a bare marker is `bareMarkerAt`'s.
-    if (!first || head !== block.text.to || doc.lineAt(head).number !== item.line.number) {
-      return null;
-    }
-    const spaced = /[ \t]$/.test(doc.lineAt(head).text);
+    // Only on the item's own line (not on a line after it), with the caret behind its marker and
+    // its checkbox, in the white space that is all the line holds from there on, or in front of the
+    // closers that end it: the text goes in at the end of that white space, where typing writes it.
+    // With Track Changes on, only after a space: a bare marker is `bareMarkerAt`'s.
+    const line = doc.lineAt(head);
+    if (!first || line.number !== item.line.number) return null;
+    const at = closers && closersOnly ? block.text.from + closers.index : line.to;
+    if (doc.lineAt(at).number !== line.number) return null;
+    const box = item.node.getChild('Task')?.getChild('TaskMarker');
+    if (head < (box?.to ?? markEnd) || head > at || state.sliceDoc(head, at).trim()) return null;
+    const spaced = /[ \t]$/.test(state.sliceDoc(line.from, at));
     if (!spaced && state.field(trackingField, false)) return null;
-    return done(block.text.to, (spaced ? '' : ' ') + inPlace() + rest());
+    return done(at, (spaced ? '' : ' ') + inPlace() + rest());
   }
   // The start of a later paragraph of the item: no item of its own to put them before, so the
   // text way takes it (a middle split there would leave a line of white space behind).
@@ -278,22 +381,32 @@ export function planListPaste(state: EditorState, pasted: PastedItem[]): KeyEdit
         .join(''),
     );
   }
-  const line = doc.lineAt(head);
-  // At a soft line break, at either end of it, or at a hard one: Return's own cases (a break that
-  // becomes the new item's), which a paste leaves to the text way.
-  const lineLead = line.from + (/^[ \t>]*/.exec(line.text)?.[0].length ?? 0);
-  if (
-    hardBreakAt(state, block, head) ||
-    (head === line.to && line.to < block.text.to) ||
-    (line.from > block.text.from && head <= lineLead)
-  ) {
-    return null;
-  }
-  // In the text: the item parts at the caret, and the pasted items go between the halves.
   const tail = `${sep}${item.indent}${markerAt(pasted.length + 1)}${item.after}${item.task ? '[ ] ' : ''}`;
   const pastedText = items(1)
     .map((c) => sep + c)
     .join('');
+  const line = doc.lineAt(head);
+  // At a line break in the item's text, at either end of it: the break becomes the items' own, as
+  // it becomes the new item's for Return (a hard one with its syntax, a soft one as it is), with
+  // the pasted items between the two lines.
+  const lineLead = (l: typeof line) => l.from + (/^[ \t>]*/.exec(l.text)?.[0].length ?? 0);
+  const hard = hardBreakAt(state, block, head);
+  const over = hard
+    ? hard
+    : head === line.to && line.to < block.text.to
+      ? { from: head, to: lineLead(doc.line(line.number + 1)) }
+      : line.from > block.text.from && head <= lineLead(line)
+        ? { from: doc.line(line.number - 1).to, to: lineLead(line) }
+        : null;
+  if (over) {
+    return {
+      changes: [{ ...over, insert: pastedText + tail }],
+      selection: EditorSelection.single(over.from + pastedText.length + tail.length),
+      userEvent: 'input.paste',
+      caretAfterText: { from: over.from, text: pastedText },
+    };
+  }
+  // In the text: the item parts at the caret, and the pasted items go between the halves.
   const split = splitAt(state, head, pastedText + tail);
   const change = { from: split.from, to: split.to, insert: split.insert };
   return {

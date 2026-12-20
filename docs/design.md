@@ -1790,17 +1790,29 @@ Export as PDF are built.
   cut from deep in a list bring, is that list's and goes (#1652). Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
-  is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
-  nested items keep their own markers. A loose list stays as loose as it was, and the items of a
+  is the next number (the same number in a list numbered alike), a task keeps its checkbox, an
+  item pasted without one into a list of tasks is a task not done (as the item Return makes
+  there), and nested items keep their own markers. A loose list stays as loose as it was, and the items of a
   loose list pasted into a tight one are tight there, as any pasted item takes the target's
   spacing (#1566: cut from a loose list and pasted into an empty item, they went in as text, two
   markers on one line). With Track Changes
   on the new items are one insertion, written as Return and typing write them, and every order of
   decisions reads alike. One Undo takes back the whole paste, the selection's deletion with it.
-  Pasting list items into a paragraph outside any list, one with items that hold more than text
-  and nested items (a second paragraph, code), a selection over a marker, and
-  places where Return itself works another way (inside a code span's marks, at a line break inside
-  an item's text) go in as text, as they did.
+  A paste that went in as text left its first marker in the item, two bullets on one line
+  (`- - Example`, #1876), so every shape a list comes in is read as items: a marker with nothing
+  after it at either end of the paste (what a selection that stops at the start of the next item's
+  text copies, and a page's empty last item) is left out; indentation that all the lines share
+  goes, in tabs as in spaces; an item that holds more than text and nested items (a second
+  paragraph, a quote, code) keeps its lines, at the depth of its new place; an empty item is empty
+  with white space after the caret, and with the closer of its own insertion behind it (a marker
+  typed with Track Changes on, then a paste); at a line break inside an item's text the break
+  becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
+  an item the items follow it.
+  Pasting list items into a paragraph outside any list, a paste that holds other blocks beside
+  its lists (a paragraph before or after them), a selection over a marker, and places where
+  Return itself works another way (inside a code span's marks, inside a heading in an item) go in
+  as text, as they did. So does, with Track Changes on, an item that holds more than text where
+  its line breaks can't be tracked (code, anywhere but at the end of an item or in an empty one).
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
   in Preview, an image file copied in Finder) and Insert › Image… (the Insert Image command, which
   asks for files in the system's panel) all do the same. The file is copied into the folder for

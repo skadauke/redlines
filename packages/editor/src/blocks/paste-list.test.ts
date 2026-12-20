@@ -492,11 +492,11 @@ describe('pastes that are not list items go in as text', () => {
         on: { newest: '- one⏎- twomore⏎' },
       },
       {
-        name: 'an item with a second paragraph',
+        name: 'an item and a paragraph after the list',
         doc: '- one⏎- two‸⏎',
-        paste: '- a⏎⏎  more',
-        off: { file: '- one⏎- two- a⏎⏎  more⏎' },
-        on: { newest: '- one⏎- two- a⏎⏎  more⏎' },
+        paste: '- a⏎⏎more',
+        off: { file: '- one⏎- two- a⏎⏎more⏎' },
+        on: { newest: '- one⏎- two- a⏎⏎more⏎' },
       },
       {
         name: 'list items into a paragraph outside any list (a follow-up, #510)',

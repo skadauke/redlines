@@ -75,7 +75,7 @@ type KeyName =
 export type Step =
   | KeyName
   | { type: string }
-  | { paste: string; plain?: boolean }
+  | { paste: string; plain?: boolean; html?: string }
   | { agent: string }
   | { command: string }
   | { decide: 'accept' | 'reject' }
@@ -430,6 +430,8 @@ function play(editor: Editor, step: Step): boolean {
     forceParsing(view, view.state.doc.length, 5000);
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', step.paste);
+    // What a browser or Word puts beside the text: the paste is read from it first.
+    if (step.html !== undefined) clipboardData.setData('text/html', step.html);
     const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
     // Paste as Plain Text: the text goes in as text, whatever it is.
     if (step.plain) plainPastes.add(event);
