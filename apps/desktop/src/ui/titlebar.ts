@@ -209,6 +209,7 @@ export function createTitleBar(
   const filesControl = element('div', 'rl-control rl-files-control');
   const filesButton = iconButton('Show Sidebar', icon('files', 17));
   filesButton.classList.add('rl-files-button');
+  filesButton.dataset['tour'] = 'sidebar';
   filesControl.append(filesButton);
   const filesTip = createTip(filesControl, filesButton, 'rl-files-tip', {
     beforeShow: () => hideTips(),

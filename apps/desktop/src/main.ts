@@ -2668,7 +2668,10 @@ async function runOnboarding(): Promise<void> {
   }
 }
 
-/** The tour: the Welcome document in this untouched window, and a card for each of three buttons. */
+/**
+ * The tour: the Welcome document in this untouched window, and a card for each of the pen, the views
+ * button, the palette, the sidebar and the report button.
+ */
 async function runWelcomeTour(): Promise<void> {
   // The Preferences window is in front: the tour is in this one.
   if (isTauri)
@@ -2684,11 +2687,38 @@ async function runWelcomeTour(): Promise<void> {
     anchors: {
       pen: () => document.querySelector<HTMLElement>('[data-tour="pen"]'),
       views: () => document.querySelector<HTMLElement>('[data-tour="views"]'),
-      // The palette has no button: ⇧⌘P opens it at the caret.
+      // The palette has no button: its card stands in the middle of the window, where it opens.
       palette: () => null,
+      sidebar: () => document.querySelector<HTMLElement>('[data-tour="sidebar"]'),
+      sidebarTabs: () => document.querySelector<HTMLElement>('.rl-sidebar-tabs'),
+      report: () => document.querySelector<HTMLElement>('[data-tour="report"]'),
     },
+    sidebar: tourSidebar(),
     restoreFocus: () => editor.focus(),
   });
+}
+
+/**
+ * The sidebar as the tour opens it (#1873): at a view, and then as it was before the tour, closed
+ * again if it was closed.
+ */
+function tourSidebar(): { show(view: 'files' | 'chat'): void; restore(): void } {
+  let before: { open: boolean; view: 'files' | 'chat' } | null = null;
+  return {
+    show(view) {
+      before ??= { open: settings.sidebarOpen, view: sidebar.view };
+      sidebar.setView(view);
+      if (!settings.sidebarOpen) changeSettings({ sidebarOpen: true });
+      render();
+    },
+    restore() {
+      if (!before) return;
+      sidebar.setView(before.view);
+      if (settings.sidebarOpen !== before.open) changeSettings({ sidebarOpen: before.open });
+      render();
+      before = null;
+    },
+  };
 }
 
 const commands: MenuCommands = {

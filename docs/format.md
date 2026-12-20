@@ -2612,11 +2612,18 @@ follows; the pandoc block's is under it.
   `|` too, so that reading the image back gives the text as it was given; in a tag the attribute rules
   above apply. An empty text takes the alt away: `![](src)`, and a tag's `alt=""` (a tag that never had one is left as it is). Under Track Changes it is
   a substitution of the whole image, like any change to an image; it is never refused.
-- **Alignment.** `align="left"` or `align="right"` places an image alone on its line at that side;
-  an image alone on its line is otherwise centered, which is the absence of the attribute, so
-  centering takes it away. Other readers float the image to that side. An image among words is not
-  placed, so the Align commands are disabled for it, with that reason in their hint (#633), and an
-  aligned image has no resize handle on the side it is anchored to.
+- **Alignment.** An image alone on its line stands at the left, which is the absence of the
+  attribute: it is where GitHub, Word and every other reader of Markdown draw an image that says
+  nothing, so the editor, the printed page and PDF, the Word export and a copy, the Quick Look
+  preview and the website's editor all draw it there (#1866). `align="center"` centers it and
+  `align="right"` places it at the right; aligning it at the left takes the attribute away. An
+  `align="left"` that a file already has reads as the left and is kept as written, and any other
+  value is the left too. Other readers float an image with `align="left"` or `align="right"` to
+  that side and do not center one with `align="center"`: a file centers an image for them by
+  wrapping it, `<p align="center"><img …></p>`, which is an HTML block that every surface here
+  draws centered as well. An image among words is not placed, so the Align commands are disabled
+  for it, with that reason in their hint (#633), and an image has no resize handle on the side it
+  is anchored to: the left, unless it is centered or at the right.
 - **Track Changes.** An image is atomic content (above), and its size is its text: a new size or
   alignment is a substitution of the whole image, `![alt](src)` the old text in the payload and the
   tag the new text (or the other way round), which reads the same in every order of decisions. No
@@ -2630,9 +2637,11 @@ follows; the pandoc block's is under it.
   image; a new size replaces the `width` token and takes a `height` away; giving the image its
   own size takes the `width` token away, and the block with it when no token is left. A tag that
   holds only `src`, `alt`, `title`, `width` and `height` and is given a width becomes the Markdown
-  image with the block; any other tag stays a tag. Pandoc has no alignment: aligning an image makes
-  it a tag with the width it had, and an image whose block holds more than a size (`#fig`) is not
-  aligned, and the person is told so. Track Changes writes the new size as the substitution of the
+  image with the block; any other tag stays a tag. Pandoc has no alignment: centering an image, or
+  placing it at the right, makes it a tag with the width it had, and an image whose block holds
+  more than a size (`#fig`) is not aligned, and the person is told so. A figure (an image alone on
+  its line whose block has an id that starts `fig-`) is drawn centered with its caption, as Quarto
+  prints a figure, and no command places it. Track Changes writes the new size as the substitution of the
   whole image, block included, which reads the same in every order of decisions.
 - **A tag alone on a block's first line** is an HTML block (CommonMark's seventh kind), which runs
   on to the next blank line and reads the lines under it as raw HTML. So an image that stands alone
