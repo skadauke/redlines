@@ -58,11 +58,13 @@ export function isBundled(file) {
 /**
  * A command's output, or null when it fails.
  * @param {string} command @param {string[]} args @param {string} [cwd]
+ * @param {Record<string, string>} [env] added to this process's
  */
-function run(command, args, cwd) {
+function run(command, args, cwd, env) {
   try {
     return execFileSync(command, args, {
       cwd,
+      env: env ? { ...process.env, ...env } : process.env,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       maxBuffer: 64 * 1024 * 1024,
@@ -323,7 +325,7 @@ const toRun = (run) => ({
  */
 async function runsOf(gh, workflow, query) {
   const { body } = await gh.fetch(
-    `/repos/${gh.owner}/${gh.name}/actions/workflows/${workflow}/runs?per_page=30&${query}`,
+    `/repos/${gh.owner}/${gh.name}/actions/workflows/${workflow}/runs?per_page=100&${query}`,
   );
   return /** @type {{ workflow_runs: ApiRun[] }} */ (body).workflow_runs.map(toRun);
 }
@@ -337,11 +339,11 @@ async function branchesNamed(gh, prefix) {
   return refs.map((ref) => ({ name: ref.ref.replace(/^refs\/heads\//, ''), sha: ref.object.sha }));
 }
 
-const ISSUE_FIELDS = 'number title state url body labels(first: 30) { nodes { name } }';
+const ISSUE_FIELDS = 'number title state stateReason url body labels(first: 30) { nodes { name } }';
 
 /**
  * @typedef {{ number: number, title: string, state: 'OPEN' | 'CLOSED', url: string, body: string,
- *   labels: { nodes: { name: string }[] } }} ApiIssue
+ *   stateReason?: string | null, labels: { nodes: { name: string }[] } }} ApiIssue
  */
 
 /** @param {ApiIssue} issue @returns {Issue} */
@@ -351,6 +353,7 @@ const toIssue = (issue) => ({
   state: issue.state,
   url: issue.url,
   body: issue.body,
+  stateReason: issue.stateReason ?? null,
   labels: issue.labels.nodes.map((label) => label.name),
 });
 
@@ -362,8 +365,9 @@ async function epicIssue(gh, epic) {
   const query = `query($owner: String!, $name: String!, $n: Int!, $after: String) {
     repository(owner: $owner, name: $name) { issue(number: $n) { ${ISSUE_FIELDS}
       comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-        nodes { body createdAt url authorAssociation } } } } }`;
-  /** @type {{ body: string, createdAt: string, url: string, authorAssociation: string }[]} */
+        nodes { body createdAt lastEditedAt url authorAssociation } } } } }`;
+  /** @type {{ body: string, createdAt: string, lastEditedAt: string | null, url: string,
+   *   authorAssociation: string }[]} */
   const comments = [];
   /** @type {Issue | null} */
   let issue = null;
@@ -515,7 +519,13 @@ async function postmortemOf(gh, epic) {
       (node.author?.login === 'github-actions' || node.authorAssociation === 'OWNER'),
   );
   return issue
-    ? { number: issue.number, url: issue.url, state: issue.state, body: issue.body }
+    ? {
+        number: issue.number,
+        url: issue.url,
+        state: issue.state,
+        body: issue.body,
+        author: issue.author?.login ?? null,
+      }
     : null;
 }
 
@@ -612,6 +622,76 @@ async function inertSince(gh, head, shas, warnings) {
 }
 
 /**
+ * One line for a failed request, with a rate limit told apart from the rest.
+ * @param {unknown} error
+ */
+export function whyFailed(error) {
+  const text = error instanceof Error ? error.message : String(error);
+  const first = text.split('\n')[0] ?? text;
+  if (/^(?:403|429)\b/.test(first) && /rate limit/i.test(text)) {
+    return `GitHub's rate limit is spent (${first}); the next hour's run reads it again`;
+  }
+  return first;
+}
+
+/**
+ * The facts when the ground couldn't be read: nothing but why, so that every step is "not seen".
+ * @param {number} epic @param {Args} args @param {Date} now @param {string} why
+ * @param {Facts['local']} local @param {Facts['ledger']} ledger @returns {Facts}
+ */
+export function blindFacts(epic, args, now, why, local, ledger) {
+  return {
+    epic,
+    repo: args.repo,
+    now: now.toISOString(),
+    issue: null,
+    records: [],
+    milestone: null,
+    prs: [],
+    finalPr: null,
+    branchSha: null,
+    fixes: null,
+    fullCi: null,
+    ciRuns: null,
+    deepRuns: null,
+    deepSuites: null,
+    releaseRuns: null,
+    deployRuns: null,
+    mainRuns: null,
+    postmortem: null,
+    remoteBranches: null,
+    openHeads: null,
+    budgets: null,
+    inert: {},
+    local,
+    ledger,
+    warnings: [],
+    blind: why,
+  };
+}
+
+/** The steps of release.yml that sign, notarize and check a build; skipped without the secrets. */
+export const SIGNING_STEPS = [
+  'Sign the Quick Look extension',
+  'Bundle, sign and notarize the app',
+  'Staple the app',
+  'Sign the disk image',
+  'Notarize and staple the disk image',
+  'Check the signatures',
+];
+
+/**
+ * The signing steps of a run that didn't succeed: none for a signed, notarized build.
+ * @param {{ steps?: { name: string, conclusion: string | null }[] }[]} jobs
+ */
+export function unsignedIn(jobs) {
+  const steps = jobs.flatMap((job) => job.steps ?? []);
+  return SIGNING_STEPS.filter(
+    (name) => !steps.some((each) => each.name === name && each.conclusion === 'success'),
+  );
+}
+
+/**
  * Everything the check judges by. A part GitHub doesn't give is null, with a line in `warnings`,
  * and its step says "not seen".
  * @param {number} epic @param {Args} args @returns {Promise<Facts>}
@@ -628,8 +708,7 @@ export async function gather(epic, args) {
     try {
       return await read();
     } catch (error) {
-      const words = error instanceof Error ? error.message.split('\n')[0] : String(error);
-      warnings.push(`${what}: ${words}`);
+      warnings.push(`${what}: ${whyFailed(error)}`);
       return null;
     }
   };
@@ -637,11 +716,25 @@ export async function gather(epic, args) {
   const local = args.local ? lookHere(epic) : null;
   const ledger = readLedger(epic, args.ledger, local?.root ?? null);
 
-  // These four are the check's ground: without them it can't judge, and fails.
-  const { issue, records } = await epicIssue(gh, epic);
-  const milestone = await milestoneOf(gh, epic);
-  const prs = await lanePrs(gh, epic);
-  const finalPr = await finalPrOf(gh, epic);
+  // These four are the check's ground: without them it judges nothing, and every step is "not
+  // seen". The state is still printed, so the page shows when it was last read and why not.
+  /** @type {Awaited<ReturnType<typeof epicIssue>>} */
+  let ground;
+  /** @type {Facts['milestone']} */
+  let milestone;
+  /** @type {Facts['prs']} */
+  let prs;
+  /** @type {Facts['finalPr']} */
+  let finalPr;
+  try {
+    ground = await epicIssue(gh, epic);
+    milestone = await milestoneOf(gh, epic);
+    prs = await lanePrs(gh, epic);
+    finalPr = await finalPrOf(gh, epic);
+  } catch (error) {
+    return blindFacts(epic, args, now, whyFailed(error), local, ledger);
+  }
+  const { issue, records } = ground;
 
   const named = await attempt('branches', async () => [
     ...(await branchesNamed(gh, `epic/${epic}`)),
@@ -710,9 +803,33 @@ export async function gather(epic, args) {
       : [],
     deepSuites: head ? deepSuitesAt(local?.root ?? null, head) : null,
     releaseRuns: merged
-      ? await attempt('the test builds', () =>
-          runsOf(gh, 'release.yml', `${since}event=workflow_dispatch&branch=main`),
-        )
+      ? await attempt('the test builds', async () => {
+          const runs = await runsOf(
+            gh,
+            'release.yml',
+            `${since}event=workflow_dispatch&branch=main`,
+          );
+          // A dispatch without the secrets passes unsigned: what signed it is in its steps.
+          return Promise.all(
+            runs.map(async (run) =>
+              run.conclusion !== 'success'
+                ? run
+                : {
+                    ...run,
+                    unsigned: await attempt(`the steps of ${run.url}`, async () =>
+                      unsignedIn(
+                        await gh.pages(
+                          `/repos/${gh.owner}/${gh.name}/actions/runs/${run.id}/jobs?per_page=100`,
+                          (body) =>
+                            /** @type {{ jobs: { steps?: { name: string,
+                             *   conclusion: string | null }[] }[] }} */ (body).jobs,
+                        ),
+                      ),
+                    ),
+                  },
+            ),
+          );
+        })
       : [],
     deployRuns: merged
       ? await attempt('the deploys', () => runsOf(gh, 'deploy-website.yml', `${since}branch=main`))
@@ -810,22 +927,48 @@ export async function prove(args) {
   }
   if (args.mode === 'record') {
     // The report of the journeys' own JSON reporter, and the commit of the checkout it ran in.
-    const top = run('git', ['rev-parse', '--show-toplevel'])?.trim() ?? process.cwd();
-    const file = args.report ?? path.join(top, 'apps/desktop/journeys/test-results/results.json');
+    const top = run('git', ['rev-parse', '--show-toplevel'])?.trim();
+    if (!top) throw new Error('run this in the checkout the journeys ran in');
+    const journeys = path.join(top, 'apps/desktop/journeys');
+    const file = path.resolve(args.report ?? path.join(journeys, 'test-results/results.json'));
+    // The report of this checkout's run, not a file from anywhere.
+    if (!file.startsWith(journeys + path.sep)) {
+      throw new Error(`${file} isn't a report of this checkout's journeys (${journeys})`);
+    }
     if (!existsSync(file)) throw new Error(`no report at ${file}: run the journeys first`);
-    const where = path.dirname(path.resolve(file));
-    const sha = run('git', ['rev-parse', 'HEAD'], where)?.trim();
-    if (!sha) throw new Error(`${where} is in no checkout, so the run is of no commit`);
-    const dirty = (
-      run('git', ['status', '--porcelain', '--untracked-files=no'], where) ?? ''
-    ).trim();
+    const sha = run('git', ['rev-parse', 'HEAD'], top)?.trim();
+    if (!sha) throw new Error(`${top} is in no checkout, so the run is of no commit`);
+    const dirty = (run('git', ['status', '--porcelain', '--untracked-files=no'], top) ?? '').trim();
     if (dirty) {
       throw new Error(
         `the checkout has uncommitted changes, so the run isn't of ${sha.slice(0, 9)}:\n${dirty}`,
       );
     }
-    const ran = journeysOf(/** @type {unknown} */ (JSON.parse(readFileSync(file, 'utf8'))));
-    const committed = run('git', ['show', '-s', '--format=%cI', sha], where)?.trim() ?? '';
+    // The suite's own list at this commit, in every look: what a whole run must have passed.
+    const list = run(
+      'pnpm',
+      ['exec', 'playwright', 'test', '--list', '--reporter=json'],
+      journeys,
+      {
+        JOURNEYS_PROJECTS: 'all',
+        JOURNEYS_LONG: '',
+      },
+    );
+    if (!list) throw new Error(`\`playwright test --list\` failed in ${journeys}`);
+    const ran = journeysOf(
+      /** @type {unknown} */ (JSON.parse(readFileSync(file, 'utf8'))),
+      /** @type {unknown} */ (JSON.parse(list)),
+    );
+    if (!ran.listed) throw new Error(`the suite lists no journeys in ${journeys}`);
+    const passed = ran.passed + ran.flaky;
+    if (ran.absent || ran.skipped || passed + ran.failed < ran.listed) {
+      throw new Error(
+        `the run is partial: of ${ran.listed} journeys in the four looks, ${passed} passed, ` +
+          `${ran.failed} failed, ${ran.absent} aren't in the report and ${ran.skipped} were ` +
+          'skipped. Run them all: `JOURNEYS_PROJECTS=all pnpm journeys`, with no -g and no file',
+      );
+    }
+    const committed = run('git', ['show', '-s', '--format=%cI', sha], top)?.trim() ?? '';
     if (ran.startedAt && committed && Date.parse(ran.startedAt) < Date.parse(committed)) {
       throw new Error(
         `the report is of a run that started ${ran.startedAt}, before ${sha.slice(0, 9)} was ` +
@@ -836,9 +979,12 @@ export async function prove(args) {
       step: 'journeys',
       sha,
       looks: ran.looks,
+      listed: ran.listed,
       passed: ran.passed,
       failed: ran.failed,
       flaky: ran.flaky,
+      skipped: ran.skipped,
+      absent: ran.absent,
     });
     await comment(gh, epic, body, args.dryRun);
     return;
@@ -850,15 +996,28 @@ export async function prove(args) {
   const note = args.note ?? args.words.slice(1).join(' ');
   if (note) proof.note = note;
   if (which.onHead) {
-    // A step on the finished code is seen at a commit: the one given, else the final PR's head,
-    // else the Epic's branch.
-    const facts = { finalPr: await finalPrOf(gh, epic), branchSha: null };
-    const sha =
-      args.sha ??
-      facts.finalPr?.headSha ??
-      (await branchesNamed(gh, `epic/${epic}`)).find((b) => b.name === `epic/${epic}`)?.sha;
-    if (!sha) throw new Error(`\`epic/${epic}\` has no finished code yet to have seen this on`);
-    proof.sha = sha;
+    // A step on the finished code is seen at a commit, which the one who saw it says: `--sha`, or
+    // the clean checkout this runs in. Never the Epic's head for them: what was seen two days ago
+    // isn't seen on today's code.
+    let sha = args.sha;
+    if (!sha) {
+      const top = run('git', ['rev-parse', '--show-toplevel'])?.trim();
+      sha = (top ? run('git', ['rev-parse', 'HEAD'], top)?.trim() : null) ?? null;
+      const dirty = top
+        ? (run('git', ['status', '--porcelain', '--untracked-files=no'], top) ?? '').trim()
+        : '';
+      if (!sha || dirty) {
+        throw new Error(
+          `say which commit ${which.id} was seen on: \`--sha <commit>\`, or run this in the clean ` +
+            'checkout it was seen in',
+        );
+      }
+    }
+    const seenOn = sha;
+    const found = await gh.fetch(`/repos/${gh.owner}/${gh.name}/commits/${seenOn}`).catch(() => {
+      throw new Error(`GitHub has no commit ${seenOn.slice(0, 9)}: push it, or give \`--sha\``);
+    });
+    proof.sha = /** @type {{ sha: string }} */ (found.body).sha;
   }
   if (args.file) {
     // The Test Drive page's source names its build by the commit in the build tag.
@@ -871,8 +1030,24 @@ export async function prove(args) {
           `created=${encodeURIComponent(`>=${merged}`)}&event=workflow_dispatch&branch=main`,
         )
       : [];
-    const build = builds.find((candidate) => candidate.conclusion === 'success');
-    if (!build) throw new Error('there is no test build since the merge for the page to name');
+    // The build the `test-build` step takes: passed, and signed, notarized and checked.
+    let build = null;
+    for (const candidate of builds.filter((each) => each.conclusion === 'success')) {
+      const jobs = await gh.pages(
+        `/repos/${gh.owner}/${gh.name}/actions/runs/${candidate.id}/jobs?per_page=100`,
+        (body) =>
+          /** @type {{ jobs: { steps?: { name: string, conclusion: string | null }[] }[] }} */ (
+            body
+          ).jobs,
+      );
+      if (!unsignedIn(jobs).length) {
+        build = candidate;
+        break;
+      }
+    }
+    if (!build) {
+      throw new Error('there is no signed test build since the merge for the page to name');
+    }
     const sha = build.headSha.slice(0, 7);
     if (!page.includes(sha)) {
       throw new Error(`${args.file} doesn't name the test build, ${sha} (${build.url})`);

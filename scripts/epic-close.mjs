@@ -44,7 +44,8 @@ import { mainAfterOf, sizeOf, time } from './epic-scorecard.mjs';
  *   after: string[], onHead?: boolean, judge: (facts: Facts) => Verdict }} Step
  *
  * @typedef {{ number: number, title: string, state: 'OPEN' | 'CLOSED', url: string,
- *   labels: string[], body: string }} Issue
+ *   labels: string[], body: string, stateReason?: string | null }} Issue
+ * `stateReason`: GitHub's, for a closed issue: COMPLETED, NOT_PLANNED or DUPLICATE.
  * @typedef {{ number: number, title: string, body: string, state: 'OPEN' | 'MERGED' | 'CLOSED',
  *   isDraft: boolean, headRefName: string, url: string, createdAt: string, updatedAt: string,
  *   mergedAt: string | null, labels: string[], author: string, crossRepository: boolean }} LanePr
@@ -52,11 +53,17 @@ import { mainAfterOf, sizeOf, time } from './epic-scorecard.mjs';
  *   headSha: string, mergeSha: string | null, mergedAt: string | null,
  *   checks: string | null }} FinalPr
  * @typedef {{ id: number, status: string, conclusion: string | null, createdAt: string,
- *   headSha: string, url: string, event: string }} WorkflowRun
+ *   headSha: string, url: string, event: string, unsigned?: string[] | null }} WorkflowRun
+ * `unsigned`, for a test build: the steps that sign, notarize and check it that didn't succeed
+ * (skipped, without the secrets); null when its jobs couldn't be read.
  * @typedef {{ name: string, conclusion: string | null }} RunJob
  * @typedef {{ step: string, at: string, url: string, link?: string, note?: string,
  *   waits?: 'stephan', needs?: string, sha?: string, names?: string, looks?: string[],
- *   passed?: number, failed?: number, flaky?: number }} Proof
+ *   passed?: number, failed?: number, flaky?: number, skipped?: number, absent?: number,
+ *   listed?: number }} Proof
+ * A journeys proof (`--record`) holds the run against the suite's own list at that commit:
+ * `listed` journeys in the four looks, of which `passed`, `flaky`, `failed`, `skipped`, and
+ * `absent` (listed, but not in the report).
  * @typedef {{ path: string, branch: string | null, head: string, merged: boolean }} Worktree
  * @typedef {{ name: string, merged: boolean, own: boolean, date: string }} Branch
  * `own`: it has commits the Epic's branch doesn't.
@@ -77,10 +84,13 @@ import { mainAfterOf, sizeOf, time } from './epic-scorecard.mjs';
  *   deepRuns: (WorkflowRun & { jobs: RunJob[] | null })[] | null, deepSuites: string[] | null,
  *   releaseRuns: WorkflowRun[] | null, deployRuns: WorkflowRun[] | null,
  *   mainRuns: import('./epic-scorecard.mjs').Run[] | null,
- *   postmortem: { number: number, url: string, state: 'OPEN' | 'CLOSED', body: string } | null,
+ *   postmortem: { number: number, url: string, state: 'OPEN' | 'CLOSED', body: string,
+ *     author: string | null } | null,
  *   remoteBranches: string[] | null, openHeads: string[] | null, budgets: Budget[] | null,
  *   inert: Record<string, boolean>,
- *   local: Local | null, ledger: Ledger | null, warnings: string[] }} Facts
+ *   local: Local | null, ledger: Ledger | null, warnings: string[], blind?: string | null }} Facts
+ * `blind`: why GitHub didn't give the check's ground (the Epic's issue, its milestone, its pull
+ * requests); then nothing is judged, and every step is "not seen".
  */
 
 const MINUTE = 60_000;
@@ -90,6 +100,9 @@ const HOUR = 60 * MINUTE;
 const FIXED = 'fixed-on-epic';
 /** The label of an issue that waits for Stephan's answer. */
 const NEEDS_STEPHAN = 'needs-stephan';
+/** The version of `--json`'s shape: a page that reads it checks it (docs/epics.md). */
+export const SCHEMA_VERSION = 1;
+
 /** The four looks a journey is drawn in (apps/desktop/journeys/playwright.config.ts). */
 export const LOOKS = ['light', 'dark', 'light-200', 'dark-200'];
 
@@ -245,7 +258,8 @@ export function laneOfBranch(branch, epic) {
 }
 
 /**
- * @typedef {'waiting' | 'in a lane' | 'in review' | 'merged on the Epic' | 'on main' | 'closed'} ScopeState
+ * @typedef {'waiting' | 'in a lane' | 'in review' | 'merged on the Epic' | 'on main' | 'closed' |
+ *   'without a PR'} ScopeState
  * @typedef {{ number: number, title: string, url: string, state: ScopeState, lane: string | null,
  *   size: string | null, risk: boolean, needsStephan: boolean,
  *   prs: { number: number, url: string, state: string, draft: boolean, fixes: boolean }[] }} ScopeRow
@@ -257,8 +271,11 @@ export function laneOfBranch(branch, epic) {
  * - `in a lane`: an open draft names it that no review has read yet;
  * - `in review`: an open pull request names it that a review has read (the ledger's `reviews/`
  *   has its file) or that is marked ready;
- * - `merged on the Epic`: open, and labelled `fixed-on-epic` or fixed by a merged lane PR;
- * - `on main`: closed, the Epic's work, after the final PR merged; `closed`: closed otherwise.
+ * - `merged on the Epic`: open, and fixed by a merged lane PR (`Fixes #N`);
+ * - `on main`: closed, the Epic's work, after the final PR merged;
+ * - `closed`: closed as not planned or a duplicate, with no lane PR that fixes it;
+ * - `without a PR`: labelled `fixed-on-epic`, or closed as done, with no merged lane PR that fixes
+ *   it. A label or a close is no proof, so this is left.
  * @param {Facts} facts @returns {ScopeRow[]}
  */
 export function scopeOf(facts) {
@@ -276,13 +293,16 @@ export function scopeOf(facts) {
           names: partOf(pr.body).includes(issue.number),
         }))
         .filter((row) => row.fixes || row.names);
-      const fixed =
-        issue.labels.includes(FIXED) || prs.some((row) => row.fixes && row.pr.state === 'MERGED');
+      const fixed = prs.some((row) => row.fixes && row.pr.state === 'MERGED');
       const open = prs.filter((row) => row.pr.state === 'OPEN');
+      const dropped = issue.stateReason === 'NOT_PLANNED' || issue.stateReason === 'DUPLICATE';
       /** @type {ScopeState} */
       let state;
-      if (issue.state === 'CLOSED') state = merged && fixed ? 'on main' : 'closed';
-      else if (fixed) state = 'merged on the Epic';
+      if (issue.state === 'CLOSED') {
+        if (fixed) state = merged ? 'on main' : 'merged on the Epic';
+        else state = dropped ? 'closed' : 'without a PR';
+      } else if (fixed) state = 'merged on the Epic';
+      else if (issue.labels.includes(FIXED)) state = 'without a PR';
       else if (open.some((row) => !row.pr.isDraft || reviewed.has(row.pr.number)))
         state = 'in review';
       else if (open.length) state = 'in a lane';
@@ -375,7 +395,16 @@ const epicNamed = (facts) => new RegExp(`(?:^|/)e${facts.epic}-`, 'i');
 function judgeScope(facts) {
   if (!facts.milestone) return missing(`there is no milestone titled \`Epic #${facts.epic}…\``);
   const scope = scopeOf(facts);
+  const unproven = scope.filter((row) => row.state === 'without a PR');
   const left = scope.filter((row) => ['waiting', 'in a lane', 'in review'].includes(row.state));
+  if (unproven.length && !left.length) {
+    return missing(
+      `${listed(unproven.map((row) => row.number))} ${unproven.length > 1 ? 'are' : 'is'} ` +
+        'labelled fixed or closed as done, and no merged lane PR fixes ' +
+        `${unproven.length > 1 ? 'them' : 'it'}: name the PR with \`Fixes #N\`, or close as not ` +
+        'planned, or move it out of the milestone with a comment that says why',
+    );
+  }
   if (!left.length) {
     const onMain = scope.filter((row) => row.state === 'on main').length;
     const onEpic = scope.filter((row) => row.state === 'merged on the Epic').length;
@@ -407,7 +436,8 @@ function judgeScope(facts) {
     `${inFlight.filter((row) => row.state === 'in review').length} in review, ` +
     `${inFlight.filter((row) => row.state === 'in a lane').length} in a lane, ` +
     `${idle.length} waiting` +
-    (stephan.length ? `, ${stephan.length} on Stephan` : '');
+    (stephan.length ? `, ${stephan.length} on Stephan` : '') +
+    (unproven.length ? `, ${unproven.length} without a PR` : '');
   if (inFlight.length || recent) {
     return running(`${parts}${last ? `; the lanes last pushed at ${time(last)}` : ''}`);
   }
@@ -611,6 +641,10 @@ function judgeJourneys(facts) {
     `then \`node scripts/epic-close.mjs ${facts.epic} --record journeys\` there`;
   const proof = proofOf(facts, 'journeys');
   if (!proof) return missing(`no run is recorded: ${how}`);
+  // A run counts only against the suite's own list at its commit, which `--record` makes.
+  if (!proof.listed || proof.absent === undefined || proof.skipped === undefined) {
+    return missing(`the recorded run wasn't held against the suite's list: ${how}`);
+  }
   const looks = LOOKS.filter((look) => !(proof.looks ?? []).includes(look));
   if (!isHead(facts, proof.sha)) {
     return missing(
@@ -618,6 +652,13 @@ function judgeJourneys(facts) {
     );
   }
   if (looks.length) return missing(`the recorded run left out ${looks.join(', ')}: ${how}`);
+  const passed = (proof.passed ?? 0) + (proof.flaky ?? 0);
+  if (proof.absent || proof.skipped || passed + (proof.failed ?? 0) < proof.listed) {
+    return missing(
+      `the recorded run is partial: of ${proof.listed} journeys in the four looks, ` +
+        `${passed} passed, ${proof.absent} didn't run and ${proof.skipped} were skipped: ${how}`,
+    );
+  }
   if (proof.failed) {
     return missing(
       `${count(proof.failed, 'journey')} failed in the recorded run of ${short(proof.sha)}: ` +
@@ -625,7 +666,7 @@ function judgeJourneys(facts) {
     );
   }
   return done(
-    `${proof.passed ?? 0} passed in all four looks at ${short(proof.sha)}, none failed` +
+    `all ${proof.listed} journeys of the four looks passed at ${short(proof.sha)}` +
       (proof.flaky ? `, ${proof.flaky} passed on a second try` : ''),
     proof.url,
   );
@@ -656,9 +697,15 @@ function judgeMilestone(facts) {
   return missing(`${what}: closed, or moved out of the milestone with a comment that says why`);
 }
 
-/** The newest test build made after the merge that passed, or null. @param {Facts} facts */
+/**
+ * The newest test build made after the merge that passed and was signed, notarized and checked,
+ * or null. A dispatch without the secrets passes too, unsigned, with a warning.
+ * @param {Facts} facts
+ */
 const testBuild = (facts) =>
-  (facts.releaseRuns ?? []).find((run) => run.conclusion === 'success') ?? null;
+  (facts.releaseRuns ?? []).find(
+    (run) => run.conclusion === 'success' && Array.isArray(run.unsigned) && !run.unsigned.length,
+  ) ?? null;
 
 /** @param {Facts} facts @returns {Verdict} */
 function judgeTestBuild(facts) {
@@ -666,6 +713,16 @@ function judgeTestBuild(facts) {
   const build = testBuild(facts);
   if (build) {
     return done(`a test build of ${short(build.headSha)}, signed and notarized`, build.url);
+  }
+  const passed = facts.releaseRuns.find((run) => run.conclusion === 'success');
+  if (passed && passed.unsigned === null) {
+    return unseen(`GitHub didn't give the steps of the test build ${passed.url}`);
+  }
+  if (passed?.unsigned?.length) {
+    return missing(
+      `the test build ${passed.url} passed, but these didn't run: ${passed.unsigned.join('; ')}. ` +
+        "The release environment lacks a secret: it isn't a build to test",
+    );
   }
   const busy = facts.releaseRuns.find(inProgress);
   if (busy) return running(`the test build is running: ${busy.url}`);
@@ -849,8 +906,16 @@ function judgeProcesses(facts) {
 /** @param {Facts} facts @returns {Verdict} */
 function judgePostmortem(facts) {
   const issue = facts.postmortem;
-  if (issue && issue.body.includes('## Scorecard')) {
+  // The workflow's own issue, with the scorecard it printed (its numbers in the closing mark).
+  const ours = issue?.author === 'github-actions';
+  if (issue && ours && issue.body.includes('<!-- epic-scorecard {')) {
     return done(`#${issue.number}, with the scorecard`, issue.url);
+  }
+  if (issue && !ours) {
+    return missing(
+      `#${issue.number} wasn't opened by the postmortem workflow: ` +
+        `\`gh workflow run epic-postmortem.yml -f epic=${facts.epic}\``,
+    );
   }
   const since = Date.parse(facts.now) - Date.parse(facts.finalPr?.mergedAt ?? facts.now);
   if (!issue && facts.finalPr?.state === 'MERGED' && since < 30 * MINUTE) {
@@ -875,10 +940,21 @@ function judgeMainGreen(facts) {
     return unseen("GitHub didn't give main's runs of those 24 hours");
   }
   const runs = Object.values(after.counts).reduce((sum, n) => sum + n, 0);
+  const busy = (facts.mainRuns ?? []).filter((run) => run.status !== 'completed').length;
   if (after.failures.length) {
     return missing(
       `${after.failures.length} of ${count(runs, 'run')} on main failed in the 24 hours after ` +
         `the merge: ${after.failures[0]?.url}. Find what turned it red, and file what is still open`,
+    );
+  }
+  if (busy)
+    return running(
+      `${count(busy, 'run')} on main of those 24 hours ${busy > 1 ? "haven't" : "hasn't"} finished`,
+    );
+  if (!runs) {
+    return missing(
+      'no run on main finished in the 24 hours after the merge, so nothing shows it green: ' +
+        '`gh workflow run ci.yml --ref main`, and the step reads that run',
     );
   }
   const from = pr.mergedAt.slice(0, 19);
@@ -1233,6 +1309,10 @@ export function step(id) {
  * @param {Facts} facts @returns {Record<string, Verdict>}
  */
 export function judge(facts) {
+  if (facts.blind) {
+    const why = `GitHub didn't give the Epic's ground, so nothing is judged: ${facts.blind}`;
+    return Object.fromEntries(STEPS.map((each) => [each.id, unseen(why)]));
+  }
   /** @type {Record<string, Verdict>} */
   const raw = {};
   for (const each of STEPS) raw[each.id] = each.judge(facts);
@@ -1431,13 +1511,15 @@ export function lastFullRun(facts) {
  * @param {Facts} facts @param {Record<string, Verdict>} verdicts
  */
 export function stateOf(facts, verdicts) {
+  if (facts.blind) facts = { ...facts, warnings: [facts.blind, ...facts.warnings] };
   const scope = scopeOf(facts);
   const left = leftOf(verdicts);
   return {
+    schemaVersion: SCHEMA_VERSION,
     epic: facts.epic,
     title: facts.issue?.title ?? null,
     url: facts.issue?.url ?? null,
-    open: facts.issue?.state !== 'CLOSED',
+    open: facts.issue ? facts.issue.state !== 'CLOSED' : null,
     repo: facts.repo,
     branch: `epic/${facts.epic}`,
     generatedAt: facts.now,
@@ -1470,6 +1552,7 @@ export function stateOf(facts, verdicts) {
         'merged on the Epic',
         'on main',
         'closed',
+        'without a PR',
       ]).map((state) => [state, scope.filter((row) => row.state === state).length]),
     ),
     lanes: lanesOf(facts, scope),
@@ -1588,7 +1671,10 @@ export function formatProof(proof) {
 /**
  * The proofs among an issue's comments. Only the repository owner's comments count: anyone can
  * write a comment that looks like a proof.
- * @param {{ body: string, createdAt: string, url: string, authorAssociation: string }[]} comments
+ * A proof's time is the comment's last edit, if any: an old comment edited later is as new as
+ * the edit.
+ * @param {{ body: string, createdAt: string, lastEditedAt?: string | null, url: string,
+ *   authorAssociation: string }[]} comments
  * @returns {Proof[]}
  */
 export function readProofs(comments) {
@@ -1606,7 +1692,9 @@ export function readProofs(comments) {
       const parsed = /** @type {Partial<Proof>} */ (raw);
       if (typeof parsed.step !== 'string' || !STEPS.some((each) => each.id === parsed.step))
         continue;
-      out.push({ ...parsed, step: parsed.step, at: comment.createdAt, url: comment.url });
+      const when =
+        [comment.createdAt, comment.lastEditedAt ?? ''].sort().at(-1) ?? comment.createdAt;
+      out.push({ ...parsed, step: parsed.step, at: when, url: comment.url });
     } catch {
       // Not a proof: a comment that only quotes the mark.
     }
@@ -1615,19 +1703,71 @@ export function readProofs(comments) {
 }
 
 /**
- * What a journeys run did, from Playwright's JSON report (`test-results/results.json`).
- * @param {unknown} report
+ * @typedef {{ title?: string, file?: string, line?: number, column?: number,
+ *   tests?: { projectName?: string, status?: string }[] }} ReportSpec
+ * @typedef {{ title?: string, specs?: ReportSpec[], suites?: ReportSuite[] }} ReportSuite
+ * @typedef {{ suites?: ReportSuite[], stats?: { startTime?: string } }} Report
  */
-export function journeysOf(report) {
-  const r = /** @type {{ config?: { projects?: { name?: string }[] }, stats?: { expected?: number,
-    unexpected?: number, flaky?: number, startTime?: string } }} */ (report);
-  if (!r.stats || !r.config?.projects) throw new Error("this isn't Playwright's JSON report");
+
+/**
+ * Every test of a Playwright JSON report (or of `playwright test --list --reporter=json`): a key
+ * that names it the same in both, its look and its status.
+ * @param {unknown} report @returns {{ key: string, look: string, status: string }[]}
+ */
+export function testsOf(report) {
+  const r = /** @type {Report} */ (report);
+  if (!Array.isArray(r.suites)) throw new Error("this isn't Playwright's JSON report");
+  /** @type {{ key: string, look: string, status: string }[]} */
+  const out = [];
+  /** @param {ReportSuite} suite @param {string[]} path */
+  const walk = (suite, path) => {
+    const here = suite.title ? [...path, suite.title] : path;
+    for (const spec of suite.specs ?? []) {
+      for (const test of spec.tests ?? []) {
+        const look = test.projectName ?? '';
+        const where = `${spec.file ?? ''}:${spec.line ?? 0}:${spec.column ?? 0}`;
+        out.push({
+          key: `${look} ${where} ${[...here, spec.title ?? ''].join(' › ')}`,
+          look,
+          status: test.status ?? 'skipped',
+        });
+      }
+    }
+    for (const child of suite.suites ?? []) walk(child, here);
+  };
+  for (const suite of r.suites) walk(suite, []);
+  return out;
+}
+
+/**
+ * What a journeys run did, held against the suite's own list at the same commit (`--list` with
+ * every look): each listed journey passed, passed on a second try (flaky), failed, was skipped, or
+ * is absent from the report (a `--grep`, a spec file or a look left out, or a run cut short). A
+ * look counts only when every one of its listed journeys passed. Journeys the report has beyond
+ * the list (`@long` ones) are not counted.
+ * @param {unknown} report @param {unknown} list
+ */
+export function journeysOf(report, list) {
+  const listed = testsOf(list);
+  const ran = new Map(testsOf(report).map((test) => [test.key, test.status]));
+  const counts = { passed: 0, flaky: 0, failed: 0, skipped: 0, absent: 0 };
+  /** @type {Set<string>} */
+  const short = new Set();
+  for (const test of listed) {
+    const status = ran.get(test.key);
+    if (status === 'expected') counts.passed++;
+    else if (status === 'flaky') counts.flaky++;
+    else if (status === 'unexpected') counts.failed++;
+    else if (status === undefined) counts.absent++;
+    else counts.skipped++;
+    if (status !== 'expected' && status !== 'flaky') short.add(test.look);
+  }
+  const looks = [...new Set(listed.map((test) => test.look))].filter((look) => !short.has(look));
   return {
-    looks: r.config.projects.map((project) => project.name ?? '').filter(Boolean),
-    passed: r.stats.expected ?? 0,
-    failed: r.stats.unexpected ?? 0,
-    flaky: r.stats.flaky ?? 0,
-    startedAt: r.stats.startTime ?? null,
+    looks: LOOKS.filter((look) => looks.includes(look)),
+    listed: listed.length,
+    ...counts,
+    startedAt: /** @type {Report} */ (report).stats?.startTime ?? null,
   };
 }
 

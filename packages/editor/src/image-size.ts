@@ -1,8 +1,9 @@
 // An image's size and alignment (#526, format §3.5, "Image size"). Markdown's `![alt](src)` has no
 // size, so the first size an image is given turns it into an HTML `<img>` tag with a `width`, and
 // giving it back its own size turns the tag into `![alt](src)` again, when nothing else in the tag
-// would be lost. The same goes for the alignment, an `align` of `left` or `right` (centered is how
-// an image alone in its line is drawn, and is the absence of the attribute).
+// would be lost. The same goes for the alignment, an `align` of `center` or `right` (the left is
+// where an image alone in its line stands, as GitHub and every other reader draw one with no
+// alignment, and is the absence of the attribute, #1866).
 //
 // A change of size is a change of the whole image's text: with Track Changes on the editing rules
 // write it as a substitution of the image, which is how they take any change to atomic content
@@ -152,9 +153,10 @@ function readWidth(value: string | null): { width: number | null; text: string |
   return { width: null, text: value.trim() || null };
 }
 
+/** The alignment an `align` says: centered or at the right; any other value, and none, is the left. */
 function readAlign(value: string | null): ImageAlign {
   const align = value?.trim().toLowerCase();
-  return align === 'left' || align === 'right' ? align : 'center';
+  return align === 'center' || align === 'right' ? align : 'left';
 }
 
 /** The width and the height of an attribute block, as written, and its other tokens. */
@@ -174,6 +176,20 @@ export function readBlock(block: string): { width: string | null; tokens: string
 export function attributeBlockOf(text: string): { length: number; width: string | null } | null {
   const block = ATTRIBUTE_BLOCK.exec(text)?.[0];
   return block === undefined ? null : { length: block.length, width: readBlock(block).width };
+}
+
+/** An attribute block that holds a figure's id: `{#fig-sketch width=50%}`. */
+export const FIGURE_BLOCK = /\{[^}\n]*?#(fig-[\w][\w:.-]*)(?<![:.-])[^}\n]*\}/;
+
+/**
+ * The id of the figure a Markdown image of a pandoc file is when it stands alone in its line: its
+ * attribute block has an id that starts `fig-` (`{#fig-sketch}`). Null for any other image.
+ */
+export function figureId(image: ImageElement): string | null {
+  if (!image.pandoc || image.form !== 'markdown' || image.inTable || image.block === null) {
+    return null;
+  }
+  return FIGURE_BLOCK.exec(image.block)?.[1] ?? null;
 }
 
 /** A tag's image, from the tag's attributes. */
@@ -234,7 +250,7 @@ export function imageOfNode(state: EditorState, node: SyntaxNode): ImageElement 
       title: title ? readMarkdown(state.sliceDoc(title.from + 1, title.to - 1)) : null,
       width: size.width,
       widthText: size.text,
-      align: 'center',
+      align: 'left',
       attributes: [],
       inTable: inTableOf(node),
     };
@@ -348,9 +364,11 @@ function attributesWith(image: ImageElement, look: ImageLook): Attribute[] {
     kept.delete('height');
     if (width !== null) kept.set('width', named('width', String(clampWidth(width))));
   }
-  if (look.align !== undefined) {
-    kept.delete('align');
-    if (align !== 'center') kept.set('align', named('align', align));
+  // The alignment it has is what is asked for: its `align`, or its lack of one, stays as written.
+  if (look.align !== undefined && look.align !== image.align) {
+    // An `align` that changes stays where it stands in the tag; the left takes it away.
+    if (align === 'left') kept.delete('align');
+    else kept.set('align', named('align', align));
   }
   return [...kept.values()];
 }
@@ -405,8 +423,8 @@ export function imageText(image: ImageElement, look: ImageLook): string {
   // A Markdown image of a pandoc file is sized by its attribute block, and stays Markdown; only an
   // alignment, which pandoc has no word for, makes it a tag.
   if (image.base !== null && (image.block !== null || look.width !== undefined)) {
-    const centered = (look.align ?? image.align) === 'center';
-    if (centered) {
+    const unaligned = (look.align ?? image.align) === 'left';
+    if (unaligned) {
       if (look.width === undefined) return `${image.base}${image.block ?? ''}`;
       return `${image.base}${blockWith(image, look.width)}`;
     }
@@ -473,7 +491,7 @@ export function lookEdit(
   image: ImageElement,
   look: ImageLook,
 ): LookEdit | null {
-  const aligning = look.align !== undefined && look.align !== 'center';
+  const aligning = look.align !== undefined && look.align !== 'left';
   if (aligning && !keepsAttributes(image)) {
     return { changes: [], blocked: IMAGE_ATTRIBUTES };
   }
