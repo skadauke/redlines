@@ -502,6 +502,24 @@ export function pasteListItems(view: EditorView, text: string): boolean {
         annotations: probeAnnotation.of(true),
       })
       .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+  /**
+   * The edit, where the tracked layer takes it: as it is, or, where it has no fine form (an item
+   * that holds code, with Track Changes on), widened to the list, replaced with the items written
+   * as items, which is what the paste as text would be widened to with its markers in an item's
+   * text. Null where neither is taken.
+   */
+  const taken = (at: EditorState, edit: KeyEdit): KeyEdit | null => {
+    if (!refused(at, edit)) return edit;
+    const wide = at.update({
+      changes: edit.changes,
+      selection: edit.selection,
+      userEvent: edit.userEvent,
+    });
+    const held = wide.effects.some(
+      (effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect),
+    );
+    return wide.docChanged && !held ? edit : null;
+  };
   if (main.empty) {
     const bare = bareMarkerAt(state);
     if (bare !== null) {
@@ -525,8 +543,9 @@ export function pasteListItems(view: EditorView, text: string): boolean {
       if (edit) applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true });
       return true;
     }
-    const edit = planListPaste(state, pasted);
-    return edit && !refused(state, edit) ? applyKeyEdit(view, edit) : false;
+    const planned = planListPaste(state, pasted);
+    const edit = planned && taken(state, planned);
+    return edit ? applyKeyEdit(view, edit) : false;
   }
   // Over a selection: planned on the text without it first, so that nothing is deleted for a paste
   // that then goes in as text.
@@ -550,7 +569,7 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   if (refused(state, deletion)) return false;
   const without = state.update({ ...deletion, changes: deletion.changes }).state;
   const planned = planListPaste(without, pasted);
-  if (!planned || refused(without, planned)) return false;
+  if (!planned || !taken(without, planned)) return false;
   const before = state.doc;
   applyKeyEdit(view, { ...deletion, isolateBefore: true });
   // Refused: nothing more.

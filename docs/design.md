@@ -1853,12 +1853,17 @@ Export as PDF are built.
   with white space after the caret, and with the closer of its own insertion behind it (a marker
   typed with Track Changes on, then a paste); at a line break inside an item's text the break
   becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
-  an item the items follow it.
-  Pasting list items into a paragraph outside any list, a paste that holds other blocks beside
-  its lists (a paragraph before or after them), a selection over a marker, and places where
-  Return itself works another way (inside a code span's marks, inside a heading in an item) go in
-  as text, as they did. So does, with Track Changes on, an item that holds more than text where
-  its line breaks can't be tracked (code, anywhere but at the end of an item or in an empty one).
+  an item the items follow it. What follows the list in the paste (the sentence after the
+  bullets, a heading, code, more lists after those) goes with the last pasted item, under it at
+  the depth of its text, so that it stays with the items it came with and no marker of the paste
+  is written into an item's text. With Track Changes on, where the items can't be written as one
+  insertion (an item that holds code, anywhere but at the end of an item), the list is replaced
+  whole, with the items written as items (format §3.12), and the notice says so.
+  Pasting list items into a paragraph outside any list, a paste that starts with anything but a
+  list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
+  in an item), a selection over a marker, and places where Return itself works another way
+  (inside a code span's marks, inside a heading in an item) go in as text, as they did. Right
+  behind a code span's closing mark the caret is in text again, and the items are items.
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
   in Preview, an image file copied in Finder) and Insert › Image… (the Insert Image command, which
   asks for files in the system's panel) all do the same. The file is copied into the folder for

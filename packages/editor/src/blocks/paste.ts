@@ -10,8 +10,8 @@
 // end of the text, the start of the text, the caret or a line break of the text), with the pasted
 // text written after each marker, so that Track Changes writes them as it writes Return and typing,
 // and every order of decisions reads alike. Where the paste is not that (no item at the caret, a
-// selection across items, a paste that holds other blocks than lists) this declines, and the paste
-// goes in as text, as before.
+// selection across items, a paste that starts with anything but a list) this declines, and the
+// paste goes in as text, as before.
 //
 // A paste that goes in as text into an item leaves its first marker in the item's text, two
 // bullets on one line (`- - Example`, #1876). So the shapes a list comes in are all read as items:
@@ -19,7 +19,11 @@
 // next item's text copies) is left out, indentation the lines share goes, in spaces or in tabs,
 // and an item that holds more than text (a second paragraph, code, a quote) keeps its lines; and
 // an empty item is one whatever stands behind its marker (white space after the caret, the closer
-// of the insertion that a marker typed with Track Changes on is in).
+// of the insertion that a marker typed with Track Changes on is in). What follows the list in the
+// paste (the sentence after the bullets, a heading, code) goes with the last pasted item, under
+// it at the depth of its text: it stays with the items it came with, in their order, and the
+// list it is pasted into stays one list. Where Track Changes has no fine form for the items (an
+// item that holds code), the list is replaced with the items written as items (`pasteListItems`).
 
 import { GFM, parser } from '@lezer/markdown';
 import { EditorSelection, type EditorState } from '@codemirror/state';
@@ -55,6 +59,12 @@ interface PastedItem {
    * a blank line as an empty one. Its nested items are among them, and `text` is its first line.
    */
   more?: string[];
+  /**
+   * What followed the list in the paste (a paragraph, a heading, code), on the last item only:
+   * its lines, a blank one first, written after the item and the items nested in it at the depth
+   * of the item's text, so that they stay with the items they came with.
+   */
+  trailing?: string[];
 }
 
 type Node = ReturnType<typeof markdown.parse>['topNode'];
@@ -187,8 +197,9 @@ export function looksLikeItems(raw: string): boolean {
 }
 
 /**
- * The list items a pasted text is, or null when it is anything else: a text whose blocks are all
- * lists. The items of a loose list are items as well (#1566): they take the target list's
+ * The list items a pasted text is, or null when it is anything else: a text that starts with a
+ * list. What follows the list (a paragraph, a heading, code, more lists after those) goes with
+ * its last item, under it, so that no marker of the paste is ever written into an item's text. The items of a loose list are items as well (#1566): they take the target list's
  * spacing, as every pasted item does, and the blank lines between them go. An item that holds
  * more than text and nested items (a second paragraph, code, a quote) keeps its lines as they are.
  */
@@ -200,7 +211,16 @@ export function pastedItems(raw: string): PastedItem[] | null {
   if (!LOOKS_LIKE_ITEMS.test(text)) return null;
   const items: PastedItem[] = [];
   for (let list = markdown.parse(text).topNode.firstChild; list; list = list.nextSibling) {
-    if (list.name !== 'BulletList' && list.name !== 'OrderedList') return null;
+    if (list.name !== 'BulletList' && list.name !== 'OrderedList') {
+      // What follows the list goes with its last item. A paste that starts with anything else is
+      // text: no marker of its stands at the caret.
+      const last = items.pop();
+      if (!last) return null;
+      const from = text.lastIndexOf('\n', list.from - 1) + 1;
+      const lines = text.slice(from).trimEnd().split('\n');
+      items.push({ ...last, trailing: ['', ...lines.map((line) => (line.trim() ? line : ''))] });
+      break;
+    }
     for (let li = list.firstChild; li; li = li.nextSibling) {
       const item = itemOf(text, li);
       if (!item) return null;
@@ -228,6 +248,10 @@ function chunk(
   ];
   for (const kid of item.kids) {
     out.push(chunk(kid, `${indent}${width}`, kid.marker, ' ', kid.box));
+  }
+  // What followed the list in the paste, under its last item.
+  for (const line of item.trailing ?? []) {
+    out.push(line ? `${indent}${width}${line}` : blankOf(indent));
   }
   return out.join('\n');
 }

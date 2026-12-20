@@ -490,6 +490,139 @@ describe('a list from Word', () => {
 // The caret at every place of lists with line breaks, later paragraphs and quotes, with the pastes
 // above that are read as items now: whatever the paste writes reads as its newest view and agrees
 // in every order of decisions (the suite's invariants), with Track Changes on and off.
+describe('a list and what follows it in the paste: it goes with the last item, and no marker is text', () => {
+  shapes([
+    {
+      name: 'into an empty item between two others',
+      doc: '- one⏎- ‸⏎- three⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '- one⏎- pqa⏎- pqb⏎⏎  pqc‸⏎- three⏎',
+      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb<split>⏎⏎  pqc‸</ins>⏎- three',
+    },
+    {
+      name: 'at the end of an item',
+      doc: '- one⏎- two‸⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '- one⏎- two⏎- pqa⏎- pqb⏎⏎  pqc‸⏎',
+      on: '- one⏎- two<ins><split>⏎- pqa<split>⏎- pqb<split>⏎⏎  pqc‸</ins>',
+    },
+    {
+      name: 'at the start of an item',
+      doc: '- one⏎- ‸two⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '- one⏎- pqa⏎- pqb⏎⏎  pqc‸⏎- two⏎',
+      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb<split>⏎⏎  pqc</ins><split>⏎- ‸two',
+    },
+    {
+      name: "in the middle of an item's text",
+      doc: '- one⏎- t‸wo⏎- three⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '- one⏎- t⏎- pqa⏎- pqb⏎⏎  pqc‸⏎- wo⏎- three⏎',
+      on: '- one⏎- t<ins><split>⏎- pqa<split>⏎- pqb<split>⏎⏎  pqc</ins><split>⏎- ‸wo⏎- three',
+    },
+    {
+      name: 'into a numbered list',
+      doc: '1. one⏎2. ‸⏎3. three⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '1. one⏎2. pqa⏎3. pqb⏎⏎   pqc‸⏎3. three⏎',
+      on: '1. one⏎2. <ins>⏎   pqa<split>⏎3. pqb<split>⏎⏎   pqc‸</ins>⏎3. three',
+    },
+    {
+      name: 'into an empty task',
+      doc: '- [ ] one⏎- [ ] ‸⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '- [ ] one⏎- [ ] pqa⏎- [ ] pqb⏎⏎  pqc‸⏎',
+      on: '- [ ] one⏎- [ ] <ins>⏎  pqa<split>⏎- [ ] pqb<split>⏎⏎  pqc‸</ins>',
+    },
+    {
+      name: 'into an item in a quote',
+      doc: '> - one⏎> - ‸⏎> - three⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '> - one⏎> - pqa⏎> - pqb⏎>⏎>   pqc‸⏎> - three⏎',
+      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb<split>⏎>⏎>   pqc‸</ins>⏎> - three',
+    },
+    {
+      name: 'into a nested item',
+      doc: '- one⏎  - ‸⏎- three⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '- one⏎  - pqa⏎  - pqb⏎⏎    pqc‸⏎- three⏎',
+      on: '- <sub one⏎  - >⏎  one⏎  - pqa⏎  - pqb⏎⏎    pqc‸</sub>⏎- three',
+    },
+  ]);
+});
+
+describe('a list, a heading and more bullets after it', () => {
+  shapes([
+    {
+      name: 'into an empty item between two others',
+      doc: '- one⏎- ‸⏎- three⏎',
+      paste: '- pqa⏎⏎## pqb⏎⏎- pqc',
+      off: '- one⏎- pqa⏎⏎  ## pqb⏎⏎  - pqc‸⏎- three⏎',
+      on: '- one⏎- <ins>⏎  pqa<split>⏎⏎  ## pqb<split>⏎⏎  - pqc‸</ins>⏎- three',
+    },
+    {
+      name: 'at the end of an item',
+      doc: '- one⏎- two‸⏎',
+      paste: '- pqa⏎⏎## pqb⏎⏎- pqc',
+      off: '- one⏎- two⏎- pqa⏎⏎  ## pqb⏎⏎  - pqc‸⏎',
+      on: '- one⏎- two<ins><split>⏎- pqa<split>⏎⏎  ## pqb<split>⏎⏎  - pqc‸</ins>',
+    },
+  ]);
+});
+
+describe('an item that holds code where it has no fine form: the list is replaced, with the items as items', () => {
+  shapes([
+    {
+      name: 'into an empty item between two others',
+      doc: '- one⏎- ‸⏎- three⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- one⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- three⏎',
+      on: '<sub - one⏎- ⏎- three>⏎- one⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- three</sub>',
+    },
+    {
+      name: 'into an empty task',
+      doc: '- [ ] one⏎- [ ] ‸⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎- [ ] pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎',
+      on: '- [ ] one⏎- <sub [ ] >⏎  [ ] pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎  </sub>',
+      newest: '- [ ] one⏎- [ ] pqa⏎⏎  ```⏎  pqb⏎  ```⏎  ⏎',
+    },
+    {
+      name: 'at the start of an item',
+      doc: '- one⏎- ‸two⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- one⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- two⏎',
+      on: '- one⏎- <sub two>⏎  pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- two</sub>',
+    },
+    {
+      name: "in the middle of an item's text",
+      doc: '- one⏎- t‸wo⏎- three⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- one⏎- t⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- wo⏎- three⏎',
+      on: '- one⏎- <sub two>⏎  t⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- wo</sub>⏎- three',
+    },
+  ]);
+});
+
+describe('a paste right behind a code span in an item: text again, not code', () => {
+  shapes([
+    {
+      name: 'in the middle of the item',
+      doc: '- one⏎- `co`‸ *em*⏎',
+      paste: '- pqa⏎- pqb',
+      off: '- one⏎- `co`⏎- pqa⏎- pqb‸⏎-  *em*⏎',
+      on: '- one⏎- `co`<ins><split>⏎- pqa<split>⏎- pqb</ins><split>⏎- ‸ *em*',
+    },
+    {
+      name: 'at the end of the item',
+      doc: '- one⏎- `co`‸⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '- one⏎- `co`⏎- pqa⏎- pqb⏎⏎  pqc‸⏎',
+      on: '- one⏎- `co`<ins><split>⏎- pqa<split>⏎- pqb<split>⏎⏎  pqc‸</ins>',
+    },
+  ]);
+});
+
 describe('the new shapes at every caret of a list', () => {
   const docs = [
     '- one⏎- ⏎- three⏎',
@@ -497,7 +630,15 @@ describe('the new shapes at every caret of a list', () => {
     '1. on\\⏎   mo⏎⏎   tw⏎2. th⏎',
     '> - [ ] on⏎>   mo⏎',
   ];
-  const pastes = ['- pqa⏎⏎  pqb', '- pqa⏎- ', '→- pqa⏎→- pqb', '- pqa⏎  > pqb⏎- pqc'];
+  const pastes = [
+    '- pqa⏎⏎  pqb',
+    '- pqa⏎- ',
+    '→- pqa⏎→- pqb',
+    '- pqa⏎  > pqb⏎- pqc',
+    // A list and the sentence after it, and an item that holds code (the review of #1876's change).
+    '- pqa⏎- pqb⏎⏎pqc',
+    '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+  ];
   for (const doc of docs) {
     for (const tc of [false, true]) {
       it(`${doc}, Track Changes ${tc ? 'on' : 'off'}`, async () => {
