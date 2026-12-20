@@ -329,10 +329,7 @@ jobs:
   desktop:
     needs: changes
     if: ${{ needs.changes.outputs.skip != 'true' && needs.changes.outputs.rust == 'true' }}
-    # Pinned until #1668 is found and fixed: on ubuntu-latest (Ubuntu 26.04) a Rust test fails now
-    # and then, `agents::setup::tests::stopping_what_runs_stops_each_agent_and_nothing_more`. The
-    # coreutils trouble that pinned it first (#481) is gone.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
