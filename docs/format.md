@@ -452,7 +452,8 @@ Your own pending changes don't count:
     that was there (its `#`s, bullet or `> ` are older), is a block change with a mark, below; and
     where your insertion starts it, its opener would have to move, so it is refused: "Your new text
     starts this block, and would have to move. Accept or reject your new text and its line breaks
-    first." Except for an indent change of a bullet's item outside a quote (not a numbered item, whose number reads otherwise under text, nor a task, whose box would stand before a marker's line) whose text your insertion
+    first." (That is the tracked change: with Track Changes off the type is written around the
+    mark, "Track Changes off" below, and the editor asks to make it so, §3.13.) Except for an indent change of a bullet's item outside a quote (not a numbered item, whose number reads otherwise under text, nor a task, whose box would stand before a marker's line) whose text your insertion
     starts, right after the bullet or after your own pending indent change there, with older text
     after it on the item's line (#1444): the
     indentation keeps the bullet, so the opener need not move. Its change's opener stands at the end
@@ -484,7 +485,9 @@ Your own pending changes don't count:
     with another person's change is: "Accept or reject the changes in this paragraph first." A
     comment or a highlight around your insertion, its opener alone on the line in front of yours,
     starts the block from outside it, and is decided first: "Your new text starts this block, and
-    would have to move. Accept or reject your new text and its line breaks first."
+    would have to move. Accept or reject your new text and its line breaks first." (tracked; with
+    Track Changes off the type is written around both, "Track Changes off" below, and the editor
+    asks)
   - *Between the block and the text around it* stand only the markers of the insertion it is in and
     of marks inside it: another mark there could, once decided, bring the block into the text next to
     it, where its syntax would be text. For a change of type, your own split after the block, which
@@ -560,6 +563,38 @@ decide, and Heading 2 on the paragraph makes it a heading with his change in it.
 of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
 stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
 because it would split the insertion, and its new part has no decisions of the old.
+
+A change of a block's type is made too where a pending change or a comment starts the block's
+text, anyone's (#1601): an insertion, a deletion or a replacement of its first words, a format
+change of them, a comment on them. Nothing of the mark moves. Its opener stands alone after the
+block's syntax (§3.3), the new syntax is written in front of the opener in place of the old, and
+the carrier after the opener, which is no text, is written as the new type has it: none in a
+heading (`## <!--ins k3x9-->New <!--/k3x9-->Text`), a blank line in a paragraph, a line of `>` in a
+quote, and in a list item a line break and the column of the item's text, the new marker's (three
+spaces under `1. `, two under `- ` and under a task's box). Where one mark's opener stands under
+another's, each carrier is written so. These are written as they are, and not as typed text, which
+would leave the text of an item in the middle of a list at the old marker's column, out of its item
+to a Markdown reader. Every order of deciding the marks in the block must then read as its newest
+view does, to a Markdown reader, and so must the file as it is, read whole, or the change is
+refused as above. One form is: a task in a loose list whose text two marks start, one opener under
+the other. In a loose list an item's lines are paragraphs, and the second opener's line ends the
+paragraph of the box, which would be text of its own (`[ ]`, then the item's text). Tracked, the
+list is replaced (§3.12). The block changes exactly where
+it would without the mark, and each view is that view with the type changed: with Bo's insertion
+`New ` at the start of a paragraph pending, Numbered List writes
+`1. <!--ins k3x9-->⏎   New <!--/k3x9-->Text here.`, which is `1. New Text here.` accepted and
+`1. Text here.` rejected. What stays refused is a block that a pending change holds whole with its
+syntax (an inserted heading: its `#`s are the insertion's), and a block whose type another person's
+pending change changed, which is decided first ("A pending change or a comment starts this block,
+and would have to move. Decide it first.").
+
+Your own pending change of a block's type is changed in place with Track Changes off too, exactly
+as with it on (below, "Blocks"): it stays one change with the first old type, and goes where the
+block gets that type back. A heading that is your pending change of a paragraph, made a quote with
+Track Changes off, is `> <!--fmt k3x9 was=p-->⏎>⏎> Text<!--/k3x9-->`, and made a paragraph again it
+has no mark. Only where the selection holds other blocks too, or the change in place is refused,
+is your change decided first, as before ("Accept or reject your other change to this block
+first.").
 
 With Track Changes on, where no unit holds the change either, the editor asks whether to make it
 without tracking ("Formatting beside pending changes can't be tracked. Make the edit without

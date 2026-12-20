@@ -1,7 +1,8 @@
 // The empty line Shift-Return opens at a block's end (design: block editing, "Shift-Return"): a
 // hard break and a line that holds a no-break space, so that the caret has a line to be on. The
-// first character typed replaces the space; the line is taken back, with the break, when the caret
-// leaves it (`open.ts`), and the file never gets it.
+// first character typed replaces the space, and so does text pasted there (#1886) and a picture
+// (`images.ts`); the line is taken back, with the break, when the caret leaves it (`open.ts`), and
+// the file never gets it.
 
 import { EditorSelection, EditorState, Prec, type Transaction } from '@codemirror/state';
 import type { Annotation } from '@codemirror/state';
@@ -23,13 +24,13 @@ function annotationsOf(tr: Transaction): Annotation<unknown>[] {
 }
 
 /**
- * Text typed (or composed) on the empty line replaces its no-break space: the change is widened to
- * cover it, before the tracked layer writes it, which then sees text that replaces your own
- * pending insertion. Typing a character is what makes the split a change worth a card, so the
+ * Text typed (or composed, or pasted) on the empty line replaces its no-break space: the change
+ * is widened to cover it, before the tracked layer writes it, which then sees text that replaces
+ * your own pending insertion. Typing a character is what makes the split a change worth a card, so the
  * view that Shift-Return held in Clean switches to the markup view now.
  */
 const replaceHold = EditorState.transactionFilter.of((tr) => {
-  if (!tr.docChanged || !tr.isUserEvent('input.type')) return tr;
+  if (!tr.docChanged || !(tr.isUserEvent('input.type') || tr.isUserEvent('input.paste'))) return tr;
   const start = tr.startState;
   const open = openBlock(start);
   const { main } = start.selection;
