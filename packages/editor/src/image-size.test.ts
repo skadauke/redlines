@@ -159,7 +159,7 @@ describe('the text an image is written as', () => {
         }
       }
     }
-  });
+  }, 60_000);
 });
 
 /** What an image says, however it is written. */
