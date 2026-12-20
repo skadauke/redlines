@@ -1,7 +1,7 @@
 {
-  "jsGzipBytes": 645235,
+  "jsGzipBytes": 646144,
   "cssGzipBytes": 10240,
   "fontBytes": 107520,
   "jsEpicAllowanceBytes": 49152,
-  "note": "Lowered by 67,469 bytes with #315's first cut, the bundle without the HTML, JavaScript and CSS grammars (epic/1899 at cfeec2e7c measures 712,768 bytes with them and 645,299 without), from the 712,704 (696 KB) that Epic #1563's final sweep set to what its finished code measured (712,202 bytes, rounded up to a KB). On an Epic's branch each PR may go jsEpicAllowanceBytes over this (48 KB since Epic #1563); the Epic's final sweep sets it to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
+  "note": "Lowered from 712,704 (696 KB) with #315's first cut, the bundle without the HTML, JavaScript and CSS grammars, which were 67,467 bytes of it: set on 2026-12-20 to what epic/1899 at 2ab56b2ea measures with the cut (645,826 bytes), rounded up to a KB (631 KB), as Epic #1563's final sweep rounded its 712,202. On an Epic's branch each PR may go jsEpicAllowanceBytes over this (48 KB since Epic #1563); the Epic's final sweep sets it to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
 }
