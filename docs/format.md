@@ -1851,7 +1851,25 @@ apart as one replacement of the item's line, which no finer form holds: the list
 its new text a paragraph and the rest of the list (`<!--sub k3x9 1. one\n2. two-->`⏎`one`⏎⏎`2. two`),
 and every order reads alike (#291). A refusal says that the changes below are to be decided first,
 or that the marker can be taken out with Track Changes off. The editor keeps the first item of a
-list in its list while a line below it would read as text of it, and says so. The editor's Backspace
+list in its list while a line below it would read as text of it, and says so, except where it writes
+that line so that it reads as it did (#1838):
+
+- A line of the item's own text that would underline it once the marker goes (`--`, `===`, `=`: a
+  lazy line, at the list's column or indented less than the item's text) is written with a backslash
+  in front, which keeps it text: `- one⏎--` leaves `one⏎\--`, read "one --" as before. With Track
+  Changes on, the marker's removal and the backslash are one change, which the editor writes as a
+  replacement of the list at once (§3.12), since its finer form would keep the marker as the prefix
+  of the text typed over it (§3.4): `<!--sub k3x9 - one\n-\x2d-->`⏎`one`⏎`\--<!--/k3x9-->`.
+- A rule (`---`) indented one to three spaces, short of the item's text, gets the blank line that
+  keeps it a rule, as a rule at the item's own column does (above).
+- A rule or an underline under the next item, which then starts a list of its own, stays under it:
+  the lines under that item read as they did. With Track Changes on the marker's removal is written
+  as a replacement of the list at once.
+
+Where the format would still write the replacement otherwise than the edit reads (it keeps the
+marker as the prefix of the new text: under front matter, for an item whose underline is its own,
+which makes it a heading, and beside some of another person's marks in the list's lines), the editor
+keeps the item in its list, in its words, as before. The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
 on or off, taking its marker away (the first item of a list at the top level going out of its list,
 the first item of a nested list going up a level, and Delete at the end of the paragraph above a
@@ -4187,7 +4205,11 @@ whose only text is Bo Chen's deletion, Tab in an empty item that his line break 
 accepts them and makes the key on the text they leave, tracked with Track Changes on, as one step.
 This question comes before the one of making the key without tracking: a change whose acceptance
 lets the key be made was what it was refused for. Where accepting doesn't let the key be made (an
-item emptied under a line of text still reads as that text's underline), the refusal stands.
+item emptied under a line of text still reads as that text's underline), the refusal stands. A key
+that the format, not the editor, would refuse with Track Changes on is asked about the same way where
+another person's change is near it: Backspace at a file's first item, whose line Bo Chen's split ends
+(`- one<!--split k3x9-->`⏎`- two`), asks to accept the split, and Make Edit takes the item out of its
+list, tracked (#1862).
 
 ### 3.14 Moving blocks
 

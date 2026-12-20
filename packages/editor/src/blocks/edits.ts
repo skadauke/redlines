@@ -134,6 +134,13 @@ export interface KeyEdit {
     title: string;
     again: (state: EditorState) => KeyEdit | null;
   };
+  /**
+   * Another person's mark is near a plan the tracked layer may refuse for it (Backspace at a file's
+   * first item, #1862): `planOrAsk` tries the plan before it is made, and asks to accept that mark
+   * first where accepting lets the key be made. Only such plans are tried, which keeps the cost off
+   * every other key (the review of #1951).
+   */
+  othersNear?: boolean;
   /** The changes are written as a replacement of their unit at once: the format accepts a fine
    * form of them that a reader of the file reads otherwise than the newest view. */
   widenFirst?: boolean;

@@ -259,3 +259,60 @@ describe('#1838: what is left, Track Changes on', () => {
     });
   }
 });
+
+// The review of #1951. With Track Changes on, where the format would write the list's replacement
+// otherwise than the key reads (it keeps the marker as the prefix of the new text, beside another
+// person's mark in the list's lines), the key keeps the item in the base's words: it never writes a
+// change the person didn't make. The replacement's new text is the newest view, never a copy of
+// marker text. And a line under the item that a mark at the start of its text made the parse end the
+// paragraph before is still the item's text, escaped.
+describe('#1838, the review of #1951: another person’s mark in the list', () => {
+  const NUMBERED = "Taking this item out of its list can't be tracked.";
+  for (const doc of [
+    // Bo's split ends the next item's line, an underline under it: no pending substitution of Ada's
+    // that leaves the item in its list (the first finding).
+    '- ‸one⏎- two<split>⏎===',
+    // Bo's insertion in the item's text: the base's words, not a paste's (the second).
+    '- ‸one<ins> more</ins>⏎===',
+    '- ‸one<ins> more</ins>⏎--',
+  ]) {
+    it(`${doc}, Track Changes on: kept, in the base's words`, () => {
+      const result = runScript({
+        name: doc,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        expect: {},
+        others: 'bo',
+      });
+      expect(result.refusals).toEqual([NUMBERED]);
+      expect(result.file).toBe(result.start);
+    });
+  }
+
+  // The third finding: Bo's insertion starts the item's text, Track Changes off.
+  for (const [doc, newest] of [
+    ['- ‸<ins>one</ins>⏎--', 'one⏎\\--'],
+    ['- ‸<ins>one</ins>⏎===', 'one⏎\\==='],
+    ['> - ‸<ins>one</ins>⏎> --', '> one⏎> \\--'],
+    // A line as far in as the item's text is its underline: the item, a heading, leaves its list
+    // a heading, unescaped.
+    ['- ‸<ins>one</ins>⏎  ===', 'one⏎  ==='],
+  ] as const) {
+    it(`${doc}, Track Changes off: the line stays as it reads`, () => {
+      const result = runScript({
+        name: doc,
+        doc,
+        keys: ['Backspace'],
+        tc: false,
+        expect: {},
+        others: 'bo',
+      });
+      expect(result.refusals).toEqual([]);
+      expect(newestView(result.file).text.replace(/\n$/, '')).toBe(newest.replaceAll('⏎', '\n'));
+      const tags = (html: string) => html.match(/<(h\d|hr)/g) ?? [];
+      const before = micromark(newestView(result.start).text);
+      expect(tags(micromark(newestView(result.file).text))).toEqual(tags(before));
+    });
+  }
+});

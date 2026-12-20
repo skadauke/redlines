@@ -212,6 +212,10 @@ describe("Backspace at a file's first item, with another person's split in the w
     '- ‸one<!--split k3x9-->\n\n  two',
     '- ‸one<!--split k3x9-->\n\n  two\n- three',
     '1. ‸one<!--split k3x9-->\n\n   two\n2. three',
+    // An underline under the next item, whose line Bo's split ends: the list's replacement can't
+    // be written beside it (the format keeps the marker), so the split is asked about first (the
+    // review of #1951, its first finding).
+    '- ‸one\n- two<!--split k3x9-->\n===',
   ]) {
     const name = JSON.stringify(text);
     it(`${name}: asks, and on Make Edit accepts it and takes the item out, one step`, async () => {

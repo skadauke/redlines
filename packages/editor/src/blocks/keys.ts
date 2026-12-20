@@ -481,11 +481,13 @@ function planOrAsk<T extends unknown[]>(
   if (!edit.refusal) {
     // A plan the tracked layer would refuse, or ask to make without tracking, where another
     // person's change is in its way: asked to accept that change first, as for a plan refused
-    // (Backspace at a file's first item, whose line Bo's split ends, #1862). Only around the
-    // pending changes of others, which are few, is the edit tried before it is made.
-    if (edit.changes.length === 0 || edit.final || edit.plain) return edit;
+    // (Backspace at a file's first item, whose line Bo's split ends, #1862). Only a plan that says
+    // another person's mark is near (`othersNear`) is tried before it is made: no other key pays
+    // for the try (the review of #1951).
+    if (!edit.othersNear || edit.changes.length === 0 || edit.final || edit.plain) return edit;
+    if (!refusedIn(state, edit)) return edit;
     const choices = acceptChoices(state);
-    if (!choices.length || !refusedIn(state, edit)) return edit;
+    if (!choices.length) return edit;
     const accepted = acceptable(choices);
     return accepted ? { ...edit, accepted } : edit;
   }
