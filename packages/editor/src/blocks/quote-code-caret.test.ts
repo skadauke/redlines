@@ -35,7 +35,7 @@ describe('the caret in code in a quote lands as in a quote’s paragraph (#1904)
     SHAPES.flatMap(({ kind, doc, text }) =>
       KEYS.flatMap(({ keys, line }) =>
         [false, true].map((tc) => ({
-          name: `${kind}: ${keys.join(' ')}, Track Changes ${tc ? 'on' : 'off'}`,
+          name: `${kind}: ${keys.map(String).join(' ')}, Track Changes ${tc ? 'on' : 'off'}`,
           doc: doc(`> ‸${text}`),
           keys,
           tc,

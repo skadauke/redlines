@@ -829,6 +829,13 @@ Redlines covers everything in the Markdown Guide's
   its own, inside the box, and a wrapped line returns to the box's padding. An alert in a list item
   is a plain quote that starts with `[!NOTE]`: GitHub reads an alert only at the left edge, and so
   does Redlines.
+- **Blocks in a quote** (#1904): a block in a quote is drawn as it is outside one, inside the
+  quote's bar, at any depth. Code is its box with none of the quote's `>` in it (they show where
+  the caret is, as on the quote's other lines), a quote in a quote has a bar of its own beside the
+  outer one, and an HTML block is drawn (in a list item too). The quote's bar goes on through the
+  space between two of its blocks, and starts and stops at the space around the quote. An HTML
+  block in a quote ends at the quote's blank line, as CommonMark ends it, so a picture or a quote
+  after it is drawn as itself. A table in a quote stays source (§5.8).
 - **Subscript and superscript:** the tags `<sub>` and `<sup>`, in every file type, drawn smaller and
   lowered or raised with the tags hidden unless the caret is in them, like any inline format. They
   are in the Format menu and the toolbar's Format menu (§5.1), and are tracked as format changes (`+sub`, `+sup`). They are the first of a short list of inline HTML tags that the editor
@@ -893,9 +900,10 @@ README-style snippets) holds the editor to it.
   Delete never join a paragraph into a tag line, nor the summary's line break away. Insert ›
   Collapsible Section writes the structure (open, with the summary's text selected), and wraps a
   selection of blocks with two insertions.
-- **HTML blocks drawn rendered** (#689). A top-level HTML block that opens with a tag GitHub keeps
+- **HTML blocks drawn rendered** (#689). An HTML block that opens with a tag GitHub keeps
   and has no Markdown twin (a `<p align>`, a table with spans or a caption or no header row, a
-  figure, a `<dl>`, an `<h1 align>`) is drawn as GitHub draws it, with no frame at rest; on hover
+  figure, a `<dl>`, an `<h1 align>`), at the top level or in a quote or a list item (#1904, from
+  its text without their marks), is drawn as GitHub draws it, with no frame at rest; on hover
   it has an outline and an "HTML" label. A click selects it, the arrows step onto it and over it,
   and Return, a double-click or the label open its source in place, in a code box headed "HTML
   source" with a Done button; the caret leaving it, Escape or Done draws it again. A source over

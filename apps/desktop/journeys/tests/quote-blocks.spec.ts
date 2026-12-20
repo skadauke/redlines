@@ -186,8 +186,8 @@ test.describe('blocks in a quote @blocks', () => {
     await block.click();
     await j.settle();
     const range = await j.page.evaluate(() => {
-      const { from, to } = window.__redlines!.editor.view.state.selection.main;
-      return [from, to];
+      const { anchor, head } = window.__redlines!.editor.view.state.selection.main;
+      return [Math.min(anchor, head), Math.max(anchor, head)];
     });
     expect(range, 'the block’s own range').toEqual([doc.indexOf('<p'), doc.indexOf('</p>') + 4]);
     await j.shot('quote-html-selected');
