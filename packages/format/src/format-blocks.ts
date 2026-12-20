@@ -247,6 +247,18 @@ interface Block {
   head: number;
   /** Where the text starts after a heading's syntax. */
   start: number;
+  /**
+   * Where its first line of text starts: `start`, but for a block whose text a pending change or a
+   * comment starts with Track Changes off, which has the mark's opener at `head`, alone after the
+   * container's syntax, and the text on a line of its own after the mark's carrier (format §3.3).
+   */
+  first: number;
+  /**
+   * With Track Changes off: the carriers of the marks that start its text, each from the end of its
+   * opener to where the next opener, or the text, starts. The change writes them as the new type
+   * has them (format §3.3).
+   */
+  leads?: Range[];
   /** The end of its last line. */
   end: number;
   /** The starts of its lines after the first. */
@@ -389,7 +401,13 @@ function olderTextIn(parsed: Parsed, from: number, to: number): boolean {
 }
 
 /** The block of `paragraph`, as the lines of a paragraph range it. */
-function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText = false): Block {
+function readBlock(
+  reader: BlockReader,
+  paragraph: Range,
+  items = false,
+  ownText = false,
+  tracked = true,
+): Block {
   const { text, parsed } = reader;
   let line = lineStart(text, paragraph.from);
   let container = containerAt(text, line, items);
@@ -400,6 +418,10 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
   let head = line + container.lead + container.syntax.length;
   /** Where the text starts after your own new text's markers, where there are any. */
   let textAt = head;
+  /** With Track Changes off: where the text starts under the opener of a mark that starts it, and
+   * the carriers of those marks. */
+  let under: number | undefined;
+  let leads: Range[] | undefined;
   // Read again while a mark is found: the marks are in the order of their ids' first markers, not
   // of where they start, and one may start where the one after it in the list ends.
   const read = new Set<Segment>();
@@ -433,6 +455,24 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
           continue;
         }
         if (!ops.some((op) => op.name === 'was') || mark.entry.by !== reader.owner) {
+          // With Track Changes off the type's syntax is written in front of a pending change or a
+          // comment that starts the block's text, as typing it there writes it: the mark stays
+          // where it starts the text, and nothing of it moves (#1601). The block is read from the
+          // mark's opener, which stands alone after the container's syntax, on the line before.
+          if (!tracked && !own && !ops.some((op) => op.name === 'was')) {
+            leads ??= [];
+            if (opener < line) {
+              line = lineStart(text, opener);
+              container = containerAt(text, line, items);
+              if (line + container.lead + container.syntax.length !== opener) {
+                throw refused(AT_START);
+              }
+              leads.unshift({ from: segment.open.to, to: after });
+              under ??= head;
+              head = opener;
+            }
+            continue;
+          }
           throw refused(
             mark.kind === 'ins' && mark.entry.by === reader.owner ? AT_START_OWN : AT_START,
           );
@@ -467,7 +507,10 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
     if (!/^[-*+][ \t]+$/.test(container.syntax)) throw refused(AT_START_OWN);
     head = Math.max(head, textAt);
   }
-  if (text.startsWith('<!--', head)) throw refused(AT_START);
+  if ((!leads || own) && text.startsWith('<!--', head)) throw refused(AT_START);
+  // The text under the opener is a paragraph's: a heading, an item or a quote that a pending
+  // change holds whole is that change's block, which is decided first.
+  if (under !== undefined && BLOCK_START.test(lineAt(text, under))) throw refused(AT_START);
   let { type, syntax } = container;
   const indent = line + container.lead;
   const prefix = indent + syntax.length;
@@ -483,7 +526,7 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
   }
   // An opener alone after a bullet ends a line of its own: the block goes on to the end of the
   // paragraph its text is in, which its own mark closes, and a quote to its last line of `> `.
-  let end = Math.max(paragraph.to, paragraphRange(text, reader.hidden, head).to);
+  let end = Math.max(paragraph.to, paragraphRange(text, reader.hidden, under ?? head).to);
   if (own) end = Math.max(end, lineEnd(text, own.segment.content.to));
   if (type === 'quote') {
     const goesOn = (at: number) => {
@@ -498,7 +541,10 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
   const lines: number[] = [];
   // Where your own new text starts the block, every line after the first is the block's, the lines
   // of the markers' carriers among them, which move with it.
-  for (let at = nextLine(reader, texts.length ? line : head); at !== undefined && at <= end;) {
+  for (
+    let at = nextLine(reader, texts.length ? line : (under ?? head));
+    at !== undefined && at <= end;
+  ) {
     lines.push(at);
     at = nextLine(reader, at);
   }
@@ -509,6 +555,7 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
     prefix,
     head,
     start,
+    first: under ?? start,
     end,
     lines,
     syntax,
@@ -516,6 +563,7 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
   };
   if (own) block.own = own;
   if (texts.length) block.ownText = texts;
+  if (leads) block.leads = leads;
   return block;
 }
 
@@ -524,7 +572,7 @@ function readBlock(reader: BlockReader, paragraph: Range, items = false, ownText
 function assertTypable(reader: BlockReader, block: Block, tracked: boolean): void {
   const { text } = reader;
   const lead = block.indent - block.line;
-  const first = lineAt(text, block.start);
+  const first = lineAt(text, block.first);
   if (first.replace(/<!--.*?-->/g, '').trim() === '' && block.lines.length === 0) {
     throw refused(NOT_A_TYPE);
   }
@@ -554,7 +602,7 @@ function assertTypable(reader: BlockReader, block: Block, tracked: boolean): voi
   if (block.syntax !== '' && !isHeading(block.type)) {
     if (
       /^(?:>|#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])[ \t])/.test(
-        text.slice(block.head, lineEnd(text, block.head)),
+        text.slice(block.first, lineEnd(text, block.first)),
       )
     ) {
       throw refused(INSIDE);
@@ -718,6 +766,12 @@ type BlockPlan =
       at: number;
       extent: Range;
       write: (open: string, close: string) => TextChange[];
+      /**
+       * With Track Changes off, of a block whose text a pending change or a comment starts: the
+       * changes of its first line and of the marks' carriers, which are written as they are, and
+       * not as typed text (`write` leaves them out); `end` is where the block ends.
+       */
+      direct?: { changes: TextChange[]; end: number };
     }
   | { kind: 'edit'; at: number; extent: Range; id: string; kept: boolean; changes: TextChange[] };
 
@@ -885,8 +939,10 @@ function changesMembership(reader: BlockReader, block: Block, from: number, to: 
   // The lines of the item's own paragraph count as the lines they are: a lazy line is text now, and
   // a block in the new item, where it stands at a column that the item's text reaches.
   const own = new Set(block.lines);
-  let above: string | undefined = lineAt(text, block.line).trim();
-  for (let at = nextLine(reader, block.line); at !== undefined; at = nextLine(reader, at)) {
+  // Past the lines of the marks that start its text, which are written with it (`leads`).
+  const top = block.leads?.length ? lineStart(text, block.first) : block.line;
+  let above: string | undefined = lineAt(text, top).trim();
+  for (let at = nextLine(reader, top); at !== undefined; at = nextLine(reader, at)) {
     const raw = lineAt(text, at);
     if (raw.trim() === '') {
       above = undefined;
@@ -1100,7 +1156,7 @@ function planType(
   // The same with every pending change rejected, which can bring a line back.
   const before = linesBefore(reader, block);
   if (before?.inside.some((line) => BLOCK_START.test(line))) throw refused(STARTS_BLOCK);
-  const firstText = text.slice(block.start, lineEnd(text, block.start)).replace(/^<!--.*?-->/, '');
+  const firstText = text.slice(block.first, lineEnd(text, block.first)).replace(/^<!--.*?-->/, '');
   if (!isHeading(to) && BLOCK_START.test(firstText)) throw refused(STARTS_BLOCK);
   // A box at the start of an item's text makes it a task.
   if ((to === 'ul' || to === 'ol') && /^\[[ xX]\](?:[ \t]|$)/.test(firstText)) {
@@ -1294,22 +1350,53 @@ function planType(
   }
   const quoted = block.type === 'quote';
   const extent = { from: block.top, to: end };
+  // With Track Changes off, a block whose text a pending change or a comment starts keeps the mark
+  // where it is: the new syntax goes in front of its opener, and the carrier after the opener is
+  // written as the new type has it (format §3.3): none in a heading, a blank line in a paragraph,
+  // a line of `>` in a quote, and the column of the text in a list item.
+  const led = block.leads?.length ? block.leads : undefined;
+  const start = (): TextChange[] => {
+    const [lead] = led ?? [];
+    if (!led || !lead) return [];
+    const eol = /\r?\n/.exec(text.slice(lead.from, lead.to))?.[0] ?? eolOf(text);
+    const carrier = isHeading(to)
+      ? ''
+      : to === 'quote'
+        ? `${eol}>${eol}> `
+        : isList(to)
+          ? eol + text.slice(block.line, block.indent) + ' '.repeat(columnOf(container))
+          : eol + eol;
+    return merged([
+      {
+        from: block.indent,
+        to: block.prefix,
+        insert: container + (isHeading(to) ? SYNTAX[to] : ''),
+      },
+      ...led
+        .filter(({ from, to }) => text.slice(from, to) !== carrier)
+        .map((range) => ({ ...range, insert: carrier })),
+    ]);
+  };
   const write = (open: string, close: string): TextChange[] => {
     const changes: TextChange[] = [];
-    changes.push({
-      from: outdented ? block.line : block.indent,
-      to: block.prefix,
-      insert: container,
-    });
+    if (!led) {
+      changes.push({
+        from: outdented ? block.line : block.indent,
+        to: block.prefix,
+        insert: container,
+      });
+    }
     if (closing) changes.push({ ...closing, insert: '' });
     if (own) {
       changes.push({ from: own.segment.open.from, to: block.head, insert: '' });
     }
-    changes.push({
-      from: block.head,
-      to: block.start,
-      insert: open + (isHeading(to) ? SYNTAX[to] : ''),
-    });
+    if (!led) {
+      changes.push({
+        from: block.head,
+        to: block.start,
+        insert: open + (isHeading(to) ? SYNTAX[to] : ''),
+      });
+    }
     for (const at of block.lines) {
       if (joined.includes(at)) {
         // The line goes on the one above it after a space: the white space at the seam (a hard
@@ -1351,6 +1438,7 @@ function planType(
         open.replace('{op}', moved ? `${was} was=column=${columnOf(block.syntax)}` : was),
         close,
       ),
+    ...(block.leads ? { direct: { changes: start(), end } } : {}),
   };
 }
 
@@ -1796,6 +1884,7 @@ function planCallout(
     prefix: alert.line + 1,
     head: alert.line + 1,
     start: alert.line + 1,
+    first: alert.line + 1,
     end: alert.end,
     lines: alert.lines,
     syntax: '> ',
@@ -2000,6 +2089,7 @@ function planFence(
       prefix: fence.line,
       head: fence.line,
       start: fence.line,
+      first: fence.line,
       end: fence.end,
       lines: [],
       syntax: '',
@@ -2087,6 +2177,7 @@ export function planBlock(
     paragraph,
     op.kind === 'indent' || op.kind === 'check',
     op.kind === 'indent' && tracked,
+    tracked || op.kind !== 'block',
   );
   switch (op.kind) {
     case 'block':
