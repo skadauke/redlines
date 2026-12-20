@@ -14,6 +14,12 @@ import {
   previousEpic,
   rate,
   readSummary,
+  leadTimes,
+  milestoneIssues,
+  openAt,
+  sizeIn,
+  sizeOf,
+  spread,
   summarize,
   time,
   toPr,
@@ -238,6 +244,10 @@ describe("main's 24 hours", () => {
         'this was written.',
     );
     expect(formatMainCheck(1500, final, [], facts.now)).toContain('**No runs on main**');
+    // The open issues around the Epic (#1856), known only once the hour after the merge passed.
+    expect(formatMainCheck(1500, final, [], facts.now, 'o/r', { before: 70, after: 58 })).toContain(
+      "**Open issues:** 58 an hour after #1510 merged, against 70 just before the Epic's issue was filed (#1856).",
+    );
   });
 });
 
@@ -265,5 +275,206 @@ describe('arguments', () => {
     ];
     expect(previousEpic(milestones, 1339)).toBe(1155);
     expect(previousEpic(milestones, 900)).toBeNull();
+  });
+});
+
+describe('sizes and lead time (#1824)', () => {
+  it("reads an issue's last Size line: S, M, L or XL, and R for a risk to the format", () => {
+    expect(sizeOf('Text.\n\nSize: S (#1824).')).toEqual({ size: 'S', risk: false });
+    expect(sizeOf('Size: L,R (#1824).')).toEqual({ size: 'L', risk: true });
+    expect(sizeOf('Size: L, R (#1824).')).toEqual({ size: 'L', risk: true });
+    expect(sizeOf('**Size:** M. Read docs/hardening.md first.')).toEqual({
+      size: 'M',
+      risk: false,
+    });
+    expect(sizeOf('Size: XL')).toEqual({ size: 'XL', risk: false });
+    expect(sizeOf('Size: M\n\nResized later.\nSize: S')).toEqual({ size: 'S', risk: false });
+    expect(sizeOf('No size here. The size: of a cell.')).toBeNull();
+  });
+
+  it('takes the median and the 90th percentile, by nearest rank', () => {
+    expect(spread([])).toBeNull();
+    expect(spread([3])).toEqual({ n: 1, median: 3, p90: 3 });
+    expect(spread([4, 1, 3, 2])).toEqual({ n: 4, median: 2.5, p90: 4 });
+    expect(spread([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toEqual({ n: 10, median: 5.5, p90: 9 });
+  });
+
+  // The Epic's issue is filed at 08:00. #1601 was filed before it, #1602 at 10:00, after it.
+  const sized: Facts = {
+    ...facts,
+    repo: 'o/r',
+    epicStart: '2026-01-01T08:00:00Z',
+    prs: [
+      { ...facts.prs[0]!, body: 'Fixes #1601\nFixes #1603', mergedAt: '2026-01-01T11:00:00Z' },
+      { ...facts.prs[1]!, body: 'Fixes #1601\nPart of #1604', mergedAt: '2026-01-01T13:00:00Z' },
+    ],
+    issues: [
+      { number: 1601, createdAt: '2025-12-30T00:00:00Z', body: 'Size: L, R (#1824).' },
+      { number: 1602, createdAt: '2026-01-01T10:00:00Z', body: 'Size: S' },
+      { number: 1603, createdAt: '2026-01-01T10:00:00Z', body: 'No line.' },
+      { number: 1604, createdAt: '2026-01-01T09:00:00Z', body: 'Size: M' },
+    ],
+  };
+
+  it("is from the Epic's start, or the issue's filing if later, to its last PR's merge", () => {
+    expect(leadTimes(sized)).toEqual([
+      // Its two PRs merged at 11:00 and 13:00: five hours from the Epic's start.
+      { number: 1601, hours: 5, early: false, size: 'L', risk: true, source: 'body', prs: 2 },
+      // Filed at 10:00, fixed at 11:00. #1602 no PR fixes, and #1604's PR is only "Part of" it.
+      { number: 1603, hours: 1, early: false, size: 'unsized', risk: false, source: null, prs: 1 },
+    ]);
+  });
+
+  it('is shown by size, with R apart, and by the PRs an issue took', () => {
+    const s = summarize(sized);
+    expect(s.leadTime).toMatchObject({
+      all: { n: 2, median: 3, p90: 5 },
+      bySize: { S: null, M: null, L: { n: 1, median: 5, p90: 5 }, XL: null },
+      risk: { n: 1, median: 5, p90: 5 },
+      onePr: { n: 1, median: 1, p90: 1 },
+      morePrs: { n: 1, median: 5, p90: 5 },
+      sources: { body: 1, comment: 0, none: 1 },
+      early: 0,
+    });
+    const md = formatScorecard(s, summarize(facts), 'o/r');
+    expect(md).toContain("### Lead time, filed or the Epic's start to fixed on its branch (#1824)");
+    expect(md).toContain(
+      '| Every fixed issue (how many: median, 90th percentile) | 2: 3 h, p90 – | n/a |',
+    );
+    // A 90th percentile of fewer than five issues is a dash.
+    expect(md).toContain('| Size L | 1: 5 h, p90 – | n/a |');
+    expect(md).toContain('| Size S | none | n/a |');
+    expect(md).toContain('| No size given | 1: 1 h, p90 – | n/a |');
+    expect(md).toContain("| With R, a risk to the format's soundness | 1: 5 h, p90 – | n/a |");
+    expect(md).toContain(
+      '| Where the size came from: the body, a comment by us, none | 1, 0, 1 | n/a |',
+    );
+    expect(md).toContain('| Fixed before the Epic began, counted as 0 h | 0 | n/a |');
+  });
+
+  it("reads a size from our comments, the newest winning, and never from a stranger's", () => {
+    const owner = (body: string) => ({ body, authorAssociation: 'OWNER' });
+    const sweep =
+      '**Backlog sweep, 2026-12-01 (after Epic #1563): ready for a lane.** Size M (under a day). Plan: …';
+    expect(sizeOf(sweep)).toEqual({ size: 'M', risk: false });
+    expect(sizeOf('The size budget, and a Size limit')).toBeNull();
+    expect(sizeIn('No line.', [owner(sweep)])).toEqual({
+      size: 'M',
+      risk: false,
+      source: 'comment',
+    });
+    expect(sizeIn('Size: L', [owner('Thanks!')])).toEqual({
+      size: 'L',
+      risk: false,
+      source: 'body',
+    });
+    // A newer comment resizes it; a stranger's comment never does.
+    expect(
+      sizeIn('Size: L', [
+        owner('Size: S (#1824).'),
+        { body: 'Size: XL', authorAssociation: 'NONE' },
+        { body: 'Size: XL', authorAssociation: 'CONTRIBUTOR' },
+      ]),
+    ).toEqual({ size: 'S', risk: false, source: 'comment' });
+    expect(
+      sizeIn('No line.', [{ body: 'Size: S', authorAssociation: 'COLLABORATOR' }])?.source,
+    ).toBe('comment');
+  });
+
+  it('counts a fix merged before the Epic began apart, and has nothing to measure without a start', () => {
+    const early: Facts = {
+      ...sized,
+      prs: [{ ...sized.prs[0]!, body: 'Fixes #1603', mergedAt: '2026-01-01T07:00:00Z' }],
+      issues: [{ number: 1603, createdAt: '2025-12-01T00:00:00Z', body: '', comments: [] }],
+    };
+    expect(leadTimes(early)[0]).toMatchObject({ hours: 0, early: true });
+    expect(summarize(early).leadTime?.early).toBe(1);
+    expect(summarize({ ...sized, epicStart: null }).leadTime).toBeNull();
+  });
+});
+
+describe('open issues before and after (#1856)', () => {
+  it('are shown beside the previous Epic, and n/a where they were not counted', () => {
+    const s = summarize({ ...facts, openBefore: 70, openAfter: 58 });
+    // An earlier scorecard recorded neither: its column says n/a.
+    const old = readSummary(formatScorecard(summarize(facts), null, 'o/r'));
+    const before = { ...old!, epic: 1400 };
+    delete before.openBefore;
+    delete before.openAfter;
+    delete before.leadTime;
+    const md = formatScorecard(s, before, 'o/r');
+    expect(md).toContain("| Open issues, just before the Epic's issue was filed | 70 | n/a |");
+    expect(md).toContain('| Open issues, an hour after the final merge | 58 | n/a |');
+    expect(md).toContain('| Every fixed issue (how many: median, 90th percentile) | n/a | n/a |');
+  });
+});
+
+describe('what it reads from GitHub (#1944)', () => {
+  /** A GraphQL stub that answers each call with the next of `answers`, or throws one. */
+  const stub = (answers: unknown[]) => {
+    const calls: Record<string, unknown>[] = [];
+    return {
+      calls,
+      gh: {
+        owner: 'o',
+        name: 'r',
+        graphql: (_query: string, variables: Record<string, unknown>) => {
+          calls.push(variables);
+          const next = answers.shift();
+          return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+        },
+      },
+    };
+  };
+  const page = (numbers: number[], next: string | null) => ({
+    repository: {
+      milestone: {
+        issues: {
+          pageInfo: { hasNextPage: next !== null, endCursor: next },
+          nodes: numbers.map((number) => ({
+            number,
+            createdAt: '2026-01-01T00:00:00Z',
+            body: '',
+            comments: { nodes: [{ body: 'Size: S', authorAssociation: 'OWNER' }] },
+          })),
+        },
+      },
+    },
+  });
+
+  it("reads every page of a milestone's issues, with their comments", async () => {
+    const { gh, calls } = stub([page([1, 2], 'c1'), page([3], null)]);
+    const issues = await milestoneIssues(gh, 4);
+    expect(issues.map((issue) => issue.number)).toEqual([1, 2, 3]);
+    expect(issues[0]?.comments).toEqual([{ body: 'Size: S', authorAssociation: 'OWNER' }]);
+    expect(calls.map((call) => call['after'])).toEqual([null, 'c1']);
+  });
+
+  it("fails on a milestone that isn't there or a GraphQL error, never reads as none", async () => {
+    await expect(
+      milestoneIssues(stub([{ repository: { milestone: null } }]).gh as never, 4),
+    ).rejects.toThrow("milestone 4 isn't there");
+    await expect(
+      milestoneIssues(stub([new Error('[{"message":"x"}]')]).gh as never, 4),
+    ).rejects.toThrow('x');
+  });
+
+  it('counts the issues open at a moment: open now, or closed after it, filed before it', async () => {
+    const queries: string[] = [];
+    const gh = {
+      owner: 'o',
+      name: 'r',
+      count: (q: string) => {
+        queries.push(q);
+        return Promise.resolve(q.includes('is:open') ? 50 : 24);
+      },
+    };
+    expect(await openAt(gh as never, '2026-01-01T00:00:00Z')).toBe(74);
+    expect(queries).toEqual([
+      'repo:o/r is:issue created:<2026-01-01T00:00:00Z is:open',
+      'repo:o/r is:issue created:<2026-01-01T00:00:00Z closed:>2026-01-01T00:00:00Z',
+    ]);
+    const failing = { ...gh, count: () => Promise.reject(new Error('403 rate limit')) };
+    await expect(openAt(failing as never, '2026-01-01T00:00:00Z')).rejects.toThrow('403');
   });
 });

@@ -24,7 +24,9 @@ function takesText(element: Element): boolean {
 /**
  * Whether Undo and Redo are the document's: this window has the keys (`windowHasKeys`; a menu bar
  * that is this window's serves Preferences too, whose fields are in no page of this one), and no
- * text field outside the editor has the focus in it.
+ * text field has the focus. A text field keeps its own history wherever it is, the comment boxes
+ * of the rail too, which are inside the editor's element (#1716): only what is editable of the
+ * editor itself is the document's.
  */
 export function historyIsDocuments(
   editor: Element,
@@ -32,7 +34,14 @@ export function historyIsDocuments(
   windowHasKeys: boolean,
 ): boolean {
   if (!windowHasKeys) return false;
-  if (!active || editor.contains(active)) return true;
+  if (!active) return true;
+  if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+    return !takesText(active);
+  }
+  // Editable text inside the editor that is no field is the document's. Every box of the rail, Ask
+  // and the find bar is a textarea or an input; a box made editable some other way would have to
+  // be named here.
+  if (editor.contains(active)) return true;
   return !takesText(active);
 }
 

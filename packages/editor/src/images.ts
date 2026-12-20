@@ -8,6 +8,8 @@ import { syntaxTree } from '@codemirror/language';
 import { Facet, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { ImageSpot } from './api.ts';
+import { EMPTY_LINE_HOLD } from './blocks/edits.ts';
+import { openBlock } from './blocks/open.ts';
 import { pageScroller } from './edge-scroll.ts';
 import { dropLine, gapAfter, nearestGap, PROJECT_IMAGE_TYPE } from './image-drop.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
@@ -163,8 +165,11 @@ const SYNTAX_LINE = /^[ \t|:]*(?:[-=*_][ \t|:]*){3,}$/;
 function inBlockSyntax(state: EditorState, pos: number): boolean {
   const line = state.doc.lineAt(pos);
   // A blank line between blocks: a link there would join the block after it. (The empty last line
-  // of the document takes it as typing there does.)
-  if (line.text.trim() === '' && line.number < state.doc.lines) return true;
+  // of the document takes it as typing there does, and so does the empty line the caret is on
+  // after Return: a paragraph of its own, in its block's quotes and items.)
+  if (line.text.trim() === '' && line.number < state.doc.lines && !onOpenLine(state, pos)) {
+    return true;
+  }
   if (SYNTAX_LINE.test(line.text)) return true;
   // In or after the closing `#`s of a heading, which would be text then.
   const closing = /^ {0,3}#{1,6}[ \t].*?([ \t]+#+[ \t]*)$/.exec(line.text);
@@ -191,10 +196,38 @@ function inBlockSyntax(state: EditorState, pos: number): boolean {
   // The end of the markers, without the space after the last one.
   const markers = prefix.replace(/[ \t]+$/, '').length;
   const at = pos - line.from;
+  // The empty paragraph Return opened in a quote, where its line is the quote's `>` alone: what is
+  // written at its end is the paragraph's text, as what is typed there is.
+  if (at === line.text.length && /^[ \t>]+$/.test(line.text) && onOpenLine(state, pos))
+    return false;
   // At the end of the markers: before their space, or at the end of a line that is markers alone.
   return (
     at < markers || (at === markers && (markers < prefix.length || markers === line.text.length))
   );
+}
+
+/**
+ * Whether `pos` is on the empty line Return or Shift-Return opened (`blocks/open.ts`): the empty
+ * paragraph, with the indent of the item it is in, or the line that holds a no-break space. It
+ * looks like a blank line between blocks and is a place to write on, as typing there does (#1886).
+ */
+function onOpenLine(state: EditorState, pos: number): boolean {
+  const open = openBlock(state);
+  return !!open && pos >= open.empty.from && pos <= open.empty.to;
+}
+
+/**
+ * The range an image written at `range` replaces: on the empty line Shift-Return opened, the
+ * no-break space that holds the line with it, which the first thing written there replaces, as the
+ * first character typed does (`blocks/shift-line.ts`), so that the file never gets it.
+ */
+function overHold(state: EditorState, range: { from: number; to: number }) {
+  const open = openBlock(state);
+  if (!open?.line || range.from !== range.to || !onOpenLine(state, range.from)) return range;
+  const at = range.from;
+  if (state.sliceDoc(at, at + 1) === EMPTY_LINE_HOLD) return { from: at, to: at + 1 };
+  if (state.sliceDoc(at - 1, at) === EMPTY_LINE_HOLD) return { from: at - 1, to: at };
+  return range;
 }
 
 /** The blocks of HTML, whose first line opens them. */
@@ -388,7 +421,7 @@ export function imageSpot(
       : at || main.empty || rectOf(state)
         ? { from: main.head, to: main.head }
         : { from: main.from, to: main.to };
-  return holdSpot(view, range, notice);
+  return holdSpot(view, overHold(state, range), notice);
 }
 
 /**
@@ -439,6 +472,20 @@ function keepAbove(view: EditorView, pos: number): () => void {
     else for (const type of events) doc.removeEventListener(type, mine, { capture: true });
   };
   return () => void win.requestAnimationFrame(settle);
+}
+
+/**
+ * `pos`, or the start of the range the caret steps over that `pos` is inside: the end of the links
+ * where Track Changes closed its insertion after them and hidden lines follow the closer (the blank
+ * lines under an empty paragraph, the ledger), so that the caret never rests inside what it steps over.
+ */
+function outOfHidden(view: EditorView, pos: number): number {
+  for (const source of view.state.facet(EditorView.atomicRanges)) {
+    for (let range = source(view).iter(); range.value && range.from < pos; range.next()) {
+      if (pos < range.to) return range.from;
+    }
+  }
+  return pos;
 }
 
 function holdSpot(
@@ -523,7 +570,12 @@ function holdSpot(
         // image all the same (`freshImageField`).
         view.dispatch({ selection: { anchor: end.to }, scrollIntoView: true });
         // Where the caret rests: the end of the links, or in front of the hidden closer that ends
-        // the body's text when that is where the end is (#393).
+        // the body's text when that is where the end is (#393), and in front of a closer that
+        // hidden lines follow, never between the two.
+        const rests = outOfHidden(view, view.state.selection.main.head);
+        if (rests !== view.state.selection.main.head) {
+          view.dispatch({ selection: { anchor: rests }, scrollIntoView: true });
+        }
         view.dispatch({ effects: freshImageEffect.of(view.state.selection.main.head) });
       }
       return true;
