@@ -2104,10 +2104,10 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. A heading and a table cell
-  are one line in Markdown: Shift-Return is refused inside them, with a word of why, and over a
-  selection there it refuses before it deletes anything. At a heading's start or end it does what
-  Return does (an empty paragraph beside it).
+  does. A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  and over a selection there it refuses before it deletes anything. At a heading's start or end it
+  does what Return does (an empty paragraph beside it). A table cell is one line too, and there
+  Return and Shift-Return write a line break as `<br>` (§5.8).
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
@@ -2188,8 +2188,9 @@ syntax Markdown needs, and never shows them.
   Return or a letter would replace and leave `##alpha`, no heading). Return over the break alone
   changes nothing and leaves the caret at the start of the text below, as Word does.
 
-Where Redlines departs from Word, and why: Return in an empty paragraph does nothing, because
-Markdown has no form for a second empty paragraph; a hard break is a backslash, not two trailing
+Where Redlines departs from Word, and why: Return in an empty paragraph at the top level writes a
+line that holds only `&nbsp;` (above), because Markdown has no form for an empty paragraph; a hard
+break is a backslash, not two trailing
 spaces, because it survives editors that trim spaces; Backspace and Delete never take a character out of a code fence (the code would stop being code, and the fences after it would pair up differently) nor join text into code or a
 table; and Return in a table cell writes a line break in the cell (`<br>`), as the other word
 processors start a new paragraph there (§5.8).
