@@ -192,14 +192,29 @@ describe('deleting the first block of an item, beside its neighbors (#1519)', ()
     );
   }
 
-  it("another person's deletion of the next block: decided first", () => {
+  // Bo's deletion of the block after it, an item after that. It is written with the break in front
+  // of the block now (`deleted-blocks-container.test.ts`), and Ada's deletion beside it reads alike
+  // in every order: before, Bo's opener stood at the left edge, between the two items, the file read
+  // as two lists, and Ada's deletion was refused beside it.
+  it("another person's deletion of the next block: written", () => {
     const text = bos(file('- One\n\n- Two\n\n  Three.\n\n- Four'), 'Three.', '');
-    expect(message(() => deleted(text, 'Two'))).toBe(
-      "This edit can't be tracked beside Bo Chen's change to the block next to it.",
-    );
+    const out = deleted(text, 'Two');
+    expect(newestView(out).text.trimEnd()).toBe('- One\n\n- Four');
+    expectSound('beside', out);
     // Without a sibling after it, the deletion is written, and reads alike.
     const alone = bos(file('- One\n\n- Two\n\n  Three.'), 'Three.', '');
     expectSound('alone', deleted(alone, 'Two'));
+  }, 60_000);
+
+  // A file that holds their opener at the left edge already, as it was written before: no write
+  // beside it reads alike, and no unit holds it, so their change is decided first.
+  it("another person's deletion at the left edge, in a file written before: decided first", () => {
+    const text = file('- One\n\n- Two\n\n<!--del bbbb   Three.\\n\\n-->\n\n- Four', {
+      bbbb: 'bo',
+    });
+    expect(message(() => deleted(text, 'Two'))).toBe(
+      "This edit can't be tracked beside Bo Chen's change to the block next to it.",
+    );
   }, 60_000);
 
   // The review of #1687: a task item's text deleted where the next item's text comes up to its box
