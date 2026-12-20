@@ -1013,8 +1013,11 @@ export async function prove(args) {
         );
       }
     }
-    const { body } = await gh.fetch(`/repos/${gh.owner}/${gh.name}/commits/${sha}`);
-    proof.sha = /** @type {{ sha: string }} */ (body).sha;
+    const seenOn = sha;
+    const found = await gh.fetch(`/repos/${gh.owner}/${gh.name}/commits/${seenOn}`).catch(() => {
+      throw new Error(`GitHub has no commit ${seenOn.slice(0, 9)}: push it, or give \`--sha\``);
+    });
+    proof.sha = /** @type {{ sha: string }} */ (found.body).sha;
   }
   if (args.file) {
     // The Test Drive page's source names its build by the commit in the build tag.
