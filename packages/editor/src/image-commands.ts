@@ -1,7 +1,7 @@
 // The commands of an image's size and alignment (#526), for a host's Image menu: Small, Medium and
 // Large are a fraction of the text column, Original size takes the width away, and each of the
-// alignments writes where the image stands in its line (the left is no alignment). All of them act on the image under the
-// caret or in the selection (`image-size.ts`).
+// alignments writes where the image stands in its line (the left is no alignment). All of them act
+// on the image under the caret or in the selection (`image-size.ts`).
 
 import type { EditorCommand } from './api.ts';
 import {
