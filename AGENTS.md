@@ -248,7 +248,10 @@ repo root.
   `REDLINES_SIZE=epic`, and both checks let the JavaScript go past its budget by the file's Epic
   allowance (48 KB), with a warning, so that lanes landing in parallel don't fail it in turn or
   wait for a raise; the pull request from the Epic to main is held to the budgets, which the
-  Epic's sweep sets to what the Epic measures
+  Epic's sweep sets to what the Epic measures. Before the check, `size` prints where the bundle's
+  bytes are, per module (`size-report`, `apps/website-embed/scripts/size-report.ts`; it fails
+  nothing, and `--files <module>`, `--json <file>` and `--against <file>` say more);
+  [docs/research/embed-size.md](docs/research/embed-size.md) is the map of what the bundle is made of
 
 ## CI (`.github/workflows/`)
 
