@@ -48,19 +48,20 @@ The checks, for every format and engine:
 
 6. **A grid table** (markdown engine; format §9.7, #1901). pandoc reads a grid table by its lines, so
    an edit in one must leave lines it still reads as a table. A second probe has two grid tables,
-   one with cells over several rows and columns, and five files of it are rendered: the tables as
+   one with cells over several rows and columns, and six files of it are rendered: the tables as
    written; with edits made with Track Changes off (text typed past a cell's padding, Return in a
    cell, a deletion across a rule, a letter in a cell over two columns); with tracked edits pending;
-   with those accepted; and one with a line a character too long, which is what an edit used to
-   write. The check reads the output's text for the rules of a table (`+---`, which pandoc writes
-   as dashes): the broken file must show them, or the check gives no verdict for that format
-   (a skip), and the others must not. The file with tracked edits must also read as the accepted
-   one.
+   with those accepted; and two guards, which are what an edit used to write: a line a character
+   too long, and a marker in a cell. A render is judged by the text between the paragraphs around
+   the tables: every word of the cells must be there, and no bar and no rule (`+---`, which pandoc
+   writes as dashes) may show, since pandoc gives a grid it can't follow as text or leaves rows
+   out. The guards must fail that, and each says what pandoc made of it; where pandoc reads one
+   whole, it is a skip. The file with tracked edits must also read as the accepted one.
 
 `src/quarto-check.node.test.ts` holds the part that needs no Quarto: the probe is marked at those
 places, no marker stands on a fence line or inside the reference, and accept and reject give files
 that differ; and the grid probe's tables have lines of one length with no marker on them, in every
-file but the broken one.
+file but the guards, and hold the words the check looks for.
 
 ## In CI
 

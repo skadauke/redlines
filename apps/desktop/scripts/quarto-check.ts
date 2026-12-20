@@ -139,10 +139,13 @@ const SPANS = [
  * one must leave lines it still reads as a table. `plain` is two grid tables as written; `edited`
  * has edits made with Track Changes off (typed past the padding, Return in a cell, a deletion
  * across a rule, a letter in a cell over two columns); `marked` has tracked ones, and `accepted`
- * is `marked` with them accepted. `broken` is what an edit used to write, a line one character
- * longer: the check's guard, which must show its pluses and dashes.
+ * is `marked` with them accepted. `long` and `marker` are what an edit used to write, a line one
+ * character longer and a marker in a cell: the check's guards, which must not read as the tables.
  */
-export function gridProbe(): Record<'plain' | 'broken' | 'edited' | 'marked' | 'accepted', string> {
+export function gridProbe(): Record<
+  'plain' | 'long' | 'marker' | 'edited' | 'marked' | 'accepted',
+  string
+> {
   const plain = [
     '---',
     'title: "Grid probe"',
@@ -174,17 +177,47 @@ export function gridProbe(): Record<'plain' | 'broken' | 'edited' | 'marked' | '
   marked = edit(marked, 'Earth', 'Mars');
   return {
     plain,
-    broken: plain.replace('| Apples  |', '| Applesx  |'),
+    long: plain.replace('| Apples  |', '| Applesx  |'),
+    marker: plain.replace('| Apples  |', '| Apples<!--ins kmr5-->x<!--/kmr5-->  |'),
     edited,
     marked,
     accepted: applyChanges(marked, acceptAll(marked)),
   };
 }
 
-/** Whether a rendered text shows the rules of a grid table: pandoc read a paragraph, not a table. */
-export function showsGrid(text: string): boolean {
-  // pandoc writes three hyphens as a dash, and some writers put a backslash in front of each.
-  return /\+[-—–=:]{3,}|[-—–=:]{3,}\+/.test(text.replace(/\\/g, ''));
+/** The words of the probe's cells: as written, after the untracked edits, after the tracked ones. */
+export const GRID_WORDS = {
+  plain: [
+    ...['Fruit', 'Notes', 'Apples', 'red', 'green', 'Pears', 'soft'],
+    ...['Property', 'Earth', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+  ],
+  edited: [
+    ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft'],
+    ...['Propertyx', 'Earth', '14', 'max', '56.7'],
+  ],
+  marked: [
+    ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft'],
+    ...['Property', 'Mars', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+  ],
+};
+
+/**
+ * What is wrong with a render of the grid probe, or null where its tables came out as tables: every
+ * word of the cells is there, between the paragraphs around the tables, and no bar or rule shows.
+ * pandoc gives a grid it can't follow as text with its bars, or leaves rows out: both are seen.
+ */
+export function gridProblem(text: string, words: readonly string[]): string | null {
+  const from = text.indexOf('Before the tables.');
+  const to = text.lastIndexOf('After the tables.');
+  if (from < 0 || to < from) return 'the paragraphs around the tables are not in the output';
+  // Some writers put a backslash in front of a character; pandoc writes three hyphens as a dash.
+  const part = text.slice(from, to).replace(/\\/g, '');
+  const said = `: "${part.slice(0, 240)}"`;
+  const missing = words.find((word) => !part.includes(word));
+  if (missing !== undefined) return `"${missing}" is missing${said}`;
+  if (/\+[-—–=:]{3,}|[-—–=:]{3,}\+/.test(part)) return `a rule shows${said}`;
+  if (part.includes('|')) return `a bar shows${said}`;
+  return null;
 }
 
 /** The text of a rendered file, as one line, to compare two renders of the same words. */
@@ -358,35 +391,39 @@ function checkGrid(dir: string, format: Format): Result[] {
       writeFileSync(join(dir, `grid-${name}.qmd`), files[name]);
       text[name] = textOf(format, render(dir, `grid-${name}.qmd`, format, `g-${name}`));
     }
-    if (!showsGrid(text.broken) || showsGrid(text.plain)) {
-      // The check can't tell a table from its lines in this format's text: no verdict.
+    const plain = gridProblem(text.plain, GRID_WORDS.plain);
+    say(
+      'grid tables as written are tables',
+      plain ? 'fail' : 'pass',
+      plain ?? 'every word, no bar',
+    );
+    // The guards: what an edit wrote before. Where pandoc reads one whole, the check learned
+    // nothing from it, which is no failure of the edits.
+    for (const [name, what] of [
+      ['long', 'a line one character too long'],
+      ['marker', 'a marker in a cell'],
+    ] as const) {
+      const broken = gridProblem(text[name], GRID_WORDS.plain);
       say(
-        'a grid table',
-        showsGrid(text.plain) ? 'fail' : 'skip',
-        showsGrid(text.plain)
-          ? 'the tables as written show their rules: pandoc reads no grid table here'
-          : 'a broken grid shows no rules in this format, so the check can’t tell',
+        `a grid table with ${what} is no table (the guard)`,
+        broken ? 'pass' : 'skip',
+        broken ?? 'pandoc reads it whole here',
       );
-      return results;
     }
-    const whole = !showsGrid(text.edited) && text.edited.includes('Apples and plums');
+    const edited = gridProblem(text.edited, GRID_WORDS.edited);
     say(
       'a grid table edited with Track Changes off is a table',
-      whole ? 'pass' : 'fail',
-      whole
-        ? 'no rule shows, and the typed text is there'
-        : `the output: ${text.edited.slice(0, 300)}`,
+      edited ? 'fail' : 'pass',
+      edited ?? 'every word, no bar',
     );
+    const marked = gridProblem(text.marked, GRID_WORDS.marked);
     const same = text.marked === text.accepted;
-    const table = !showsGrid(text.marked) && text.marked.includes('Mars');
     say(
       'a tracked edit in a grid table renders as accepted, as a table',
-      same && table ? 'pass' : 'fail',
+      same && !marked ? 'pass' : 'fail',
       !same
         ? `differs: ${firstDifference(text.marked, text.accepted)}`
-        : table
-          ? 'same text, and no rule shows'
-          : `the output: ${text.marked.slice(0, 300)}`,
+        : (marked ?? 'same text, every word, no bar'),
     );
   } catch (error) {
     say(

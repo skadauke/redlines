@@ -5,7 +5,7 @@
 
 import { acceptAll, applyChanges, newestView, rejectAll } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
-import { gridProbe, probe, showsGrid, withMarks } from '../scripts/quarto-check.ts';
+import { GRID_WORDS, gridProblem, gridProbe, probe, withMarks } from '../scripts/quarto-check.ts';
 
 describe('the Quarto check’s probe', () => {
   for (const engine of ['markdown', 'knitr', 'jupyter'] as const) {
@@ -66,10 +66,22 @@ describe('the Quarto check’s grid table probe', () => {
     expect(newestView(files.marked).text.trim()).toBe(newestView(files.accepted).text.trim());
   });
 
-  it('has a broken table for its guard, and can tell rules in a text', () => {
-    expect(grids(files.broken)[0]!.some((line) => line.length !== 21)).toBe(true);
-    expect(showsGrid('+———+———+ | Fruit | Notes |')).toBe(true);
-    expect(showsGrid('+\\-\\-\\-\\-+')).toBe(true);
-    expect(showsGrid('Fruit Notes Apples - red')).toBe(false);
+  it('has two broken tables for its guards', () => {
+    expect(grids(files.long)[0]!.some((line) => line.length !== 21)).toBe(true);
+    expect(grids(files.marker)[0]!.join('\n')).toContain('<!--ins');
+  });
+
+  it('has the words it looks for in each file, and tells a table from its lines', () => {
+    for (const name of ['plain', 'edited', 'marked'] as const) {
+      const view = newestView(files[name]).text;
+      for (const word of GRID_WORDS[name]) expect(view, `${name}: ${word}`).toContain(word);
+    }
+    const around = (inside: string) => `Before the tables. ${inside} After the tables.`;
+    expect(gridProblem(around('Fruit Notes Apples red'), ['Fruit', 'Apples'])).toBeNull();
+    expect(gridProblem(around('Fruit Notes'), ['Fruit', 'Apples'])).toMatch(/^"Apples" is missing/);
+    expect(gridProblem(around('+———+ Fruit Apples'), ['Fruit', 'Apples'])).toMatch(/^a rule shows/);
+    expect(gridProblem(around('+\\-\\-\\-\\-+ Fruit'), ['Fruit'])).toMatch(/^a rule shows/);
+    expect(gridProblem(around('Fruit | Apples'), ['Fruit', 'Apples'])).toMatch(/^a bar shows/);
+    expect(gridProblem('Fruit Apples', ['Fruit'])).toMatch(/^the paragraphs around/);
   });
 });
