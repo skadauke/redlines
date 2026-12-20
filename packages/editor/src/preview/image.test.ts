@@ -4,7 +4,7 @@ import { EditorView, type WidgetType } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { previewDecorations } from './decorations.ts';
-import { imagePress } from './image.ts';
+import { imagePress, pictureAt } from './image.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -63,6 +63,58 @@ describe('a picture on a line of its own (#1552)', () => {
     expect(before ?? after, 'the rule is in the theme').toBeDefined();
     expect(before).toMatch(/position:\s*absolute/);
     expect(after).toMatch(/position:\s*absolute/);
+  });
+});
+
+describe('a picture’s move handle (#1883)', () => {
+  const DOC = 'Before\n\n![A cat](cat.png)\n\nAfter';
+  const from = DOC.indexOf('![');
+  const to = DOC.indexOf(')') + 1;
+
+  it('is at the top left of a picture on a line of its own, as a table’s is, and only there', () => {
+    const [own] = drawn(editorWith(DOC, local, 0));
+    expect(own?.querySelectorAll('.rl-image-move')).toHaveLength(1);
+    expect(own?.querySelector('.rl-image-frame > .rl-image-move')).not.toBeNull();
+    expect(own?.querySelector('.rl-image-move svg')).not.toBeNull();
+    // In a line of text, a picture is no block: nothing to move it by.
+    const [inline] = drawn(editorWith('Before ![A cat](cat.png) after', local, 0));
+    expect(inline?.querySelector('.rl-image-move')).toBeNull();
+    // Its alt text alone has no handles.
+    const [missing] = drawn(editorWith(DOC, () => null, 0));
+    expect(missing?.querySelector('.rl-image-move')).toBeNull();
+  });
+
+  it('selects the picture on a press, and the press is the handle’s', () => {
+    const editor = editorWith(DOC, local, 0);
+    const handle = editor.view.contentDOM.querySelector<HTMLElement>('.rl-image-move')!;
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+    handle.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    const { main } = editor.view.state.selection;
+    expect([main.from, main.to]).toEqual([from, to]);
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(editor.getDoc()).toBe(DOC);
+  });
+
+  it('selects nothing on a Control-click, which is a right-click on a Mac', () => {
+    const editor = editorWith(DOC, local, 0);
+    const handle = editor.view.contentDOM.querySelector<HTMLElement>('.rl-image-move')!;
+    handle.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }),
+    );
+    expect(editor.view.state.selection.main.empty).toBe(true);
+  });
+
+  it('is the picture’s, for a right-click: the picture under a handle or the picture itself', () => {
+    const editor = editorWith(DOC, local, 0);
+    const { contentDOM } = editor.view;
+    for (const selector of ['.rl-image', '.rl-image-frame', '.rl-image-move', '.rl-image-handle']) {
+      expect(pictureAt(editor.view, contentDOM.querySelector(selector)!), selector).toEqual({
+        from,
+        to,
+      });
+    }
+    expect(pictureAt(editor.view, contentDOM.querySelector('.cm-line')!)).toBeNull();
   });
 });
 

@@ -142,36 +142,23 @@ test.describe('table handles @tables', () => {
   });
 
   for (const scheme of ['light', 'dark'] as const) {
-    test(`a grip's menu is used from the keyboard, and the chosen item looks like one under the pointer (${scheme})`, async ({
+    test(`a grip's right-click opens the toolbar's Table menu, whose items act on its row (${scheme})`, async ({
       start,
     }) => {
       const j = await open(start, scheme);
       await j.page.locator('.rl-grip').first().click({ button: 'right' });
-      const menu = j.page.locator('.rl-grip-menu');
+      // The toolbar at the pointer, with the Table menu down for the row (#1883).
+      const menu = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
       await expect(menu).toBeVisible();
-      await j.press('ArrowDown');
-      await j.press('ArrowDown');
-      const chosen = j.page.locator('.rl-grip-item:focus');
-      await expect(chosen, 'the second item is chosen').toHaveText('Insert Row Below');
-      const background = (locator: typeof chosen) =>
-        locator.evaluate((el) => getComputedStyle(el).backgroundColor);
-      const byKeys = await background(chosen);
-      await j.shot(`grip-menu-keys-${scheme}`);
-      // The same item under the pointer.
-      await j.page.mouse.move(0, 0);
-      await j.page.locator('.rl-grip-item', { hasText: 'Delete Table' }).hover();
-      const hovered = await background(
-        j.page.locator('.rl-grip-item', { hasText: 'Delete Table' }),
-      );
-      expect(byKeys, 'chosen with the keys looks as under the pointer').toBe(hovered);
+      await expect(j.page.locator('.rl-grip-menu'), 'no menu of the grip’s own').toHaveCount(0);
+      await j.shot(`grip-table-menu-${scheme}`);
+      // The toolbar goes, with its menu, and the pointer finds the grips again.
       await j.press('Escape');
-      await expect(menu).toBeHidden();
-      // Return runs the chosen item.
+      if (await j.page.locator('.rl-toolbar').isVisible()) await j.press('Escape');
+      await expect(j.page.locator('.rl-toolbar')).toBeHidden();
       await j.hover('1');
       await j.page.locator('.rl-grip').first().click({ button: 'right' });
-      await j.press('ArrowDown');
-      await j.press('ArrowDown');
-      await j.press('Enter');
+      await menu.locator('[data-command="table.insertRowBelow"]').click();
       await expect(menu).toBeHidden();
       expect(await j.text(), 'a row was inserted below the first').toMatch(
         /\| 1 \| 2 \|\n\|\s+\|\s+\|\n\| 3 \| 4 \|/,

@@ -556,6 +556,35 @@ export const baseThemeSpec: ThemeSpec = {
   },
   '.rl-image-frame:hover .rl-image-handle, .rl-image:not(.rl-image-own):hover .rl-image-handle, .rl-image-resizing .rl-image-handle':
     { opacity: '1' },
+  // The move handle of a picture on a line of its own (#1883): a table's, at the top left, outside
+  // the corner, and shown with the resize handles. A drag from it moves the picture, a click selects
+  // it.
+  '.rl-image-move': {
+    position: 'absolute',
+    right: 'calc(100% + 2px)',
+    bottom: 'calc(100% + 2px)',
+    boxSizing: 'border-box',
+    width: '20px',
+    height: '20px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: '4px',
+    backgroundColor: '#fff',
+    color: 'rgba(0, 0, 0, 0.7)',
+    boxShadow: '0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35)',
+    cursor: 'grab',
+    opacity: '0',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+  },
+  '.rl-image-move:hover': { backgroundColor: '#f0f0f0', color: '#000' },
+  '.rl-image-move:active': { cursor: 'grabbing' },
+  '.rl-image-move svg': { width: '14px', height: '14px', pointerEvents: 'none' },
+  // Where that is outside the text column (a column-wide picture): above its left edge.
+  '.rl-handle-in-left .rl-image-move': { right: 'auto', left: '0' },
+  '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move': { opacity: '1' },
+  '.rl-image-resizing .rl-image-move': { opacity: '0' },
   // The line a dragged image file shows between blocks (#681), the faint blue of every drop marker.
   '.rl-drop-line': {
     position: 'absolute',

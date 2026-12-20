@@ -12,7 +12,12 @@ import {
   touchedRows,
   wholeRect,
 } from '@redlines/editor';
-import { CONTEXT_MENU_EVENT, type ContextMenuOffer } from '@redlines/plugin-api/context-menu';
+import {
+  CONTEXT_MENU_EVENT,
+  type ContextMenuOffer,
+  OBJECT_MENU_EVENT,
+  type ObjectMenuRequest,
+} from '@redlines/plugin-api/context-menu';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTables } from './index.ts';
 
@@ -996,5 +1001,72 @@ describe('a right-click on the corner widget and the + strips (#1575)', () => {
     stop();
     expect(offers).toEqual([]);
     expect(event.defaultPrevented, 'the app answers it, with no menu').toBe(false);
+  });
+});
+
+describe('a right-click on a handle opens the Table menu where a toolbar answers (#1883)', () => {
+  const colX = (n: number) => LEFT + n * 200 + 100;
+  const colGrip = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-col-grip');
+  /** A toolbar, as the desktop's answers: it takes every request for the Table menu. */
+  const answer = (editor: Editor) => {
+    const asked: ObjectMenuRequest[] = [];
+    const offers: ContextMenuOffer[] = [];
+    const stop = new AbortController();
+    editor.view.dom.addEventListener(
+      OBJECT_MENU_EVENT,
+      (event) => {
+        asked.push((event as CustomEvent<ObjectMenuRequest>).detail);
+        event.preventDefault();
+      },
+      { signal: stop.signal },
+    );
+    document.addEventListener(
+      CONTEXT_MENU_EVENT,
+      (offer) => offers.push((offer as CustomEvent<ContextMenuOffer>).detail),
+      { signal: stop.signal },
+    );
+    return { asked, offers, stop: () => stop.abort() };
+  };
+  const ownMenu = (editor: Editor) => editor.view.dom.querySelector('.rl-grip-menu');
+
+  it('for a row’s handle, with its row selected, and no menu of the handle’s own', () => {
+    const editor = mount();
+    const { asked, stop } = answer(editor);
+    move(editor, LEFT + 50, rowY(2));
+    mouse(grip(editor)!, 'contextmenu', { clientX: 60, clientY: rowY(2) });
+    stop();
+    expect(asked).toEqual([{ menu: 'table', x: 60, y: rowY(2) }]);
+    expect(touchedRows(editor.view.state)).toMatchObject({ first: 2, last: 2, rectangle: true });
+    expect(ownMenu(editor)).toBeNull();
+  });
+
+  it('for a column’s handle, with its column selected', () => {
+    const editor = mount();
+    const { asked, stop } = answer(editor);
+    move(editor, colX(1), TOP - 10);
+    mouse(colGrip(editor)!, 'contextmenu', { clientX: colX(1), clientY: TOP - 10 });
+    stop();
+    expect(asked.map((a) => a.menu)).toEqual(['table']);
+    expect(touchedCols(editor.view.state)).toMatchObject({ first: 1, last: 1, rectangle: true });
+    expect(ownMenu(editor)).toBeNull();
+  });
+
+  it('for the corner, with the whole table selected, and nothing offered to the app', () => {
+    const editor = mount();
+    const { asked, offers, stop } = answer(editor);
+    move(editor, LEFT + 100, TOP + 60);
+    const event = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 90,
+      clientY: 90,
+      button: 2,
+    });
+    editor.view.dom.querySelector('.rl-table-select')!.dispatchEvent(event);
+    stop();
+    expect(event.defaultPrevented).toBe(true);
+    expect(asked).toEqual([{ menu: 'table', x: 90, y: 90 }]);
+    expect(offers).toEqual([]);
+    expect(touchedRows(editor.view.state)).toMatchObject({ first: 0, last: 3, rectangle: true });
   });
 });

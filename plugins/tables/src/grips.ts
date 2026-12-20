@@ -43,7 +43,7 @@ import {
   type Table,
   type TableCell,
 } from '@redlines/editor';
-import { offerContextMenu } from '@redlines/plugin-api/context-menu';
+import { offerContextMenu, openObjectMenu } from '@redlines/plugin-api/context-menu';
 import { beginDrag, DRAG_SLOP, type Drag } from './drag.ts';
 import { boundariesOf, colBoundariesOf, PLUS_REACH, plusBoundary } from './plus.ts';
 
@@ -725,8 +725,9 @@ class Grips {
 
   /**
    * A right-click on the corner widget (#1575; WebKit's own menu, Writing Tools and Speech, showed
-   * there): the whole table is selected, as a press does, and its menu is offered to the app, which
-   * draws it at the pointer in the row and column handles' look.
+   * there): the whole table is selected, as a press does, and the toolbar opens at the pointer with
+   * the Table menu down (#1883). Where there is no toolbar, a menu of its own is offered to the app,
+   * which draws it at the pointer in the row and column handles' look.
    */
   private tableMenu(event: MouseEvent): void {
     const at = this.edgeOf;
@@ -735,12 +736,16 @@ class Grips {
     // A Control-click is a press and a right-click: the press is no drag or click now.
     this.press = null;
     const view = this.view;
+    this.selectTable(table);
+    if (openObjectMenu(view.dom, event, 'table')) {
+      this.hide();
+      return;
+    }
     // The rows are a command each, run when one is chosen, on the selection as it is then.
     const offered = offerContextMenu(event, [
       { label: 'Clear Contents', run: () => clearCells(view, cellsToClear(view.state)) },
       { label: 'Delete Table', run: () => deleteTable(view) },
     ]);
-    this.selectTable(table);
     if (offered) this.hide();
   }
 
@@ -889,7 +894,10 @@ class Grips {
     return { first: index, last: index };
   }
 
-  /** A right-click on a grip: its row or column is selected, and the menu opens at the pointer. */
+  /**
+   * A right-click on a grip: its row or column is selected, and the toolbar opens at the pointer with
+   * the Table menu down, for them (#1883); where there is no toolbar, the grip's own menu opens there.
+   */
   private menuOf(event: MouseEvent, axis: 'row' | 'col'): void {
     event.preventDefault();
     // A Control-click is a press and a right-click: the press is no drag or click now.
@@ -900,6 +908,10 @@ class Grips {
     const { first, last } = this.spanOf(axis, at.drawn, index, event.shiftKey);
     this.closeMenu();
     this.select(axis, at.drawn.table, first, last);
+    if (openObjectMenu(this.view.dom, event, 'table')) {
+      this.hide();
+      return;
+    }
     this.openMenu(event.clientX, event.clientY, { row: index, axis, drawn: at.drawn });
   }
 

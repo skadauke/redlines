@@ -9,6 +9,7 @@ import {
   type SpellChecker,
 } from '@redlines/editor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OBJECT_MENU_EVENT } from '@redlines/plugin-api/context-menu';
 import { createToolbar, type Toolbar, type ToolbarOptions, plugin } from './index.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
@@ -1591,6 +1592,72 @@ describe('the review card of a place (#1190)', () => {
     // With nothing of its own open, Escape is the toolbar's.
     key(more, 'Escape');
     expect(toolbar.isOpen()).toBe(false);
+  });
+});
+
+describe('an object’s menu (#1883)', () => {
+  const TABLE_COMMANDS = [...COMMANDS, command('table.deleteTable', { title: 'Delete Table' })];
+  const IMAGE_COMMANDS = [...COMMANDS, command('image.align.left', { title: 'Align Left' })];
+  const shownMenu = () =>
+    document
+      .querySelector<HTMLElement>('.rl-toolbar-menu:not([hidden])')
+      ?.getAttribute('aria-label');
+  const ask = (editor: Editor, menu: 'table' | 'image') => {
+    const event = new CustomEvent(OBJECT_MENU_EVENT, {
+      cancelable: true,
+      detail: { menu, x: 200, y: 150 },
+    });
+    editor.view.dom.dispatchEvent(event);
+    return event;
+  };
+
+  it('opens the toolbar at the pointer with the Table menu down, for a table’s handle', () => {
+    const { editor } = mount('Hello', {}, TABLE_COMMANDS);
+    const before = editor.view.state.selection;
+    const event = ask(editor, 'table');
+    expect(event.defaultPrevented).toBe(true);
+    expect(panelOf()?.hidden).toBe(false);
+    expect(panelOf()?.style.left).not.toBe('');
+    expect(shownMenu()).toBe('Table');
+    // The selection is the one the handle made.
+    expect(editor.view.state.selection.eq(before)).toBe(true);
+  });
+
+  it('is left to the handle where the toolbar has no right-click', () => {
+    const { editor } = mount('Hello', { contextMenu: false }, TABLE_COMMANDS);
+    expect(ask(editor, 'table').defaultPrevented).toBe(false);
+    expect(panelOf()?.hidden).toBe(true);
+  });
+
+  it('selects a picture right-clicked and opens with the Image menu down', () => {
+    const doc = 'Some text\n\n![A cat](cat.png)\n\nMore text';
+    const { editor } = mount(doc, {}, IMAGE_COMMANDS);
+    forceParsing(editor.view, doc.length, 1000);
+    const picture = editor.view.contentDOM.querySelector('.rl-image');
+    expect(picture).not.toBeNull();
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(doc.indexOf('!'));
+    const down = {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+      buttons: 2,
+      clientX: 120,
+      clientY: 90,
+    };
+    picture!.dispatchEvent(new MouseEvent('mousedown', down));
+    picture!.dispatchEvent(new MouseEvent('contextmenu', down));
+    const { from, to } = editor.view.state.selection.main;
+    expect([from, to]).toEqual([doc.indexOf('!'), doc.indexOf(')') + 1]);
+    expect(panelOf()?.hidden).toBe(false);
+    expect(shownMenu()).toBe('Image');
+  });
+
+  it('opens with no menu down for a right-click in the text', () => {
+    const { editor } = mount('Hello wrold there', {}, IMAGE_COMMANDS);
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(2);
+    rightClick(editor);
+    expect(panelOf()?.hidden).toBe(false);
+    expect(shownMenu()).toBeUndefined();
   });
 });
 
