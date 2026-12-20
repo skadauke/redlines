@@ -229,13 +229,15 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
       const code = el('code', 'rl-pref-code', command);
       install.append(code);
       if (deps.copy) {
-        const label = `Copy the command that installs ${agent.name}`;
+        // What is installed and updated is the program (#1870): Claude Code.
+        const label = `Copy the command that installs ${agent.program ?? agent.name}`;
         install.append(make('Copy', label, () => copy(command), busy));
       }
     }
     actions.replaceChildren();
     if (canUpdate) {
-      actions.append(make('Update', `Update ${agent.name}`, () => updateIt(), busy));
+      const program = agent.program ?? agent.name;
+      actions.append(make('Update', `Update ${program}`, () => updateIt(), busy));
     }
     if (canSignIn) {
       actions.append(make('Sign In', `Sign in to ${agent.name}`, () => signInIt(), busy));
@@ -278,7 +280,8 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
         // An update that ran and left the program as old as it was says what it said, as there
         // is nothing else to tell why: a package manager's list may lag the version needed.
         if (options?.updated && state?.found && !state.signedIn && state.reason === 'too-old') {
-          const was = state.version === undefined ? agent.name : `${agent.name} ${state.version}`;
+          // The version is the program's, and a name before it would read as a model (#1870).
+          const was = state.version === undefined ? agent.name : `version ${state.version}`;
           const words = options.updated.message;
           said.textContent = `The update ran, but ${was} is still too old.${words ? ` It said: ${words}` : ''}`;
         }

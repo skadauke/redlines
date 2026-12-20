@@ -137,9 +137,9 @@ const FILES_KEY = '⌃⌘S';
 const KEY_ROWS = {
   clean: 'View/Clean',
   redlines: 'View/Redlines',
-  raw: 'View/Raw',
+  raw: 'View/Plain',
   tracking: 'Review/Track Changes',
-  files: 'View/Show Files',
+  files: 'View/Show Sidebar',
 } as const;
 
 /**
@@ -207,8 +207,9 @@ export function createTitleBar(
 
   // Files, with its hover hint.
   const filesControl = element('div', 'rl-control rl-files-control');
-  const filesButton = iconButton('Show files', icon('files', 17));
+  const filesButton = iconButton('Show Sidebar', icon('files', 17));
   filesButton.classList.add('rl-files-button');
+  filesButton.dataset['tour'] = 'sidebar';
   filesControl.append(filesButton);
   const filesTip = createTip(filesControl, filesButton, 'rl-files-tip', {
     beforeShow: () => hideTips(),
@@ -528,7 +529,8 @@ export function createTitleBar(
 
   /** The icons' hints and keys, from the state and the keys now: what a click on each will do. */
   const drawHints = (next: TitleBarState) => {
-    const filesLabel = next.sidebarOpen ? 'Hide files' : 'Show files';
+    // The sidebar holds the files and the chat (#1892): the menu bar's name for it.
+    const filesLabel = next.sidebarOpen ? 'Hide Sidebar' : 'Show Sidebar';
     filesButton.setAttribute('aria-label', filesLabel);
     filesButton.setAttribute('aria-pressed', String(next.sidebarOpen));
     filesTip.set(filesLabel, keyShown('files', FILES_KEY));

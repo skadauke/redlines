@@ -122,6 +122,8 @@ function commands() {
     open: vi.fn(),
     openRecent: vi.fn(),
     clearRecent: vi.fn(),
+    goBack: vi.fn(),
+    goForward: vi.fn(),
     save: vi.fn(),
     saveAs: vi.fn(),
     saveCopyWithPictures: vi.fn(),
@@ -383,13 +385,13 @@ describe('the menu bar', () => {
     expect(setChecked).toHaveBeenCalledTimes(2);
   });
 
-  it('follows the sidebar in the label of Show Files', async () => {
+  it('follows the sidebar in the label of Show Sidebar', async () => {
     const menu = await createNativeMenu(modelOf(commands()));
-    const files = itemWith('item', 'Show Files');
+    const files = itemWith('item', 'Show Sidebar');
     menu.update(documentState({ sidebarOpen: true }));
-    expect(files.text).toBe('Hide Files');
+    expect(files.text).toBe('Hide Sidebar');
     menu.update(documentState({ sidebarOpen: false }));
-    expect(files.text).toBe('Show Files');
+    expect(files.text).toBe('Show Sidebar');
   });
 
   it('takes over the Mac’s menu bar and Window menu only when asked, each time', async () => {

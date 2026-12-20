@@ -43,6 +43,23 @@ describe('print.css', () => {
     expect(print).toMatch(/#rl-print p:has\(> img:only-child\)\s*\{[^}]*break-inside: avoid/);
   });
 
+  it('prints a picture with no alignment at the left, and a centered one in the middle (#1866)', () => {
+    // A picture is a block on the page: its margins place it, and auto margins center it.
+    const alone = print.match(/#rl-print p > img:only-child\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(alone).toContain('margin: 0.2em 0;');
+    expect(alone).not.toContain('auto');
+    expect(print).toMatch(
+      /#rl-print p\[style\*='text-align:center'\] > img:only-child\s*\{\s*margin: 0\.2em auto;/,
+    );
+    expect(print).toMatch(
+      /#rl-print p\[style\*='text-align:right'\] > img:only-child\s*\{\s*margin: 0\.2em 0 0\.2em auto;/,
+    );
+    // `<p align="center"><img …></p>`, drawn as HTML, is centered too.
+    expect(print).toMatch(
+      /#rl-print \.rl-html \[align='center'\] img\s*\{\s*margin-left: auto;\s*margin-right: auto;/,
+    );
+  });
+
   it('lets a list item break as a paragraph does, and keeps only a short one whole', () => {
     // #1383: `li { break-inside: avoid }` moved an item with a long nested list to the next page.
     const item = print.match(/#rl-print li\s*\{[^}]*\}/)?.[0] ?? '';

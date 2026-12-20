@@ -1,11 +1,13 @@
 // The first-launch onboarding (#1206, design §5.11a), in two parts for two windows. The Welcome mode
-// of the Preferences window runs the first three screens, which need the app's install commands:
-// you (name and handle), your agent, and set up this Mac (three installs, each the app's own command
-// and each skippable). The document window then runs the tour, a short walk through the Welcome to
-// Redlines document that points at the pen, the views button and the command palette (⇧⌘P).
+// of the Preferences window runs the setup's three screens, which need the app's install commands:
+// you (name and handle), your agent, and the extras (three installs, each the app's own command and
+// each skippable). The document window then runs the tour, a thing of its own (#1871), a short walk
+// through the Welcome to Redlines document that points at the pen, the views button, the command
+// palette (⇧⌘P), the sidebar and the report button (#1873).
 // Neither owns storage or a command: everything goes through `WelcomeDeps` and `TourDeps`, so the
 // windows and the tests give them theirs.
 
+import { SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
 import { deriveHandle, toHandle } from './handle.ts';
 import { createColorPicker } from './ui/color-picker.ts';
 import './ui/onboarding.css';
@@ -50,13 +52,29 @@ export interface WelcomeDeps {
   restoreFocus(): void;
 }
 
+/** The stops of the tour, in order. */
+type TourKey = 'pen' | 'views' | 'palette' | 'sidebar' | 'report';
+
 export interface TourDeps {
   /** The window's element the cards are attached to. */
   container: HTMLElement;
   /** Opens the Welcome to Redlines document in this window. */
   openWelcome(): Promise<void>;
-  /** What the tour points at, when it is drawn; a card with no anchor (the palette has no button) hangs under the title. */
-  anchors: Record<'pen' | 'views' | 'palette', () => HTMLElement | null>;
+  /**
+   * What the tour rings, when it is drawn. A card with no anchor stands in the middle of the
+   * window, with no arrow: the palette has no button, and opens there. `sidebarTabs` is what the
+   * sidebar's card points at, beside the sidebar, so that it covers neither Files nor Chat; the
+   * sidebar's button is ringed.
+   */
+  anchors: Record<TourKey | 'sidebarTabs', () => HTMLElement | null>;
+  /**
+   * The sidebar, which the sidebar's and the report button's stops open (#1873): `show` opens it at
+   * a view, and `restore` puts it back as it was before the tour opened it.
+   */
+  sidebar?: {
+    show(view: 'files' | 'chat'): void;
+    restore(): void;
+  };
   /** Gives the keyboard back to the editor. */
   restoreFocus(): void;
 }
@@ -64,7 +82,8 @@ export interface TourDeps {
 /** How the Welcome mode ended: through its three screens, or skipped from any of them. */
 type WelcomeEnd = 'finished' | 'skipped';
 
-const STEPS = 4;
+/** The setup's screens; the tour that follows has its own count (#1871). */
+const STEPS = 3;
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -83,8 +102,18 @@ function button(label: string, primary = false): HTMLButtonElement {
   return b;
 }
 
-/** The three cards of the tour, in order. */
-const TOUR = [
+/**
+ * The cards of the tour, in order. A word between `**` is drawn bold. The sidebar's card shows
+ * Files, then after `SIDEBAR_FILES_MS` Chat; the report button is in the sidebar's foot, so the
+ * sidebar stays open for its card and is put back after it.
+ */
+const TOUR: readonly {
+  key: TourKey;
+  title: string;
+  text: string;
+  /** What the arrow points at, beside it, when it isn't what is ringed. */
+  beside?: 'sidebarTabs';
+}[] = [
   {
     key: 'pen',
     title: 'The Redlines pen',
@@ -93,14 +122,36 @@ const TOUR = [
   {
     key: 'views',
     title: 'Views',
-    text: 'Clean shows the text as it will read, Redlines shows every change, and Plain shows the Markdown itself.',
+    text: '**Clean** shows the text as it will read, **Redlines** shows every change, and **Plain** shows the Markdown itself.',
   },
   {
     key: 'palette',
     title: 'The command palette',
-    text: 'Press ⇧⌘P and type to find any command or setting by name. It has no button: it opens at the caret.',
+    text: 'Press **⇧⌘P** and type to find any command or setting by name.',
   },
-] as const;
+  {
+    key: 'sidebar',
+    beside: 'sidebarTabs',
+    title: 'The sidebar',
+    text: 'Shows the **Files** of the document’s folder, and **Chat**, where your questions to agents are kept.',
+  },
+  {
+    key: 'report',
+    title: 'Report a problem',
+    text: 'Writes a GitHub issue for you to send, with the app’s build, your system and what went wrong, and your document’s text only if you choose to add it.',
+  },
+];
+
+/** How long the sidebar's card shows Files before it shows Chat. */
+const SIDEBAR_FILES_MS = 1500;
+
+/** A line of text, with each word between `**` in a `<strong>`. */
+function rich(text: string): (string | HTMLElement)[] {
+  return text
+    .split(/\*\*(.+?)\*\*/)
+    .map((part, at) => (at % 2 ? el('strong', undefined, part) : part))
+    .filter((part) => part !== '');
+}
 
 /** Runs the first three screens. Resolves when they end, finished, or skipped from any screen. */
 export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
@@ -134,11 +185,11 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       const place = el('div', 'rl-onb-step', `${step} of ${STEPS}`);
       const heading = el('div', 'rl-sheet-title rl-onb-title', title);
       heading.id = 'rl-onb-title';
-      const sub = el('div', 'rl-sheet-detail', detail);
       // The screen's words scroll in a window too short for them, and the buttons stay in view
       // under them (#1323).
       const content = el('div', 'rl-onb-content');
-      content.append(place, heading, sub, ...body);
+      content.append(place, heading, ...(detail ? [el('div', 'rl-sheet-detail', detail)] : []));
+      content.append(...body);
       // An ordinary button like the two beside it, at the left, apart from them.
       const skipAll = button('Skip Setup');
       skipAll.classList.add('rl-onb-skip-all');
@@ -154,6 +205,26 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         if (event.key === 'Escape') {
           event.preventDefault();
           onSkip();
+        } else if (event.key === 'Tab') {
+          // The sheet is modal: the keyboard stays in it and reaches its buttons, and never the
+          // Preferences under it, where a focused field would show no outline at all (#1868).
+          const stops = [
+            ...sheet.querySelectorAll<HTMLElement>('input, select, button, [tabindex]'),
+          ].filter(
+            (node) =>
+              node.getAttribute('tabindex') !== '-1' &&
+              !node.hidden &&
+              !(node as HTMLButtonElement).disabled,
+          );
+          if (!stops.length) return;
+          event.preventDefault();
+          const at = stops.indexOf(document.activeElement as HTMLElement);
+          const to = event.shiftKey
+            ? at <= 0
+              ? stops.length - 1
+              : at - 1
+            : (at + 1) % stops.length;
+          stops[to]?.focus();
         }
       };
     };
@@ -262,7 +333,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       frame(
         2,
         'Your agent',
-        'An agent such as Claude Code or Codex answers when you @mention it in a comment or ask it a question.',
+        'An agent such as Claude or Codex answers when you @mention it in a comment or ask it a question.',
         [select, note],
         [skip, next],
         () => go(false),
@@ -292,7 +363,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
           select.hidden = false;
           note.textContent =
             list.length > 1
-              ? 'It answers an Ask that names none. Change it any time in Preferences › Agents.'
+              ? 'Change it any time in Preferences › Agents.'
               : 'Found on this Mac. Preferences › Agents has its settings.';
         },
         () => {
@@ -302,7 +373,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       );
     };
 
-    // 3. Set up this Mac.
+    // 3. The extras: their list says what each is, with no line under the title (#1871).
     const setup = () => {
       const rows: { key: 'skills' | 'quickLook' | 'commandLine'; title: string; text: string }[] = [
         ...(deps.agentsUnavailable
@@ -382,14 +453,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
           busy = false;
         })();
       });
-      frame(
-        3,
-        'Set up this Mac',
-        'Each is optional, and Preferences has each of them later. Nothing is installed until you choose Install and Continue.',
-        [list],
-        [skip, install],
-        () => !busy && end('finished'),
-      );
+      frame(3, 'Extras', '', [list], [skip, install], () => !busy && end('finished'));
     };
 
     const failed = (error: unknown): InstallResult => ({
@@ -403,7 +467,8 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
 
 /**
  * Runs the tour: opens the Welcome document, then one card at a time points at the pen, the views
- * button and the command palette. Resolves when the last card is done or the tour is skipped.
+ * button, the command palette, the sidebar and the report button. Resolves when the last card is
+ * done or the tour is skipped.
  */
 export async function runTour(deps: TourDeps): Promise<void> {
   await deps.openWelcome().catch(() => {});
@@ -411,25 +476,89 @@ export async function runTour(deps: TourDeps): Promise<void> {
     let card: HTMLElement | null = null;
     let target: HTMLElement | null = null;
     let at = 0;
-    const end = () => {
-      card?.remove();
+    /** Whether the tour opened the sidebar, which it puts back when it leaves its two stops. */
+    let sidebarShown = false;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const later = (ms: number, run: () => void) => timers.push(setTimeout(run, ms));
+    const leave = () => {
+      for (const timer of timers.splice(0)) clearTimeout(timer);
       target?.classList.remove('rl-tour-target');
+      card?.remove();
+      window.removeEventListener('resize', place);
+    };
+    const restoreSidebar = () => {
+      if (!sidebarShown) return;
+      sidebarShown = false;
+      deps.sidebar?.restore();
+    };
+    const end = () => {
+      leave();
+      restoreSidebar();
       deps.restoreFocus();
       resolve();
     };
-    const show = () => {
+    /** What the arrow points at, beside it: the sidebar's tabs, as the sidebar's card has it. */
+    let besideOf: HTMLElement | null = null;
+    /**
+     * Under the anchor, the card's arrow over its middle; above it where there is no room under it
+     * (the report button is at the window's foot), the arrow on the card's lower edge; to the right
+     * of what it points at beside it, the arrow on its left edge. With no anchor, in the middle of
+     * the window, with no arrow.
+     */
+    function place(): void {
+      if (!card) return;
+      const width = card.offsetWidth || 300;
+      const height = card.offsetHeight;
+      const side = besideOf?.getBoundingClientRect();
+      card.classList.toggle('rl-tour-card-right', !!side);
+      if (side) {
+        const middle = side.top + side.height / 2;
+        const top = Math.max(12, Math.min(middle - 24, window.innerHeight - height - 12));
+        card.style.left = `${Math.min(side.right + 12, window.innerWidth - width - 12)}px`;
+        card.style.top = `${top}px`;
+        card.style.setProperty('--rl-tour-arrow', `${Math.round(middle - top)}px`);
+        return;
+      }
+      const rect = target?.getBoundingClientRect();
+      if (!rect) {
+        card.classList.add('rl-tour-card-free');
+        card.style.left = `${Math.max(12, (window.innerWidth - width) / 2)}px`;
+        card.style.top = `${Math.max(12, (window.innerHeight - height) / 2)}px`;
+        return;
+      }
+      const middle = rect.left + rect.width / 2;
+      const left = Math.max(12, Math.min(middle - width / 2, window.innerWidth - width - 12));
+      const above = rect.bottom + 12 + height > window.innerHeight - 12 && rect.top - 12 > height;
+      card.classList.toggle('rl-tour-card-above', above);
+      card.style.left = `${left}px`;
+      card.style.top = `${above ? rect.top - 12 - height : rect.bottom + 12}px`;
+      card.style.setProperty('--rl-tour-arrow', `${Math.round(middle - left)}px`);
+    }
+    /** Points at the anchor of the stop, which may be drawn only now (the sidebar's foot). */
+    const aim = (item: (typeof TOUR)[number]) => {
       target?.classList.remove('rl-tour-target');
-      card?.remove();
+      target = deps.anchors[item.key]();
+      target?.classList.add('rl-tour-target');
+      besideOf = item.beside ? deps.anchors[item.beside]() : null;
+      place();
+    };
+    const show = () => {
+      leave();
       const item = TOUR[at]!;
-      const anchor = deps.anchors[item.key]();
-      target = anchor;
-      anchor?.classList.add('rl-tour-target');
+      const inSidebar = item.key === 'sidebar' || item.key === 'report';
+      if (!inSidebar) restoreSidebar();
+      else if (deps.sidebar && (item.key === 'sidebar' || !sidebarShown)) {
+        sidebarShown = true;
+        deps.sidebar.show('files');
+      }
       const cardEl = el('div', 'rl-tour-card');
       cardEl.setAttribute('role', 'dialog');
       cardEl.setAttribute('aria-label', item.title);
-      const place = el('div', 'rl-onb-step', `4 of ${STEPS}, ${at + 1} of ${TOUR.length}`);
+      // The tour counts its own cards: it is no step of the setup (#1871).
+      const count = el('div', 'rl-onb-step', `${at + 1} of ${TOUR.length}`);
       const title = el('div', 'rl-sheet-title', item.title);
-      const text = el('div', 'rl-sheet-detail', item.text);
+      const text = el('div', 'rl-sheet-detail');
+      text.append(...rich(item.text));
       const buttons = el('div', 'rl-sheet-buttons');
       const last = at === TOUR.length - 1;
       const skip = button('Skip Tour');
@@ -443,17 +572,20 @@ export async function runTour(deps: TourDeps): Promise<void> {
         }
       });
       buttons.append(...(last ? [next] : [skip, next]));
-      cardEl.append(place, title, text, buttons);
+      cardEl.append(count, title, text, buttons);
       deps.container.append(cardEl);
       card = cardEl;
-      // Under the anchor, the card's arrow over its middle.
-      const rect = anchor?.getBoundingClientRect();
-      const width = cardEl.offsetWidth || 300;
-      const middle = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-      const left = Math.max(12, Math.min(middle - width / 2, window.innerWidth - width - 12));
-      cardEl.style.left = `${left}px`;
-      cardEl.style.top = `${(rect?.bottom ?? 40) + 12}px`;
-      cardEl.style.setProperty('--rl-tour-arrow', `${Math.round(middle - left)}px`);
+      aim(item);
+      window.addEventListener('resize', place);
+      // The sidebar slides in: point again once it is in, and show Chat after Files for a moment.
+      if (inSidebar) later(SIDEBAR_SLIDE_MS, () => aim(item));
+      if (item.key === 'sidebar' && deps.sidebar) {
+        later(SIDEBAR_FILES_MS, () => {
+          deps.sidebar?.show('chat');
+          // The chat takes the keyboard when it shows: the card keeps it.
+          next.focus();
+        });
+      }
       next.focus();
       cardEl.onkeydown = (event) => {
         if (event.key === 'Escape') end();

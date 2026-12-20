@@ -76,15 +76,15 @@ describe('an image in a pandoc file', () => {
     );
   });
 
-  it('keeps an image whose alignment is already centered as it is', () => {
-    expect(written('![](a.png){width=50%}', { align: 'center' })).toBeNull();
+  it('keeps an image that is at the left already, with no alignment, as it is (#1866)', () => {
+    expect(written('![](a.png){width=50%}', { align: 'left' })).toBeNull();
   });
 
   it('writes an alignment as a tag that keeps the width, and says no for attributes it would lose', () => {
-    expect(written('![](a.png){width=200px}', { align: 'left' })).toBe(
-      '<img src="a.png" width="200" align="left">',
+    expect(written('![](a.png){width=200px}', { align: 'center' })).toBe(
+      '<img src="a.png" width="200" align="center">',
     );
-    expect(written('![](a.png){.wide}', { align: 'left' })).toBe(IMAGE_ATTRIBUTES);
+    expect(written('![](a.png){.wide}', { align: 'center' })).toBe(IMAGE_ATTRIBUTES);
   });
 
   it('disables the alignments for an image whose block holds more than a size', () => {
@@ -92,15 +92,42 @@ describe('an image in a pandoc file', () => {
     expect(
       commands
         .list()
-        .find((c) => c.id === 'image.align.left')
+        .find((c) => c.id === 'image.align.center')
         ?.disabledReason?.(view.state),
     ).toBe(IMAGE_ATTRIBUTES);
     expect(
       commands
         .list()
-        .find((c) => c.id === 'image.align.center')
+        .find((c) => c.id === 'image.align.left')
         ?.disabledReason?.(view.state),
     ).toBeUndefined();
+  });
+
+  it('marks a figure as centered, where it is drawn, and places it nowhere else (#1866)', () => {
+    const figure = load('![A sketch](a.png){#fig-sketch}');
+    const reason = (id: string) =>
+      figure.commands
+        .list()
+        .find((c) => c.id === id)
+        ?.disabledReason?.(figure.view.state);
+    const active = (id: string) =>
+      figure.commands
+        .list()
+        .find((c) => c.id === id)
+        ?.isActive?.(figure.view.state);
+    expect(active('image.align.center')).toBe(true);
+    expect(active('image.align.left')).toBe(false);
+    for (const align of ['left', 'center', 'right']) {
+      expect(reason(`image.align.${align}`)).toBe(IMAGE_ATTRIBUTES);
+    }
+    // A picture with attributes and no figure's id stands at the left, as any picture does.
+    const picture = load('![A sketch](a.png){width=120px}');
+    expect(
+      picture.commands
+        .list()
+        .find((c) => c.id === 'image.align.left')
+        ?.isActive?.(picture.view.state),
+    ).toBe(true);
   });
 
   it('is drawn as the picture, and its block as a chip after it (#1586)', () => {

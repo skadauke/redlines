@@ -12,7 +12,7 @@ test.describe('the update notices @views', () => {
     const j = await start({ doc: DOC, tracking: false, query: '?agent-updates' });
     const card = j.page.locator('.rl-notification', { hasText: 'Updates are available' });
     await expect(card).toBeVisible({ timeout: 8000 });
-    await expect(card).toContainText('Claude Code and the Redlines skill for Claude Code');
+    await expect(card).toContainText('Claude Code and the Redlines skill for Claude');
     await expect(card.getByRole('button')).toHaveText(['Not Now', 'Update']);
     // News that asks nothing now: it doesn't take the keyboard from the document.
     expect(
@@ -23,7 +23,7 @@ test.describe('the update notices @views', () => {
     await card.getByRole('button', { name: 'Update' }).click();
     const done = j.page.locator('.rl-notification', { hasText: 'Updated Claude Code' });
     await expect(done).toBeVisible({ timeout: 8000 });
-    await expect(done).toContainText('Updated Claude Code and the Redlines skill for Claude Code.');
+    await expect(done).toContainText('Updated Claude Code and the Redlines skill for Claude.');
     await j.shot('agent-updates-done');
   });
 

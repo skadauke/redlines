@@ -228,8 +228,18 @@
     page-break-inside: avoid;
   }
 
+  /* A picture alone in its paragraph stands at the left, as every reader of Markdown draws one
+     with no alignment (#1866), and where the file places it: the paragraph says so (copy-html.ts). */
   #rl-print p > img:only-child {
+    margin: 0.2em 0;
+  }
+
+  #rl-print p[style*='text-align:center'] > img:only-child {
     margin: 0.2em auto;
+  }
+
+  #rl-print p[style*='text-align:right'] > img:only-child {
+    margin: 0.2em 0 0.2em auto;
   }
 
   /*
@@ -326,6 +336,18 @@
 
   #rl-print .rl-html [align='right'] {
     text-align: right;
+  }
+
+  /* A picture is a block on the page, which its margins place: in a centered paragraph or division
+     (`<p align="center"><img …></p>`, as a README centers its logo) it is centered (#1866). */
+  #rl-print .rl-html [align='center'] img {
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  #rl-print .rl-html [align='right'] img {
+    margin-left: auto;
+    margin-right: 0;
   }
 
   #rl-print sub,

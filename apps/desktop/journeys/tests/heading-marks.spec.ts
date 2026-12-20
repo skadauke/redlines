@@ -1,5 +1,6 @@
 // #1579: a heading's `#`s show as soon as the caret reaches the start of its text, by ←, ⌘←, Home,
-// ↑ or ↓, or a click, and go when the caret moves away: no second press of ← is needed.
+// ↑ or ↓, or a click, and go when the caret moves away: no second press of ← is needed. #1861: ←
+// from there steps into them, a `#` a press.
 
 import { expect, test, type Journey } from '../src/journey.ts';
 
@@ -98,6 +99,58 @@ test.describe('a heading’s # marks @blocks', () => {
     // ⌦ at the start of the marks takes one off.
     await j.press('Delete');
     expect((await j.text()).split('\n')[2]).toBe('## Heading text');
+  });
+
+  test('← from the first letter steps into them, a # a press (#1861)', async ({ start }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
+    const text = await j.cmText();
+    const at = text.indexOf('## Heading text');
+    await j.place(at + 3);
+    await shows(j, true, 'at the first letter');
+    // Over the space to the end of the marks, then a # a press, and they stay drawn.
+    for (const [head, where] of [
+      [at + 2, 'after the marks'],
+      [at + 1, 'between the marks'],
+      [at, 'in front of the marks'],
+    ] as const) {
+      await j.press('ArrowLeft');
+      expect((await j.caret()).head, `← goes ${where}`).toBe(head);
+      await shows(j, true, where);
+      if (head === at + 1) await j.shotWithCaret('heading-caret-in-marks');
+    }
+    // One more leaves for the line above, and the marks go.
+    await j.press('ArrowLeft');
+    expect((await j.caret()).head, 'the end of the line above').toBe(
+      text.indexOf('Intro') + 'Intro text above the heading.'.length,
+    );
+    await shows(j, false, 'on the line above');
+    // → crosses back to the first letter in one press, as ever; ← ← is between the marks again,
+    // and a # typed there is a level.
+    await j.press('ArrowRight');
+    expect((await j.caret()).head, '→ from the line above').toBe(at + 3);
+    await j.press('ArrowLeft', 'ArrowLeft');
+    expect((await j.caret()).head, 'between the marks again').toBe(at + 1);
+    await j.type('#');
+    expect((await j.text()).split('\n')[2]).toBe('### Heading text');
+    await j.press('Backspace', 'Backspace');
+    expect((await j.text()).split('\n')[2]).toBe('# Heading text');
+  });
+
+  test('a # typed in the marks with Track Changes on is a tracked change of the level (#1861)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: true, view: 'redlines' });
+    const text = await j.cmText();
+    const at = text.indexOf('## Heading text');
+    await j.place(at + 3);
+    await j.press('ArrowLeft', 'ArrowLeft');
+    expect((await j.caret()).head, 'between the marks').toBe(at + 1);
+    await j.type('#');
+    expect(await j.text(), 'a change whose new text has the new level').toMatch(
+      /<!--sub [a-z0-9]{4} [^]*-->\n\n### Heading/,
+    );
+    expect((await j.caret()).lineText.slice(0, (await j.caret()).column), 'the caret').toBe('##');
+    await j.shotWithCaret('heading-level-typed-tracked');
   });
 
   test('show with the caret before the first visible letter after a tracked change (#1713)', async ({

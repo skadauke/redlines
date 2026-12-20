@@ -223,7 +223,7 @@ export function mayDoSection(options: MayDoOptions): {
       el(
         'div',
         'rl-pref-note',
-        'Lets Claude Code and Codex look things up and check sources. Off, they ask first: Allow Once, or Allow Always, which turns this on. An agent you added can’t use the web.',
+        'Lets Claude and Codex look things up and check sources. Off, they ask first: Allow Once, or Allow Always, which turns this on. An agent you added can’t use the web.',
       ),
     ),
   );
@@ -292,7 +292,10 @@ export function mayDoSection(options: MayDoOptions): {
         deps.update({ consent: rest });
         drawRemembered();
       });
-      item.append(what, ...change, forget);
+      // The controls stay together: under the words, where the row is too narrow for all three.
+      const controls = el('div', 'rl-pref-item-controls');
+      controls.append(...change, forget);
+      item.append(what, controls);
       items.append(item);
     }
     return items;

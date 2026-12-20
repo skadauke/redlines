@@ -13,6 +13,7 @@ import {
   writeReview,
 } from '@redlines/editor';
 import type { MarkdownDialect } from '@redlines/format';
+import { leaveWhenRead, type Leaving } from '@redlines/plugin-api/leaving';
 import {
   type BlockType,
   EditError,
@@ -406,18 +407,21 @@ export function applyReview(
   return made.id;
 }
 
-/** How long the message of a refused action shows. */
-const FLASH_MS = 4000;
-const flashes = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+/** The least the message of a refused action shows. */
+export const FLASH_MS = 4000;
+const flashes = new WeakMap<HTMLElement, Leaving>();
 
-/** Shows `message` in `line` for a few seconds. */
+/**
+ * Shows `message` in `line` for as long as its words take to read, by the app's one rule
+ * (`stayMs`, #1863), and while the pointer rests on it.
+ */
 export function flash(line: HTMLElement, message: string): void {
-  clearTimeout(flashes.get(line));
+  flashes.get(line)?.stop();
   line.textContent = message;
   line.hidden = false;
   flashes.set(
     line,
-    setTimeout(() => (line.hidden = true), FLASH_MS),
+    leaveWhenRead(line, message, FLASH_MS, () => (line.hidden = true)),
   );
 }
 
