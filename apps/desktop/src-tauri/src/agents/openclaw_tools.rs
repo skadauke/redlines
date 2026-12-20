@@ -836,6 +836,52 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(3));
     }
 
+    /// Stop, pressed while a run is still registering, ends the registration at once, whichever
+    /// wait it is in (#976): the thread's last run, up to `SETTLE_TIMEOUT`, or the window's
+    /// handshake, up to `HANDSHAKE_TIMEOUT`.
+    #[test]
+    fn stop_ends_a_registration_that_is_still_waiting() {
+        let stop_after = |began: Instant| move || began.elapsed() > Duration::from_millis(150);
+
+        // Waiting for the thread's last run, whose final event hasn't come.
+        let first = folder("stop-settle-1");
+        let (socket_1, _window_1) = window(&first);
+        let tools = Arc::new(RunTools::default());
+        let old = tools.register("redlines-0s", &socket_1, &|| false).unwrap();
+        old.end();
+        let second = folder("stop-settle-2");
+        let (socket_2, _window_2) = window(&second);
+        let began = Instant::now();
+        let refused = tools.register("redlines-0s", &socket_2, &stop_after(began));
+        assert_eq!(refused.err().as_deref(), Some(STOPPED));
+        assert!(
+            began.elapsed() < SETTLE_TIMEOUT / 4,
+            "{:?}",
+            began.elapsed()
+        );
+
+        // Waiting for a window that took the line and doesn't answer.
+        let quiet = folder("stop-handshake");
+        let socket = quiet.join("s");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let held = thread::spawn(move || listener.accept().map(|(stream, _)| stream));
+        let tools = Arc::new(RunTools::default());
+        let began = Instant::now();
+        let refused = tools.register(
+            "agent:main:redlines-0t",
+            socket.to_str().unwrap(),
+            &stop_after(began),
+        );
+        assert_eq!(refused.err().as_deref(), Some(STOPPED));
+        assert!(
+            began.elapsed() < HANDSHAKE_TIMEOUT / 10,
+            "{:?}",
+            began.elapsed()
+        );
+        assert!(locked(&tools.live).is_empty(), "nothing is left registered");
+        drop(held.join());
+    }
+
     #[test]
     fn a_stopped_run_refuses_its_next_call() {
         let temp = folder("stopped");
