@@ -423,9 +423,17 @@ table[align='right'] {
   margin-inline-start: auto;
   width: auto;
 }
+/* A picture alone in its block, where the file places it (html.ts keeps its `align` only there):
+   in the middle, or at the right, as the editor draws it (#1866). With no `align` it stands at the
+   left, as GitHub and Word draw it. */
 img[align='center'] {
   display: block;
   margin-inline: auto;
+}
+img[align='right'] {
+  display: block;
+  float: none;
+  margin-inline-start: auto;
 }
 td[valign='middle'],
 th[valign='middle'] {

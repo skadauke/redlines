@@ -333,7 +333,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       frame(
         2,
         'Your agent',
-        'An agent such as Claude Code or Codex answers when you @mention it in a comment or ask it a question.',
+        'An agent such as Claude or Codex answers when you @mention it in a comment or ask it a question.',
         [select, note],
         [skip, next],
         () => go(false),

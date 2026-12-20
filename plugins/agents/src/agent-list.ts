@@ -1,6 +1,7 @@
 // The list of agents in Preferences › Agents (#1382): one row for each agent, with its icon, its
-// name and what it is, its state in a chip, its model, and an arrow, since a row opens the agent's
-// sheet; and Add Agent…, a menu of the kinds of agent that can be added. A row is drawn once and
+// name and what it is, its state in a chip, its model (and under it, for the agent Ask goes to,
+// Default agent), and an arrow, since a row opens the agent's sheet; and Add Agent…, a menu of the
+// kinds of agent that can be added, or the one kind itself where there is one. A row is drawn once and
 // kept up to date in place, so that a look that finds a new state doesn't take the focus from the
 // row the person is on.
 
@@ -19,6 +20,8 @@ export interface ListRow {
   chip: { text: string; kind: ChipKind } | null;
   /** The model it runs, or who chooses it. */
   model: string;
+  /** Under the model: Default agent, for the agent Ask goes to when no agent is named. */
+  tag?: string;
   open: () => void;
 }
 
@@ -31,6 +34,8 @@ interface Cells {
   dot: HTMLElement;
   chipText: HTMLElement;
   model: HTMLElement;
+  modelName: HTMLElement;
+  tag: HTMLElement;
   click: () => void;
 }
 
@@ -65,12 +70,28 @@ export function agentList(): AgentList {
     dot.setAttribute('aria-hidden', 'true');
     const chipText = el('span');
     chip.append(dot, chipText);
+    // The right side has two lines, as the left does: the model, and Default agent.
     const model = el('span', 'rl-agent-model');
+    const modelName = el('span', 'rl-agent-model-name');
+    const tag = el('span', 'rl-agent-tag');
+    model.append(modelName, tag);
     const chevron = el('span', 'rl-agent-chevron');
     chevron.append(agentIcon('chevron', 14));
     open.append(tile, text, chip, model, chevron);
     item.append(open);
-    const cell: Cells = { item, open, name, sub, chip, dot, chipText, model, click: () => {} };
+    const cell: Cells = {
+      item,
+      open,
+      name,
+      sub,
+      chip,
+      dot,
+      chipText,
+      model,
+      modelName,
+      tag,
+      click: () => {},
+    };
     open.addEventListener('click', () => cell.click());
     return cell;
   };
@@ -103,7 +124,9 @@ export function agentList(): AgentList {
         cell.chip.hidden = row.chip === null;
         cell.chipText.textContent = row.chip?.text ?? '';
         if (row.chip) cell.chip.dataset['state'] = row.chip.kind;
-        cell.model.textContent = row.model;
+        cell.modelName.textContent = row.model;
+        cell.tag.textContent = row.tag ?? '';
+        cell.tag.hidden = row.tag === undefined;
         cell.click = row.open;
         cell.open.setAttribute('aria-label', label(row));
         if (element.children[at] !== cell.item)
@@ -116,7 +139,7 @@ export function agentList(): AgentList {
 
 /** What a screen reader says of a row: the agent, what it is, how it is, and that it opens. */
 function label(row: ListRow): string {
-  return [row.name, row.subtitle, row.chip?.text, row.model].filter(Boolean).join(', ');
+  return [row.name, row.subtitle, row.chip?.text, row.model, row.tag].filter(Boolean).join(', ');
 }
 
 /** What one entry of Add Agent… does. */
@@ -131,12 +154,21 @@ export interface AddAgent {
   open: () => void;
 }
 
-/** Add Agent…: a button that opens a short menu of the kinds of agent, and the line beside it. */
+/**
+ * Add Agent…: a button that opens a short menu of the kinds of agent, and the line beside it. Where
+ * there is one kind (#1887), the button adds it, with no menu of one.
+ */
 export function addAgent(items: () => readonly AddItem[], note: string): AddAgent {
   const root = el('div', 'rl-agent-add');
   const open = button('Add Agent…');
-  open.setAttribute('aria-haspopup', 'menu');
-  open.setAttribute('aria-expanded', 'false');
+  const single = () => {
+    const all = items();
+    return all.length === 1 ? all[0] : undefined;
+  };
+  if (!single()) {
+    open.setAttribute('aria-haspopup', 'menu');
+    open.setAttribute('aria-expanded', 'false');
+  }
   const menu = el('div', 'rl-agent-menu');
   menu.setAttribute('role', 'menu');
   menu.hidden = true;
@@ -174,9 +206,14 @@ export function addAgent(items: () => readonly AddItem[], note: string): AddAgen
     document.addEventListener('pointerdown', outside, true);
     entries()[0]?.focus();
   };
-  open.addEventListener('click', () => (menu.hidden ? show() : close(true)));
+  open.addEventListener('click', () => {
+    const one = single();
+    if (one) one.run();
+    else if (menu.hidden) show();
+    else close(true);
+  });
   open.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown' && menu.hidden) {
+    if (event.key === 'ArrowDown' && menu.hidden && !single()) {
       event.preventDefault();
       show();
     }
@@ -199,5 +236,12 @@ export function addAgent(items: () => readonly AddItem[], note: string): AddAgen
       close(false);
     }
   });
-  return { element: root, open: () => (menu.hidden ? show() : undefined) };
+  return {
+    element: root,
+    open: () => {
+      const one = single();
+      if (one) one.run();
+      else if (menu.hidden) show();
+    },
+  };
 }
