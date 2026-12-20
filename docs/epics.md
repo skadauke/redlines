@@ -36,9 +36,11 @@ node scripts/epic-close.mjs <epic> --waits walk "the Test Drive needs the Mac's 
   repository's owner are read: anyone else's that looks like a proof is ignored.
 - A link into the repository must lead somewhere (an issue, a comment, a pull request, a run, a
   file); a docs or matrix proof that is a pull request into the Epic counts once it has merged.
-- The Quick Look check and the look review are seen at a commit: the final PR's head when it is
-  proved (or `--sha`). A proof of other code doesn't count, unless only inert files (below) changed
-  since.
+- The Quick Look check and the look review are seen at a commit, which the one who saw them says:
+  `--sha <commit>`, or the clean checkout `--prove` runs in. The script never fills in the Epic's
+  head for them, and GitHub must know the commit. A proof of other code doesn't count, unless only
+  inert files (below) changed since.
+- A proof is dated by its comment's last edit: an old comment edited later counts from the edit.
 - The walk and the Test Drive page count only when written after the test build; the page's source
   must name the build's commit, as its build tag does.
 - `--waits` says that a step waits on Stephan, and what for. A later `--prove` of the step replaces
@@ -52,9 +54,26 @@ JOURNEYS_PROJECTS=all pnpm journeys
 node scripts/epic-close.mjs <epic> --record journeys
 ```
 
-It reads Playwright's report (`apps/desktop/journeys/test-results/results.json`, or `--report`) and
-the checkout's commit, and refuses a checkout with uncommitted changes or a report older than the
-commit.
+It reads Playwright's report (`apps/desktop/journeys/test-results/results.json`, or `--report` inside
+the same checkout's `apps/desktop/journeys`) and the checkout's commit. It holds the report against
+the suite's own list at that commit (`playwright test --list` with every look, as a sweep runs it,
+without `@long`), journey by journey and look by look. It refuses:
+
+- a checkout with uncommitted changes, or a report older than the commit;
+- a partial run: a journey of the list absent from the report (a `-g`, a spec file, a look left
+  out, a run cut short) or skipped.
+
+The proof records how many journeys were listed and how many passed, passed on a second try,
+failed, were skipped or were absent, and the step is done only when every listed journey passed in
+all four looks. A journeys proof without these counts is none.
+
+**What the script reads for itself** is read on GitHub each time, never taken from a comment:
+
+- the test build counts only when its signing, notarizing and checking steps ran (a dispatch
+  without the release secrets passes, unsigned, and isn't one);
+- the postmortem counts only as the workflow's own issue, with the scorecard's numbers in it;
+- main is green only from runs that finished in the 24 hours after the merge, at least one;
+- a read that fails leaves its step "not seen", never done.
 
 **Writing and closing:** `--write` writes the list, ticked from the proofs, into the postmortem
 issue, between `<!-- epic-close:list -->` and its end mark. `--close` closes the Epic's issue (with
@@ -117,7 +136,8 @@ until [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt "$n" ]; do sleep 60; done; t
 
 | Field | What it is |
 | --- | --- |
-| `epic`, `title`, `url`, `open`, `repo`, `branch` | The Epic's issue and its branch, `epic/<n>` |
+| `schemaVersion` | The shape's version, now 1: a page checks it, and a renamed field raises it |
+| `epic`, `title`, `url`, `open`, `repo`, `branch` | The Epic's issue and its branch, `epic/<n>`; `open` is null when the issue couldn't be read |
 | `generatedAt` | When the state was read |
 | `head` | The finished code the steps are judged on: the final PR's head, else the branch's |
 | `done`, `stepsDone`, `stepsTotal` | Whether every closing step is done, and how many are |
@@ -125,12 +145,12 @@ until [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt "$n" ]; do sleep 60; done; t
 | `scope` | Every issue of the milestone, but the Epic's and the postmortem: `number`, `title`, `url`, `state`, `lane`, `size` and `risk` (its `Size:` line, #1824), `needsStephan`, and the pull requests that name it (`prs`: `number`, `url`, `state`, `draft`, and `fixes`, whether it closes the issue or is only "Part of" it) |
 | `scopeCounts` | How many issues are in each state |
 | `lanes` | Each lane: `id`, `name`, `model`, the scope's `issues` in its row of the Epic's table, its `open` pull requests, how many `merged`, what it does `now`, and `lastActive` |
-| `steps` | Every closing step in order: `id`, `phase` and `phaseTitle`, `title`, `kind` (`looks` or `seen`), what it `wants`, its `state`, and its `proof` and `link`, or what is `missing` and what it `waitsOn` (`time` or `stephan`) |
+| `steps` | Every closing step in order: `id`, `phase` and `phaseTitle`, `title`, `kind` (`looks` or `seen`), what it `wants`, its `state`, and its `proof` and `link`, or what is `missing` and what it `waitsOn` (`time` or `stephan`). A `later` step's `missing` names the steps it waits for: ``after `scope` `` |
 | `lastFullRun` | The newest full CI run: `sha`, `state`, `url`, `at`, and whether it is `ofHead` |
 | `needsStephan` | What waits on Stephan: the milestone's open issues labelled `needs-stephan`, the ledger's `needs-stephan.md` lines, and the steps that wait on him |
 | `usage` | The last line of the ledger's `usage.txt`, which the coordinator writes; null without it |
 | `ledger` | The ledger's lines as they are: `lanePrs` (`lanes.md`), `fixes` (`fixes.md`), `needsStephan` |
-| `warnings` | What couldn't be read from GitHub this time; the steps it decides say "not seen" |
+| `warnings` | What couldn't be read from GitHub this time; the steps it decides say "not seen". When the ground itself (the Epic's issue, milestone or pull requests) couldn't be read, its error comes first and every step is "not seen": the state is still printed and written, so the page shows `generatedAt` and why |
 
 **An issue's state:**
 
@@ -138,9 +158,12 @@ until [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt "$n" ]; do sleep 60; done; t
 - `in a lane`: an open draft names it, and no review has read it yet.
 - `in review`: an open pull request names it, and a review has read it (the ledger's `reviews/`
   has its file) or it is marked ready.
-- `merged on the Epic`: open, and labelled `fixed-on-epic` or fixed by a merged lane PR.
-- `on main`: closed, fixed by the Epic, after its final PR merged.
-- `closed`: closed otherwise.
+- `merged on the Epic`: fixed by a merged lane PR (`Fixes #N`), and the final PR hasn't merged.
+- `on main`: closed, fixed by a merged lane PR, after the final PR merged.
+- `closed`: closed as not planned or a duplicate, and no lane PR fixes it.
+- `without a PR`: labelled `fixed-on-epic`, or closed as done, and no merged lane PR fixes it. A
+  label or a close is no proof, so the scope isn't done while one is: name the PR with
+  `Fixes #N`, close it as not planned, or move it out of the milestone with a comment.
 
 **A step's state:**
 
@@ -163,6 +186,9 @@ have.
   exist, to be the owner's, and to be of the right code and time, not read.
 - Runs on GitHub's own Macs for the journeys: only a run recorded from the dev Mac counts, as the
   rules say.
+- A proof typed by hand in the owner's name: every proof is an owner's comment, and the owner's
+  account is trusted. `--record` and `--prove` check what they can before they write; a comment
+  written without them is checked only for its fields.
 - Weekly usage: only what the coordinator writes to `usage.txt`.
 - Clean-up anywhere but the Mac it runs on, and anything there but worktrees, branches, reviewers'
   refs (`refs/rv/`) and processes. Scratch folders, the package store and sessions are a proof.
