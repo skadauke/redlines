@@ -100,6 +100,16 @@ const MARKS: [string, (doc: string, at: number) => string][] = [
     },
   ],
   [
+    'a comment and an insertion',
+    (doc, at) => {
+      const commented = applyChanges(
+        doc,
+        addComment(doc, { from: at, to: at + 4 }, 'Hm', context(bo, ['k3x9'])).changes,
+      );
+      return typed(commented, commented.indexOf('Text'), 'New ', ada, 'm7w2');
+    },
+  ],
+  [
     'an insertion with a comment on it',
     (doc, at) => {
       const inserted = typed(doc, at, 'New ', bo, 'k3x9');
@@ -123,6 +133,11 @@ const BLOCKS: [string, string][] = [
   ['a nested item', '- one\n  - Text here.\n- three\n'],
   ['a numbered item', '1. Text here.\n1. two\n'],
   ['a task', '- [ ] Text here.\n- [ ] two\n'],
+  ['a heading', '### Text here.\n\nAfter.\n'],
+  ['an item of a loose list', '- one\n\n- Text here.\n\n- three\n'],
+  ['a numbered item of a loose list', '1. one\n\n1. Text here.\n\n1. three\n'],
+  ['a task of a loose list', '- [ ] one\n\n- [ ] Text here.\n\n- [ ] three\n'],
+  ['a numbered item before one numbered on', '1. one\n2. Text here.\n3. three\n'],
   ['a quote', '> Text here.\n\nAfter.\n'],
   ['a quote of two lines', '> Text here\n> and more.\n\nAfter.\n'],
 ];
@@ -130,11 +145,14 @@ const BLOCKS: [string, string][] = [
 describe("a block's type where a mark starts its text, with Track Changes off (#1601)", () => {
   it('changes exactly where the block without the mark changes, and reads alike in every order', () => {
     let written = 0;
+    /** Where the block with the mark is refused and the block without it changes. */
+    const held: string[] = [];
     for (const [what, base] of BLOCKS) {
       for (const [mark, make] of MARKS) {
         const before = make(base, base.indexOf('Text'));
-        // The opener is alone after the block's syntax, with its carrier after it.
-        expect(bodyOf(before), `${what}, ${mark}`).toMatch(/-->\r?\n/);
+        // The opener is alone after the block's syntax, with its carrier after it; in a heading
+        // it stands in the line.
+        if (!base.startsWith('#')) expect(bodyOf(before), `${what}, ${mark}`).toMatch(/-->\r?\n/);
         const newest = newestView(before).text;
         const original = originalView(before).text;
         for (const to of TYPES) {
@@ -142,10 +160,12 @@ describe("a block's type where a mark starts its text, with Track Changes off (#
           // The mark changes nothing about whether the block can change: the reason is the
           // block's own, as it reads with the mark accepted.
           const plain = refusal(() => off(newest, 'here', to));
-          expect(
-            refusal(() => off(before, 'here', to)),
-            label,
-          ).toBe(plain);
+          const marked = refusal(() => off(before, 'here', to));
+          if (marked !== plain) {
+            expect(plain, label).toBeUndefined();
+            held.push(`${what}, ${mark}, to ${to}: ${marked}`);
+            continue;
+          }
           if (plain !== undefined) continue;
           const after = off(before, 'here', to);
           if (after === before) {
@@ -168,9 +188,68 @@ describe("a block's type where a mark starts its text, with Track Changes off (#
         }
       }
     }
-    // Before the change every one of these was refused.
-    expect(written).toBeGreaterThan(250);
+    // Before the change all but the heading's were refused.
+    expect(written).toBeGreaterThan(450);
+    // In a loose list an item's lines are paragraphs, and the line of a second opener under a
+    // task's box ends the box's paragraph: no form of it reads as its view, so it stays refused
+    // (tracked, the list is replaced).
+    const otherwise =
+      "This formatting can't be written here: Markdown would read the text next to it differently.";
+    expect(held).toEqual(
+      [
+        'a deletion and an insertion',
+        'a comment and an insertion',
+        'an insertion with a comment on it',
+      ].map((stack) => `an item of a loose list, ${stack}, to task: ${otherwise}`),
+    );
   }, 60_000);
+
+  it('refuses a task in a loose list under two openers, which no form reads right, and widens it tracked', () => {
+    // Review of #1949: `- [ ] <!--del …-->⏎  <!--ins …-->⏎  New here.` in a loose list is read as
+    // two paragraphs, `[ ]` and the text, where the view shows one.
+    let doc = cut('- one\n\n- Text here.\n\n- three\n', 9, 14, bo, 'k3x9');
+    doc = typed(doc, doc.indexOf('here'), 'New ', ada, 'm7w2');
+    expect(bodyOf(doc)).toBe(
+      '- one\n\n- <!--del k3x9 Text -->\n  <!--ins m7w2-->\n  New <!--/m7w2-->here.\n\n- three',
+    );
+    expect(refusal(() => off(doc, 'here', 'task'))).toMatch(/Markdown would read/);
+    // Any other type of list, and a heading, read right.
+    for (const to of ['ol', 'h2'] as const)
+      expectSound(`loose, stacked, to ${to}`, off(doc, 'here', to));
+    // The same item in a tight list reads as its view does: its lines are no paragraphs.
+    const tight = doc.replace('- one\n\n', '- one\n').replace('here.\n\n- three', 'here.\n- three');
+    expectSound('tight, stacked, to task', off(tight, 'here', 'task'));
+    // With Track Changes on the list is replaced, as before.
+    const at = doc.indexOf('here');
+    const tracked = applyChanges(
+      doc,
+      trackedFormat(doc, { from: at, to: at }, block('task'), context(ada, ['p4q8'])).changes,
+    );
+    expect(bodyOf(tracked)).toContain('<!--sub p4q8 ');
+    expectSound('loose, stacked, to task, tracked', tracked);
+  });
+
+  it('reads a heading under two openers as the heading it is, tracked too', () => {
+    // One marker was read past and the second taken for a line that starts a block of its own:
+    // "a line of it would start a block of its own", for a heading that changes without them.
+    let doc = cut('# Text here.\n\nAfter.\n', 2, 7, bo, 'k3x9');
+    doc = typed(doc, doc.indexOf('here'), 'New ', ada, 'm7w2');
+    expect(bodyOf(doc)).toBe(
+      '# <!--del k3x9 Text --><!--ins m7w2-->New <!--/m7w2-->here.\n\nAfter.',
+    );
+    expect(bodyOf(off(doc, 'here', 'ul'))).toBe(
+      '- <!--del k3x9 Text -->\n  <!--ins m7w2-->\n  New <!--/m7w2-->here.\n\nAfter.',
+    );
+    const at = doc.indexOf('here');
+    for (const to of ['p', 'ul', 'ol', 'task', 'quote', 'h2'] as const) {
+      const tracked = applyChanges(
+        doc,
+        trackedFormat(doc, { from: at, to: at }, block(to), context(ada, ['p4q8'])).changes,
+      );
+      expectSound(`a heading under two openers, tracked, to ${to}`, tracked);
+      expect(newestView(tracked).text, to).toBe(off(newestView(doc).text, 'here', to));
+    }
+  });
 
   it('writes the carrier as the new type has it', () => {
     const para = typed('Text here.\n\nAfter.\n', 0, 'New ', bo, 'k3x9');

@@ -56,7 +56,7 @@ import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds } from './edits-widen.ts';
 import { widenedCellFormat } from './table-widen.ts';
-import { ordersReadOtherwiseNear } from './widen.ts';
+import { ordersReadOtherwiseNear, readsOtherMicromark } from './widen.ts';
 import {
   DELIMITER,
   INLINE_FORMATS,
@@ -3298,8 +3298,12 @@ function formatUntrackedIn(
     }));
   }
   // A block that a mark starts reads as its newest view does, to a Markdown reader, in every order
-  // of deciding the marks in it: the mark's opener stands between the syntax and the text.
+  // of deciding the marks in it: the mark's opener stands between the syntax and the text. And in
+  // the file as it is, which is read whole: the blocks around it decide how it reads (in a loose
+  // list an item's lines are paragraphs, and a second opener's line under a task's box ends the
+  // box's paragraph, so the box would be text of its own).
   if (led.length > 0) {
+    if (readsOtherMicromark(text, changes, true)) throw refused(READS_OTHERWISE);
     const after = applyChanges(text, changes);
     for (const { from, to } of led) {
       if (

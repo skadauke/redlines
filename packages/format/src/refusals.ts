@@ -482,8 +482,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'inventory #44: tracked only: with Track Changes off the word alone changes, with no closer to place (#1601)',
   ],
   ['packages/format/src/format-blocks.ts', 'ALERT_LOST', 'disable', 'inventory #45'],
-  ['packages/format/src/format-blocks.ts', 'AT_START', 'widen', 'inventory #37'],
-  ['packages/format/src/format-blocks.ts', 'AT_START_OWN', 'widen', 'inventory #38'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'AT_START',
+    'widen',
+    "inventory #37: tracked: with Track Changes off the type is written around the mark (#1601); still refused for a block a pending insertion holds whole (an inserted heading) and another person's pending change of the type",
+  ],
+  [
+    'packages/format/src/format-blocks.ts',
+    'AT_START_OWN',
+    'widen',
+    'inventory #38: tracked only: with Track Changes off the type is written around your new text (#1601)',
+  ],
   ['packages/format/src/format-blocks.ts', 'BREAK_PENDING', 'widen', 'inventory #26'],
   [
     'packages/format/src/format-blocks.ts',
@@ -528,7 +538,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     "inventory #25: the lines are joined with Track Changes off, and tracked the block is replaced (#1601); the fine form, and a line that ends in a hard break's backslash, keep it",
   ],
-  ['packages/format/src/format-blocks.ts', 'OWN_FIRST', 'widen', 'inventory #39'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'OWN_FIRST',
+    'widen',
+    'inventory #39: with Track Changes off your own change of the type is changed in place, as tracked (#1601); still refused where the selection holds other blocks too',
+  ],
   ['packages/format/src/format-blocks.ts', 'PLACE', 'widen', 'inventory #33'],
   ['packages/format/src/format-blocks.ts', 'PULLS_IN', 'widen', 'inventory #28'],
   [

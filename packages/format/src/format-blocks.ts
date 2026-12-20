@@ -527,6 +527,23 @@ function readBlock(
   // An opener alone after a bullet ends a line of its own: the block goes on to the end of the
   // paragraph its text is in, which its own mark closes, and a quote to its last line of `> `.
   let end = Math.max(paragraph.to, paragraphRange(text, reader.hidden, under ?? head).to);
+  // Under the lines of the marks that start an item's text, the text is read as a paragraph that
+  // stands by itself, which takes a numbered line after it as more of its text (a number other
+  // than 1 starts no list under text). In its list that line is the next item: the block ends
+  // before it.
+  if (under !== undefined && isList(container.type)) {
+    for (
+      let at = nextLine(reader, under);
+      at !== undefined && at <= end;
+      at = nextLine(reader, at)
+    ) {
+      const next = containerAt(text, at);
+      if (isList(next.type) && next.lead <= container.lead) {
+        end = lineEnd(text, lineStart(text, at - 1));
+        break;
+      }
+    }
+  }
   if (own) end = Math.max(end, lineEnd(text, own.segment.content.to));
   if (type === 'quote') {
     const goesOn = (at: number) => {
@@ -1156,7 +1173,10 @@ function planType(
   // The same with every pending change rejected, which can bring a line back.
   const before = linesBefore(reader, block);
   if (before?.inside.some((line) => BLOCK_START.test(line))) throw refused(STARTS_BLOCK);
-  const firstText = text.slice(block.first, lineEnd(text, block.first)).replace(/^<!--.*?-->/, '');
+  // Past the markers that start it: one mark's opener, or one after another's (#1601).
+  const firstText = text
+    .slice(block.first, lineEnd(text, block.first))
+    .replace(/^(?:<!--.*?-->)+/, '');
   if (!isHeading(to) && BLOCK_START.test(firstText)) throw refused(STARTS_BLOCK);
   // A box at the start of an item's text makes it a task.
   if ((to === 'ul' || to === 'ol') && /^\[[ xX]\](?:[ \t]|$)/.test(firstText)) {
