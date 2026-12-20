@@ -130,8 +130,10 @@ const MIXED = (() => {
       '| Wicks | 40    | Cabinet |',
       `| Glass | ${n + 3}     | ${prose(60 + n * 30, n + 3)} |`,
       '',
-      // A table under a table, every other time: the two have a spacer between them.
-      ...(n % 2 ? ['| Shift   | Keeper |', '| ------- | ------ |', '| Evening | Ines   |', ''] : []),
+      // A table under a table, every other time: the space between them is the second one's.
+      ...(n % 2
+        ? ['| Shift   | Keeper |', '| ------- | ------ |', '| Evening | Ines   |', '']
+        : []),
       n % 3 === 1
         ? '<img src="tall.png" alt="A tall one" width="200">'
         : `![A picture](${n % 3 === 0 ? 'wide.png' : 'figure.png'})`,
