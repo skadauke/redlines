@@ -1430,9 +1430,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
 
 - **Hover controls:** a grip for each row and column, and a + on each boundary. Clicking a grip
   selects the row or column; dragging moves it to any position, including the last.
-- **Selection:** rectangles of cells, whole rows and whole columns. Delete clears every selected
-  cell, and again deletes the whole rows, columns or table once their cells are empty; menus count
-  the selection ("Delete 2 rows").
+- **Selection:** rectangles of cells, whole rows and whole columns. Delete removes whole rows, whole
+  columns or the whole table, and clears the cells of any other rectangle; menus count the selection
+  ("Delete 2 rows").
 - **Pasting** a spreadsheet range into cells grows the table by rows (§5.8 below, "Cells").
 - **Tracked changes look as in Word:** inserted rows and columns tinted, deleted ones shown as
   struck-through ghosts, and moves with Word's double underline and double strikethrough. Word
@@ -1534,15 +1534,16 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   table's handle leaves the handle under the pointer.
   Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
   nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
-  rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ clear every selected
-  cell as one change (tracked, a deletion in each, in one group and one step to undo, the cells
-  staying selected). Pressed again, with whole rows, whole columns or the whole table selected and
-  every cell of them empty, they delete the rows, columns or table, as Delete Row, Delete Column and
-  Delete Table do, and the notice says what refuses it. A cell is empty when it holds no text the
-  caret can stand in (`cellIsEmpty`, `cells.ts`): deleted text counts as gone, a line break as text,
-  and an author's own HTML comment as empty in Clean and Simple, where it is hidden, and not in
-  Redlines, which draws it as a note. A row with text is never deleted by one keystroke: the first
-  press clears it. Typing clears the top-left cell alone and types there, and leaves the other cells as they are
+  rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ on whole rows, whole
+  columns or the whole table delete them, as a selected picture goes (#1877): by the operation that
+  Delete Row, Delete Column and Delete Table run, a tracked deletion with Track Changes on (format
+  §3.7), one step to undo, and the notice says what refuses it. The header goes as any row does, and
+  the first body row is the header then; where that row has not the header's cells the table would
+  be read no more, so Delete Row is gray and says so. On any other rectangle the two keys clear
+  every selected cell as one change (tracked, a deletion in each, in one group and one step to undo,
+  the cells staying selected), and Clear Contents, in a handle's menu, clears whole rows and columns
+  the same way and leaves them. Until build 24 the keys cleared whole rows too, and deleted them
+  only when pressed again on empty cells. Typing clears the top-left cell alone and types there, and leaves the other cells as they are
   (tracked, a deletion of its text and an insertion of the typed text; the caret ends after the
   typed text, the selection gone, one Undo); an input method composing does the same. ⌫, ⌦, Cut
   and a paste over the cells clear or replace every cell. ⌘B, ⌘I and the Format
@@ -1675,11 +1676,14 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   accepting or rejecting either half decides both (rejecting moves the row itself back, with what
   was typed in it since and its comments). The cards say "Inserted row", "Deleted row" and "Moved row" (and
   "Deleted 3 rows" for rows deleted together). Simple draws the bars of the same rows and no ghost,
-  tint, underline or struck text (a deleted row has no row there to carry its bar), and shows what
+  tint, underline or struck text: a deleted row has no row of its own there, so its bar is on the
+  row that stands where it was (the row below it, or the last row), as the bar of a block deleted
+  whole is on the block below (#1877: it had none, and the deletion left no sign), and a moved row's
+  bar is at its new place alone. Simple shows what
   Clean shows, the text of an inserted row in its author's color. Rows that another person's changes are in can be moved (their changes travel with them)
   but not deleted until those are decided; an agent that replaces a table with the table it wants
   changes rows and columns as these commands do (format §3.7, "Agents").
-- **A table deleted whole** (Delete Table, or ⌫ again on a selected table whose cells are empty) is,
+- **A table deleted whole** (Delete Table, or ⌫ on a table selected whole) is,
   with Track Changes on, one deletion of the block (format §3.4, §3.7 rule 6); with it off the table
   goes as text. In Redlines the deletion is drawn where the table was, as a **ghost table**: its
   first eight rows, the header's among them, as a table with its alignments, the text struck in the
@@ -1765,7 +1769,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | Move a paragraph, list item or block up, down | ⌥↑ and ⌥↓ (the blocks a selection covers move together; tracked, it is one change that is accepted or rejected whole, format §3.14) | Alt+Up and Down |
 | In a table: insert column left, right; delete column | ⌥⌘← and ⌥⌘→; ⌃⌘⌫                                                                 | Ctrl+Alt+Left and Right; Ctrl+Win+Backspace |
 | In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Ctrl+L, Esc |
-| In a table: clear cells; delete emptied rows, columns, the table | ⌫ or ⌦; again once whole rows, columns or the table are selected and empty                  | Backspace or Delete; again       |
+| In a table: clear cells; delete rows, columns, the table | ⌫ or ⌦ on selected cells; on whole rows, whole columns or the whole table, which go                  | Backspace or Delete       |
 | Indent, outdent                | ⌘] and ⌘[                                                                                     | Ctrl+] and Ctrl+[         |
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
 | Zoom in, zoom out, actual size | ⌘=, ⌘- and ⌘0                                                                                 | Ctrl+=, Ctrl+- and Ctrl+0 |
@@ -1875,7 +1879,10 @@ Export as PDF are built.
   start or the end of an HTML block, a blank line between blocks), the image goes on a line of its
   own after the block the caret is in, the nearest place where it is drawn, and nothing is said
   (#1601). Where Track Changes takes nothing in front of the next block (a list, a quote), it goes
-  at the end of the block above instead, set apart by a blank line. Pictures pasted as HTML, from
+  at the end of the block above instead, set apart by a blank line. The empty line the caret is on
+  after Return or Shift-Return is no blank line between blocks: the image is written on it, in the
+  list item or the quote the line is in, and takes the place of the no-break space that holds
+  Shift-Return's line, as the first character typed does, and text pasted there (#1886). Pictures pasted as HTML, from
   another app, go there too, with the rest of the paste. In code it is refused, with the reason. A dropped file lands between blocks (#674): a block of its own at the gap
   between top-level blocks nearest the pointer, never in the middle of a paragraph, with a gray drop
   line while files are dragged over the text (in the Mac app the system hands the window only the
@@ -2245,9 +2252,13 @@ syntax Markdown needs, and never shows them.
   front of the hidden opener of a pending change that starts the item's text (where Backspace of
   one's own letter leaves it), is at the item's text for Tab and Shift-Tab, as the view draws it:
   Shift-Tab after Tab, a letter and Backspace takes the indent back, as it does right after the
-  Tab (#1515). Shift-Tab in indented code outdents it
-  to a paragraph, and where a line stands right under the code (an item, or text), which would else
-  join the paragraph, it puts a blank line under the code with the move (#1601).
+  Tab (#1515). Shift-Tab on indented code's last line, or over lines that run through it, outdents
+  them to a paragraph, and where a line stands right under the code (an item, or text), which would
+  else join the paragraph, it puts a blank line under the code with the move (#1601). On the first
+  or a middle line it does nothing, since a code block's lines stay code: out of the code, the line
+  would start a paragraph that takes every line under it in as text. A line indented past the
+  code's four columns loses only what is past them. To outdent the code, select the whole block;
+  with Track Changes on that is one replacement of the block (#1321).
 - **The keys read a list as CommonMark does.** A numbered line other than `1.` right under an
   item's text (`1. a⏎   2. b`) is more of that text, not a sublist, so Return at its end makes the
   next item of the list that holds `a`, and the file reads, in every order of decisions, as the

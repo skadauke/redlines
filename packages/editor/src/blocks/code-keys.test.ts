@@ -554,3 +554,110 @@ describe('A second Return in a quote at a closing fence (fix round 3)', () => {
     }
   }
 });
+
+// Shift-Tab on the first or a middle line of indented code does nothing (#1321, Stephan's
+// decision): a code block's lines stay code. Out of the code, the line would start a paragraph
+// that takes every line under it in as text (`one⏎two⏎    three` is one paragraph). A line
+// indented past the code's four columns still loses what is past them, and stays code. The last
+// line, and a selection that runs through it, still leave the code; the whole block selected
+// outdents it all.
+describe('Shift-Tab on a line of indented code that is not its last (#1321)', () => {
+  const same = (doc: string): Pick<Row, 'off' | 'on'> => {
+    const file = doc.replace('‸', '');
+    return { off: { file, caret: doc }, on: { file, caret: doc } };
+  };
+  scriptRows(
+    both([
+      {
+        name: 'a middle line does nothing',
+        doc: 'p⏎⏎    one⏎    tw‸o⏎    three',
+        keys: ['Shift-Tab'],
+        ...same('p⏎⏎    one⏎    tw‸o⏎    three'),
+      },
+      {
+        name: 'the first line does nothing',
+        doc: 'p⏎⏎    o‸ne⏎    two⏎    three',
+        keys: ['Shift-Tab'],
+        ...same('p⏎⏎    o‸ne⏎    two⏎    three'),
+      },
+      {
+        name: 'the first line of code at the file’s start does nothing',
+        doc: '    ‸one⏎    two',
+        keys: ['Shift-Tab'],
+        ...same('    ‸one⏎    two'),
+      },
+      {
+        name: 'a middle line with a blank line under it does nothing',
+        doc: 'p⏎⏎    o‸ne⏎⏎    two',
+        keys: ['Shift-Tab'],
+        ...same('p⏎⏎    o‸ne⏎⏎    two'),
+      },
+      {
+        name: 'a middle line with text under the code does nothing',
+        doc: 'p⏎⏎    one⏎    tw‸o⏎    three⏎text',
+        keys: ['Shift-Tab'],
+        ...same('p⏎⏎    one⏎    tw‸o⏎    three⏎text'),
+      },
+      {
+        name: 'a middle line in a quote does nothing',
+        doc: '> p⏎>⏎>     one⏎>     tw‸o⏎>     three',
+        keys: ['Shift-Tab'],
+        ...same('> p⏎>⏎>     one⏎>     tw‸o⏎>     three'),
+      },
+      {
+        name: 'a middle line in a list item does nothing',
+        doc: '- a⏎⏎      one⏎      tw‸o⏎      three',
+        keys: ['Shift-Tab'],
+        ...same('- a⏎⏎      one⏎      tw‸o⏎      three'),
+      },
+      {
+        name: 'a selection of the first two lines does nothing',
+        doc: 'p⏎⏎[    one⏎    two]⏎    three',
+        keys: ['Shift-Tab'],
+        off: { file: 'p⏎⏎    one⏎    two⏎    three' },
+        on: { file: 'p⏎⏎    one⏎    two⏎    three' },
+      },
+      {
+        name: 'a middle line indented past the code loses what is past it, and stays code',
+        doc: 'p⏎⏎    one⏎        tw‸o⏎    three',
+        keys: ['Shift-Tab'],
+        off: {
+          file: 'p⏎⏎    one⏎    two⏎    three',
+          caret: 'p⏎⏎    one⏎    tw‸o⏎    three',
+        },
+        on: {
+          newest: 'p⏎⏎    one⏎    two⏎    three⏎',
+          original: 'p⏎⏎    one⏎        two⏎    three',
+        },
+      },
+      {
+        name: 'a middle line two spaces past the code loses the two',
+        doc: 'p⏎⏎    one⏎      tw‸o⏎    three',
+        keys: ['Shift-Tab'],
+        off: { file: 'p⏎⏎    one⏎    two⏎    three' },
+        on: { newest: 'p⏎⏎    one⏎    two⏎    three⏎' },
+      },
+      {
+        name: 'the last line leaves the code, a paragraph under it',
+        doc: 'p⏎⏎    one⏎    two⏎    thr‸ee',
+        keys: ['Shift-Tab'],
+        off: { file: 'p⏎⏎    one⏎    two⏎three', caret: 'p⏎⏎    one⏎    two⏎thr‸ee' },
+        on: { newest: 'p⏎⏎    one⏎    two⏎three⏎' },
+      },
+      {
+        name: 'a selection through the last line takes those lines out',
+        doc: 'p⏎⏎    one⏎[    two⏎    three]',
+        keys: ['Shift-Tab'],
+        off: { file: 'p⏎⏎    one⏎two⏎three' },
+        on: { newest: 'p⏎⏎    one⏎two⏎three⏎' },
+      },
+      {
+        name: 'the whole block selected outdents it to a paragraph',
+        doc: 'p⏎⏎[    one⏎    two⏎    three]',
+        keys: ['Shift-Tab'],
+        off: { file: 'p⏎⏎one⏎two⏎three' },
+        on: { newest: 'p⏎⏎one⏎two⏎three⏎' },
+      },
+    ]),
+  );
+});

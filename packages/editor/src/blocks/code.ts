@@ -309,15 +309,20 @@ function planCodeTabAs(
   const lines = linesOf(state, from, to).filter((line) => !onFence(line));
   if (lines.length === 0) return nothing(state);
   const changes: ChangeSpec[] = [];
+  const lastLine = doc.lineAt(block.lines.to);
+  const indented = block.kind === 'code' && !shape.opens;
+  // Shift-Tab on the first or a middle line of indented code (lines that don't run through its
+  // last): a code block's lines stay code (#1321). Out of the code, the line would start a
+  // paragraph that takes every line under it in as text. Only what is past the four columns goes.
+  const inside = outdent && indented && !lines.some((line) => line.number === lastLine.number);
   // Indented code whose last line has a line right under it (an item, or text): outdented to a
   // paragraph it would take that line in as its own, and an item under it would read as text.
-  const lastLine = doc.lineAt(block.lines.to);
   const under =
-    block.kind === 'code' &&
-    !shape.opens &&
+    indented &&
+    !inside &&
     lastLine.number < doc.lines &&
     !/^[ \t>]*$/.test(doc.line(lastLine.number + 1).text);
-  const guarded = under && keep;
+  const guarded = (under && keep) || inside;
   const syntax = block.text.from - block.lines.from;
   let blocked = false;
   for (const line of lines) {
@@ -341,7 +346,7 @@ function planCodeTabAs(
     if (taken > 0) changes.push({ from: start, to: start + taken });
   }
   if (changes.length === 0) {
-    return blocked
+    return blocked && !inside
       ? { ...nothing(state), userEvent: 'indent', refusal: KEEP_CODE }
       : nothing(state);
   }
@@ -361,6 +366,18 @@ function planCodeTabAs(
     const text = mapped.apply(doc).sliceString(mapped.mapPos(from, -1), after);
     return {
       changes: [{ from, to: lastLine.to + 1, insert: `${text}${blankOf(cont)}\n` }],
+      selection: caret,
+      userEvent: 'indent',
+    };
+  }
+  if (indented && outdent && !inside && changes.length > 1) {
+    // Lines through the last taken out of indented code (the whole block selected, as #1321 says
+    // to outdent it): one change over them, which the tracked writer holds as a replacement of
+    // the code, where a change a line would end the code block under the others.
+    const from = Math.min(...changes.map((change) => (change as { from: number }).from));
+    const text = mapped.apply(doc).sliceString(mapped.mapPos(from, -1), mapped.mapPos(lastLine.to));
+    return {
+      changes: [{ from, to: lastLine.to, insert: text }],
       selection: caret,
       userEvent: 'indent',
     };
