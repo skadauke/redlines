@@ -196,6 +196,7 @@ const FAILURES = new Map<string, { message: string; cause: AgentFailure }>([
   ['overloaded', { message: 'Claude is overloaded right now.', cause: 'busy' }],
   ['server_error', { message: "Claude's service had an error.", cause: 'busy' }],
   ['network', { message: "Claude can't reach the network.", cause: 'network' }],
+  ['timeout', { message: 'Claude stopped: it took too long.', cause: 'timed-out' }],
   ['model', { message: "Claude can't use the model that was chosen.", cause: 'model' }],
 ]);
 
@@ -240,6 +241,7 @@ function failureFromText(text: string): string {
     return failureNamed('model');
   }
   if (/overloaded|\b529\b/i.test(text)) return failureNamed('overloaded');
+  if (/timed? ?out|ETIMEDOUT|deadline exceeded/i.test(text)) return failureNamed('timeout');
   if (
     /ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed|unable to connect|no_response|network/i.test(
       text,
@@ -248,8 +250,11 @@ function failureFromText(text: string): string {
     return failureNamed('network');
   }
   if (/server error|\b5\d\d\b/i.test(text)) return failureNamed('server_error');
-  const first = text.trim().split('\n')[0] ?? '';
-  return first ? `Claude stopped: ${clip(first, 200)}` : 'Claude ended without an answer.';
+  // What Claude Code wrote is never the line's words: it can hold a path or an address. The run's
+  // log, which Show log opens, has it (#1878).
+  return text.trim() === ''
+    ? 'Claude ended without an answer.'
+    : 'Claude stopped. Show log has what it said.';
 }
 
 function baseName(path: string): string {

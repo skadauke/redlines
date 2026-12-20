@@ -56,8 +56,14 @@ const FAILURES: readonly { form: RegExp; message: string; cause: AgentFailure }[
     message: "Codex can't use the model that was chosen.",
     cause: 'model',
   },
+  // A timeout is said as one, before the network's words: it may pass on its own (review of #1929).
   {
-    form: /network|dns|connect|timed? ?out|error sending request|offline/i,
+    form: /timed? ?out|ETIMEDOUT|deadline exceeded/i,
+    message: 'Codex stopped: it took too long.',
+    cause: 'timed-out',
+  },
+  {
+    form: /network|dns|connection (?:refused|reset|closed|failed)|could not connect|failed to connect|error sending request|offline/i,
     message: "Codex can't reach the network.",
     cause: 'network',
   },
@@ -266,8 +272,11 @@ function failed(message: string): AgentEvent {
 function failureFrom(message: string): string {
   const known = FAILURES.find(({ form }) => form.test(message));
   if (known) return known.message;
-  const first = message.trim().split('\n')[0] ?? '';
-  return first ? `Codex stopped: ${clip(first, 200)}` : 'Codex ended without an answer.';
+  // What Codex wrote is never the line's words: it can hold a path or an address. The run's log,
+  // which Show log opens, has it (#1878).
+  return message.trim() === ''
+    ? 'Codex ended without an answer.'
+    : 'Codex stopped. Show log has what it said.';
 }
 
 /**

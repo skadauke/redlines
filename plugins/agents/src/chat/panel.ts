@@ -16,6 +16,7 @@ import type { AskChoice, AskTurn } from '../ask/session.ts';
 import { parseAnswer } from '../ask/answer.ts';
 import { EXPLAIN } from '../ask/session.ts';
 import type { KeepScope } from './keep.ts';
+import type { PreferencesPlace } from '../failure.ts';
 import { renderMarkdown } from './markdown.ts';
 import { type ChatPassages, linkSources } from './sources.ts';
 import { addChatStyle } from './styles.ts';
@@ -102,7 +103,7 @@ interface ChatHandlers {
   consent(answer: AgentScope | 'no'): void;
   dismiss(): void;
   showLog?: (path: string) => void;
-  openPreferences?: () => void;
+  openPreferences?: (place?: PreferencesPlace) => void;
   /** Asks the message that failed again, of the built-in agent the failure offers (#1595). */
   askInstead?: (agent: string) => void;
   /** Asks the message that failed again, as a failure's Try Again does (#1878). */
@@ -267,6 +268,12 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
   log.tabIndex = 0;
   const empty = el('div', 'rl-chat-empty');
   const live = el('div', 'rl-chat-live');
+  /**
+   * The history's row of how the last turn ended, when it is the history's last row: the failure's
+   * line under the history says it while it shows, so the row is hidden then, and says it again
+   * once the line is put away (review of #1929).
+   */
+  let lastEnded: HTMLElement | null = null;
   live.setAttribute('aria-live', 'polite');
   const jump = el('button', 'rl-chat-jump', 'Jump to latest');
   jump.type = 'button';
@@ -861,6 +868,7 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
 
   function paintLive(): void {
     const line = view.line;
+    if (lastEnded) lastEnded.hidden = line?.kind === 'failed';
     if (line === null) {
       live.replaceChildren();
       return;
@@ -904,6 +912,9 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
         }
         const before = log.scrollTop;
         log.replaceChildren(...rows);
+        const last = log.lastElementChild;
+        lastEnded =
+          last instanceof HTMLElement && last.classList.contains('rl-chat-ended') ? last : null;
         if (following) toEnd();
         else {
           log.scrollTop = before;

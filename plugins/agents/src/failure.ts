@@ -8,11 +8,32 @@ import type { AgentFailure } from '@redlines/plugin-api';
 
 /**
  * The next thing a failure's button does. All but `try-again` are put right in Preferences ›
- * Agents, which the button opens: the agent's card installs, updates and signs in, and has its
- * model; the pane has the agents to choose from.
+ * Agents, which the button opens: at the agent's own sheet, which installs, updates and signs it
+ * in, has its model, and for an OpenClaw agent its connection; at Add Agent for no agent; at the
+ * list, to choose another, for one that can't work with Redlines.
  */
 export type FailureStep =
-  'install' | 'update' | 'sign-in' | 'set-up-agent' | 'choose-agent' | 'choose-model' | 'try-again';
+  | 'install'
+  | 'update'
+  | 'sign-in'
+  | 'check-connection'
+  | 'set-up-agent'
+  | 'choose-agent'
+  | 'choose-model'
+  | 'try-again';
+
+/**
+ * Where in Preferences › Agents a failure's button opens: the sheet of the agent that failed
+ * (`agent`, its id), the menu of Add Agent… (`add`), or the pane as it opens (none).
+ */
+export type PreferencesPlace = { agent: string } | 'add' | undefined;
+
+/** Where `step`, for the agent `agent`, is put right. */
+export function placeOf(step: FailureStep, agent: string): PreferencesPlace {
+  if (step === 'set-up-agent') return 'add';
+  if (step === 'choose-agent' || step === 'try-again') return undefined;
+  return { agent };
+}
 
 export interface FailureOffer {
   step: FailureStep;
@@ -27,6 +48,7 @@ const SETUP: Partial<Record<AgentFailure, FailureOffer>> = {
   'not-installed': { step: 'install', label: 'Install…' },
   'too-old': { step: 'update', label: 'Update…' },
   'signed-out': { step: 'sign-in', label: 'Sign In…' },
+  refused: { step: 'check-connection', label: 'Check Connection…' },
   'no-agent': { step: 'set-up-agent', label: 'Set Up an Agent…' },
   unsupported: { step: 'choose-agent', label: 'Choose an Agent…' },
   model: { step: 'choose-model', label: 'Choose a Model…' },
@@ -41,6 +63,7 @@ export const FAILURE_CAUSES: readonly AgentFailure[] = [
   'model',
   'unsupported',
   'unreachable',
+  'refused',
   'network',
   'limit',
   'busy',

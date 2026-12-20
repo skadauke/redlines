@@ -384,8 +384,16 @@ describe('the chat of a document', () => {
     );
     // The words the person wrote are still in the column, and in the history.
     expect(chat.el.querySelector('.rl-chat-bubble')?.textContent).toBe('What is the plan?');
-    expect(chat.el.querySelector('.rl-chat-ended')?.textContent).toBe(
-      'Couldn’t answer: Claude stopped.',
+    const ended = chat.el.querySelector<HTMLElement>('.rl-chat-ended');
+    expect(ended?.textContent).toBe('Couldn’t answer: Claude stopped.');
+    // Said once: the line says it while it shows, and the history once it is put away.
+    expect(ended?.hidden).toBe(true);
+    const dismiss = [...chat.el.querySelectorAll<HTMLButtonElement>('.rl-chat-live button')].find(
+      (button) => (button.getAttribute('aria-label') ?? button.textContent) === 'Dismiss',
+    );
+    dismiss?.click();
+    await vi.waitFor(() =>
+      expect(chat.el.querySelector<HTMLElement>('.rl-chat-ended')?.hidden).toBe(false),
     );
     await vi.waitFor(() => expect(store.kept.has('/repo/plan.md')).toBe(true));
     expect(keptTurns(store)).toMatchObject([

@@ -11,7 +11,11 @@ export type RequestedPane = 'general' | 'appearance' | 'editor' | 'agents' | 'sh
  * What the palette asks of the Agents pane besides showing it (#1382): to open Add Agent…, or to
  * look at every agent again.
  */
-export type RequestedAction = 'add' | 'check';
+/**
+ * What the pane does besides showing itself: Add Agent…'s menu, another look at every agent, or
+ * the sheet of one agent, by its id (a failure's button, #1878).
+ */
+export type RequestedAction = 'add' | 'check' | { agent: string };
 
 export const PANE_REQUEST_KEY = 'redlines.preferences-pane';
 
@@ -62,6 +66,10 @@ function paneOf(stored: string | null, now: number): RequestedPane | null {
   if (typeof pane !== 'string' || !PANES.includes(pane)) return null;
   if (typeof at !== 'number' || now - at > REQUEST_MS || at - now > REQUEST_MS) return null;
   if (action === 'add' || action === 'check') waitingAction = action;
+  else if (typeof action === 'object' && action !== null) {
+    const { agent } = action as Record<string, unknown>;
+    if (typeof agent === 'string' && agent !== '') waitingAction = { agent };
+  }
   return pane as RequestedPane;
 }
 

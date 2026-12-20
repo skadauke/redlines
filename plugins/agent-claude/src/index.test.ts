@@ -406,7 +406,8 @@ describe('parseClaudeLine', () => {
     });
     expect(parseClaudeLine(line, newClaudeState())).toEqual({
       type: 'error',
-      message: 'Claude stopped: Something broke',
+      // What Claude Code wrote is never the line's words (review of #1929): the log has it.
+      message: 'Claude stopped. Show log has what it said.',
     });
   });
 
@@ -847,7 +848,7 @@ describe('run', () => {
     );
     expect(events).toEqual([
       { type: 'started', logPath: '/logs/run.jsonl' },
-      { type: 'error', message: 'Claude stopped: error: unknown option --restricted' },
+      { type: 'error', message: 'Claude stopped. Show log has what it said.' },
     ]);
   });
 
@@ -976,7 +977,7 @@ describe('hard lines', () => {
     });
     expect(parseClaudeLine(failed, state)).toEqual({
       type: 'error',
-      message: 'Claude stopped: Boom',
+      message: 'Claude stopped. Show log has what it said.',
     });
   });
 
@@ -1004,7 +1005,7 @@ describe('hard lines', () => {
         new AbortController().signal,
       ),
     );
-    expect(first).toEqual([{ type: 'error', message: "Claude couldn't be started: no shell" }]);
+    expect(first).toEqual([{ type: 'error', message: "Claude couldn't be started." }]);
 
     const throwing = fakeProcesses();
     throwing.processes.start = () =>
@@ -1027,7 +1028,7 @@ describe('hard lines', () => {
     );
     expect(second).toEqual([
       { type: 'started', logPath: '' },
-      { type: 'error', message: 'Claude stopped: pipe broke' },
+      { type: 'error', message: 'Claude stopped.' },
     ]);
   });
 
@@ -1132,9 +1133,7 @@ describe('hard lines', () => {
         new AbortController().signal,
       ),
     );
-    expect(events).toEqual([
-      { type: 'error', message: "Claude couldn't be started: no empty folder to run in" },
-    ]);
+    expect(events).toEqual([{ type: 'error', message: "Claude couldn't be started." }]);
     expect(bad.specs).toHaveLength(0);
   });
 });

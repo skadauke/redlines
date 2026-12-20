@@ -35,6 +35,7 @@ import {
 import { type ChatKeeper, planKeep } from './keep.ts';
 import { type ChatRow, createChatPanel, type ChatPanel } from './panel.ts';
 import type { ChatPassages } from './sources.ts';
+import type { PreferencesPlace } from '../failure.ts';
 
 export { memoryStore } from './history.ts';
 export type { ChatStore, MovedChat } from './history.ts';
@@ -45,7 +46,7 @@ interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
   /** Shows a one-line message that doesn't interrupt. */
   notice(message: string): void;
   showLog?: (path: string) => void;
-  openPreferences?: () => void;
+  openPreferences?: (place?: PreferencesPlace) => void;
   /** Puts text on the clipboard. Default: the page's own. */
   copy?: (text: string) => Promise<void> | void;
   /** Opens a web address in the person's browser. */

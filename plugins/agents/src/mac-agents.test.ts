@@ -459,7 +459,13 @@ describe('createMacAgents', () => {
         new AbortController().signal,
       ),
     );
-    expect(events).toEqual([{ type: 'error', message: "Claude couldn't be started: no socket" }]);
+    expect(events).toEqual([
+      {
+        type: 'error',
+        message: "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
+        cause: 'tools',
+      },
+    ]);
     expect(provider.requests).toEqual([]);
   });
 

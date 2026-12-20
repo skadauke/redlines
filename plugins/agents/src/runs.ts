@@ -19,7 +19,7 @@ import {
 } from '@redlines/agent-tools';
 import type { ToolContext, ToolDocument } from '@redlines/agent-tools';
 import type { AgentStep, Author } from '@redlines/editor';
-import { dialectOfName, parse } from '@redlines/format';
+import { dialectOfName, EditError, parse } from '@redlines/format';
 import type { Parsed, Person } from '@redlines/format';
 import type {
   AgentAccess,
@@ -259,8 +259,23 @@ export function agentHandle(agent: string, me: string): string {
 /** A mention of anyone at all: a post without one isn't looked at further. */
 const ANY_MENTION = /@[\p{L}\p{N}]/u;
 
-function reasonOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/**
+ * What a thrown error says on a failure's line (#1878). Redlines' own refusal of an edit is said as
+ * it is, as a change under the run. Anything else may be a host's or a program's words, with a path
+ * or an address in them: the line says plainly what happened, and the console, which the dev log
+ * keeps, has the error.
+ */
+export function thrownFailure(
+  name: string | null,
+  started: boolean,
+  error: unknown,
+): { message: string; cause?: AgentFailure } {
+  const said = name === null ? '' : `${name} ${started ? 'stopped' : "didn't start"}`;
+  if (error instanceof EditError) {
+    return { message: said === '' ? error.message : `${said}: ${error.message}`, cause: 'changed' };
+  }
+  console.error('An agent run failed', error);
+  return { message: said === '' ? 'The question couldn’t be asked.' : `${said}.` };
 }
 
 function basename(path: string): string {
@@ -512,14 +527,8 @@ export function createRuns(deps: RunDeps): RunController {
       if (generation() !== run.job.generation) return finish(run, null);
       await go(run, path, reach);
     } catch (error) {
-      const why = reasonOf(error);
-      finish(
-        run,
-        failed(
-          run,
-          run.started ? `${agent.name} stopped: ${why}` : `${agent.name} didn't start: ${why}`,
-        ),
-      );
+      const { message, cause } = thrownFailure(agent.name, run.started, error);
+      finish(run, failed(run, message, cause));
     }
   }
 

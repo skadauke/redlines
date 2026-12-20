@@ -43,7 +43,7 @@ import type {
 import { DEFAULT_HANDLES } from '../handles.ts';
 import { mentionedAgents } from '../mentions.ts';
 import { decideReach, folderOf } from '../reach.ts';
-import { agentHandle, cannotRun, type LiveLine, type RunDeps } from '../runs.ts';
+import { agentHandle, cannotRun, thrownFailure, type LiveLine, type RunDeps } from '../runs.ts';
 import { splitNext } from './answer.ts';
 import { addedChanges, type AskChange } from './changes.ts';
 
@@ -621,13 +621,9 @@ export function createAskSession(
         },
       );
     } catch (error) {
-      const why = reasonOf(error);
       // As a comment's run says it: what went wrong before the agent was started, or after.
-      fail(
-        mine,
-        agent,
-        agent ? `${agent.name} ${started ? 'stopped' : "didn't start"}: ${why}` : why,
-      );
+      const { message, cause } = thrownFailure(agent?.name ?? null, started, error);
+      fail(mine, agent, message, undefined, cause);
     }
   }
 

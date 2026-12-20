@@ -125,7 +125,8 @@ export interface AgentsPaneDeps {
   openLogs(): Promise<void>;
   /**
    * What the palette asked of the pane when it opened it, once: to open Add Agent…, or to look at
-   * every agent again. Without it, the pane is as it opens.
+   * every agent again; or what a failed run's button asked, to open one agent's sheet (#1878).
+   * Without it, the pane is as it opens.
    */
-  takeAction?(): 'add' | 'check' | null;
+  takeAction?(): 'add' | 'check' | { agent: string } | null;
 }

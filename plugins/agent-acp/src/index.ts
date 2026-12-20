@@ -455,8 +455,10 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
       if (isAuthRequired(error)) {
         return {
           type: 'error',
-          // Redlines knows no sign-in of an agent the person added: the line can only try again.
-          message: `${name} isn’t signed in. Sign in with its own command.`,
+          // The line's Sign In… opens the agent's sheet in Preferences › Agents, which says how it
+          // signs in: no command to type is said here (#1878).
+          message: `${name} isn’t signed in.`,
+          cause: 'signed-out',
         };
       }
       const sessionId = result['sessionId'];

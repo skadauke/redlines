@@ -696,9 +696,10 @@ describe('what goes wrong', () => {
     stopped.session.ask('What?');
     await done(stopped.session);
     expect(stopped.claude.requests).toHaveLength(1);
+    // What was thrown is no line's words: it may hold a path or an address (review of #1929).
     expect(stopped.session.state.line).toMatchObject({
       kind: 'failed',
-      message: 'Claude stopped: The program crashed.',
+      message: 'Claude stopped.',
     });
 
     const never = setup({ rootFails: true });
@@ -707,7 +708,7 @@ describe('what goes wrong', () => {
     expect(never.claude.requests).toHaveLength(0);
     expect(never.session.state.line).toMatchObject({
       kind: 'failed',
-      message: "Claude didn't start: The folder is gone.",
+      message: "Claude didn't start.",
     });
   });
 

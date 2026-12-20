@@ -8,28 +8,58 @@ import { expect, test } from '../src/journey.ts';
 
 const DOC = 'The importer ships in April.\n\nThe tests run in CI.\n';
 
-/** Each cause, and the button its line offers. */
-const ROWS: [string, string][] = [
-  ['not-installed', 'Install…'],
-  ['too-old', 'Update…'],
-  ['signed-out', 'Sign In…'],
-  ['no-agent', 'Set Up an Agent…'],
-  ['model', 'Choose a Model…'],
-  ['unsupported', 'Choose an Agent…'],
-  ['unreachable', 'Try Again'],
-  ['network', 'Try Again'],
-  ['limit', 'Try Again'],
-  ['busy', 'Try Again'],
-  ['timed-out', 'Try Again'],
-  ['stopped', 'Try Again'],
-  ['changed', 'Try Again'],
-  ['tools', 'Try Again'],
+/** Each cause: its words (src/dev-agents.ts), its button, and where in Preferences it opens. */
+const ROWS: [string, string, string, unknown][] = [
+  ['not-installed', "Claude isn't installed on this Mac.", 'Install…', { agent: 'claude' }],
+  [
+    'too-old',
+    'Claude Code 2.1.201 is too old. Update it to 2.1.318 or newer.',
+    'Update…',
+    { agent: 'claude' },
+  ],
+  ['signed-out', "Claude isn't signed in.", 'Sign In…', { agent: 'claude' }],
+  [
+    'refused',
+    'Claude couldn’t be reached: it didn’t accept the token.',
+    'Check Connection…',
+    { agent: 'claude' },
+  ],
+  ['no-agent', 'There is no agent named claude here.', 'Set Up an Agent…', 'add'],
+  ['model', "Claude can't use the model that was chosen.", 'Choose a Model…', { agent: 'claude' }],
+  [
+    'unsupported',
+    'Claude speaks a version of the Agent Client Protocol that Redlines doesn’t.',
+    'Choose an Agent…',
+    null,
+  ],
+  [
+    'unreachable',
+    'Claude couldn’t be reached: the connection was refused.',
+    'Try Again',
+    undefined,
+  ],
+  ['network', "Claude can't reach the network.", 'Try Again', undefined],
+  ['limit', 'Claude has hit its usage limit.', 'Try Again', undefined],
+  ['busy', 'Claude is overloaded right now.', 'Try Again', undefined],
+  ['timed-out', 'Claude stopped: it took too long.', 'Try Again', undefined],
+  ['stopped', 'Stopped.', 'Try Again', undefined],
+  ['changed', 'The document changed, so Claude stopped.', 'Try Again', undefined],
+  [
+    'tools',
+    "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
+    'Try Again',
+    undefined,
+  ],
 ];
+
+/** What the page last asked Preferences for: its pane, and where in it (`null` for nowhere). */
+const PANE_REQUEST = 'redlines.preferences-pane';
 
 test.describe('a failure says what to do, with one button', () => {
   test('in Ask’s bubble, for every cause, and Try Again asks again', async ({ start }) => {
-    // Fourteen failures in a row, each a moment of the scripted agent's.
-    test.setTimeout(90_000);
+    // Fifteen failures in a row, each a moment of the scripted agent's, and the notice of each button
+    // that opens Preferences, which the page says only it has.
+    test.setTimeout(240_000);
     const j = await start({
       doc: DOC,
       tracking: false,
@@ -42,16 +72,34 @@ test.describe('a failure says what to do, with one button', () => {
     await expect(bubble).toBeVisible();
     const field = bubble.locator('textarea');
     const failed = bubble.locator('.rl-live-line-failed');
-    for (const [cause, label] of ROWS) {
+    for (const [cause, words, label, place] of ROWS) {
       await field.fill(`fail ${cause}`);
       await j.press('Enter');
       await expect(failed.getByRole('button', { name: label })).toBeVisible({ timeout: 6000 });
+      await expect(failed).toContainText(words);
       // One button that does the next thing, then the log, smaller, then the cross.
       await expect(failed.locator('.rl-live-line-do')).toHaveCount(1);
       await expect(failed.getByRole('button', { name: 'Show log' })).toBeVisible();
       // Nothing raw, and no command to type.
       expect(await failed.innerText()).not.toMatch(/`|<!--|auth login|codex login/);
       await j.shot(`failure-ask-${cause}`);
+      // A button that puts it right opens Preferences › Agents where it is put right: the sheet of
+      // the agent that failed, Add Agent…, or the list (the page asks as the app does).
+      if (place !== undefined) {
+        await j.page.evaluate((key) => localStorage.removeItem(key), PANE_REQUEST);
+        await failed.getByRole('button', { name: label }).click();
+        const asked = await j.page.evaluate(
+          (key) =>
+            JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown> | null,
+          PANE_REQUEST,
+        );
+        expect(asked?.['pane'], label).toBe('agents');
+        expect(asked?.['action'] ?? null, label).toEqual(place);
+        // The page says Preferences are in the app: gone before the next row's picture.
+        await expect(j.page.getByText('Preferences are in the app.')).toBeHidden({
+          timeout: 20_000,
+        });
+      }
     }
 
     await field.fill('fail once network');

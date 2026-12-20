@@ -3116,8 +3116,10 @@ name, what happened in a few plain words (never a command to type), and under th
 does the next thing, then Show log, smaller, where the run has a log, and the cross that puts it
 away. Out of view, the notification has the same button. The provider says which failure it is
 (`AgentFailure`, in the plugin API); the button follows from it (`failureOffer`,
-`plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents, where
-the agent is installed, updated or signed in and the agents and models are chosen; Try Again runs
+`plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents where it
+is put right: at the sheet of the agent that failed, which installs, updates and signs it in, has
+its model, and for an OpenClaw agent its connection; at Add Agent…'s menu for no agent; at the list
+of agents to choose another. Try Again runs
 the same comment's run, or asks the same question, again, of the agent as it is now. A change the
 person allowed that couldn't be made is no run to try again, and has no button.
 
@@ -3129,7 +3131,8 @@ person allowed that couldn't be made is no run to try again, and has no button.
 | No agent to ask, or the one named is gone | "No agent is set up." | Set Up an Agent… |
 | The model chosen isn't offered | "Claude can't use the model that was chosen." | Choose a Model… |
 | The agent can't work with Redlines (another protocol version; a Gateway that takes no tools) | "Gemini speaks a version of the Agent Client Protocol that Redlines doesn’t." | Choose an Agent… |
-| An agent elsewhere, or its Gateway, can't be reached or refuses | "Moby couldn’t be reached: the connection was refused." | Try Again |
+| An agent elsewhere, or its Gateway, refuses its token or isn't paired with this Mac | "Moby couldn’t be reached: it didn’t accept the token." | Check Connection… |
+| An agent elsewhere, or its Gateway, can't be reached | "Moby couldn’t be reached: the connection was refused." | Try Again |
 | No network | "Claude can't reach the network." | Try Again |
 | A usage or rate limit | "Claude has hit its usage limit." | Try Again |
 | The service is overloaded or had an error | "Claude is overloaded right now." | Try Again |
@@ -3137,7 +3140,14 @@ person allowed that couldn't be made is no run to try again, and has no button.
 | Stopped | "Stopped." | Try Again |
 | The document changed, or wasn't saved | "The document changed, so Claude stopped." | Try Again |
 | Redlines' tools didn't start | "Claude couldn't start Redlines' tools. If it happens again, restart Redlines." | Try Again |
-| Anything else (the program crashed, ended with nothing to say) | "Claude stopped: *its first line*." | Try Again |
+| Anything else (the program crashed, ended with nothing to say) | "Claude stopped. Show log has what it said." | Try Again |
+
+A program's own words are never the line's: they can hold a path, an address or a token. Only the
+failures Redlines knows by their words are said, in its own words (`KNOWN_FAILURES`,
+`packages/agent-process/src/failures.ts`); the run's log, which Show log opens, has the rest. A
+folder or the web the agent may not read is no failure of the run: the run asks first (below). In
+the chat, the history's "Couldn’t answer" row of the last turn is hidden while the line says the
+same, and shows once the line is put away.
 
 Where the folder isn't allowed, the run asks first (the first-run question), and Not Now ends it
 with no failure. A read the agent couldn't make is told of as it happens (below), not as a

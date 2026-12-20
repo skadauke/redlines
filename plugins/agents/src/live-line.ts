@@ -14,7 +14,7 @@ import { assignColors, type Author, type MetPerson } from '@redlines/editor';
 import type { Parsed } from '@redlines/format';
 import type { AgentScope } from '@redlines/plugin-api';
 import { icon } from '@redlines/review';
-import { failureOffer, type FailureOffer } from './failure.ts';
+import { failureOffer, placeOf, type FailureOffer, type PreferencesPlace } from './failure.ts';
 import { agentHandle, type LiveLine, type RunController } from './runs.ts';
 
 export interface LiveLineActions {
@@ -25,10 +25,10 @@ export interface LiveLineActions {
   showLog?: (path: string) => void;
   /**
    * Opens Preferences › Agents, where an agent is installed, updated or signed in, and where the
-   * agents and their models are chosen. Without it, a failure that Preferences could put right
-   * offers no way there.
+   * agents and their models are chosen: at `place` in it, the failed agent's own sheet where there
+   * is one. Without it, a failure that Preferences could put right offers no way there.
    */
-  openPreferences?: () => void;
+  openPreferences?: (place?: PreferencesPlace) => void;
   /**
    * Runs again what failed: the same comment's run, or the same question (#1878). Without it, a
    * failure that can only be tried again offers no button.
@@ -78,7 +78,7 @@ export interface LiveLinesDeps {
   refresh(thread: string): void;
   showLog?: (path: string) => void;
   /** As `LiveLineActions.openPreferences`. */
-  openPreferences?: () => void;
+  openPreferences?: (place?: PreferencesPlace) => void;
   /** Posts a notice in the window's notifications, and returns a way to take it away. */
   notify?: (notice: LiveLineNotice) => { close(): void };
   /** Whether `el` is where the person can see it. By default, by where it is in the window. */
@@ -375,8 +375,13 @@ function offerOf(
 ): (FailureOffer & { run(): void }) | null {
   if (line.final === true) return null;
   const offer = failureOffer(line.cause);
-  const run = offer.step === 'try-again' ? actions.tryAgain : actions.openPreferences;
-  return run ? { ...offer, run: () => run() } : null;
+  if (offer.step === 'try-again') {
+    const { tryAgain } = actions;
+    return tryAgain ? { ...offer, run: () => tryAgain() } : null;
+  }
+  const { openPreferences } = actions;
+  const place = placeOf(offer.step, line.agent);
+  return openPreferences ? { ...offer, run: () => openPreferences(place) } : null;
 }
 
 /** A failure's words, with a `command` in backticks as code. */

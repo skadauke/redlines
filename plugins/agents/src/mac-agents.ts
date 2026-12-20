@@ -227,9 +227,12 @@ export function createMacAgents(
       try {
         line = await relay.open(tools);
       } catch (error) {
+        // Redlines' tools didn't open: the system's words for it stay in the console (#1878).
+        console.error('The tools for an agent run did not open', error);
         yield {
           type: 'error',
-          message: `${provider.name} couldn't be started: ${reasonOf(error)}`,
+          message: `${provider.name} couldn't start Redlines' tools. If it happens again, restart Redlines.`,
+          cause: 'tools',
         };
         return;
       }

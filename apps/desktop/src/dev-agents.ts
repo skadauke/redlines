@@ -48,6 +48,7 @@ const SCRIPTED_FAILURES: Record<AgentFailure, string> = {
   model: "Claude can't use the model that was chosen.",
   unsupported: 'Claude speaks a version of the Agent Client Protocol that Redlines doesn’t.',
   unreachable: 'Claude couldn’t be reached: the connection was refused.',
+  refused: 'Claude couldn’t be reached: it didn’t accept the token.',
   network: "Claude can't reach the network.",
   limit: 'Claude has hit its usage limit.',
   busy: 'Claude is overloaded right now.',

@@ -339,7 +339,9 @@ export type AgentEvent =
  * - `no-agent`: there is no agent to ask: none is set up, or the one named is gone.
  * - `model`: the model chosen isn't offered to this account or by this program.
  * - `unsupported`: the agent can't work with this Redlines (a protocol neither side shares).
- * - `unreachable`: an agent on another computer, or its Gateway, couldn't be reached or refused.
+ * - `unreachable`: an agent on another computer, or its Gateway, couldn't be reached.
+ * - `refused`: it was reached, and refused what Redlines connects with (a token, a pairing):
+ *   its connection, in Preferences, puts that right.
  * - `network`: the agent's program couldn't reach its service.
  * - `limit`: a usage or rate limit was reached.
  * - `busy`: the agent's service is overloaded or had an error of its own.
@@ -356,6 +358,7 @@ export type AgentFailure =
   | 'model'
   | 'unsupported'
   | 'unreachable'
+  | 'refused'
   | 'network'
   | 'limit'
   | 'busy'

@@ -555,8 +555,9 @@ describe('the Agent Client Protocol provider', () => {
     });
     expect((await eventsOf(signedOut.processes)).at(-1)).toEqual({
       type: 'error',
-      // Redlines knows no sign-in of an agent the person added: the line can only try again.
-      message: 'Gemini isn’t signed in. Sign in with its own command.',
+      // Sign In… opens its sheet in Preferences, which says how: no command in the words (#1878).
+      message: 'Gemini isn’t signed in.',
+      cause: 'signed-out',
     });
     const newer = fakeHost((message, agent) =>
       agent.say(answer(message.id, { protocolVersion: 2 })),

@@ -12,6 +12,7 @@ import type { AgentInfo, AgentScope } from '@redlines/plugin-api';
 import { icon } from '@redlines/review';
 import { createAgentMenu } from '../agent-menu.ts';
 import { attachSuggestion, fitField } from '../field.ts';
+import type { PreferencesPlace } from '../failure.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
@@ -93,7 +94,7 @@ interface BubbleHandlers {
   dismiss(): void;
   showLog?: (path: string) => void;
   /** Opens Preferences › Agents, for a failure they can put right. */
-  openPreferences?: () => void;
+  openPreferences?: (place?: PreferencesPlace) => void;
   /**
    * Asks the question that failed again, of the built-in agent the failure offers (#1595): returns
    * the question it asked, or null when there was none.
@@ -433,7 +434,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     stop: () => handlers.stop(),
     dismiss: () => handlers.dismiss(),
     ...(handlers.showLog ? { showLog: (path) => handlers.showLog?.(path) } : {}),
-    ...(handlers.openPreferences ? { openPreferences: () => handlers.openPreferences?.() } : {}),
+    ...(handlers.openPreferences
+      ? { openPreferences: (place) => handlers.openPreferences?.(place) }
+      : {}),
     ...(handlers.askInstead
       ? { askInstead: (agent: string) => asked(handlers.askInstead?.(agent) ?? null) }
       : {}),

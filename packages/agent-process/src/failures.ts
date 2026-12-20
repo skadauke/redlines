@@ -23,7 +23,8 @@ export const KNOWN_FAILURES: [RegExp, string, AgentFailure?][] = [
   [
     /not paired|pairing required|device .*(?:pair|approv)|requires? pairing/i,
     'this Mac isn’t paired with it yet',
-    'unreachable',
+    // Trying again pairs nothing: the connection's sheet, in Preferences, does.
+    'refused',
   ],
   [
     /disconnected before|outcome is unknown/i,
@@ -33,7 +34,8 @@ export const KNOWN_FAILURES: [RegExp, string, AgentFailure?][] = [
   [
     /unauthori[sz]ed|forbidden|invalid (?:or expired )?token|token (?:was )?(?:rejected|invalid|expired|mismatch)|auth(?:entication)? (?:failed|required|error)|bad credentials|\b40[13]\b/i,
     'it didn’t accept the token',
-    'unreachable',
+    // The same token sent again is refused again: the connection's sheet is where it is set.
+    'refused',
   ],
   [/ECONNREFUSED|connection refused/i, 'the connection was refused', 'unreachable'],
   [
@@ -53,10 +55,12 @@ export const KNOWN_FAILURES: [RegExp, string, AgentFailure?][] = [
     'unreachable',
   ],
   [
-    /quota|rate[- ]?limit|too many requests|\b429\b|overloaded/i,
+    /quota|rate[- ]?limit|too many requests|\b429\b/i,
     'its quota or rate limit was reached',
     'limit',
   ],
+  // Busy is no quota: it passes on its own, and the person has used nothing up.
+  [/overloaded|server (?:is )?busy|\b50[23]\b/i, 'it is overloaded right now', 'busy'],
   [/no session found/i, 'no session has that name'],
 ];
 

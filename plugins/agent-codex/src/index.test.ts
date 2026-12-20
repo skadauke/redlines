@@ -401,7 +401,15 @@ describe('parseCodexLine', () => {
       "Codex can't use the model that was chosen.",
       'model',
     ],
-    ['something odd\nsecond line', 'Codex stopped: something odd', undefined],
+    // A timeout may pass on its own; bare 'connect' in other words is no network failure.
+    ['request timed out after 300s', 'Codex stopped: it took too long.', 'timed-out'],
+    // What Codex wrote is never shown: it can hold a path or an address (review of #1929).
+    [
+      'something odd at /Users/someone/secret.txt\nsecond line',
+      'Codex stopped. Show log has what it said.',
+      undefined,
+    ],
+    ['could not reconnect the tool', 'Codex stopped. Show log has what it said.', undefined],
   ])('maps the failure %j to one line, with its cause', (message, line, cause) => {
     const failed = JSON.stringify({ type: 'turn.failed', error: { message } });
     expect(parseCodexLine(failed, newCodexState())).toEqual({
@@ -823,7 +831,7 @@ describe('hard lines', () => {
           new AbortController().signal,
         ),
       ),
-    ).toEqual([{ type: 'error', message: "Codex couldn't be started: no shell" }]);
+    ).toEqual([{ type: 'error', message: "Codex couldn't be started." }]);
 
     const throwing = fakeProcesses();
     throwing.processes.start = () =>
@@ -847,7 +855,7 @@ describe('hard lines', () => {
       ),
     ).toEqual([
       { type: 'started', logPath: '' },
-      { type: 'error', message: 'Codex stopped: pipe broke' },
+      { type: 'error', message: 'Codex stopped.' },
     ]);
   });
 
@@ -919,7 +927,7 @@ describe('hard lines', () => {
           new AbortController().signal,
         ),
       ),
-    ).toEqual([{ type: 'error', message: "Codex couldn't be started: no empty folder to run in" }]);
+    ).toEqual([{ type: 'error', message: "Codex couldn't be started." }]);
     expect(fake.specs).toHaveLength(0);
   });
 });

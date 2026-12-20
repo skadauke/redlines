@@ -14,6 +14,7 @@ import { colorsOf, type Editor, pastHidden, viewModeField } from '@redlines/edit
 import { EditError, newestView } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
 import { type PinnedElement, visibleSpace } from '@redlines/review';
+import type { PreferencesPlace } from '../failure.ts';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
 import { type AskChangesView, type Bubble, type BubbleSize, createBubble } from './bubble.ts';
@@ -74,9 +75,10 @@ export interface AskOptions extends AskDeps {
   showLog?: (path: string) => void;
   /**
    * Opens Preferences › Agents, where an agent is updated or signed in: what a failed line offers
-   * when Preferences can put the failure right. Without it, such a failure offers no way there.
+   * when Preferences can put the failure right, at `place` in it. Without it, such a failure offers
+   * no way there.
    */
-  openPreferences?: () => void;
+  openPreferences?: (place?: PreferencesPlace) => void;
   /**
    * Where the size the person gives the bubble by its edges is kept, for the next bubble and the
    * next launch (#1378). Without it, the size is kept for as long as Ask is.

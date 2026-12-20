@@ -22,6 +22,7 @@ import {
   createRuns,
   defaultFirst,
   renderCommentText,
+  type PreferencesPlace,
 } from '@redlines/agents';
 import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
@@ -1615,7 +1616,7 @@ const chat = createChat({
   }),
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   openLink: (address) => openAddress(address),
   // A cited passage (#1381): one in this document is selected, one in another file opens it.
   passages: documentPassages(
@@ -1901,7 +1902,7 @@ const liveLines = createLiveLines({
   getMet: () => settings.people,
   refresh: (thread) => review.refreshThread(thread),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   showThread: (thread) => review.showThread(thread),
   focusDocument: () => editor.focus(),
   notify: ({ key, kind, text, action }) =>
@@ -1994,7 +1995,7 @@ const ask = createAsk(editor, {
   // bubble by the selection itself.
   pinToRail: (el, anchor, lost) => review.pinToRail(el, anchor, lost),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   // A long answer worth keeping or editing: an Untitled document in a new window. Ask keeps the
   // bubble until the window is open, and says so in a notice when it can't be (a browser tab is
   // refused text on purpose); this logs why.
@@ -2093,8 +2094,15 @@ async function readImageForAgent(src: string): Promise<{ mimeType: string; data:
  * run's line offers when the agent is too old or signed out. The window can't update or sign in an
  * agent itself; it asks for the pane, and Preferences shows it.
  */
-function openAgentPreferences(): void {
-  openPreferencesPane('agents');
+/**
+ * Opens Preferences › Agents at `place`: a failed run's button opens the sheet of the agent that
+ * failed, or Add Agent… (#1878).
+ */
+function openAgentPreferences(place?: PreferencesPlace): void {
+  openPreferencesPane(
+    'agents',
+    place === 'add' ? 'add' : place ? { agent: place.agent } : undefined,
+  );
 }
 
 /**
@@ -2102,8 +2110,9 @@ function openAgentPreferences(): void {
  * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
  */
 function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
-  if (!isTauri) return notice.flash('Preferences are in the app.');
+  // Asked first, in a browser tab too, where the journeys read what was asked.
   requestPane(pane, Date.now(), action);
+  if (!isTauri) return notice.flash('Preferences are in the app.');
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
     notice.flash('Couldn’t open Preferences.');

@@ -552,9 +552,12 @@ describe('what an agent may read', () => {
     const c1 = ask(s, 'Look here.');
     runs.posted({ thread: c1, id: c1, text: '@Claude look' });
     await vi.waitFor(() =>
-      expect(runs.line(c1)).toMatchObject({
+      // What was thrown is no line's words: it may hold a path (review of #1929).
+      expect(runs.line(c1)).toEqual({
         kind: 'failed',
-        message: "Claude didn't start: The app could not be reached.",
+        agent: 'claude',
+        agentName: 'Claude',
+        message: "Claude didn't start.",
       }),
     );
     expect(s.claude.requests).toHaveLength(0);

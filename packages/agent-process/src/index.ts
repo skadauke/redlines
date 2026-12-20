@@ -262,7 +262,15 @@ export async function* runAgent<S>(
       ...(spec.version === undefined ? {} : { version: spec.version }),
     });
   } catch (error) {
-    yield { type: 'error', message: `${spec.name} couldn't be started: ${reasonOf(error)}` };
+    // The system's words for it can hold a path: only a known failure is said (#1878).
+    const known = knownFailureOf([reasonOf(error)]);
+    yield {
+      type: 'error',
+      message: known
+        ? `${spec.name} couldn't be started: ${known.words}.`
+        : `${spec.name} couldn't be started.`,
+      ...(known?.cause === undefined ? {} : { cause: known.cause }),
+    };
     await tidy(processes, options, made);
     return;
   }
@@ -393,30 +401,30 @@ async function* follow<S>(
         .map((text) => text.trim())
         .filter((text) => text && !text.startsWith('Reading additional input'))
         .at(-1);
-      if (spec.allowlistStderr === true) {
-        // The process's last line is its own words, which can carry an address or a token: only the
-        // failure Redlines knows it is is said (#401).
-        const known = last ? knownFailureOf([last]) : undefined;
-        yield {
-          type: 'error',
-          message: known
-            ? `${spec.name} stopped: ${known.words}.`
-            : last
+      // The process's last line is its own words, which can carry a path, an address or a token:
+      // only the failure Redlines knows it is is said (#401). The run's log, which Show log opens,
+      // has the line as it was (#1878).
+      const known = last ? knownFailureOf([last]) : undefined;
+      yield {
+        type: 'error',
+        message: known
+          ? `${spec.name} stopped: ${known.words}.`
+          : last
+            ? spec.allowlistStderr === true
               ? `${spec.name} stopped.`
-              : `${spec.name} ended without an answer.`,
-          ...(known?.cause === undefined ? {} : { cause: known.cause }),
-        };
-      } else {
-        yield {
-          type: 'error',
-          message: last
-            ? `${spec.name} stopped: ${clip(last, 200)}`
+              : `${spec.name} stopped. Show log has what it said.`
             : `${spec.name} ended without an answer.`,
-        };
-      }
+        ...(known?.cause === undefined ? {} : { cause: known.cause }),
+      };
     }
   } catch (error) {
-    yield { type: 'error', message: `${spec.name} stopped: ${reasonOf(error)}` };
+    // A failure to run the program at all, in the system's words: only a known one is said.
+    const known = knownFailureOf([reasonOf(error)]);
+    yield {
+      type: 'error',
+      message: known ? `${spec.name} stopped: ${known.words}.` : `${spec.name} stopped.`,
+      ...(known?.cause === undefined ? {} : { cause: known.cause }),
+    };
   } finally {
     signal.removeEventListener('abort', abort);
     clearTimeout(timer);

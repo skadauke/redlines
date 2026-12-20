@@ -29,7 +29,8 @@ function actions(): LiveLineActions & { calls: string[] } {
     stop: () => calls.push('stop'),
     dismiss: () => calls.push('dismiss'),
     showLog: (path) => calls.push(`log ${path}`),
-    openPreferences: () => calls.push('preferences'),
+    openPreferences: (place) =>
+      calls.push(place === undefined ? 'preferences' : `preferences ${JSON.stringify(place)}`),
     tryAgain: () => calls.push('again'),
     askInstead: (agent) => calls.push(`instead ${agent}`),
   };
@@ -454,13 +455,19 @@ describe('renderLiveLine', () => {
       message: 'Claude failed.',
       ...(cause === undefined ? {} : { cause }),
     });
-    /** Every cause, and what its button says and does. */
-    const ROWS: [AgentFailure | undefined, string, 'preferences' | 'again'][] = [
-      ['not-installed', 'Install…', 'preferences'],
-      ['too-old', 'Update…', 'preferences'],
-      ['signed-out', 'Sign In…', 'preferences'],
-      ['no-agent', 'Set Up an Agent…', 'preferences'],
-      ['model', 'Choose a Model…', 'preferences'],
+    /**
+     * Every cause, and what its button says and does: Preferences › Agents at the sheet of the
+     * agent that failed, at Add Agent…, or as it opens; or the same run again.
+     */
+    const SHEET = 'preferences {"agent":"claude"}';
+    const ROWS: [AgentFailure | undefined, string, string][] = [
+      ['not-installed', 'Install…', SHEET],
+      ['too-old', 'Update…', SHEET],
+      ['signed-out', 'Sign In…', SHEET],
+      // A refused token or pairing: trying again sends the same, so the connection's sheet.
+      ['refused', 'Check Connection…', SHEET],
+      ['no-agent', 'Set Up an Agent…', 'preferences "add"'],
+      ['model', 'Choose a Model…', SHEET],
       ['unsupported', 'Choose an Agent…', 'preferences'],
       ['unreachable', 'Try Again', 'again'],
       ['network', 'Try Again', 'again'],

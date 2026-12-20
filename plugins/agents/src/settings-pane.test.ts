@@ -2757,6 +2757,24 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(true);
     });
 
+    it('opens the sheet of the agent a failure’s button names (#1878)', async () => {
+      const { deps, container } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => ({ agent: 'codex' });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet .rl-pref-sheet-title')?.textContent).toBe(
+        'Codex',
+      );
+    });
+
+    it('opens no sheet for an agent that isn’t listed', async () => {
+      const { deps, container } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => ({ agent: 'gone' });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet')).toBeNull();
+    });
+
     it('does nothing more when it asks for nothing', async () => {
       const { deps, container, detect } = setup({ claude: ready, codex: signedOut });
       deps.takeAction = () => null;
