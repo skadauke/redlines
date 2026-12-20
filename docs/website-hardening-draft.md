@@ -20,17 +20,20 @@ comment, a piece of text that most programs that show Markdown leave out. So mos
 newest version of the document and nothing else. The format is designed so that:
 
 - Every change and every comment has its author and its time, as in Word.
-- Branches merge. People and marks are listed in one place, the **ledger**, a comment at the end of
-  the file. Two branches that edit different paragraphs can conflict only in the ledger, and
-  they often do. Measured with plain git, between 1% of merges (two branches that each add three
-  changes, a comment and a reply to a large document) and 97% (two branches that each add a new
-  person) had a conflict there.
+- Copies of a file can be merged. A copy that two people work on in parallel is a *branch* in git,
+  the program many projects use to keep versions of files, and bringing two branches together is a
+  *merge*. The people and the marks are listed in one place, the **ledger**, a comment at the end of
+  the file. Two branches that edit different paragraphs can conflict only in the ledger, and they
+  often do.
+- How often depends on what the branches do. Measured with plain git, a conflict came up in 1% of
+  merges where two branches each added three changes, a comment and a reply to a large document.
+  It came up in 97% where two branches each added a new person.
 - A conflict in the ledger is resolved by keeping both sides. In the tests that gave the right result
   every time, with exceptions that are harmless or repaired. A stale entry, for a change that the
-  other branch had decided, comes back; it is ignored and removed on the next save. Two branches that
-  saved the document in different views leave two lines for the view, and the last is read. Two
-  different people given the same handle on two branches leave a duplicate, which Redlines repairs by
-  renaming the newer handle.
+  other branch had decided, comes back. It is ignored and removed on the next save.
+- Two branches that saved the document in different views leave two lines for the view, and the last
+  is read. Two different people given the same handle on two branches leave a duplicate. Redlines
+  repairs it by renaming the newer handle.
 - The merge tool Redlines provides resolves the ledger by itself. In 80,511 simulated merges, a
   prototype of it left no ledger conflicts and no silent mistakes. Only conflicts in the prose
   remained. When two branches edit the same paragraph, the prose conflicts in most merges, as it
@@ -40,8 +43,7 @@ newest version of the document and nothing else. The format is designed so that:
   opens it does the same, and loosens some tight lists. Converting a file into a Google Doc drops
   every marker and the ledger, so every change is accepted and every comment is lost. A renderer
   that passes HTML through publishes the hidden text, so when a document leaves review, publish the
-  newest view. MDX can't compile the comments, so it is not
-  supported.
+  newest view. MDX can't compile the comments, so it is not supported.
 - There is one file. No sidecar, no database.
 
 A raw file with pending changes is not meant to be pleasant to read. The document comes first;
@@ -49,15 +51,17 @@ changes are read in Redlines.
 
 ## What can go wrong when changes live in a plain file
 
-In Word, a change is stored as a property of the text it covers, and a comment in a part of the file
-of its own. In a Markdown file, a change is text in the same file, and Markdown's own rules read it.
+In Word, a comment is kept in a part of the file of its own, and a change is a mark around the text
+it covers, not text in the document's body. In a Markdown file, a change is text in the same file,
+and Markdown's own rules read it.
 Three things that one character can do:
 
 - **A marker at the start of a line changes what the line is.** A marker is the piece of text that
   opens or closes a change. Markdown reads a line that begins with an HTML comment as a different
   kind of block, and the rest of the line stops being a paragraph.
 - **A blank line changes a list.** A blank line between two items turns a tight list into a loose
-  one, which is drawn with more space. A change that brings one in alters how the document looks
+  one, which is drawn with more space. (A list is *tight* when its items sit close together, and
+  *loose* when they are spaced apart.) A change that brings one in alters how the document looks
   without altering a word.
 - **The order of decisions.** Every pending change can be accepted or rejected, and some only once
   the one next to it is decided. If accepting A and then rejecting B reads one way, and the other
@@ -148,7 +152,7 @@ every change, because a busy machine can't time them. A timing that goes over it
 twice before it counts as failing.
 
 **The app itself.** Layout, the system's selection and input methods can't be tried in the
-automatic tests. Each has a check that runs in the app's own web view, and some problems are only
+automatic tests. Each has a check that runs in the app's own window, and some problems are only
 found by using the app, by hand.
 
 **A review that tries to break it.** A change to how an edit is written is reviewed by someone who did
@@ -172,16 +176,21 @@ were run once, at the time, by the reviewer. The ordinary test runs do not repea
   40,000.
 - **14,755 cases** of random edits and block changes beside a file that already reads otherwise than
   its newest view (#1441). 1,594 were written, and none of those read worse than the file did.
-- **Live sessions.** On 627 edits made in seeded sessions, the editor wrote what the format library writes, byte
-  for byte, but for one that drew other ids. Not one of 960 sessions ended with copies that differed.
+- **Live sessions.** On 627 edits made in seeded sessions, the editor wrote what the code behind the command line writes, byte
+  for byte, but for one that drew other names for its changes. Not one of 960 sessions ended with copies that differed.
 
 What is *proved* is smaller, and written out in prose in the format's specification. There are two
-places. The first is that a format change can be tried against the marks of its block with the marks
-that are *apart* from it left out. A mark is apart when it is plain words with no line break, backtick,
-`<`, `>`, backslash or `|`, on lines that start with a letter or a digit that no marker holds, and
-more. The second is that a format change inside one table cell can be checked against that cell's
-marks only. They are arguments, checked by review and by the tests, and the specification records an
-earlier shortcut in one of them that was wrong. Everything else here is *tested*.
+places.
+
+- The first is that a format change can be tried against the marks of its block, with the marks that
+  are *apart* from it left out. A mark is apart when it is plain words with no line break, backtick,
+  `<`, `>`, backslash or `|`, on lines that start with a letter or a digit that no marker holds, and
+  more.
+- The second is that a format change inside one table cell can be checked against that cell's marks
+  only.
+
+They are arguments, checked by review and by the tests. The specification records an earlier shortcut
+in one of them that was wrong. Everything else here is *tested*.
 
 ## What isn't covered
 
@@ -204,19 +213,20 @@ earlier shortcut in one of them that was wrong. Everything else here is *tested*
   The person is asked, and the edit is made without tracking.
 - **The refusals that stay.** A few edits are refused where every way of writing would leave the file
   wrong. One is an edit beside another person's change that ends exactly at the unit's edge. Another
-  is a comment or highlight at the start of a callout's body in a list item (#1704).
+  is a comment or highlight at the start of a callout's body (a boxed note) in a list item (#1704).
 - **The reading of lists and quotes is where the bugs are.** A study of
   84 bugs in Redlines' engine over the last three rounds of work sorted them by cause. In 36 of them
   (43%) the engine had misjudged how Markdown would read a line, or what a key at a block's edge should
   do. Most of those were inside a list item or a quote. The engine predicts how Markdown will read
   what it is about to write, and checks the result only in some cases. That is the part under study.
 - **Live sessions.** The simulation's table runs 60 sessions per row. In it, 5.0% to 11.7% of
-  sessions ended with a file that was corrupted: the body did not read as the newest view, or a typed
-  word was credited to the wrong person (the notes name these two causes). Between 0.0% and 6.7% confirmed invalid markup at some point.
-  These are the numbers of research notes from October, and they have not been run again for this
-  page. The specification also lists what is not yet tested: live sessions with several authors in the
-  full history, Word import into the full history, and column changes, moves and header changes of
-  tables in a live simulation.
+  sessions ended with a corrupted file. The body did not read as the newest view, or a typed word was
+  credited to the wrong person (the notes name these two causes). Between 0.0% and 6.7% confirmed
+  invalid markup at some point. These are the numbers of research notes from October, and they have
+  not been run again for this page.
+- **Not yet tested.** The specification lists live sessions with several authors in the full
+  history, Word import into the full history, and column changes, moves and header changes of tables
+  in a live simulation.
 - **Other tools.** What a formatter, an editor that rewrites the whole file, or a renderer does to
   the file is the tool's. The specification says which are safe.
 - **Layout and typing.** What is drawn, the system's selection and input methods are only seen in the
