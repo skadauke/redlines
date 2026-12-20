@@ -322,7 +322,22 @@ The window, on the desktop:
   says why in plain words (the disk is full, Redlines isn't allowed to write there, the folder is
   gone), with Save As… and OK, besides the card that stays as the record (#1443). Nothing saves
   on its own, so a failure missed would leave the edits at risk.
-- **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
+- **Back and Forward.** File › Back and Forward (⌃⌘← and ⌃⌘→, and in the command palette; no
+  button on screen) step through the files this window has shown, as a browser steps through its
+  pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
+  whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
+  untouched window. A file opened from the middle of the history drops what was ahead. Going to a
+  file brings back its caret and its scroll as it was left; a file opened anew starts at its top.
+  Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
+  sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
+  window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
+  and is forgotten, so the next step goes past it. The history is the window's own and lasts as
+  long as the window: a file opened in a new window starts that window's history, and Back there
+  does nothing (it doesn't go to the window the file was opened from, which Window's own list
+  does). A document with no file is no step: Back from it goes to the file it took the place of.
+  The keys are not ⌥⌘← and ⌥⌘→, which are a table's Insert Column Left and Right, nor a browser's
+  ⌘[ and ⌘], which are Outdent and Indent.
+- **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
   its pictures along, §5.10), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -1709,6 +1724,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
 | Zoom in, zoom out, actual size | ⌘=, ⌘- and ⌘0                                                                                 | Ctrl+=, Ctrl+- and Ctrl+0 |
 | Larger, smaller, actual text size | ⌃⌘=, ⌃⌘- and ⌃⌘0, or a pinch                                                               | a pinch                   |
+| Back, forward between the files a window has shown | ⌃⌘← and ⌃⌘→                                                                 | —                         |
 | Show or hide the file sidebar  | ⌃⌘S                                                                                           | —                         |
 | Show or hide the chat          | ⌃⌘C (the sidebar at its Chat view)                                                            | —                         |
 | Preferences                    | ⌘,                                                                                            | —                         |
@@ -3328,7 +3344,16 @@ differences:
   `/var`, `/etc` are in `/private`) are no reason to refuse it. The question says where the document and the thread go, warns of a `ws://`
   address, which isn't encrypted, unless it is on this Mac (`localhost`, `127.0.0.1`, `[::1]`: what
   goes there stays on it, or goes through a tunnel its owner made), and of a token file that other
-  people on the Mac can read.
+  people on the Mac can read. For such a file a question of its own comes first, **Make the token
+  file private?**, with Not Now, the default, and Make Private, which makes the file the person's
+  alone to read and change (`chmod 600`, #401). It is the one thing Redlines ever changes about the
+  file, and only that click does it: the file is opened without following a link, nothing is read
+  from it, and the mode is set on the open file once the system says again that it is a file of
+  the person's own with one name and no larger than a token file. The file is looked at again after
+  the question, whatever the answer, and the question that allows the agent then says what is
+  true: that the file is private now, that others can still read it, or that it couldn't be made
+  private and why. Not Now changes nothing, and an agent that is already listed is offered it when
+  it is added again under its name.
 - **Commands the Gateway asks to run** (its exec approvals, relayed as `session/request_permission`)
   are refused, as for any agent of this kind; the Gateway's default mode asks nothing.
 - **Skill.** The section offers Install Skill for OpenClaw when an agent's Gateway is on this Mac
